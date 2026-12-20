@@ -326,6 +326,14 @@ impl DroppedItems {
         self.uploads.push((slot, sprite.atlas.clone()));
     }
 
+    /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas
+    /// puts that texture one pixel in from the cell's corner).
+    pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
+        let slot = *self.resident.get(name)?;
+        let (x, y) = mako_render::entities::slot_origin(slot);
+        Some((x + 1, y + 1))
+    }
+
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.uploads.drain(..)
     }

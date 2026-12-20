@@ -314,7 +314,7 @@ fn exact(short: &str) -> Option<Hardness> {
 }
 
 fn by_family(short: &str) -> Option<Hardness> {
-    use ToolKind::{Axe, Hoe, Shovel};
+    use ToolKind::{Axe, Hoe, Pickaxe, Shovel};
     if short.ends_with("_leaves") {
         return Some(soft(0.2, Hoe));
     }
@@ -324,6 +324,32 @@ fn by_family(short: &str) -> Option<Hardness> {
     let wood = ["_log", "_wood", "_stem", "_hyphae", "_planks"];
     if wood.iter().any(|suffix| short.ends_with(suffix)) {
         return Some(soft(2.0, Axe));
+    }
+    // Wiki hardness of the wooden and iron fittings (doors, trapdoors, fences, signs).
+    match short {
+        "iron_door" | "iron_trapdoor" => return Some(pick(5.0)),
+        "stone_button" | "polished_blackstone_button" => return Some(soft(0.5, Pickaxe)),
+        "stone_pressure_plate" | "polished_blackstone_pressure_plate" => {
+            return Some(pick(0.5));
+        }
+        _ => {}
+    }
+    if short.ends_with("_fence") || short.ends_with("_fence_gate") {
+        // Nether brick fences are stone; the wooden ones are the others.
+        return Some(if short == "nether_brick_fence" {
+            pick(2.0)
+        } else {
+            soft(2.0, Axe)
+        });
+    }
+    if short.ends_with("_door") || short.ends_with("_trapdoor") {
+        return Some(soft(3.0, Axe));
+    }
+    if short.ends_with("_sign") || short.ends_with("_hanging_sign") {
+        return Some(soft(1.0, Axe));
+    }
+    if short.ends_with("_button") || short.ends_with("_pressure_plate") {
+        return Some(soft(0.5, Axe));
     }
     if let Some(rest) = strip_color(short) {
         return match rest {
@@ -759,6 +785,11 @@ mod tests {
         );
         assert_eq!(hardness("oak_stairs").map(|h| h.tool), Some(ToolKind::Axe));
         assert_eq!(hardness("obsidian").map(|h| h.tier), Some(3));
+        assert_eq!(hardness("oak_trapdoor").map(|h| h.hardness), Some(3.0));
+        assert_eq!(hardness("spruce_door").map(|h| h.hardness), Some(3.0));
+        assert_eq!(hardness("oak_fence_gate").map(|h| h.hardness), Some(2.0));
+        assert_eq!(hardness("iron_trapdoor").map(|h| h.hardness), Some(5.0));
+        assert_eq!(hardness("oak_wall_sign").map(|h| h.hardness), Some(1.0));
         assert_eq!(hardness("mystery_block"), None);
         assert_eq!(
             DigBlock::new("minecraft:mystery_block", None).hardness,

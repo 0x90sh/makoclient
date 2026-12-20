@@ -591,25 +591,49 @@ fn draw_layers(
 /// A box of an entity model laid out like `ModelPart.Cube`: `offset` is the texture offset
 /// and `size` the box in pixels; faces are the six regions of its texture net.
 fn net_box(from: Vec3, to: Vec3, offset: [f32; 2], texture: &str) -> Value {
+    net_box_in(from, to, offset, texture, 64.0, false)
+}
+
+/// [`net_box`] for a texture `tex_height` pixels high; `turned` is a model drawn turned half a
+/// turn about its x axis (the shield's entity model is drawn upside down and back to front):
+/// north and south, up and down swap their regions.
+fn net_box_in(
+    from: Vec3,
+    to: Vec3,
+    offset: [f32; 2],
+    texture: &str,
+    tex_height: f32,
+    turned: bool,
+) -> Value {
     let size = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     let (w, h, d) = (size[0], size[1], size[2]);
     let [u, v] = offset;
     let region = |x: f32, y: f32, rw: f32, rh: f32| {
         serde_json::json!({
             "texture": texture,
-            "uv": [x * 0.25, y * 0.25, (x + rw) * 0.25, (y + rh) * 0.25],
+            "uv": [x * 0.25, y * 16.0 / tex_height, (x + rw) * 0.25, (y + rh) * 16.0 / tex_height],
         })
+    };
+    let (down, up) = (region(u + d, v, w, d), region(u + d + w, v, w, d));
+    let (north, south) = (
+        region(u + d, v + d, w, h),
+        region(u + d + w + d, v + d, w, h),
+    );
+    let (down, up, north, south) = if turned {
+        (up, down, south, north)
+    } else {
+        (down, up, north, south)
     };
     serde_json::json!({
         "from": from,
         "to": to,
         "faces": {
-            "down": region(u + d, v, w, d),
-            "up": region(u + d + w, v, w, d),
+            "down": down,
+            "up": up,
             "west": region(u, v + d, d, h),
-            "north": region(u + d, v + d, w, h),
+            "north": north,
             "east": region(u + d + w, v + d, d, h),
-            "south": region(u + d + w + d, v + d, w, h),
+            "south": south,
         }
     })
 }
@@ -723,6 +747,72 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             ])
         }
         "bed" => Some(bed_elements(&named("entity/bed")?)),
+        "head" | "player_head" => {
+            // A mob head: the model's 8 x 8 x 8 head box centred on the block (the skull renderer
+            // scales the entity model by (-1, -1, 1), which turns it upright). Piglin and dragon
+            // heads have more parts and are not drawn.
+            let kind = if kind == "player_head" {
+                "player"
+            } else {
+                strip_namespace(node.get("kind")?.as_str()?)
+            };
+            let (texture, height, hat) = match kind {
+                "skeleton" => ("entity/skeleton/skeleton", 32.0, false),
+                "wither_skeleton" => ("entity/skeleton/wither_skeleton", 32.0, false),
+                "zombie" => ("entity/zombie/zombie", 64.0, false),
+                "creeper" => ("entity/creeper/creeper", 32.0, false),
+                "player" => ("entity/player/wide/steve", 64.0, true),
+                _ => return None,
+            };
+            let mut boxes = vec![net_box_in(
+                [3.4, 1.5, 4.0],
+                [11.4, 9.5, 12.0],
+                [0.0, 0.0],
+                texture,
+                height,
+                false,
+            )];
+            if hat {
+                boxes.push(net_box_in(
+                    [3.15, 1.25, 3.75],
+                    [11.65, 9.75, 12.25],
+                    [32.0, 0.0],
+                    texture,
+                    height,
+                    false,
+                ));
+            }
+            // The face looks towards the viewer's side of the block (+z): turn the boxes half a
+            // turn about y.
+            for element in &mut boxes {
+                if let Some(faces) = element.get_mut("faces").and_then(Value::as_object_mut) {
+                    for (a, b) in [("north", "south"), ("east", "west")] {
+                        if let (Some(fa), Some(fb)) = (faces.remove(a), faces.remove(b)) {
+                            faces.insert(a.to_string(), fb);
+                            faces.insert(b.to_string(), fa);
+                        }
+                    }
+                }
+            }
+            Some(boxes)
+        }
+        "shield" => {
+            // The shield model's plate (12 x 22 x 1) and handle (2 x 6 x 6), drawn turned about
+            // x and centred on the block like the item renderer does; the boxes were checked
+            // against the net of `shield_base_nopattern` (every opaque texel lies in them).
+            let t = "entity/shield_base_nopattern";
+            Some(vec![
+                net_box_in(
+                    [-3.7, -6.2, 9.0],
+                    [8.3, 15.8, 10.0],
+                    [0.0, 0.0],
+                    t,
+                    64.0,
+                    true,
+                ),
+                net_box_in([1.3, 1.8, 3.0], [3.3, 7.8, 9.0], [26.0, 0.0], t, 64.0, true),
+            ])
+        }
         "shulker_box" => {
             let t = named("entity/shulker")?;
             Some(vec![
@@ -766,6 +856,23 @@ fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
         }
     }
     None
+}
+
+/// The flat icon of one texture of the jar (a frame of the clock or the compass).
+pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
+    let mut model = Model {
+        textures: HashMap::new(),
+        elements: Vec::new(),
+        generated: true,
+        gui: None,
+        front_light: false,
+    };
+    model
+        .textures
+        .insert("layer0".to_string(), texture.to_string());
+    let mut canvas = Canvas::new();
+    draw_layers(&mut canvas, read, &model, &[])?;
+    Some(canvas.into_image())
 }
 
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
@@ -1114,6 +1221,37 @@ mod tests {
             .map(|(path, bytes)| (path.as_str(), bytes.clone()))
             .collect();
         files(&borrowed)
+    }
+
+    /// Writes the icons of the given items (env `ICON_ITEMS`, comma separated) from the player's
+    /// jar to `/tmp/icon-<n>.rgba` for a look; not part of the suite.
+    #[test]
+    #[ignore]
+    fn dump_icons() {
+        let items = std::env::var("ICON_ITEMS").unwrap_or_default();
+        let dir = mako_assets::MinecraftDir::locate().unwrap();
+        let mut jar = dir.version("1.21.11").unwrap();
+        let mut read: Reader = Box::new(move |path: &str| jar.read(path).ok());
+        for item in items.split(',').filter(|item| !item.is_empty()) {
+            let icon = build_icon(&mut read, item).unwrap();
+            let name = item.replace(':', "_");
+            std::fs::write(format!("/tmp/icon-{name}.rgba"), &icon.rgba).unwrap();
+        }
+    }
+
+    #[test]
+    fn shields_and_heads_have_boxes_and_unknown_heads_none() {
+        let shield = special_elements("shield", &serde_json::json!({})).unwrap();
+        assert_eq!(shield.len(), 2);
+        for kind in ["skeleton", "wither_skeleton", "zombie", "creeper"] {
+            let node = serde_json::json!({"type": "minecraft:head", "kind": kind});
+            assert_eq!(special_elements("head", &node).unwrap().len(), 1, "{kind}");
+        }
+        // The player head also has its hat layer.
+        let player = serde_json::json!({"type": "minecraft:player_head"});
+        assert_eq!(special_elements("player_head", &player).unwrap().len(), 2);
+        let piglin = serde_json::json!({"type": "minecraft:head", "kind": "piglin"});
+        assert!(special_elements("head", &piglin).is_none());
     }
 
     #[test]

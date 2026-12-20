@@ -1,0 +1,73 @@
+{
+ "name": "creaking_top",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 12.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 90
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -8
+   ],
+   "to": [
+    16,
+    3,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -16,
+    3,
+    12
+   ],
+   "to": [
+    16,
+    24,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:creaking 0.5 4.0 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "bg"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t01"
+  }
+ ]
+}

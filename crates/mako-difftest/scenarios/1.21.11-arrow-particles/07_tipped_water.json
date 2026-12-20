@@ -1,0 +1,73 @@
+{
+ "name": "07_tipped_water",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "record_particles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 12
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": 12
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "pitch": 12
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "give @p minecraft:tipped_arrow[potion_contents={potion:\"minecraft:swiftness\"}] 64"
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    14
+   ],
+   "to": [
+    4,
+    4,
+    40
+   ],
+   "state": "minecraft:water"
+  }
+ ]
+}

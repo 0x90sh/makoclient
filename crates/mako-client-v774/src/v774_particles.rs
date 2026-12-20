@@ -55,6 +55,15 @@ struct Particle {
 /// block breaks with Stop Destroy, or with Start Destroy alone when no dig
 /// goes on afterwards (a block that breaks on the first tick).
 pub fn broken_blocks(packets: &[Outgoing], digging: bool) -> Vec<[i32; 3]> {
+    broken_blocks_sequenced(packets, digging)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// `broken_blocks` with the sequence number of the packet that breaks each block, which the
+/// server acknowledges with Block Changed Ack.
+pub fn broken_blocks_sequenced(packets: &[Outgoing], digging: bool) -> Vec<([i32; 3], i32)> {
     let mut broken = Vec::new();
     for (index, packet) in packets.iter().enumerate() {
         let Outgoing::Interact(InteractionPacket::Action(action)) = packet else {
@@ -68,7 +77,10 @@ pub fn broken_blocks(packets: &[Outgoing], digging: bool) -> Vec<[i32; 3]> {
         let breaks = action.status == ACTION_STOP_DESTROY
             || (action.status == ACTION_START_DESTROY && !digging && !stop_follows);
         if breaks {
-            broken.push([action.location.x, action.location.y, action.location.z]);
+            broken.push((
+                [action.location.x, action.location.y, action.location.z],
+                action.sequence,
+            ));
         }
     }
     broken
@@ -410,6 +422,24 @@ mod tests {
         assert!(broken_blocks(&instant, true).is_empty());
         assert!(broken_blocks(&[action(1, 2)], false).is_empty());
         assert!(broken_blocks(&[], false).is_empty());
+    }
+
+    #[test]
+    fn a_broken_block_comes_with_the_sequence_of_the_packet_that_breaks_it() {
+        let packet = |status, x, sequence| {
+            Outgoing::Interact(InteractionPacket::Action(PlayerAction {
+                status,
+                location: BlockPos { x, y: 64, z: 0 },
+                face: 1,
+                sequence,
+            }))
+        };
+        let tick = [packet(0, 1, 7), packet(2, 1, 8), packet(0, 2, 9)];
+        assert_eq!(
+            broken_blocks_sequenced(&tick, false),
+            [([1, 64, 0], 8), ([2, 64, 0], 9)]
+        );
+        assert_eq!(broken_blocks_sequenced(&tick, true), [([1, 64, 0], 8)]);
     }
 
     #[test]

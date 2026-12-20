@@ -422,6 +422,23 @@ impl ChatFormat {
         }
     }
 
+    /// The built-in chat types in the order of the real server's `minecraft:chat_type` registry
+    /// (the shot harness has no registry).
+    pub fn vanilla_list() -> Vec<Self> {
+        [
+            "minecraft:chat",
+            "minecraft:emote_command",
+            "minecraft:msg_command_incoming",
+            "minecraft:msg_command_outgoing",
+            "minecraft:say_command",
+            "minecraft:team_msg_command_incoming",
+            "minecraft:team_msg_command_outgoing",
+        ]
+        .iter()
+        .filter_map(|name| Self::vanilla(name))
+        .collect()
+    }
+
     fn vanilla(name: &str) -> Option<Self> {
         Some(match name {
             "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT], None),
@@ -540,6 +557,33 @@ fn decorate(
     }
     out.retain(|span| !span.text.is_empty());
     out
+}
+
+/// The message index each sender has reached. The real client disconnects with
+/// [`ORDER_ERROR`] when a player's message arrives with an index other than the next one
+/// (oracle run 50614914693: the first message of a player with index 5).
+#[derive(Debug, Default)]
+pub struct ChatOrder {
+    next: HashMap<u128, i32>,
+}
+
+pub const ORDER_ERROR: &str = "Detected a missed or reordered chat message from the server";
+
+impl ChatOrder {
+    /// False when `index` is not the one expected from `sender`.
+    pub fn accept(&mut self, sender: u128, index: i32) -> bool {
+        let expected = self.next.entry(sender).or_insert(0);
+        if *expected != index {
+            return false;
+        }
+        *expected = index.wrapping_add(1);
+        true
+    }
+
+    /// The player's chain starts again (new chat session, or the player left).
+    pub fn reset(&mut self, sender: u128) {
+        self.next.remove(&sender);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -820,6 +864,12 @@ pub struct ChatOverlay {
     look: ChatLook,
     lang: HashMap<String, String>,
     formats: Vec<ChatFormat>,
+    /// The server's enforces-secure-chat flag (Login packet): an unsigned player message then
+    /// shows the validation error instead of its text, as the real client does.
+    enforce_secure_chat: bool,
+    /// Players with a chat session (a profile key): only their signatures can be verified, so
+    /// only their messages can be deleted by signature.
+    sessions: std::collections::HashSet<u128>,
     messages: VecDeque<Message>,
     lines: VecDeque<Line>,
     action_bar: Option<ActionBar>,
@@ -841,6 +891,8 @@ impl ChatOverlay {
             look: ChatLook::default(),
             lang,
             formats: Vec::new(),
+            enforce_secure_chat: false,
+            sessions: std::collections::HashSet::new(),
             messages: VecDeque::new(),
             lines: VecDeque::new(),
             action_bar: None,
@@ -871,6 +923,19 @@ impl ChatOverlay {
 
     pub fn set_language(&mut self, lang: HashMap<String, String>) {
         self.lang = lang;
+    }
+
+    pub fn set_enforce_secure_chat(&mut self, enforce: bool) {
+        self.enforce_secure_chat = enforce;
+    }
+
+    /// A Player Info Update gave (or took) this player's chat session.
+    pub fn set_chat_session(&mut self, player: u128, has_session: bool) {
+        if has_session {
+            self.sessions.insert(player);
+        } else {
+            self.sessions.remove(&player);
+        }
     }
 
     pub fn set_chat_formats(&mut self, formats: Vec<ChatFormat>) {
@@ -950,12 +1015,31 @@ impl ChatOverlay {
         {
             return;
         }
-        let content = match &chat.unsigned_content {
-            Some(component) => flatten(component, &self.lang),
-            None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+        let content = if self.enforce_secure_chat && chat.signature.is_none() {
+            vec![FlatSpan {
+                events: None,
+                text: self
+                    .lang
+                    .get("chat.validation_error")
+                    .map_or("Chat validation error", String::as_str)
+                    .into(),
+                color: 0xff5555,
+                bold: false,
+                marks: MARK_ITALIC,
+            }]
+        } else {
+            match &chat.unsigned_content {
+                Some(component) => flatten(component, &self.lang),
+                None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+            }
         };
         let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
-        self.push_signed(spans, chat.signature.clone(), now);
+        let signature = if self.sessions.contains(&chat.sender) {
+            chat.signature.clone()
+        } else {
+            None
+        };
+        self.push_signed(spans, signature, now);
     }
 
     pub fn delete(&mut self, packet: &DeleteChat) {
@@ -2474,6 +2558,7 @@ mod tests {
     #[test]
     fn delete_chat_replaces_a_drawn_message_with_the_marker() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat("keep", 1), now);
         overlay.player_chat(&signed_chat("remove", 2), now);
@@ -2495,6 +2580,7 @@ mod tests {
     #[test]
     fn delete_chat_reaches_messages_that_are_not_wrapped_yet() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat("gone soon", 4), now);
         overlay.delete(&delete_packet(4));
@@ -2506,6 +2592,7 @@ mod tests {
     #[test]
     fn delete_chat_collapses_wrapped_lines_and_ignores_unknown_signatures() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat(&"word ".repeat(80), 5), now);
         overlay.player_chat(&signed_chat("after", 6), now);
@@ -2529,6 +2616,7 @@ mod tests {
         let mut lang = lang();
         lang.insert(DELETED_KEY.into(), "Removed.".into());
         let mut overlay = ChatOverlay::new(lang);
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat("x", 3), now);
         overlay.delete(&delete_packet(3));
@@ -2548,6 +2636,7 @@ mod tests {
     /// The colour of the first row background of a one line chat drawn with these options.
     fn first_background(options: &GameOptions) -> [f32; 4] {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         overlay.set_look(ChatLook::from_options(options));
         let now = Instant::now();
         overlay.system(&text("hello"), false, now);
@@ -2581,6 +2670,7 @@ mod tests {
         assert_eq!(look.scale, 1.0);
         let draw_rows = |options: &GameOptions| {
             let mut overlay = ChatOverlay::new(lang());
+            overlay.set_chat_session(0, true);
             overlay.set_look(ChatLook::from_options(options));
             let now = Instant::now();
             overlay.system(&text("hello"), false, now);
@@ -2611,10 +2701,12 @@ mod tests {
         let mut options = GameOptions::default();
         options.chat_scale = 0.5;
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         overlay.set_look(ChatLook::from_options(&options));
         let now = Instant::now();
         overlay.system(&text(&"word ".repeat(80)), false, now);
         let mut full = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         full.system(&text(&"word ".repeat(80)), false, now);
         let mut ui = Ui::new();
         draw(&mut overlay, &mut ui, now);
@@ -2628,6 +2720,7 @@ mod tests {
         let mut options = GameOptions::default();
         options.modern.set(Setting::ChatDelay, 2.0);
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         overlay.set_look(ChatLook::from_options(&options));
         assert_eq!(overlay.look.delay, Duration::from_secs(2));
         let now = Instant::now();
@@ -2651,6 +2744,7 @@ mod tests {
     #[test]
     fn commands_only_drops_player_chat_and_hidden_draws_nothing() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let mut options = GameOptions::default();
         options.chat_visibility = ChatVisibility::CommandsOnly;
         overlay.set_look(ChatLook::from_options(&options));
@@ -2686,6 +2780,7 @@ mod tests {
     #[test]
     fn the_cursor_picks_the_text_run_it_is_over() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         let message = compound(vec![
             ("text", text("ab")),
@@ -2722,6 +2817,7 @@ mod tests {
     #[test]
     fn wrapped_lines_keep_the_event_on_every_row() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         let long = "word ".repeat(80);
         overlay.system(
@@ -2744,6 +2840,7 @@ mod tests {
     #[test]
     fn a_closed_chat_has_nothing_to_hover() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(
             &event_component("hi", "run_command", "command", "go"),
@@ -2764,6 +2861,7 @@ mod tests {
     #[test]
     fn suggest_command_fills_the_input() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(
             &event_component("hi", "suggest_command", "command", "/msg Bob "),
@@ -2783,6 +2881,7 @@ mod tests {
 
     fn open_prompt(url: &str) -> (ChatOverlay, Ui, Instant) {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(&event_component("link", "open_url", "url", url), false, now);
         overlay.open("", now);
@@ -2837,6 +2936,7 @@ mod tests {
     #[test]
     fn links_that_are_not_web_addresses_never_prompt() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(
             &event_component("x", "open_url", "url", "file:///etc/passwd"),
@@ -2854,6 +2954,7 @@ mod tests {
     #[test]
     fn hover_tooltips_draw_once_and_reuse_their_layout() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         let message = compound(vec![
             ("text", text("tip")),
@@ -2879,5 +2980,46 @@ mod tests {
             first,
             Arc::as_ptr(&overlay.hover_layout.as_ref().unwrap().events)
         );
+    }
+
+    #[test]
+    fn enforced_secure_chat_replaces_unsigned_text_with_the_validation_error() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_enforce_secure_chat(true);
+        overlay.player_chat(&player_chat("hello"), now);
+        overlay.player_chat(&signed_chat("signed", 1), now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        assert_eq!(
+            line_texts(&overlay),
+            vec![
+                "<Steve> Chat validation error".to_string(),
+                "<Steve> signed".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn delete_chat_ignores_players_without_a_chat_session() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.player_chat(&signed_chat("stays", 3), now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        overlay.delete(&delete_packet(3));
+        assert_eq!(line_texts(&overlay), vec!["<Steve> stays".to_string()]);
+    }
+
+    #[test]
+    fn a_senders_messages_must_arrive_without_a_gap() {
+        let mut order = ChatOrder::default();
+        assert!(order.accept(1, 0));
+        assert!(order.accept(1, 1));
+        assert!(order.accept(2, 0), "another sender has its own count");
+        assert!(!order.accept(1, 3));
+        order.reset(1);
+        assert!(order.accept(1, 0));
+        assert!(!ChatOrder::default().accept(9, 5));
     }
 }

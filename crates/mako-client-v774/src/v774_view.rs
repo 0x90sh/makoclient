@@ -78,6 +78,29 @@ fn panel(out: &mut Vec<Aabb>, at: [i32; 3], side: &str) {
     }
 }
 
+/// The yaw of the direction a bed faces (south 0, west 90, north 180, east 270) for the bed at
+/// the block holding `feet`, `None` when that block is no bed. A sleeping player's camera takes
+/// its look from the bed, not from the mouse: the first person camera looks 180 degrees from
+/// this yaw and the back camera along it, with the pitch level (measured with the real client,
+/// `1.21.11-camera-sleep`: bed facing south, west, north and east give first person camera yaws
+/// -180, -90, 0 and 90; the back camera for south looks along +z, yaw 0).
+pub fn bed_facing_yaw(world: &WorldCollider<'_>, feet: [f64; 3]) -> Option<f32> {
+    let at = feet.map(|v| v.floor() as i32);
+    let state = world.world.block(at[0], at[1], at[2])?;
+    let entry = world.registry.block(state)?;
+    if !entry.short_name.ends_with("_bed") {
+        return None;
+    }
+    let info = world.registry.state(state)?;
+    Some(match prop(info, "facing")? {
+        "south" => 0.0,
+        "west" => 90.0,
+        "north" => 180.0,
+        "east" => 270.0,
+        _ => return None,
+    })
+}
+
 /// The shapes the camera meets that are not full blocks and that the player's own collision
 /// table does not model (it treats them as full blocks): panes, bars, gates, doors, trapdoors,
 /// chests, lanterns, chains, rods, skulls, pots, and the blocks with no collision. Measured
@@ -156,6 +179,9 @@ fn thin_shape(
         "chest" | "trapped_chest" | "ender_chest" => {
             px(out, at, [1.0, 0.0, 1.0], [15.0, 14.0, 15.0])
         }
+        // A bed is a 9 px high slab over its whole cell (measured: the sleeping camera in the
+        // `09_sleep` trace passes over it).
+        _ if short.ends_with("_bed") => px(out, at, [0.0, 0.0, 0.0], [16.0, 9.0, 16.0]),
         "lantern" | "soul_lantern" => {
             let lift = if flag("hanging") { 1.0 } else { 0.0 };
             px(out, at, [5.0, lift, 5.0], [11.0, 7.0 + lift, 11.0]);

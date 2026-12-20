@@ -717,6 +717,47 @@ impl Effects {
         }
     }
 
+    /// A critical arrow's four crit particles of one tick: from `from` a quarter of its `motion`
+    /// apart, thrown back against it and a little up.
+    pub fn arrow_crit_trail(&mut self, from: [f64; 3], motion: [f64; 3]) {
+        for i in 0..4 {
+            let f = f64::from(i) / 4.0;
+            self.spawn_id(
+                ID_CRIT,
+                [
+                    from[0] + motion[0] * f,
+                    from[1] + motion[1] * f,
+                    from[2] + motion[2] * f,
+                ],
+                [-motion[0], -motion[1] + 0.2, -motion[2]],
+            );
+        }
+    }
+
+    /// The effect particles of a tipped arrow: `count` of them in its colour at random points of
+    /// its 0.5 by 0.5 box (`1.21.11-arrow-particles`: within 0.25 of the middle and from its feet
+    /// up to 0.5, nearly still).
+    pub fn tipped_arrow_trail(&mut self, feet: [f64; 3], colour: i32, count: u8) {
+        if !self.system.allowed() {
+            return;
+        }
+        let data = ParticleData::Spell {
+            color: colour,
+            power: 1.0,
+        };
+        for _ in 0..count {
+            let rng = &mut self.system.rng;
+            let pos = [
+                feet[0] + (rng.unit() - 0.5) * 0.5,
+                feet[1] + rng.unit() * 0.5,
+                feet[2] + (rng.unit() - 0.5) * 0.5,
+            ];
+            if let Some(particle) = more::make(More::Effect, pos, [0.0; 3], &data, None, rng) {
+                self.system.push(particle);
+            }
+        }
+    }
+
     /// One white effect ring at a flying spectral arrow, every tick (the real frames show a
     /// hollow ring, which is the swirl sprite, not the instant-effect cross).
     pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
@@ -962,6 +1003,33 @@ mod tests {
         }
     }
 
+    /// An item with a texture cell shows the texels of one quarter of its icon, not a flat colour.
+    #[test]
+    fn crumbs_of_an_item_with_a_cell_show_its_texels() {
+        let rects = [
+            [0.1, 0.1, 0.2, 0.2],
+            [0.2, 0.1, 0.3, 0.2],
+            [0.1, 0.2, 0.2, 0.3],
+            [0.2, 0.2, 0.3, 0.3],
+        ];
+        let texture = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+            texels: Some(rects),
+        };
+        let mut effects = Effects::new(7);
+        effects.eat_crumbs([0.5, 5.62, 0.5], 0.0, 0.0, 100, texture);
+        let mut seen = [false; 4];
+        for p in effects.particles() {
+            let mako_particles::Sprite::Item { rect } = p.sprite else {
+                panic!("a crumb without texels");
+            };
+            assert_eq!(p.colour, [1.0; 3]);
+            seen[rects.iter().position(|r| *r == rect).expect("a quarter")] = true;
+        }
+        assert!(seen.iter().all(|s| *s), "every quarter shows up");
+    }
+
     /// The meal's crumbs on the real client's numbers (`1.21.11-use-particles`, Oracle run
     /// 50546871048): born 0.6 ahead of the eye in the look's frame, 0.3 to 0.9 below it and within
     /// 0.15 to each side, thrown up and a little ahead; looking down 20 degrees and up 30 degrees
@@ -971,6 +1039,7 @@ mod tests {
         let texture = ItemTexture {
             solid: [0.0, 0.0, 1.0, 1.0],
             quarters: [[0.5; 3]; 4],
+            texels: None,
         };
         for (yaw, pitch) in [(0.0f32, 20.0f32), (90.0, -30.0)] {
             let mut effects = Effects::new(7);
@@ -1337,6 +1406,21 @@ mod tests {
         effects.fill(&mut batch, 1.0);
         assert_eq!(batch.sheet.len(), 1);
         assert!(batch.blocks.is_empty());
+    }
+
+    #[test]
+    fn a_tipped_arrow_sheds_effect_particles_inside_its_box() {
+        // `1.21.11-arrow-particles`: within 0.25 of the middle, from its feet up to 0.5.
+        let mut effects = Effects::new(7);
+        let feet = [0.5, 5.5, 1.2];
+        effects.tipped_arrow_trail(feet, 0x0033_EBFF, 2);
+        effects.arrow_crit_trail(feet, [0.0, 0.0, 2.979]);
+        assert_eq!(effects.particles().len(), 6);
+        for p in effects.particles().iter().take(2) {
+            assert!((p.pos[0] - feet[0]).abs() <= 0.25);
+            assert!((0.0..=0.5).contains(&(p.pos[1] - feet[1])));
+            assert!((p.pos[2] - feet[2]).abs() <= 0.25);
+        }
     }
 
     #[test]

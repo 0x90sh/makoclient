@@ -1,0 +1,51 @@
+# Place stairs, trapdoors, doors, rails and logs against the side of a stone block: the client shows each state at once (the state it works out from the click) and the server then confirms it or turns it.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /setblock 210 67 -90 stone
+3
+chat /give Bot oak_stairs 16
+chat /give Bot oak_trapdoor 16
+chat /give Bot oak_door 16
+chat /give Bot rail 16
+chat /give Bot oak_log 16
+10
+chat /tp Bot 213.5 67 -89.5 90 0
+40
+1 slot=0 pitch=29
+repeat 3
+1 rclick
+5
+chat /setblock 211 67 -90 air
+10
+end
+1 slot=1 pitch=29
+repeat 3
+1 rclick
+5
+chat /setblock 211 67 -90 air
+10
+end
+1 slot=2 pitch=29
+repeat 3
+1 rclick
+5
+chat /setblock 211 67 -90 air
+chat /setblock 211 68 -90 air
+10
+end
+1 slot=3 pitch=29
+repeat 3
+1 rclick
+5
+chat /setblock 211 67 -90 air
+10
+end
+1 slot=4 pitch=29
+repeat 3
+1 rclick
+5
+chat /setblock 211 67 -90 air
+10
+end
