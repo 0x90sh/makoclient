@@ -87,7 +87,7 @@ const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// The game's default glint strength option.
-const ITEM_GLINT_STRENGTH: f32 = 0.75;
+pub const ITEM_GLINT_STRENGTH: f32 = 0.75;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
