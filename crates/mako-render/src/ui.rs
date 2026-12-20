@@ -257,6 +257,36 @@ impl Ui {
         }
     }
 
+    /// A straight line with flat ends, from `from` to `to` exactly (no round caps), `width` wide.
+    pub fn flat_line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        let s = self.scale;
+        let (ax, ay, bx, by) = (from.0 * s, from.1 * s, to.0 * s, to.1 * s);
+        let (dx, dy) = (bx - ax, by - ay);
+        let length = (dx * dx + dy * dy).sqrt();
+        if width <= 0.0 || color[3] <= 0.0 || !length.is_finite() || length <= 0.0 {
+            return;
+        }
+        let (ux, uy) = (dx / length, dy / length);
+        let half = [length / 2.0, width * s / 2.0];
+        let pad = 1.0;
+        let center = ((ax + bx) / 2.0, (ay + by) / 2.0);
+        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let local = [lx * (half[0] + pad), ly * (half[1] + pad)];
+            self.vertices.push(UiVertex {
+                pos: [
+                    center.0 + local[0] * ux - local[1] * uy,
+                    center.1 + local[0] * uy + local[1] * ux,
+                ],
+                uv: [0.0, 0.0],
+                color,
+                local,
+                half,
+                shape: [0.0, 0.0],
+                clip: self.clip,
+            });
+        }
+    }
+
     pub fn quad_count(&self) -> usize {
         self.vertices.len() / 4
     }

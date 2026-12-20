@@ -5832,6 +5832,7 @@ impl App {
             saturation: hud_saturation,
             action_bar: None,
             doll: hud_doll,
+            modern: None,
             sample: false,
         };
         let outcome = match event {
@@ -9332,6 +9333,7 @@ impl App {
             saturation: hud_saturation,
             action_bar: self.hud.server_ui.moved_action_line(),
             doll: hud_doll,
+            modern: None,
             sample: false,
         };
         if self.in_game && self.waiting_for_spawn.is_none() {
