@@ -36,6 +36,8 @@ const SINGLES: &[(usize, &str)] = &[
 ];
 
 pub const CHERRY: usize = 256;
+const PALE_OAK: usize = 268;
+const LEAF: usize = 280;
 pub const BIG_SMOKE: usize = 292;
 pub const GUST: usize = 304;
 pub const SMALL_GUST: usize = 316;
@@ -142,6 +144,8 @@ enum Law {
     Still,
     /// The dust plume: gravity and friction that shrink with the age.
     Plume,
+    /// A falling leaf: the wind it takes, the power of its growth and whether it turns.
+    Leaf(f32, f32, bool),
     /// A falling drip and the index of what it becomes when it lands (`LANDS`).
     Fall(u8),
     /// A bubble in water (`Wet`) and the current going down.
@@ -158,6 +162,8 @@ enum Size {
     Fixed(f32),
     /// The common size times `lo + (hi - lo) * u` (the bubbles).
     Scaled(f32, f32),
+    /// One of two sizes by a coin toss (the leaves).
+    Coin(f32, f32),
     /// `lo + (hi - lo) * u^pow`.
     Skew(f32, f32, f32),
 }
@@ -496,6 +502,35 @@ const SPECS: &[Spec] = &[
         vel: [[-0.04, 0.04], [0.1, 0.3], [-0.04, 0.04]],
         ..still(59, SPLASH, 1, Life::Over(8.0, 0), Size::Skew(1.0, 2.0, 1.0))
     },
+    // the falling leaves: 300 ticks, a gust that grows with the age
+    Spec {
+        law: Law::Leaf(0.005, 1.25, false),
+        pick: 12,
+        anim: Anim::None,
+        gravity: 0.00075,
+        collides: true,
+        vel: ZERO,
+        ..still(34, CHERRY, 1, Life::Range(300, 300), Size::Coin(0.5, 0.75))
+    },
+    Spec {
+        law: Law::Leaf(0.025, 1.0, true),
+        pick: 12,
+        anim: Anim::None,
+        gravity: 0.00021,
+        collides: true,
+        vel: [[0.0, 0.0], [-0.021, -0.021], [0.0, 0.0]],
+        ..still(35, PALE_OAK, 1, Life::Range(300, 300), Size::Coin(1.0, 1.5))
+    },
+    Spec {
+        law: Law::Leaf(0.025, 1.0, true),
+        pick: 12,
+        anim: Anim::None,
+        gravity: 0.00021,
+        collides: true,
+        colour: Colour::Data,
+        vel: [[0.0, 0.0], [-0.021, -0.021], [0.0, 0.0]],
+        ..still(36, LEAF, 1, Life::Range(300, 300), Size::Coin(1.0, 1.5))
+    },
     // the dust plume
     Spec {
         law: Law::Plume,
@@ -628,6 +663,20 @@ pub fn make(
         Law::Lava => Behaviour::LavaSmoke,
         Law::Still => Behaviour::Still { anim: s.anim },
         Law::Plume => Behaviour::Plume { anim: s.anim },
+        Law::Leaf(wind, pow, spins) => Behaviour::Leaf {
+            wind,
+            pow,
+            spin: if spins {
+                uni(rng, 0.07, 0.2) as f32
+            } else {
+                0.0
+            },
+            phase: if spins {
+                0.0
+            } else {
+                uni(rng, 0.0, 1.05) as f32
+            },
+        },
         Law::Fall(land) => Behaviour::Fall {
             land: mako_particles::DRIP_LAND + land,
         },
@@ -659,6 +708,13 @@ pub fn make(
     p.scale = match s.size {
         Size::Base(m) => base_scale(rng) * m,
         Size::Fixed(v) => v,
+        Size::Coin(a, b) => {
+            if rng.unit() < 0.5 {
+                a
+            } else {
+                b
+            }
+        }
         Size::Scaled(lo, hi) => base_scale(rng) * (lo + (hi - lo) * rng.unit() as f32),
         Size::Skew(lo, hi, pow) => lo + (hi - lo) * (rng.unit() as f32).powf(pow),
     };
