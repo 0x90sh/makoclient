@@ -4978,6 +4978,9 @@ impl Game {
             }
         }
         self.chat.hold_open(frame.chat, now);
+        if frame.vanilla_chat_types {
+            self.chat.set_chat_formats(ChatFormat::vanilla_list());
+        }
         if frame.hardcore {
             self.local.set_hardcore(true);
         }

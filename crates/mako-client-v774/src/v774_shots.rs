@@ -202,6 +202,8 @@ pub struct Frame {
     pub tab: bool,
     /// Hold the chat input open.
     pub chat: bool,
+    /// The scenario sends whole chat packets: use the vanilla chat types in registry order.
+    pub vanilla_chat_types: bool,
     /// The hosted world is not hardcore; the oracle's hardcore run needs the hardcore hearts.
     pub hardcore: bool,
     /// Save the frame under this name once it is drawn.
@@ -1350,6 +1352,7 @@ impl Shots {
             }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
+                frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
                 frame.events.extend(self.screen_event(event, items));
             }
             match screen {
