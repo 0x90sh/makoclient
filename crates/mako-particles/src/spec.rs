@@ -84,6 +84,11 @@ pub enum Behaviour {
         cooling: bool,
         fall: u8,
     },
+    /// The dust plume (1.21.11, measured): the gravity and the friction both shrink every tick
+    /// (gravity by 0.88, friction from 0.96 by 0.92 a tick), so the puff stalls as it rises.
+    Plume {
+        anim: Anim,
+    },
     /// A picture that stays where it is while its frames run (sonic boom).
     Still {
         anim: Anim,
@@ -337,6 +342,17 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
                     vel: [0.0; 3],
                 });
             }
+            !dead
+        }
+        Behaviour::Plume { anim } => {
+            let dead = aged_out(p);
+            animate(p, anim);
+            p.gravity *= 0.88;
+            let friction = 0.96 * 0.92f64.powi(p.age);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, friction);
+            ground_friction(p);
             !dead
         }
         Behaviour::Still { anim } => {

@@ -147,6 +147,14 @@ def reduce_grid(trace, scenario, out):
             "count": len(mine),
             # The other classes the command's particles gave birth to (lava leaves smoke).
             "children": {c: n for c, n in classes.items() if c != main and n >= 20},
+            # The born state of those children, with the tick they appeared in and where.
+            "child_born": {
+                c: [
+                    born(e["full"]) | {"first": e["first"] - t0, "pos": [r(e["full"]["x"], 5), r(e["full"]["y"], 5), r(e["full"]["z"], 5)]}
+                    for e in entries if e["full"]["class"].split(".")[-1] == c
+                ][:100]
+                for c, n in classes.items() if c != main and n >= 20
+            },
             "born": [born(e["full"]) for e in mine],
             "tracks": tracks,
         }

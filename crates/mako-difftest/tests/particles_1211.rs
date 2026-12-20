@@ -138,6 +138,7 @@ fn parse(command: &str) -> Option<Command> {
         "raid_omen" => (111, ParticleData::None),
         "trial_omen" => (112, ParticleData::None),
         "sculk_soul" => (37, ParticleData::None),
+        "dust_plume" => (105, ParticleData::None),
         "sculk_charge_pop" => (39, ParticleData::None),
         "gust" => (24, ParticleData::None),
         "small_gust" => (25, ParticleData::None),
@@ -257,7 +258,7 @@ fn born_stats(born: &Value) -> [Vec<f64>; 6] {
     out
 }
 
-const SPAWN_KINDS: [&str; 77] = [
+const SPAWN_KINDS: [&str; 78] = [
     "dust",
     "dust_color_transition",
     "note",
@@ -329,6 +330,7 @@ const SPAWN_KINDS: [&str; 77] = [
     "landing_obsidian_tear",
     "falling_nectar",
     "falling_spore_blossom",
+    "dust_plume",
     "dripping_water",
     "dripping_lava",
     "dripping_honey",

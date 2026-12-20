@@ -86,6 +86,8 @@ enum Law {
     Campfire,
     Lava,
     Still,
+    /// The dust plume: gravity and friction that shrink with the age.
+    Plume,
     /// A hanging drip: the falling kind it becomes (an index into `FALLS`) and whether it cools.
     Hang(u8, bool),
 }
@@ -105,6 +107,8 @@ enum Colour {
     Fixed([f32; 3]),
     /// One random grey in the range.
     Grey(f32, f32),
+    /// One random grey in the range plus a fixed shift per channel (the dust plume).
+    Shade(f32, f32, [f32; 3]),
     /// The colour of the packet's colour data.
     Data,
 }
@@ -406,6 +410,22 @@ const SPECS: &[Spec] = &[
         vel: [[-0.04, 0.04], [0.1, 0.3], [-0.04, 0.04]],
         ..still(59, SPLASH, 1, Life::Over(8.0, 0), Size::Skew(1.0, 2.0, 1.0))
     },
+    // the dust plume
+    Spec {
+        law: Law::Plume,
+        anim: Anim::Reverse {
+            first: GENERIC as i32,
+            frames: 8,
+        },
+        gravity: 0.5,
+        friction: 0.96,
+        collides: true,
+        size: Size::Base(0.75),
+        life: Life::Over(7.0, 0),
+        colour: Colour::Shade(0.5347, 0.7275, [0.0, -0.0353, 0.0314]),
+        vel: [[-0.105, 0.105], [0.115, 0.299], [-0.105, 0.105]],
+        ..still(105, GENERIC, 1, Life::Over(7.0, 0), Size::Base(0.75))
+    },
     // the hanging drips
     hang(12, WATER, 0, false, 40, 0.03),
     hang(9, [1.0; 3], 1, true, 40, 0.03),
@@ -485,6 +505,7 @@ pub fn make(
         Law::Campfire => Behaviour::Campfire,
         Law::Lava => Behaviour::LavaSmoke,
         Law::Still => Behaviour::Still { anim: s.anim },
+        Law::Plume => Behaviour::Plume { anim: s.anim },
         Law::Hang(fall, cooling) => Behaviour::Hang {
             cooling,
             fall: mako_particles::DRIP_FALL + fall,
@@ -520,6 +541,10 @@ pub fn make(
         Colour::White => [1.0; 3],
         Colour::Fixed(c) => c,
         Colour::Grey(lo, hi) => [lo + (hi - lo) * rng.unit() as f32; 3],
+        Colour::Shade(lo, hi, shift) => {
+            let c = lo + (hi - lo) * rng.unit() as f32;
+            [c + shift[0], c + shift[1], c + shift[2]]
+        }
         Colour::Data => argb(data),
     };
     p.alpha = match s.alpha_range {
