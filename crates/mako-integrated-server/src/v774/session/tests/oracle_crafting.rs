@@ -425,3 +425,151 @@ fn crafting_matches_the_real_server() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(total >= 90, "only {total} menu states compared");
 }
+
+/// Recipes unlock as the real server unlocks them: the criteria of the real advancement files
+/// (dumped into the oracle trace `u01_pickups`, scenario `1.21.11-recipe-unlock`) are run over
+/// the items the real client was given, and the recipes that unlock after each `give` must be
+/// those of the real `recipe_book_add` packets of the same tick.
+#[test]
+fn recipes_unlock_as_on_the_real_server() -> Result {
+    use super::super::super::recipes::UnlockEvent;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mako-difftest");
+    let trace: Value = serde_json::from_slice(&fs::read(
+        root.join("traces/1.21.11-recipe-unlock/u01_pickups.json"),
+    )?)?;
+    let scenario: Value = serde_json::from_slice(&fs::read(
+        root.join("scenarios/1.21.11-recipe-unlock/u01_pickups.json"),
+    )?)?;
+    let crafting = json("traces", "c01_axe_and_mirror")?;
+    let items = items()?;
+    let ids: HashMap<String, i32> = json("traces", "items")?
+        .as_array()
+        .ok_or("items")?
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e["name"].as_str().unwrap().to_string(), i as i32))
+        .collect();
+    let named: Vec<(String, Vec<u8>)> = crafting["resources"]
+        .as_object()
+        .ok_or("resources")?
+        .iter()
+        .filter(|(path, text)| path.contains("/recipe/") && text.is_string())
+        .map(|(path, text)| {
+            let name = path.rsplit('/').next().unwrap().trim_end_matches(".json");
+            (
+                format!("minecraft:{name}"),
+                text.as_str().unwrap().as_bytes().to_vec(),
+            )
+        })
+        .collect();
+    let advancements: Vec<Vec<u8>> = trace["resources"]
+        .as_object()
+        .ok_or("resources")?
+        .iter()
+        .filter(|(path, text)| path.contains("/advancement/recipes/") && text.is_string())
+        .map(|(_, text)| text.as_str().unwrap().as_bytes().to_vec())
+        .collect();
+    let resources = crafting["resources"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let book = RecipeBook::load_with_unlocks(&items, &named, &advancements, &mut |tag| {
+        let path = format!(
+            "data/minecraft/tags/item/{}.json",
+            tag.strip_prefix("minecraft:")?
+        );
+        resources
+            .get(&path)?
+            .as_str()
+            .map(|text| text.as_bytes().to_vec())
+    });
+    assert!(book.has_unlock_rules());
+    let real_adds = |from: i64, to: i64| -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for tick in trace["ticks"].as_array().ok_or("ticks")? {
+            let at = tick["tick"].as_i64().unwrap();
+            if at < from || at > to {
+                continue;
+            }
+            for p in tick["packets"].as_array().into_iter().flatten() {
+                if p["type"] == "recv_recipe_book_add" {
+                    let add = RealAdd::decode(&with_id(RealAdd::ID, p["wire"].as_str().unwrap()))?;
+                    out.extend(
+                        add.entries
+                            .iter()
+                            .map(|e| format!("{:?}", e.display.result())),
+                    );
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    };
+    let mut unlocked = vec![false; book.len()];
+    let mut inventory: Vec<i32> = Vec::new();
+    let mut checked = 0;
+    let mut stonecutting = 0;
+    // The first tick unlocks what needs nothing (the crafting table).
+    let apply = |event: UnlockEvent<'_>, unlocked: &mut Vec<bool>| -> Vec<String> {
+        let hits = book.unlocked_by(unlocked, event);
+        let mut shown: Vec<String> = hits
+            .iter()
+            .map(|&i| format!("{:?}", book.entry(i, 3).unwrap().display.result()))
+            .collect();
+        for i in hits {
+            unlocked[i] = true;
+        }
+        shown.sort();
+        shown
+    };
+    let start = apply(UnlockEvent::Tick, &mut unlocked);
+    // The real client got it with the join packets, before the trace starts; no other recipe
+    // arrives before the first give.
+    assert_eq!(
+        start,
+        vec![format!(
+            "ItemStack({:?})",
+            text_of(&ids, &Value::String("minecraft:crafting_table*1".into()))
+        )]
+    );
+    assert!(real_adds(-1, 4)?.is_empty());
+    let gives: Vec<(i64, String)> = scenario["events"]
+        .as_array()
+        .ok_or("events")?
+        .iter()
+        .filter_map(|e| {
+            let command = e["command"].as_str()?;
+            let item = command.strip_prefix("give @p ")?.split(' ').next()?;
+            Some((e["tick"].as_i64()?, item.to_string()))
+        })
+        .collect();
+    for (tick, item) in gives {
+        inventory.push(ids[&item]);
+        let ours = apply(UnlockEvent::Inventory(&inventory), &mut unlocked);
+        // The real server answers within a few ticks of the give.
+        let real = real_adds(tick, tick + 4)?;
+        // The real server also unlocks stonecutting recipes (cobblestone: stairs, slab, wall
+        // and similar), which this book does not hold; everything else must be identical.
+        let mut extra = real.clone();
+        for entry in &ours {
+            let at = extra
+                .iter()
+                .position(|r| r == entry)
+                .unwrap_or_else(|| panic!("give {item}: {entry} is not in the real {real:?}"));
+            extra.remove(at);
+        }
+        stonecutting += extra.len();
+        if item != "minecraft:cobblestone" {
+            assert!(
+                extra.is_empty(),
+                "give {item} at tick {tick}: real has more: {extra:?}"
+            );
+        } else {
+            assert_eq!(extra.len(), 3, "cobblestone: stairs, slab and wall");
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 10);
+    assert_eq!(stonecutting, 3);
+    Ok(())
+}
