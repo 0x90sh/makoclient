@@ -14,6 +14,29 @@ on:
       scenarios:
         description: Scenario folder in the repo, for example crates/mako-difftest/scenarios/1.8.9-new
         required: true
+      screenshots:
+        description: Also save the real client's frames (854x480, GUI scale 2) for scenario steps with a screenshot name. They go into the artifact only and are never committed
+        type: boolean
+        default: false
+      biome:
+        description: Biome id (0 to 39, 127 to 167) for the whole run instead of plains; the world is superflat with that biome
+        required: false
+        default: ''
+        type: string
+      packs:
+        description: oracle-1211 only. Zip file in the repo (under crates/mako-difftest/fixtures) installed into the real client's resourcepacks folder and enabled for the whole run
+        required: false
+        default: ''
+        type: string
+      pack_server:
+        description: oracle-1211 only. Scenario file (crates/mako-difftest/scenarios/*/*.json) for the resource pack server mode - the real client joins tools/pack-fixture-server.py once per scenario and the server logs what it sends; the scenarios input is ignored
+        required: false
+        default: ''
+        type: string
+      hardcore:
+        description: Create the world as hardcore (hard difficulty), for the hardcore heart sprites
+        type: boolean
+        default: false
       chat_items:
         description: Also record the probe fixtures (chat-show-item.json, tooltips-189.json, render-range-189.json)
         type: boolean
@@ -42,13 +65,39 @@ jobs:
         env:
           SCENARIOS: ${{ inputs.scenarios }}
           CHAT_ITEMS: ${{ inputs.chat_items }}
+          SHOTS: ${{ inputs.screenshots }}
+          BIOME: ${{ inputs.biome }}
+          PACKS: ${{ inputs.packs }}
+          PACK_SERVER: ${{ inputs.pack_server }}
           ORACLE: ${{ inputs.oracle }}
+          HARDCORE: ${{ inputs.hardcore }}
         run: |
           set -o pipefail
           case "$ORACLE" in
             oracle-189|oracle-1211) ;;
             *) echo "oracle must be oracle-189 or oracle-1211"; exit 1 ;;
           esac
+          if [ -n "$PACK_SERVER" ]; then
+            [ "$ORACLE" = "oracle-1211" ] || { echo "pack_server works with oracle-1211 only"; exit 1; }
+            case "$PACK_SERVER" in crates/mako-difftest/scenarios/*.json) ;; *) echo "pack_server must be a json file under crates/mako-difftest/scenarios"; exit 1 ;; esac
+            case "$PACK_SERVER" in *..*) echo "no .. in the path"; exit 1 ;; esac
+            [ -f "$PACK_SERVER" ] || { echo "no such file: $PACK_SERVER"; exit 1; }
+            root="$PWD"
+            out="$root/oracle-traces"
+            mkdir -p "$out"
+            python3 -I tools/pack-fixture-server.py --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 > "$out/server.log" 2>&1 &
+            sleep 1
+            cd tools/oracle-1211
+            shots=()
+            if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
+            xvfb-run -a -s "-screen 0 1280x720x24" timeout 1800 ./gradlew --no-daemon runClient \
+              -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
+              -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
+            cat "$out/server.log"
+            grep -a "mako-oracle\]" "$out/oracle.log" | cut -c1-200
+            [ -f "$out/packserver.json" ] || { echo "the server wrote no result"; exit 1; }
+            exit 0
+          fi
           case "$SCENARIOS" in
             crates/mako-difftest/scenarios/*) ;;
             *) echo "scenarios must be a folder under crates/mako-difftest/scenarios"; exit 1 ;;
@@ -60,15 +109,44 @@ jobs:
           mkdir -p "$out"
           extra=()
           if [ "$CHAT_ITEMS" = "true" ]; then extra+=("-PchatItemOut=$out"); fi
+          if [ "$SHOTS" = "true" ]; then
+            extra+=("-PoracleShots=true")
+          fi
+          if [ "$HARDCORE" = "true" ]; then
+            extra+=("-PoracleHardcore=true")
+          fi
+          if [ -n "$BIOME" ]; then
+            case "$BIOME" in
+              ''|*[!0-9]*) echo "biome must be a number"; exit 1 ;;
+            esac
+            extra+=("-PoracleBiome=$BIOME")
+          fi
+          if [ -n "$PACKS" ]; then
+            [ "$ORACLE" = "oracle-1211" ] || { echo "packs works with oracle-1211 only"; exit 1; }
+            case "$PACKS" in
+              crates/mako-difftest/fixtures/*.zip) ;;
+              *) echo "packs must be a zip under crates/mako-difftest/fixtures"; exit 1 ;;
+            esac
+            case "$PACKS" in *..*) echo "no .. in the path"; exit 1 ;; esac
+            [ -f "$PACKS" ] || { echo "no such file: $PACKS"; exit 1; }
+            mkdir -p "tools/$ORACLE/run/resourcepacks"
+            cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
+            printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
+          fi
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x720x24" timeout 3600 ./gradlew --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
           ls "$out"/*.json >/dev/null 2>&1 || { echo "no traces written"; exit 1; }
+          if [ "$SHOTS" = "true" ]; then
+            ls "$out"/screenshots/*.png >/dev/null 2>&1 || { echo "no screenshots written"; exit 1; }
+            ls -la "$out/screenshots"
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
+          # Screenshots show Mojang textures: this artifact is the only place they go.
           name: oracle-traces-${{ github.run_id }}
           path: oracle-traces/
           retention-days: 7

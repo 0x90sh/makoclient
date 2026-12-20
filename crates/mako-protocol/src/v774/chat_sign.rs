@@ -766,6 +766,118 @@ mod tests {
         );
     }
 
+    /// The bytes that get signed for a chat message, laid out as the wiki's Minecraft protocol page
+    /// describes them (version 1, sender, session, index, salt, seconds, byte length and text, last
+    /// seen count and signatures), for fixed inputs: a known-answer test of the payload.
+    #[test]
+    fn the_signed_payload_has_the_documented_layout() {
+        let payload =
+            build_signing_payload(1, 2, 3, 4, 5_999, "h\u{e9}", &[[9u8; SIGNATURE_LEN]]).unwrap();
+        let mut expected = Vec::new();
+        expected.extend(1i32.to_be_bytes());
+        expected.extend(1u128.to_be_bytes());
+        expected.extend(2u128.to_be_bytes());
+        expected.extend(3i32.to_be_bytes());
+        expected.extend(4i64.to_be_bytes());
+        expected.extend(5i64.to_be_bytes());
+        expected.extend(3i32.to_be_bytes());
+        expected.extend("h\u{e9}".as_bytes());
+        expected.extend(1i32.to_be_bytes());
+        expected.extend([9u8; SIGNATURE_LEN]);
+        assert_eq!(payload, expected);
+        assert!(build_signing_payload(1, 2, -1, 4, 0, "x", &[]).is_err());
+    }
+
+    /// The two packets a signed player sends, byte by byte as the wiki's chat page lays them
+    /// out (Chat Session Update, Chat Message), signed with a key made for the test; the
+    /// signature is checked against a payload written out by hand.
+    #[test]
+    fn the_signed_chat_packets_have_the_wiki_wire_layout() {
+        let (private_der, public_der) = test_keypair(2048);
+        let sender = 0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10_u128;
+        let session_id = 0x1112_1314_1516_4718_a91a_1b1c_1d1e_1f20_u128;
+        let key_sig = vec![0x42; 256];
+        let mut signer = ChatSigner::new(
+            sender,
+            session_id,
+            &private_der,
+            public_der.clone(),
+            key_sig.clone(),
+            1_700_000_000_000,
+        )
+        .unwrap();
+        // Chat Session Update: session uuid, expiry (epoch ms), key length and bytes, key
+        // signature length and bytes.
+        let mut update = Vec::new();
+        signer
+            .session_update_packet()
+            .encode_body(&mut update)
+            .unwrap();
+        let mut expected = Vec::new();
+        expected.extend(session_id.to_be_bytes());
+        expected.extend(1_700_000_000_000i64.to_be_bytes());
+        expected.extend([
+            0x80 | (public_der.len() & 0x7f) as u8,
+            (public_der.len() >> 7) as u8,
+        ]);
+        expected.extend(&public_der);
+        expected.extend([0x80, 0x02]);
+        expected.extend(&key_sig);
+        assert_eq!(update, expected);
+
+        // Chat Message: text, timestamp (epoch ms), salt, signature flag and 256 bytes,
+        // message count offset, 20 bit acknowledged set in 3 bytes, checksum.
+        let mut tracker = LastSeenTracker::new();
+        let seen = sig_with(7, 3);
+        assert!(tracker.add_pending(seen, true));
+        let message = signer
+            .sign_message("hi", 1_700_000_005_000, 77, &mut tracker)
+            .unwrap();
+        let mut wire = Vec::new();
+        message.encode_body(&mut wire).unwrap();
+        let signature = message.signature.as_deref().unwrap();
+        let mut head = Vec::new();
+        head.extend([2u8, b'h', b'i']);
+        head.extend(1_700_000_005_000i64.to_be_bytes());
+        head.extend(77i64.to_be_bytes());
+        head.push(1);
+        head.extend(signature);
+        assert_eq!(&wire[..head.len()], &head[..]);
+        let tail = &wire[head.len()..];
+        assert_eq!(tail.len(), 1 + 3 + 1, "offset, three bytes, checksum");
+        assert_eq!(
+            tail[0], 1,
+            "one message seen since the last acknowledgement"
+        );
+        // The window of 20 runs oldest to newest, so the one seen message is its last bit, 19
+        // (byte 2, bit 3 of the little-endian bit set).
+        assert_eq!(
+            tail[1..4],
+            [0, 0, 0b0000_1000],
+            "the seen message is bit 19"
+        );
+        // The signed bytes, written by hand: version 1, both uuids, message index 0, salt,
+        // epoch seconds, text length and text, the number of messages seen and each signature.
+        let mut payload = Vec::new();
+        payload.extend(1i32.to_be_bytes());
+        payload.extend(sender.to_be_bytes());
+        payload.extend(session_id.to_be_bytes());
+        payload.extend(0i32.to_be_bytes());
+        payload.extend(77i64.to_be_bytes());
+        payload.extend(1_700_000_005i64.to_be_bytes());
+        payload.extend(2i32.to_be_bytes());
+        payload.extend(b"hi");
+        payload.extend(1i32.to_be_bytes());
+        payload.extend(seen);
+        let public = rsa::PublicKey::from_public_key_der(&public_der).unwrap();
+        let sig = Signature::try_from(signature.as_slice()).unwrap();
+        assert!(
+            VerifyingKey::<Sha256>::new(public)
+                .verify(&payload, &sig)
+                .is_ok()
+        );
+    }
+
     #[test]
     fn signer_signs_messages_commands_and_verifies_roundtrip() {
         let (private_der, public_der) = test_keypair(2048);

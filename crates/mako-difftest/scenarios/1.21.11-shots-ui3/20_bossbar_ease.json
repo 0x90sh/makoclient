@@ -1,0 +1,92 @@
+{
+ "name": "bossbar_ease",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "bossbar add mako:e {\"text\":\"Ease\",\"color\":\"white\"}",
+    "bossbar set mako:e color red",
+    "bossbar set mako:e max 100",
+    "bossbar set mako:e value 100",
+    "bossbar set mako:e players @a"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "bossbar set mako:e value 0"
+   ]
+  }
+ ],
+ "cleanup": [
+  "bossbar remove mako:e"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t7"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t8"
+  }
+ ]
+}

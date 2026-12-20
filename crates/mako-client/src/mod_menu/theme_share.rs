@@ -49,7 +49,7 @@ impl ThemeShare {
     }
 }
 
-fn themes_dir(mods: &Mods) -> Option<PathBuf> {
+pub(crate) fn themes_dir(mods: &Mods) -> Option<PathBuf> {
     Some(mods.path()?.parent()?.join("themes"))
 }
 
@@ -198,8 +198,21 @@ impl ModMenu {
         else {
             return;
         };
-        match Theme::load_file(&dir.join(name)) {
-            Ok(theme) => self.apply_theme(&theme, mods),
+        match Theme::load_file(&dir.join(&name)) {
+            Ok(theme) => {
+                self.apply_theme(&theme, mods);
+                // A theme with pictures (one made in the Theme Studio) shows them on the title screen and in
+                // the menus, before the launcher's theme.
+                let pictured = theme
+                    .launcher()
+                    .is_some_and(|launcher| launcher.has_assets());
+                let file = name.to_str().filter(|_| pictured);
+                mods.config.set_theme_file(file);
+                if mods.config.theme_file().is_some() {
+                    mods.config.launcher_theme = false;
+                }
+                mods.changed();
+            }
             Err(error) => self.theme_share.notice = Some((error.to_string(), true)),
         }
     }
@@ -207,7 +220,10 @@ impl ModMenu {
     pub fn paste_theme_code(&mut self, text: &str, mods: &mut Mods) {
         self.theme_share.notice = None;
         match Theme::from_code(text) {
-            Ok(theme) => self.apply_theme(&theme, mods),
+            Ok(theme) => {
+                self.apply_theme(&theme, mods);
+                mods.config.set_theme_file(None);
+            }
             Err(error) => self.theme_share.notice = Some((error.to_string(), true)),
         }
     }
@@ -297,6 +313,49 @@ mod tests {
         mods.config.accent = 0x654321;
         menu.theme_action(ThemeHit::Apply(1), &mut mods);
         assert_eq!(mods.config.accent, 0x123456);
+    }
+
+    #[test]
+    fn a_studio_theme_with_a_picture_shows_it_after_apply() {
+        use mako_mods::{BackgroundKind, LauncherBackground, LauncherTheme};
+        let dir = tempfile::tempdir().unwrap();
+        let (mut menu, mut mods) = menu_and_mods(dir.path());
+        let themes = dir.path().join("mods").join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        let mut picture = Vec::new();
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([200, 100, 50, 255]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut picture),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let theme = Theme {
+            launcher: Some(LauncherTheme {
+                background: Some(LauncherBackground {
+                    kind: BackgroundKind::Image,
+                    file: Some("background.png".into()),
+                }),
+                ..LauncherTheme::default()
+            }),
+            accent: Some(0x123456),
+            ..Theme::from_config(&mods.config, "Studio")
+        };
+        let assets = [("background.png".to_string(), picture)]
+            .into_iter()
+            .collect();
+        std::fs::write(
+            themes.join("Studio.makotheme"),
+            theme.to_file_bytes_with_assets(&assets).unwrap(),
+        )
+        .unwrap();
+        menu.theme_sync(&mods);
+        menu.theme_action(ThemeHit::Apply(0), &mut mods);
+        assert_eq!(mods.config.theme_file(), Some("Studio.makotheme"));
+        assert!(!mods.config.launcher_theme);
+        // A code has no pictures: the file look goes.
+        let code = Theme::from_config(&mods.config, "Code").to_code().unwrap();
+        menu.paste_theme_code(&code, &mut mods);
+        assert_eq!(mods.config.theme_file(), None);
     }
 
     #[test]

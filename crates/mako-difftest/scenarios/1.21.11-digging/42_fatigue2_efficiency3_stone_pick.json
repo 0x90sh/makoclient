@@ -1,0 +1,74 @@
+{
+ "name": "fatigue2_efficiency3_stone_pick",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "L"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone_pickaxe",
+   "ench": [
+    {
+     "id": "minecraft:efficiency",
+     "level": 3
+    }
+   ]
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:mining_fatigue",
+   "amplifier": 1
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ]
+ ]
+}

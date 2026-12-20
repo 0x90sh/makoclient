@@ -1,0 +1,60 @@
+{
+ "name": "actionbar_chat",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\":\"Chat line 1\"}",
+    "tellraw @a {\"text\":\"Chat line 2\"}",
+    "tellraw @a {\"text\":\"Chat line 3\"}",
+    "title @a actionbar {\"text\":\"Action bar over chat\",\"color\":\"yellow\"}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "title @a title {\"text\":\"Title\",\"color\":\"gold\"}",
+    "title @a times 0 1000 0",
+    "title @a actionbar {\"text\":\"Bar with a title\",\"color\":\"green\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "chat"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "title"
+  }
+ ],
+ "cleanup": [
+  "title @a clear",
+  "title @a reset"
+ ]
+}

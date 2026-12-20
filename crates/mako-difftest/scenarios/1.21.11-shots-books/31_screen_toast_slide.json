@@ -1,0 +1,158 @@
+{
+ "name": "screen_toast_slide",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "minecraft:story/root",
+    "title": "Minecraft",
+    "description": "The heart and story of the game",
+    "item": "minecraft:crafting_table",
+    "toast": false,
+    "done": false
+   }
+  },
+  {
+   "tick": 2,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "parent": "minecraft:story/root",
+    "title": "Stone Age",
+    "description": "Mine stone with your new pickaxe",
+    "item": "minecraft:wooden_pickaxe",
+    "x": 1.0,
+    "y": 0.0,
+    "toast": true,
+    "done": false
+   }
+  },
+  {
+   "tick": 6,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "update_only": true,
+    "title": "Stone Age",
+    "description": "x",
+    "done": true,
+    "show": true
+   },
+   "commands": [
+    "advancement grant @a only minecraft:story/mine_stone"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s7"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s8"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s9"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s21"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "toasts": true
+}

@@ -1,0 +1,58 @@
+{
+ "name": "underwater",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    8,
+    6
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "cleanup": [
+  "fill -4 4 -4 4 8 6 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "t90"
+  },
+  {
+   "ticks": 150,
+   "keys": "",
+   "screenshot": "t240"
+  }
+ ]
+}

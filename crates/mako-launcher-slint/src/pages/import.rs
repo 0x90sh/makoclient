@@ -65,7 +65,8 @@ struct RowData {
 /// Everything the globals show, copied out of the view so the lock is not held while the UI updates.
 struct Shown {
     rows: Vec<RowData>,
-    empty: bool,
+    /// Shown instead of rows: still looking, nothing found, or nothing new.
+    empty_text: String,
     status: String,
     status_error: bool,
     busy: bool,
@@ -155,6 +156,11 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move || controller.hint_dismiss()
     });
+    state.on_open_discord(|| {
+        if let Err(error) = import::open_discord() {
+            log::warn!("Could not open Discord: {error}");
+        }
+    });
     std::thread::spawn(move || {
         controller.load();
         super::consent::wait();
@@ -187,6 +193,10 @@ fn decode_logo(icon: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .ok()?;
+    decode_png(&bytes)
+}
+
+fn decode_png(bytes: &[u8]) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
@@ -225,12 +235,26 @@ fn decode_logo(icon: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     Some(buffer)
 }
 
+/// The logos the website already ships (`web/assets/bench`), for the clients that have one.
+fn bundled_logo(id: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let bytes: &[u8] = match id {
+        "lunar" => include_bytes!("../../../../web/assets/bench/lunar.png"),
+        "dawn" => include_bytes!("../../../../web/assets/bench/dawn.png"),
+        "badlion" => include_bytes!("../../../../web/assets/bench/badlion.png"),
+        _ => return None,
+    };
+    decode_png(bytes)
+}
+
 fn found(source: &Source) -> Found {
     Found {
         id: source.source.id().to_owned(),
         label: source.label.to_owned(),
         supported: source.supported,
-        logo: source.icon.as_deref().and_then(decode_logo),
+        // The bundled logo first, so the rows look alike; else the client's own icon from this computer.
+        // Without either, the page draws a plain game icon.
+        logo: bundled_logo(source.source.id())
+            .or_else(|| source.icon.as_deref().and_then(decode_logo)),
     }
 }
 
@@ -275,6 +299,16 @@ fn row(source: &Found, entry: Option<&Entry>) -> RowData {
     }
 }
 
+/// Only clients found on this computer get a row; this line says why there is none.
+fn empty_text(view: &View, no_rows: bool) -> String {
+    match &view.sources {
+        None => "Looking for other clients…".to_owned(),
+        Some(sources) if sources.is_empty() => "No other clients found.".to_owned(),
+        Some(_) if no_rows => "Nothing new to import.".to_owned(),
+        Some(_) => String::new(),
+    }
+}
+
 fn shown(view: &View) -> Shown {
     let offers = visible_offers(view);
     let rows: Vec<RowData> = offers
@@ -295,7 +329,7 @@ fn shown(view: &View) -> Shown {
     };
     let (status, status_error) = view.status.clone().unwrap_or_default();
     Shown {
-        empty: view.sources.is_some() && rows.is_empty(),
+        empty_text: empty_text(view, rows.is_empty()),
         rows,
         status,
         status_error,
@@ -324,7 +358,7 @@ fn apply(app: &AppWindow, shown: Shown) {
         })
         .collect();
     state.set_rows(ModelRc::new(VecModel::from(rows)));
-    state.set_empty(shown.empty);
+    state.set_empty_text(shown.empty_text.into());
     state.set_status(shown.status.into());
     state.set_status_error(shown.status_error);
     state.set_busy(shown.busy);
@@ -757,8 +791,25 @@ fn fixture_found(id: &str, label: &str) -> Found {
         id: id.into(),
         label: label.into(),
         supported: true,
-        logo: None,
+        logo: bundled_logo(id),
     }
+}
+
+/// The list in Settings -> Import for the screenshot mode: two clients found, or none.
+pub fn list_fixture(app: &AppWindow, found: bool) {
+    let sources = if found {
+        vec![
+            fixture_found("lunar", "Lunar Client"),
+            fixture_found("badlion", "Badlion Client"),
+        ]
+    } else {
+        Vec::new()
+    };
+    let view = View {
+        sources: Some(sources),
+        ..View::default()
+    };
+    apply(app, shown(&view));
 }
 
 /// Puts the import into a fixed state for the screenshot mode: `import-dialog`, `import-importing`,
@@ -767,7 +818,9 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     let mut view = View {
         sources: Some(vec![
             fixture_found("lunar", "Lunar Client"),
+            fixture_found("dawn", "Dawn Client"),
             fixture_found("badlion", "Badlion Client"),
+            fixture_found("vanilla", "Minecraft Launcher"),
         ]),
         ..View::default()
     };
@@ -900,9 +953,13 @@ mod tests {
     #[test]
     fn no_clients_found_says_so() {
         let mut view = View::default();
-        assert!(!shown(&view).empty);
+        assert_eq!(shown(&view).empty_text, "Looking for other clients…");
         view.sources = Some(Vec::new());
-        assert!(shown(&view).empty);
+        assert_eq!(shown(&view).empty_text, "No other clients found.");
+        view.sources = Some(vec![fixture_found("lunar", "Lunar Client")]);
+        assert_eq!(shown(&view).empty_text, "");
+        view.dismissed.insert("lunar".into());
+        assert_eq!(shown(&view).empty_text, "Nothing new to import.");
     }
 
     #[test]

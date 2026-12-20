@@ -17,6 +17,13 @@ pub struct Source {
     pub icon: Option<String>,
 }
 
+const DISCORD_URL: &str = "https://discord.gg/nRaSdfs26F";
+
+/// Opens the Mako Discord invite in the browser so players can ask for missing clients.
+pub fn open_discord() -> std::io::Result<()> {
+    crate::crash::spawn_opener(std::ffi::OsStr::new(DISCORD_URL))
+}
+
 fn config_dir() -> Result<PathBuf, String> {
     mako_mods::config_dir().ok_or_else(|| "Could not find the Mako settings folder.".to_string())
 }

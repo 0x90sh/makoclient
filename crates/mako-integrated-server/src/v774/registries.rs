@@ -12,6 +12,12 @@ pub const PLAYER: &str = "minecraft:player";
 pub const PLAYER_KIND: i32 = 0;
 pub const ITEM: &str = "minecraft:item";
 pub const ITEM_KIND: i32 = 1;
+pub const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
+pub const EXPERIENCE_ORB_KIND: i32 = 2;
+pub const ARROW: &str = "minecraft:arrow";
+pub const ARROW_KIND: i32 = 3;
+/// The first mob in the entity type registry; the rest follow in `MobKind::ALL` order.
+pub const MOB_KIND_BASE: i32 = 4;
 
 fn flag(value: bool) -> Nbt {
     Nbt::Byte(i8::from(value))
@@ -42,6 +48,76 @@ pub fn overworld_dimension_type(dimension: Dimension) -> Nbt {
     ])
 }
 
+/// Every biome of 1.21.11 (names only: the client has the data), plains first because the
+/// generated chunks use biome 0. A shot scene that fills biomes names any of them.
+pub const BIOME_NAMES: [&str; 65] = [
+    "minecraft:plains",
+    "minecraft:badlands",
+    "minecraft:bamboo_jungle",
+    "minecraft:basalt_deltas",
+    "minecraft:beach",
+    "minecraft:birch_forest",
+    "minecraft:cherry_grove",
+    "minecraft:cold_ocean",
+    "minecraft:crimson_forest",
+    "minecraft:dark_forest",
+    "minecraft:deep_cold_ocean",
+    "minecraft:deep_dark",
+    "minecraft:deep_frozen_ocean",
+    "minecraft:deep_lukewarm_ocean",
+    "minecraft:deep_ocean",
+    "minecraft:desert",
+    "minecraft:dripstone_caves",
+    "minecraft:end_barrens",
+    "minecraft:end_highlands",
+    "minecraft:end_midlands",
+    "minecraft:eroded_badlands",
+    "minecraft:flower_forest",
+    "minecraft:forest",
+    "minecraft:frozen_ocean",
+    "minecraft:frozen_peaks",
+    "minecraft:frozen_river",
+    "minecraft:grove",
+    "minecraft:ice_spikes",
+    "minecraft:jagged_peaks",
+    "minecraft:jungle",
+    "minecraft:lukewarm_ocean",
+    "minecraft:lush_caves",
+    "minecraft:mangrove_swamp",
+    "minecraft:meadow",
+    "minecraft:mushroom_fields",
+    "minecraft:nether_wastes",
+    "minecraft:ocean",
+    "minecraft:old_growth_birch_forest",
+    "minecraft:old_growth_pine_taiga",
+    "minecraft:old_growth_spruce_taiga",
+    "minecraft:pale_garden",
+    "minecraft:river",
+    "minecraft:savanna",
+    "minecraft:savanna_plateau",
+    "minecraft:small_end_islands",
+    "minecraft:snowy_beach",
+    "minecraft:snowy_plains",
+    "minecraft:snowy_slopes",
+    "minecraft:snowy_taiga",
+    "minecraft:soul_sand_valley",
+    "minecraft:sparse_jungle",
+    "minecraft:stony_peaks",
+    "minecraft:stony_shore",
+    "minecraft:sunflower_plains",
+    "minecraft:swamp",
+    "minecraft:taiga",
+    "minecraft:the_end",
+    "minecraft:the_void",
+    "minecraft:warm_ocean",
+    "minecraft:warped_forest",
+    "minecraft:windswept_forest",
+    "minecraft:windswept_gravelly_hills",
+    "minecraft:windswept_hills",
+    "minecraft:windswept_savanna",
+    "minecraft:wooded_badlands",
+];
+
 pub fn registries(dimension: Dimension) -> Vec<Registry> {
     vec![
         Registry {
@@ -53,10 +129,13 @@ pub fn registries(dimension: Dimension) -> Vec<Registry> {
         },
         Registry {
             id: REGISTRY_BIOME.into(),
-            entries: vec![RegistryEntry {
-                id: "minecraft:plains".into(),
-                data: None,
-            }],
+            entries: BIOME_NAMES
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
         },
         Registry {
             id: REGISTRY_ENTITY_TYPE.into(),
@@ -69,7 +148,21 @@ pub fn registries(dimension: Dimension) -> Vec<Registry> {
                     id: ITEM.into(),
                     data: None,
                 },
-            ],
+                RegistryEntry {
+                    id: EXPERIENCE_ORB.into(),
+                    data: None,
+                },
+                RegistryEntry {
+                    id: ARROW.into(),
+                    data: None,
+                },
+            ]
+            .into_iter()
+            .chain(super::mobs::MobKind::ALL.iter().map(|kind| RegistryEntry {
+                id: kind.name().into(),
+                data: None,
+            }))
+            .collect(),
         },
     ]
 }

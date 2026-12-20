@@ -1,0 +1,98 @@
+{
+ "name": "banners_heads",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    9
+   ],
+   "to": [
+    12,
+    9,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock -5 4 6 minecraft:white_banner[rotation=8]{patterns:[{pattern:\"minecraft:stripe_downright\",color:\"red\"},{pattern:\"minecraft:cross\",color:\"blue\"},{pattern:\"minecraft:border\",color:\"black\"}]}",
+    "setblock -3 4 6 minecraft:red_banner[rotation=8]{patterns:[{pattern:\"minecraft:cross\",color:\"blue\"},{pattern:\"minecraft:border\",color:\"black\"},{pattern:\"minecraft:circle\",color:\"yellow\"}]}",
+    "setblock -1 4 6 minecraft:blue_banner[rotation=8]{patterns:[{pattern:\"minecraft:border\",color:\"black\"},{pattern:\"minecraft:circle\",color:\"yellow\"},{pattern:\"minecraft:stripe_downright\",color:\"red\"}]}",
+    "setblock 1 4 6 minecraft:green_banner[rotation=8]{patterns:[{pattern:\"minecraft:circle\",color:\"yellow\"},{pattern:\"minecraft:stripe_downright\",color:\"red\"},{pattern:\"minecraft:cross\",color:\"blue\"}]}",
+    "setblock 3 4 6 minecraft:black_banner[rotation=8]{patterns:[]}",
+    "setblock 5 4 6 minecraft:orange_banner[rotation=8]{patterns:[]}",
+    "setblock -5 6 8 minecraft:white_wall_banner[facing=north]{patterns:[{pattern:\"minecraft:stripe_downright\",color:\"red\"},{pattern:\"minecraft:cross\",color:\"blue\"}]}",
+    "setblock -3 6 8 minecraft:red_wall_banner[facing=north]{patterns:[{pattern:\"minecraft:cross\",color:\"blue\"},{pattern:\"minecraft:border\",color:\"black\"}]}",
+    "setblock -1 6 8 minecraft:blue_wall_banner[facing=north]{patterns:[{pattern:\"minecraft:border\",color:\"black\"},{pattern:\"minecraft:circle\",color:\"yellow\"}]}",
+    "setblock 1 6 8 minecraft:green_wall_banner[facing=north]{patterns:[{pattern:\"minecraft:circle\",color:\"yellow\"},{pattern:\"minecraft:stripe_downright\",color:\"red\"}]}",
+    "setblock 3 6 8 minecraft:black_wall_banner[facing=north]{patterns:[{pattern:\"minecraft:stripe_downright\",color:\"red\"},{pattern:\"minecraft:cross\",color:\"blue\"}]}",
+    "setblock 5 6 8 minecraft:orange_wall_banner[facing=north]{patterns:[{pattern:\"minecraft:cross\",color:\"blue\"},{pattern:\"minecraft:border\",color:\"black\"}]}",
+    "setblock -5 4 4 minecraft:skeleton_skull[rotation=8]",
+    "setblock -3 4 4 minecraft:wither_skeleton_skull[rotation=4]",
+    "setblock -1 4 4 minecraft:zombie_head[rotation=8]",
+    "setblock 1 4 4 minecraft:creeper_head[rotation=4]",
+    "setblock 3 4 4 minecraft:piglin_head[rotation=8]",
+    "setblock 5 4 4 minecraft:dragon_head[rotation=4]",
+    "setblock -3 4 8 minecraft:skeleton_wall_skull[facing=north]",
+    "setblock -1 4 8 minecraft:zombie_wall_head[facing=north]",
+    "setblock 1 4 8 minecraft:creeper_wall_head[facing=north]",
+    "setblock 3 4 8 minecraft:dragon_wall_head[facing=north]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "setblock -5 4 6 minecraft:air",
+  "setblock -3 4 6 minecraft:air",
+  "setblock -1 4 6 minecraft:air",
+  "setblock 1 4 6 minecraft:air",
+  "setblock 3 4 6 minecraft:air",
+  "setblock 5 4 6 minecraft:air",
+  "setblock -5 6 8 minecraft:air",
+  "setblock -3 6 8 minecraft:air",
+  "setblock -1 6 8 minecraft:air",
+  "setblock 1 6 8 minecraft:air",
+  "setblock 3 6 8 minecraft:air",
+  "setblock 5 6 8 minecraft:air",
+  "setblock -5 4 4 minecraft:air",
+  "setblock -3 4 4 minecraft:air",
+  "setblock -1 4 4 minecraft:air",
+  "setblock 1 4 4 minecraft:air",
+  "setblock 3 4 4 minecraft:air",
+  "setblock 5 4 4 minecraft:air",
+  "setblock -3 4 8 minecraft:air",
+  "setblock -1 4 8 minecraft:air",
+  "setblock 1 4 8 minecraft:air",
+  "setblock 3 4 8 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

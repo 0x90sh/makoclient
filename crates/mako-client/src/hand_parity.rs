@@ -40,8 +40,8 @@ fn parity_world() -> World {
         for cz in -3..=3 {
             let mut column = Column::empty();
             column.biomes = Some(Box::new([1u8; 256]));
-            for sec in 0..6 {
-                column.sections[sec] = Some(Section::empty_lit(15));
+            for section in column.sections.iter_mut().take(6) {
+                *section = Some(Section::empty_lit(15));
             }
             world.insert_column(ColumnPos { x: cx, z: cz }, column);
         }

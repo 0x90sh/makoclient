@@ -208,7 +208,9 @@ pub struct PickTarget {
     pub bounds: Aabb,
 }
 
-fn baby_metadata(name: &str, entity: &Entity) -> bool {
+/// Whether the entity is a baby (or a small armor stand) by its metadata; its hitbox is
+/// then [`mako_world_v774::sizes::baby_hitbox_scale`] of the adult one.
+pub fn baby_metadata(name: &str, entity: &Entity) -> bool {
     if name.strip_prefix("minecraft:").unwrap_or(name) == "armor_stand" {
         // 1.21.11 protocol entity metadata: armor stand index 15 bit 0x01 is Is Small.
         matches!(
@@ -241,9 +243,17 @@ impl PickTarget {
             Some(EntityDataValue::Direction(direction)) => Some(*direction),
             _ => None,
         };
+        let bounds = if crate::pose::is_posed_player(name) {
+            // A player's box follows the pose (entity data index 6) and the scale attribute.
+            let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
+            let [x, y, z] = entity.position;
+            Aabb::from_feet(x, y, z, size.width, size.height)
+        } else {
+            target_bounds(name, entity.position, baby, scale, hanging_direction)?
+        };
         Some(Self {
             id: entity.id,
-            bounds: target_bounds(name, entity.position, baby, scale, hanging_direction)?,
+            bounds,
         })
     }
 }
@@ -399,6 +409,296 @@ pub struct EntityUseState {
     /// The target already carries a passenger. `occupied_minecart` passes to the held item
     /// and offhand instead of consuming the click.
     pub occupied: bool,
+    /// The item in the hand being tried, when it is one of [`ITEM_USES`]'s items.
+    pub item: Option<&'static str>,
+}
+
+const CS: EntityUse = EntityUse::ConsumeSwing;
+const CN: EntityUse = EntityUse::ConsumeNoSwing;
+const P: EntityUse = EntityUse::Pass;
+
+/// What a right click does when a hand holds a given item: (entity type, item, result), as the
+/// real client decided it for an adult, untamed, unsaddled mob standing still
+/// (`1.21.11-entity-use`, scenarios 201 and up, Oracle traces run 50502592266). Item names are
+/// without `minecraft:`.
+pub const ITEM_USES: &[(&str, &str, EntityUse)] = &[
+    ("ocelot", "cod", CS),
+    ("ocelot", "salmon", CS),
+    ("hoglin", "crimson_fungus", CN),
+    ("hoglin", "apple", P),
+    ("zombie_villager", "golden_apple", CN),
+    ("zombie_villager", "apple", P),
+    ("bee", "honeycomb", P),
+    ("bee", "shears", P),
+    ("mule", "chest", CS),
+    ("mule", "saddle", CS),
+    ("wandering_trader", "emerald", CS),
+    ("allay", "diamond", CS),
+    ("allay", "apple", CS),
+    ("horse", "apple", CN),
+    ("horse", "sugar", CN),
+    ("horse", "hay_block", CN),
+    ("horse", "carrot", CN),
+    ("horse", "golden_carrot", CN),
+    ("pig", "brown_mushroom", P),
+    ("pig", "wheat", P),
+    ("chicken", "beetroot_seeds", CN),
+    ("chicken", "melon_seeds", CN),
+    ("wolf", "rotten_flesh", CN),
+    ("wolf", "chicken", CN),
+    ("wolf", "cooked_chicken", CN),
+    ("cat", "salmon", CS),
+    ("cat", "chicken", P),
+    ("fox", "glow_berries", CN),
+    ("fox", "apple", P),
+    ("turtle", "kelp", P),
+    ("villager", "wheat", CS),
+    ("axolotl", "salmon_bucket", P),
+    ("frog", "spider_eye", P),
+    ("sheep", "red_dye", CS),
+    ("goat", "shears", P),
+    ("llama", "wheat", CN),
+    ("camel", "sugar_cane", CN),
+    ("strider", "lead", CN),
+    ("rabbit", "golden_carrot", CN),
+    ("rabbit", "dandelion", CN),
+    ("parrot", "melon_seeds", CS),
+    ("allay", "amethyst_shard", CS),
+    ("armadillo", "spider_eye", CN),
+    ("axolotl", "tropical_fish_bucket", CN),
+    ("axolotl", "water_bucket", CS),
+    ("bee", "poppy", CN),
+    ("camel", "cactus", CN),
+    ("cat", "cod", CS),
+    ("chicken", "wheat_seeds", CN),
+    ("cow", "bucket", CS),
+    ("cow", "cow_spawn_egg", CN),
+    ("cow", "lead", CN),
+    ("cow", "name_tag", P),
+    ("cow", "shears", P),
+    ("cow", "wheat", CN),
+    ("creeper", "flint_and_steel", CS),
+    ("donkey", "chest", CS),
+    ("fox", "sweet_berries", CN),
+    ("frog", "slime_ball", CN),
+    ("goat", "bucket", CS),
+    ("goat", "wheat", CN),
+    ("horse", "golden_apple", CN),
+    ("horse", "saddle", CS),
+    ("iron_golem", "iron_ingot", P),
+    ("llama", "hay_block", CN),
+    ("mooshroom", "bowl", CS),
+    ("mooshroom", "shears", CS),
+    ("mooshroom", "wheat", CN),
+    ("nautilus", "kelp", P),
+    ("nautilus", "pufferfish_bucket", CN),
+    ("nautilus", "saddle", P),
+    ("panda", "bamboo", P),
+    ("parrot", "cookie", CS),
+    ("pig", "carrot", CN),
+    ("pig", "saddle", CS),
+    ("pig", "shears", P),
+    ("rabbit", "carrot", CN),
+    ("sheep", "bucket", P),
+    ("sheep", "lead", CN),
+    ("sheep", "shears", CN),
+    ("sheep", "wheat", CN),
+    ("sheep", "white_dye", P),
+    ("skeleton", "bow", P),
+    ("sniffer", "torchflower_seeds", CN),
+    ("snow_golem", "shears", CS),
+    ("spider", "lead", CN),
+    ("squid", "lead", CN),
+    ("strider", "warped_fungus", CN),
+    ("turtle", "seagrass", CN),
+    ("villager", "emerald", CS),
+    ("wolf", "beef", CN),
+    ("wolf", "bone", P),
+    ("wolf", "lead", CN),
+    ("zombie", "name_tag", P),
+    ("zombie_nautilus", "saddle", P),
+    ("cat", "bone", P),
+    ("chicken", "lead", CN),
+    ("cow", "apple", P),
+    ("creeper", "lead", CN),
+    ("horse", "lead", CN),
+    ("horse", "wheat", CN),
+    ("iron_golem", "lead", CN),
+    ("mooshroom", "bucket", CS),
+    ("pig", "apple", P),
+    ("pig", "lead", CN),
+    ("skeleton", "lead", CN),
+    ("snow_golem", "lead", CN),
+    ("villager", "lead", CN),
+    ("wolf", "cod", CN),
+    ("zombie", "lead", CN),
+    ("allay", "golden_apple", CS),
+    ("donkey", "golden_apple", CN),
+    ("mule", "golden_apple", CN),
+    ("allay", "beef", CS),
+    ("allay", "bone", CS),
+    ("allay", "lead", CN),
+    ("allay", "shears", CS),
+    ("allay", "water_bucket", CS),
+    ("allay", "bowl", CS),
+    ("allay", "red_dye", CS),
+    ("allay", "honeycomb", CS),
+    ("allay", "spider_eye", CS),
+    ("camel", "saddle", CS),
+    ("camel_husk", "saddle", CS),
+    ("cat", "lead", CN),
+    ("donkey", "apple", CN),
+    ("donkey", "lead", CN),
+    ("fox", "lead", CN),
+    ("goat", "lead", CN),
+    ("happy_ghast", "lead", CN),
+    ("hoglin", "lead", CN),
+    ("llama", "lead", CN),
+    ("mooshroom", "lead", CN),
+    ("mule", "wheat", CN),
+    ("mule", "carrot", CN),
+    ("mule", "sugar", CN),
+    ("nautilus", "lead", CN),
+    ("ocelot", "lead", CN),
+    ("skeleton_horse", "lead", CN),
+    ("trader_llama", "lead", CN),
+    ("zombie_villager", "lead", CN),
+    ("allay", "wheat", CS),
+    ("allay", "carrot", CS),
+    ("allay", "cod", CS),
+    ("allay", "sugar", CS),
+    ("allay", "name_tag", CS),
+    ("allay", "bucket", CS),
+    ("allay", "saddle", CS),
+    ("allay", "flint_and_steel", CS),
+    ("allay", "slime_ball", CS),
+    ("allay", "glass_bottle", CS),
+    ("armadillo", "lead", CN),
+    ("axolotl", "lead", CN),
+    ("bee", "lead", CN),
+    ("donkey", "wheat", CN),
+    ("donkey", "carrot", CN),
+    ("donkey", "sugar", CN),
+    ("frog", "lead", CN),
+    ("mule", "apple", CN),
+    ("mule", "lead", CN),
+    ("panda", "lead", CN),
+    ("parrot", "wheat_seeds", CS),
+    ("parrot", "lead", CN),
+    ("rabbit", "lead", CN),
+    ("skeleton_horse", "saddle", CS),
+    ("sniffer", "lead", CN),
+    ("strider", "saddle", CS),
+    ("trader_llama", "wheat", CN),
+    ("turtle", "lead", CN),
+    ("wandering_trader", "lead", CN),
+    ("zombie_horse", "lead", CN),
+    ("zombie_nautilus", "lead", CN),
+];
+
+/// The same for a baby mob (`1.21.11-entity-use`, scenarios 301 and up, Oracle traces run
+/// 50518267440): feeding and bucket clicks differ from the adult's.
+pub const ITEM_USES_BABY: &[(&str, &str, EntityUse)] = &[
+    ("armadillo", "spider_eye", CS),
+    ("axolotl", "tropical_fish_bucket", CS),
+    ("axolotl", "water_bucket", CS),
+    ("bee", "poppy", CS),
+    ("camel", "cactus", CN),
+    ("cat", "bone", P),
+    ("cat", "cod", CS),
+    ("cat", "white_dye", P),
+    ("chicken", "lead", CN),
+    ("chicken", "wheat_seeds", CS),
+    ("cow", "apple", P),
+    ("cow", "bucket", P),
+    ("cow", "cow_spawn_egg", CN),
+    ("cow", "lead", CN),
+    ("cow", "name_tag", P),
+    ("cow", "shears", P),
+    ("cow", "wheat", CS),
+    ("donkey", "chest", CS),
+    ("fox", "sweet_berries", CS),
+    ("goat", "bucket", P),
+    ("goat", "wheat", CS),
+    ("horse", "golden_apple", CN),
+    ("horse", "lead", CN),
+    ("horse", "saddle", CS),
+    ("horse", "wheat", CN),
+    ("llama", "hay_block", CN),
+    ("mooshroom", "bowl", P),
+    ("mooshroom", "bucket", P),
+    ("mooshroom", "shears", P),
+    ("mooshroom", "wheat", CS),
+    ("nautilus", "kelp", P),
+    ("nautilus", "pufferfish_bucket", CS),
+    ("nautilus", "saddle", P),
+    ("panda", "bamboo", CN),
+    ("pig", "apple", P),
+    ("pig", "carrot", CS),
+    ("pig", "lead", CN),
+    ("pig", "saddle", P),
+    ("pig", "shears", P),
+    ("rabbit", "carrot", CS),
+    ("sheep", "bucket", P),
+    ("sheep", "lead", CN),
+    ("sheep", "shears", CN),
+    ("sheep", "wheat", CS),
+    ("sheep", "white_dye", P),
+    ("sniffer", "torchflower_seeds", CS),
+    ("squid", "lead", CN),
+    ("strider", "warped_fungus", CS),
+    ("turtle", "seagrass", CS),
+    ("villager", "emerald", CS),
+    ("villager", "lead", CN),
+    ("wolf", "beef", CS),
+    ("wolf", "bone", P),
+    ("wolf", "cod", CS),
+    ("wolf", "lead", CN),
+    ("wolf", "white_dye", P),
+    ("zombie", "lead", CN),
+    ("zombie", "name_tag", P),
+];
+
+/// The same for a tamed horse, donkey or llama (run 50518267440) and an owned wolf, cat or
+/// parrot (run 50538887815; the real client's own wolf, cat or parrot, tamed with its owner set to the player).
+pub const ITEM_USES_TAMED: &[(&str, &str, EntityUse)] = &[
+    ("wolf", "bone", CS),
+    ("wolf", "beef", CN),
+    ("wolf", "lead", CN),
+    ("wolf", "cod", CN),
+    ("wolf", "white_dye", CS),
+    ("cat", "cod", CN),
+    ("cat", "bone", CS),
+    ("cat", "lead", CN),
+    ("cat", "white_dye", CS),
+    ("parrot", "cookie", CS),
+    ("parrot", "white_dye", P),
+    ("parrot", "lead", CN),
+    ("donkey", "chest", CS),
+    ("horse", "golden_apple", CN),
+    ("horse", "lead", CN),
+    ("horse", "saddle", CS),
+    ("horse", "wheat", CN),
+    ("llama", "hay_block", CN),
+];
+
+/// The static name of a held item that [`ITEM_USES`] knows (for [`EntityUseState::item`]).
+pub fn entity_use_item(name: &str) -> Option<&'static str> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    ITEM_USES
+        .iter()
+        .chain(ITEM_USES_BABY)
+        .chain(ITEM_USES_TAMED)
+        .map(|(_, item, _)| *item)
+        .find(|item| *item == short)
+}
+
+/// The bit of entity data index 17 that says "tame".
+fn tame_bit(name: &str) -> i8 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "wolf" | "cat" | "parrot" => 0x04,
+        _ => 0x02,
+    }
 }
 
 impl EntityUseState {
@@ -421,12 +721,15 @@ impl EntityUseState {
                 entity.metadata.get(&9),
                 Some(EntityDataValue::ItemStack(stack)) if !stack.is_empty()
             ),
+            // Horses keep "tame" in bit 0x02 of index 17; wolves, cats and parrots in 0x04.
             tamed: matches!(
                 entity.metadata.get(&17),
-                Some(EntityDataValue::Byte(flags)) if flags & 0x02 != 0
+                Some(EntityDataValue::Byte(flags))
+                    if flags & tame_bit(name) != 0
             ),
             baby: baby_metadata(name, entity),
             occupied: !entity.passengers.is_empty(),
+            item: None,
         }
     }
 }
@@ -442,6 +745,32 @@ impl EntityUse {
     /// different result.
     pub fn of_state(name: &str, state: EntityUseState) -> Self {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        // An empty hand on the player's own wolf or cat sits it down (`owned_wolf_empty`).
+        if state.tamed
+            && !state.baby
+            && !state.sneaking
+            && !state.held_item
+            && matches!(short, "wolf" | "cat")
+        {
+            return Self::ConsumeSwing;
+        }
+        if !state.sneaking
+            && let Some(item) = state.item
+        {
+            let table = if state.baby {
+                ITEM_USES_BABY
+            } else if state.tamed {
+                ITEM_USES_TAMED
+            } else {
+                ITEM_USES
+            };
+            if let Some((_, _, result)) = table
+                .iter()
+                .find(|(mob, held, _)| *mob == short && *held == item)
+            {
+                return *result;
+            }
+        }
         let chest_boat = short.ends_with("_chest_boat") || short == "bamboo_chest_raft";
         let plain_boat = (short.ends_with("_boat") && !chest_boat) || short == "bamboo_raft";
         match short {

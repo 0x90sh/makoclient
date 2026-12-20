@@ -1,0 +1,25 @@
+# Hold a shield while the target hits: standing, walking, strafing, sneaking and sprint-jumping.
+# target: attack
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot iron_sword 1
+3
+chat /item replace entity Bot weapon.offhand with shield
+10
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+190
+1 slot=0
+repeat 3
+1 aim=player rclick rhold
+40 aim=player rhold
+1 aim=player rhold forward
+20 aim=player rhold forward
+20 aim=player rhold left
+20 aim=player rhold sneak
+20 aim=player rhold forward sprint jump
+10 aim=player
+end

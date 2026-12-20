@@ -1,5 +1,6 @@
-import { Theme } from "theme.slint";
-import { Pressable } from "pressable.slint";
+import { Theme, ThemeArt } from "theme.slint";
+import { StudioPart, PickZone } from "pick.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
 
 export struct AccountEntry {
     uuid: string,
@@ -87,7 +88,7 @@ export component AccountChip inherits Rectangle {
             text: root.label;
             max-width: 10 * Theme.rem;
             overflow: elide;
-            color: touch.has-hover || root.open ? Theme.text : Theme.soft;
+            color: touch.has-hover || root.open ? ThemeArt.bar.text : ThemeArt.bar.soft;
             font-size: 0.875 * Theme.rem;
             font-weight: Theme.semibold;
             vertical-alignment: center;
@@ -100,7 +101,7 @@ export component AccountChip inherits Rectangle {
                 x: -1px;
                 y: (parent.height - self.height) / 2;
                 commands: "m7 10 5 5 5-5";
-                stroke: Theme.muted;
+                stroke: ThemeArt.bar.muted;
             }
         }
     }
@@ -108,6 +109,11 @@ export component AccountChip inherits Rectangle {
     touch := Pressable {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+
+    PickZone {
+        part: StudioPart.buttons;
+        level: 3;
     }
 }
 
@@ -333,16 +339,10 @@ export component SignInDialog inherits Rectangle {
         clicked => { root.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            root.close();
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             width: min(26 * Theme.rem, root.width - 48px);

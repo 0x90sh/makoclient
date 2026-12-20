@@ -1,0 +1,13 @@
+# Jump-hit the target for critical hits.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+repeat 15
+1 jump aim=player forward
+11 aim=player forward lclick=5
+9 aim=player
+end

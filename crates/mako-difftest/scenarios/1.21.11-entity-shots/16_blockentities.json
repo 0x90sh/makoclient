@@ -1,0 +1,253 @@
+{
+ "name": "blockentities",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    9
+   ],
+   "to": [
+    12,
+    9,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    4
+   ],
+   "to": [
+    6,
+    4,
+    4
+   ],
+   "state": "minecraft:chest[facing=north,type=single]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    4,
+    4
+   ],
+   "state": "minecraft:chest[facing=north,type=left]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:chest[facing=north,type=right]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:ender_chest[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:trapped_chest[facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    4
+   ],
+   "to": [
+    -2,
+    4,
+    4
+   ],
+   "state": "minecraft:purple_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:red_bed[facing=east,part=foot]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -4,
+    4,
+    4
+   ],
+   "state": "minecraft:red_bed[facing=east,part=head]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    7
+   ],
+   "to": [
+    6,
+    4,
+    7
+   ],
+   "state": "minecraft:oak_sign[rotation=8]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    7
+   ],
+   "to": [
+    2,
+    4,
+    7
+   ],
+   "state": "minecraft:skeleton_skull[rotation=8]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    7
+   ],
+   "to": [
+    0,
+    4,
+    7
+   ],
+   "state": "minecraft:zombie_head[rotation=8]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    7
+   ],
+   "to": [
+    -2,
+    4,
+    7
+   ],
+   "state": "minecraft:creeper_head[rotation=8]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    7
+   ],
+   "to": [
+    -4,
+    4,
+    7
+   ],
+   "state": "minecraft:dragon_head[rotation=8]"
+  },
+  {
+   "from": [
+    6,
+    6,
+    8
+   ],
+   "to": [
+    6,
+    6,
+    8
+   ],
+   "state": "minecraft:oak_wall_sign[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    6,
+    8
+   ],
+   "to": [
+    0,
+    6,
+    8
+   ],
+   "state": "minecraft:skeleton_wall_skull[facing=north]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock 4 4 7 minecraft:white_banner[rotation=8]{}",
+    "setblock -6 6 8 minecraft:red_wall_banner[facing=north]{}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "setblock 4 4 7 minecraft:air",
+  "setblock -6 6 8 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

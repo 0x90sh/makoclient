@@ -1,0 +1,66 @@
+{
+ "name": "place_oak_planks",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "held_state": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_planks",
+   "count": 16
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 39.0075
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 0.0,
+   "pitch": 39.0075
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 39.0075
+  }
+ ],
+ "received_wire": true
+}

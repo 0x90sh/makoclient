@@ -1,0 +1,169 @@
+{
+  "harness_gamma": 0.5,
+ "name": "tag_light",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -3
+   ],
+   "to": [
+    10,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    9,
+    -3
+   ],
+   "to": [
+    10,
+    9,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -3
+   ],
+   "to": [
+    -10,
+    8,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -3
+   ],
+   "to": [
+    10,
+    8,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -3
+   ],
+   "to": [
+    9,
+    8,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    14
+   ],
+   "to": [
+    9,
+    8,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    4
+   ],
+   "to": [
+    -8,
+    6,
+    7
+   ],
+   "state": "minecraft:glowstone"
+  }
+ ],
+ "cleanup": [
+  "team remove hid"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "team add hid",
+    "team modify hid nametagVisibility always"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Light00",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Light01",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Light02",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Light03",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Light04",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Light00 -6 4 5.5 180 0",
+    "tp Light01 -3.5 4 5.5 180 0",
+    "tp Light02 -1 4 5.5 180 0",
+    "tp Light03 1.5 4 5.5 180 0",
+    "tp Light04 4 4 5.5 180 0"
+   ]
+  }
+ ]
+}

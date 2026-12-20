@@ -1,0 +1,47 @@
+{
+ "name": "effect_particles",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "effect give @p minecraft:speed 1000 0 false",
+    "effect give @p minecraft:regeneration 1000 0 true"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "effect clear @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  }
+ ]
+}

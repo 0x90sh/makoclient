@@ -35,15 +35,26 @@ struct Dig {
     /// resume, even when the same block is targeted again, until the attack key is released
     /// (`retarget_air_abort` and `suspend_resume_same` oracle traces).
     suspended: bool,
+    /// Whether the real client's `isDestroying` is set. A dig that picks up a block the
+    /// client just broke (the server refused it, or put another block there) adds progress
+    /// and can finish, but was never started with a packet and is not aborted either.
+    active: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Interactor {
     sequence: i32,
     digging: Option<Dig>,
+    /// The block the last finished dig broke. The real client keeps it as its destroy target
+    /// after the break, and a held attack key that finds a block there again once the delay
+    /// is over goes on digging it without a Start Destroy Block
+    /// (`refuse_break_bedrock` oracle trace).
+    broke: Option<BlockPos>,
     destroy_delay: u8,
     selected_slot: i16,
     cooldown: AttackCooldown,
+    /// Attacks and misses so far; the first-person hand restarts its charge on each.
+    attacks: u32,
 }
 
 impl Default for Interactor {
@@ -63,9 +74,11 @@ impl Interactor {
         Self {
             sequence,
             digging: None,
+            broke: None,
             destroy_delay: 0,
             selected_slot: 0,
             cooldown: AttackCooldown::default(),
+            attacks: 0,
         }
     }
 
@@ -84,6 +97,11 @@ impl Interactor {
     /// held item's attack speed one tick after a slot change.
     pub fn set_attack_speed(&mut self, attack_speed: f64) {
         self.cooldown.attack_speed = attack_speed;
+    }
+
+    /// How many attacks and misses the attack key has made.
+    pub fn attacks(&self) -> u32 {
+        self.attacks
     }
 
     /// The attack charge from 0 to 1, as the attack indicator and the server see it.
@@ -107,6 +125,12 @@ impl Interactor {
     /// The block being dug and its break progress from 0 to 1.
     pub fn dig_progress(&self) -> Option<(BlockPos, f32)> {
         self.digging.map(|dig| (dig.pos, dig.progress.min(1.0)))
+    }
+
+    /// Whether a dig was started with a packet and is still going (the real client's
+    /// `isDestroying`), as opposed to one that picked up the block just broken.
+    pub fn is_destroying(&self) -> bool {
+        self.digging.is_some_and(|dig| dig.active)
     }
 
     /// Ticks left before a finished or creative break lets the next block start.
@@ -153,7 +177,7 @@ impl Interactor {
 
     fn abort(&mut self, face: Direction) -> Option<InteractionPacket> {
         let dig = self.digging.take()?;
-        Some(Self::cancel_action(dig.pos, face))
+        dig.active.then(|| Self::cancel_action(dig.pos, face))
     }
 
     /// Starts breaking a block. START goes before the swing. A block whose first progress
@@ -178,7 +202,9 @@ impl Interactor {
                 face: hit.face,
                 progress: 0.0,
                 suspended: false,
+                active: true,
             });
+            self.broke = None;
         }
         out.push(start);
         out.push(self.swing());
@@ -198,6 +224,7 @@ impl Interactor {
     ) {
         if let Some(entity) = entity {
             self.cooldown.reset();
+            self.attacks = self.attacks.wrapping_add(1);
             out.push(InteractionPacket::Attack(Interact {
                 target: entity.id,
                 kind: InteractKind::Attack,
@@ -209,6 +236,7 @@ impl Interactor {
         match hit {
             None => {
                 self.cooldown.reset();
+                self.attacks = self.attacks.wrapping_add(1);
                 out.push(self.swing());
             }
             Some(hit) => {
@@ -219,7 +247,7 @@ impl Interactor {
                     Some(dig) if dig.suspended => {}
                     // A repeated click on the same in-progress block swings but does not
                     // restart its progress (`jump_click_hand_dirt` tick 1).
-                    Some(dig) if dig.pos == pos => out.push(self.swing()),
+                    Some(dig) if dig.active && dig.pos == pos => out.push(self.swing()),
                     Some(_) => {
                         if let Some(packet) = self.abort(hit.face) {
                             out.push(packet);
@@ -264,6 +292,15 @@ impl Interactor {
             return;
         }
         match self.digging {
+            None if self.broke == Some(pos) => {
+                self.digging = Some(Dig {
+                    pos,
+                    face: hit.face,
+                    progress: 0.0,
+                    suspended: false,
+                    active: false,
+                });
+            }
             None => {
                 // An automatic start after the delay does not add progress until the next
                 // tick (`finish_delay_hand_dirt` tick 20).
@@ -285,6 +322,7 @@ impl Interactor {
         if dig.progress >= 1.0 {
             let face = dig.face;
             self.digging = None;
+            self.broke = Some(pos);
             self.destroy_delay = DESTROY_DELAY_TICKS;
             // STOP goes before the swing on the finishing tick (`finish_delay_hand_dirt`
             // tick 14); every unfinished digging tick only swings.
@@ -609,6 +647,32 @@ mod tests {
         assert_eq!(stop.sequence, 2);
         assert_eq!(interactor.dig_progress(), None);
         assert!(interactor.release_attack().is_empty());
+    }
+
+    #[test]
+    fn a_block_that_is_still_there_after_the_delay_is_dug_again_without_a_start() {
+        // The server refused the break: the same block is under the crosshair again.
+        let target = hit(1, -61, 1, Direction::Up);
+        let mut interactor = Interactor::new();
+        press_packets(&mut interactor, None, Some(&target), false, false, 0.5);
+        continue_packets(&mut interactor, Some(&target), false, 0.5);
+        let packets = continue_packets(&mut interactor, Some(&target), false, 0.5);
+        assert_eq!(statuses(&packets), [ACTION_STOP_DESTROY]);
+        for _ in 0..DESTROY_DELAY_TICKS {
+            let packets = continue_packets(&mut interactor, Some(&target), false, 0.5);
+            assert_eq!(kinds(&packets), ["swing"]);
+        }
+        // No Start Destroy Block, and the dig is not "destroying", but it adds progress.
+        let packets = continue_packets(&mut interactor, Some(&target), false, 0.25);
+        assert_eq!(kinds(&packets), ["swing"]);
+        assert!(!interactor.is_destroying());
+        assert_eq!(interactor.dig_progress().map(|(_, p)| p), Some(0.25));
+        // Letting go sends no abort for a dig that was never started.
+        assert!(interactor.release_attack().is_empty());
+        // A new click starts normally.
+        let packets = press_packets(&mut interactor, None, Some(&target), false, false, 0.25);
+        assert_eq!(statuses(&packets), [ACTION_START_DESTROY]);
+        assert!(interactor.is_destroying());
     }
 
     #[test]

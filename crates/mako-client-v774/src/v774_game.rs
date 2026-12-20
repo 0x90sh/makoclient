@@ -1,0 +1,6867 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use glam::{DVec3, Vec3};
+use mako_assets::{
+    AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
+};
+use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
+use mako_protocol::Packet;
+use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
+use mako_protocol::v774::entities::serverbound::{CloseContainer, HashedSlot, PlayerAction};
+use mako_protocol::v774::hud::clientbound::LevelEvent;
+use mako_protocol::v774::metadata::ParticleData;
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::BlockPos;
+use mako_protocol::v774::play::clientbound::SyncPosition;
+use mako_protocol::v774::play::serverbound::PickItemFromBlock;
+use mako_protocol::v774::screens::DialogRef;
+use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
+use mako_render::first_person::Bobbing;
+use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
+use mako_render::v774::biome_tint;
+use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
+use mako_world::SectionPos;
+use mako_world_v774::{
+    BlockRegistry, BlockState, Dimension, ItemRegistry, MotionEvent, RegistryLookups, World,
+};
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
+
+use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
+use crate::game_options::{GameOptions, Particles, SmoothLighting};
+use crate::keybinds::{Action, Bind};
+use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
+use crate::net_types::{Target, parse_uuid};
+use crate::v774_chat::{
+    ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
+};
+use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
+use crate::v774_controls::Controls;
+use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
+use crate::v774_creative::Creative;
+use crate::v774_death::Death;
+use crate::v774_debug::{self, DebugScreen};
+use crate::v774_displays::{DisplayScene, Displays};
+use crate::v774_effects::{self, Effects};
+use crate::v774_hand::{Hand, HandItem, HandScene};
+use crate::v774_hud::{
+    AttackIndicator, Backdrop, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon,
+    SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
+};
+use crate::v774_hud_mods::{self, ModHud, ModInput};
+use crate::v774_hurt::HurtView;
+use crate::v774_icons::ItemIcons;
+use crate::v774_item_name;
+use crate::v774_join;
+use crate::v774_level_events::LevelEvents;
+use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
+use crate::v774_more_particles::ItemTexture;
+use crate::v774_motion_sounds::{self, Chime};
+use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
+use crate::v774_overlay;
+use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
+use crate::v774_packs;
+use crate::v774_particles::{self, BlockParticles, Texture};
+use crate::v774_pause::{Pause, PauseAction};
+use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
+use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
+use crate::v774_settings::{self, ModernBind, Setting};
+use crate::v774_sign_text::{SignScene, SignTexts};
+use crate::v774_sounds::Sounds;
+use crate::v774_view::{Perspective, view_for};
+use crate::v774_weather::Weather;
+use crate::v774_worlds::{WorldAction, WorldScreen};
+
+/// A loyalty trident starting back plays this sound at volume 10, on the client
+/// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
+const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
+const TRIDENT_RETURN_VOLUME: f32 = 10.0;
+
+/// The id of the offline player `MakoOracle` (the oracle runs with `--username MakoOracle`) the oracle client plays as: the player a build
+/// without a session is drawn as, so its default skin is the real one's.
+const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
+
+mod banners;
+mod dirty;
+pub(crate) mod entities;
+mod lids;
+mod maps;
+mod signs;
+mod skulls;
+use dirty::DirtyQueue;
+use entities::EntitiesV774Client;
+pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
+
+pub const VERSION_ID: &str = "1.21.11";
+// Player Action statuses (minecraft-data pc/1.21.11).
+const OUTSIDE_WINDOW: i16 = -999;
+const ACTION_DROP_STACK: i32 = 3;
+const ACTION_DROP_ITEM: i32 = 4;
+const ACTION_SWAP_HANDS: i32 = 6;
+const WRITABLE_BOOK: &str = "minecraft:writable_book";
+const OFF_HAND_MENU_INDEX: usize = 45;
+const OFF_HAND_SLOT: i32 = 40;
+const EYE_HEIGHT: f64 = 1.62;
+const FLY_SPEED: f32 = 10.0;
+const FAST_FLY_FACTOR: f32 = 4.0;
+const MESH_BUDGET: Duration = Duration::from_millis(4);
+const MAX_EVENTS_PER_FRAME: usize = 512;
+const MAX_PITCH_DEGREES: f32 = 89.0;
+const TICKS_PER_SECOND: f64 = 20.0;
+const DEFAULT_RENDER_DISTANCE: u32 = 8;
+const GAME_MODE_CREATIVE: i8 = 1;
+const PARTICLE_TICK: f32 = 0.05;
+const MAX_PARTICLE_TICKS: u32 = 3;
+const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
+const OWN_BREAK_ECHO: Duration = Duration::from_secs(1);
+const HIT_SOUND_TICKS: u32 = 4;
+const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
+const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
+/// Entity Event 35: the totem of undying pops.
+const ENTITY_EVENT_TOTEM: i8 = 35;
+const ENTITY_EVENT_OP_FIRST: i8 = 24;
+const ENTITY_EVENT_OP_LAST: i8 = 28;
+/// The permission level that lets a player use game master blocks (Wiki: Permission level).
+/// The "Operator Items Tab" option of the real client, off by default.
+const OPERATOR_ITEMS_TAB: bool = false;
+const OPERATOR_LEVEL: i8 = 2;
+const LEVEL_EVENT_RECORD_START: i32 = 1010;
+const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
+const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
+
+pub enum NetMessage {
+    Event(Box<PlayEvent>),
+    Dimension(Dimension),
+    /// The dimension type's `ultrawarm` flag, sent before the Join Game or Respawn it belongs to.
+    Ultrawarm(bool),
+    Registries(Box<RegistryLookups>),
+    ChatTypes(Vec<ChatFormat>),
+    Closed(String),
+}
+
+pub struct Assets {
+    registry: BlockRegistry,
+    physics: BlockPhysicsTable,
+    items: ItemRegistry,
+    models: ModelSetV774,
+    atlas: BlockAtlas,
+    /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
+    animations: Vec<mako_assets::TileAnimation>,
+    tiles: Vec<[f32; 4]>,
+    sprites: SpriteSheet,
+    icons: ItemIcons,
+    containers: ContainerTextures,
+    language: std::collections::HashMap<String, String>,
+    entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
+    /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
+    default_faces: Vec<(usize, mako_assets::Image)>,
+    particle_sheet: mako_assets::Image,
+    /// The enchantment glint picture the GUI draws over enchanted items.
+    glint: Option<mako_assets::Image>,
+    weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
+    underwater: Option<mako_assets::Image>,
+    /// The darkness vignette (`textures/misc/vignette.png`).
+    vignette: Option<mako_assets::Image>,
+    label_font: Option<mako_assets::Image>,
+    text_font: Option<Arc<mako_render::McFont>>,
+    fire: Option<entities::FireAnimation>,
+    /// The resource packs these assets were built with.
+    stamp: v774_packs::Stamp,
+}
+
+pub struct Net {
+    /// What the configuration state decided about server resource packs.
+    pub packs: ConfigPacks,
+    rx: Receiver<NetMessage>,
+    sender: PlaySender,
+}
+
+/// How the 1.21.11 window starts: joining a server, or the singleplayer world
+/// screen. `Singleplayer` carries the player's name and session for joining
+/// the local world.
+pub enum Start {
+    Connect(Target),
+    Singleplayer(Target),
+    /// Joined already: the title screen connected on a worker thread.
+    Connected(Target, Net),
+}
+
+/// Why a game hosted by the title screen wants to end.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// Back to the title screen, with the disconnect reason to show.
+    Menu(Option<String>),
+    Quit,
+}
+
+/// Keeps the cartography table's map picture in the GUI atlas current: the map in its first
+/// slot, drawn again only when that map's data changed.
+fn refresh_map_preview(
+    world: &World,
+    maps: &maps::MapStore,
+    containers: &mut ContainerScreen,
+    textures: &ContainerTextures,
+    shown: &mut Option<(i32, u32)>,
+    renderer: &Renderer,
+) {
+    let slot = |menu: usize| world.inventory.menu_slot(menu);
+    let map_id = slot(0)
+        .filter(|stack| !stack.is_empty())
+        .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:filled_map"))
+        .and_then(|stack| {
+            stack.added.iter().find_map(|c| match c {
+                mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                _ => None,
+            })
+        });
+    let paper = slot(1).is_some_and(|stack| {
+        !stack.is_empty() && world.item_name(stack.item_id) == Some("minecraft:paper")
+    });
+    let Some((id, entry)) = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry))) else {
+        containers.set_map_shown(None);
+        return;
+    };
+    // A locked map cannot be made larger: the table shows the error mark over the arrow.
+    containers.set_map_shown(Some(entry.locked && paper));
+    if *shown != Some((id, entry.revision)) {
+        *shown = Some((id, entry.revision));
+        textures.write_dynamic(
+            renderer,
+            crate::v774_containers::Background::MapPreview,
+            &entry.image(),
+        );
+    }
+}
+
+/// The pattern a banner layer names, by its short texture name.
+fn layer_pattern_name(
+    world: &World,
+    layer: &mako_protocol::v774::slot::BannerPatternLayer,
+) -> Option<String> {
+    use mako_protocol::v774::slot::RegistryHolder;
+    let name = match &layer.pattern {
+        RegistryHolder::Registry(id) => world.registries.name("minecraft:banner_pattern", *id)?,
+        RegistryHolder::Direct(data) => data.asset_id.as_str(),
+    };
+    Some(name.strip_prefix("minecraft:").unwrap_or(name).to_string())
+}
+
+/// The dev shot harness has no server to craft the loom's result: this fills the result slot
+/// with the banner plus the pattern chosen on the loom, like the real menu does.
+#[cfg(feature = "dev")]
+fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
+    use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder};
+    let Some(open) = world.inventory.open_container.as_ref() else {
+        return;
+    };
+    let mut chosen = open.properties.get(&0).copied().unwrap_or(-1);
+    // The real menu picks the only pattern a pattern item offers by itself.
+    if chosen < 0 && containers.loom_pattern(1).is_none() && containers.loom_pattern(0).is_some() {
+        chosen = 0;
+        if let Some(open) = world.inventory.open_container.as_mut() {
+            open.properties.insert(0, 0);
+        }
+    }
+    let Some(open) = world.inventory.open_container.as_ref() else {
+        return;
+    };
+    let pattern = usize::try_from(chosen)
+        .ok()
+        .and_then(|index| containers.loom_pattern(index));
+    let (Some(banner), Some(dye)) = (open.slots.first(), open.slots.get(1)) else {
+        return;
+    };
+    let dye = world
+        .item_name(dye.item_id)
+        .and_then(|name| name.strip_prefix("minecraft:"))
+        .and_then(|name| name.strip_suffix("_dye"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|d| *d == colour)
+        });
+    let result = match (pattern, dye) {
+        (Some(pattern), Some(dye)) if !banner.is_empty() => {
+            let mut stack = banner.clone();
+            stack.count = 1;
+            let mut layers = stack
+                .added
+                .iter()
+                .find_map(|c| match c {
+                    DataComponent::BannerPatterns(layers) => Some(layers.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            layers.push(BannerPatternLayer {
+                pattern: RegistryHolder::Registry(pattern),
+                color: dye as i32,
+            });
+            stack
+                .added
+                .retain(|c| !matches!(c, DataComponent::BannerPatterns(_)));
+            stack.added.push(DataComponent::BannerPatterns(layers));
+            stack
+        }
+        _ => Default::default(),
+    };
+    if let Some(open) = world.inventory.open_container.as_mut()
+        && open.slots.len() > 3
+    {
+        open.slots[3] = result;
+    }
+}
+
+/// Where the GUI player model stands and how it looks: the inventory's preview or the paper doll.
+#[derive(Clone, Copy)]
+struct PreviewPlace {
+    /// The feet, in logical GUI pixels.
+    at: (f32, f32),
+    /// The mouse's offset from the look point, in whole GUI pixels (what turns the model).
+    look: (f32, f32),
+    /// Pixels per model block.
+    scale: f32,
+}
+
+struct PreviewInput {
+    place: Option<PreviewPlace>,
+    uuid: u128,
+}
+
+/// Keeps the GUI player model current (inventory preview, paper doll). It is a GPU model drawn
+/// with the GUI projection (the world's own player mesh); its quads are rebuilt only when the
+/// skin, the armour, the look or the scale change, and nothing is drawn otherwise.
+fn refresh_player_preview(
+    input: PreviewInput,
+    world: &World,
+    entities: &mut entities::EntitiesV774Client,
+    last: &mut u64,
+    renderer: &mut Renderer,
+) {
+    use std::hash::{Hash, Hasher};
+    let Some(place) = input.place else {
+        if *last != 0 {
+            *last = 0;
+            renderer.set_gui_v774_at(None);
+            renderer.gui_v774_mut().clear();
+        }
+        return;
+    };
+    let (slot, model) = entities.own_skin(world, input.uuid);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (
+        slot,
+        model == mako_world::SkinModel::Slim,
+        place.look.0 as i32,
+        place.look.1 as i32,
+        place.scale.to_bits(),
+    )
+        .hash(&mut hasher);
+    for menu in (5..9).chain(std::iter::once(
+        36 + usize::from(world.inventory.held_slot).min(8),
+    )) {
+        world
+            .inventory
+            .player_slots
+            .get(menu)
+            .filter(|stack| !stack.is_empty())
+            .map(|stack| (stack.item_id, stack.added.len()))
+            .hash(&mut hasher);
+    }
+    let key = hasher.finish() | 1;
+    renderer.set_gui_v774_at(Some(place.at));
+    if key == *last {
+        return;
+    }
+    *last = key;
+    let tilt = mako_render::player_model::InventoryLook::new(place.look.0, place.look.1);
+    let matrix = mako_render::player_model::inventory_matrix(0.0, 0.0, place.scale, tilt);
+    entities.fill_inventory_player(world, input.uuid, tilt, matrix, renderer.gui_v774_mut());
+}
+
+/// Keeps the smithing table's armor stand picture current: it wears what the result slot
+/// holds and is redrawn only when that item changes.
+fn refresh_smithing_stand(
+    world: &World,
+    textures: &ContainerTextures,
+    shown: &mut i64,
+    renderer: &Renderer,
+) {
+    use mako_protocol::v774::slot::{DataComponent, RegistryHolder};
+    let stack = world
+        .inventory
+        .menu_slot(3)
+        .filter(|stack| !stack.is_empty());
+    let result = stack.map_or(-1, |stack| stack.item_id);
+    let dye = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::DyedColor(rgb) => Some(*rgb),
+            _ => None,
+        })
+    });
+    // The trim's pattern and material names: a registry id or a direct entry.
+    let trim = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::Trim(trim) => {
+                let pattern = match &trim.pattern {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_pattern", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_id.clone(),
+                };
+                let material = match &trim.material {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_material", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_base.clone(),
+                };
+                Some((
+                    pattern
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&pattern)
+                        .to_string(),
+                    material
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&material)
+                        .to_string(),
+                ))
+            }
+            _ => None,
+        })
+    });
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (dye, &trim).hash(&mut hasher);
+        i64::from(result) ^ ((hasher.finish() >> 24) as i64) << 24
+    };
+    if *shown == key {
+        return;
+    }
+    *shown = key;
+    let Ok(dir) = MinecraftDir::locate() else {
+        return;
+    };
+    let Ok(mut jar) = dir.version(VERSION_ID) else {
+        return;
+    };
+    let mut load = |path: &str| {
+        jar.read(path)
+            .ok()
+            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+    };
+    let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
+        return;
+    };
+    let item_name = (result >= 0).then(|| world.item_name(result)).flatten();
+    let armour = item_name.and_then(crate::v774_gui_stand::armour_of);
+    let mut layers: Vec<(
+        mako_render::v774::mob_models::ArmourPiece,
+        mako_assets::Image,
+    )> = Vec::new();
+    if let Some((piece, kind, path)) = &armour {
+        let leather = path.ends_with("/leather.png");
+        if let Some(base) = load(path) {
+            if leather {
+                // Leather is tinted by its dye (the default brown when undyed) and has an
+                // untinted overlay layer.
+                let colour = dye.unwrap_or(crate::v774_gui_stand::LEATHER_DEFAULT);
+                layers.push((*piece, crate::v774_gui_stand::tint(&base, colour)));
+                let overlay = path.replace("/leather.png", "/leather_overlay.png");
+                if let Some(overlay) = load(&overlay) {
+                    layers.push((*piece, overlay));
+                }
+            } else {
+                layers.push((*piece, base));
+            }
+        }
+        if let Some((pattern, material)) = &trim {
+            let worn_material = path
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.strip_suffix(".png"))
+                .unwrap_or("");
+            // The same material as the armour uses its darker palette.
+            let palette =
+                if worn_material == material || (worn_material == "gold" && material == "gold") {
+                    format!("{material}_darker")
+                } else {
+                    material.clone()
+                };
+            let folder = if *kind == "humanoid_leggings" {
+                "humanoid_leggings"
+            } else {
+                "humanoid"
+            };
+            let base = "assets/minecraft/textures/trims/";
+            if let (Some(grey), Some(key), Some(colours)) = (
+                load(&format!("{base}entity/{folder}/{pattern}.png")),
+                load(&format!("{base}color_palettes/trim_palette.png")),
+                load(&format!("{base}color_palettes/{palette}.png")),
+            ) {
+                layers.push((
+                    *piece,
+                    crate::v774_gui_stand::recolour(&grey, &key, &colours),
+                ));
+            }
+        }
+    }
+    let worn: Vec<_> = layers
+        .iter()
+        .map(|(piece, texture)| crate::v774_gui_stand::Worn {
+            piece: *piece,
+            texture,
+        })
+        .collect();
+    let picture = crate::v774_gui_stand::render(&wood, &worn);
+    textures.write_dynamic(
+        renderer,
+        crate::v774_containers::Background::SmithingStand,
+        &picture,
+    );
+}
+
+/// Keeps the loom's flags in the GUI atlas current: its visible patterns on a gray banner and
+/// the banner in the result slot, redrawn only when one of them changed.
+fn refresh_loom_flags(
+    world: &World,
+    containers: &ContainerScreen,
+    banners: &mut banners::Banners,
+    textures: &ContainerTextures,
+    shown: &mut u64,
+    renderer: &Renderer,
+) {
+    use std::hash::{Hash, Hasher};
+    const GRAY: usize = 7;
+    let result = world
+        .inventory
+        .menu_slot(3)
+        .filter(|stack| !stack.is_empty());
+    let layers = result.map(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            mako_protocol::v774::slot::DataComponent::BannerPatterns(layers) => Some(layers),
+            _ => None,
+        })
+    });
+    let mut hasher = rustc_hash::FxHasher::default();
+    for id in containers.loom_visible() {
+        id.hash(&mut hasher);
+    }
+    if let Some(stack) = result {
+        stack.item_id.hash(&mut hasher);
+        for layer in layers.flatten().into_iter().flatten() {
+            layer.color.hash(&mut hasher);
+            layer_pattern_name(world, layer).hash(&mut hasher);
+        }
+    }
+    let key = hasher.finish();
+    if *shown == key {
+        return;
+    }
+    *shown = key;
+    let mut read = |path: &str| {
+        let dir = MinecraftDir::locate().ok()?;
+        dir.version(VERSION_ID).ok()?.read(path).ok()
+    };
+    let cells = crate::v774_containers::LOOM_FLAG_CELLS;
+    let (width, height) = (banners::FLAG_WIDTH as usize, banners::FLAG_HEIGHT as usize);
+    let mut strip = mako_assets::Image {
+        width: (width * cells) as u32,
+        height: height as u32,
+        rgba: vec![0; width * cells * height * 4],
+    };
+    let mut put = |cell: usize, flag: mako_assets::Image| {
+        for y in 0..height {
+            let from = y * width * 4;
+            let to = (y * width * cells + cell * width) * 4;
+            strip.rgba[to..to + width * 4].copy_from_slice(&flag.rgba[from..from + width * 4]);
+        }
+    };
+    for (cell, id) in containers.loom_visible().enumerate() {
+        let Some(name) = world.registries.name("minecraft:banner_pattern", id) else {
+            continue;
+        };
+        let name = name.strip_prefix("minecraft:").unwrap_or(name);
+        if let Some(flag) = banners.flag_image(GRAY, &[(name, 0)], &mut read) {
+            put(cell, flag);
+        }
+    }
+    if let Some(stack) = result {
+        let base = world
+            .item_name(stack.item_id)
+            .and_then(|name| name.strip_prefix("minecraft:"))
+            .and_then(|name| name.strip_suffix("_banner"))
+            .and_then(|colour| {
+                mako_render::v774::block_entities::DYE_NAMES
+                    .iter()
+                    .position(|dye| *dye == colour)
+            })
+            .unwrap_or(0);
+        let names: Vec<(String, usize)> = layers
+            .flatten()
+            .into_iter()
+            .flatten()
+            .filter_map(|layer| {
+                Some((
+                    layer_pattern_name(world, layer)?,
+                    usize::try_from(layer.color).ok()?,
+                ))
+            })
+            .collect();
+        let refs: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+        if let Some(flag) = banners.flag_image(base, &refs, &mut read) {
+            put(cells - 1, flag);
+        }
+    }
+    textures.write_dynamic(
+        renderer,
+        crate::v774_containers::Background::LoomFlags,
+        &strip,
+    );
+}
+
+/// The icon of a banner item: its flag from the base colour in the item name and the
+/// `pattern:dye` layers the icon key carries.
+fn banner_item_icon(
+    banners: &mut banners::Banners,
+    item: &str,
+    layers: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<mako_assets::Image> {
+    let base = item
+        .strip_prefix("minecraft:")
+        .and_then(|name| name.strip_suffix("_banner"))
+        .and_then(|colour| {
+            mako_render::v774::block_entities::DYE_NAMES
+                .iter()
+                .position(|dye| *dye == colour)
+        })?;
+    let layers: Vec<(&str, usize)> = layers
+        .split(',')
+        .filter_map(|layer| {
+            let (pattern, dye) = layer.rsplit_once(':')?;
+            Some((pattern, dye.parse().ok()?))
+        })
+        .collect();
+    let flag = banners.flag_image(base, &layers, read)?;
+    Some(crate::v774_icons::banner_icon(&flag))
+}
+
+struct Gfx {
+    window: Arc<Window>,
+    renderer: Renderer,
+}
+
+/// How fast the boss bar world darkening eases in and out, per second.
+/// How fast the boss darkening rises (per second): the real wither frames reach the full effect
+/// about 14 ticks after the bar arrives (runs 50563124007, 12 frames 10 ticks apart); the way
+/// back is slower (estimated from the first frames of the next scenario of run 50532798736).
+const BOSS_DARKEN_RATE: f32 = 1.5;
+const BOSS_LIGHTEN_RATE: f32 = 0.5;
+
+pub struct Game {
+    target_name: String,
+    net: Option<Net>,
+    player: Target,
+    singleplayer: bool,
+    hosted: Option<crate::v774_host::Hosted>,
+    worlds: Option<WorldScreen>,
+    assets: Assets,
+    world: World,
+    mesher: MesherV774,
+    biome_blend: u8,
+    dirty: DirtyQueue,
+    camera: Camera,
+    /// Where the picture is taken from: the player's camera, or the F5 views behind or in front.
+    view_cam: Camera,
+    /// Whether the camera the picture is taken from is in water (it is not the player's eye in
+    /// the F5 views).
+    view_in_water: bool,
+    perspective: Perspective,
+    view_boxes: Vec<mako_physics_v774::Aabb>,
+    empty_slot: Slot,
+    controls: Controls,
+    held_keys: Vec<KeyCode>,
+    options: GameOptions,
+    pause: Pause,
+    loading: LoadingScreen,
+    /// The dimension the server last put the player in, for the loading screen's backdrop.
+    dimension_name: String,
+    /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
+    boss_darken: f32,
+    /// The processor line of the debug screen, read once.
+    cpu_line: Option<String>,
+    /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
+    ultrawarm: bool,
+    hud_hidden: bool,
+    /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
+    vignette: f32,
+    fov_scale: f32,
+    screenshot_pending: bool,
+    day: DayClock,
+    flat_world: bool,
+    grabbed: bool,
+    last_frame: Instant,
+    gfx: Option<Gfx>,
+    failure: Option<anyhow::Error>,
+    render_distance: u32,
+    freecam: bool,
+    local: LocalPlayer,
+    outgoing: Vec<Outgoing>,
+    hud: Hud,
+    chat: ChatOverlay,
+    ctrl: bool,
+    shift: bool,
+    death: Death,
+    hurt_view: HurtView,
+    cursor: (f32, f32),
+    entities: EntitiesV774Client,
+    inventory_open: bool,
+    creative: Option<Creative>,
+    containers: ContainerScreen,
+    recipe_book: RecipeBookUi,
+    server_screens: crate::v774_server_screens::ServerScreens,
+    advancements: crate::v774_advancements::Advancements,
+    sounds: Sounds,
+    chime: Chime,
+    level_events: LevelEvents,
+    music: Music,
+    own_break: Option<([i32; 3], Instant)>,
+    hit_ticks: u32,
+    debug: DebugScreen,
+    hand: Hand,
+    effects: Effects,
+    ambient: crate::v774_ambient::Ambient,
+    particles: BlockParticles,
+    particle_clock: f32,
+    /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
+    shot_particle_ticks: u32,
+    /// Seconds the local player has still to advance (`harness_tick_clock` scenarios).
+    shot_local_seconds: f32,
+    /// The server's game time in ticks, kept running between its updates (banners wave by it).
+    game_ticks: f64,
+    /// The shot harness pins the game time to the real client's.
+    shot_game_time: Option<f64>,
+    /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
+    #[cfg(feature = "dev")]
+    shot_last_tick: u32,
+    /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
+    shot_hurt_seconds: f32,
+    /// Game ticks since the window opened, which the fire overlay animates by.
+    fire_clock: f32,
+    /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
+    glint_seconds: f32,
+    weather: Weather,
+    server_hud: ServerHud,
+    titles: crate::v774_titles::Titles,
+    ui_style: crate::ui_style::UiStyle,
+    /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
+    mod_hud: ModHud,
+    tag_style: mako_render::LabelStyle,
+    sign_text: SignTexts,
+    displays: Displays,
+    banners: banners::Banners,
+    /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    icon_banners: banners::Banners,
+    maps: maps::MapStore,
+    map_draw: maps::MapDraw,
+    /// The map and revision the cartography table's picture shows.
+    map_preview: Option<(i32, u32)>,
+    /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
+    loom_flags: u64,
+    /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
+    stand_shown: i64,
+    /// The world spawn the compass points at: its dimension and block.
+    spawn: Option<(String, [i32; 3])>,
+    clock_needle: crate::v774_dynamic_icons::Needle,
+    compass_needle: crate::v774_dynamic_icons::Needle,
+    /// What the inventory's player model was last built from (0: nothing).
+    preview_shown: u64,
+    /// The permission level the server sent for the player.
+    op_level: i8,
+    /// The creative screen's tab, kept between openings (the real client keeps it too).
+    creative_memory: (Option<usize>, bool),
+    lids: lids::Lids,
+    signs: signs::Signs,
+    sign_dirty: Vec<[i32; 3]>,
+    lid_dirty: Vec<[i32; 3]>,
+    skulls: skulls::Skulls,
+    /// The view distance the server sent; the renderer draws the smaller of
+    /// it and the Render Distance option.
+    server_distance: u32,
+    /// What was last sent in Client Information, to send changes only.
+    sent_information: Option<v774_settings::ClientInformation>,
+    terrain: TerrainSettings,
+    limiter: FrameLimiter,
+    /// Focus, occlusion and minimized state for "Reduce FPS when".
+    window_activity: WindowActivity,
+    /// The last key, click, scroll or mouse movement: AFK starts from here.
+    last_input: Instant,
+    /// The locale the menus and chat translations were loaded for.
+    loaded_locale: String,
+    /// Server resource packs: the flow, the consent question and the pack list screen.
+    server_packs: PlayPacks,
+    consent: Option<Consent>,
+    pack_screen: Option<PackScreen>,
+    pack_disconnect: Option<String>,
+    /// Hosted by the title screen: ending returns there instead of closing.
+    shell: bool,
+    exit: Option<Exit>,
+    /// The MAKO_FRAME_STATS harness, shared with the 1.8.9 path. None in normal play.
+    frame_stats: Option<FrameStats>,
+    /// The oracle screenshot harness (`MAKO_SHOT_SCENARIO`); dev builds only.
+    #[cfg(feature = "dev")]
+    shots: Option<crate::v774_shots::Shots>,
+    /// The name of the frame the harness asked for, saved after the next draw.
+    #[cfg(feature = "dev")]
+    shot_name: Option<String>,
+    /// The jump bar fill the shot harness takes from the real client's state file.
+    shot_jump: Option<f32>,
+    shot_jump_rest: bool,
+    /// The harness holds the attack key (a shot step with `L` in its keys).
+    #[cfg(feature = "dev")]
+    shot_attack: bool,
+    #[cfg(feature = "dev")]
+    shot_use: bool,
+    #[cfg(feature = "dev")]
+    shot_sneak: bool,
+    #[cfg(feature = "dev")]
+    shot_forward: bool,
+    #[cfg(feature = "dev")]
+    shot_sprint: bool,
+    #[cfg(feature = "dev")]
+    shot_strafe: [bool; 3],
+    /// True once the measured world has loaded and the clock was restarted.
+    stats_live: bool,
+}
+
+static ACTIVITY_HOOK: std::sync::OnceLock<fn(u8)> = std::sync::OnceLock::new();
+
+pub fn set_activity_hook(hook: fn(u8)) {
+    let _ = ACTIVITY_HOOK.set(hook);
+}
+
+pub fn run(start: Start, freecam: bool) -> Result<()> {
+    let mut game = Game::new(start, freecam, load_assets()?)?;
+    let event_loop = EventLoop::new()?;
+    event_loop.set_control_flow(ControlFlow::Poll);
+    event_loop.run_app(&mut game)?;
+    match game.failure {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+impl Game {
+    /// Builds the game state for a start; the window and renderer come later
+    /// in `resumed`.
+    fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
+        #[allow(unused_mut)]
+        let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
+        #[cfg(feature = "dev")]
+        let shots = match crate::v774_shots::Shots::from_env() {
+            Ok(Some(mut shots)) => {
+                options.gui_scale = crate::v774_shots::GUI_SCALE;
+                options.fov = crate::v774_shots::FOV;
+                options.apply_lines(shots.options_text());
+                match MinecraftDir::locate()
+                    .ok()
+                    .and_then(|dir| dir.registries_report_path(VERSION_ID))
+                {
+                    Some(path) => {
+                        if let Err(error) = shots.load_names(&path) {
+                            log::warn!("shot harness: {error:#}");
+                        }
+                    }
+                    None => log::warn!("shot harness: no registries report for {VERSION_ID}"),
+                }
+                Some(shots)
+            }
+            Ok(None) => None,
+            Err(error) => bail!("shot harness: {error:#}"),
+        };
+        let (net, player, target_name, worlds) = match start {
+            Start::Connect(target) => {
+                let net = connect(&target, &options)?;
+                let name = format!("{}:{}", target.host, target.port);
+                (Some(net), target, name, None)
+            }
+            Start::Connected(target, net) => {
+                let name = format!("{}:{}", target.host, target.port);
+                (Some(net), target, name, None)
+            }
+            Start::Singleplayer(player) => (
+                None,
+                player,
+                "Singleplayer".to_string(),
+                Some(WorldScreen::new(crate::v774_host::saves())),
+            ),
+        };
+        let singleplayer = worlds.is_some();
+        let pack_flow = net
+            .as_ref()
+            .map(|net| net.packs.take_flow())
+            .unwrap_or_default();
+        // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
+        // HUD only when the player turned them on; the defaults are vanilla.
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+        let mut mods = crate::mods::Mods::load(crate::mods::mods_path(
+            player.session.as_ref().map(|session| session.uuid.as_str()),
+            &player.name,
+        ));
+        // The screenshot harness turns mods on by id (`MAKO_SHOT_MODS=armor_status,cps`).
+        #[cfg(feature = "dev")]
+        if let Some(ids) = std::env::var_os("MAKO_SHOT_MODS") {
+            for id in ids.to_string_lossy().split(',').filter(|id| !id.is_empty()) {
+                mods.config.set_enabled(id, true);
+            }
+        }
+        let hud_colors = mods.config.hud_theme;
+        let ui_style = mods.ui;
+        let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
+        let mod_hud = ModHud::new(mods, Instant::now());
+        let mut assets = assets;
+        let mut language = std::mem::take(&mut assets.language);
+        let locale = v774_settings::locale(&options);
+        if locale != "en_us" {
+            language = crate::v774_options::load_translations(&locale);
+        }
+        let mut pause = Pause::new(singleplayer);
+        pause.set_language(language.clone());
+        // Item names, creative tab names, the recipe book and dialogs read this table.
+        assets.language.clone_from(&language);
+        let terrain = terrain_settings(&options);
+        if !terrain.fancy {
+            assets.tiles = assets.models.tile_table(&assets.atlas, false);
+        }
+        let sent_information = net
+            .as_ref()
+            .map(|_| v774_settings::client_information(&options));
+        let mut game = Game {
+            target_name,
+            net,
+            player,
+            singleplayer,
+            hosted: None,
+            worlds,
+            assets,
+            world: World::new(Dimension::OVERWORLD),
+            mesher: MesherV774::with_settings(terrain),
+            biome_blend: DEFAULT_BIOME_BLEND,
+            dirty: DirtyQueue::default(),
+            camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
+            view_cam: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
+            view_in_water: false,
+            perspective: Perspective::First,
+            view_boxes: Vec::new(),
+            empty_slot: Slot::empty(),
+            controls: Controls::new(&options),
+            held_keys: Vec::new(),
+            options,
+            pause,
+            loading: LoadingScreen::default(),
+            dimension_name: String::new(),
+            boss_darken: 0.0,
+            cpu_line: v774_debug::read_cpu(),
+            ultrawarm: false,
+            hud_hidden: false,
+            vignette: 1.0,
+            fov_scale: 1.0,
+            screenshot_pending: false,
+            day: DayClock::default(),
+            flat_world: false,
+            grabbed: false,
+            last_frame: Instant::now(),
+            gfx: None,
+            failure: None,
+            render_distance: DEFAULT_RENDER_DISTANCE,
+            freecam,
+            local: LocalPlayer::new(),
+            outgoing: Vec::new(),
+            hud: {
+                let mut hud = Hud::default();
+                hud.set_colors(hud_colors);
+                hud
+            },
+            chat: ChatOverlay::new(language),
+            ctrl: false,
+            shift: false,
+            death: Death::default(),
+            hurt_view: HurtView::default(),
+            cursor: (0.0, 0.0),
+            entities: EntitiesV774Client::default(),
+            inventory_open: false,
+            creative: None,
+            containers: ContainerScreen::new(),
+            recipe_book: RecipeBookUi::new(),
+            server_screens: crate::v774_server_screens::ServerScreens::new(),
+            advancements: crate::v774_advancements::Advancements::default(),
+            sounds: Sounds::start_with(v774_packs::current_stack()),
+            chime: Chime::default(),
+            level_events: LevelEvents::new(particle_seed()),
+            music: Music::new(particle_seed()),
+            own_break: None,
+            hit_ticks: 0,
+            debug: DebugScreen::default(),
+            hand: Hand::default(),
+            effects: Effects::new(particle_seed()),
+            ambient: Default::default(),
+            particles: BlockParticles::new(particle_seed()),
+            particle_clock: 0.0,
+            shot_particle_ticks: 0,
+            shot_local_seconds: 0.0,
+            game_ticks: 0.0,
+            shot_game_time: None,
+            #[cfg(feature = "dev")]
+            shot_last_tick: 0,
+            shot_hurt_seconds: 0.0,
+            fire_clock: 0.0,
+            glint_seconds: 0.0,
+            weather: Weather::default(),
+            server_hud: ServerHud::default(),
+            titles: crate::v774_titles::Titles::default(),
+            ui_style,
+            mod_hud,
+            tag_style,
+            sign_text: SignTexts::default(),
+            displays: Displays::default(),
+            banners: banners::Banners::default(),
+            icon_banners: banners::Banners::default(),
+            maps: maps::MapStore::default(),
+            map_draw: maps::MapDraw::default(),
+            map_preview: None,
+            loom_flags: u64::MAX,
+            stand_shown: -2,
+            spawn: None,
+            clock_needle: Default::default(),
+            compass_needle: Default::default(),
+            preview_shown: 0,
+            op_level: 0,
+            creative_memory: (Some(0), false),
+            lids: lids::Lids::default(),
+            signs: signs::Signs::default(),
+            sign_dirty: Vec::new(),
+            lid_dirty: Vec::new(),
+            skulls: skulls::Skulls::default(),
+            server_distance: DEFAULT_RENDER_DISTANCE,
+            sent_information,
+            terrain,
+            limiter: FrameLimiter::default(),
+            window_activity: WindowActivity::default(),
+            last_input: Instant::now(),
+            loaded_locale: locale,
+            server_packs: PlayPacks::new(pack_flow),
+            consent: None,
+            pack_screen: None,
+            pack_disconnect: None,
+            frame_stats: FrameStats::from_env(),
+            #[cfg(feature = "dev")]
+            shots,
+            #[cfg(feature = "dev")]
+            shot_name: None,
+            shot_jump: None,
+            shot_jump_rest: false,
+            #[cfg(feature = "dev")]
+            shot_attack: false,
+            #[cfg(feature = "dev")]
+            shot_use: false,
+            #[cfg(feature = "dev")]
+            shot_sneak: false,
+            #[cfg(feature = "dev")]
+            shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_sprint: false,
+            #[cfg(feature = "dev")]
+            shot_strafe: [false; 3],
+            stats_live: false,
+            shell: false,
+            exit: None,
+        };
+        game.chat
+            .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
+        game.sounds.set_volumes(&game.options);
+        Ok(game)
+    }
+}
+
+/// The vignette strength one frame on: it follows the darkness at the eyes (1 minus the light brightness) a
+/// hundredth per tick, so it fades in and out over a few seconds. Measured on the real client in dark rooms:
+/// full strength there, none under an open sky.
+fn vignette_next(current: f32, eye_light: u8, dt: f32) -> f32 {
+    let target = 1.0 - mako_render::daylight::light_brightness(eye_light, 0.0);
+    let follow = 1.0 - 0.99f32.powf(dt * 20.0);
+    current + (target - current) * follow
+}
+
+/// The mesher settings of the Smooth Lighting, Mipmap Levels and See-Through
+/// Leaves options.
+fn terrain_settings(options: &GameOptions) -> TerrainSettings {
+    TerrainSettings {
+        smooth_lighting: if options.smooth_lighting == SmoothLighting::Off {
+            0
+        } else {
+            2
+        },
+        fancy: options.modern.on(Setting::CutoutLeaves),
+        mipmap_levels: options.mipmap_levels,
+        ..TerrainSettings::default()
+    }
+}
+
+/// Joins with the saved options; used off the main thread by the title screen.
+pub fn connect_saved(target: &Target) -> Result<Net> {
+    connect(
+        target,
+        &GameOptions::load_modern(crate::wheel::options_path().as_deref()),
+    )
+}
+
+pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
+    let (mut options, signing) = v774_join::connect_options(target);
+    let packs = ConfigPacks::new();
+    options.packs = mako_protocol::v774::PackHook(Some(Arc::new(packs.clone())));
+    options.client_information = v774_settings::client_information(game_options);
+    log::info!("connecting to {}:{}", target.host, target.port);
+    let play = v774_join::connect(target, &options)?;
+    let sender = play.sender();
+    let (tx, rx) = mpsc::channel();
+    spawn_network(play, options, signing, tx)?;
+    Ok(Net { packs, rx, sender })
+}
+
+fn particle_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |elapsed| elapsed.as_nanos() as u64)
+}
+
+pub fn load_assets() -> Result<Assets> {
+    let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
+    let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
+    let stamp = v774_packs::Stamp::now(&options);
+    let packs = v774_packs::full_stack(&dir, &options);
+    load_assets_with(&dir, packs, stamp)
+}
+
+/// Builds the assets from the game's files with these resource packs on top.
+pub fn load_assets_with(
+    dir: &MinecraftDir,
+    packs: Vec<mako_assets::ResourcePack>,
+    stamp: v774_packs::Stamp,
+) -> Result<Assets> {
+    let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
+        format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
+    })?;
+    let registry = BlockRegistry::from_file(&report)
+        .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
+    let items = dir
+        .items_report_path(VERSION_ID)
+        .map(|path| ItemRegistry::from_file(&path))
+        .transpose()
+        .map_err(|error| anyhow!("cannot read the items report: {error}"))?
+        .unwrap_or_else(ItemRegistry::empty);
+    let mut jar = dir
+        .version(VERSION_ID)
+        .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
+        .with_packs(packs.clone());
+    let atlas = jar
+        .block_atlas_with_entities()
+        .context("cannot build the block texture atlas")?;
+    let animations = jar.block_animations(&atlas);
+    let models = ModelSetV774::build(&registry, &mut |path| jar.read(path).ok());
+    mako_render::v774::biome_tint::install_from_jar(&mut jar);
+    log::info!(
+        "1.21.11 assets: {} block states, {} models, {} textures",
+        registry.state_count(),
+        models.model_count(),
+        models.textures().len()
+    );
+    let tiles = models.tile_table(&atlas, true);
+    let sprites = SpriteSheet::load(&mut jar);
+    let language = load_language(&mut jar, dir, &packs);
+    let mut entity_textures = Vec::new();
+    for (slot, path, tex_size) in entities::texture_plan() {
+        if let Some(image) = jar.entity_texture(path, tex_size[0], tex_size[1]) {
+            entity_textures.push((slot, tex_size, image.rgba));
+        } else {
+            log::warn!("missing entity texture {path}");
+        }
+    }
+    let default_faces: Vec<(usize, mako_assets::Image)> = (0..18)
+        .filter_map(|index| {
+            let image = jar.entity_texture(&entities::default_skin_path(index), 64, 64)?;
+            Some((
+                index,
+                mako_assets::Image {
+                    width: 64,
+                    height: 64,
+                    rgba: image.rgba,
+                },
+            ))
+        })
+        .collect();
+    for (slot, path) in entities::projectile_textures() {
+        let [w, h] = mako_render::v774::PROJECTILE_TEX_SIZE;
+        if let Some(image) = jar.entity_texture(path, w, h) {
+            entity_textures.push((slot, [w, h], image.rgba));
+        } else {
+            log::warn!("missing projectile texture {path}");
+        }
+    }
+    if let Some(image) = jar.entity_texture(
+        "assets/minecraft/textures/entity/enderdragon/dragon.png",
+        256,
+        256,
+    ) {
+        entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
+    } else {
+        log::warn!("missing dragon texture; dragon heads are not drawn");
+    }
+    let glint = jar.glint_texture_v774();
+    if let Some(image) = &glint {
+        let size = mako_render::v774::GLINT_TEX_SIZE;
+        entity_textures.push((entities::glint_slot(), [size, size], image.rgba.clone()));
+    } else {
+        log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
+    }
+    for (slot, path) in entities::armour_textures() {
+        let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
+        if let Some(image) = jar.entity_texture(&path, w, h) {
+            entity_textures.push((slot, [w, h], image.rgba));
+        } else {
+            log::warn!("missing armour texture {path}");
+        }
+    }
+    let effects = dir
+        .registries_report_path(VERSION_ID)
+        .and_then(|path| {
+            mako_world_v774::ReportNames::from_file(&path, &["minecraft:mob_effect"]).ok()
+        })
+        .and_then(|mut names| names.pop());
+    let containers = ContainerTextures::load(&mut jar, effects.as_ref());
+    let label_font = match jar.read(LABEL_FONT).and_then(|bytes| decode_png(&bytes)) {
+        Ok(image) => Some(image),
+        Err(error) => {
+            log::warn!("cannot read {LABEL_FONT}; name tags stay hidden: {error}");
+            None
+        }
+    };
+    let text_font = load_text_font(&mut jar, dir, &packs);
+    let particle_sheet = jar.particle_sprite_sheet_rows(
+        &v774_effects::sheet_cells(),
+        v774_effects::SHEET_ROWS as usize,
+    );
+    let weather_textures = match jar.weather_textures() {
+        Ok(textures) => Some(textures),
+        Err(error) => {
+            log::warn!("cannot read the rain and snow textures, weather is not drawn: {error}");
+            None
+        }
+    };
+    let vignette = jar
+        .read("assets/minecraft/textures/misc/vignette.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
+        .ok();
+    let underwater = match jar.underwater_texture() {
+        Ok(texture) => Some(texture),
+        Err(error) => {
+            log::warn!("cannot read the underwater overlay, it is not drawn: {error}");
+            None
+        }
+    };
+    let fire = jar
+        .fire_texture(0)
+        .zip(jar.fire_texture(1))
+        .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
+    let icons = ItemIcons::new(move |path| jar.read(path).ok());
+    Ok(Assets {
+        physics: BlockPhysicsTable::new(&registry),
+        registry,
+        items,
+        models,
+        atlas,
+        animations,
+        tiles,
+        sprites,
+        icons,
+        containers,
+        language,
+        entity_textures,
+        default_faces,
+        particle_sheet,
+        glint,
+        weather_textures,
+        underwater,
+        vignette,
+        label_font,
+        text_font,
+        fire,
+        stamp,
+    })
+}
+
+/// The jar ships `font/include/unifont.json` as an empty stub: the real list of unifont providers
+/// (the fallback for symbols, CJK and the rest) is in the asset index, so font files read from
+/// there first. Without it every character outside the bitmap pages drew as a box.
+fn font_file_comes_from_assets(path: &str) -> bool {
+    path.starts_with("assets/minecraft/font/")
+}
+
+/// The game's own font, from the font JSON in the jar and the unifont files in
+/// the asset index. `None` keeps the stand-in font.
+fn load_text_font(
+    jar: &mut VersionJar,
+    dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
+) -> Option<Arc<mako_render::McFont>> {
+    let started = std::time::Instant::now();
+    let store = dir
+        .asset_index_for_version(VERSION_ID)
+        .and_then(|index| dir.asset_store(&index))
+        .ok()
+        .map(|store| store.with_packs(packs.to_vec()));
+    let mut read = |path: &str| -> Option<Vec<u8>> {
+        let name = path.strip_prefix("assets/");
+        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if font_file_comes_from_assets(path)
+            && let Some(bytes) = from_store(name)
+        {
+            return Some(bytes);
+        }
+        if let Ok(bytes) = jar.read(path) {
+            return Some(bytes);
+        }
+        from_store(name)
+    };
+    let font = mako_render::McFont::load(&mut read);
+    match &font {
+        Some(font) => log::info!(
+            "1.21.11 font loaded in {} ms ({:?})",
+            started.elapsed().as_millis(),
+            font
+        ),
+        None => log::warn!("cannot read the 1.21.11 font files, text uses the stand-in font"),
+    }
+    font.map(Arc::new)
+}
+
+fn load_language(
+    jar: &mut VersionJar,
+    dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
+) -> std::collections::HashMap<String, String> {
+    let store = match dir
+        .asset_index_for_version(VERSION_ID)
+        .and_then(|index| dir.asset_store(&index))
+    {
+        Ok(store) => store.with_packs(packs.to_vec()),
+        Err(error) => {
+            log::warn!("1.21.11 asset index unavailable for chat translations: {error:#}");
+            match AssetStore::from_index(br#"{"objects":{}}"#, PathBuf::new()) {
+                Ok(store) => store,
+                Err(_) => return std::collections::HashMap::new(),
+            }
+        }
+    };
+    match read_language_json(jar, &store, "en_us") {
+        Ok(language) => language,
+        Err(error) => {
+            log::warn!("1.21.11 en_us language unavailable, translations render raw: {error:#}");
+            std::collections::HashMap::new()
+        }
+    }
+}
+
+/// The General statistics of an Award Statistics packet: the entries of the `minecraft:custom`
+/// type, named from the registries report. Anything the report cannot name is left out.
+fn general_statistics(
+    packet: &mako_protocol::v774::hud::clientbound::Statistics,
+) -> Vec<crate::v774_pause::StatRow> {
+    const REGISTRIES: [&str; 2] = ["minecraft:stat_type", "minecraft:custom_stat"];
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: the statistics stay unnamed");
+        return Vec::new();
+    };
+    let names = match mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) {
+        Ok(names) => names,
+        Err(error) => {
+            log::warn!("cannot read the statistic names: {error}");
+            return Vec::new();
+        }
+    };
+    let [types, custom] = names.as_slice() else {
+        return Vec::new();
+    };
+    // The real screen lists every statistic of the type, zero when the server sent none.
+    let mut rows = Vec::new();
+    let mut id = 0;
+    while let Some(name) = custom.name(id) {
+        rows.push(crate::v774_pause::StatRow {
+            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+            value: 0,
+        });
+        id += 1;
+    }
+    for entry in packet
+        .entries
+        .iter()
+        .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
+    {
+        if let Some(row) = usize::try_from(entry.statistic_id)
+            .ok()
+            .and_then(|index| rows.get_mut(index))
+        {
+            row.value = entry.value;
+        }
+    }
+    rows
+}
+
+/// The entity type names in id order from the game's registries report: a vanilla server does
+/// not send the entity type registry.
+pub fn report_entity_types() -> Vec<String> {
+    const ENTITY_TYPE: &str = "minecraft:entity_type";
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: entity types stay unnamed");
+        return Vec::new();
+    };
+    match mako_world_v774::ReportNames::from_file(&path, &[ENTITY_TYPE]) {
+        Ok(mut names) => names
+            .pop()
+            .map(|names| {
+                (0..names.len())
+                    .filter_map(|id| names.name(i32::try_from(id).ok()?).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            log::warn!("cannot read the entity types: {error}");
+            Vec::new()
+        }
+    }
+}
+
+/// Names the registries a server never sends (effects, potions, attributes, blocks) from the
+/// report, so tooltips can name what a stack holds.
+pub fn fill_static_registries(lookups: &mut RegistryLookups) {
+    const NAMED: [&str; 4] = [
+        "minecraft:mob_effect",
+        "minecraft:potion",
+        "minecraft:attribute",
+        "minecraft:block",
+    ];
+    if NAMED.iter().all(|name| lookups.entries(name) > 0) {
+        return;
+    }
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(VERSION_ID))
+    else {
+        log::warn!("no registries report: tooltips stay unnamed for effects and potions");
+        return;
+    };
+    match mako_world_v774::ReportNames::from_file(&path, &NAMED) {
+        Ok(reports) => {
+            for (registry, names) in NAMED.iter().zip(reports) {
+                if lookups.entries(registry) == 0 {
+                    let list: Vec<String> = (0..names.len())
+                        .map(|id| {
+                            i32::try_from(id)
+                                .ok()
+                                .and_then(|id| names.name(id))
+                                .unwrap_or_default()
+                                .to_string()
+                        })
+                        .collect();
+                    lookups.set_names(registry, &list);
+                }
+            }
+        }
+        Err(error) => log::warn!("cannot read the registry names for tooltips: {error}"),
+    }
+}
+
+/// Names the entity types from the report when the session has none.
+pub fn fill_entity_types(lookups: &mut RegistryLookups) {
+    if lookups.entries("minecraft:entity_type") == 0 {
+        lookups.set_names("minecraft:entity_type", &report_entity_types());
+    }
+}
+
+pub fn spawn_network(
+    mut play: PlaySession,
+    options: ConnectOptions,
+    mut signing: Option<v774_join::ChatSigning>,
+    tx: Sender<NetMessage>,
+) -> Result<()> {
+    // The game answers pings and teleports in packet order, like the vanilla main thread.
+    play.reply_from_caller();
+    std::thread::Builder::new()
+        .name("v774-net".into())
+        .spawn(move || {
+            let mut chat_order = ChatOrder::default();
+            let reason = loop {
+                v774_join::apply_refresh(&mut play, signing.as_mut());
+                let event = match play.next_event(&options) {
+                    Ok(event) => event,
+                    Err(error) => break error.to_string(),
+                };
+                match &event {
+                    PlayEvent::PlayerChat(chat) if !chat_order.accept(chat.sender, chat.index) => {
+                        break ORDER_ERROR.to_string();
+                    }
+                    PlayEvent::PlayerInfoUpdate(update) => {
+                        for entry in &update.entries {
+                            if entry.chat_session.is_some() {
+                                chat_order.reset(entry.uuid);
+                            }
+                        }
+                    }
+                    PlayEvent::PlayerInfoRemove(remove) => {
+                        for uuid in &remove.players {
+                            chat_order.reset(*uuid);
+                        }
+                    }
+                    _ => {}
+                }
+                let dimension_type = match &event {
+                    PlayEvent::Joined(login) => Some(login.spawn.dimension_type),
+                    PlayEvent::Respawn(respawn) => Some(respawn.spawn.dimension_type),
+                    _ => None,
+                };
+                if let Some(kind) = dimension_type {
+                    let ultrawarm = play.configured().dimension_ultrawarm(kind);
+                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err() {
+                        break "window closed".to_string();
+                    }
+                    let dimension = play
+                        .configured()
+                        .dimension_info(kind)
+                        .and_then(|(min_y, height)| Dimension::from_min_y_height(min_y, height));
+                    if let Some(dimension) = dimension
+                        && tx.send(NetMessage::Dimension(dimension)).is_err()
+                    {
+                        break "window closed".to_string();
+                    }
+                }
+                if matches!(&event, PlayEvent::Joined(_) | PlayEvent::Reconfigured) {
+                    match RegistryLookups::from_session(play.configured()) {
+                        Ok(lookups) => {
+                            if tx.send(NetMessage::Registries(Box::new(lookups))).is_err() {
+                                break "window closed".to_string();
+                            }
+                        }
+                        Err(error) => log::warn!("cannot read the registries: {error}"),
+                    }
+                    if let Some(registry) = play.configured().registry("minecraft:chat_type")
+                        && tx
+                            .send(NetMessage::ChatTypes(chat_formats(registry)))
+                            .is_err()
+                    {
+                        break "window closed".to_string();
+                    }
+                }
+                if tx.send(NetMessage::Event(Box::new(event))).is_err() {
+                    break "window closed".to_string();
+                }
+            };
+            play.close();
+            let _ = tx.send(NetMessage::Closed(reason));
+        })
+        .context("cannot start the network thread")?;
+    Ok(())
+}
+
+// The server does not compare component hashes: it is authoritative for the
+// player inventory and resends any slot the click changed.
+/// The wood of a sign block state name (`minecraft:birch_wall_sign[...]` is `birch`), empty for any
+/// other block.
+fn sign_wood(name: &str) -> String {
+    let base = name.split('[').next().unwrap_or(name);
+    let base = base.strip_prefix("minecraft:").unwrap_or(base);
+    for suffix in ["_wall_hanging_sign", "_hanging_sign", "_wall_sign", "_sign"] {
+        if let Some(wood) = base.strip_suffix(suffix) {
+            return wood.to_owned();
+        }
+    }
+    String::new()
+}
+
+pub fn hashed(slot: &Slot) -> Option<HashedSlot> {
+    if slot.is_empty() {
+        return None;
+    }
+    Some(HashedSlot {
+        item_id: slot.item_id,
+        item_count: slot.count,
+        components: Vec::new(),
+        remove_components: Vec::new(),
+    })
+}
+
+fn refresh_millihertz(window: &Window) -> Option<u32> {
+    window
+        .current_monitor()
+        .or_else(|| window.available_monitors().next())
+        .and_then(|monitor| monitor.refresh_rate_millihertz())
+}
+
+impl Game {
+    fn open_graphics(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
+        let (width, height) = self
+            .frame_stats
+            .as_ref()
+            .and_then(|stats| stats.window)
+            .unwrap_or((1280, 720));
+        #[cfg(feature = "dev")]
+        let (width, height) = if self.shots.is_some() {
+            crate::v774_shots::WINDOW
+        } else {
+            (width, height)
+        };
+        let window = Arc::new(
+            event_loop
+                .create_window(
+                    Window::default_attributes()
+                        .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
+                        .with_inner_size(PhysicalSize::new(width, height)),
+                )
+                .context("cannot create window")?,
+        );
+        let mut renderer = self.open_renderer(&window)?;
+        self.install(&mut renderer);
+        Ok(Gfx { window, renderer })
+    }
+
+    /// Opens the GPU on the first backend that starts, with the 1.21.11
+    /// block atlas.
+    fn open_renderer(&self, window: &Arc<Window>) -> Result<Renderer> {
+        let size = window.inner_size();
+        let mut failure = None;
+        let mut opened = None;
+        mako_render::request_gpu_timing(self.frame_stats.is_some());
+        for backends in mako_render::backend_candidates() {
+            let instance = wgpu::Instance::new(
+                wgpu::InstanceDescriptor {
+                    backends,
+                    flags: mako_render::instance_flags(),
+                    ..wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()))
+                }
+                .with_env(),
+            );
+            let surface = match instance.create_surface(window.clone()) {
+                Ok(surface) => surface,
+                Err(error) => {
+                    log::warn!("cannot create a {backends:?} surface: {error}");
+                    failure = Some(anyhow::Error::new(error));
+                    continue;
+                }
+            };
+            match pollster::block_on(Renderer::connect(
+                &instance,
+                surface,
+                (size.width, size.height),
+                self.options.vsync,
+                refresh_millihertz(window),
+            )) {
+                Ok(gpu) => {
+                    opened = Some(gpu);
+                    break;
+                }
+                Err(error) => {
+                    log::warn!("cannot start the {backends:?} renderer: {error}");
+                    failure = Some(error.into());
+                }
+            }
+        }
+        let gpu = match (opened, failure) {
+            (Some(gpu), _) => gpu,
+            (None, Some(error)) => return Err(error),
+            (None, None) => bail!("no graphics backend is available"),
+        };
+        Ok(Renderer::from_opened(gpu, &self.assets.atlas)?)
+    }
+
+    /// Uploads everything the 1.21.11 world, HUD and screens draw with.
+    fn install(&mut self, renderer: &mut Renderer) {
+        renderer.set_low_latency(self.options.low_latency);
+        renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
+        if self.frame_stats.is_some() {
+            renderer.track_presents();
+            renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
+            log::info!("gpu timing: {}", renderer.gpu_timing_mode().name());
+        }
+        renderer
+            .world_mut()
+            .set_tile_table(self.assets.tiles.clone());
+        renderer.set_block_animations(mako_assets::Animator::new(self.assets.animations.clone()));
+        renderer.set_render_distance(Some(self.render_distance));
+        renderer.set_brightness(self.options.gamma);
+        self.assets.sprites.upload(renderer);
+        self.assets.containers.upload(renderer);
+        if let Some(glint) = &self.assets.glint
+            && !renderer.set_glint_texture(glint)
+        {
+            log::warn!("the glint texture was rejected, enchanted items show no glint");
+        }
+        if !renderer.set_particle_sheet(&self.assets.particle_sheet) {
+            log::warn!("the particle sheet was rejected, effect particles are hidden");
+        }
+        if let Some((rain, snow)) = &self.assets.weather_textures
+            && !renderer.set_weather_textures(rain, snow)
+        {
+            log::warn!("the rain and snow textures were rejected, weather is not drawn");
+        }
+        if let Some(underwater) = &self.assets.underwater
+            && !renderer.set_water_overlay_texture(underwater)
+        {
+            log::warn!("the underwater overlay texture was rejected, it is not drawn");
+        }
+        if !renderer.write_entity_v774_texture(
+            entities::shadow_slot(),
+            [16, 16],
+            &entities::shadow_texture(),
+        ) {
+            log::warn!("the ground shadow texture was rejected");
+        }
+        for (slot, tex_size, rgba) in &self.assets.entity_textures {
+            if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
+                log::warn!("entity texture cell {slot} rejected");
+            }
+        }
+        let default_skin = |slot: u16| {
+            self.assets
+                .entity_textures
+                .iter()
+                .find(|(cell, _, _)| *cell == slot)
+                .map(|(_, [width, height], rgba)| mako_assets::Image {
+                    width: *width,
+                    height: *height,
+                    rgba: rgba.clone(),
+                })
+        };
+        if let (Some(steve), Some(alex)) = (
+            default_skin(entities::steve_slot()),
+            default_skin(entities::alex_slot()),
+        ) {
+            self.server_hud.heads.set_defaults(&steve, &alex);
+        }
+        for (index, skin) in &self.assets.default_faces {
+            self.server_hud.heads.set_default_skin(*index, skin);
+        }
+        if let Some(fire) = &mut self.assets.fire {
+            fire.reset();
+        }
+        renderer.set_screen_overlay_textures(&[
+            self.assets
+                .fire
+                .as_ref()
+                .map(|fire| fire.overlay_strip().clone()),
+            None,
+            None,
+            self.assets.vignette.clone(),
+        ]);
+        self.entities.set_flames(self.assets.fire.is_some());
+        if let Some(font) = &self.assets.label_font {
+            if renderer.set_label_font(font) {
+                self.server_hud.tags.set_font(font);
+                self.sign_text.set_font(font);
+                self.displays.set_font(font);
+            } else {
+                log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
+            }
+        }
+    }
+
+    fn set_grab(&mut self, grab: bool) {
+        if grab {
+            let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
+            self.controls.resume(&held, Instant::now());
+        }
+        if !grab {
+            // Vanilla lets go of every key when a screen opens: an item in use
+            // is released on the next tick.
+            self.local.release_use();
+            self.mod_hud.release();
+        }
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        if grab {
+            let result = gfx
+                .window
+                .set_cursor_grab(CursorGrabMode::Locked)
+                .or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined));
+            if result.is_ok() {
+                gfx.window.set_cursor_visible(false);
+                self.grabbed = true;
+            }
+        } else {
+            let _ = gfx.window.set_cursor_grab(CursorGrabMode::None);
+            gfx.window.set_cursor_visible(true);
+            self.grabbed = false;
+            self.server_hud.tab_held = false;
+            self.controls.clear();
+            self.local.release_attack(&mut self.outgoing);
+        }
+    }
+
+    fn inventory_click(&mut self, button: MouseButton) {
+        let button = match button {
+            MouseButton::Left => 0,
+            MouseButton::Right => 1,
+            _ => return,
+        };
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+        let size = (width as f32 / scale, height as f32 / scale);
+        if self.containers.is_open(&self.world.inventory) {
+            if button == 1
+                && let Some(screen) = self.containers.book_screen()
+                && self.recipe_book.press_right(logical, size, screen) == Press::Handled
+            {
+                return;
+            }
+            if button == 0
+                && let Some(screen) = self.containers.book_screen()
+            {
+                let container_id = self
+                    .world
+                    .inventory
+                    .open_container
+                    .as_ref()
+                    .map_or(0, |open| open.id);
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                let pressed =
+                    self.recipe_book
+                        .press(logical, size, screen, container_id, self.shift, &ctx);
+                self.send_book_packets();
+                self.containers.set_book_open(self.recipe_book.is_open());
+                if pressed == Press::Handled {
+                    return;
+                }
+            }
+            let player = self.container_player();
+            let packets = self.containers.press(
+                &mut self.world.inventory,
+                &self.assets.items,
+                &self.assets.containers,
+                logical,
+                size,
+                button,
+                self.shift,
+                player,
+            );
+            self.container_packets(packets);
+            return;
+        }
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        if button == 1 {
+            let screen = if table {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            };
+            if self.recipe_book.press_right(logical, size, screen) == Press::Handled {
+                return;
+            }
+        }
+        if button == 0 {
+            let container_id = self
+                .world
+                .inventory
+                .open_container
+                .as_ref()
+                .filter(|_| table)
+                .map_or(0, |open| open.id);
+            let screen = if table {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            };
+            let ctx = crate::v774_recipe_book::Ctx {
+                inventory: &self.world.inventory,
+                lookups: &self.world.registries,
+                items: &self.assets.items,
+                language: self.chat.lang(),
+            };
+            let pressed =
+                self.recipe_book
+                    .press(logical, size, screen, container_id, self.shift, &ctx);
+            self.send_book_packets();
+            if pressed == Press::Handled {
+                return;
+            }
+        }
+        let menu = Self::menu_slot_under(logical, size, layout, table);
+        let packets = self.containers.menu_press(
+            &mut self.world.inventory,
+            &self.assets.items,
+            menu,
+            button,
+            self.shift,
+        );
+        for packet in packets {
+            self.send(&packet, "a container click");
+        }
+    }
+
+    /// The menu slot of the player inventory or crafting table screen under
+    /// `logical`: a menu index, `OUTSIDE_WINDOW` beside the panel, -1 on bare panel.
+    fn menu_slot_under(logical: (f32, f32), size: (f32, f32), layout: f32, table: bool) -> i16 {
+        let slot = if table {
+            table_slot_at(logical, layout, size.1)
+        } else {
+            inventory_slot_at(logical, layout, size.1)
+        };
+        if let Some(slot) = slot {
+            return slot;
+        }
+        let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
+        let inside = logical.0 >= left
+            && logical.0 < left + crate::v774_hud::INV_PANEL_WIDTH
+            && logical.1 >= top
+            && logical.1 < top + crate::v774_hud::INV_PANEL_HEIGHT;
+        if inside { -1 } else { OUTSIDE_WINDOW }
+    }
+
+    /// A mouse button went up on the inventory or crafting screen.
+    fn inventory_release(&mut self, button: MouseButton) {
+        let button = match button {
+            MouseButton::Left => 0,
+            MouseButton::Right => 1,
+            _ => return,
+        };
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+        let size = (width as f32 / scale, height as f32 / scale);
+        if self.containers.is_open(&self.world.inventory) {
+            let packets = self.containers.release_click(
+                &mut self.world.inventory,
+                &self.assets.items,
+                button,
+                self.shift,
+            );
+            self.container_packets(packets);
+            return;
+        }
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        let slot = Self::menu_slot_under(logical, size, layout, table);
+        let packets = self.containers.menu_release(
+            &mut self.world.inventory,
+            &self.assets.items,
+            slot,
+            button,
+            self.shift,
+        );
+        for packet in packets {
+            self.send(&packet, "a container click");
+        }
+    }
+
+    /// The pointer moved on the inventory or crafting screen: slots a drag passes over.
+    fn inventory_drag(&mut self) {
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+        let size = (width as f32 / scale, height as f32 / scale);
+        if self.containers.is_open(&self.world.inventory) {
+            self.containers
+                .drag_over(&self.world.inventory, &self.assets.items);
+            return;
+        }
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        let slot = Self::menu_slot_under(logical, size, layout, table);
+        self.containers
+            .menu_drag(&self.world.inventory, &self.assets.items, slot);
+    }
+
+    /// A number, off hand or drop key over a slot of the inventory or crafting screen.
+    fn inventory_key(&mut self, code: KeyCode) -> bool {
+        let Some(gfx) = &self.gfx else {
+            return false;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+        let size = (width as f32 / scale, height as f32 / scale);
+        let table = table_open(&self.world.inventory);
+        let layout = self.recipe_book.layout(size.0);
+        let slot = Self::menu_slot_under(logical, size, layout, table);
+        let hover = if slot >= 0 { slot } else { -1 };
+        let click = self.containers.menu_key(
+            &mut self.world.inventory,
+            &self.assets.items,
+            hover,
+            code,
+            self.ctrl,
+        );
+        match click {
+            Some(packet) => {
+                self.send(&packet, "a container click");
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Leaves the inventory or crafting screen; the server hands the crafting
+    /// grid back to the inventory.
+    fn close_inventory(&mut self) {
+        if !self.inventory_open {
+            return;
+        }
+        let container_id = self
+            .world
+            .inventory
+            .open_container
+            .as_ref()
+            .map_or(0, |open| open.id);
+        self.send(&CloseContainer { container_id }, "a container close");
+        self.world
+            .inventory
+            .close_container(&ClosedContainer { container_id });
+        self.containers.close();
+        self.recipe_book.clear_ghost();
+        self.inventory_open = false;
+    }
+
+    fn container_player(&self) -> PlayerView {
+        PlayerView {
+            xp_level: self.local.xp_level(),
+            creative: self.local.game_mode() == GAME_MODE_CREATIVE,
+        }
+    }
+
+    /// Sends what a container screen asked for; `Close` leaves the screen.
+    fn container_packets(&mut self, packets: Vec<ContainerPacket>) {
+        for packet in packets {
+            if let ContainerPacket::Close(_) = packet {
+                self.close_inventory();
+                self.set_grab(true);
+            } else if let Some(net) = &self.net
+                && let Err(error) = packet.send(&net.sender)
+            {
+                log::warn!("cannot send a container packet: {error}");
+            }
+        }
+    }
+
+    fn container_changed(&mut self) {
+        if let Some(packet) = self.containers.sync(
+            &self.world.inventory,
+            &self.world.registries,
+            &self.assets.items,
+            self.chat.lang(),
+        ) {
+            self.container_packets(vec![packet]);
+        }
+    }
+
+    fn creative_click(&mut self, button: MouseButton, pressed: bool) {
+        if !pressed {
+            if let Some(creative) = &mut self.creative {
+                creative.release();
+            }
+            return;
+        }
+        let button = match button {
+            MouseButton::Left => 0,
+            MouseButton::Right => 1,
+            _ => return,
+        };
+        let (size, cursor) = self.gui_geometry();
+        let hotbar = self.world.inventory.player_slots[MENU_HOTBAR_FIRST..MENU_HOTBAR_END].to_vec();
+        let Some(creative) = &mut self.creative else {
+            return;
+        };
+        let writes = creative.press(
+            cursor,
+            size,
+            button,
+            self.shift,
+            &hotbar,
+            &self.assets.items,
+        );
+        for (menu, item) in writes {
+            self.world.inventory.player_slots[menu as usize] = item.clone();
+            self.send(&SetCreativeModeSlot { slot: menu, item }, "a creative slot");
+        }
+    }
+
+    fn drain_network(&mut self, event_loop: &ActiveEventLoop) {
+        for _ in 0..MAX_EVENTS_PER_FRAME {
+            let Some(net) = &self.net else {
+                return;
+            };
+            match net.rx.try_recv() {
+                Ok(NetMessage::Event(event)) => {
+                    self.debug.frames.count_rx();
+                    // The shot harness builds the oracle's world on the client only; our hosted
+                    // server has air there and would take the dug block away at the first click.
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some() && matches!(*event, PlayEvent::BlockUpdate(_)) {
+                        continue;
+                    }
+                    self.apply(*event);
+                }
+                Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
+                Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
+                Ok(NetMessage::Registries(lookups)) => {
+                    self.world.registries = *lookups;
+                    fill_entity_types(&mut self.world.registries);
+                    fill_static_registries(&mut self.world.registries);
+                    #[cfg(feature = "dev")]
+                    if let Some(shots) = &self.shots {
+                        self.world
+                            .registries
+                            .set_names("minecraft:entity_type", &shots.entity_type_names());
+                        let item_names: Vec<String> = (0..self.assets.items.item_count())
+                            .map(|id| {
+                                self.assets
+                                    .items
+                                    .name(id as u16)
+                                    .unwrap_or("minecraft:air")
+                                    .to_string()
+                            })
+                            .collect();
+                        self.world
+                            .registries
+                            .set_names("minecraft:item", &item_names);
+                        for (registry, names) in [
+                            (
+                                "minecraft:cat_variant",
+                                &crate::v774_shots::CAT_VARIANTS[..],
+                            ),
+                            (
+                                "minecraft:wolf_variant",
+                                &crate::v774_shots::WOLF_VARIANTS[..],
+                            ),
+                            (
+                                "minecraft:frog_variant",
+                                &crate::v774_shots::FROG_VARIANTS[..],
+                            ),
+                        ] {
+                            let names: Vec<String> =
+                                names.iter().map(|n| format!("minecraft:{n}")).collect();
+                            self.world.registries.set_names(registry, &names);
+                        }
+                        // The data pack registries the tooltips name (trims, banner patterns,
+                        // instruments, jukebox songs), in the order the real server sent them.
+                        if let Ok(registries) = serde_json::from_slice::<
+                            std::collections::HashMap<String, Vec<String>>,
+                        >(include_bytes!(
+                            "../../mako-difftest/traces/1.21.11-tooltips/registry-names.json"
+                        )) {
+                            for (registry, names) in registries {
+                                if self.world.registries.entries(&registry) == 0 {
+                                    self.world.registries.set_names(&registry, &names);
+                                }
+                            }
+                        }
+                        // The hosted world does not send the enchantments; the oracle's own
+                        // registry order stands in so the harness can name an offer's clue.
+                        if self.world.registries.entries("minecraft:enchantment") == 0
+                            && let Ok(names) =
+                                serde_json::from_slice::<Vec<String>>(include_bytes!(
+                                    "../../mako-difftest/traces/1.21.11-inventory/enchantments.json"
+                                ))
+                        {
+                            self.world
+                                .registries
+                                .set_names("minecraft:enchantment", &names);
+                        }
+                    }
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some()
+                        && self
+                            .world
+                            .registries
+                            .tag("minecraft:banner_pattern", "minecraft:no_item_required")
+                            .is_none()
+                    {
+                        // The oracle's banner pattern registry and tags stand in for what the
+                        // hosted world does not send, so the loom lists its patterns.
+                        if let Ok(patterns) =
+                            serde_json::from_slice::<serde_json::Value>(include_bytes!(
+                                "../../mako-difftest/traces/1.21.11-inventory/banner_patterns.json"
+                            ))
+                        {
+                            let registry = &mut self.world.registries;
+                            let names: Vec<String> = patterns["names"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|n| n.as_str().map(str::to_string))
+                                .collect();
+                            if registry.entries("minecraft:banner_pattern") == 0 {
+                                registry.set_names("minecraft:banner_pattern", &names);
+                            }
+                            for (tag, ids) in patterns["tags"].as_object().into_iter().flatten() {
+                                let ids: Vec<i32> = ids
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|i| i.as_i64().map(|i| i as i32))
+                                    .collect();
+                                registry.set_tag("minecraft:banner_pattern", tag, &ids);
+                            }
+                        }
+                    }
+                    self.containers.set_lookups(&self.world.registries);
+                    self.weather.forget_biomes();
+                }
+                Ok(NetMessage::ChatTypes(formats)) => self.chat.set_chat_formats(formats),
+                Ok(NetMessage::Closed(reason)) => {
+                    if self.singleplayer {
+                        self.leave_world();
+                        if let Some(worlds) = &mut self.worlds {
+                            worlds.show_error(format!("The world closed: {reason}"));
+                        }
+                        return;
+                    }
+                    if self.shell {
+                        self.exit = Some(Exit::Menu(Some(reason.to_string())));
+                    } else {
+                        self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                        event_loop.exit();
+                    }
+                    return;
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    if self.singleplayer {
+                        self.leave_world();
+                        return;
+                    }
+                    self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
+                    return;
+                }
+            }
+        }
+    }
+
+    fn reset_world(&mut self, dimension: Dimension) {
+        self.world.reset(dimension);
+        self.entities.clear();
+        self.banners.clear();
+        self.maps.clear();
+        self.map_draw.clear();
+        self.map_preview = None;
+        self.loom_flags = u64::MAX;
+        self.stand_shown = -2;
+        self.lids.clear();
+        self.signs.clear();
+        self.skulls.clear();
+        self.dirty.clear();
+        self.weather.clear();
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_rain_columns(&[], 0);
+            gfx.renderer.set_bolts(&[]);
+            gfx.renderer.world_mut().clear();
+        }
+    }
+
+    fn set_render_distance(&mut self, chunks: i32) {
+        self.server_distance = u32::try_from(chunks)
+            .unwrap_or(DEFAULT_RENDER_DISTANCE)
+            .max(2);
+        self.apply_render_distance();
+    }
+
+    fn apply_render_distance(&mut self) {
+        let option = u32::from(v774_settings::render_distance(&self.options));
+        let chunks = self.server_distance.min(option);
+        if chunks == self.render_distance {
+            return;
+        }
+        self.render_distance = chunks;
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_render_distance(Some(chunks));
+        }
+    }
+
+    fn apply(&mut self, event: PlayEvent) {
+        self.apply_hurt(&event);
+        if self.death.apply_event(&event) {
+            // The death screen takes the mouse: no inventory may stay open over it.
+            self.inventory_open = false;
+            self.creative = None;
+            self.set_grab(false);
+        }
+        if let PlayEvent::Position(sync) = &event
+            && self.freecam
+        {
+            self.teleport(sync);
+            return;
+        }
+        if let PlayEvent::EntityMotion(motion) = &event {
+            self.world.entities.set_velocity(motion);
+        }
+        if self.local.apply_event(&event, &mut self.outgoing) {
+            return;
+        }
+        match event {
+            PlayEvent::Joined(login) => {
+                self.chat
+                    .set_enforce_secure_chat(login.enforces_secure_chat);
+                log::info!(
+                    "joined {}: entity {}, view distance {}",
+                    self.target_name,
+                    login.entity_id,
+                    login.view_distance
+                );
+                self.set_render_distance(login.view_distance);
+                self.local
+                    .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                self.local.set_ultrawarm(self.ultrawarm);
+                self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
+                self.local.begin_loading();
+                self.dimension_name = login.spawn.dimension.clone();
+                self.flat_world = login.spawn.flat;
+                #[cfg(feature = "dev")]
+                if let Some(shots) = &mut self.shots {
+                    shots.joined(&self.player.name);
+                }
+            }
+            PlayEvent::MapItemData(packet) => {
+                self.entities.note_map(packet.map_id);
+                self.maps.apply(&packet);
+            }
+            PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
+            PlayEvent::Time(time) => {
+                // Keep our own count unless the server's is off by more than a few ticks.
+                if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
+                    self.game_ticks = time.world_age as f64;
+                }
+                if time.tick_day_time {
+                    self.day.set(time.time_of_day);
+                } else {
+                    self.day = DayClock::fixed(time.time_of_day);
+                }
+            }
+            PlayEvent::Chunk(chunk) => match self.world.load_chunk(&chunk) {
+                Ok(()) => self.mark_column(chunk.x, chunk.z),
+                Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
+            },
+            PlayEvent::ChunkBiomes(packet) => {
+                for (x, z) in self.world.apply_chunk_biomes(&packet) {
+                    self.mark_column(x, z);
+                }
+            }
+            PlayEvent::Unload(unload) => {
+                if self.world.unload(unload.x, unload.z) {
+                    self.drop_column(unload.x, unload.z);
+                }
+            }
+            PlayEvent::AcknowledgeBlockChange(sequence) => {
+                for at in self
+                    .local
+                    .acknowledge_block_changes(&mut self.world, sequence)
+                {
+                    self.mark_block(at[0], at[1], at[2]);
+                }
+            }
+            PlayEvent::BlockUpdate(update)
+                if self.local.hold_block_update(
+                    [update.location.x, update.location.y, update.location.z],
+                    update.block_state as mako_world_v774::BlockState,
+                ) => {}
+            PlayEvent::BlockUpdate(update) => {
+                if let Ok(true) = self.world.apply_block_update(&update) {
+                    let at = update.location;
+                    self.mark_block(at.x, at.y, at.z);
+                }
+            }
+            PlayEvent::SectionBlocksUpdate(update) => {
+                if self.world.apply_section_blocks_update(&update) > 0 {
+                    let section = update.section;
+                    self.mark_section_with_neighbours(SectionPos {
+                        x: section.x,
+                        y: section.y,
+                        z: section.z,
+                    });
+                }
+            }
+            PlayEvent::LightUpdate(update) => {
+                if let Ok(true) = self.world.apply_light_update(&update) {
+                    let dimension = self.world.dimension;
+                    dirty::mark_light(
+                        &mut self.dirty,
+                        (update.chunk_x, update.chunk_z),
+                        dimension.light_update_section_ys(&update.light),
+                        (dimension.min_section_y(), dimension.sections() as i32),
+                        |x, z| self.world.column(x, z).is_some(),
+                    );
+                }
+            }
+            PlayEvent::PluginMessage(message) => {
+                for reply in self.mod_hud.plugin_message(&message.channel, &message.data) {
+                    self.send(&reply, "plugin message");
+                }
+                self.restyle();
+            }
+            PlayEvent::Reconfigured => {
+                self.mod_hud.leave_server();
+                self.restyle();
+            }
+            PlayEvent::SpawnPosition(spawn) => {
+                let at = spawn.global_pos.block_pos();
+                self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
+            }
+            PlayEvent::Respawn(respawn) => {
+                self.dimension_name = respawn.spawn.dimension.clone();
+                log::info!(
+                    "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
+                    respawn.spawn.dimension,
+                    respawn.spawn.dimension_type,
+                    respawn.spawn.game_mode,
+                    respawn.copy_metadata,
+                    respawn.spawn.flat
+                );
+                self.dirty.clear();
+                self.particles.clear();
+                self.effects.clear();
+                self.level_events.clear();
+                self.sounds.stop_all_records();
+                self.music.dimension_changed(&self.sounds);
+                self.weather.clear();
+                let entity_id = self.local.entity_id();
+                let hardcore = self.local.hardcore();
+                self.local.respawn(
+                    entity_id,
+                    respawn.spawn.game_mode,
+                    hardcore,
+                    respawn.copy_metadata,
+                );
+                self.local.set_ultrawarm(self.ultrawarm);
+                self.flat_world = respawn.spawn.flat;
+                let backdrop = LoadingBackdrop::for_change(
+                    Some(self.dimension_name.as_str()),
+                    &respawn.spawn.dimension,
+                );
+                self.loading.begin(Instant::now(), backdrop);
+                self.local.begin_loading();
+                self.dimension_name = respawn.spawn.dimension.clone();
+            }
+            PlayEvent::Chat {
+                text,
+                content,
+                action_bar,
+            } => {
+                log::info!("chat: {text}");
+                self.chat.system(&content, action_bar, Instant::now());
+            }
+            PlayEvent::PlayerChat(chat) => {
+                log::info!("chat: {}", chat.plain_text());
+                self.chat.player_chat(chat.as_ref(), Instant::now());
+            }
+            PlayEvent::ContainerSetContent(content) => {
+                self.world.inventory.apply_content(&content);
+                self.container_changed();
+            }
+            PlayEvent::ContainerSetSlot(slot) => {
+                self.world.inventory.apply_slot(&slot);
+                self.container_changed();
+            }
+            PlayEvent::DeclareRecipes(recipes) => {
+                self.world
+                    .inventory
+                    .set_property_sets(&recipes.property_sets);
+                self.containers.set_recipes(&recipes)
+            }
+            PlayEvent::MerchantOffers(offers) => self
+                .containers
+                .set_offers(&mut self.world.inventory, &offers),
+            PlayEvent::RecipeBookAdd(add) => self.recipe_book.add(&add, &self.world.registries),
+            PlayEvent::RecipeBookRemove(remove) => self.recipe_book.remove(&remove.display_ids),
+            PlayEvent::RecipeBookSettings(settings) => self.recipe_book.settings(&settings),
+            PlayEvent::PlaceGhostRecipe(ghost) => {
+                self.recipe_book.set_ghost(&ghost, &self.world.registries);
+            }
+            PlayEvent::ContainerSetData(data) => {
+                self.world.inventory.apply_data(&data);
+            }
+            PlayEvent::SetCursorItem(item) => self.world.inventory.apply_cursor(&item),
+            PlayEvent::SetPlayerInventory(slot) => {
+                self.world.inventory.apply_player_inventory(&slot);
+            }
+            PlayEvent::OpenScreen(screen) => {
+                self.world.inventory.open_screen(&screen);
+                let handled = self
+                    .containers
+                    .open(&self.world.inventory, self.chat.lang());
+                if handled || table_open(&self.world.inventory) {
+                    self.inventory_open = true;
+                    let book = self.containers.book_screen().unwrap_or(
+                        if table_open(&self.world.inventory) {
+                            Screen::Table
+                        } else {
+                            Screen::Inventory
+                        },
+                    );
+                    self.recipe_book.screen_opened(book);
+                    self.creative = None;
+                    self.set_grab(false);
+                }
+            }
+            PlayEvent::CloseContainer(container) => {
+                if self.world.inventory.close_container(&container) && self.inventory_open {
+                    self.containers.close();
+                    self.inventory_open = false;
+                    self.set_grab(true);
+                }
+            }
+            PlayEvent::DeleteChat(packet) => self.chat.delete(&packet),
+            PlayEvent::DisguisedChat(chat) => self.chat.disguised(chat.as_ref(), Instant::now()),
+            PlayEvent::Title(p) => {
+                let spans = crate::v774_chat::flatten(&p.text, self.chat.lang());
+                self.titles.set_title(spans);
+            }
+            PlayEvent::Subtitle(p) => {
+                let spans = crate::v774_chat::flatten(&p.text, self.chat.lang());
+                self.titles.set_subtitle(spans);
+            }
+            PlayEvent::TitleTimes(p) => self.titles.set_times(&p),
+            PlayEvent::ClearTitles(p) => self.titles.clear(&p),
+            PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
+            PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
+            PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
+            PlayEvent::GameEvent(event) => {
+                self.weather.on_game_event(event.reason, event.value);
+            }
+            PlayEvent::SpawnEntity(spawn) => {
+                if Weather::is_lightning(self.world.entity_kind_name(spawn.kind)) {
+                    self.weather.strike(spawn.position.map(|v| v as f32));
+                    self.sounds.thunder(spawn.position);
+                }
+                self.world.entities.spawn(&spawn);
+            }
+            PlayEvent::RemoveEntities(remove) => {
+                self.world.entities.remove(&remove);
+            }
+            PlayEvent::MoveEntityPos(p) => {
+                self.world.entities.move_rel(&p);
+            }
+            PlayEvent::MoveEntityPosRot(p) => {
+                self.world.entities.move_rel_rot(&p);
+            }
+            PlayEvent::MoveEntityRot(p) => {
+                self.world.entities.rotate(&p);
+            }
+            PlayEvent::RotateHead(p) => {
+                self.world.entities.rotate_head(&p);
+            }
+            PlayEvent::SyncEntityPosition(p) => {
+                self.world.entities.sync_position(&p);
+            }
+            PlayEvent::TeleportEntity(p) => {
+                self.world.entities.teleport(&p);
+            }
+            PlayEvent::MoveMinecart(p) => {
+                self.world.entities.move_minecart(&p);
+            }
+            PlayEvent::Passengers(p) => {
+                self.world.entities.set_passengers(&p);
+            }
+            PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
+            PlayEvent::Attributes(p) => {
+                self.world.entities.update_attributes(&p);
+            }
+            PlayEvent::MobEffect(p) => {
+                self.world.entities.update_effect(&p);
+            }
+            PlayEvent::RemoveMobEffect(p) => {
+                self.world.entities.remove_effect(&p);
+            }
+            PlayEvent::SetEntityData(p) => {
+                self.world.entities.apply_metadata(&p);
+            }
+            PlayEvent::SetEquipment(p) => {
+                self.world.entities.apply_equipment(&p);
+            }
+            PlayEvent::PlayerInfoUpdate(p) => {
+                for entry in &p.entries {
+                    if let Some(session) = &entry.chat_session {
+                        self.chat.set_chat_session(entry.uuid, session.is_some());
+                    }
+                }
+                self.world.players.apply_update(&p)
+            }
+            PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
+            PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
+            PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
+            PlayEvent::Score(p) => {
+                self.world.ui.scoreboard.apply_score(&p);
+            }
+            PlayEvent::ResetScore(p) => self.world.ui.scoreboard.reset_score(&p),
+            PlayEvent::Team(p) => self.world.ui.scoreboard.apply_team(&p),
+            PlayEvent::TabList(p) => self.world.ui.apply_tab_list(&p),
+            PlayEvent::PlayerInfoRemove(p) => {
+                self.world.players.apply_remove(&p);
+            }
+            PlayEvent::Animate(p) if p.animation == 4 || p.animation == 5 => {
+                self.crit_effect(p.entity_id, p.animation == 5);
+            }
+            PlayEvent::Animate(p) if MotionEvent::from_animation(p.animation).is_some() => {
+                if let Some(event) = MotionEvent::from_animation(p.animation) {
+                    self.entities.event(p.entity_id, event);
+                }
+            }
+            PlayEvent::EntityEvent(p)
+                if (ENTITY_EVENT_OP_FIRST..=ENTITY_EVENT_OP_LAST).contains(&p.status)
+                    && p.entity_id == self.local.entity_id() =>
+            {
+                // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
+                // creative screen's operator tab.
+                self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                if let Some(creative) = &mut self.creative {
+                    creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+                }
+            }
+            PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
+                self.totem_effect(p.entity_id);
+            }
+            PlayEvent::HurtAnimation(p) => {
+                self.entities.event(p.entity_id, MotionEvent::Hurt);
+            }
+            PlayEvent::DamageEvent(p) => {
+                self.entities.event(p.entity_id, MotionEvent::Hurt);
+            }
+            PlayEvent::TakeItemEntity(take) => {
+                if let Some(entity) = self.world.entities.get(take.item_entity_id) {
+                    self.sounds.on_item_pickup(entity.position);
+                }
+            }
+            PlayEvent::ResourcePackPush(push) => {
+                let effects = self
+                    .server_packs
+                    .push(crate::v774_server_packs::offer(&push.0));
+                self.pack_effects(effects);
+            }
+            PlayEvent::ResourcePackPop(pop) => {
+                let effects = self.server_packs.pop(pop.0.uuid);
+                self.pack_effects(effects);
+            }
+            PlayEvent::Sound(packet) => self.sounds.on_sound(&packet),
+            PlayEvent::SoundEntity(packet) => {
+                let at = self.sound_position(packet.entity_id);
+                self.sounds.on_entity_sound(&packet, at);
+            }
+            PlayEvent::StopSound(packet) => self.sounds.on_stop_sound(&packet),
+            PlayEvent::Explosion(explosion) => {
+                self.local.apply_explosion(explosion.player_knockback);
+                self.sounds.on_explosion(&explosion);
+            }
+            PlayEvent::LevelEvent(packet) => {
+                let at = [packet.location.x, packet.location.y, packet.location.z];
+                let own = packet.event == LEVEL_EVENT_BLOCK_BREAK
+                    && self
+                        .own_break
+                        .take_if(|(pos, when)| *pos == at && when.elapsed() < OWN_BREAK_ECHO)
+                        .is_some();
+                if !own {
+                    self.sounds.on_level_event(&packet, &self.assets.registry);
+                }
+                self.level_event(&packet);
+                if packet.event == LEVEL_EVENT_BLOCK_BREAK
+                    && !own
+                    && self.options.particles != Particles::Minimal
+                    && let Some(texture) = self.particle_texture(packet.data as BlockState)
+                {
+                    self.particles.destroy(at, texture);
+                }
+            }
+            PlayEvent::BlockEntity(packet) => {
+                self.world.set_block_entity(&packet);
+            }
+            PlayEvent::BlockEvent(event) => {
+                let at = [event.location.x, event.location.y, event.location.z];
+                if self.lids.on_event(
+                    &mut self.world,
+                    &self.assets.registry,
+                    at,
+                    event.b0,
+                    event.b1,
+                    event.block_id,
+                ) {
+                    self.mark_block(at[0], at[1], at[2]);
+                }
+                let note_block = self
+                    .world
+                    .block(at[0], at[1], at[2])
+                    .and_then(|state| self.assets.registry.short_name(state))
+                    == Some("note_block");
+                if note_block {
+                    self.effects.set_setting(self.effect_setting());
+                    self.effects.note_block(at, event.b1.min(24));
+                }
+            }
+            PlayEvent::OpenSignEditor(packet) => {
+                let data = self
+                    .world
+                    .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
+                    .and_then(|entry| entry.data.as_ref());
+                let text = crate::v774_server_screens::sign_text(data, packet.front);
+                let name = self
+                    .world
+                    .block(packet.pos.x, packet.pos.y, packet.pos.z)
+                    .and_then(|state| self.assets.registry.state_name(state))
+                    .unwrap_or_default();
+                let wood = sign_wood(&name);
+                self.server_screens.open_sign(
+                    packet.pos,
+                    packet.front,
+                    &wood,
+                    name.contains("hanging_sign"),
+                    text,
+                    Instant::now(),
+                );
+                self.screen_opened();
+            }
+            PlayEvent::OpenBook(packet) => {
+                let held = if packet.hand == 1 {
+                    self.world.inventory.player_slots.get(45)
+                } else {
+                    Some(self.world.inventory.held_item())
+                };
+                let pages: Option<Vec<Nbt>> = held.and_then(|slot| {
+                    slot.added.iter().find_map(|c| match c {
+                        DataComponent::WrittenBookContent(book) => Some(
+                            book.pages
+                                .iter()
+                                .map(|p| p.filtered.clone().unwrap_or_else(|| p.raw.clone()))
+                                .collect(),
+                        ),
+                        _ => None,
+                    })
+                });
+                if let Some(pages) = pages {
+                    self.server_screens
+                        .open_book(&pages, self.chat.lang(), Instant::now());
+                    self.screen_opened();
+                }
+            }
+            PlayEvent::ShowDialog(packet) => match &packet.dialog {
+                DialogRef::Inline(tag) => {
+                    if self
+                        .server_screens
+                        .show_dialog(tag, self.chat.lang(), Instant::now())
+                    {
+                        self.screen_opened();
+                    }
+                }
+                DialogRef::Registry(id) => {
+                    log::warn!(
+                        "a server showed registry dialog {id}, which this client does not look up"
+                    );
+                }
+            },
+            PlayEvent::ClearDialog => {
+                if self.server_screens.close_dialog_only() {
+                    self.set_grab(true);
+                }
+            }
+            PlayEvent::Statistics(packet) => {
+                let rows = general_statistics(&packet);
+                self.pause.set_statistics(&rows);
+            }
+            PlayEvent::ChangeDifficulty(packet) => {
+                self.pause
+                    .set_difficulty(u8::try_from(packet.difficulty).unwrap_or(2));
+            }
+            PlayEvent::ServerLinks(links) => {
+                self.server_screens.set_links(&links, self.chat.lang());
+                self.pause.set_links(self.server_screens.has_links());
+            }
+            PlayEvent::UpdateAdvancements(packet) => {
+                self.advancements
+                    .update(&packet, self.chat.lang(), Instant::now());
+            }
+            PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
+            PlayEvent::LevelParticles(packet) => {
+                let eye = self.local.eye();
+                let block = match packet.particle.data {
+                    ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
+                    _ => None,
+                };
+                let item = match &packet.particle.data {
+                    ParticleData::Item(slot) if !slot.is_empty() => {
+                        self.item_particle_texture(slot.item_id)
+                    }
+                    _ => crate::v774_more_particles::fixed_item(packet.particle.id)
+                        .and_then(|name| self.item_particle_texture_named(name)),
+                };
+                self.effects.set_setting(self.effect_setting());
+                self.effects
+                    .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
+            }
+            _ => {}
+        }
+    }
+
+    fn level_event(&mut self, packet: &LevelEvent) {
+        let at = [packet.location.x, packet.location.y, packet.location.z];
+        if matches!(
+            packet.event,
+            LEVEL_EVENT_SPLASH_POTION | LEVEL_EVENT_INSTANT_POTION
+        ) {
+            let item = self.item_particle_texture_named("splash_potion");
+            self.effects.set_setting(self.effect_setting());
+            self.effects.splash_potion(
+                [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
+                packet.data,
+                packet.event == LEVEL_EVENT_INSTANT_POTION,
+                item,
+            );
+        }
+        match packet.event {
+            LEVEL_EVENT_RECORD_START if !packet.global => {
+                let registries = &self.world.registries;
+                let Some(song) = registries
+                    .jukebox_song(packet.data)
+                    .filter(|song| !song.sound_event.is_empty())
+                else {
+                    return;
+                };
+                self.sounds.stop_record(at);
+                self.sounds.play_record(&song.sound_event, at);
+                let text = Nbt::Compound(vec![
+                    ("translate".into(), Nbt::String("record.nowPlaying".into())),
+                    ("with".into(), Nbt::List(vec![song.description.clone()])),
+                ]);
+                self.chat.set_action_bar(&text, Instant::now());
+            }
+            LEVEL_EVENT_RECORD_STOP if !packet.global => self.sounds.stop_record(at),
+            _ => {
+                let camera = self
+                    .local
+                    .is_positioned()
+                    .then(|| self.local.eye().to_array());
+                let vault = self
+                    .world
+                    .block(at[0], at[1], at[2])
+                    .and_then(|state| self.assets.registry.short_name(state))
+                    == Some("vault");
+                let effects = &mut self.effects;
+                self.level_events.handle(
+                    packet.event,
+                    packet.data,
+                    at,
+                    packet.global,
+                    camera,
+                    vault,
+                    &self.sounds,
+                    &mut |dust, pos, velocity| effects.level_particle(dust, pos, velocity),
+                );
+            }
+        }
+    }
+
+    /// The solid tile and quarter colours an item crack particle of `item_id` is drawn from.
+    fn item_particle_texture_named(&mut self, name: &str) -> Option<ItemTexture> {
+        let quarters = self.assets.icons.quarter_colours(name)?;
+        let white = self.assets.registry.default_state("white_concrete")?;
+        let solid = self.particle_texture(white as BlockState)?.rect;
+        let texels = self.item_texels(name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
+    }
+
+    /// Sheet UVs of the four quarters of an item's icon, from a texture cell it is given now.
+    fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
+        let registry = &self.assets.registry;
+        let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
+            let dir = MinecraftDir::locate().ok()?;
+            let mut jar = dir.version(VERSION_ID).ok()?;
+            if let Some(model) = name.strip_prefix("model:") {
+                jar.held_model_v774(model)
+            } else if let Some(state) = name.strip_prefix("state:") {
+                let short = registry.short_name(state.parse().ok()?)?;
+                jar.held_model_v774(&format!("block/{short}"))
+            } else {
+                jar.held_item_v774(name)
+            }
+        })?;
+        let (w, h) = (
+            mako_render::entities::SHEET_WIDTH as f32,
+            mako_render::entities::SHEET_HEIGHT as f32,
+        );
+        Some(std::array::from_fn(|q| {
+            let u = (x + (q as u32 % 2) * 8) as f32;
+            let v = (y + (q as u32 / 2) * 8) as f32;
+            [u / w, v / h, (u + 8.0) / w, (v + 8.0) / h]
+        }))
+    }
+
+    fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
+        let name = self
+            .world
+            .registries
+            .item_name(item_id)
+            .map(str::to_string)
+            .or_else(|| {
+                u16::try_from(item_id)
+                    .ok()
+                    .and_then(|id| self.assets.items.name(id).map(str::to_string))
+            })?;
+        let quarters = self.assets.icons.quarter_colours(&name)?;
+        let white = self.assets.registry.default_state("white_concrete")?;
+        let solid = self.particle_texture(white as BlockState)?.rect;
+        let texels = self.item_texels(&name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
+    }
+
+    /// The block piece a sprinting player kicks up this tick.
+    fn sprint_particle(&mut self) {
+        if !self.local.sprinting() || !self.in_world_view() {
+            return;
+        }
+        let [x, y, z] = self.local.position();
+        let Some(state) =
+            self.world
+                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)
+        else {
+            return;
+        };
+        let Some(texture) = self.particle_texture(state) else {
+            return;
+        };
+        let motion = self.local.velocity();
+        self.effects.set_setting(self.effect_setting());
+        self.effects.sprint([x, y, z], motion, 0.6, texture);
+    }
+
+    fn effect_setting(&self) -> mako_particles::Setting {
+        mako_particles::Setting::from_option(self.options.particles as u8)
+    }
+
+    fn crit_effect(&mut self, entity_id: i32, magic: bool) {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
+            return;
+        };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    /// The totem of undying burst around the entity.
+    fn totem_effect(&mut self, entity_id: i32) {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
+            return;
+        };
+        self.effects.set_setting(self.effect_setting());
+        self.effects.totem_burst(feet, width, height);
+    }
+
+    /// The feet position and box size (width, height) of an entity.
+    fn entity_box(&self, entity_id: i32) -> Option<([f64; 3], f64, f64)> {
+        let feet = self.sound_position(entity_id)?;
+        let (width, height) = self
+            .world
+            .entities
+            .get(entity_id)
+            .and_then(|entity| {
+                let name = self.world.registries.entity_type_name(entity.kind)?;
+                if mako_physics_v774::pose::is_posed_player(name) {
+                    // A player's box follows its pose.
+                    let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+                    return Some((f64::from(dims.width), f64::from(dims.height)));
+                }
+                let size = mako_world_v774::sizes::entity_size(name)?;
+                Some((f64::from(size.width), f64::from(size.height)))
+            })
+            .unwrap_or((0.6, 1.8));
+        Some((feet, width, height))
+    }
+
+    fn sound_position(&self, entity_id: i32) -> Option<[f64; 3]> {
+        if entity_id == self.local.entity_id() {
+            let eye = self.local.eye();
+            return Some([eye.x, eye.y - EYE_HEIGHT, eye.z]);
+        }
+        self.world
+            .entities
+            .get(entity_id)
+            .map(|entity| entity.position)
+    }
+
+    fn teleport(&mut self, sync: &SyncPosition) {
+        let relative = |bit: u32| sync.relative & (1 << bit) != 0;
+        let eye = self.camera.eye();
+        let [x, y, z] = sync.position;
+        let eye = DVec3::new(
+            if relative(0) { eye.x + x } else { x },
+            if relative(1) {
+                eye.y + y
+            } else {
+                y + EYE_HEIGHT
+            },
+            if relative(2) { eye.z + z } else { z },
+        );
+        let current_yaw = 180.0 - self.camera.yaw.to_degrees();
+        let current_pitch = -self.camera.pitch.to_degrees();
+        let yaw = if relative(3) {
+            current_yaw + sync.yaw
+        } else {
+            sync.yaw
+        };
+        let pitch = if relative(4) {
+            current_pitch + sync.pitch
+        } else {
+            sync.pitch
+        };
+        self.camera.set_eye(eye);
+        self.camera.yaw = (180.0 - yaw).to_radians();
+        self.camera.pitch = (-pitch)
+            .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
+            .to_radians();
+    }
+
+    fn mark_section(&mut self, pos: SectionPos) {
+        let min = self.world.dimension.min_section_y();
+        let sections = self.world.dimension.sections() as i32;
+        if pos.y >= min && pos.y < min + sections {
+            self.dirty.insert(pos);
+        }
+    }
+
+    /// The shot harness puts the oracle's blocks into the client's world without a server, so no
+    /// light update follows: recompute the sky light round them like the real server's engine
+    /// does (a roof shades what stands under it; the entities and the terrain read it).
+    #[cfg(feature = "dev")]
+    fn relight_shot_blocks(&mut self, lo: [i32; 3], hi: [i32; 3]) {
+        let registry = &self.assets.registry;
+        let opaque = |state: mako_world_v774::BlockState| {
+            let name = registry.short_name(state).unwrap_or("air");
+            !(name.ends_with("air")
+                || name == "barrier"
+                || name == "light"
+                || name.contains("glass")
+                || name.contains("water")
+                // Block entities the oracle's light passes through (the real client's light at
+                // a banner is 15 and at a shulker box 14).
+                || name.ends_with("banner")
+                || name.ends_with("shulker_box")
+                || name.ends_with("chest")
+                || name.ends_with("_head")
+                || name.ends_with("_skull")
+                || name.ends_with("_sign"))
+        };
+        let emission = |state: mako_world_v774::BlockState| match registry.short_name(state) {
+            Some("light") => registry
+                .property(state, "level")
+                .and_then(|level| level.parse().ok())
+                .unwrap_or(15),
+            Some("torch" | "wall_torch") => 14,
+            Some("glowstone" | "sea_lantern" | "shroomlight" | "lantern") => 15,
+            _ => 0,
+        };
+        let dims = |state: mako_world_v774::BlockState| {
+            registry
+                .short_name(state)
+                .is_some_and(|name| name == "water")
+        };
+        let mut changed = self
+            .world
+            .relight_sky_box_dimmed(lo, hi, 16, &opaque, &dims);
+        changed.extend(self.world.relight_block_box(lo, hi, 16, &opaque, &emission));
+        for [x, y, z] in changed {
+            self.mark_section_with_neighbours(SectionPos { x, y, z });
+        }
+    }
+
+    fn mark_section_with_neighbours(&mut self, pos: SectionPos) {
+        self.mark_section(pos);
+        for (dx, dy, dz) in [
+            (1, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ] {
+            self.mark_section(SectionPos {
+                x: pos.x + dx,
+                y: pos.y + dy,
+                z: pos.z + dz,
+            });
+        }
+    }
+
+    fn mark_block(&mut self, x: i32, y: i32, z: i32) {
+        let pos = SectionPos {
+            x: x >> 4,
+            y: y >> 4,
+            z: z >> 4,
+        };
+        self.mark_section(pos);
+        let edge = |local: i32| match local {
+            0 => -1,
+            15 => 1,
+            _ => 0,
+        };
+        let (ex, ey, ez) = (edge(x & 15), edge(y & 15), edge(z & 15));
+        if ex != 0 {
+            self.mark_section(SectionPos {
+                x: pos.x + ex,
+                ..pos
+            });
+        }
+        if ey != 0 {
+            self.mark_section(SectionPos {
+                y: pos.y + ey,
+                ..pos
+            });
+        }
+        if ez != 0 {
+            self.mark_section(SectionPos {
+                z: pos.z + ez,
+                ..pos
+            });
+        }
+    }
+
+    fn mark_column(&mut self, chunk_x: i32, chunk_z: i32) {
+        let min = self.world.dimension.min_section_y();
+        let sections = self.world.dimension.sections() as i32;
+        for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (x, z) = (chunk_x + dx, chunk_z + dz);
+            if self.world.column(x, z).is_none() {
+                continue;
+            }
+            for y in min..min + sections {
+                self.dirty.insert(SectionPos { x, y, z });
+            }
+        }
+    }
+
+    fn drop_column(&mut self, chunk_x: i32, chunk_z: i32) {
+        self.dirty
+            .retain(|pos| pos.x != chunk_x || pos.z != chunk_z);
+        let Some(gfx) = &mut self.gfx else {
+            return;
+        };
+        let min = self.world.dimension.min_section_y();
+        let sections = self.world.dimension.sections() as i32;
+        for y in min..min + sections {
+            gfx.renderer.world_mut().remove_section(SectionPos {
+                x: chunk_x,
+                y,
+                z: chunk_z,
+            });
+        }
+    }
+
+    fn mesh_dirty(&mut self) {
+        let Some(gfx) = &mut self.gfx else {
+            return;
+        };
+        if self.dirty.is_empty() {
+            return;
+        }
+        let begun = Instant::now();
+        let eye = self.camera.eye();
+        self.dirty
+            .set_center(((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4));
+        while let Some(pos) = self.dirty.pop() {
+            let mesh = self.mesher.mesh_section(
+                &self.world,
+                &self.assets.registry,
+                &self.assets.models,
+                pos,
+            );
+            // Empty meshes are uploaded too: that records their connectivity,
+            // so all-solid sections occlude like on the 1.8.9 path.
+            gfx.renderer.world_mut().upload_section(pos, &mesh);
+            if begun.elapsed() >= MESH_BUDGET {
+                break;
+            }
+        }
+    }
+
+    /// Rain falls on the player's feet or on the top of the player's box (a Riptide trident
+    /// works in either).
+    fn rain_on_player(&mut self) -> bool {
+        let [x, y, z] = self.local.position();
+        let top = y + f64::from(self.local.height());
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let (registry, physics) = (&self.assets.registry, &self.assets.physics);
+        [y, top].into_iter().any(|at| {
+            self.weather
+                .rains_on(&self.world, registry, physics, [bx, at.floor() as i32, bz])
+        })
+    }
+
+    /// The camera tilt starts when the server says the player was hurt.
+    fn apply_hurt(&mut self, event: &PlayEvent) {
+        let own = self.local.entity_id();
+        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own)
+            || matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own)
+        {
+            self.entities.own_event(MotionEvent::Hurt);
+        }
+        match event {
+            PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
+            PlayEvent::DamageEvent(p) if p.entity_id == own => {
+                self.sounds.play_hurt(self.local.position());
+                match p.source_position {
+                    Some(source) => {
+                        self.hurt_view
+                            .hit_from(source, self.local.position(), self.local.yaw());
+                    }
+                    None => self.hurt_view.hit(0.0),
+                }
+            }
+            PlayEvent::Respawn(_) | PlayEvent::Joined(_) => self.hurt_view.reset(),
+            _ => {}
+        }
+    }
+
+    /// The uuid of the player without a session: the dev one, and in the shot harness the one
+    /// the oracle's player has (measured: its skin is the default "ari" in every oracle run).
+    fn dev_own_uuid(&self) -> u128 {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return crate::v774_shots::ORACLE_OWN_UUID;
+        }
+        DEV_PLAYER_UUID
+    }
+
+    fn step_player(&mut self, dt: f32) {
+        // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
+        // entity animations do (the frames of a shot run fast and carry no wall time).
+        let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            std::mem::take(&mut self.shot_hurt_seconds)
+        } else {
+            dt
+        };
+        self.hurt_view.advance(hurt_dt);
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+        let mut input = if self.playing() {
+            self.controls.input()
+        } else {
+            Input::default()
+        };
+        // The shot harness steers a boat or a mount with the `W`, `S`, `A`, `D` of a step.
+        #[cfg(feature = "dev")]
+        if self.local.vehicle_id().is_some()
+            && (self.shot_forward || self.shot_strafe.contains(&true))
+        {
+            input.forward |= self.shot_forward;
+            input.backward |= self.shot_strafe[0];
+            input.left |= self.shot_strafe[1];
+            input.right |= self.shot_strafe[2];
+        }
+        // A step with `R` also walks or swims the local player on foot, which a scenario
+        // needs for the swimming pose (sprint with the head under water).
+        #[cfg(feature = "dev")]
+        if self.shot_sprint && self.shot_forward {
+            input.forward = true;
+            input.sprint = true;
+        }
+        self.local.gather_pushers(&self.world, &self.player.name);
+        let raining = self.local.holds_riptide() && self.rain_on_player();
+        self.local.set_in_rain(raining);
+        let collider =
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
+        #[cfg(feature = "dev")]
+        let held = self
+            .shots
+            .as_ref()
+            .is_some_and(|shots| shots.holds_player());
+        #[cfg(not(feature = "dev"))]
+        let held = false;
+        // The harness tick clock runs the player in scenario ticks too: one frame is one physics
+        // tick, whatever the speed of the renderer (a fast frame carried so little wall time that
+        // 30 frames of swimming moved the player 0.26 blocks).
+        #[cfg(feature = "dev")]
+        let dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            dt
+        };
+        if !held {
+            // On the harness tick clock the player lives in scenario ticks, as the entities do.
+            let local_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+                std::mem::take(&mut self.shot_local_seconds)
+            } else {
+                dt
+            };
+            self.local
+                .advance(local_dt, input, &collider, &mut self.outgoing);
+        }
+        self.open_book_editor_if_used();
+        // The blocks this tick breaks are still in the world here: their sound and particles
+        // come from them, and the commit below replaces them with the client's guess.
+        let broken: Vec<([i32; 3], Option<mako_world_v774::BlockState>)> =
+            v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some())
+                .into_iter()
+                .map(|at| (at, self.world.block(at[0], at[1], at[2])))
+                .collect();
+        for at in self.local.commit_predicted_placements(&mut self.world) {
+            self.mark_block(at[0], at[1], at[2]);
+        }
+        if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
+            self.world.entities.place(id, position, yaw);
+        }
+        let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
+        for bite in crumbs {
+            if let Some(texture) = self.item_particle_texture(bite.item_id) {
+                self.effects.set_setting(self.effect_setting());
+                self.effects
+                    .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
+            }
+        }
+        let setting = self.effect_setting();
+        let motion = self.local.velocity();
+        for sound in self.local.drain_motion_sounds() {
+            if matches!(sound.kind, v774_motion_sounds::MotionKind::Splash { .. }) {
+                self.effects.set_setting(setting);
+                self.effects.water_entry(sound.at, 0.6, motion);
+            }
+            v774_motion_sounds::play(
+                &sound,
+                &self.world,
+                &self.assets.registry,
+                &mut self.sounds,
+                &mut self.chime,
+            );
+        }
+        // The rower's boat turns its paddles at once, as the real client sets its own boat's
+        // paddle flags (entity data 11 and 12) without waiting for the server.
+        let paddles = self.outgoing.iter().find_map(|packet| match packet {
+            Outgoing::SteerBoat(steer) => Some([steer.left_paddle, steer.right_paddle]),
+            _ => None,
+        });
+        if let Some(paddles) = paddles
+            && let Some((id, _, _)) = self.local.controlled_vehicle()
+        {
+            use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+            self.world.entities.apply_metadata(
+                &mako_protocol::v774::metadata::clientbound::SetEntityData {
+                    entity_id: id,
+                    entries: vec![
+                        EntityDataEntry {
+                            index: 11,
+                            value: EntityDataValue::Boolean(paddles[0]),
+                        },
+                        EntityDataEntry {
+                            index: 12,
+                            value: EntityDataValue::Boolean(paddles[1]),
+                        },
+                    ],
+                },
+            );
+        }
+        let sender = self.net.as_ref().map(|net| net.sender.clone());
+        for packet in self.outgoing.drain(..) {
+            if let Outgoing::Interact(InteractionPacket::Swing(swing)) = &packet {
+                let off_hand = swing.hand == mako_physics_v774::OFF_HAND;
+                self.hand.swing(off_hand);
+                self.entities.own_event(if off_hand {
+                    MotionEvent::SwingOffHand
+                } else {
+                    MotionEvent::Swing
+                });
+            }
+            let Some(sender) = &sender else {
+                break;
+            };
+            if let Err(error) = packet.send(sender) {
+                log::warn!("cannot send a packet: {error}");
+                break;
+            }
+        }
+        self.outgoing.clear();
+        if self.options.particles != Particles::Minimal {
+            for (at, state) in broken {
+                if let Some(state) = state {
+                    self.sounds
+                        .on_block_broken(&self.assets.registry, state, at);
+                    self.own_break = Some((at, Instant::now()));
+                }
+                if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
+                    self.particles.destroy(at, texture);
+                }
+            }
+        }
+        // Vanilla widens the view while sprinting and eases toward the new
+        // value; the step here is frame-rate independent.
+        let target = if self.local.sprinting() {
+            1.15
+        } else if self.local.flying() {
+            1.1
+        } else {
+            1.0
+        } * self.local.bow_fov_scale();
+        let ease = 1.0 - 0.5f32.powf(dt / 0.05);
+        self.fov_scale += (target - self.fov_scale) * ease;
+        if self.local.is_positioned() {
+            self.camera.set_eye(self.local.camera_eye());
+            self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
+            self.camera.pitch = (-self.local.pitch())
+                .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
+                .to_radians();
+        }
+    }
+
+    /// Closes the loading screen once the chunk column under the player is in.
+    fn update_loading(&mut self, now: Instant) {
+        if !self.loading.is_open() {
+            return;
+        }
+        #[cfg(feature = "dev")]
+        let held = self
+            .shots
+            .as_ref()
+            .is_some_and(|shots| shots.holds_loading());
+        #[cfg(not(feature = "dev"))]
+        let held = false;
+        let ready = !held && self.local.is_positioned() && {
+            let at = self.local.position();
+            let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+            // The real screen stayed 6 to 14 ticks after the chunks arrived (the oracle's
+            // renderer): here it waits for the column under the player and its meshes.
+            self.world.column(cx, cz).is_some()
+                && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
+        };
+        if let Some(open) = self.loading.update(now, ready) {
+            // Player Loaded goes out ahead of this tick's movement, as in the real client.
+            self.local.finish_loading(&mut self.outgoing);
+            log::info!(
+                "loading screen closed after {} ms ({})",
+                open.as_millis(),
+                if ready { "terrain loaded" } else { "timed out" }
+            );
+        }
+    }
+
+    /// Places the camera the picture is taken from: the player's own, or backed off along the
+    /// view for the F5 views. The player's camera, movement and packets do not change.
+    fn update_view(&mut self) {
+        self.view_cam = self.camera;
+        self.view_in_water = self.local.eyes_in_water();
+        let sleeping = if self.local.physics().pose == mako_physics_v774::pose::Pose::Sleeping {
+            let feet = self.local.position();
+            crate::v774_view::bed_facing_yaw(
+                &WorldCollider::new(&self.world, &self.assets.registry),
+                feet,
+            )
+        } else {
+            None
+        };
+        if self.perspective.is_first() || !self.in_world_view() {
+            if let Some(bed) = sleeping {
+                self.view_cam.yaw = (-bed).to_radians();
+                self.view_cam.pitch = 0.0;
+            }
+            return;
+        }
+        let collider = crate::v774_view::CameraWorld(
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics),
+        );
+        let eye = self.camera.eye();
+        let view = view_for(
+            self.perspective,
+            &collider,
+            eye.to_array(),
+            sleeping.unwrap_or(self.local.yaw()),
+            if sleeping.is_some() {
+                0.0
+            } else {
+                self.local.pitch()
+            },
+            &mut self.view_boxes,
+        );
+        self.view_cam.set_eye(DVec3::from_array(view.eye));
+        self.view_in_water = crate::v774_view::point_in_water(&collider.0, view.eye);
+        self.view_cam.yaw = (180.0 - view.yaw).to_radians();
+        self.view_cam.pitch = (-view.pitch)
+            .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
+            .to_radians();
+    }
+
+    fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        let raw_dt = (now - self.last_frame).as_secs_f32();
+        let dt = raw_dt.min(0.1);
+        self.last_frame = now;
+        if let Some(hook) = ACTIVITY_HOOK.get() {
+            hook(if self.worlds.is_some() {
+                0
+            } else if self.singleplayer {
+                1
+            } else {
+                2
+            });
+        }
+        self.stats_begin(now);
+        let mut lap = Lap::start(self.stats_live);
+        self.drain_network(event_loop);
+        self.poll_packs(event_loop);
+        self.update_loading(now);
+        if self.freecam {
+            let speed = if self.controls.fast() {
+                FLY_SPEED * FAST_FLY_FACTOR
+            } else {
+                FLY_SPEED
+            };
+            self.camera.translate(self.controls.movement(), dt, speed);
+        } else {
+            self.step_player(dt);
+        }
+        self.update_view();
+        let eye = self.view_cam.eye();
+        self.sounds
+            .set_listener(eye, 180.0 - self.view_cam.yaw.to_degrees());
+        if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
+            s.phase(0, lap.lap());
+        }
+        self.mesh_dirty();
+        if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
+            s.phase(3, lap.lap());
+        }
+        #[cfg(feature = "dev")]
+        self.drive_shots(event_loop, now);
+        self.day.advance(dt);
+        self.weather.advance(dt);
+        self.debug.frames.advance(dt);
+        self.hand.advance(dt);
+        let first_person = self.perspective.is_first();
+        let third_person = !first_person && self.in_world_view();
+        let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
+        let hand_visible =
+            self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
+        let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
+        let vignette_shown = self.in_world_view() && !self.hud_hidden;
+        let eyes_in_water = self.in_world_view() && self.view_in_water;
+        let water_view = eyes_in_water.then(|| {
+            let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+            let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
+                f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
+            });
+            mako_render::water_overlay::WaterView {
+                brightness,
+                yaw_degrees: 180.0 - self.camera.yaw.to_degrees(),
+                pitch_degrees: -self.camera.pitch.to_degrees(),
+                alpha: mako_render::water_overlay::MODERN_OVERLAY_ALPHA,
+            }
+        });
+        let hit = self.crosshair_hit();
+        let target = hit.map(|hit| hit.pos);
+        self.tick_particles(dt, hit);
+        self.tick_music(dt);
+        let (outline, crack) = self.block_overlay(target);
+        let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
+        let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
+            Some(tints) if self.in_world_view() => {
+                let at = eye.to_array();
+                (
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.sky_rgb()
+                    })),
+                    Some(biome_tint::blend_around(&self.world, tints, at, |v| {
+                        v.fog_rgb()
+                    })),
+                )
+            }
+            _ => (None, None),
+        };
+        let in_end = self.in_world_view() && self.dimension_name == "minecraft:the_end";
+        let button_sprites = self.button_sprites();
+        self.send_book_packets();
+        let own_default_uuid = self.dev_own_uuid();
+        let zoom_playing = self.playing();
+        if let Some(gfx) = &mut self.gfx {
+            // The sky's void darkening counts from the world floor (y 0 in
+            // 1.8.9, the dimension's minimum here).
+            // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
+            // about half a unit a second (estimated from the real client's fade frames).
+            let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
+            // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
+            let boss_dt = raw_dt.min(1.0);
+            self.boss_darken = if darkening {
+                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
+            } else {
+                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
+            };
+            let darken = self.boss_darken;
+            // Sky and fog colours at full darkening, fitted on the same frames.
+            let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
+                color.map(|c| [0, 1, 2].map(|i| c[i] * (1.0 + (factor[i] - 1.0) * darken)))
+            };
+            let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
+            let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            // The fog flag (the ender dragon's bar sends music and fog, flags 6) tints the fog:
+            // the real End frame with the bar against the same view after the dragon died went from
+            // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
+            let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
+            // The End's sky and fog are one colour, (18.2, 13.6, 24.4) on screen without a bar.
+            let (biome_sky, biome_fog) = if in_end {
+                let end = Some([18.2 / 255.0, 13.6 / 255.0, 24.4 / 255.0]);
+                (end, end)
+            } else {
+                (biome_sky, biome_fog)
+            };
+            let biome_fog = if fogging {
+                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
+            } else {
+                biome_fog
+            };
+            gfx.renderer.set_boss_darken(darken);
+            gfx.renderer.set_sky_state(SkyState {
+                time: self.day.time(),
+                eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
+                flat: self.flat_world,
+                dimension: if in_end {
+                    mako_render::daylight::Dimension::End
+                } else {
+                    mako_render::daylight::Dimension::Overworld
+                },
+                medium: if eyes_in_water {
+                    mako_world::Medium::Water
+                } else {
+                    mako_world::Medium::Air
+                },
+                modern_water_fog: true,
+                biome_sky,
+                biome_fog,
+                ..SkyState::default()
+            });
+            gfx.renderer.set_water_view(water_view);
+            gfx.renderer.advance_block_animations(f64::from(dt), true);
+            Self::update_weather(
+                gfx,
+                &mut self.weather,
+                &self.world,
+                &self.assets,
+                &self.options,
+                [eye.x as f32, eye.y as f32, eye.z as f32],
+                dt,
+            );
+            let batch = gfx.renderer.particle_batch_mut();
+            batch.clear();
+            batch.origin = self.view_cam.render_origin();
+            let partial = f64::from(self.particle_clock / PARTICLE_TICK);
+            self.effects.fill(batch, partial);
+            self.particles.fill(batch, partial);
+            gfx.renderer.set_outline_boxes(&outline);
+            let (cube, faces) = match &crack {
+                Some(v774_overlay::BlockCrack::Cube(cube)) => (Some(*cube), None),
+                Some(v774_overlay::BlockCrack::Faces(faces)) => (None, Some(faces.clone())),
+                None => (None, None),
+            };
+            gfx.renderer.set_cracks(cube.as_slice());
+            gfx.renderer.set_face_cracks(faces.as_slice());
+            for (slot, image) in self.entities.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            let bobbing = if self.options.view_bobbing && !self.freecam {
+                self.local.bobbing()
+            } else {
+                Bobbing::default()
+            };
+            let mut fire_frame = 0;
+            if let Some(fire) = &mut self.assets.fire {
+                fire_frame = fire.overlay_frame(self.fire_clock);
+                fire.update(self.fire_clock, |slot, size, rgba| {
+                    gfx.renderer.write_entity_v774_texture(slot, size, rgba)
+                });
+            }
+            gfx.renderer.set_view_bobbing(self.options.view_bobbing);
+            gfx.renderer.set_view_bob(bobbing);
+            let tilt = if self.freecam {
+                0.0
+            } else {
+                self.options.modern.get(Setting::DamageTilt)
+            };
+            gfx.renderer.set_view_warp(self.hurt_view.eye(tilt));
+            let eye_light = {
+                let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+                let sky = self.world.sky_light(x, y, z).unwrap_or(15);
+                sky.max(self.world.block_light(x, y, z).unwrap_or(0))
+            };
+            self.vignette = vignette_next(self.vignette, eye_light, dt);
+            gfx.renderer.set_screen_overlay(OverlayView {
+                fire: fire_overlay.then_some(FireView {
+                    frame: fire_frame,
+                    drop: 0.0,
+                    alpha: FIRE_ALPHA,
+                }),
+                vignette: vignette_shown.then_some(self.vignette),
+                ..OverlayView::default()
+            });
+            self.map_draw.begin_frame();
+            if hand_visible {
+                let uuid = self
+                    .player
+                    .session
+                    .as_ref()
+                    .and_then(|session| parse_uuid(&session.uuid))
+                    .unwrap_or(own_default_uuid);
+                let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
+                let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
+                    f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
+                });
+                let frame = self.local.hand_frame();
+                let off = self.local.off_hand_frame();
+                let name = |slot: &Slot| {
+                    if slot.is_empty() {
+                        None
+                    } else {
+                        self.world.item_name(slot.item_id)
+                    }
+                };
+                let scene = HandScene {
+                    main: HandItem {
+                        name: name(frame.visible),
+                        lowered: frame.lowered,
+                    },
+                    off: HandItem {
+                        name: name(off.visible),
+                        lowered: off.lowered,
+                    },
+                    sway: frame.sway,
+                    skin: self.entities.own_skin(&self.world, uuid),
+                    brightness,
+                    yaw: self.local.yaw(),
+                    pitch: self.local.pitch(),
+                    bobbing,
+                    using: self.local.hand_use(),
+                };
+                let held_map = (scene.main.name == Some("minecraft:filled_map"))
+                    .then(|| {
+                        frame.visible.added.iter().find_map(|c| match c {
+                            mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                            _ => None,
+                        })
+                    })
+                    .flatten();
+                let bake = |name: &str| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID)
+                        .ok()?
+                        .with_packs(v774_packs::current_stack())
+                        .held_item_v774(name)
+                };
+                let uploads = if let Some(id) = held_map {
+                    let (matrix, off_upload) = self.hand.fill_map(
+                        &scene,
+                        scene.off.name.is_none(),
+                        entities::offhand_item_slot(),
+                        bake,
+                        gfx.renderer.hand_v774_mut(),
+                    );
+                    self.map_draw.draw(
+                        &self.maps,
+                        id,
+                        maps::Placement {
+                            matrix,
+                            mount: maps::Mount::Held,
+                            brightness: brightness * maps::HELD_LIGHT,
+                        },
+                        gfx.renderer.hand_v774_mut(),
+                        &mut |path| {
+                            let dir = MinecraftDir::locate().ok()?;
+                            dir.version(VERSION_ID).ok()?.read(path).ok()
+                        },
+                    );
+                    [None, off_upload]
+                } else {
+                    self.hand.fill(
+                        &scene,
+                        [entities::held_item_slot(), entities::offhand_item_slot()],
+                        bake,
+                        gfx.renderer.hand_v774_mut(),
+                    )
+                };
+                for upload in uploads.into_iter().flatten() {
+                    if !gfx.renderer.write_entity_v774_texture(
+                        upload.slot,
+                        upload.size,
+                        &upload.rgba,
+                    ) {
+                        log::warn!("held item texture rejected");
+                    }
+                }
+            } else {
+                gfx.renderer.hand_v774_mut().clear();
+            }
+            // The renderer keeps the size from the last resize event; asking
+            // the window costs a windowing round trip (about 60 us on X11).
+            let (view_width, view_height) = gfx.renderer.size();
+            let aspect = view_width as f32 / (view_height.max(1) as f32);
+            let blocks = WorldCollider::new(&self.world, &self.assets.registry)
+                .with_table(&self.assets.physics);
+            let local = (self.local.entity_id(), self.local.eye().to_array());
+            self.entities
+                .advance_projectiles(dt, &self.world, &blocks, local);
+            for at in self.entities.drain_return_sounds() {
+                self.sounds.play_event(
+                    TRIDENT_RETURN_SOUND,
+                    Some(at),
+                    TRIDENT_RETURN_VOLUME,
+                    1.0,
+                    mako_audio::Category::Neutral,
+                );
+            }
+            let own_uuid = self
+                .player
+                .session
+                .as_ref()
+                .and_then(|session| parse_uuid(&session.uuid))
+                .unwrap_or(own_default_uuid);
+            let boat_yaw = self
+                .local
+                .controlled_vehicle()
+                .filter(|_| {
+                    self.world
+                        .entities
+                        .get(self.local.vehicle_id().unwrap_or(0))
+                        .is_some_and(|e| {
+                            self.world
+                                .registries
+                                .entity_type_name(e.kind)
+                                .is_some_and(|n| n.ends_with("boat") || n.ends_with("raft"))
+                        })
+                })
+                .map(|v| v.2);
+            self.entities.set_own_ride_yaw(boat_yaw);
+            self.entities.set_own(
+                third_person
+                    .then(|| Self::own_view(&self.local, &self.world, own_uuid, &self.empty_slot)),
+            );
+            let scene = entities::EntityScene {
+                world: &self.world,
+                camera: &self.view_cam,
+                aspect,
+                dt,
+                local_id: self.local.entity_id(),
+                render_distance: self.render_distance,
+                water: Some(blocks),
+            };
+            let eye = self.camera.eye();
+            self.entities.prepare_items(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                f64::from(self.render_distance) * 16.0 + 16.0,
+                &mut |name| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    let mut jar = dir.version(VERSION_ID).ok()?;
+                    // `model:block/hopper` is a block model an entity carries, not an item.
+                    if let Some(model) = name.strip_prefix("model:") {
+                        jar.held_model_v774(model)
+                    } else if let Some(state) = name.strip_prefix("state:") {
+                        // A cart's own block, by state id: its model file is `block/<name>`.
+                        let short = self.assets.registry.short_name(state.parse().ok()?)?;
+                        jar.held_model_v774(&format!("block/{short}"))
+                    } else {
+                        jar.held_item_v774(name)
+                    }
+                },
+            );
+            self.entities.prepare_hanging(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                f64::from(self.render_distance) * 16.0 + 16.0,
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            self.entities.prepare_passive(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                f64::from(self.render_distance) * 16.0 + 16.0,
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            self.entities.set_lighting(gfx.renderer.world().lighting());
+            self.entities
+                .set_scale_attribute(self.local.scale_attribute_id());
+            self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            let game_ticks = self.shot_game_time.unwrap_or_else(|| {
+                self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+            });
+            for frame_map in self.entities.drain_frame_maps() {
+                self.map_draw.draw(
+                    &self.maps,
+                    frame_map.id,
+                    maps::Placement {
+                        matrix: frame_map.matrix,
+                        mount: maps::Mount::Framed,
+                        brightness: frame_map.brightness,
+                    },
+                    gfx.renderer.entities_v774_mut(),
+                    &mut |path| {
+                        let dir = MinecraftDir::locate().ok()?;
+                        dir.version(VERSION_ID).ok()?.read(path).ok()
+                    },
+                );
+            }
+            self.banners.fill(
+                &self.world,
+                &self.assets.registry,
+                [eye.x, eye.y, eye.z],
+                game_ticks,
+                gfx.renderer.entities_v774_mut(),
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            self.skulls.fill(
+                &self.world,
+                &self.assets.registry,
+                [eye.x, eye.y, eye.z],
+                game_ticks,
+                &mut self.entities,
+                gfx.renderer.entities_v774_mut(),
+            );
+            self.lids.fill(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                gfx.renderer.entities_v774_mut(),
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
+            for (slot, image) in self.map_draw.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.lids.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.banners.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.entities.drain_item_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.entities.drain_passive_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.entities.drain_hanging_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (hash, face, hat) in self.entities.drain_faces() {
+                self.server_hud.heads.accept(hash, face, hat);
+            }
+            for ((x, y), image) in self.server_hud.heads.drain_uploads() {
+                if !gfx.renderer.set_gui_region(x, y, &image) {
+                    log::warn!("cannot upload a tab list face at {x},{y}");
+                }
+            }
+            if self.hud_hidden || self.worlds.is_some() {
+                gfx.renderer.entities_mut().clear();
+            } else {
+                let tags = TagScene {
+                    world: &self.world,
+                    motions: &self.entities.motions,
+                    camera: &self.view_cam,
+                    local_id: self.local.entity_id(),
+                    local_name: &self.player.name,
+                    lang: self.chat.lang(),
+                    style: self.tag_style,
+                    scale_attribute: self.local.scale_attribute_id(),
+                    lighting: gfx.renderer.world().lighting(),
+                };
+                self.server_hud
+                    .tags
+                    .fill(&tags, gfx.renderer.entities_mut());
+            }
+            if self.worlds.is_none() {
+                let signs = SignScene {
+                    world: &self.world,
+                    registry: &self.assets.registry,
+                    camera: &self.view_cam,
+                    lang: self.chat.lang(),
+                };
+                self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                let lighting = gfx.renderer.world().lighting();
+                let displays = DisplayScene {
+                    world: &self.world,
+                    camera: &self.view_cam,
+                    lang: self.chat.lang(),
+                    dt,
+                    light: &|sky, block| lighting.light(sky, block),
+                };
+                self.displays.fill(&displays, gfx.renderer.entities_mut());
+            }
+            let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
+            input.attack_indicator =
+                AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
+            input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            input.mount_health = self.local.mount_health(&self.world);
+            if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
+                input.jump_bar = Some((scale, self.shot_jump_rest));
+            }
+            if input.attack_indicator == AttackIndicator::Crosshair
+                && input.grabbed
+                && input.attack_strength >= 1.0
+            {
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
+                let world = &self.world;
+                input.attack_ready = self.local.attack_ready(
+                    &collider,
+                    || pick_targets(world, self.local.scale_attribute_id()),
+                    |id| {
+                        world
+                            .entities
+                            .get(id)
+                            .and_then(|entity| world.registries.entity_type_name(entity.kind))
+                            .is_some_and(is_living)
+                    },
+                );
+            }
+            self.assets.icons.begin_frame();
+            let (width, height) = gfx.renderer.size();
+            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            let preview_shown = self.inventory_open
+                && self.creative.is_none()
+                && !self.containers.is_open(&self.world.inventory)
+                && !table_open(&self.world.inventory);
+            #[allow(unused_mut)]
+            let mut preview_uuid = own_uuid;
+            #[cfg(feature = "dev")]
+            if self.shots.is_some() {
+                preview_uuid = 0;
+            }
+            let place = if preview_shown {
+                let origin = crate::v774_hud::inventory_origin(
+                    self.recipe_book.layout(width as f32 / scale),
+                    height as f32 / scale,
+                );
+                let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+                Some(PreviewPlace {
+                    at: (
+                        origin.0 + crate::v774_hud::INV_PREVIEW_FEET.0,
+                        origin.1 + crate::v774_hud::INV_PREVIEW_FEET.1,
+                    ),
+                    look: (
+                        (origin.0 + crate::v774_hud::INV_PREVIEW_LOOK.0 - mouse.0).round(),
+                        (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - mouse.1).round(),
+                    ),
+                    scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
+                })
+            } else if !self.inventory_open {
+                self.mod_hud
+                    .doll_view(self.local.pitch())
+                    .map(|view| PreviewPlace {
+                        at: view.at,
+                        look: view.look,
+                        scale: view.scale,
+                    })
+            } else {
+                None
+            };
+            refresh_player_preview(
+                PreviewInput {
+                    place,
+                    // The real client's inventory shows the skin of its session uuid (0 in the
+                    // oracle: slim Alex), not of the offline uuid the server knows it by.
+                    uuid: preview_uuid,
+                },
+                &self.world,
+                &mut self.entities,
+                &mut self.preview_shown,
+                &mut gfx.renderer,
+            );
+            let renderer = &gfx.renderer;
+            if let Some(screen) = &mut self.pack_screen {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                screen.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
+            let icon_cache = &mut self.assets.icons;
+            let banner_cache = &mut self.icon_banners;
+            // The clock and compass frames of this moment (overworld only: elsewhere both spin
+            // at random, which is not measured, so they keep frame 0).
+            let in_overworld = self.dimension_name == "minecraft:overworld";
+            use crate::v774_dynamic_icons as dynamic;
+            let needle_ticks = f64::from(dt) * 20.0;
+            let clock_frame = if in_overworld {
+                let target = dynamic::clock_angle(self.day.time().rem_euclid(24000.0));
+                let angle = self
+                    .clock_needle
+                    .advance(needle_ticks, target, dynamic::CLOCK_SPRING);
+                Some(dynamic::clock_frame(angle))
+            } else {
+                self.clock_needle.reset();
+                None
+            };
+            let [player_x, _, player_z] = self.local.position();
+            let compass_target = self
+                .spawn
+                .as_ref()
+                .filter(|(dimension, _)| *dimension == self.dimension_name)
+                .map(|(_, at)| {
+                    dynamic::compass_angle((player_x, player_z), self.local.yaw(), (at[0], at[2]))
+                });
+            let compass_frame = match compass_target {
+                Some(target) => {
+                    let angle =
+                        self.compass_needle
+                            .advance(needle_ticks, target, dynamic::COMPASS_SPRING);
+                    Some(dynamic::compass_frame(angle))
+                }
+                None => {
+                    self.compass_needle.reset();
+                    None
+                }
+            };
+            let mut resolve = |name: &str| {
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                let frame = match name {
+                    "minecraft:clock" => clock_frame,
+                    "minecraft:compass" => compass_frame,
+                    _ => None,
+                };
+                if let Some(texture) =
+                    frame.and_then(|frame| crate::v774_dynamic_icons::frame_texture(name, frame))
+                {
+                    return icon_cache.slot_with(&texture.clone(), &mut upload, |read| {
+                        crate::v774_icons::build_frame_icon(read, &texture)
+                    });
+                }
+                match name.split_once('|') {
+                    Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
+                        match layers.strip_prefix("tint:") {
+                            Some(hex) => crate::v774_icons::build_icon_tinted(
+                                read,
+                                item,
+                                u32::from_str_radix(hex, 16).ok(),
+                            ),
+                            None => banner_item_icon(banner_cache, item, layers, read),
+                        }
+                    }),
+                    None => icon_cache.slot(name, &mut upload),
+                }
+            };
+            let icons = menu_icons(
+                &self.world.inventory,
+                &self.world.registries,
+                &self.assets.items,
+                &mut resolve,
+            );
+            if self.advancements.needs_icons() {
+                let lookups = &self.world.registries;
+                let items = &self.assets.items;
+                self.advancements
+                    .resolve_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
+            }
+            input
+                .hotbar
+                .copy_from_slice(&icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END]);
+            let mut tab_icons: Vec<SlotIcon> = Vec::new();
+            let (carried, grid) = match (&self.creative, self.inventory_open) {
+                (Some(creative), true) => {
+                    let lookups = &self.world.registries;
+                    let items = &self.assets.items;
+                    let carried = slot_icon(creative.cursor(), lookups, items, &mut resolve);
+                    let grid = creative
+                        .grid_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
+                    tab_icons = creative
+                        .tab_icon_ids()
+                        .into_iter()
+                        .map(|id| item_icon(id, 1, lookups, items, &mut resolve))
+                        .collect();
+                    (carried, grid)
+                }
+                (None, true) => {
+                    let carried = slot_icon(
+                        &self.world.inventory.cursor,
+                        &self.world.registries,
+                        &self.assets.items,
+                        &mut resolve,
+                    );
+                    (carried, Vec::new())
+                }
+                _ => (SlotIcon::EMPTY, Vec::new()),
+            };
+            let container = self.inventory_open && self.containers.is_open(&self.world.inventory);
+            let smelting = if container {
+                self.containers.book_screen()
+            } else {
+                None
+            };
+            if let Some(screen) = smelting {
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.prepare(screen, &ctx, &mut resolve);
+                self.containers.set_book_open(self.recipe_book.is_open());
+            }
+            if container {
+                if self.containers.is_smithing() {
+                    refresh_smithing_stand(
+                        &self.world,
+                        &self.assets.containers,
+                        &mut self.stand_shown,
+                        &gfx.renderer,
+                    );
+                }
+                if self.containers.is_loom() {
+                    #[cfg(feature = "dev")]
+                    if self.shots.is_some() {
+                        fake_loom_result(&mut self.world, &self.containers);
+                    }
+                    refresh_loom_flags(
+                        &self.world,
+                        &self.containers,
+                        &mut self.banners,
+                        &self.assets.containers,
+                        &mut self.loom_flags,
+                        &gfx.renderer,
+                    );
+                }
+                if self.containers.is_cartography() {
+                    refresh_map_preview(
+                        &self.world,
+                        &self.maps,
+                        &mut self.containers,
+                        &self.assets.containers,
+                        &mut self.map_preview,
+                        &gfx.renderer,
+                    );
+                }
+                self.containers.prepare(
+                    &self.world.inventory,
+                    &self.world.registries,
+                    &self.assets.items,
+                    &mut resolve,
+                );
+            }
+            let player = PlayerView {
+                xp_level: self.local.xp_level(),
+                creative: self.local.game_mode() == GAME_MODE_CREATIVE,
+            };
+            let table = (self.inventory_open && table_open(&self.world.inventory)).then(|| {
+                table_icons(
+                    &self.world.inventory,
+                    &self.world.registries,
+                    &self.assets.items,
+                    &mut resolve,
+                )
+            });
+            let book_screen = self.inventory_open
+                && self.creative.is_none()
+                && !container
+                && self.local.game_mode() != GAME_MODE_CREATIVE;
+            if book_screen {
+                let ctx = crate::v774_recipe_book::Ctx {
+                    inventory: &self.world.inventory,
+                    lookups: &self.world.registries,
+                    items: &self.assets.items,
+                    language: self.chat.lang(),
+                };
+                let screen = if table.is_some() {
+                    Screen::Table
+                } else {
+                    Screen::Inventory
+                };
+                self.recipe_book.advance(dt * 20.0);
+                self.recipe_book.prepare(screen, &ctx, &mut resolve);
+            }
+            let held = self.world.inventory.held_item();
+            let (lookups, items, lang) =
+                (&self.world.registries, &self.assets.items, self.chat.lang());
+            self.hud.set_held(held, || {
+                v774_item_name::display_name(held, lookups, items, lang)
+            });
+            self.hud.advance(dt, &input);
+            self.titles.advance(dt);
+            self.death.advance(dt);
+            let (width, height) = gfx.renderer.size();
+            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
+                s.phase(1, lap.lap());
+            }
+            self.glint_seconds = (self.glint_seconds + dt) % 3600.0;
+            let looked_at = target.and_then(|pos| {
+                let state = self.world.block(pos[0], pos[1], pos[2])?;
+                let name = self.assets.registry.block_name(state)?;
+                let key = format!("block.{}", name.replacen(':', ".", 1));
+                Some((name, self.chat.lang().get(&key)?.as_str()))
+            });
+            self.mod_hud.update_items(
+                &self.world.inventory,
+                &self.world.registries,
+                &self.assets.items,
+                &icons,
+                &mut resolve,
+                looked_at,
+            );
+            let ui = gfx.renderer.ui_mut();
+            ui.begin(width, height, scale);
+            ui.set_glint_time(self.glint_seconds);
+            if let Some(worlds) = &self.worlds {
+                let cursor = (
+                    self.cursor.0 / scale.max(1.0),
+                    self.cursor.1 / scale.max(1.0),
+                );
+                worlds.draw(ui, cursor);
+                gfx.renderer.render(&self.camera);
+                return;
+            }
+            if !self.death.screen_open() && !self.hud_hidden {
+                self.hud.draw(ui, &input);
+                let ping = if self.singleplayer || !self.mod_hud.wants_ping() {
+                    None
+                } else {
+                    self.player
+                        .session
+                        .as_ref()
+                        .and_then(|session| parse_uuid(&session.uuid))
+                        .and_then(|uuid| self.world.players.get(uuid))
+                        .map(|info| info.latency)
+                };
+                let [x, y, z] = self.local.position();
+                let (flat, rise) = self.local.tick_motion();
+                let (attack, use_item) = self.mod_hud.held();
+                let mod_input = ModInput {
+                    fps: self.debug.frames.fps(),
+                    ping,
+                    server: (!self.singleplayer).then_some(self.target_name.as_str()),
+                    keys: self.controls.hud_keys(attack, use_item),
+                    position: (!self.freecam).then_some((x, y, z)),
+                    yaw: self.local.yaw(),
+                    sprint: v774_hud_mods::sprint_state(
+                        self.controls.sprint_toggled(),
+                        self.local.sprinting(),
+                        self.local.crouching(),
+                    ),
+                    sneak_toggled: self.controls.sneak_toggled(),
+                    flying: self.local.flying(),
+                    speed: Some((
+                        (flat * TICKS_PER_SECOND) as f32,
+                        (rise * TICKS_PER_SECOND) as f32,
+                    )),
+                    saturation: Some(self.local.vitals().saturation),
+                };
+                if debug_snapshot.is_none() {
+                    self.mod_hud.update_potions(self.local.status_effects());
+                    self.mod_hud.draw(ui, &mod_input, now);
+                }
+                let lang = self.chat.lang();
+                let hud = &mut self.server_hud;
+                hud.bosses.sync(ui, &self.world.ui, lang, now);
+                hud.bosses.draw(ui, now, self.ui_style.boss);
+                hud.sidebar
+                    .sync(ui, &self.world.ui.scoreboard, &self.player.name, lang);
+                hud.sidebar.draw(ui, self.ui_style.board);
+                if let Some(snapshot) = &debug_snapshot {
+                    self.debug.draw(ui, snapshot);
+                }
+            }
+            if let Some(creative) = &self.creative {
+                self.creative_memory = creative.memory();
+            }
+            if self.inventory_open {
+                let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+                match &self.creative {
+                    Some(creative) => creative.draw(
+                        ui,
+                        mouse,
+                        &self.assets.containers,
+                        &grid,
+                        &icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END],
+                        &icons,
+                        &tab_icons,
+                        carried,
+                    ),
+                    None if container => {
+                        self.containers.draw(
+                            ui,
+                            &self.world.inventory,
+                            &self.assets.containers,
+                            mouse,
+                            carried,
+                            player,
+                        );
+                        if let Some(screen) = smelting {
+                            self.recipe_book
+                                .draw(ui, &self.assets.containers, screen, mouse);
+                            self.recipe_book.draw_button(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                            self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                        }
+                    }
+                    None => {
+                        let backdrop = Backdrop {
+                            layout: self.recipe_book.layout(ui.size().0),
+                            textures: Some(&self.assets.containers),
+                            language: Some(self.chat.lang()),
+                        };
+                        let screen = if table.is_some() {
+                            Screen::Table
+                        } else {
+                            Screen::Inventory
+                        };
+                        if book_screen {
+                            self.recipe_book
+                                .draw(ui, &self.assets.containers, screen, mouse);
+                        }
+                        match &table {
+                            Some(table) => draw_table(ui, table, carried, mouse, backdrop),
+                            None => draw_inventory(ui, &icons, carried, mouse, backdrop),
+                        }
+                        if book_screen {
+                            self.recipe_book.draw_button(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                            self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
+                        }
+                    }
+                }
+            }
+            if self.inventory_open
+                && let Some(creative) = &self.creative
+                && let Some(stack) =
+                    creative.hovered_slot((self.cursor.0 / scale, self.cursor.1 / scale), ui.size())
+                && carried.is_empty()
+            {
+                let lines = crate::v774_tooltip::lines(
+                    &stack,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                );
+                let mut lines = lines;
+                if !lines.is_empty() {
+                    let tabs = creative
+                        .hovered_tabs((self.cursor.0 / scale, self.cursor.1 / scale), ui.size());
+                    for (at, name) in tabs.into_iter().enumerate() {
+                        lines.insert(
+                            (1 + at).min(lines.len()),
+                            crate::v774_tooltip::TooltipLine {
+                                text: name.to_string(),
+                                color: 0x5555ff,
+                                italic: false,
+                            },
+                        );
+                    }
+                    crate::v774_chat::draw_tooltip_spaced(
+                        ui,
+                        &crate::v774_tooltip::spans(lines),
+                        (self.cursor.0 / scale, self.cursor.1 / scale),
+                        10.0,
+                        2.0,
+                    );
+                }
+            }
+            if self.inventory_open && self.creative.is_none() {
+                let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
+                let hovered = if container {
+                    self.containers.hovered()
+                } else {
+                    let layout = self.recipe_book.layout(ui.size().0);
+                    let table = table_open(&self.world.inventory);
+                    let menu = Self::menu_slot_under(logical, ui.size(), layout, table);
+                    (menu >= 0).then_some(menu)
+                };
+                let stack = hovered
+                    .and_then(|menu| usize::try_from(menu).ok())
+                    .and_then(|menu| {
+                        // The plain inventory screen is menu 0, which is no open container: its
+                        // stacks are the player's own slots.
+                        self.world
+                            .inventory
+                            .menu_slot(menu)
+                            .or_else(|| self.world.inventory.player_slots.get(menu))
+                    })
+                    .filter(|slot| !slot.is_empty() && carried.is_empty());
+                let offer = if container && stack.is_none() {
+                    self.containers.enchant_offer(&self.world.inventory)
+                } else {
+                    None
+                };
+                if let Some(offer) = offer {
+                    let lines = crate::v774_tooltip::enchant_offer_lines(
+                        &offer,
+                        player.xp_level,
+                        player.creative,
+                        &self.world.registries,
+                        self.chat.lang(),
+                    );
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip_spaced(ui, &lines, logical, 10.0, 2.0);
+                    }
+                }
+                if let Some(stack) = stack {
+                    let mut lines = crate::v774_tooltip::lines(
+                        stack,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                    );
+                    if self.world.item_name(stack.item_id) == Some("minecraft:filled_map") {
+                        let data = stack
+                            .added
+                            .iter()
+                            .find_map(|c| match c {
+                                mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+                                _ => None,
+                            })
+                            .and_then(|id| self.maps.get(id))
+                            .map(|entry| (entry.scale, entry.locked));
+                        crate::v774_tooltip::map_lines(stack, data, self.chat.lang(), &mut lines);
+                    }
+                    // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
+                    // same box as the enchanting offers', measured with a map in run 50504124983).
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip_spaced(
+                            ui,
+                            &crate::v774_tooltip::spans(lines),
+                            logical,
+                            10.0,
+                            2.0,
+                        );
+                    }
+                }
+            }
+            let chat_cursor = (
+                self.cursor.0 / scale.max(1.0),
+                self.cursor.1 / scale.max(1.0),
+            );
+            if !self.hud_hidden {
+                self.titles.draw(ui);
+            }
+            self.chat.draw(ui, now, chat_cursor);
+            let toast_mode = self
+                .options
+                .modern
+                .int(crate::v774_settings::Setting::MusicToast);
+            self.music.draw(ui, toast_mode, self.pause.is_open());
+            if self.server_hud.tab_held
+                && !self.hud_hidden
+                && !self.death.screen_open()
+                && TabList::shows(&self.world, self.singleplayer)
+            {
+                let source = TabSource {
+                    world: &self.world,
+                    lang: self.chat.lang(),
+                    heads: &self.server_hud.heads,
+                };
+                let entities = &mut self.entities;
+                let style = self.ui_style.tab;
+                self.server_hud
+                    .tab
+                    .sync(ui, &source, style, &mut |uuid, properties| {
+                        entities.request_skin(uuid, properties);
+                    });
+                self.server_hud.tab.draw(ui, style);
+            }
+            let cursor = (
+                self.cursor.0 / scale.max(1.0),
+                self.cursor.1 / scale.max(1.0),
+            );
+            crate::v774_options::set_button_sprites(button_sprites);
+            self.death.draw(ui, self.local.hardcore(), cursor);
+            self.advancements
+                .draw_toasts(ui, now, &self.assets.containers);
+            self.advancements
+                .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
+            self.server_screens
+                .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
+            if self.pack_screen.is_none() {
+                self.pause.draw(ui, cursor, &self.options);
+            }
+            self.loading.draw(ui, self.chat.lang());
+            if let Some(screen) = &self.pack_screen {
+                screen.draw(ui, cursor);
+            }
+            if let Some(consent) = &self.consent {
+                consent.draw(ui, cursor);
+            }
+            let effects = self.options.modern.get(Setting::FovEffectScale);
+            let scale = 1.0 + (self.fov_scale - 1.0) * effects;
+            let zoom = &mut self.mod_hud.mods.zoom;
+            if zoom.is_held() && !zoom_playing {
+                zoom.cancel();
+            }
+            let fov = (self.options.fov * scale).to_radians();
+            self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
+            if self.screenshot_pending {
+                gfx.renderer.request_screenshot();
+            }
+            gfx.renderer.set_background_blur(
+                self.pause.wants_blur()
+                    || self.server_screens.wants_blur()
+                    || self.advancements.wants_blur(),
+            );
+            gfx.renderer
+                .set_background_look(mako_render::BlurLook::MENU);
+            let stats_phase = self.stats_live.then(|| lap.lap());
+            self.view_cam.fov_y = self.camera.fov_y;
+            let rendered = gfx.renderer.render(&self.view_cam);
+            if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
+                s.phase(2, stats_phase.unwrap_or_default());
+                if Self::stats_finish(s, &mut gfx.renderer) {
+                    event_loop.exit();
+                }
+            }
+        }
+        if std::mem::take(&mut self.screenshot_pending) {
+            self.save_screenshot(now);
+        }
+    }
+
+    /// Starts the measured run once the world is in: the first frames after
+    /// joining wait for the server and the first chunk meshes.
+    fn stats_begin(&mut self, now: Instant) {
+        if self.frame_stats.is_none() {
+            return;
+        }
+        if self.worlds.is_some()
+            && self.gfx.is_some()
+            && let Some(entry) = self.frame_stats.as_mut().and_then(|s| s.entry())
+        {
+            match entry {
+                Entry::World(folder) => self.enter_world(&folder),
+                _ => log::warn!("frame stats on 1.21.11 need MAKO_FRAME_STATS_WORLD=<folder>"),
+            }
+        }
+        if !self.stats_live
+            && self.worlds.is_none()
+            && self.local.is_positioned()
+            && self.dirty.is_empty()
+            && let Some(s) = &mut self.frame_stats
+        {
+            s.restart(now);
+            self.stats_live = true;
+        }
+        if !self.stats_live {
+            return;
+        }
+        while let Some(at) = self
+            .frame_stats
+            .as_mut()
+            .and_then(|s| s.next_mouse_event(now))
+        {
+            if let Some(gfx) = &mut self.gfx {
+                gfx.renderer.mark_input(at);
+            }
+            let (yaw, pitch) = self.controls.look(MOUSE_COUNTS_PER_EVENT, 0.0);
+            self.local.turn(yaw, pitch);
+        }
+        if let Some(s) = &mut self.frame_stats {
+            s.begin(now);
+        }
+    }
+
+    /// Adds the renderer's own stage times to the frame stats and reports
+    /// when the run is over. True when the game should exit.
+    fn stats_finish(stats: &mut FrameStats, renderer: &mut Renderer) -> bool {
+        renderer.take_presents(|shown| stats.presented(shown.submitted, &shown.inputs));
+        let t = renderer.last_timings();
+        stats.phase(4, t.acquire);
+        stats.phase(5, t.prepare);
+        stats.phase(6, t.encode);
+        stats.phase(7, t.submit);
+        stats.phase(8, t.present);
+        stats.phase(9, t.wait);
+        stats.phase(12, t.finish);
+        if !stats.recording() {
+            renderer.reset_gpu_timings();
+        }
+        if stats.end(Instant::now(), renderer.presented_frames()) {
+            stats.add_gpu(&renderer.gpu_timings());
+            return true;
+        }
+        false
+    }
+
+    /// The music rules for this frame's ticks.
+    fn tick_music(&mut self, dt: f32) {
+        use crate::v774_settings::Setting;
+        let positioned = self.local.is_positioned() && self.worlds.is_none();
+        let eye = self.local.eye();
+        let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+        let biome = positioned
+            .then(|| {
+                let dimension = self.world.dimension;
+                let y = y.clamp(
+                    dimension.min_y,
+                    dimension.min_y + dimension.height as i32 - 1,
+                );
+                let id = self.world.biome(x, y, z)?;
+                self.world
+                    .registries
+                    .name("minecraft:worldgen/biome", id as i32)
+            })
+            .flatten();
+        let situation = Situation {
+            in_world: positioned,
+            in_end: self.dimension_name == "minecraft:the_end",
+            creative: self.local.game_mode() == GAME_MODE_CREATIVE,
+            eyes_in_water: self.local.eyes_in_water(),
+            boss_music: self
+                .world
+                .ui
+                .boss_bars
+                .iter()
+                .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
+            biome,
+        };
+        let modern = &self.options.modern;
+        self.music.advance(
+            dt,
+            &situation,
+            modern.int(Setting::MusicFrequency),
+            modern.get(Setting::VolumeMusic),
+            self.chat.lang(),
+            &self.sounds,
+        );
+    }
+
+    /// What the local player's model is drawn from in the F5 views.
+    fn own_view<'a>(
+        local: &LocalPlayer,
+        world: &'a World,
+        uuid: u128,
+        empty: &'a Slot,
+    ) -> entities::OwnView<'a> {
+        let inventory = &world.inventory;
+        let slot = |index: usize| inventory.player_slots.get(index).unwrap_or(empty);
+        entities::OwnView {
+            id: local.entity_id(),
+            uuid,
+            feet: local.feet(),
+            yaw: local.yaw(),
+            pitch: local.pitch(),
+            pose: local.physics().pose,
+            burning: local.fire_overlay(),
+            invisible: local.has_effect("minecraft:invisibility") || local.game_mode() == 3,
+            equipment: [
+                inventory.held_item(),
+                inventory.offhand_item(),
+                slot(8),
+                slot(7),
+                slot(6),
+                slot(5),
+            ],
+        }
+    }
+
+    fn in_world_view(&self) -> bool {
+        !self.freecam
+            && self.worlds.is_none()
+            && self.local.is_positioned()
+            && !self.death.screen_open()
+            && self.consent.is_none()
+            && self.pack_screen.is_none()
+    }
+
+    /// Does what a step of the server pack flow asks for.
+    fn pack_effects(&mut self, effects: PackEffects) {
+        for (uuid, result) in effects.replies {
+            self.send(
+                &mako_protocol::v774::play::serverbound::ResourcePackResponse { uuid, result },
+                "resource pack response",
+            );
+        }
+        if let Some(offer) = effects.ask {
+            self.consent = Some(Consent::new(offer));
+            self.set_grab(false);
+        }
+        if let Some(reason) = effects.disconnect {
+            self.pack_disconnect = Some(reason);
+        }
+        if effects.reload {
+            self.reload_packs();
+        }
+    }
+
+    /// The packs the game reads through now: the enabled folder packs, then the server's.
+    fn pack_stack(&self) -> Vec<mako_assets::ResourcePack> {
+        let mut stack = MinecraftDir::locate()
+            .map(|dir| v774_packs::local_stack(&dir, &self.options))
+            .unwrap_or_default();
+        stack.extend(self.server_packs.stack());
+        stack
+    }
+
+    /// Builds the assets again from the current pack stack and swaps them in, with sounds and
+    /// language. The old assets stay when the new ones fail. The renderer is not touched.
+    fn rebuild_assets(&mut self) -> Result<()> {
+        let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
+        let stack = self.pack_stack();
+        let stamp = v774_packs::Stamp::now(&self.options);
+        let mut assets = load_assets_with(&dir, stack.clone(), stamp)?;
+        let language = std::mem::take(&mut assets.language);
+        assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
+        self.assets = assets;
+        self.hand.forget_items();
+        self.sounds.reload(stack);
+        let locale = v774_settings::locale(&self.options);
+        let lang = if locale == "en_us" {
+            language
+        } else {
+            crate::v774_options::load_translations(&locale)
+        };
+        self.assets.language.clone_from(&lang);
+        self.chat.set_language(lang.clone());
+        self.pause.set_language(lang);
+        Ok(())
+    }
+
+    /// Like vanilla's resource reload: new assets, uploaded again, and the world re-meshed.
+    fn reload_packs(&mut self) {
+        let ok = match self.rebuild_assets() {
+            Ok(()) => {
+                let mut gfx = self.gfx.take();
+                if let Some(gfx) = &mut gfx {
+                    match gfx.renderer.set_block_atlas(&self.assets.atlas) {
+                        Ok(()) => self.install(&mut gfx.renderer),
+                        Err(error) => log::warn!("the new block atlas was rejected: {error}"),
+                    }
+                }
+                self.gfx = gfx;
+                let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+                for (x, z) in columns {
+                    self.mark_column(x, z);
+                }
+                true
+            }
+            Err(error) => {
+                log::warn!("resource pack reload failed: {error:#}");
+                false
+            }
+        };
+        let effects = self.server_packs.reloaded(ok);
+        self.pack_effects(effects);
+    }
+
+    /// Steps of the server pack flow that finished off the main thread.
+    fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
+        let effects = self.server_packs.poll();
+        self.pack_effects(effects);
+        if let Some(reason) = self.pack_disconnect.take() {
+            if self.shell {
+                self.exit = Some(Exit::Menu(Some(reason)));
+            } else {
+                self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                event_loop.exit();
+            }
+        }
+    }
+
+    fn consent_answer(&mut self, accept: bool) {
+        let Some(consent) = self.consent.take() else {
+            return;
+        };
+        let effects = self.server_packs.answer(consent.offer().uuid, accept);
+        self.pack_effects(effects);
+        if self.consent.is_none() && !self.pause.is_open() && self.pack_screen.is_none() {
+            self.set_grab(true);
+        }
+    }
+
+    fn close_pack_screen(&mut self) {
+        let Some(screen) = self.pack_screen.take() else {
+            return;
+        };
+        if screen.changed() {
+            self.options.resource_packs = screen.entries();
+            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+                log::warn!("cannot save the options: {error}");
+            }
+            self.reload_packs();
+        }
+    }
+
+    fn crosshair_hit(&self) -> Option<BlockHit> {
+        if !self.in_world_view() {
+            return None;
+        }
+        let collider =
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
+        self.local.crosshair_hit(&collider)
+    }
+
+    /// The particle texture and tint of a block state, `None` for air,
+    /// liquids and states without a model.
+    fn particle_texture(&self, state: BlockState) -> Option<Texture> {
+        let assets = &self.assets;
+        let model = assets
+            .models
+            .model(state)
+            .filter(|model| !model.is_liquid)?;
+        let rect = *assets.tiles.get(usize::from(model.particle))?;
+        if rect[2] <= rect[0] || rect[3] <= rect[1] {
+            return None;
+        }
+        let name = assets
+            .registry
+            .block(state)
+            .map_or("", |entry| &entry.short_name);
+        let mesher_rgb = (model.tint_kind != TintKind::None).then(|| tint_rgb(model.tint_kind));
+        Some(Texture {
+            rect,
+            tint: v774_particles::tint_of(name, mesher_rgb),
+        })
+    }
+
+    /// Runs the particles at 20 ticks a second and, while a block is being
+    /// mined, adds a speck on the face under the crosshair each tick.
+    /// Hands the weather to the renderer: the levels (sky, fog, clouds), new
+    /// bolts, and the rain and snow columns around the camera.
+    fn update_weather(
+        gfx: &mut Gfx,
+        weather: &mut Weather,
+        world: &World,
+        assets: &Assets,
+        options: &GameOptions,
+        eye: [f32; 3],
+        dt: f32,
+    ) {
+        // Thunder is only felt where it rains: the game's thunder level is thunder times rain.
+        let mut view = weather.state().view_combined();
+        let follows = Weather::sky_follows(world, eye);
+        if !follows {
+            view = WeatherView::default();
+        } else if options.modern.on(Setting::HideLightningFlashes) {
+            view.flash = 0.0;
+        }
+        gfx.renderer.set_cloud_weather(view.rain, view.thunder);
+        gfx.renderer.set_weather(view);
+        if weather.take_bolts_dirty() {
+            gfx.renderer.set_bolts(weather.state().bolts());
+        }
+        let radius = options.modern.int(Setting::WeatherRadius).clamp(3, 10);
+        let raining = follows && view.rain > 0.0;
+        if weather.refresh(
+            world,
+            &assets.registry,
+            &assets.physics,
+            eye,
+            radius,
+            raining,
+            dt,
+        ) {
+            gfx.renderer.set_rain_columns(weather.columns(), radius);
+        }
+    }
+
+    /// One game tick of rain around the player: the splashes and the sound.
+    fn tick_rain(&mut self) {
+        let rain = self.weather.state().view().rain;
+        if rain <= 0.0 || !self.in_world_view() {
+            return;
+        }
+        let eye = self.camera.eye();
+        let feet = [eye.x, eye.y - EYE_HEIGHT, eye.z];
+        let effects = &mut self.effects;
+        self.weather
+            .splashes(feet, rain, self.terrain.fancy, |at| effects.rain_drop(at));
+        if let Some(sound) = self.weather.rain_sound(feet, rain) {
+            self.sounds
+                .play_weather(sound.event, sound.at, sound.volume, sound.pitch);
+        }
+    }
+
+    /// Moves the swinging chest lids one client tick; chests whose lid shut go back to the mesh.
+    fn tick_lids(&mut self) {
+        if self.lids.is_empty() {
+            return;
+        }
+        self.lid_dirty.clear();
+        self.lids
+            .tick(&mut self.world, &self.assets.registry, &mut self.lid_dirty);
+        for i in 0..self.lid_dirty.len() {
+            let [x, y, z] = self.lid_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
+    /// Leaves the boards of signs out of the chunk mesh while they are past 64 blocks.
+    fn tick_signs(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.sign_dirty.clear();
+        self.signs.tick(
+            &mut self.world,
+            &self.assets.registry,
+            [eye.x, eye.y, eye.z],
+            &mut self.sign_dirty,
+        );
+        for i in 0..self.sign_dirty.len() {
+            let [x, y, z] = self.sign_dirty[i];
+            self.mark_block(x, y, z);
+        }
+    }
+
+    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    fn tick_ambient(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.effects.set_setting(self.effect_setting());
+        let night = crate::v774_ambient::is_night(self.day.time());
+        self.ambient.tick(
+            &self.world,
+            &self.assets.registry,
+            &mut self.effects,
+            [eye.x, eye.y, eye.z],
+            night,
+        );
+    }
+
+    /// The potion swirl around every entity that has visible mob effects.
+    fn tick_effect_swirls(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        self.effects.set_setting(self.effect_setting());
+        for trail in self.entities.drain_arrow_trails() {
+            match trail {
+                entities::projectiles::Trail::Crit { from, motion } => {
+                    self.effects.arrow_crit_trail(from, motion);
+                }
+                entities::projectiles::Trail::Tipped {
+                    feet,
+                    colour,
+                    count,
+                } => self.effects.tipped_arrow_trail(feet, colour, count),
+            }
+        }
+        for entity in self.world.entities.iter() {
+            if self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .is_some_and(|name| name.ends_with("spectral_arrow"))
+                && !matches!(
+                    entity.metadata.get(&10),
+                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                        true
+                    ))
+                )
+            {
+                self.effects.spectral_arrow_trail(entity.position);
+            }
+            if entity.effects.is_empty() {
+                continue;
+            }
+            // Only the effects that show particles (flag 2), none of the ambient ones (flag 1).
+            let mut colours = [0i32; 8];
+            let mut count = 0;
+            for (id, effect) in &entity.effects {
+                if effect.flags & 0x02 == 0 || effect.flags & 0x01 != 0 || count == colours.len() {
+                    continue;
+                }
+                if let Some(colour) = crate::v774_more_particles::effect_colour(*id) {
+                    colours[count] = colour;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                continue;
+            }
+            let (width, height) = self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .and_then(|name| {
+                    if mako_physics_v774::pose::is_posed_player(name) {
+                        let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
+                        return Some((f64::from(dims.width), f64::from(dims.height)));
+                    }
+                    let size = mako_world_v774::sizes::entity_size(name)?;
+                    Some((f64::from(size.width), f64::from(size.height)))
+                })
+                .unwrap_or((0.6, 1.8));
+            self.effects
+                .entity_effect_swirl(entity.position, width, height, &colours[..count]);
+        }
+        // The local player is not in the entity list: its own effects swirl around it too.
+        let mut colours = [0i32; 8];
+        let mut count = 0;
+        for (id, effect) in self.local.status_effect_ids() {
+            if !effect.show_particles || effect.ambient || count == colours.len() {
+                continue;
+            }
+            if let Some(colour) = crate::v774_more_particles::effect_colour(id) {
+                colours[count] = colour;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            let feet = self.local.position();
+            let height = f64::from(self.local.height());
+            self.effects
+                .entity_effect_swirl(feet, 0.6, height, &colours[..count]);
+        }
+    }
+
+    fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
+        self.particle_clock += dt;
+        self.fire_clock += dt / PARTICLE_TICK;
+        let mut ticks = 0;
+        if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // The shot harness runs one particle tick per scenario tick, whatever the frames take.
+            self.particle_clock = 0.0;
+            ticks = std::mem::take(&mut self.shot_particle_ticks);
+        } else {
+            while self.particle_clock >= PARTICLE_TICK {
+                self.particle_clock -= PARTICLE_TICK;
+                ticks = (ticks + 1).min(MAX_PARTICLE_TICKS);
+            }
+        }
+        let digging = self
+            .local
+            .dig_progress()
+            .filter(|_| self.in_world_view())
+            .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
+        self.game_ticks += f64::from(ticks);
+        for _ in 0..ticks {
+            self.tick_rain();
+            self.tick_lids();
+            self.tick_signs();
+            self.sprint_particle();
+            self.tick_effect_swirls();
+            self.tick_ambient();
+        }
+        let collider =
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
+        let light = |x, y, z| {
+            [
+                self.world.sky_light(x, y, z).unwrap_or(15),
+                self.world.block_light(x, y, z).unwrap_or(0),
+            ]
+        };
+        if digging.is_none() {
+            self.hit_ticks = 0;
+        }
+        for _ in 0..ticks {
+            self.particles.tick(&collider, light);
+            self.effects.tick(light);
+            self.level_events.tick(&self.sounds);
+            if let Some(hit) = digging {
+                if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
+                    let [x, y, z] = hit.pos;
+                    if let Some(state) = self.world.block(x, y, z) {
+                        self.sounds
+                            .on_block_hit(&self.assets.registry, state, hit.pos);
+                    }
+                }
+                self.hit_ticks += 1;
+            }
+            let Some(hit) = digging.filter(|_| self.options.particles == Particles::All) else {
+                continue;
+            };
+            let [x, y, z] = hit.pos;
+            let state = self.world.block(x, y, z);
+            let Some(texture) = state.and_then(|state| self.particle_texture(state)) else {
+                continue;
+            };
+            let shape =
+                v774_overlay::shape_boxes(&self.assets.models, &self.assets.registry, state);
+            self.particles.hit(
+                hit.pos,
+                hit.face.id() as u8,
+                v774_overlay::bounds(&shape),
+                texture,
+            );
+        }
+    }
+
+    fn block_overlay(
+        &self,
+        target: Option<[i32; 3]>,
+    ) -> (Vec<(Vec3, Vec3)>, Option<v774_overlay::BlockCrack>) {
+        let dig = self
+            .local
+            .dig_progress()
+            .filter(|_| self.in_world_view())
+            .map(|(pos, progress)| ([pos.x, pos.y, pos.z], progress));
+        let state_at = |[x, y, z]: [i32; 3]| self.world.block(x, y, z);
+        let assets = &self.assets;
+        let outline = target.map_or_else(Vec::new, |block| {
+            let shape =
+                v774_overlay::shape_boxes(&assets.models, &assets.registry, state_at(block));
+            v774_overlay::outline(block, &shape)
+        });
+        let crack = v774_overlay::crack(
+            dig,
+            &assets.models,
+            &assets.registry,
+            dig.and_then(|(block, _)| state_at(block)),
+        );
+        (outline, crack)
+    }
+
+    /// The oracle screenshot harness drives this game (dev builds only).
+    fn in_harness(&self) -> bool {
+        #[cfg(feature = "dev")]
+        return self.shots.is_some();
+        #[cfg(not(feature = "dev"))]
+        false
+    }
+
+    fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
+        #[allow(unused_mut)]
+        let mut position = self.local.position();
+        #[cfg(feature = "dev")]
+        if let Some(shots) = &self.shots {
+            position[1] += shots.debug_y_offset();
+        }
+        let target = target.and_then(|[tx, ty, tz]| {
+            let state = self.world.block(tx, ty, tz)?;
+            Some(v774_debug::Target {
+                block: [tx, ty, tz],
+                state_name: self.assets.registry.state_name(state)?,
+            })
+        });
+        v774_debug::Snapshot {
+            fps: self.debug.frames.fps(),
+            fps_limit: (self.options.max_fps < mako_client_base::game_options::UNLIMITED_FPS)
+                .then_some(self.options.max_fps),
+            vsync: self.options.vsync,
+            clouds: match self.options.clouds {
+                mako_client_base::game_options::Clouds::Off => "off",
+                mako_client_base::game_options::Clouds::Fast => "fast",
+                mako_client_base::game_options::Clouds::Fancy => "fancy",
+            },
+            biome_blend: self.biome_blend,
+            memory: self.debug.frames.memory(),
+            cpu: self.cpu_line.clone(),
+            server: (self.hosted.is_some() || self.in_harness()).then(|| {
+                (
+                    mako_integrated_server::v774::tick_millis(),
+                    self.debug.frames.packets(),
+                )
+            }),
+            gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
+                let (w, h) = gfx.renderer.size();
+                crate::hud::scale_for(w, h, self.options.gui_scale)
+            }),
+            gpu: self.gfx.as_ref().map(|gfx| {
+                let info = gfx.renderer.adapter_info();
+                v774_debug::GpuInfo {
+                    display: gfx.renderer.size(),
+                    vendor: match info.vendor {
+                        0x10de => "NVIDIA",
+                        0x1002 => "ATI",
+                        0x8086 => "Intel",
+                        0x10005 => "Mesa",
+                        _ => "Unknown",
+                    }
+                    .to_string(),
+                    name: info.name.clone(),
+                    api: format!("{:?} {}", info.backend, info.driver_info),
+                }
+            }),
+            dimension: if self.dimension_name.is_empty() {
+                "minecraft:overworld".to_string()
+            } else {
+                self.dimension_name.clone()
+            },
+            position,
+            yaw: self.local.yaw(),
+            pitch: self.local.pitch(),
+            target,
+        }
+    }
+
+    /// Sends what the recipe book wants the server to know, in order.
+    fn send_book_packets(&mut self) {
+        let packets: Vec<BookPacket> = self.recipe_book.drain().collect();
+        for packet in packets {
+            match packet {
+                BookPacket::Settings(settings) => self.send(&settings, "a recipe book setting"),
+                BookPacket::Place(place) => {
+                    #[cfg(feature = "dev")]
+                    if let Some(ghost) = self
+                        .shots
+                        .as_ref()
+                        .and_then(|shots| shots.ghost_for(place.recipe, place.container_id))
+                    {
+                        self.recipe_book.set_ghost(&ghost, &self.world.registries);
+                    }
+                    self.send(&place, "a recipe click")
+                }
+                BookPacket::Seen(seen) => self.send(&seen, "a seen recipe"),
+            }
+        }
+    }
+
+    fn open_inventory_screen(&mut self) {
+        self.inventory_open = true;
+        self.recipe_book.screen_opened(Screen::Inventory);
+        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
+            let mut creative = Creative::new(&self.assets.items, self.chat.lang());
+            // The real client lists the operator items tab only when its option (off by default)
+            // is on, even for operators (oracle run 50577188211, player with `op`).
+            creative.set_operator(OPERATOR_ITEMS_TAB && self.op_level >= OPERATOR_LEVEL);
+            creative.resolve_variants(&self.world.registries, &|slot| {
+                crate::v774_tooltip::lines(
+                    slot,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                )
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+            });
+            creative.remember(self.creative_memory);
+            creative
+        });
+        self.set_grab(false);
+    }
+
+    /// The oracle screenshot harness: applies the scenario's packets and asks for the frames.
+    #[cfg(feature = "dev")]
+    fn drive_shots(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
+        let Some(shots) = &mut self.shots else {
+            return;
+        };
+        let frame = shots.frame(
+            now,
+            &crate::v774_shots::FrameContext {
+                entity_id: self.local.entity_id(),
+                items: &self.assets.items,
+                blocks: &self.assets.registry,
+                chunks: self.world.len(),
+            },
+        );
+        self.server_hud.tab_held = frame.tab;
+        if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // A frame that waits for its shot carries tick 0: it says nothing about the clock.
+            let behind = frame.tick.saturating_sub(self.shot_last_tick);
+            if frame.tick != 0 {
+                self.shot_last_tick = frame.tick;
+            }
+            self.shot_hurt_seconds += behind as f32 * 0.05;
+            self.shot_particle_ticks += behind.min(400);
+            self.shot_local_seconds += behind as f32 * 0.05;
+            let pending = f32::from_bits(
+                entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
+            );
+            entities::SHOT_TICK_SECONDS.store(
+                (pending + behind as f32 * 0.05).to_bits(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        self.shot_jump = frame.jump_scale;
+        if let Some([walked_o, walked, amount_o, amount]) = frame.bob {
+            self.local.set_view_bob(walked_o, walked, amount_o, amount);
+        }
+        self.shot_jump_rest = frame.jump_cooldown > 0;
+        self.shot_game_time = frame.game_time;
+        // The real client's texture animations count world ticks, so a shot that carries the
+        // real world time plays the fire frames of that tick.
+        if let Some(time) = frame.real_time {
+            self.fire_clock = time as f32;
+        }
+        if let Some(millis) = frame.glint_millis {
+            self.glint_seconds = (millis / 1000.0).rem_euclid(3600.0) as f32;
+        }
+        self.lids.force_openness(frame.lid_openness);
+        // The oracle's typed text and keys reach the open chat before the step that closes it.
+        for (code, text) in &frame.keys {
+            if self.chat.is_open() {
+                let outcome = self.chat.key(*code, text.as_deref(), false, false, false);
+                if let Some(send) = outcome.send
+                    && let Some(net) = &self.net
+                    && let Err(error) = send.deliver(&net.sender)
+                {
+                    log::warn!("cannot send a chat packet: {error}");
+                }
+            }
+        }
+        self.chat.hold_open(frame.chat, now);
+        if frame.vanilla_chat_types {
+            self.chat.set_chat_formats(ChatFormat::vanilla_list());
+        }
+        if frame.hardcore {
+            self.local.set_hardcore(true);
+        }
+        #[cfg(feature = "dev")]
+        let mut placed: Option<([i32; 3], [i32; 3])> = None;
+        for event in frame.events {
+            #[cfg(feature = "dev")]
+            if let PlayEvent::BlockUpdate(update) = &event {
+                let at = [update.location.x, update.location.y, update.location.z];
+                placed = Some(match placed {
+                    None => (at, at),
+                    Some((lo, hi)) => (
+                        [lo[0].min(at[0]), lo[1].min(at[1]), lo[2].min(at[2])],
+                        [hi[0].max(at[0]), hi[1].max(at[1]), hi[2].max(at[2])],
+                    ),
+                });
+            }
+            self.apply(event);
+        }
+        #[cfg(feature = "dev")]
+        if let Some((lo, hi)) = placed {
+            self.relight_shot_blocks(lo, hi);
+        }
+        for _ in 0..frame.f5 {
+            self.perspective = self.perspective.next();
+        }
+        if frame.sneak != self.shot_sneak {
+            self.shot_sneak = frame.sneak;
+            self.action(Action::Sneak, frame.sneak);
+        }
+        if frame.forward != self.shot_forward {
+            self.shot_forward = frame.forward;
+            self.action(Action::Forward, frame.forward);
+        }
+        if frame.sprint != self.shot_sprint {
+            self.shot_sprint = frame.sprint;
+            self.action(Action::Sprint, frame.sprint);
+        }
+        self.shot_strafe = frame.strafe;
+        if frame.use_key != self.shot_use {
+            self.shot_use = frame.use_key;
+            self.action(Action::Use, frame.use_key);
+        }
+        if frame.attack != self.shot_attack {
+            self.shot_attack = frame.attack;
+            self.action(Action::Attack, frame.attack);
+        }
+        if frame.toggle_debug {
+            self.debug.toggle();
+        }
+        if frame.open_inventory {
+            self.open_inventory_screen();
+        }
+        if let Some(menu) = frame.menu {
+            self.open_shot_menu(&menu);
+        }
+        if let Some((x, y)) = frame.cursor {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+        }
+        for (code, text) in frame.keys {
+            if self.inventory_open
+                && let Some(creative) = self.creative.as_mut().filter(|c| c.typing())
+            {
+                creative.key(code, text.as_deref());
+            }
+            if self.server_screens.is_open() {
+                let out = self.server_screens.key(
+                    code,
+                    text.as_deref(),
+                    false,
+                    false,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+            }
+        }
+        if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
+            // Like the real client, the mouse starts in the middle of the window.
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        for (x, y) in frame.panel_clicks {
+            // The oracle's clicks on the crafting screens count from the panel's corner.
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let (size, _) = self.gui_geometry();
+            let layout = self.recipe_book.layout(size.0);
+            let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
+            self.cursor = ((left + x) * scale, (top + y) * scale);
+            self.inventory_click(MouseButton::Left);
+            self.inventory_release(MouseButton::Left);
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        for (x, y, right) in frame.container_clicks {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+            self.inventory_click(if right {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            });
+            self.containers.release();
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        for (x, y) in frame.clicks {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            self.cursor = (x * scale, y * scale);
+            if self.creative.is_some() {
+                self.creative_click(MouseButton::Left, true);
+                self.creative_click(MouseButton::Left, false);
+            } else if self.advancements.is_open() {
+                let (_, cursor) = self.gui_geometry();
+                let out = self.advancements.press(MouseButton::Left, cursor);
+                self.screens_outcome(out);
+                self.advancements.release();
+            } else if self.server_screens.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let out = self.server_screens.press(
+                    MouseButton::Left,
+                    cursor,
+                    size,
+                    self.chat.lang(),
+                    Instant::now(),
+                );
+                self.screens_outcome(out);
+                self.server_screens.release();
+            } else if self.pause.is_open() {
+                let (size, cursor) = self.gui_geometry();
+                let action = self
+                    .pause
+                    .press(MouseButton::Left, cursor, size, &mut self.options);
+                self.pause_action(action, event_loop);
+                self.pause.release();
+            }
+            // The oracle's clicks never move its mouse, which stays in the middle.
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        if let Some(name) = frame.shot {
+            self.shot_name = Some(name);
+            self.screenshot_pending = true;
+        }
+        if frame.done {
+            event_loop.exit();
+        }
+    }
+
+    /// Writes the frame the harness asked for to its own folder, not the player's screenshots.
+    #[cfg(feature = "dev")]
+    fn save_harness_shot(&mut self, name: &str) {
+        log::info!("shot {name}: dig progress {:?}", self.local.dig_progress());
+        log::info!(
+            "shot {name}: feet {:?} camera {:?} view {:?} yaw {:.1} pitch {:.1} eye {:.3}",
+            self.local.position(),
+            self.camera.eye().to_array(),
+            self.view_cam.eye().to_array(),
+            self.local.yaw(),
+            self.local.pitch(),
+            self.local.camera_eye().y - self.local.position()[1],
+        );
+        log::info!(
+            "shot {name}: {} entities in the world, {} named",
+            self.world.entities.len(),
+            self.world
+                .entities
+                .iter()
+                .filter(|e| self.world.entity_name(e.id).is_some())
+                .count()
+        );
+        let Some(shots) = &mut self.shots else {
+            return;
+        };
+        let path = shots.file_for(name);
+        let saved = self
+            .gfx
+            .as_mut()
+            .and_then(|gfx| gfx.renderer.take_screenshot())
+            .map(|shot| {
+                std::fs::create_dir_all(shots.dir())
+                    .map_err(anyhow::Error::from)
+                    .and_then(|()| crate::screenshot::write_png(&path, &shot))
+            });
+        match saved {
+            Some(Ok(())) => log::info!(
+                "saved harness frame {} feet {:?} eye {:?} view eye {:?} pose {:?}",
+                path.display(),
+                self.local.feet(),
+                self.camera.eye().to_array(),
+                self.view_cam.eye().to_array(),
+                self.local.physics().pose
+            ),
+            Some(Err(error)) => log::warn!("cannot save {}: {error:#}", path.display()),
+            None => log::warn!("no frame to save for {name}"),
+        }
+        shots.shot_saved();
+    }
+
+    fn save_screenshot(&mut self, now: Instant) {
+        #[cfg(feature = "dev")]
+        if let Some(name) = self.shot_name.take() {
+            self.save_harness_shot(&name);
+            return;
+        }
+        let Some(shot) = self
+            .gfx
+            .as_mut()
+            .and_then(|gfx| gfx.renderer.take_screenshot())
+        else {
+            return;
+        };
+        let saved = MinecraftDir::locate()
+            .map_err(anyhow::Error::from)
+            .and_then(|dir| {
+                crate::screenshot::save(
+                    &dir.root().join("screenshots"),
+                    &shot,
+                    std::time::SystemTime::now(),
+                )
+            });
+        let line = match saved {
+            Ok(path) => {
+                log::info!("saved screenshot {}", path.display());
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                format!("Saved screenshot as {name}")
+            }
+            Err(error) => format!("Failed to save screenshot: {error:#}"),
+        };
+        self.chat.local_message(&line, now);
+    }
+
+    /// The server HUD styles follow the mods the server allows.
+    fn restyle(&mut self) {
+        let mods = &self.mod_hud.mods;
+        self.ui_style = mods.ui;
+        self.tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
+    }
+
+    fn send<P: Packet>(&self, packet: &P, what: &str) {
+        self.debug.frames.count_tx();
+        if let Some(net) = &self.net
+            && let Err(error) = net.sender.send(packet)
+        {
+            log::warn!("cannot send {what}: {error}");
+        }
+    }
+
+    /// Starts the integrated server for a saved world and joins it.
+    fn enter_world(&mut self, folder: &str) {
+        let result = (|| -> Result<(crate::v774_host::Hosted, Net)> {
+            let hosted = crate::v774_host::open_world(
+                folder,
+                mako_integrated_server::v774::HostConfig::localhost(0),
+            )?;
+            let address = format!("127.0.0.1:{}", hosted.address().port());
+            let target = Target::parse(&address, &self.player.name)?
+                .with_session(self.player.session.clone());
+            let net = connect(&target, &self.options)?;
+            Ok((hosted, net))
+        })();
+        match result {
+            Ok((hosted, net)) => {
+                self.hosted = Some(hosted);
+                self.net = Some(net);
+                self.sent_information = Some(v774_settings::client_information(&self.options));
+                self.worlds = None;
+                self.set_grab(true);
+            }
+            Err(error) => {
+                log::warn!("cannot open the world {folder}: {error:#}");
+                if let Some(worlds) = &mut self.worlds {
+                    worlds.show_error(format!("Cannot open the world: {error:#}"));
+                }
+            }
+        }
+    }
+
+    /// A game shown by the title screen in its window: ending it returns
+    /// there instead of closing the client.
+    pub fn hosted(start: Start, assets: Assets) -> Result<Self> {
+        let mut game = Self::new(start, false, assets)?;
+        game.shell = true;
+        if let Some(worlds) = &mut game.worlds {
+            worlds.set_back_to_title();
+        }
+        Ok(game)
+    }
+
+    /// Takes over the title screen's window and renderer. On failure the
+    /// renderer goes back unchanged apart from the block atlas attempt.
+    pub fn attach(
+        &mut self,
+        window: Arc<Window>,
+        mut renderer: Renderer,
+    ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
+        // Packs the server pushed while connecting, or a changed pack list, since the assets
+        // were built.
+        if self.assets.stamp != v774_packs::Stamp::now(&self.options)
+            && let Err(error) = self.rebuild_assets()
+        {
+            log::warn!("the resource packs are not applied: {error:#}");
+        }
+        // The 1.21.11 tile table first, so the atlas swap does not build
+        // (and warn about) a 1.8.9 table that is replaced right away.
+        renderer
+            .world_mut()
+            .set_tile_table(self.assets.tiles.clone());
+        if let Err(error) = renderer.set_block_atlas(&self.assets.atlas) {
+            return Err(Box::new((error.into(), renderer)));
+        }
+        self.install(&mut renderer);
+        self.last_frame = Instant::now();
+        self.gfx = Some(Gfx { window, renderer });
+        Ok(())
+    }
+
+    /// Set once the hosted game wants to end.
+    pub fn take_exit(&mut self) -> Option<Exit> {
+        self.exit.take()
+    }
+
+    /// Leaves the server or world (a singleplayer world saves while its
+    /// server shuts down) and hands the renderer back with everything the
+    /// 1.21.11 world put in it cleared. The assets are kept for the next join.
+    pub fn detach(mut self) -> (Option<(Arc<Window>, Renderer)>, Assets) {
+        self.set_grab(false);
+        let net = self.net.take();
+        drop(self.hosted.take());
+        drop(net);
+        self.reset_world(Dimension::OVERWORLD);
+        let gfx = self.gfx.take().map(
+            |Gfx {
+                 window,
+                 mut renderer,
+             }| {
+                renderer.ui_mut().set_mc_font(None);
+                renderer.world_mut().forget_tile_table();
+                renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
+                renderer.entities_mut().clear();
+                renderer.entities_v774_mut().clear();
+                renderer.hand_v774_mut().clear();
+                renderer.set_cracks(&[]);
+                renderer.set_face_cracks(&[]);
+                renderer.set_outline_boxes(&[]);
+                renderer.set_cloud_weather(0.0, 0.0);
+                renderer.set_weather(WeatherView::default());
+                renderer.set_sky_state(SkyState::default());
+                (window, renderer)
+            },
+        );
+        (gfx, self.assets)
+    }
+
+    fn finish(&mut self, event_loop: &ActiveEventLoop, exit: Exit) {
+        if self.shell {
+            self.exit = Some(exit);
+        } else {
+            event_loop.exit();
+        }
+    }
+
+    /// Leaves the singleplayer world: the server saves it while shutting down.
+    fn leave_world(&mut self) {
+        self.set_grab(false);
+        let net = self.net.take();
+        if let Some(hosted) = self.hosted.take() {
+            drop(hosted);
+        }
+        drop(net);
+        self.pause.close();
+        self.close_inventory();
+        self.death = Death::default();
+        self.local = LocalPlayer::new();
+        self.outgoing.clear();
+        self.level_events.clear();
+        self.sounds.stop_all_records();
+        self.music.world_changed(&self.sounds);
+        self.reset_world(Dimension::OVERWORLD);
+        let mut worlds = WorldScreen::new(crate::v774_host::saves());
+        if self.shell {
+            worlds.set_back_to_title();
+        }
+        self.worlds = Some(worlds);
+    }
+
+    fn world_action(&mut self, action: WorldAction, event_loop: &ActiveEventLoop) {
+        match action {
+            WorldAction::None => {}
+            WorldAction::Play(folder) => self.enter_world(&folder),
+            WorldAction::Quit => self.finish(event_loop, Exit::Menu(None)),
+        }
+    }
+
+    /// The player is in the world: no screen, chat or menu owns the input.
+    /// The Zoom mod's key or mouse button: holding it zooms (when the server allows the mod),
+    /// releasing it always ends the zoom. Returns whether the input was the zoom key.
+    fn zoom_input(&mut self, code: Option<i32>, pressed: bool, repeat: bool) -> bool {
+        let mods = &mut self.mod_hud.mods;
+        if !mods.active(mako_mods::ZOOM) && !(mods.zoom.is_held() && !pressed) {
+            return false;
+        }
+        let held_keys = &self.held_keys;
+        let hit = v774_hud_mods::zoom_key_hit(mods, code, pressed, |held| {
+            held_keys
+                .iter()
+                .any(|key| crate::keybinds::input_code(Some(*key), None) == Some(held))
+        });
+        if !hit {
+            return false;
+        }
+        if !pressed {
+            mods.zoom.set_held(false);
+            return false;
+        }
+        if !(self.grabbed && self.playing()) {
+            return false;
+        }
+        if !repeat {
+            self.mod_hud.mods.zoom.set_held(true);
+        }
+        true
+    }
+
+    fn playing(&self) -> bool {
+        self.grabbed
+            && !self.chat.is_open()
+            && !self.pause.is_open()
+            && !self.inventory_open
+            && !self.death.screen_open()
+    }
+
+    /// A server screen opened: it takes the place of any other screen and the mouse.
+    /// Using a book and quill opens its editor (the server gets Use Item as usual): looks for the
+    /// Use Item the player just queued and, when the hand held a writable book, shows the pages.
+    fn open_book_editor_if_used(&mut self) {
+        if self.server_screens.is_open() {
+            return;
+        }
+        let hand = self.outgoing.iter().find_map(|packet| match packet {
+            Outgoing::Interact(InteractionPacket::UseItem(use_item)) => Some(use_item.hand),
+            _ => None,
+        });
+        if let Some(hand) = hand {
+            self.open_book_editor(hand);
+        }
+    }
+
+    /// Shows the pages of the book and quill in `hand` (0 main, 1 off hand).
+    fn open_book_editor(&mut self, hand: i32) {
+        let inventory = &self.world.inventory;
+        let (slot, number) = if hand == 1 {
+            (
+                inventory.player_slots.get(OFF_HAND_MENU_INDEX),
+                OFF_HAND_SLOT,
+            )
+        } else {
+            (
+                Some(inventory.held_item()),
+                i32::from(inventory.held_slot.min(8)),
+            )
+        };
+        let Some(slot) = slot.filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if self.world.registries.item_name(slot.item_id) != Some(WRITABLE_BOOK) {
+            return;
+        }
+        let pages: Vec<String> = slot
+            .added
+            .iter()
+            .find_map(|component| match component {
+                DataComponent::WritableBookContent(pages) => {
+                    Some(pages.iter().map(|page| page.raw.clone()).collect())
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        self.server_screens
+            .open_edit_book(pages, number, &self.player.name, Instant::now());
+        self.screen_opened();
+    }
+
+    fn screen_opened(&mut self) {
+        self.close_inventory();
+        self.pause.close();
+        self.set_grab(false);
+    }
+
+    /// Sends what a server screen produced and hands the mouse back when it closed.
+    fn screens_outcome(&mut self, out: crate::v774_server_screens::Outcome) {
+        if let Some(net) = &self.net {
+            for send in &out.send {
+                if let Err(error) = send.deliver(&net.sender) {
+                    log::warn!("cannot send a screen packet: {error}");
+                }
+            }
+        }
+        if let Some(text) = out.suggest {
+            self.chat.open(&text, Instant::now());
+        }
+        if self.server_screens.take_reopen_pause() {
+            self.pause.open();
+        }
+        if out.closed {
+            self.set_grab(true);
+        }
+    }
+
+    /// The advancements screen (key L): asks the server for the tab it shows.
+    fn open_advancements(&mut self) {
+        let out = self.advancements.open();
+        self.screen_opened();
+        self.screens_outcome(crate::v774_server_screens::Outcome {
+            closed: false,
+            ..out
+        });
+    }
+
+    /// The shot harness opens the pause menu or an options page, with the mouse in the middle of
+    /// the window as the real client leaves it.
+    #[cfg(feature = "dev")]
+    fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "quill" {
+            self.open_book_editor(0);
+            return;
+        }
+        if menu == "advancements" {
+            self.open_advancements();
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
+        if menu == "packs" {
+            // The pack list over the blurred world (the pause menu stays open under it for the blur).
+            self.open_pause();
+            if let Ok(dir) = MinecraftDir::locate() {
+                self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+            }
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
+        self.open_pause();
+        // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
+        // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        // `options_online`: the Options page while joined to a server (real frame `options_online`).
+        let connected = menu == "options_online";
+        self.pause
+            .set_singleplayer(!connected && !self.server_screens.has_links());
+        self.pause
+            .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
+        let (width, height) = crate::v774_shots::WINDOW;
+        self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+    }
+
+    /// Where the widget sprites of the jar are in the GUI atlas, once they are loaded.
+    fn button_sprites(&self) -> Option<crate::v774_options::ButtonSprites> {
+        use crate::v774_containers::Sprite as S;
+        let at = |sprite| self.assets.containers.sprite(sprite);
+        Some(crate::v774_options::ButtonSprites {
+            button: [
+                at(S::WidgetButton)?,
+                at(S::WidgetButtonHighlighted)?,
+                at(S::WidgetButtonDisabled)?,
+            ],
+            slider: [at(S::WidgetSlider)?, at(S::WidgetSliderHighlighted)?],
+            handle: [
+                at(S::WidgetSliderHandle)?,
+                at(S::WidgetSliderHandleHighlighted)?,
+            ],
+            warning: at(S::DialogWarningButton)
+                .zip(at(S::DialogWarningButtonHighlighted))
+                .map(|(plain, lit)| [plain, lit]),
+        })
+    }
+
+    fn open_pause(&mut self) {
+        self.close_inventory();
+        self.pause.open();
+        self.set_grab(false);
+    }
+
+    fn apply_options(&mut self, save: bool) {
+        self.controls.apply_options(&self.options);
+        self.set_fullscreen(self.options.fullscreen);
+        self.chat
+            .set_look(crate::v774_chat::ChatLook::from_options(&self.options));
+        self.sounds.set_volumes(&self.options);
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_vsync(self.options.vsync);
+            gfx.renderer.set_low_latency(self.options.low_latency);
+            gfx.renderer.set_brightness(self.options.gamma);
+        }
+        self.limiter.reset();
+        self.apply_render_distance();
+        self.apply_terrain();
+        let information = v774_settings::client_information(&self.options);
+        if information.locale != self.loaded_locale {
+            let lang = crate::v774_options::load_translations(&information.locale);
+            self.assets.language.clone_from(&lang);
+            self.chat.set_language(lang.clone());
+            self.pause.set_language(lang);
+            self.loaded_locale.clone_from(&information.locale);
+        }
+        if self.net.is_some() && self.sent_information.as_ref() != Some(&information) {
+            self.send(
+                &mako_protocol::v774::hud::serverbound::ClientInformation(information.clone()),
+                "client information",
+            );
+            self.sent_information = Some(information);
+        }
+        if save && let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+            log::warn!("cannot save options: {error}");
+        }
+    }
+
+    /// Re-meshes every loaded section when Smooth Lighting, Mipmap Levels or
+    /// See-Through Leaves changed.
+    fn apply_terrain(&mut self) {
+        let terrain = terrain_settings(&self.options);
+        let blend = self.options.modern.int(Setting::BiomeBlend) as u8;
+        let blend_changed = blend != self.biome_blend;
+        if blend_changed {
+            self.biome_blend = blend;
+            self.mesher.set_biome_blend(blend);
+        }
+        if terrain == self.terrain {
+            if blend_changed {
+                let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+                for (x, z) in columns {
+                    self.mark_column(x, z);
+                }
+            }
+            return;
+        }
+        let leaves_changed = terrain.fancy != self.terrain.fancy;
+        self.terrain = terrain;
+        self.mesher.set_settings(terrain);
+        if leaves_changed {
+            self.assets.tiles = self
+                .assets
+                .models
+                .tile_table(&self.assets.atlas, terrain.fancy);
+            if let Some(gfx) = &mut self.gfx {
+                gfx.renderer
+                    .world_mut()
+                    .set_tile_table(self.assets.tiles.clone());
+            }
+        }
+        let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+        for (x, z) in columns {
+            self.mark_column(x, z);
+        }
+    }
+
+    fn set_fullscreen(&mut self, on: bool) {
+        if let Some(gfx) = &self.gfx {
+            let want = on.then_some(Fullscreen::Borderless(None));
+            if gfx.window.fullscreen().is_some() != on {
+                gfx.window.set_fullscreen(want);
+            }
+        }
+    }
+
+    fn pause_action(&mut self, action: PauseAction, event_loop: &ActiveEventLoop) {
+        match action {
+            PauseAction::None => {}
+            PauseAction::Resume => self.set_grab(true),
+            PauseAction::Advancements => self.open_advancements(),
+            PauseAction::ServerLinks => {
+                self.server_screens
+                    .open_links(self.chat.lang(), Instant::now());
+                self.screen_opened();
+            }
+            PauseAction::Statistics => {
+                self.outgoing.push(Outgoing::Command(
+                    mako_protocol::v774::play::serverbound::ClientCommand {
+                        action:
+                            mako_protocol::v774::play::serverbound::CLIENT_COMMAND_REQUEST_STATS,
+                    },
+                ));
+            }
+            PauseAction::OpenUrl(url) => {
+                if self.server_screens.open_link_prompt(url) {
+                    self.screen_opened();
+                }
+            }
+            PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
+            PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
+            PauseAction::Options { save } => self.apply_options(save),
+            PauseAction::Packs => {
+                if let Ok(dir) = MinecraftDir::locate() {
+                    self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+                }
+            }
+        }
+    }
+
+    /// Runs a bound action the player triggered while in the world.
+    fn action(&mut self, action: Action, pressed: bool) {
+        if action == Action::PlayerList {
+            self.server_hud.tab_held = pressed;
+        }
+        match action {
+            Action::Attack => self
+                .mod_hud
+                .attack(pressed && !self.freecam, Instant::now()),
+            Action::Use => self
+                .mod_hud
+                .use_item(pressed && !self.freecam, Instant::now()),
+            _ => {}
+        }
+        if !pressed {
+            if action == Action::Attack && !self.freecam {
+                self.local.release_attack(&mut self.outgoing);
+            }
+            if action == Action::Use {
+                self.local.release_use();
+            }
+            return;
+        }
+        match action {
+            Action::Attack if !self.freecam => {
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
+                let targets = pick_targets(&self.world, self.local.scale_attribute_id());
+                self.local
+                    .press_attack(&collider, targets, &mut self.outgoing);
+            }
+            Action::Use if !self.freecam => {
+                let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
+                self.local.press_use(&collider, &mut self.outgoing);
+                self.open_book_editor_if_used();
+            }
+            Action::PickBlock if !self.freecam => self.pick_block(),
+            Action::TogglePerspective if !self.freecam => {
+                self.perspective = self.perspective.next();
+            }
+            Action::Drop if !self.freecam => self.drop_item(self.ctrl),
+            Action::Inventory if !self.freecam => self.open_inventory_screen(),
+            Action::Chat | Action::Command => {
+                let prefix = if action == Action::Command { "/" } else { "" };
+                self.chat.open(prefix, Instant::now());
+                self.set_grab(false);
+            }
+            Action::Hotbar(slot) if !self.freecam => {
+                self.local.select_slot(i16::from(slot), &mut self.outgoing);
+            }
+            Action::Screenshot => self.screenshot_pending = true,
+            Action::Fullscreen => {
+                self.options.fullscreen = !self.options.fullscreen;
+                self.apply_options(true);
+            }
+            _ => {}
+        }
+    }
+
+    fn pick_block(&mut self) {
+        let collider =
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
+        let Some(hit) = self.local.crosshair_hit(&collider) else {
+            return;
+        };
+        let packet = PickItemFromBlock {
+            position: BlockPos {
+                x: hit.pos[0],
+                y: hit.pos[1],
+                z: hit.pos[2],
+            },
+            include_data: self.ctrl,
+        };
+        self.send(&packet, "pick block");
+    }
+
+    fn drop_item(&mut self, whole_stack: bool) {
+        let packet = PlayerAction {
+            status: if whole_stack {
+                ACTION_DROP_STACK
+            } else {
+                ACTION_DROP_ITEM
+            },
+            location: BlockPos { x: 0, y: 0, z: 0 },
+            face: 0,
+            sequence: 0,
+        };
+        self.send(&packet, "drop item");
+    }
+
+    fn swap_hands(&mut self) {
+        let packet = PlayerAction {
+            status: ACTION_SWAP_HANDS,
+            location: BlockPos { x: 0, y: 0, z: 0 },
+            face: 0,
+            sequence: 0,
+        };
+        self.send(&packet, "swap hands");
+    }
+
+    fn scroll_hotbar(&mut self, notches: i32) {
+        if notches == 0 || self.freecam {
+            return;
+        }
+        // Wheel down moves right, like vanilla.
+        let slot = (i32::from(self.local.selected_slot()) - notches).rem_euclid(9);
+        self.local.select_slot(slot as i16, &mut self.outgoing);
+    }
+
+    fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {
+        let Some(gfx) = &self.gfx else {
+            return ((0.0, 0.0), (0.0, 0.0));
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = crate::hud::scale_for(width, height, self.options.gui_scale).max(1.0);
+        let size = (width as f32 / scale, height as f32 / scale);
+        let cursor = (self.cursor.0 / scale, self.cursor.1 / scale);
+        (size, cursor)
+    }
+
+    fn chat_clicked(&mut self, outcome: ClickOutcome) {
+        if let Some(send) = outcome.send
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
+        }
+        if let Some(url) = outcome.open_url
+            && let Err(error) = crate::links::open(&url)
+        {
+            log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
+        }
+    }
+
+    fn respawn_click(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        if let Some(command) = self.death.click(cursor, size, self.local.hardcore()) {
+            self.outgoing.push(Outgoing::Command(command));
+        }
+    }
+
+    fn respawn_key(&mut self) {
+        if let Some(command) = self.death.perform_respawn(self.local.hardcore()) {
+            self.outgoing.push(Outgoing::Command(command));
+        }
+    }
+}
+
+impl ApplicationHandler for Game {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gfx.is_some() {
+            return;
+        }
+        match self.open_graphics(event_loop) {
+            Ok(gfx) => self.gfx = Some(gfx),
+            Err(error) => {
+                self.failure = Some(error);
+                event_loop.exit();
+            }
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        self.window_activity.event(&event);
+        if matches!(
+            event,
+            WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::CursorMoved { .. }
+        ) {
+            self.last_input = Instant::now();
+        }
+        match event {
+            WindowEvent::CloseRequested => self.finish(event_loop, Exit::Quit),
+            WindowEvent::Resized(size) => {
+                if let Some(gfx) = &mut self.gfx {
+                    gfx.renderer.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::Focused(false) if self.worlds.is_some() => {}
+            WindowEvent::Focused(false) => {
+                self.held_keys.clear();
+                self.controls.clear();
+                self.debug.release_keys();
+                // Vanilla pauses when the window loses focus while in the world.
+                if self.playing() {
+                    self.open_pause();
+                } else {
+                    self.set_grab(false);
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = (position.x as f32, position.y as f32);
+                if self.server_screens.is_open() {
+                    let (_, cursor) = self.gui_geometry();
+                    self.server_screens.drag(cursor);
+                }
+                if self.advancements.is_open() {
+                    let (_, cursor) = self.gui_geometry();
+                    self.advancements.drag(cursor);
+                }
+                if self.pause.is_open() {
+                    let (size, cursor) = self.gui_geometry();
+                    let action = self.pause.drag(cursor, size, &mut self.options);
+                    self.pause_action(action, event_loop);
+                }
+                if self.inventory_open {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(creative) = &mut self.creative {
+                        creative.drag(cursor, size);
+                    }
+                    self.containers.drag(cursor, size);
+                    self.inventory_drag();
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let notches = crate::wheel::wheel_notches(delta);
+                if self.pack_screen.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(screen) = &mut self.pack_screen {
+                        screen.scroll(cursor, size, notches);
+                    }
+                } else if self.consent.is_some() {
+                } else if self.server_screens.wants_blur() {
+                    let (size, _) = self.gui_geometry();
+                    self.server_screens.scroll(notches, size);
+                } else if self.pause.is_open() {
+                    let (size, _) = self.gui_geometry();
+                    self.pause.scroll(notches, size);
+                } else if self.worlds.is_some() {
+                    let (size, _) = self.gui_geometry();
+                    if let Some(worlds) = &mut self.worlds {
+                        worlds.scroll(notches, size.1);
+                    }
+                } else if self.inventory_open {
+                    if let Some(creative) = &mut self.creative {
+                        creative.scroll(notches);
+                    }
+                    self.containers.scroll(notches);
+                } else if self.playing()
+                    && !self
+                        .mod_hud
+                        .mods
+                        .zoom
+                        .scroll(crate::smooth_scroll::wheel_lines(delta))
+                {
+                    self.scroll_hotbar(notches);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let pressed = state == ElementState::Pressed;
+                if !pressed
+                    && self.mod_hud.mods.zoom.is_held()
+                    && self.zoom_input(
+                        crate::keybinds::input_code(None, Some(button)),
+                        false,
+                        false,
+                    )
+                {
+                    return;
+                }
+                if self.consent.is_some() || self.pack_screen.is_some() {
+                    if pressed && button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        if let Some(consent) = &self.consent {
+                            if let Some(accept) = consent.press(cursor, size) {
+                                self.consent_answer(accept);
+                            }
+                        } else if let Some(screen) = &mut self.pack_screen {
+                            match screen.press(cursor, size) {
+                                PackAction::Done => self.close_pack_screen(),
+                                PackAction::OpenFolder => {
+                                    if let Ok(dir) = MinecraftDir::locate() {
+                                        v774_packs::open_folder(&dir.resource_pack_dir());
+                                    }
+                                }
+                                PackAction::None => {}
+                            }
+                        }
+                    }
+                    return;
+                }
+                if self.worlds.is_some() {
+                    if pressed && button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        let action = self
+                            .worlds
+                            .as_mut()
+                            .map_or(WorldAction::None, |worlds| worlds.press(cursor, size));
+                        self.world_action(action, event_loop);
+                    }
+                    return;
+                }
+                if self.advancements.is_open() {
+                    if pressed {
+                        let (_, cursor) = self.gui_geometry();
+                        let out = self.advancements.press(button, cursor);
+                        self.screens_outcome(out);
+                    } else {
+                        self.advancements.release();
+                    }
+                    return;
+                }
+                if self.server_screens.is_open() {
+                    if pressed {
+                        let (size, cursor) = self.gui_geometry();
+                        let out = self.server_screens.press(
+                            button,
+                            cursor,
+                            size,
+                            self.chat.lang(),
+                            Instant::now(),
+                        );
+                        self.screens_outcome(out);
+                        if self.server_screens.take_disconnect() {
+                            self.pause_action(PauseAction::Quit, event_loop);
+                        }
+                    } else if button == MouseButton::Left {
+                        self.server_screens.release();
+                    }
+                    return;
+                }
+                if self.pause.is_open() {
+                    if pressed {
+                        let (size, cursor) = self.gui_geometry();
+                        let action = self.pause.press(button, cursor, size, &mut self.options);
+                        self.pause_action(action, event_loop);
+                    } else if button == MouseButton::Left {
+                        self.pause.release();
+                    }
+                    return;
+                }
+                if self.inventory_open {
+                    if self.creative.is_some() {
+                        self.creative_click(button, pressed);
+                    } else if !pressed {
+                        self.containers.release();
+                        self.inventory_release(button);
+                    } else {
+                        self.inventory_click(button);
+                    }
+                    return;
+                }
+                if self.death.screen_open() {
+                    if pressed && button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        self.respawn_click(cursor, size);
+                    }
+                    return;
+                }
+                if self.chat.is_open() {
+                    if pressed && button == MouseButton::Left {
+                        let (_, cursor) = self.gui_geometry();
+                        let outcome = self.chat.press(cursor);
+                        self.chat_clicked(outcome);
+                    }
+                    return;
+                }
+                if !self.grabbed {
+                    if pressed && button == MouseButton::Left {
+                        self.set_grab(true);
+                    }
+                    return;
+                }
+                if self.zoom_input(
+                    crate::keybinds::input_code(None, Some(button)),
+                    pressed,
+                    false,
+                ) {
+                    return;
+                }
+                let Some(bind) = Bind::mouse(button) else {
+                    return;
+                };
+                for action in self
+                    .controls
+                    .bind_changed(bind, pressed, false, Instant::now())
+                {
+                    self.action(action, pressed);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                let PhysicalKey::Code(code) = event.physical_key else {
+                    return;
+                };
+                let pressed = event.state == ElementState::Pressed;
+                if !pressed {
+                    self.held_keys.retain(|k| *k != code);
+                } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
+                    self.held_keys.push(code);
+                }
+                let zoom_code = crate::keybinds::input_code(Some(code), None);
+                if self.zoom_input(zoom_code, pressed, event.repeat) {
+                    return;
+                }
+                if self.consent.is_some() || self.pack_screen.is_some() {
+                    if pressed
+                        && self.consent.is_none()
+                        && code != KeyCode::Escape
+                        && let Some(screen) = &mut self.pack_screen
+                    {
+                        screen.key(code, event.text.as_deref());
+                    }
+                    if pressed && code == KeyCode::Escape {
+                        if self.consent.is_some() {
+                            self.consent_answer(false);
+                        } else {
+                            self.close_pack_screen();
+                        }
+                    }
+                    return;
+                }
+                if let Some(worlds) = &mut self.worlds {
+                    if pressed {
+                        let action = worlds.key(code, event.text.as_deref());
+                        self.world_action(action, event_loop);
+                    }
+                    return;
+                }
+                if self.advancements.is_open() {
+                    if pressed {
+                        let out = self.advancements.key(code);
+                        self.screens_outcome(out);
+                    }
+                    return;
+                }
+                if self.server_screens.is_open() {
+                    if pressed {
+                        let out = self.server_screens.key(
+                            code,
+                            event.text.as_deref(),
+                            self.ctrl,
+                            self.shift,
+                            self.chat.lang(),
+                            Instant::now(),
+                        );
+                        self.screens_outcome(out);
+                    }
+                    return;
+                }
+                if self.chat.is_open() {
+                    if pressed {
+                        let outcome = self.chat.key(
+                            code,
+                            event.text.as_deref(),
+                            self.ctrl,
+                            self.shift,
+                            event.repeat,
+                        );
+                        if let Some(send) = outcome.send
+                            && let Some(net) = &self.net
+                            && let Err(error) = send.deliver(&net.sender)
+                        {
+                            log::warn!("cannot send a chat packet: {error}");
+                        }
+                        if outcome.closed {
+                            self.set_grab(true);
+                        }
+                    }
+                    return;
+                }
+                if self.pause.is_open() {
+                    if pressed {
+                        let action = self.pause.key(code, &mut self.options);
+                        self.pause_action(action, event_loop);
+                    }
+                    return;
+                }
+                if pressed && code == KeyCode::Escape {
+                    if self.inventory_open {
+                        if !self.creative.as_mut().is_some_and(Creative::stop_typing) {
+                            self.close_inventory();
+                            self.set_grab(true);
+                        }
+                    } else if !self.death.screen_open() || self.local.hardcore() {
+                        // A hardcore death has no respawn; the pause menu is the way out.
+                        self.open_pause();
+                    }
+                    return;
+                }
+                if self.death.screen_open() {
+                    if pressed && matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) {
+                        self.respawn_key();
+                    }
+                    return;
+                }
+                if self.inventory_open {
+                    if let Some(creative) = self.creative.as_mut().filter(|c| c.typing()) {
+                        if pressed {
+                            creative.key(code, event.text.as_deref());
+                        }
+                        return;
+                    }
+                    if pressed && self.recipe_book.key(code, event.text.as_deref()) {
+                        return;
+                    }
+                    if pressed
+                        && !event.repeat
+                        && self.creative.is_none()
+                        && !self.containers.is_open(&self.world.inventory)
+                        && self.inventory_key(code)
+                    {
+                        return;
+                    }
+                    if pressed && self.containers.is_open(&self.world.inventory) {
+                        let packets = self.containers.key(
+                            &mut self.world.inventory,
+                            &self.assets.items,
+                            code,
+                            event.text.as_deref(),
+                            self.ctrl,
+                        );
+                        if let Some(packets) = packets {
+                            self.container_packets(packets);
+                            return;
+                        }
+                    }
+                    if pressed
+                        && !event.repeat
+                        && self.options.keys.get(Action::Inventory) == Bind::Key(code)
+                    {
+                        self.close_inventory();
+                        self.set_grab(true);
+                    }
+                    return;
+                }
+                if self
+                    .debug
+                    .key(code, pressed, event.repeat, &self.options.modern)
+                {
+                    return;
+                }
+                if pressed
+                    && !event.repeat
+                    && code == KeyCode::KeyL
+                    && self.grabbed
+                    && self.net.is_some()
+                {
+                    self.open_advancements();
+                    return;
+                }
+                if pressed && !event.repeat {
+                    let bind = Bind::Key(code);
+                    if self.options.modern.bind(ModernBind::ToggleGui) == bind {
+                        self.hud_hidden = !self.hud_hidden;
+                    }
+                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind && !self.freecam {
+                        self.swap_hands();
+                    }
+                }
+                let now = Instant::now();
+                for action in
+                    self.controls
+                        .bind_changed(Bind::Key(code), pressed, event.repeat, now)
+                {
+                    if !event.repeat {
+                        self.action(action, pressed);
+                    }
+                }
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                let state = modifiers.state();
+                self.ctrl = state.control_key();
+                self.shift = state.shift_key();
+            }
+            WindowEvent::RedrawRequested => self.frame(event_loop),
+            _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if matches!(event, DeviceEvent::MouseMotion { .. }) && self.grabbed {
+            self.last_input = Instant::now();
+        }
+        if let DeviceEvent::MouseMotion { delta } = event
+            && self.grabbed
+            && !self.pause.is_open()
+        {
+            if self.freecam {
+                self.camera.rotate(delta.0 as f32, delta.1 as f32);
+            } else {
+                let (yaw, pitch) = self.controls.look(delta.0, delta.1);
+                self.local.turn(yaw, pitch);
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        // The player's Max Framerate, paced like the 1.8.9 path, lowered by
+        // the vanilla "Reduce FPS when" option.
+        let now = Instant::now();
+        if self.window_activity.minimized_check_due(now) {
+            self.window_activity
+                .set_minimized(gfx.window.is_minimized());
+        }
+        let afk_mode = self.options.modern.int(Setting::InactivityFpsLimit) == 1;
+        let cap = vanilla_inactivity_cap(
+            afk_mode,
+            self.window_activity.state().hidden,
+            now.saturating_duration_since(self.last_input),
+        );
+        let limit = match &self.frame_stats {
+            Some(stats) => stats.fps_limit.or(self.options.fps_limit()),
+            None => lower_cap(self.options.fps_limit(), cap),
+        };
+        match self.limiter.wait_until(now, limit) {
+            Some(wake) => event_loop.set_control_flow(ControlFlow::WaitUntil(wake)),
+            None => {
+                event_loop.set_control_flow(ControlFlow::Poll);
+                gfx.window.request_redraw();
+            }
+        }
+    }
+}
+
+/// A pickable entity is living unless it is a vehicle, a hanging entity or a few projectiles.
+fn is_living(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    !(short.ends_with("_boat")
+        || short.ends_with("_raft")
+        || short.ends_with("minecart")
+        || matches!(
+            short,
+            "end_crystal"
+                | "fireball"
+                | "glow_item_frame"
+                | "item_frame"
+                | "leash_knot"
+                | "painting"
+                | "shulker_bullet"
+        ))
+}
+
+#[cfg(test)]
+mod vignette_tests {
+    use super::vignette_next;
+
+    #[test]
+    fn the_vignette_fills_in_the_dark_and_clears_under_the_sky() {
+        let mut dark = 0.0;
+        let mut lit = 1.0;
+        for _ in 0..600 {
+            dark = vignette_next(dark, 0, 0.05);
+            lit = vignette_next(lit, 15, 0.05);
+        }
+        assert!(dark > 0.99, "{dark}");
+        assert!(lit < 0.01, "{lit}");
+        let step = vignette_next(1.0, 15, 0.05);
+        assert!((step - 0.99).abs() < 1e-4, "{step}");
+    }
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::font_file_comes_from_assets;
+
+    #[test]
+    fn font_json_prefers_the_asset_index_over_the_jar_stub() {
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/include/unifont.json"
+        ));
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/unifont.zip"
+        ));
+        assert!(!font_file_comes_from_assets(
+            "assets/minecraft/textures/font/ascii.png"
+        ));
+    }
+}

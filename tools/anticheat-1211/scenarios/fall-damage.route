@@ -1,0 +1,16 @@
+# Free fall from 12 blocks with no resistance: the server hurts the Bot and the client keeps walking after it.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:instant_health 1 5 true
+3
+chat /tp Bot 200.5 79 185.5 -90 0
+50
+20 forward
+20 forward sprint
+chat /effect give Bot minecraft:instant_health 1 5 true
+3
+chat /tp Bot 200.5 71 185.5 -90 0
+30
+30 forward sprint

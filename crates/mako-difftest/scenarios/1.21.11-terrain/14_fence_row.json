@@ -1,0 +1,91 @@
+{
+ "name": "fence_row",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    5
+   ],
+   "to": [
+    -1,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    5
+   ],
+   "to": [
+    1,
+    4,
+    5
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 10,
+   "keys": "WR",
+   "yaw": 60
+  },
+  {
+   "ticks": 20,
+   "keys": "WRD"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+# Sneak and place stone against a chest (the chest is not opened), then place the second block on the first.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /setblock 203 67 -10 chest
+3
+chat /give Bot stone 64
+10
+chat /tp Bot 201.5 67 -9.5 -90 0
+40
+1 slot=0 pitch=40
+10 sneak
+1 sneak rclick
+6 sneak
+12 sneak rclick=4

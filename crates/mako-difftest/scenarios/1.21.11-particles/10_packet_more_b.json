@@ -1,0 +1,57 @@
+{
+ "name": "packet_more_b",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:nautilus -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:glow -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:wax_on -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:electric_spark 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:scrape 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:snowflake 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:small_flame -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:campfire_cosy_smoke -2.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:firework -0.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:spit 1.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:squid_ink 3.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:composter 5.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:dragon_breath -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:white_ash -2.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:ash -0.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:item_slime 1.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:item_snowball 3.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:bubble_pop 5.5 7.0 8.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+# Place blocks while sprint-jumping forward over open air, looking down and ahead.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 199 99 150 202 99 152 stone
+3
+chat /give Bot stone 64
+10
+chat /tp Bot 201.5 100 151.5 -90 0
+40
+1 slot=0 pitch=75
+60 forward sprint jump rhold
+20 forward sprint rhold
+1 pitch=40
+40 forward sprint jump rhold
+40

@@ -1,0 +1,194 @@
+{
+ "name": "adv_progress",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "p_a"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "p_b"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "p_c"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "p_d"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "p_e"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "p_f"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:five/root",
+    "title": "Epsilon",
+    "description": "Fifth tab",
+    "item": "minecraft:netherrack",
+    "frame": "task",
+    "toast": false,
+    "x": 0.0,
+    "y": 0.0,
+    "criteria": 1,
+    "done": true,
+    "background": "nether"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:five/a",
+    "title": "Two steps",
+    "description": "Needs two criteria",
+    "item": "minecraft:stone",
+    "frame": "task",
+    "toast": false,
+    "x": 1.0,
+    "y": 0.0,
+    "criteria": 2,
+    "done": false,
+    "parent": "mako:five/root"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:five/b",
+    "title": "A",
+    "description": "B",
+    "item": "minecraft:iron_ingot",
+    "frame": "task",
+    "toast": false,
+    "x": 2.0,
+    "y": 0.0,
+    "criteria": 2,
+    "done": false,
+    "parent": "mako:five/a"
+   }
+  },
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only mako:five/root"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -150.0,
+    "y": 200.0
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -68.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -40.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 310,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -12.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 420,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 15.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 530,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 43.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 640,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 71.5,
+    "y": 122.5
+   }
+  }
+ ],
+ "received_wire": true
+}

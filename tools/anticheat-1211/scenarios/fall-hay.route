@@ -1,0 +1,15 @@
+# Free fall onto a hay bale (a fifth of the damage) and onto honey, then walk off.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:instant_health 1 5 true
+3
+chat /tp Bot 203.5 79 160.5 -90 0
+50
+20 forward
+chat /effect give Bot minecraft:instant_health 1 5 true
+3
+chat /tp Bot 203.5 79 180.5 -90 0
+50
+20 forward

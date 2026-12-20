@@ -1,0 +1,83 @@
+{
+ "name": "place_blocks",
+ "hand": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 60.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone",
+   "count": 20
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

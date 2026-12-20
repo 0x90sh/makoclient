@@ -16,6 +16,9 @@ struct Screen {
 @group(0) @binding(10) var capes: texture_2d<f32>;
 
 const GLINT_TILE: f32 = 16.0;
+/// Picture widths per second the item glint slides (x, y); the pattern moves down at 8.75 GUI
+/// pixels a second in the oracle frames (`glint-fit` scenario gl01).
+const GLINT_ITEM_DRIFT: vec2<f32> = vec2<f32>(0.0059, -0.0684);
 
 struct VertexIn {
     @location(0) pos: vec2<f32>,
@@ -75,10 +78,29 @@ fn glint_color(v: VertexOut) -> vec3<f32> {
     return a * a + b * b;
 }
 
+/// The glint over a 1.21.11 item icon: one layer of the glint picture, 1 texel of the 128 x 128
+/// picture per GUI pixel, not rotated (provisional: of 0 and -70 degrees on the 48-frame recording 0 scored a mean correlation of 0.575 against 0.528) and sliding down the item; the quad's colour is the
+/// glint strength (0.75), and the product with itself is added to the icon (measured on the
+/// oracle's hotbar: the added colour is 0.5 of the picture squared in every channel).
+fn glint_item_color(v: VertexOut) -> vec3<f32> {
+    let t = screen.pad.x;
+    let p = v.local / 128.0 + vec2<f32>(GLINT_ITEM_DRIFT.x, GLINT_ITEM_DRIFT.y) * t;
+    let g = textureSampleLevel(glint, repeat_sampler, p, 0.0).rgb * v.color.rgb;
+    return g * g;
+}
+
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     if (any(v.clip.xy < v.bounds.xy) || any(v.clip.xy > v.bounds.zw)) {
         discard;
+    }
+    if (v.shape.y > 6.2 && v.shape.y < 6.4) {
+        // A 1.21.11 item icon's glint: masked by the icon's own alpha.
+        let mask = textureSampleLevel(icons, glyph_sampler, v.uv, 0.0).a;
+        if (mask < 0.1) {
+            discard;
+        }
+        return vec4<f32>(glint_item_color(v), 0.0);
     }
     if (v.shape.y > 5.5 && v.shape.y < 6.5) {
         let mask = textureSampleLevel(gui, glyph_sampler, v.uv, 0.0).a;
@@ -92,6 +114,13 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
 }
 
 fn shade(v: VertexOut) -> vec4<f32> {
+    if (v.shape.y > 7.5) {
+        // `Ui::soft_rect`: full inside, fading to nothing over `uv.x` pixels past the edge.
+        let radius = v.shape.x;
+        let q = abs(v.local) - v.half_size + vec2<f32>(radius, radius);
+        let d = length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - radius;
+        return vec4<f32>(v.color.rgb, v.color.a * (1.0 - smoothstep(0.0, v.uv.x, d)));
+    }
     if (v.shape.y > 6.5) {
         return textureSampleLevel(capes, linear_sampler, v.uv, 0.0) * v.color;
     }
@@ -122,7 +151,11 @@ fn shade(v: VertexOut) -> vec4<f32> {
         return texel * v.color * vec4<f32>(1.0, 1.0, 1.0, cover);
     }
     if (v.shape.y > 0.5) {
-        let coverage = textureSampleLevel(glyphs, glyph_sampler, v.uv, 0.0).r;
+        var coverage = textureSampleLevel(glyphs, glyph_sampler, v.uv, 0.0).r;
+        if (v.shape.x > 0.5) {
+            // A particle shape (`Ui::particle`): turned and scaled, so sampled smoothly.
+            coverage = textureSampleLevel(glyphs, linear_sampler, v.uv, 0.0).r;
+        }
         return vec4<f32>(v.color.rgb, v.color.a * coverage);
     }
     let radius = v.shape.x;

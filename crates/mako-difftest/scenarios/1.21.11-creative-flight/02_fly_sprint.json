@@ -1,0 +1,52 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 20.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "creative": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "abilities": {
+    "allow": true,
+    "flying": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "WR"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "name": "fly_sprint"
+}

@@ -1,0 +1,107 @@
+{
+ "name": "l_ramp_sky_rain",
+ "loose": true,
+  "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 38.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -1,
+    3,
+    -2
+   ],
+   "to": [
+    1,
+    3,
+    19
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    -2,
+    8,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    8,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    7,
+    -2
+   ],
+   "to": [
+    1,
+    7,
+    19
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -2
+   ],
+   "to": [
+    1,
+    6,
+    -2
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "time set 6000",
+    "weather rain 100000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000"
+ ],
+ "steps": [
+  {
+   "ticks": 420,
+   "keys": "",
+   "pitch": 38.0,
+   "screenshot": "near"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "pitch": 16.0,
+   "screenshot": "far"
+  }
+ ]
+}

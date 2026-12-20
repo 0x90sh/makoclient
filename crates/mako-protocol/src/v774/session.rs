@@ -26,6 +26,8 @@ use super::nbt::Nbt;
 use super::play::MAX_CHAT_COMMAND_CHARS;
 use super::play::clientbound::{self as play_cb, Login, PlayPacket, SyncPosition};
 use super::play::serverbound as play_sb;
+use super::recipe_book::clientbound as recipe_book_cb;
+use super::screens::clientbound as screens_cb;
 use super::slot::clientbound as slot_cb;
 use crate::client::{Reader, SessionJoin, Writer, start_encryption};
 use crate::codec::{read_string, write_string};
@@ -44,7 +46,108 @@ const MAX_CONFIGURATION_PACKETS: usize = 2048;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
 const PLAY_READ_TIMEOUT: Duration = Duration::from_secs(35);
-const CHUNKS_PER_TICK: f32 = 10.0;
+const CHUNKS_PER_TICK_START: f32 = 10.0;
+const CHUNKS_PER_TICK_MAX: f32 = 64.0;
+const CHUNK_BUDGET_NANOS: f64 = 10_000_000.0;
+const CHUNK_RATE_WEIGHT: f64 = 0.3;
+
+#[derive(Debug, Default)]
+struct ChunkRate {
+    average_nanos: Option<f64>,
+    batch_nanos: u64,
+}
+
+impl ChunkRate {
+    fn start_batch(&mut self) {
+        self.batch_nanos = 0;
+    }
+
+    fn add_chunk_time(&mut self, elapsed: Duration) {
+        let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.batch_nanos = self.batch_nanos.saturating_add(nanos);
+    }
+
+    fn finish_batch(&mut self, chunks: i32) -> f32 {
+        if chunks > 0 {
+            let sample = self.batch_nanos as f64 / f64::from(chunks);
+            self.average_nanos = Some(match self.average_nanos {
+                Some(average) => average + (sample - average) * CHUNK_RATE_WEIGHT,
+                None => sample,
+            });
+        }
+        self.batch_nanos = 0;
+        self.chunks_per_tick()
+    }
+
+    fn chunks_per_tick(&self) -> f32 {
+        match self.average_nanos {
+            Some(average) => (CHUNK_BUDGET_NANOS / average.max(1.0))
+                .clamp(1.0, f64::from(CHUNKS_PER_TICK_MAX)) as f32,
+            None => CHUNKS_PER_TICK_START,
+        }
+    }
+}
+
+/// Sends Resource Pack Response packets from any thread while the connection is in
+/// configuration state.
+#[derive(Clone)]
+pub struct PackReplies {
+    writer: SharedWriter,
+    codec: FrameCodec,
+}
+
+impl PackReplies {
+    /// Returns false once the connection is gone.
+    pub fn send(&self, uuid: u128, result: i32) -> bool {
+        status::send(
+            &mut self.writer.clone(),
+            &self.codec,
+            &serverbound::ResourcePackResponse { uuid, result },
+        )
+        .is_ok()
+    }
+}
+
+/// What the client does with server resource packs offered in configuration state. The
+/// server does not finish the configuration until the packs have a final status, so the
+/// connection keeps reading (keep-alives, pings) while a handler works in the background.
+pub trait ConfigPackHandler: Send + Sync {
+    /// A pack was offered. Answers go out through `replies`, possibly later and from another
+    /// thread.
+    fn push(&self, pack: clientbound::AddResourcePack, replies: PackReplies);
+    /// The server removed one pack, or all of them (`None`).
+    fn pop(&self, uuid: Option<u128>);
+    /// A reason to leave the server now (the player refused a pack the server requires).
+    fn disconnect(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The configuration-state pack handler of a connection, if the caller has one.
+#[derive(Clone, Default)]
+pub struct PackHook(pub Option<Arc<dyn ConfigPackHandler>>);
+
+impl std::fmt::Debug for PackHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "PackHook(set)"
+        } else {
+            "PackHook(none)"
+        })
+    }
+}
+
+impl PartialEq for PackHook {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for PackHook {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectOptions {
@@ -52,15 +155,18 @@ pub struct ConnectOptions {
     pub brand: String,
     pub accept_code_of_conduct: bool,
     pub chat_keys: Option<ChatKeys>,
+    pub packs: PackHook,
 }
 
 impl Default for ConnectOptions {
     fn default() -> Self {
         Self {
             client_information: ClientInformation::default(),
-            brand: "mako".into(),
+            // The real client sends "vanilla"; servers and anti-cheats key on it.
+            brand: "vanilla".into(),
             accept_code_of_conduct: false,
             chat_keys: None,
+            packs: PackHook::default(),
         }
     }
 }
@@ -240,6 +346,8 @@ pub struct ConfiguredSession {
     pub feature_flags: Vec<String>,
     pub server_brand: Option<String>,
     pub server_known_packs: Vec<KnownPack>,
+    /// Server Links the server sent in configuration state; play state starts with them.
+    pub server_links: Option<screens_cb::ServerLinks>,
     chat_keys: Option<ChatKeys>,
     io: SessionIo,
 }
@@ -281,6 +389,23 @@ impl ConfiguredSession {
         Some((min_y, height as u32))
     }
 
+    /// Whether the dimension type is ultra warm (lava flows faster and farther, as in the Nether):
+    /// its `ultrawarm` flag in the registry data, or by name when the server left the data out
+    /// because the client knows the vanilla pack.
+    pub fn dimension_ultrawarm(&self, dimension_type: i32) -> bool {
+        let Some(entry) = self
+            .registry("minecraft:dimension_type")
+            .zip(usize::try_from(dimension_type).ok())
+            .and_then(|(registry, index)| registry.entries.get(index))
+        else {
+            return false;
+        };
+        match entry.data.as_ref().and_then(|data| data.get("ultrawarm")) {
+            Some(super::nbt::Nbt::Byte(flag)) => *flag != 0,
+            _ => entry.id == "minecraft:the_nether",
+        }
+    }
+
     pub fn dimension_sections(&self, dimension_type: i32) -> Option<usize> {
         self.dimension_info(dimension_type)
             .map(|(_, height)| (height / 16) as usize)
@@ -295,7 +420,10 @@ impl ConfiguredSession {
         Ok(PlaySession {
             session: self,
             positioned: false,
+            caller_replies: false,
             loaded: false,
+            chunk_rate: ChunkRate::default(),
+            links_due: None,
             chat: SharedChat::new(ChatState {
                 signer,
                 last_seen: LastSeenTracker::new(),
@@ -368,6 +496,18 @@ pub enum PlayEvent {
     ClearTitles(hud_cb::ClearTitles),
     DamageEvent(Box<hud_cb::DamageEvent>),
     DeclareRecipes(Box<containers_cb::DeclareRecipes>),
+    MerchantOffers(Box<slot_cb::MerchantOffers>),
+    RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
+    OpenSignEditor(screens_cb::OpenSignEditor),
+    OpenBook(screens_cb::OpenBook),
+    ShowDialog(Box<screens_cb::ShowDialog>),
+    ClearDialog,
+    ServerLinks(Box<screens_cb::ServerLinks>),
+    SelectAdvancementsTab(screens_cb::SelectAdvancementsTab),
+    UpdateAdvancements(Box<screens_cb::UpdateAdvancements>),
+    RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
+    RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
+    PlaceGhostRecipe(Box<recipe_book_cb::PlaceGhostRecipe>),
     DeleteChat(hud_cb::DeleteChat),
     DisguisedChat(Box<hud_cb::DisguisedChat>),
     InitializeBorder(Box<hud_cb::InitializeBorder>),
@@ -427,6 +567,9 @@ pub enum PlayEvent {
     TrackedWaypoint(Box<play_cb::TrackedWaypoint>),
     MapItemData(Box<play_cb::MapItemData>),
     Reconfigured,
+    /// A Ping the caller must answer with a Pong, in order with its other packets (only
+    /// after `reply_from_caller`).
+    Ping(i32),
     Other(i32),
 }
 
@@ -465,6 +608,12 @@ pub struct PlaySession {
     session: ConfiguredSession,
     positioned: bool,
     loaded: bool,
+    chunk_rate: ChunkRate,
+    /// Configuration-state links, handed to the game right after the Joined event.
+    links_due: Option<screens_cb::ServerLinks>,
+    /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
+    /// sends from its game loop, like the vanilla client does on its main thread.
+    caller_replies: bool,
     chat: SharedChat,
 }
 
@@ -477,6 +626,14 @@ fn now_ms() -> Result<i64> {
 }
 
 impl PlaySession {
+    /// Makes the caller send Confirm Teleportation (after a Position event) and Pong (after a
+    /// Ping event) itself. Servers that track the player with transactions (GrimAC) expect the
+    /// teleport confirmation and the position echo between the Pongs that surround the
+    /// teleport, which only holds when everything is answered in packet order.
+    pub fn reply_from_caller(&mut self) {
+        self.caller_replies = true;
+    }
+
     pub fn configured(&self) -> &ConfiguredSession {
         &self.session
     }
@@ -551,10 +708,19 @@ impl PlaySession {
     }
 
     pub fn next_event(&mut self, options: &ConnectOptions) -> Result<PlayEvent> {
+        if let Some(links) = self.links_due.take() {
+            return Ok(PlayEvent::ServerLinks(Box::new(links)));
+        }
         let io = &mut self.session.io;
         let payload = io.codec.read_frame(&mut io.reader)?;
-        Ok(match play_cb::decode(&payload)? {
+        let decode_started = Instant::now();
+        let packet = play_cb::decode(&payload)?;
+        if matches!(packet, PlayPacket::ChunkData(_)) {
+            self.chunk_rate.add_chunk_time(decode_started.elapsed());
+        }
+        Ok(match packet {
             PlayPacket::Login(login) => {
+                self.links_due = self.session.server_links.take();
                 let mut chat = self.chat.lock();
                 chat.last_seen.reset();
                 chat.signatures.clear();
@@ -566,13 +732,15 @@ impl PlaySession {
                 PlayEvent::Joined(login)
             }
             PlayPacket::SyncPosition(sync) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::ConfirmTeleport {
-                        teleport_id: sync.teleport_id,
-                    },
-                )?;
+                if !self.caller_replies {
+                    status::send(
+                        &mut io.writer,
+                        &io.codec,
+                        &play_sb::ConfirmTeleport {
+                            teleport_id: sync.teleport_id,
+                        },
+                    )?;
+                }
                 self.positioned = true;
                 PlayEvent::Position(sync)
             }
@@ -580,6 +748,7 @@ impl PlaySession {
                 status::send(&mut io.writer, &io.codec, &play_sb::KeepAlive { id: k.id })?;
                 PlayEvent::Other(play_cb::KeepAlive::ID)
             }
+            PlayPacket::Ping(p) if self.caller_replies => PlayEvent::Ping(p.id),
             PlayPacket::Ping(p) => {
                 status::send(&mut io.writer, &io.codec, &play_sb::Pong { id: p.id })?;
                 PlayEvent::Other(play_cb::Ping::ID)
@@ -591,14 +760,15 @@ impl PlaySession {
                 action_bar: chat.action_bar,
             },
             PlayPacket::ChunkBatchFinished(batch) => {
+                let chunks_per_tick = self.chunk_rate.finish_batch(batch.size);
                 status::send(
                     &mut io.writer,
                     &io.codec,
-                    &play_sb::ChunkBatchReceived {
-                        chunks_per_tick: CHUNKS_PER_TICK,
-                    },
+                    &play_sb::ChunkBatchReceived { chunks_per_tick },
                 )?;
-                if self.positioned && !self.loaded {
+                // A caller that answers for itself sends Player Loaded when its loading screen
+                // closes (the real client does that after every Join Game and Respawn).
+                if self.positioned && !self.loaded && !self.caller_replies {
                     status::send(&mut io.writer, &io.codec, &play_sb::PlayerLoaded)?;
                     self.loaded = true;
                 }
@@ -667,6 +837,18 @@ impl PlaySession {
             PlayPacket::ClearTitles(c) => PlayEvent::ClearTitles(c),
             PlayPacket::DamageEvent(d) => PlayEvent::DamageEvent(d),
             PlayPacket::DeclareRecipes(r) => PlayEvent::DeclareRecipes(r),
+            PlayPacket::MerchantOffers(o) => PlayEvent::MerchantOffers(o),
+            PlayPacket::RecipeBookAdd(r) => PlayEvent::RecipeBookAdd(r),
+            PlayPacket::OpenSignEditor(p) => PlayEvent::OpenSignEditor(p),
+            PlayPacket::OpenBook(p) => PlayEvent::OpenBook(p),
+            PlayPacket::ShowDialog(p) => PlayEvent::ShowDialog(p),
+            PlayPacket::ClearDialog => PlayEvent::ClearDialog,
+            PlayPacket::ServerLinks(p) => PlayEvent::ServerLinks(p),
+            PlayPacket::SelectAdvancementsTab(p) => PlayEvent::SelectAdvancementsTab(p),
+            PlayPacket::UpdateAdvancements(p) => PlayEvent::UpdateAdvancements(p),
+            PlayPacket::RecipeBookRemove(r) => PlayEvent::RecipeBookRemove(r),
+            PlayPacket::RecipeBookSettings(r) => PlayEvent::RecipeBookSettings(r),
+            PlayPacket::PlaceGhostRecipe(r) => PlayEvent::PlaceGhostRecipe(r),
             PlayPacket::DeleteChat(mut d) => {
                 if let Some(sig) = self.chat.lock().signatures.resolve(&d.signature) {
                     d.signature = PackedSignature::Full(Box::new(sig));
@@ -750,8 +932,22 @@ impl PlaySession {
             PlayPacket::PlayerLookAt(l) => PlayEvent::PlayerLookAt(l),
             PlayPacket::TrackedWaypoint(w) => PlayEvent::TrackedWaypoint(w),
             PlayPacket::MapItemData(m) => PlayEvent::MapItemData(m),
-            PlayPacket::ChunkBatchStart => PlayEvent::Other(play_cb::ChunkBatchStart::ID),
+            PlayPacket::ChunkBatchStart => {
+                self.chunk_rate.start_batch();
+                PlayEvent::Other(play_cb::ChunkBatchStart::ID)
+            }
             PlayPacket::BundleDelimiter => PlayEvent::Other(play_cb::BundleDelimiter::ID),
+            // Decoded and validated, but nothing in the client acts on them yet.
+            PlayPacket::DebugBlockValue(_) => PlayEvent::Other(0x1a),
+            PlayPacket::DebugChunkValue(_) => PlayEvent::Other(0x1b),
+            PlayPacket::DebugEntityValue(_) => PlayEvent::Other(0x1c),
+            PlayPacket::DebugEvent(_) => PlayEvent::Other(0x1d),
+            PlayPacket::DebugSample(_) => PlayEvent::Other(0x1e),
+            PlayPacket::GameTestHighlightPos(_) => PlayEvent::Other(0x27),
+            PlayPacket::TagQuery(_) => PlayEvent::Other(0x79),
+            PlayPacket::TestInstanceBlockStatus(_) => PlayEvent::Other(0x7c),
+            PlayPacket::ProjectilePower(_) => PlayEvent::Other(0x85),
+            PlayPacket::CustomReportDetails(_) => PlayEvent::Other(0x86),
             PlayPacket::Other(id) => PlayEvent::Other(id),
         })
     }
@@ -818,6 +1014,7 @@ pub fn connect(
         feature_flags: Vec::new(),
         server_brand: None,
         server_known_packs: Vec::new(),
+        server_links: None,
         chat_keys: options.chat_keys.clone(),
         io: SessionIo {
             reader,
@@ -924,7 +1121,16 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
         }
-        let payload = io.codec.read_frame(&mut io.reader)?;
+        let read = io.codec.read_frame(&mut io.reader);
+        if let Some(reason) = options
+            .packs
+            .0
+            .as_ref()
+            .and_then(|handler| handler.disconnect())
+        {
+            return Err(Error::LoginDisconnected(reason));
+        }
+        let payload = read?;
         match clientbound::decode(&payload)? {
             ConfigPacket::FinishConfiguration => {
                 status::send(
@@ -972,6 +1178,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     session.server_brand = read_string(&mut data, MAX_BRAND_CHARS).ok();
                 }
             }
+            ConfigPacket::ServerLinks(links) => session.server_links = Some(*links),
             ConfigPacket::KnownPacks(k) => {
                 session.server_known_packs = k.packs;
                 status::send(
@@ -991,18 +1198,31 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             }
             ConfigPacket::UpdateTags(t) => session.tags = t.registries,
             ConfigPacket::FeatureFlags(f) => session.feature_flags = f.features,
-            ConfigPacket::AddResourcePack(p) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &serverbound::ResourcePackResponse {
-                        uuid: p.uuid,
-                        result: RESOURCE_PACK_DECLINED,
+            ConfigPacket::AddResourcePack(p) => match &options.packs.0 {
+                Some(handler) => handler.push(
+                    p,
+                    PackReplies {
+                        writer: io.writer.clone(),
+                        codec: io.codec,
                     },
-                )?;
+                ),
+                None => {
+                    status::send(
+                        &mut io.writer,
+                        &io.codec,
+                        &serverbound::ResourcePackResponse {
+                            uuid: p.uuid,
+                            result: RESOURCE_PACK_DECLINED,
+                        },
+                    )?;
+                }
+            },
+            ConfigPacket::RemoveResourcePack(r) => {
+                if let Some(handler) = &options.packs.0 {
+                    handler.pop(r.uuid);
+                }
             }
-            ConfigPacket::RemoveResourcePack(_)
-            | ConfigPacket::StoreCookie(_)
+            ConfigPacket::StoreCookie(_)
             | ConfigPacket::ResetChat
             | ConfigPacket::ClearDialog
             | ConfigPacket::ShowDialog
@@ -1026,6 +1246,54 @@ mod tests {
     use crate::crypto;
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn chunk_rate_starts_at_ten() {
+        assert_eq!(ChunkRate::default().chunks_per_tick(), 10.0);
+    }
+
+    #[test]
+    fn chunk_rate_fast_chunks_reach_the_cap() {
+        let mut rate = ChunkRate::default();
+        rate.start_batch();
+        rate.add_chunk_time(Duration::from_micros(100));
+        assert_eq!(rate.finish_batch(10), 64.0);
+    }
+
+    #[test]
+    fn chunk_rate_slow_chunks_stay_above_one() {
+        let mut rate = ChunkRate::default();
+        rate.start_batch();
+        rate.add_chunk_time(Duration::from_millis(50));
+        let slow = rate.finish_batch(5);
+        assert!((1.0..10.0).contains(&slow));
+        for _ in 0..50 {
+            rate.start_batch();
+            rate.add_chunk_time(Duration::from_secs(5));
+            rate.finish_batch(1);
+        }
+        assert_eq!(rate.chunks_per_tick(), 1.0);
+    }
+
+    #[test]
+    fn chunk_rate_empty_batch_keeps_the_value() {
+        let mut rate = ChunkRate::default();
+        rate.start_batch();
+        assert_eq!(rate.finish_batch(0), 10.0);
+        rate.add_chunk_time(Duration::from_millis(1));
+        assert_eq!(rate.finish_batch(-3), 10.0);
+    }
+
+    #[test]
+    fn chunk_rate_smooths_between_batches() {
+        let mut rate = ChunkRate::default();
+        rate.start_batch();
+        rate.add_chunk_time(Duration::from_millis(1));
+        assert_eq!(rate.finish_batch(1), 10.0);
+        rate.add_chunk_time(Duration::from_millis(2));
+        let next = rate.finish_batch(1);
+        assert!(next < 10.0 && next > 5.0);
+    }
     const UUID: u128 = 0x1111_1111_2222_3333_4444_5555_5555_5555;
 
     struct ServerSide {
@@ -1085,7 +1353,9 @@ mod tests {
         fn expect_brand_and_information(&mut self) {
             let brand = serverbound::PluginMessage::decode(&self.read()).unwrap();
             assert_eq!(brand.channel, "minecraft:brand");
-            assert_eq!(brand.data, [4, b'm', b'a', b'k', b'o']);
+            // The real 1.21.11 client sends the string "vanilla" (Grim's profile on a real Paper server
+            // shows `Client Brand: vanilla`).
+            assert_eq!(brand.data, [7, b'v', b'a', b'n', b'i', b'l', b'l', b'a']);
             let info = ClientInformation::decode(&self.read()).unwrap();
             assert_eq!(info, ClientInformation::default());
         }
@@ -1444,6 +1714,112 @@ mod tests {
             let _ = std::io::Read::read_to_end(&mut s.reader, &mut sink);
         });
         (port, handle)
+    }
+
+    /// The payloads and links of the "channels" and "links_config" scenarios in
+    /// `scenarios/1.21.11-server-play`: the real client sent nothing for any of them (trace
+    /// `traces/1.21.11-server-play`), and here the session sends nothing either (the next frame
+    /// it writes is the answer to the keep alive that follows). Links sent in configuration
+    /// state reach the game as a Server Links event right after the join.
+    #[test]
+    fn payloads_are_not_answered_and_configuration_links_arrive_after_the_join() {
+        use super::super::play::clientbound as pcb;
+        use super::super::play::serverbound as psb;
+        use super::super::screens::clientbound::{ServerLink, ServerLinkLabel, ServerLinks};
+
+        let payloads: [(&str, Vec<u8>); 4] = [
+            ("minecraft:register", b"mako:test\0fixture:other".to_vec()),
+            ("minecraft:unregister", b"mako:test".to_vec()),
+            ("minecraft:brand", [&[7u8][..], b"fixture"].concat()),
+            ("fixture:unknown", vec![1, 2, 3]),
+        ];
+        let links = ServerLinks {
+            links: vec![
+                ServerLink {
+                    label: ServerLinkLabel::Known(0),
+                    url: "https://example.com/bug-report".into(),
+                },
+                ServerLink {
+                    label: ServerLinkLabel::Custom(Nbt::String("Our Discord".into())),
+                    url: "https://example.com/discord".into(),
+                },
+            ],
+        };
+        let (port, server) = after_login({
+            let payloads = payloads.clone();
+            let links = links.clone();
+            move |s| {
+                for (channel, data) in &payloads {
+                    s.send(&cb::PluginMessage {
+                        channel: (*channel).into(),
+                        data: data.clone(),
+                    });
+                }
+                let mut wire =
+                    vec![super::super::screens::clientbound::CONFIG_SERVER_LINKS_ID as u8];
+                links.write(&mut wire).unwrap();
+                s.codec.write_frame(&mut s.stream, &wire).unwrap();
+                // A body that does not parse is ignored, it never ends the connection.
+                s.codec
+                    .write_frame(
+                        &mut s.stream,
+                        &[
+                            super::super::screens::clientbound::CONFIG_SERVER_LINKS_ID as u8,
+                            9,
+                        ],
+                    )
+                    .unwrap();
+                s.send(&cb::RegistryData {
+                    registry: dimension_registry(),
+                });
+                // Finish reads the client's acknowledgement: nothing else was written before it.
+                s.finish();
+                s.send(&super::super::play::tests::login());
+                for (channel, data) in &payloads {
+                    s.send(&pcb::PluginMessage {
+                        channel: (*channel).into(),
+                        data: data.clone(),
+                    });
+                }
+                s.send(&pcb::KeepAlive { id: 5 });
+                assert_eq!(psb::KeepAlive::decode(&s.read()).unwrap().id, 5);
+                s.send(&pcb::Disconnect {
+                    reason: Nbt::String("done".into()),
+                });
+            }
+        });
+        let options = ConnectOptions::default();
+        let configured = connect_local(port).unwrap();
+        assert_eq!(configured.server_brand.as_deref(), Some("fixture"));
+        assert_eq!(configured.server_links.as_ref(), Some(&links));
+        let mut play = configured.play().unwrap();
+        let mut events = Vec::new();
+        let err = loop {
+            match play.next_event(&options) {
+                Ok(event) => events.push(event),
+                Err(e) => break e,
+            }
+        };
+        assert!(matches!(err, Error::Kicked(ref m) if m == "done"));
+        assert!(matches!(events[0], PlayEvent::Joined(_)));
+        assert_eq!(events[1], PlayEvent::ServerLinks(Box::new(links)));
+        let channels: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                PlayEvent::PluginMessage(m) => Some(m.channel.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            channels,
+            [
+                "minecraft:register",
+                "minecraft:unregister",
+                "minecraft:brand",
+                "fixture:unknown"
+            ]
+        );
+        server.join().unwrap();
     }
 
     #[test]

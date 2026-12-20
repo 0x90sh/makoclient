@@ -1,0 +1,146 @@
+{
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "free_start": true,
+ "probe": [
+  [
+   0,
+   6,
+   0
+  ],
+  [
+   0,
+   12,
+   0
+  ]
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 10.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -1
+   ],
+   "to": [
+    1,
+    13,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    1
+   ],
+   "to": [
+    1,
+    13,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    0
+   ],
+   "to": [
+    -1,
+    13,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    0
+   ],
+   "to": [
+    1,
+    13,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    11,
+    0
+   ],
+   "state": "minecraft:water[level=8]"
+  },
+  {
+   "from": [
+    0,
+    12,
+    0
+   ],
+   "to": [
+    0,
+    12,
+    0
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    0,
+    13,
+    0
+   ],
+   "to": [
+    0,
+    13,
+    0
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 25,
+   "keys": "J"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ],
+ "name": "waterfall_shaft_swim_up"
+}

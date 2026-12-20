@@ -1,0 +1,153 @@
+{
+ "name": "screen_chest_large",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "open": {
+    "kind": "chest",
+    "rows": 6,
+    "title": "Large Chest",
+    "items": [
+     {
+      "slot": 0,
+      "item": "minecraft:stone",
+      "count": 64
+     },
+     {
+      "slot": 1,
+      "item": "minecraft:dirt",
+      "count": 32
+     },
+     {
+      "slot": 2,
+      "item": "minecraft:oak_log",
+      "count": 17
+     },
+     {
+      "slot": 3,
+      "item": "minecraft:iron_ingot",
+      "count": 9
+     },
+     {
+      "slot": 4,
+      "item": "minecraft:gold_ingot",
+      "count": 1
+     },
+     {
+      "slot": 5,
+      "item": "minecraft:redstone",
+      "count": 64
+     },
+     {
+      "slot": 6,
+      "item": "minecraft:arrow",
+      "count": 64
+     },
+     {
+      "slot": 7,
+      "item": "minecraft:apple",
+      "count": 2
+     },
+     {
+      "slot": 8,
+      "item": "minecraft:bread",
+      "count": 16
+     },
+     {
+      "slot": 9,
+      "item": "minecraft:cooked_beef",
+      "count": 3
+     },
+     {
+      "slot": 10,
+      "item": "minecraft:coal",
+      "count": 64
+     },
+     {
+      "slot": 11,
+      "item": "minecraft:bucket",
+      "count": 1
+     },
+     {
+      "slot": 35,
+      "item": "minecraft:golden_apple",
+      "count": 5
+     },
+     {
+      "slot": 53,
+      "item": "minecraft:stick",
+      "count": 99
+     }
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "large"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 64
+  }
+ ]
+}

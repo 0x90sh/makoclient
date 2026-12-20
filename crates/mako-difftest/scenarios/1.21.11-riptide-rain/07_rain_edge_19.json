@@ -1,0 +1,68 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "flight": true,
+ "riptide": true,
+ "fall": true,
+ "all_packets": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:riptide",
+     "level": 1
+    }
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000",
+  "fillbiome -8 0 -8 8 16 40 minecraft:the_void"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -8 0 -8 8 16 40 minecraft:plains",
+    "weather rain 1000000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 19,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ],
+ "name": "rain_edge_19"
+}

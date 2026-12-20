@@ -10,6 +10,7 @@ use crate::sim::TICK_SECONDS;
 
 const LERP_STEPS: u32 = 3;
 const SWING_TICKS: i32 = 6;
+const HURT_LIMB_AMOUNT: f32 = 1.5;
 const HURT_TICKS: i32 = 10;
 const DEATH_TICKS: i32 = 20;
 const SHAKE_TICKS: i32 = 40;
@@ -20,6 +21,9 @@ const FUSE_SCALE: f32 = 28.0;
 const CREEPER: u8 = 50;
 const HORSE: u8 = 100;
 const CHICKEN: u8 = 93;
+const WOLF: u8 = 95;
+const WOLF_BEGGING_INDEX: usize = 19;
+const BEG_EASE: f32 = 0.4;
 const WING_STEP: f32 = 0.3;
 const WING_PHASE_STEP: f32 = 1.8;
 
@@ -71,6 +75,9 @@ pub struct Sample {
     pub shake: f32,
     pub graze: f32,
     pub slam: f32,
+    pub hop: f32,
+    pub rose: f32,
+    pub beg: f32,
     pub hit: f32,
     pub cape: CapeShape,
 }
@@ -113,6 +120,10 @@ pub struct Motion {
     shake_time: i32,
     graze_time: i32,
     slam_time: i32,
+    hop_time: i32,
+    rose_time: i32,
+    beg: f32,
+    prev_beg: f32,
     hit_time: i32,
     seen_hit: i32,
     age: u32,
@@ -167,6 +178,10 @@ impl Motion {
             shake_time: 0,
             graze_time: 0,
             slam_time: 0,
+            hop_time: 0,
+            rose_time: 0,
+            beg: 0.0,
+            prev_beg: 0.0,
             hit_time: 0,
             seen_hit: 0,
             age: 0,
@@ -182,9 +197,14 @@ impl Motion {
                     self.swinging = true;
                 }
             }
-            EntityEvent::Hurt => self.hurt_time = HURT_TICKS,
+            EntityEvent::Hurt => {
+                self.hurt_time = HURT_TICKS;
+                self.limb_amount = HURT_LIMB_AMOUNT;
+            }
             EntityEvent::Death => self.death_time = self.death_time.max(1),
             EntityEvent::Shake => self.shake_time = SHAKE_TICKS,
+            EntityEvent::Hop => self.hop_time = mako_render::mob_model::HOP_TICKS,
+            EntityEvent::Rose => self.rose_time = mako_render::mob_model::ROSE_TICKS,
             EntityEvent::Slam => self.slam_time = mako_render::mob_model::SLAM_TICKS,
             EntityEvent::Graze => self.graze_time = mako_render::mob_model::GRAZE_TICKS,
         }
@@ -268,6 +288,17 @@ impl Motion {
         if self.slam_time > 0 {
             self.slam_time -= 1;
         }
+        if self.hop_time > 0 {
+            self.hop_time -= 1;
+        }
+        if self.rose_time > 0 {
+            self.rose_time -= 1;
+        }
+        self.prev_beg = self.beg;
+        let begging = matches!(entity.kind, EntityKind::Mob { kind: WOLF })
+            && entity.meta_int(WOLF_BEGGING_INDEX) != 0;
+        let target = if begging { 1.0 } else { 0.0 };
+        self.beg += (target - self.beg) * BEG_EASE;
         if matches!(entity.kind, EntityKind::Object { kind: 1 | 10, .. }) {
             let hit = entity.meta_int(META_HIT_TIME);
             if hit != self.seen_hit {
@@ -355,6 +386,9 @@ impl Motion {
             },
             graze: (self.graze_time as f32 - t).max(0.0),
             slam: (self.slam_time as f32 - t).max(0.0),
+            hop: (self.hop_time as f32 - t).max(0.0),
+            rose: (self.rose_time as f32 - t).max(0.0),
+            beg: self.prev_beg + (self.beg - self.prev_beg) * t,
             hit: (self.hit_time as f32 - t).max(0.0),
             swell: (self.prev_fuse as f32 + (self.fuse - self.prev_fuse) as f32 * t) / FUSE_SCALE,
             rear: self.prev_rear + (self.rear - self.prev_rear) * t,
@@ -622,6 +656,19 @@ mod tests {
             motion.tick(&entity);
         }
         assert_eq!(motion.sample(0.0).hit, 0.0);
+    }
+
+    #[test]
+    fn a_hit_makes_the_limbs_swing_wide_and_settle() {
+        let entity = player_at(0, 0, 0, 0);
+        let mut motion = Motion::new(&entity);
+        motion.event(EntityEvent::Hurt);
+        motion.tick(&entity);
+        assert_eq!(motion.sample(0.0).limb_amount, 1.0);
+        for _ in 0..8 {
+            motion.tick(&entity);
+        }
+        assert!(motion.sample(1.0).limb_amount < 0.1);
     }
 
     #[test]

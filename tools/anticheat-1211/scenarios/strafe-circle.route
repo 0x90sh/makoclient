@@ -1,0 +1,10 @@
+# Sprint in a circle, turning 9 degrees a tick.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 -90 0
+30
+repeat 100
+1 forward sprint turn=9
+end

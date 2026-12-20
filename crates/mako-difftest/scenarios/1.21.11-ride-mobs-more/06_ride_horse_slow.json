@@ -1,0 +1,55 @@
+{
+ "name": "ride_horse_slow",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 30,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "mount": {
+  "type": "mob",
+  "name": "minecraft:horse",
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "saddled": true,
+  "tamed": true,
+  "speed": 0.1125,
+  "jump": 0.4
+ },
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 6,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  }
+ ]
+}

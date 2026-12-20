@@ -39,4 +39,16 @@ public interface LocalPlayerAccessor {
 
 	@Accessor("lastSentInput")
 	Input makoLastInput();
+
+	@Accessor("xBob")
+	float makoXBob();
+
+	@Accessor("yBob")
+	float makoYBob();
+
+	@Accessor("xBobO")
+	float makoXBobO();
+
+	@Accessor("yBobO")
+	float makoYBobO();
 }

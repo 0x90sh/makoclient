@@ -1,0 +1,282 @@
+{
+ "name": "leaves_fast_edge_3",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    9
+   ],
+   "to": [
+    -4,
+    6,
+    11
+   ],
+   "state": "minecraft:flowering_azalea_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -6,
+    7,
+    9
+   ],
+   "to": [
+    -5,
+    7,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    9
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    -5,
+    5,
+    8
+   ],
+   "to": [
+    -5,
+    5,
+    8
+   ],
+   "state": "minecraft:flowering_azalea_leaves[persistent=true,waterlogged=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    10
+   ],
+   "to": [
+    -4,
+    5,
+    10
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    1,
+    6,
+    11
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -1,
+    7,
+    9
+   ],
+   "to": [
+    0,
+    7,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    9
+   ],
+   "to": [
+    2,
+    4,
+    10
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    0,
+    5,
+    8
+   ],
+   "to": [
+    0,
+    5,
+    8
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true,waterlogged=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    1,
+    5,
+    10
+   ],
+   "to": [
+    1,
+    5,
+    10
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    4,
+    4,
+    9
+   ],
+   "to": [
+    6,
+    6,
+    11
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    4,
+    7,
+    9
+   ],
+   "to": [
+    5,
+    7,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    9
+   ],
+   "to": [
+    7,
+    4,
+    10
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    5,
+    5,
+    8
+   ],
+   "to": [
+    5,
+    5,
+    8
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true,waterlogged=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    6,
+    5,
+    10
+   ],
+   "to": [
+    6,
+    5,
+    10
+   ],
+   "state": "minecraft:powder_snow"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 -1 12 24 minecraft:snowy_plains",
+    "fillbiome 0 0 -14 14 12 24 minecraft:cherry_grove"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fillbiome -14 0 -14 14 12 24 minecraft:plains"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ],
+ "loose": true,
+ "options": {
+  "cutoutLeaves": 0
+ }
+}

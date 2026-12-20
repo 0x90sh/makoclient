@@ -1,0 +1,49 @@
+{
+ "name": "effect_order",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:absorption 100 0",
+    "effect give @p minecraft:strength 300 0",
+    "effect give @p minecraft:speed 200 0",
+    "effect give @p minecraft:night_vision 50 0",
+    "effect give @p minecraft:poison 100 0",
+    "effect give @p minecraft:weakness 300 0",
+    "effect give @p minecraft:slowness 200 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "durations"
+  }
+ ]
+}

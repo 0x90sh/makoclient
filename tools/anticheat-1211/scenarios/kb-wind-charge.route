@@ -1,0 +1,18 @@
+# A wind charge bursts on the ground beside the Bot, then under it: the burst launches the Bot.
+# expect-log: explosion knockback
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 212.5 67 -40.5 -90 0
+30
+chat /summon minecraft:wind_charge 212.5 67.6 -39.5 {Motion:[0.0d,-1.0d,0.0d]}
+50
+chat /summon minecraft:wind_charge 212.5 67.6 -40.5 {Motion:[0.0d,-1.0d,0.0d]}
+50
+10 forward
+chat /summon minecraft:wind_charge 214.5 67.6 -40.5 {Motion:[0.0d,-1.0d,0.0d]}
+50 forward
+40

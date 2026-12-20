@@ -1,0 +1,698 @@
+// Pause menu for the windowed 1.21.11 client: Esc opens it, with Back to Game,
+// Options and Save and Quit. Options... opens the vanilla 1.21.11 options
+// screens (`v774_options`); the caller applies an option as soon as it
+// changes and saves options.txt when a page closes.
+//
+// Layout follows the vanilla game menu: 200 x 20 buttons in a centred column.
+
+use mako_render::{Ui, Weight, rgba};
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+use crate::game_options::GameOptions;
+use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
+use crate::widgets::Rect;
+
+const TITLE_SIZE: f32 = 8.0;
+/// A full row is 204 wide: two 98 wide buttons and an 8 wide gap (measured on the real frame).
+const BUTTON_W: f32 = 204.0;
+const BUTTON_H: f32 = 20.0;
+const HALF_W: f32 = 98.0;
+const COLUMN_GAP: f32 = 8.0;
+const ROW_STEP: f32 = 24.0;
+/// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
+const TITLE_Y: f32 = 40.0;
+/// Black laid over the blurred world on every menu page. Measured on the real frames of the
+/// Game Menu and the four option pages: the centre of the screen keeps 78 % of the blurred world
+/// (fitted alpha 0.196 to 0.238, mean 0.22). The edges of those frames are darker by a vignette
+/// of 0.09 to 0.28 times the squared distance from the centre that differs per frame (the
+/// join-time vignette of the real HUD, still fading when the oracle opens the menu) and is not
+/// drawn here.
+const SHADE: f32 = 0.22;
+
+const WHITE: u32 = 0xffffff;
+const TEXT: u32 = 0xe0e0e0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Page {
+    #[default]
+    Closed,
+    Main,
+    Options,
+    Statistics,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Widget {
+    Resume,
+    Advancements,
+    Statistics,
+    Feedback,
+    Bugs,
+    Options,
+    OpenToLan,
+    ServerLinks,
+    PlayerReporting,
+    Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseAction {
+    None,
+    Resume,
+    Quit,
+    /// The Advancements button.
+    Advancements,
+    /// The Statistics button: send the request for the numbers.
+    Statistics,
+    /// Give Feedback or Report Bugs: open this page in the browser.
+    OpenUrl(&'static str),
+    /// The Server Links button (only shown when the server sent links).
+    ServerLinks,
+    /// An option changed; apply it now. `save` is set when a page closed.
+    Options {
+        save: bool,
+    },
+    /// Resource Packs... was pressed in Options.
+    Packs,
+}
+
+impl From<Outcome> for PauseAction {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::None => Self::None,
+            Outcome::Changed => Self::Options { save: false },
+            Outcome::Saved | Outcome::Exit => Self::Options { save: true },
+            Outcome::Packs => Self::Packs,
+            Outcome::OpenUrl(url) => Self::OpenUrl(url),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Pause {
+    page: Page,
+    singleplayer: bool,
+    /// The server sent links: the menu shows a Server Links button.
+    has_links: bool,
+    options: OptionsScreen,
+    /// The statistics of the last Award Statistics: `None` while they are still on the way.
+    stats: Option<Vec<(String, String)>>,
+    stats_scroll: f32,
+}
+
+/// One line of the General statistics: the `minecraft:custom_stat` name and its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatRow {
+    pub name: String,
+    pub value: i32,
+}
+
+/// Where Give Feedback and Report Bugs lead (the real client's links).
+const FEEDBACK_URL: &str = "https://aka.ms/javafeedback?ref=game";
+const BUGS_URL: &str = "https://aka.ms/snapshotbugs?ref=game";
+
+impl Pause {
+    pub fn new(singleplayer: bool) -> Self {
+        let mut pause = Self {
+            singleplayer,
+            ..Self::default()
+        };
+        pause.options.set_singleplayer(singleplayer);
+        pause
+    }
+
+    /// The server's difficulty (0 peaceful to 3 hard) for the Options page's button.
+    pub fn set_difficulty(&mut self, difficulty: u8) {
+        self.options.set_difficulty(difficulty);
+    }
+
+    pub fn set_singleplayer(&mut self, singleplayer: bool) {
+        self.singleplayer = singleplayer;
+        self.options.set_singleplayer(singleplayer);
+    }
+
+    /// The 1.21.11 translations the menus show.
+    pub fn set_language(&mut self, lang: Lang) {
+        self.options.set_language(lang);
+    }
+
+    /// The renderer should blur the world behind this screen (Menu Background Blurriness).
+    pub fn wants_blur(&self) -> bool {
+        self.is_open()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.page != Page::Closed
+    }
+
+    /// The numbers of an Award Statistics packet for the Statistics screen.
+    pub fn set_statistics(&mut self, rows: &[StatRow]) {
+        let mut lines: Vec<(String, String)> = rows
+            .iter()
+            .map(|row| {
+                let key = format!("stat.minecraft.{}", row.name);
+                let fallback = row.name.replace('_', " ");
+                let label = self.options.tr(&key, &fallback).to_string();
+                (label, format_stat(&row.name, row.value))
+            })
+            .collect();
+        lines.sort();
+        self.stats = Some(lines);
+        self.stats_scroll = 0.0;
+    }
+
+    pub fn set_links(&mut self, has_links: bool) {
+        self.has_links = has_links;
+    }
+
+    pub fn open(&mut self) {
+        self.page = Page::Main;
+        self.options.release();
+    }
+
+    /// The screenshot harness: shows an options page (`options`, `chat_options`, `language`,
+    /// `controls`, `keybinds`) straight from the pause menu; `pause` stays on the main page.
+    #[cfg(feature = "dev")]
+    pub fn open_page_for_shot(&mut self, name: &str, options: &GameOptions) {
+        let page = match name {
+            "options" => OptionsPage::Options,
+            "chat_options" => OptionsPage::Chat,
+            "language" => OptionsPage::Language,
+            "controls" => OptionsPage::Controls,
+            "keybinds" => OptionsPage::KeyBinds,
+            "credits" => OptionsPage::Credits,
+            _ => return,
+        };
+        self.page = Page::Options;
+        self.options.open(page, options);
+    }
+
+    pub fn close(&mut self) {
+        self.page = Page::Closed;
+        self.options.release();
+    }
+
+    /// A key press while the menu is open: Esc goes back one page (the main
+    /// page resumes); on the Key Binds page a waiting bind takes the key.
+    pub fn key(&mut self, code: KeyCode, options: &mut GameOptions) -> PauseAction {
+        match self.page {
+            Page::Closed => PauseAction::None,
+            Page::Main if code == KeyCode::Escape => {
+                self.close();
+                PauseAction::Resume
+            }
+            Page::Main => PauseAction::None,
+            Page::Statistics if code == KeyCode::Escape => {
+                self.page = Page::Main;
+                PauseAction::None
+            }
+            Page::Statistics => PauseAction::None,
+            Page::Options => self.options_outcome(|screen| screen.key(code, options)),
+        }
+    }
+
+    /// Esc on an open menu.
+    pub fn escape(&mut self, options: &mut GameOptions) -> PauseAction {
+        self.key(KeyCode::Escape, options)
+    }
+
+    fn options_outcome(&mut self, run: impl FnOnce(&mut OptionsScreen) -> Outcome) -> PauseAction {
+        let outcome = run(&mut self.options);
+        if outcome == Outcome::Exit {
+            self.page = Page::Main;
+        }
+        outcome.into()
+    }
+
+    /// The buttons as the real 1.21.11 Game Menu lays them out: a full width Back to Game, then
+    /// rows of two 98 wide buttons 8 apart, then a full width Save and Quit.
+    fn widgets(&self, (w, h): (f32, f32)) -> Vec<(Widget, Rect)> {
+        let centre = (w / 2.0).floor();
+        let top = (h / 4.0).floor() + 8.0;
+        let full = |row: f32| {
+            Rect::new(
+                centre - BUTTON_W / 2.0,
+                top + row * ROW_STEP,
+                BUTTON_W,
+                BUTTON_H,
+            )
+        };
+        let half = |row: f32, column: f32| {
+            Rect::new(
+                centre - BUTTON_W / 2.0 + column * (HALF_W + COLUMN_GAP),
+                top + row * ROW_STEP,
+                HALF_W,
+                BUTTON_H,
+            )
+        };
+        // Rows measured on the real frames (oracle pack server mode, scenarios `links_play` and
+        // `links_none`): with server links the second row is Feedback... and Server Links...;
+        // a server menu always ends with Options and Player Reporting.
+        let mut out = vec![
+            (Widget::Resume, full(0.0)),
+            (Widget::Advancements, half(1.0, 0.0)),
+            (Widget::Statistics, half(1.0, 1.0)),
+            (Widget::Feedback, half(2.0, 0.0)),
+            (
+                if self.has_links {
+                    Widget::ServerLinks
+                } else {
+                    Widget::Bugs
+                },
+                half(2.0, 1.0),
+            ),
+            (Widget::Options, half(3.0, 0.0)),
+        ];
+        if self.singleplayer {
+            out.push((Widget::OpenToLan, half(3.0, 1.0)));
+        } else {
+            out.push((Widget::PlayerReporting, half(3.0, 1.0)));
+        }
+        out.push((Widget::Quit, full(4.0)));
+        out
+    }
+
+    /// Mouse button press at `cursor` (GUI units) on a window of `size` (GUI units).
+    pub fn press(
+        &mut self,
+        button: MouseButton,
+        cursor: (f32, f32),
+        size: (f32, f32),
+        options: &mut GameOptions,
+    ) -> PauseAction {
+        match self.page {
+            Page::Closed => PauseAction::None,
+            Page::Options => {
+                self.options_outcome(|screen| screen.press(button, cursor, size, options))
+            }
+            Page::Statistics => {
+                if button == MouseButton::Left && done_button(size).contains(cursor) {
+                    self.page = Page::Main;
+                }
+                PauseAction::None
+            }
+            Page::Main => {
+                if button != MouseButton::Left {
+                    return PauseAction::None;
+                }
+                let Some((widget, _)) = self
+                    .widgets(size)
+                    .into_iter()
+                    .find(|(_, rect)| rect.contains(cursor))
+                else {
+                    return PauseAction::None;
+                };
+                match widget {
+                    Widget::Resume => {
+                        self.close();
+                        PauseAction::Resume
+                    }
+                    Widget::Options => {
+                        self.page = Page::Options;
+                        self.options.open(OptionsPage::Options, options);
+                        PauseAction::None
+                    }
+                    Widget::Advancements => {
+                        self.close();
+                        PauseAction::Advancements
+                    }
+                    Widget::ServerLinks => {
+                        self.close();
+                        PauseAction::ServerLinks
+                    }
+                    Widget::Quit => PauseAction::Quit,
+                    Widget::Statistics => {
+                        self.page = Page::Statistics;
+                        self.stats = None;
+                        PauseAction::Statistics
+                    }
+                    Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
+                    Widget::Bugs => PauseAction::OpenUrl(BUGS_URL),
+                    // Opening a game to the LAN needs the integrated server to publish itself;
+                    // the button is drawn like the real menu and does nothing yet.
+                    Widget::OpenToLan | Widget::PlayerReporting => PauseAction::None,
+                }
+            }
+        }
+    }
+
+    pub fn drag(
+        &mut self,
+        cursor: (f32, f32),
+        size: (f32, f32),
+        options: &mut GameOptions,
+    ) -> PauseAction {
+        if self.page != Page::Options {
+            return PauseAction::None;
+        }
+        self.options.drag(cursor, size, options).into()
+    }
+
+    pub fn release(&mut self) {
+        self.options.release();
+    }
+
+    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+        match self.page {
+            Page::Options => self.options.scroll(notches, size),
+            Page::Statistics => {
+                let (top, bottom) = stats_bounds(size.1);
+                let rows = self.stats.as_ref().map_or(0, Vec::len);
+                let max = (rows as f32 * STAT_ROW - (bottom - top)).max(0.0);
+                self.stats_scroll = (self.stats_scroll - notches as f32 * STAT_ROW).clamp(0.0, max);
+            }
+            _ => {}
+        }
+    }
+
+    /// The darkening laid over the blurred world, shared with the other menu screens.
+    pub fn draw_shade(ui: &mut Ui) {
+        // The HUD drawn so far goes under the blur, as under the pause menu.
+        if !ui.has_blur_split() {
+            ui.split_for_blur();
+        }
+        let (w, h) = ui.size();
+        ui.rect(0.0, 0.0, w, h, rgba(0, SHADE), 0.0);
+    }
+
+    pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
+        if !self.is_open() {
+            return;
+        }
+        let (w, h) = ui.size();
+        // The HUD drawn so far goes under the blur, like the real client's.
+        ui.split_for_blur();
+        // The world behind is blurred by the renderer (`wants_blur`).
+        ui.rect(0.0, 0.0, w, h, rgba(0, SHADE), 0.0);
+        if self.page == Page::Options {
+            self.options.draw(ui, cursor, options);
+            return;
+        }
+        if self.page == Page::Statistics {
+            self.draw_statistics(ui, cursor);
+            return;
+        }
+        let title = self.options.tr("menu.game", "Game Menu");
+        let title_w = ui.text_width(title, TITLE_SIZE, Weight::Regular);
+        crate::v774_options::shadowed(ui, (w / 2.0 - title_w / 2.0).floor(), TITLE_Y, title, WHITE);
+        for (widget, rect) in self.widgets((w, h)) {
+            let hover = rect.contains(cursor);
+            let label = match widget {
+                Widget::Resume => self.options.tr("menu.returnToGame", "Back to Game"),
+                Widget::Advancements => self.options.tr("gui.advancements", "Advancements"),
+                Widget::Statistics => self.options.tr("gui.stats", "Statistics"),
+                Widget::Feedback if self.has_links => {
+                    self.options.tr("menu.feedback", "Feedback...")
+                }
+                Widget::Feedback => self.options.tr("menu.sendFeedback", "Give Feedback"),
+                Widget::Bugs => self.options.tr("menu.reportBugs", "Report Bugs"),
+                Widget::OpenToLan => self.options.tr("menu.shareToLan", "Open to LAN"),
+                Widget::Options => self.options.tr("menu.options", "Options..."),
+                Widget::ServerLinks => self.options.tr("menu.server_links", "Server Links..."),
+                Widget::PlayerReporting => {
+                    self.options.tr("menu.playerReporting", "Player Reporting")
+                }
+                Widget::Quit if self.singleplayer => self
+                    .options
+                    .tr("menu.returnToMenu", "Save and Quit to Title"),
+                Widget::Quit => self.options.tr("menu.disconnect", "Disconnect"),
+            };
+            draw_button(ui, rect, label, true, hover, TEXT);
+        }
+    }
+}
+
+impl Pause {
+    /// The Statistics screen as the real client draws it (oracle run 50525856597, frames `pause_stats-*`): a
+    /// 22 high tab bar (General, Items, Mobs; General selected with a white underline under its
+    /// label), every statistic of the General tab in a 14 high row, name at centre-137 and value
+    /// right-aligned at centre+133, odd rows in 0xb8b8b8, a black scroll track at centre+148 and a
+    /// darker footer holding Done.
+    fn draw_statistics(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
+        let (w, h) = ui.size();
+        let x = (w / 2.0).floor();
+        let (top, bottom) = stats_bounds(h);
+        let tabs = [
+            self.options.tr("stat.generalButton", "General").to_string(),
+            self.options.tr("stat.itemsButton", "Items").to_string(),
+            self.options.tr("stat.mobsButton", "Mobs").to_string(),
+        ];
+        draw_stats_tabs(ui, x, &tabs);
+        match &self.stats {
+            None => {
+                let text = self
+                    .options
+                    .tr("multiplayer.downloadingStats", "Downloading statistics...");
+                let width = ui.text_width(text, TITLE_SIZE, Weight::Regular);
+                crate::v774_options::shadowed(
+                    ui,
+                    (w / 2.0 - width / 2.0).floor(),
+                    top + 16.0,
+                    text,
+                    WHITE,
+                );
+            }
+            Some(rows) => {
+                ui.set_clip(Some((0.0, top, w, bottom - top)));
+                for (index, (label, value)) in rows.iter().enumerate() {
+                    let y = top + 5.0 + index as f32 * STAT_ROW - self.stats_scroll;
+                    if y + STAT_ROW < top || y > bottom {
+                        continue;
+                    }
+                    let color = if index % 2 == 0 { WHITE } else { 0xb8b8b8 };
+                    crate::v774_options::shadowed(ui, x - 137.0, y, label, color);
+                    let width = ui.text_width(value, TITLE_SIZE, Weight::Regular);
+                    crate::v774_options::shadowed(ui, x + 133.0 - width, y, value, color);
+                }
+                ui.set_clip(None);
+                let content = rows.len() as f32 * STAT_ROW;
+                let track = bottom - top;
+                ui.rect(x + 148.0, top, 6.0, track, rgba(0x000000, 1.0), 0.0);
+                if content > track {
+                    let thumb = (track * track / content).clamp(32.0, track);
+                    let max = content - track;
+                    let at = top + (track - thumb) * (self.stats_scroll / max).clamp(0.0, 1.0);
+                    ui.rect(x + 148.0, at, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
+                    ui.rect(x + 148.0, at, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+                }
+            }
+        }
+        ui.rect(0.0, bottom, w, h - bottom, rgba(0x363737, 1.0), 0.0);
+        ui.rect(0.0, bottom, w, 1.0, rgba(0x000000, 0.9), 0.0);
+        ui.rect(0.0, bottom + 1.0, w, 1.0, rgba(0x5d5d5e, 1.0), 0.0);
+        let done = done_button((w, h));
+        let label = self.options.tr("gui.done", "Done");
+        draw_button(ui, done, label, true, done.contains(cursor), TEXT);
+        // Items and Mobs are disabled while the player has no such statistics (oracle run
+        // 50570953493, scenario `83_stats_a`: hovering Items shows this tooltip and a click does
+        // nothing). Ours never lists item or mob rows, so the tabs are always in that state.
+        if self.stats.is_some() && (2.0..23.0).contains(&cursor.1) {
+            let over_items = (x - 60.0..x + 62.0).contains(&cursor.0);
+            let over_mobs = (x + 64.0..x + 186.0).contains(&cursor.0);
+            if over_items || over_mobs {
+                let span = crate::v774_chat::FlatSpan {
+                    text: "No statistics found.".to_owned(),
+                    color: WHITE,
+                    bold: false,
+                    marks: 0,
+                    events: None,
+                };
+                // The real tooltip sits under the tab bar, not beside the cursor (frame `83_stats_a`).
+                crate::v774_chat::draw_tooltip(ui, &[vec![span]], (cursor.0, 40.0));
+            }
+        }
+    }
+}
+
+/// The list area of the Statistics screen: under the tab bar, above the footer.
+fn stats_bounds(height: f32) -> (f32, f32) {
+    (24.0, height - 33.0)
+}
+
+/// The tab bar: General selected (122 wide, 29 from the left of the 244 wide strip), Items and Mobs
+/// dark. Drawn from rectangles; the jar's tab sprites are not in the atlas yet.
+fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3]) {
+    let tabs = [(x - 184.0, true), (x - 60.0, false), (x + 64.0, false)];
+    for ((left, selected), label) in tabs.into_iter().zip(labels.iter()) {
+        let width = 122.0;
+        if selected {
+            ui.rect(left, 0.0, width, 23.0, rgba(0x000000, 0.1), 0.0);
+        } else {
+            ui.rect(left, 2.0, width, 21.0, rgba(0x10131b, 0.95), 0.0);
+        }
+        ui.rect(
+            left,
+            if selected { 0.0 } else { 2.0 },
+            width,
+            1.0,
+            rgba(0x6f86b8, 1.0),
+            0.0,
+        );
+        ui.rect(left, 22.0, width, 1.0, rgba(0x13171f, 1.0), 0.0);
+        let text_width = ui.text_width(label, TITLE_SIZE, Weight::Regular);
+        let at = (left + (width - text_width) / 2.0).floor();
+        let y = if selected { 7.0 } else { 9.0 };
+        crate::v774_options::shadowed(ui, at, y, label, if selected { WHITE } else { 0xa0a0a0 });
+        if selected {
+            ui.rect(at, y + 11.0, text_width, 1.0, rgba(0xffffff, 1.0), 0.0);
+        }
+    }
+}
+
+const STAT_ROW: f32 = 14.0;
+
+/// The Done button below a list page.
+fn done_button((w, h): (f32, f32)) -> Rect {
+    let x = (w / 2.0).floor();
+    Rect::new(x - 100.0, h - 26.0, 200.0, BUTTON_H)
+}
+
+/// A statistic's value as the General list shows it: distances in cm, m or km, times in ticks,
+/// seconds, minutes, hours or days, everything else a plain number with thousands separators.
+fn format_stat(name: &str, value: i32) -> String {
+    let value = f64::from(value);
+    if name.starts_with("damage_") {
+        return format!("{:.2}", value / 10.0);
+    }
+    if name.ends_with("_one_cm") {
+        return if value < 100.0 {
+            format!("{value} cm")
+        } else if value < 100_000.0 {
+            format!("{:.2} m", value / 100.0)
+        } else {
+            format!("{:.2} km", value / 100_000.0)
+        };
+    }
+    if matches!(
+        name,
+        "play_time" | "total_world_time" | "time_since_death" | "time_since_rest" | "sneak_time"
+    ) {
+        let seconds = value / 20.0;
+        return if seconds >= 86_400.0 {
+            format!("{:.2} d", seconds / 86_400.0)
+        } else if seconds >= 3_600.0 {
+            format!("{:.2} h", seconds / 3_600.0)
+        } else if seconds >= 60.0 {
+            format!("{:.2} m", seconds / 60.0)
+        } else {
+            format!("{seconds:.2} s")
+        };
+    }
+    let digits = (value as i64).to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, c) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) && c != '-' && !out.ends_with('-')
+        {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn statistics_values_are_formatted_like_the_list() {
+        use super::format_stat;
+        assert_eq!(format_stat("walk_one_cm", 80), "80 cm");
+        assert_eq!(format_stat("walk_one_cm", 1234), "12.34 m");
+        assert_eq!(format_stat("walk_one_cm", 250_000), "2.50 km");
+        assert_eq!(format_stat("play_time", 20 * 90), "1.50 m");
+        assert_eq!(format_stat("jump", 1234567), "1,234,567");
+        assert_eq!(format_stat("jump", -1234), "-1,234");
+        assert_eq!(format_stat("jump", 12), "12");
+    }
+
+    use super::*;
+
+    const SIZE: (f32, f32) = (427.0, 240.0);
+
+    fn centre(pause: &Pause, widget: Widget) -> (f32, f32) {
+        let (_, rect) = pause
+            .widgets(SIZE)
+            .into_iter()
+            .find(|(w, _)| *w == widget)
+            .unwrap();
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    }
+
+    /// (widget, x, y, w) of the real 1.21.11 Game Menu on a server, 427 x 240 GUI (oracle pack
+    /// server mode: `links_none` has no server links, `links_play` has some).
+    #[test]
+    fn server_menu_rows_are_the_real_ones() {
+        let mut pause = Pause::new(false);
+        let rows = |pause: &Pause| -> Vec<(Widget, f32, f32, f32)> {
+            pause
+                .widgets(SIZE)
+                .into_iter()
+                .map(|(widget, r)| (widget, r.x, r.y, r.w))
+                .collect()
+        };
+        assert_eq!(
+            rows(&pause),
+            [
+                (Widget::Resume, 111.0, 68.0, 204.0),
+                (Widget::Advancements, 111.0, 92.0, 98.0),
+                (Widget::Statistics, 217.0, 92.0, 98.0),
+                (Widget::Feedback, 111.0, 116.0, 98.0),
+                (Widget::Bugs, 217.0, 116.0, 98.0),
+                (Widget::Options, 111.0, 140.0, 98.0),
+                (Widget::PlayerReporting, 217.0, 140.0, 98.0),
+                (Widget::Quit, 111.0, 164.0, 204.0),
+            ]
+        );
+        pause.set_links(true);
+        let linked = rows(&pause);
+        assert_eq!(linked[4], (Widget::ServerLinks, 217.0, 116.0, 98.0));
+        assert_eq!(linked.len(), 8);
+    }
+
+    #[test]
+    fn escape_opens_nothing_when_closed_and_resumes_from_the_main_page() {
+        let mut options = GameOptions::default();
+        let mut pause = Pause::default();
+        assert_eq!(pause.escape(&mut options), PauseAction::None);
+        pause.open();
+        assert!(pause.is_open());
+        assert_eq!(pause.escape(&mut options), PauseAction::Resume);
+        assert!(!pause.is_open());
+    }
+
+    #[test]
+    fn buttons_resume_open_options_and_quit() {
+        let mut options = GameOptions::default();
+        let mut pause = Pause::default();
+        pause.open();
+        let left = MouseButton::Left;
+        let at = centre(&pause, Widget::Options);
+        assert_eq!(pause.press(left, at, SIZE, &mut options), PauseAction::None);
+        assert_eq!(pause.page, Page::Options);
+        assert_eq!(
+            pause.escape(&mut options),
+            PauseAction::Options { save: true }
+        );
+        assert_eq!(pause.page, Page::Main);
+        let at = centre(&pause, Widget::Quit);
+        assert_eq!(pause.press(left, at, SIZE, &mut options), PauseAction::Quit);
+        let at = centre(&pause, Widget::Resume);
+        assert_eq!(
+            pause.press(left, at, SIZE, &mut options),
+            PauseAction::Resume
+        );
+        assert!(!pause.is_open());
+    }
+
+    #[test]
+    fn drawing_the_menu_and_the_options_page_works() {
+        let options = GameOptions::default();
+        let mut pause = Pause::new(true);
+        pause.open();
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        pause.draw(&mut ui, (0.0, 0.0), &options);
+        pause.page = Page::Options;
+        pause.draw(&mut ui, (0.0, 0.0), &options);
+    }
+}

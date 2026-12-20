@@ -1,0 +1,64 @@
+{
+ "name": "ride_pig_block",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 30,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    8
+   ],
+   "to": [
+    16,
+    4,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "mount": {
+  "type": "mob",
+  "name": "minecraft:pig",
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "saddled": true,
+  "tamed": false
+ },
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:carrot_on_a_stick"
+  }
+ ]
+}

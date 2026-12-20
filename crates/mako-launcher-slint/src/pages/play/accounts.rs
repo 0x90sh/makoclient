@@ -229,6 +229,11 @@ impl Controller {
             if !view.accounts.is_empty() {
                 state.set_menu_open(!state.get_menu_open());
             } else if offline_only(&view) {
+                // The player name is in the Developer part of About; other builds open Settings as it was.
+                let settings = app.global::<crate::ui::SettingsState>();
+                if settings.get_dev_build() {
+                    settings.set_section(5);
+                }
                 app.set_page(Page::Settings);
             } else {
                 state.set_dialog_open(true);

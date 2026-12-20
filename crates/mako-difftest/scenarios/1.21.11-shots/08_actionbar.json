@@ -1,0 +1,65 @@
+{
+ "name": "actionbar",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "title @a actionbar {\"text\":\"Action bar text\",\"color\":\"green\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t5"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "t20"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t40"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "t55"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t65"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t85"
+  }
+ ]
+}

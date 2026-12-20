@@ -1,0 +1,218 @@
+{
+ "name": "l_ao",
+ "loose": true,
+  "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 62.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -2
+   ],
+   "to": [
+    8,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -2,
+    4,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    5
+   ],
+   "to": [
+    -4,
+    4,
+    7
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    5,
+    5
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    3,
+    9
+   ],
+   "to": [
+    3,
+    3,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    10
+   ],
+   "to": [
+    0,
+    5,
+    10
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    10
+   ],
+   "to": [
+    -1,
+    6,
+    10
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    5,
+    4,
+    3
+   ],
+   "to": [
+    7,
+    4,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    10
+   ],
+   "to": [
+    -6,
+    4,
+    11
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -7,
+    5,
+    10
+   ],
+   "to": [
+    -7,
+    5,
+    10
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "down"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "pitch": 38.0,
+   "screenshot": "slant"
+  }
+ ]
+}

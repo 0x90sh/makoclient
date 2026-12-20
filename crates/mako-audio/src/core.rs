@@ -97,7 +97,7 @@ struct Record {
 }
 
 pub const MAX_RECORDS: usize = 8;
-const RECORD_VOLUME: f32 = 4.0;
+pub const RECORD_VOLUME: f32 = 4.0;
 
 fn refill(buffer: &StreamBuffer, stream: &mut OggStream, frames: &mut Vec<[f32; 2]>) -> bool {
     while buffer.queue.len() + STREAM_REFILL_MARGIN < STREAM_QUEUE_FRAMES {
@@ -232,7 +232,7 @@ impl<F: SoundFiles> Core<F> {
         let pitch = clamp_pitch(request.pitch * picked.pitch);
         let spatial = request.at.map(|pos| match request.range {
             Some(range) if range.is_finite() && range > 0.0 => Spatial { pos, range },
-            _ => Spatial::new(pos, requested),
+            _ => Spatial::with_distance(pos, requested, picked.attenuation),
         });
         let voice = Voice::sample(sample, self.out_rate, pitch, volume, category, spatial)
             .named(&request.event);

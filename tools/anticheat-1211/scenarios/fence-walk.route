@@ -1,0 +1,12 @@
+# Sprint into a lone fence post, jump against it, slide along it, then jump a fence line.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 155.5 -90 0
+30
+30 forward sprint
+20 forward sprint jump
+10 forward left
+20 forward sprint jump
+15 forward sprint

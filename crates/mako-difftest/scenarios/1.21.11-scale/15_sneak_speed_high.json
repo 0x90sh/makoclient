@@ -1,0 +1,54 @@
+{
+ "name": "sneak_speed_high",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "attrs": true,
+ "fall": true,
+ "swim": true,
+ "camera_eye": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "attribute": {
+    "name": "sneaking_speed",
+    "uuid": "n1",
+    "amount": 0.5,
+    "operation": "add_value"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "WN"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

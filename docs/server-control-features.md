@@ -40,7 +40,7 @@ The table is generated from the client's mod registry and checked by the `mako-m
 | `toggle_sneak` | Toggle sneak | Press sneak once to keep sneaking. | Off |
 | `hurt_cam` | Hurt cam | Scales the camera tilt when you take damage. | Off |
 | `block_outline` | Block outline | Changes the colour, thickness and fill of the block selection outline. | Off |
-| `fov_changer` | FOV changer | Stops sprinting and speed effects from changing your field of view. | Off |
+| `fov_changer` | FOV changer | Sets a custom field of view up to 150 and stops sprinting and speed effects from changing it. | Off |
 | `hit_colour` | Hit colour | Changes the colour and strength of the red flash on hurt entities. | Off |
 | `nick_hider` | Nick hider | Replaces your own name with a custom text on your screen. Servers never see it. | Off |
 | `nametag` | Nametag | Changes how name tags are drawn: the dark box, a text shadow and the size. Drawing only. | Off |

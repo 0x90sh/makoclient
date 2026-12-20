@@ -1,4 +1,5 @@
 import { ThemeParticles, ParticleShape, Drift } from "theme.slint";
+import { StudioPart, StudioLayers, PickZone } from "pick.slint";
 
 component Particle inherits Rectangle {
     in property <Drift> drift;
@@ -70,17 +71,19 @@ component Particle inherits Rectangle {
     }
 }
 
-/// The particle overlay of a theme. One timer moves everything: about 30 updates a second while the window is
-/// awake, none while it is hidden for the game. The pool is fixed, nothing is allocated per frame.
+/// The particle overlay of a theme. One timer moves everything: 25 updates a second while the window is
+/// awake and in use, none while it is hidden for the game. The pool is fixed, nothing is allocated per frame.
 export component ParticleLayer inherits Rectangle {
     in property <bool> awake: true;
     property <float> phase;
+    property <bool> hidden: StudioLayers.hides(StudioPart.particles, -1);
 
     clip: true;
+    visible: !root.hidden;
 
     Timer {
-        interval: 33ms;
-        running: root.awake;
+        interval: 40ms;
+        running: root.awake && !root.hidden;
         triggered => { root.phase = animation-tick() / 1ms; }
     }
 
@@ -89,5 +92,11 @@ export component ParticleLayer inherits Rectangle {
         height: root.height;
         drift: drift;
         phase: root.phase;
+    }
+
+    // Only outlined when the Layers panel selects it; the particles drift over everything, so they are not picked.
+    PickZone {
+        part: StudioPart.particles;
+        pickable: false;
     }
 }

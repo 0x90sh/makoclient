@@ -1,0 +1,80 @@
+{
+ "name": "water_landing",
+ "start": {
+  "x": 0.5,
+  "y": 16,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    15,
+    -3
+   ],
+   "to": [
+    3,
+    15,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    6,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    6,
+    11
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ],
+ "fall": true,
+ "combat": true
+}

@@ -1,0 +1,37 @@
+{
+ "name": "fall_big",
+ "settle": 1,
+ "start": {
+  "x": 0.5,
+  "y": 14.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "fall": true,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "W"
+  }
+ ]
+}

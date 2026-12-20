@@ -1,0 +1,43 @@
+[package]
+name = "mako-client-v774"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+glam.workspace = true
+log.workspace = true
+mako-assets.workspace = true
+mako-audio.workspace = true
+mako-auth.workspace = true
+mako-client-base.workspace = true
+mako-integrated-server.workspace = true
+mako-inventory.workspace = true
+mako-mods.workspace = true
+mako-particles.workspace = true
+mako-physics-v774.workspace = true
+mako-protocol.workspace = true
+mako-render.workspace = true
+mako-world.workspace = true
+mako-world-v774.workspace = true
+pollster.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+
+[features]
+dev = ["mako-client-base/dev", "mako-render/dev"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+wat = "1"
+zip.workspace = true
+wgpu = { workspace = true, features = ["noop"] }

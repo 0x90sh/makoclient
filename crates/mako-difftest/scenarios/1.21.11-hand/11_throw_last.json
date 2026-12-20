@@ -1,0 +1,58 @@
+{
+ "name": "throw_last",
+ "hand": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:snowball",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:stone",
+   "count": 3
+  }
+ ],
+ "events": [
+  {
+   "tick": 60,
+   "held_slot": 1
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 59,
+   "keys": ""
+  }
+ ]
+}

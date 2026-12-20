@@ -6,7 +6,7 @@ use mako_launcher_core::preferences::{GraphicsApi, MAX_SOUND_VOLUME, Preferences
 use mako_launcher_core::servers::Saved;
 use mako_launcher_core::update::Channel;
 
-use crate::appearance::ThemeEntry;
+use crate::appearance::{Preview, ThemeEntry};
 
 /// The label of the "Start in" choice that opens the main menu, as the web launcher words it.
 pub const TITLE_SCREEN: &str = "Title screen";
@@ -14,6 +14,18 @@ pub const TITLE_SCREEN: &str = "Title screen";
 pub const AUTOMATIC: &str = "Automatic";
 /// The label of the "Theme" choice that keeps the standard look.
 pub const DEFAULT_THEME: &str = "Default";
+
+/// The line under the Default theme's name on its card.
+pub const BUILT_IN: &str = "Built in";
+
+/// One card in the theme picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThemeCard {
+    pub name: String,
+    /// "by <author>", or empty.
+    pub byline: String,
+    pub preview: Preview,
+}
 
 /// The error the web launcher shows for a bad player name.
 pub const NAME_ERROR: &str = "Use 3–16 letters, numbers or underscores for the player name.";
@@ -39,6 +51,8 @@ pub struct Model {
     pub channel: Channel,
     pub game_version: String,
     pub theme_labels: Vec<String>,
+    /// The card of each choice in `theme_labels`, in the same order.
+    pub theme_cards: Vec<ThemeCard>,
     /// The installed theme behind each label; `None` is the default look.
     pub theme_values: Vec<Option<String>>,
     pub theme_index: usize,
@@ -62,8 +76,17 @@ impl Model {
         let mut start_labels = vec![TITLE_SCREEN.to_owned()];
         let mut start_values = vec![None];
         for server in saved {
-            start_labels.push(if server.name.is_empty() {
+            // A name that two saved servers share (the game's default "Minecraft Server") says which one by
+            // its address too.
+            let shared = saved
+                .iter()
+                .filter(|other| other.name.trim() == server.name.trim())
+                .count()
+                > 1;
+            start_labels.push(if server.name.trim().is_empty() {
                 server.address.clone()
+            } else if shared {
+                format!("{} ({})", server.name.trim(), server.address)
             } else {
                 server.name.clone()
             });
@@ -92,9 +115,23 @@ impl Model {
             .unwrap_or(0);
         let mut theme_labels = vec![DEFAULT_THEME.to_owned()];
         let mut theme_values = vec![None];
+        let mut theme_cards = vec![ThemeCard {
+            name: DEFAULT_THEME.to_owned(),
+            byline: BUILT_IN.to_owned(),
+            preview: Preview::default(),
+        }];
         for theme in themes {
             theme_labels.push(theme.label());
             theme_values.push(Some(theme.id.clone()));
+            theme_cards.push(ThemeCard {
+                name: theme.name.clone(),
+                byline: theme
+                    .author
+                    .as_ref()
+                    .map(|author| format!("by {author}"))
+                    .unwrap_or_default(),
+                preview: theme.preview.clone(),
+            });
         }
         // A chosen theme that is no longer installed reads as Default; the saved choice is left alone.
         let theme_index = theme_values
@@ -119,12 +156,13 @@ impl Model {
             api_index,
             crash_reports: preferences.crash_reports,
             daily_count: preferences.daily_count,
-            analytics: preferences.analytics == Some(true),
+            analytics: preferences.analytics_allowed(),
             all_off: !Change::SendNothing.changes(preferences),
             auto_update: preferences.auto_update,
             channel: preferences.update_channel,
             game_version: preferences.game_version.clone(),
             theme_labels,
+            theme_cards,
             theme_values,
             theme_index,
             theme_detail,
@@ -191,7 +229,7 @@ impl Change {
             Self::GraphicsApi(api) => preferences.graphics_api = *api,
             Self::CrashReports(on) => preferences.crash_reports = *on,
             Self::DailyCount(on) => preferences.daily_count = *on,
-            Self::Analytics(on) => preferences.analytics = Some(*on),
+            Self::Analytics(on) => preferences.answer_analytics(*on),
             Self::AutoUpdate(on) => preferences.auto_update = *on,
             Self::Channel(channel) => preferences.update_channel = *channel,
             Self::LauncherTheme(theme) => preferences.launcher_theme.clone_from(theme),
@@ -203,7 +241,7 @@ impl Change {
             Self::SendNothing => {
                 preferences.crash_reports = false;
                 preferences.daily_count = false;
-                preferences.analytics = Some(false);
+                preferences.answer_analytics(false);
             }
         }
     }
@@ -256,6 +294,25 @@ mod tests {
         assert!(!model.all_off, "usage statistics are still unasked");
         assert!(model.auto_update);
         assert_eq!(model.channel, Channel::Stable);
+    }
+
+    #[test]
+    fn servers_with_the_same_name_show_their_address() {
+        let servers = [
+            saved("Minecraft Server", "a.example"),
+            saved("Minecraft Server", "b.example:25570"),
+            saved("Hills", "hills.example"),
+        ];
+        let model = Model::build(&Preferences::default(), &servers, &[]);
+        assert_eq!(
+            model.start_labels,
+            [
+                TITLE_SCREEN,
+                "Minecraft Server (a.example)",
+                "Minecraft Server (b.example:25570)",
+                "Hills"
+            ]
+        );
     }
 
     #[test]
@@ -347,6 +404,7 @@ mod tests {
             name: name.into(),
             author: Some("Tester".into()),
             tags: vec!["nature".into(), "cute".into()],
+            preview: Preview::default(),
         }
     }
 
@@ -357,6 +415,19 @@ mod tests {
         assert_eq!(
             model.theme_labels,
             [DEFAULT_THEME, "Alpha by Tester", "Beta by Tester"]
+        );
+        let cards: Vec<_> = model
+            .theme_cards
+            .iter()
+            .map(|card| (card.name.as_str(), card.byline.as_str()))
+            .collect();
+        assert_eq!(
+            cards,
+            [
+                (DEFAULT_THEME, BUILT_IN),
+                ("Alpha", "by Tester"),
+                ("Beta", "by Tester")
+            ]
         );
         assert_eq!(model.theme_index, 0);
         assert_eq!(model.theme_detail, "");

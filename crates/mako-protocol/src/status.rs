@@ -121,17 +121,26 @@ pub(crate) fn connect(host: &str, port: u16, timeout: Duration) -> Result<TcpStr
     let addrs = (host, port)
         .to_socket_addrs()
         .map_err(|_| Error::Connect(format!("{host}:{port}")))?;
+    connect_addrs(&ipv4_first(addrs), timeout)
+        .unwrap_or_else(|| Err(Error::Connect(format!("{host}:{port}"))))
+}
+
+/// Tries each address in order with `timeout` per attempt, but never waits
+/// longer than twice `timeout` in total. `None` means there was no address.
+fn connect_addrs(addrs: &[SocketAddr], timeout: Duration) -> Option<Result<TcpStream>> {
+    let deadline = Instant::now() + timeout * 2;
     let mut last_error = None;
-    for addr in ipv4_first(addrs) {
-        match TcpStream::connect_timeout(&addr, timeout) {
-            Ok(stream) => return Ok(stream),
+    for addr in addrs {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match TcpStream::connect_timeout(addr, timeout.min(left)) {
+            Ok(stream) => return Some(Ok(stream)),
             Err(e) => last_error = Some(e),
         }
     }
-    match last_error {
-        Some(e) => Err(Error::from(e)),
-        None => Err(Error::Connect(format!("{host}:{port}"))),
-    }
+    last_error.map(|e| Err(Error::from(e)))
 }
 
 pub fn ping(host: &str, port: u16, timeout: Duration) -> Result<Status> {
@@ -213,6 +222,34 @@ mod tests {
             vec![v4a, v4b, v6a, v6b]
         );
     }
+    #[test]
+    fn connect_falls_back_to_the_next_address() {
+        let dead = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap()
+        };
+        let live = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addrs = [dead, live.local_addr().unwrap()];
+        let stream = connect_addrs(&addrs, Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), live.local_addr().unwrap());
+    }
+
+    #[test]
+    fn connect_reports_failure_and_empty_lists() {
+        let dead = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap()
+        };
+        assert!(
+            connect_addrs(&[dead], Duration::from_secs(2))
+                .unwrap()
+                .is_err()
+        );
+        assert!(connect_addrs(&[], Duration::from_secs(2)).is_none());
+    }
+
     use serde_json::json;
 
     #[test]

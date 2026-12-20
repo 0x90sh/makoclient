@@ -1,0 +1,65 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:end_portal_frame[eye=false,facing=north]"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "end_frame_eye",
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:ender_eye",
+   "count": 2
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "",
+   "pitch": 29.0
+  },
+  {
+   "ticks": 2,
+   "keys": "V"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

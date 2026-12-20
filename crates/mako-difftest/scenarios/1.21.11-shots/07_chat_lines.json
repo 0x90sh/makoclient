@@ -1,0 +1,111 @@
+{
+ "name": "chat_lines",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\":\"Chat line 1\"}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tellraw @a {\"text\":\"Chat line 2\"}",
+    "tellraw @a {\"text\":\"Chat line 3\"}",
+    "tellraw @a {\"text\":\"Chat line 4\"}",
+    "tellraw @a {\"text\":\"Chat line 5\"}"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tellraw @a {\"text\":\"Chat line 6\"}",
+    "tellraw @a {\"text\":\"Chat line 7\"}",
+    "tellraw @a {\"text\":\"Chat line 8\"}",
+    "tellraw @a {\"text\":\"Chat line 9\"}",
+    "tellraw @a {\"text\":\"Chat line 10\"}"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tellraw @a {\"text\":\"Chat line 11\"}",
+    "tellraw @a {\"text\":\"Chat line 12\"}",
+    "tellraw @a {\"text\":\"Chat line 13\"}",
+    "tellraw @a {\"text\":\"Chat line 14\"}",
+    "tellraw @a {\"text\":\"Chat line 15\"}",
+    "tellraw @a {\"text\":\"Chat line 16\"}",
+    "tellraw @a {\"text\":\"Chat line 17\"}",
+    "tellraw @a {\"text\":\"Chat line 18\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "n1-closed"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "chat": true,
+   "screenshot": "n1-open"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "n5-closed"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "chat": true,
+   "screenshot": "n5-open"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "n10-closed"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "chat": true,
+   "screenshot": "n10-open"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "n18-closed"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "chat": true,
+   "screenshot": "n18-open"
+  }
+ ]
+}

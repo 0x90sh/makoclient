@@ -9,6 +9,8 @@ const MAP_BACKGROUND_TEXTURE: &str = "assets/minecraft/textures/map/map_backgrou
 const MAP_ICONS_TEXTURE: &str = "assets/minecraft/textures/map/map_icons.png";
 const FORCEFIELD_TEXTURE: &str = "assets/minecraft/textures/misc/forcefield.png";
 pub const GLINT_TEXTURE: &str = "assets/minecraft/textures/misc/enchanted_item_glint.png";
+/// The 1.21.11 jar's glint (the 1.8.9 name above is not in it): 128 x 128.
+pub const GLINT_TEXTURE_V774: &str = "assets/minecraft/textures/misc/enchanted_glint_item.png";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MobTextureSpec {
@@ -181,6 +183,43 @@ impl VersionJar {
             && image.height == GLINT_SIZE
             && image.rgba.len() == (GLINT_SIZE * GLINT_SIZE * 4) as usize;
         fits.then_some(image)
+    }
+
+    /// The 1.21.11 enchantment glint as a [`GLINT_SIZE`] square: the jar's 128 x 128 picture with
+    /// every 2 x 2 texels averaged (a 64 x 64 one is taken as it is).
+    pub fn glint_texture_v774(&mut self) -> Option<Image> {
+        let image = self
+            .read(GLINT_TEXTURE_V774)
+            .and_then(|bytes| decode_png(&bytes))
+            .ok()?;
+        let side = image.width;
+        if image.height != side || image.rgba.len() != (side * side * 4) as usize {
+            return None;
+        }
+        if side == GLINT_SIZE {
+            return Some(image);
+        }
+        if side != GLINT_SIZE * 2 {
+            return None;
+        }
+        let size = GLINT_SIZE as usize;
+        let mut rgba = vec![0u8; size * size * 4];
+        for y in 0..size {
+            for x in 0..size {
+                for c in 0..4 {
+                    let at = |dx: usize, dy: usize| {
+                        u32::from(image.rgba[((y * 2 + dy) * size * 2 + x * 2 + dx) * 4 + c])
+                    };
+                    rgba[(y * size + x) * 4 + c] =
+                        ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8;
+                }
+            }
+        }
+        Some(Image {
+            width: GLINT_SIZE,
+            height: GLINT_SIZE,
+            rgba,
+        })
     }
 
     pub fn map_art(&mut self) -> Option<[Image; 3]> {

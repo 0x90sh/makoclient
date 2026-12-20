@@ -1,7 +1,11 @@
-import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
+import { Theme, ThemeParts, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
 import { ParticleLayer } from "../particles.slint";
-import { Pressable } from "../pressable.slint";
-import { ChangelogState } from "../changelog.slint";
+import { BackgroundPicture } from "../background.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
+import { ChangelogState, KindTag } from "../changelog.slint";
+import { FigureLayer } from "../figures.slint";
+import { StudioPart, PickZone } from "../pick.slint";
+import { SafeZone } from "../snap.slint";
 
 export enum LaunchPhase { idle, starting, running }
 
@@ -158,9 +162,15 @@ component SmallButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
+    }
 }
 
 component HeroPill inherits Rectangle {
+    in property <int> safe-slot;
     in property <string> label;
     in property <string> icon;
     callback clicked;
@@ -200,6 +210,14 @@ component HeroPill inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+
+    PickZone {
+        part: StudioPart.buttons;
+        level: 3;
+    }
+    SafeZone {
+        slot: root.safe-slot;
+    }
 }
 
 component IconCircle inherits Rectangle {
@@ -207,11 +225,13 @@ component IconCircle inherits Rectangle {
     in property <string> icon;
     in property <bool> enabled: true;
     in property <length> size: 26px;
+    /// Draws the circle also when not hovered, so the button reads as one.
+    in property <bool> filled;
     callback clicked;
     width: root.size;
     height: root.size;
     border-radius: root.size / 2;
-    background: touch.has-hover && root.enabled ? Theme.a(Theme.bad, 46) : transparent;
+    background: touch.has-hover && root.enabled ? Theme.a(Theme.bad, 46) : root.filled ? Theme.surface-3 : transparent;
     opacity: root.enabled ? 1 : 0.5;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -331,8 +351,10 @@ component SplitButton inherits Rectangle {
 
     width: root.main-width + root.arrow-width;
     height: root.play-height;
-    border-radius: Theme.button-radius * 1.5;
-    background: root.enabled ? Theme.accent-deep : Theme.accent-muted;
+    border-radius: ThemeParts.button-radius * 1.5;
+    border-width: ThemeParts.button-border-width;
+    border-color: ThemeParts.button-border;
+    background: root.enabled ? (ThemeParts.has-button ? ThemeParts.button-pressed : Theme.accent-deep) : Theme.accent-muted;
     drop-shadow-color: root.enabled ? Theme.a(Theme.accent, 97) : Theme.a(Theme.bg, 128);
     drop-shadow-blur: root.enabled ? 34px : 18px;
     drop-shadow-offset-y: root.enabled ? 12px : 6px;
@@ -341,18 +363,26 @@ component SplitButton inherits Rectangle {
         x: 0;
         width: root.main-width;
         height: root.height;
-        border-top-left-radius: Theme.button-radius * 1.5;
-        border-bottom-left-radius: Theme.button-radius * 1.5;
+        border-top-left-radius: ThemeParts.button-radius * 1.5;
+        border-bottom-left-radius: ThemeParts.button-radius * 1.5;
         clip: true;
         background: !root.enabled && !root.running && !root.starting ? Theme.accent-muted
             : root.running ? @linear-gradient(180deg, Theme.run-top 0%, Theme.run-bottom 100%)
             : root.starting ? @linear-gradient(180deg, Theme.start-top 0%, Theme.start-bottom 100%)
-            : play-touch.pressed ? Theme.accent : play-touch.has-hover ? Theme.accent-hover : Theme.accent;
+            : play-touch.pressed ? ThemeParts.button-pressed : play-touch.has-hover ? ThemeParts.button-hover : ThemeParts.button;
         animate background { duration: Theme.fast; }
         accessible-role: button;
         accessible-label: root.label;
         accessible-enabled: root.enabled;
         accessible-action-default => { root.clicked(); }
+
+        // The theme's own picture for the button.
+        if ThemeParts.has-play-image: Image {
+            width: parent.width;
+            height: parent.height;
+            source: ThemeParts.play-image;
+            image-fit: ImageFit.cover;
+        }
 
         // The lit top edge.
         Rectangle {
@@ -372,7 +402,7 @@ component SplitButton inherits Rectangle {
             x: 1.75 * Theme.rem;
             y: root.play-height / 2 - self.height - 1px;
             text: root.label.to-uppercase();
-            color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : root.starting ? #d5e6ff : Theme.white;
+            color: !root.enabled && !root.running && !root.starting ? Theme.a(Theme.text, 153) : (root.starting || root.running) ? #d5e6ff : ThemeParts.button-text;
             font-family: Theme.brand-font;
             font-size: root.play-height * (root.running || root.starting ? 0.26 : 0.32);
             font-weight: Theme.bold;
@@ -413,9 +443,9 @@ component SplitButton inherits Rectangle {
         x: root.main-width;
         width: root.arrow-width;
         height: root.height;
-        border-top-right-radius: Theme.button-radius * 1.5;
-        border-bottom-right-radius: Theme.button-radius * 1.5;
-        background: !root.picker-enabled ? Theme.accent-muted : arrow-touch.has-hover ? Theme.accent-hover : Theme.accent-deep;
+        border-top-right-radius: ThemeParts.button-radius * 1.5;
+        border-bottom-right-radius: ThemeParts.button-radius * 1.5;
+        background: !root.picker-enabled ? Theme.accent-muted : arrow-touch.has-hover ? ThemeParts.button-hover : ThemeParts.has-button ? ThemeParts.button-pressed : Theme.accent-deep;
         animate background { duration: Theme.fast; }
         accessible-role: button;
         accessible-label: "Choose Minecraft version";
@@ -453,6 +483,14 @@ component SplitButton inherits Rectangle {
             mouse-cursor: root.picker-enabled ? pointer : default;
             clicked => { root.pick(); }
         }
+    }
+
+    PickZone {
+        part: StudioPart.accent;
+        level: 3;
+    }
+    SafeZone {
+        slot: 1;
     }
 }
 
@@ -540,6 +578,11 @@ component VersionCardView inherits Rectangle {
         mouse-cursor: root.card.ready ? pointer : default;
         clicked => { root.chosen(); }
     }
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
 }
 
 component VersionDialog inherits Rectangle {
@@ -551,16 +594,10 @@ component VersionDialog inherits Rectangle {
         clicked => { root.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            root.close();
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             property <length> inner: self.width - 4 * Theme.rem;
@@ -621,10 +658,129 @@ component VersionDialog inherits Rectangle {
     }
 }
 
+/// "What's new" under the Play hero: the version and its age as the headline, then a few short highlights side by
+/// side, each with its kind. One surface, so it reads as part of the page and not as a box in a box.
+component WhatsNew inherits Rectangle {
+    property <length> pad-x: 1.5 * Theme.rem;
+    property <length> pad-y: 1.25 * Theme.rem;
+    property <length> head-height: 2.75 * Theme.rem;
+    property <length> gap: 1.125 * Theme.rem;
+    property <length> line: 1.5 * Theme.rem;
+    property <length> tag-height: 1.25 * Theme.rem;
+    property <length> column-height: self.tag-height + 0.625 * Theme.rem + 2 * self.line;
+    property <int> count: ChangelogState.highlights.length;
+    property <length> column-width: (self.width - 2 * self.pad-x) / max(1, self.count);
+    height: self.pad-y + self.head-height + self.gap + self.column-height + self.pad-y;
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.edge;
+    accessible-role: groupbox;
+    accessible-label: "What's new in " + ChangelogState.version;
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
+    SafeZone {
+        slot: 4;
+    }
+
+    Text {
+        x: root.pad-x;
+        y: root.pad-y;
+        height: Theme.rem;
+        text: "What’s new";
+        color: Theme.muted;
+        font-size: 0.75 * Theme.rem;
+        font-weight: Theme.semibold;
+        letter-spacing: 0.06 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    version := Text {
+        x: root.pad-x;
+        y: root.pad-y + Theme.rem;
+        height: root.head-height - Theme.rem;
+        text: ChangelogState.version;
+        color: Theme.text;
+        font-family: Theme.brand-font;
+        font-size: 1.375 * Theme.rem;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
+    }
+
+    if ChangelogState.released != "": Text {
+        x: version.x + version.preferred-width + 0.75 * Theme.rem;
+        y: version.y;
+        height: version.height;
+        text: ChangelogState.released;
+        color: Theme.muted;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    LinkButton {
+        x: root.width - root.pad-x - self.width + 0.125 * Theme.rem;
+        y: version.y + (version.height - self.height) / 2;
+        label: "Changelog";
+        clicked => { ChangelogState.open = true; }
+    }
+
+    for item[index] in ChangelogState.highlights: Rectangle {
+        x: root.pad-x + index * root.column-width;
+        y: root.pad-y + root.head-height + root.gap;
+        width: root.column-width;
+        height: root.column-height;
+        property <length> inset: index == 0 ? 0px : 1.25 * Theme.rem;
+
+        if index > 0: Rectangle {
+            x: 0;
+            width: 1px;
+            background: Theme.edge;
+        }
+
+        KindTag {
+            x: parent.inset;
+            y: 0;
+            label: item.kind;
+            quiet: item.preview;
+        }
+
+        Text {
+            x: parent.inset;
+            y: root.tag-height + 0.625 * Theme.rem;
+            width: parent.width - parent.inset - 1.25 * Theme.rem;
+            height: item.detail == "" ? 2 * root.line : root.line;
+            text: item.title;
+            color: Theme.text;
+            font-size: 0.9375 * Theme.rem;
+            font-weight: Theme.semibold;
+            wrap: item.detail == "" ? word-wrap : no-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+
+        if item.detail != "": Text {
+            x: parent.inset;
+            y: root.tag-height + 0.625 * Theme.rem + root.line;
+            width: parent.width - parent.inset - 1.25 * Theme.rem;
+            height: root.line;
+            text: item.detail;
+            color: Theme.soft;
+            font-size: 0.8125 * Theme.rem;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component PlayPage inherits Rectangle {
     /// The window size, for the sizes the web page takes from the viewport (`vh`, `vw`).
     in property <length> window-width: 1180px;
     in property <length> window-height: 780px;
+    /// The Theme Studio's preview: figures can be dragged and resized.
+    in property <bool> figures-editable;
     property <float> phase;
     property <length> play-height: max(4.875 * Theme.rem, min(6.25 * Theme.rem, 0.0975 * root.window-height));
     property <length> button-min: max(18.25 * Theme.rem, min(23.5 * Theme.rem, 0.2475 * root.window-width));
@@ -662,7 +818,7 @@ export component PlayPage inherits Rectangle {
                     y: 0;
                     height: 2.75 * Theme.rem;
                     width: parent.width - self.x - leave.width - Theme.rem;
-                    text: "Safe mode is on. All mods are off and graphics are on default settings. Nothing was deleted.";
+                    text: "Safe mode: mods off, default graphics.";
                     color: Theme.bad-soft;
                     font-size: 0.875 * Theme.rem;
                     vertical-alignment: center;
@@ -682,6 +838,17 @@ export component PlayPage inherits Rectangle {
         banner := Rectangle {
             vertical-stretch: 1;
             min-height: 17 * Theme.rem;
+
+            // A theme's picture takes the place of the reef scene.
+            if ThemeArt.has-background: Rectangle {
+                border-radius: Theme.radius-lg;
+                clip: true;
+                background: Theme.bg;
+
+                BackgroundPicture {
+                    awake: PlayState.scene-awake;
+                }
+            }
 
             if !ThemeArt.has-background && !ThemeArt.plain-background && !Theme.light: ReefScene {
                 phase: root.phase;
@@ -713,6 +880,17 @@ export component PlayPage inherits Rectangle {
             Rectangle {
                 border-radius: Theme.radius-lg;
                 background: @linear-gradient(270deg, Theme.a(Theme.bg, 89) 0%, Theme.a(Theme.bg, 0) 28%);
+            }
+
+            // A theme's figures: placed in, sized by and clipped to the hero, under its buttons.
+            if ThemeArt.figures.length > 0: FigureLayer {
+                border-radius: Theme.radius-lg;
+                editable: root.figures-editable;
+            }
+
+            PickZone {
+                part: StudioPart.background;
+                level: 2;
             }
 
             if !PlayState.beta-locked: SplitButton {
@@ -798,7 +976,10 @@ export component PlayPage inherits Rectangle {
                 if !PlayState.files-failed: IconCircle {
                     x: parent.width - self.width - 0.5 * Theme.rem;
                     y: (parent.height - self.height) / 2;
-                    icon: "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z";
+                    // A clear cancel cross on a round button (the stop square looked like a broken icon).
+                    icon: "m6 6 12 12M18 6 6 18";
+                    filled: true;
+                    size: 28px;
                     label: "Cancel download";
                     clicked => { PlayState.cancel-download(); }
                 }
@@ -865,12 +1046,14 @@ export component PlayPage inherits Rectangle {
                 spacing: 0.5 * Theme.rem;
 
                 HeroPill {
+                    safe-slot: 2;
                     label: "Client Log";
                     icon: "M6 3h8l4 4v14H6Z M14 3v4h4M9 12h6M9 16h6";
                     clicked => { PlayState.view-log(); }
                 }
 
                 HeroPill {
+                    safe-slot: 3;
                     label: "Game Settings";
                     icon: "M4 7h9M17 7h3M4 17h3M11 17h9 M17 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M11 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z";
                     clicked => { PlayState.open-settings(); }
@@ -884,55 +1067,28 @@ export component PlayPage inherits Rectangle {
             }
         }
 
-        Rectangle {
-            height: 1.5 * Theme.rem;
+        if ChangelogState.loaded: Rectangle {
+            height: ChangelogState.highlights.length > 0 ? 1.5 * Theme.rem : Theme.rem;
         }
 
-        Rectangle {
-            height: 1.0 * Theme.rem + 1.5 * Theme.rem + 0.75 * Theme.rem + 5.25 * Theme.rem + 1.125 * Theme.rem + 2px;
-            background: Theme.surface;
-            border-radius: Theme.radius-lg;
-            border-width: 1px;
-            border-color: Theme.edge;
-            accessible-role: groupbox;
-            accessible-label: "What's new";
+        // This version's release notes, shortened to a few entries; the changelog has the rest.
+        if ChangelogState.highlights.length > 0: WhatsNew { }
+
+        // Offline on a version's first start, or a release without notes: one quiet line.
+        if ChangelogState.loaded && ChangelogState.highlights.length == 0: HorizontalLayout {
+            height: 1.5 * Theme.rem;
+            alignment: start;
+            spacing: 0.75 * Theme.rem;
 
             Text {
-                x: 1.125 * Theme.rem;
-                y: Theme.rem;
-                height: 1.5 * Theme.rem;
-                text: "What’s new";
-                color: Theme.text;
-                font-size: 0.875 * Theme.rem;
-                font-weight: Theme.semibold;
+                text: ChangelogState.version != "" ? "No release notes for " + ChangelogState.version + "." : "No release notes.";
+                color: Theme.muted;
+                font-size: 0.8125 * Theme.rem;
                 vertical-alignment: center;
             }
-
             LinkButton {
-                x: parent.width - 1.125 * Theme.rem - self.width;
-                y: Theme.rem;
-                label: "Changelog";
-                clicked => { ChangelogState.open = true; }
-            }
-
-            Rectangle {
-                x: 1.125 * Theme.rem;
-                y: Theme.rem + 1.5 * Theme.rem + 0.75 * Theme.rem;
-                width: parent.width - 2 * 1.125 * Theme.rem;
-                height: 5.25 * Theme.rem;
-                background: Theme.surface-2;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: Theme.edge;
-
-                Text {
-                    text: "Coming soon";
-                    color: Theme.soft;
-                    font-size: Theme.rem;
-                    font-weight: Theme.semibold;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+                label: "All releases";
+                clicked => { ChangelogState.open-releases(); }
             }
         }
     }

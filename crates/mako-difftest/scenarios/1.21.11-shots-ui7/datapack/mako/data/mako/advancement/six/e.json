@@ -1,0 +1,27 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:emerald"
+  },
+  "title": {
+   "text": "A very long advancement title here"
+  },
+  "description": {
+   "text": "x"
+  },
+  "frame": "task",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 0,
+  "y": 0
+ },
+ "criteria": {
+  "x0": {
+   "trigger": "minecraft:impossible"
+  },
+  "x1": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "mako:six/d"
+}

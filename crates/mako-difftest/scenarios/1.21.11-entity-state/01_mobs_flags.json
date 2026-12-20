@@ -1,0 +1,109 @@
+{
+ "name": "mobs_flags",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:zombie -4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"z\"],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1},head:{id:\"minecraft:iron_helmet\",count:1}}}",
+    "summon minecraft:skeleton -1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"s\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1},offhand:{id:\"minecraft:shield\",count:1}}}",
+    "summon minecraft:villager 1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"v\"],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:farmer\",level:2}}",
+    "summon minecraft:pig 4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"p\"]}"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "data merge entity @e[tag=z,limit=1] {CustomName:\"Zed\",CustomNameVisible:1b}",
+    "data merge entity @e[tag=p,limit=1] {CustomName:{text:\"Piggy\",color:\"red\",bold:true}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data merge entity @e[tag=z,limit=1] {Fire:200s}",
+    "data merge entity @e[tag=s,limit=1] {Fire:200s}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "effect give @e[tag=z,limit=1] minecraft:invisibility 1000 0 true",
+    "effect give @e[tag=v,limit=1] minecraft:invisibility 1000 0 true"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "data merge entity @e[tag=s,limit=1] {Glowing:1b}",
+    "data merge entity @e[tag=p,limit=1] {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "data merge entity @e[tag=z,limit=1] {IsBaby:1b}",
+    "data merge entity @e[tag=v,limit=1] {Age:-24000}",
+    "data merge entity @e[tag=p,limit=1] {Age:-24000}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "item replace entity @e[tag=s,limit=1] weapon.mainhand with minecraft:diamond_sword",
+    "item replace entity @e[tag=z,limit=1] armor.head with minecraft:diamond_helmet",
+    "item replace entity @e[tag=z,limit=1] armor.chest with minecraft:iron_chestplate"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "data merge entity @e[tag=z,limit=1] {CustomName:\"\",CustomNameVisible:0b,Fire:0s}",
+    "effect clear @e[tag=z,limit=1] minecraft:invisibility",
+    "data merge entity @e[tag=p,limit=1] {NoGravity:1b,Glowing:0b}",
+    "item replace entity @e[tag=s,limit=1] weapon.mainhand with minecraft:air",
+    "item replace entity @e[tag=s,limit=1] weapon.offhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "data merge entity @e[tag=v,limit=1] {Health:5f}",
+    "data merge entity @e[tag=z,limit=1] {Health:5f}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  }
+ ]
+}

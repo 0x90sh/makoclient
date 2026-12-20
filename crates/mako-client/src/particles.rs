@@ -52,6 +52,10 @@ pub enum ParticleEvent {
         entity: i32,
         kind: u8,
     },
+    Note {
+        position: [i32; 3],
+        note: u8,
+    },
     Firework {
         entity: i32,
         at: [f64; 3],
@@ -734,6 +738,9 @@ impl Particles {
                         });
                         mako_particles::entity_status(&mut self.system, *status, [x, y, z], body);
                     }
+                }
+                ParticleEvent::Note { position, note } => {
+                    mako_particles::note(&mut self.system, *position, *note);
                 }
                 ParticleEvent::Firework { at, tag, .. } => self.firework(*at, tag.as_deref(), eye),
                 ParticleEvent::Animation { entity, kind } => match *kind {

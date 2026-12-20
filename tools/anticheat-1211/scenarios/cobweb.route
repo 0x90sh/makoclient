@@ -1,0 +1,10 @@
+# Walk, sprint and jump through cobwebs.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 110.5 -90 0
+30
+40 forward
+20 forward sprint
+30 forward sprint jump

@@ -1,0 +1,23 @@
+# Glide and use firework rockets with the elytra, level and climbing.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot firework_rocket 16
+10
+chat /item replace entity Bot armor.chest with elytra
+10
+chat /tp Bot 212.5 160 -90.5 -90 0
+40
+1 slot=0
+8
+1 jump
+10 pitch=0
+1 rclick
+45
+1 rclick
+20 pitch=-20
+1 rclick
+30
+1 pitch=20
+60

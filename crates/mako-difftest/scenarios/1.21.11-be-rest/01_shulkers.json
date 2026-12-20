@@ -1,0 +1,382 @@
+{
+ "name": "shulkers",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    10
+   ],
+   "to": [
+    14,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "probe_lids": [
+  [
+   -2,
+   4,
+   3
+  ],
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   2,
+   4,
+   3
+  ]
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock -2 4 3 minecraft:shulker_box[facing=up]",
+    "setblock 0 4 3 minecraft:blue_shulker_box[facing=north]",
+    "setblock 2 4 3 minecraft:purple_shulker_box[facing=east]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 8,
+   "server_block_event": {
+    "pos": [
+     -2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:shulker_box"
+   }
+  },
+  {
+   "tick": 8,
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:blue_shulker_box"
+   }
+  },
+  {
+   "tick": 8,
+   "server_block_event": {
+    "pos": [
+     2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:purple_shulker_box"
+   }
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 81,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 89,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 104,
+   "server_block_event": {
+    "pos": [
+     -2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:shulker_box"
+   }
+  },
+  {
+   "tick": 104,
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:blue_shulker_box"
+   }
+  },
+  {
+   "tick": 104,
+   "server_block_event": {
+    "pos": [
+     2,
+     4,
+     3
+    ],
+    "type": 1,
+    "param": 0,
+    "block": "minecraft:purple_shulker_box"
+   }
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 113,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 129,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 137,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 153,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 161,
+   "commands": [
+    "tick step 1"
+   ]
+  },
+  {
+   "tick": 169,
+   "commands": [
+    "tick step 1"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "setblock -2 4 3 minecraft:air",
+  "setblock 0 4 3 minecraft:air",
+  "setblock 2 4 3 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "s00"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s02"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s03"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s04"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s05"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s06"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s07"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s08"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s09"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s10"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s11"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s12"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s13"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s14"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s15"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s16"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s17"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s18"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s19"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "s20"
+  }
+ ]
+}

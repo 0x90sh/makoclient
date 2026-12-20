@@ -53,7 +53,7 @@ jobs:
             update-checking update-up-to-date update-available update-available-portable update-downloading \
             update-downloading-unknown update-verifying update-ready update-ready-auto update-ready-running \
             update-installing update-failed update-offline update-toast-ready update-toast-installing \
-            update-toast-updated crash-dialog crash-dialog-shared crash-dialog-copied consent changelog; do
+            update-toast-updated crash-dialog crash-dialog-shared crash-dialog-copied consent changelog log; do
             target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
           done
           for state in import-dialog import-importing import-done import-error import-empty import-hint quick-intro quick-battery quick-running quick-done quick-failed-api quick-error; do
@@ -61,6 +61,10 @@ jobs:
           done
           target/debug/mako-launcher-slint --screenshot shots/play-focus.png --page play --state signed-in --tab 7
           target/debug/mako-launcher-slint --screenshot shots/crash-dialog-focus.png --page play --state crash-dialog --tab 1
+          target/debug/mako-launcher-slint --screenshot shots/settings-menu-arrows.png --page settings --tab 6 --keys down,down
+          target/debug/mako-launcher-slint --screenshot shots/mods-dropdown-keys.png --page mods --tab 8 --keys down,down
+          target/debug/mako-launcher-slint --screenshot shots/changelog-trap.png --page play --state signed-in --tab 11 --keys return,shift-tab
+          target/debug/mako-launcher-slint --screenshot shots/changelog-focus-back.png --page play --state signed-in --tab 11 --keys return,escape
           for state in themed-petals themed-snow themed-stars themed-lilies themed-bubbles themed-video; do
             target/debug/mako-launcher-slint --screenshot "shots/play-$state.png" --page play --state "$state"
           done

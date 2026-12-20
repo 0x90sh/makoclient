@@ -33,6 +33,7 @@ public final class Shot {
 	private static final boolean TAB = Boolean.getBoolean("mako.shot.tab");
 	private static final String SCREEN = System.getProperty("mako.shot.screen", "");
 	private static boolean screenOpened;
+	private static boolean tabClicked;
 	private static final int SCROLL = Integer.getInteger("mako.shot.scroll", 0);
 
 	private static final String PROBE_OUT = System.getProperty("mako.probe.out");
@@ -106,6 +107,38 @@ public final class Shot {
 			case "multiplayer":
 				mc.setScreen(new MultiplayerScreen(null));
 				break;
+			case "pause-achievements":
+				mc.setScreen(new GameMenuScreen());
+				clickScreen(mc, mc.currentScreen.width / 2 - 50, 100);
+				break;
+			case "pause-stats":
+			case "pause-stats-blocks":
+			case "pause-stats-items":
+			case "pause-stats-mobs":
+				mc.setScreen(new GameMenuScreen());
+				clickScreen(mc, mc.currentScreen.width / 2 + 50, 100);
+				break;
+			case "direct-connect":
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2, mc.currentScreen.height - 42);
+				break;
+			case "direct-connect-join":
+				// type an address into the Direct Connect field and press Join Server; the game stores it as lastServer
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2, mc.currentScreen.height - 42);
+				typeScreen(mc, System.getProperty("mako.shot.text", "Play.Example.com:25599"));
+				clickScreen(mc, mc.currentScreen.width / 2, mc.currentScreen.height / 4 + 96 + 12);
+				break;
+			case "add-server":
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2 + 104, mc.currentScreen.height - 42);
+				break;
+			case "edit-server":
+				// select the first saved server, then press Edit (left button of the second button row)
+				mc.setScreen(new MultiplayerScreen(null));
+				clickScreen(mc, mc.currentScreen.width / 2 - 60, 50);
+				clickScreen(mc, mc.currentScreen.width / 2 - 119, mc.currentScreen.height - 18);
+				break;
 			case "language":
 				mc.setScreen(new LanguageOptionsScreen(null, mc.options, mc.getLanguageManager()));
 				break;
@@ -151,6 +184,26 @@ public final class Shot {
 		throw new IllegalStateException("no mouseClicked");
 	}
 
+	private static void typeScreen(MinecraftClient mc, String text) {
+		for (char ch : text.toCharArray()) {
+			search:
+			for (Class<?> c = mc.currentScreen.getClass(); c != null; c = c.getSuperclass()) {
+				for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+					Class<?>[] p = m.getParameterTypes();
+					if (m.getName().equals("keyPressed") && p.length == 2 && p[0] == char.class && p[1] == int.class) {
+						try {
+							m.setAccessible(true);
+							m.invoke(mc.currentScreen, ch, 0);
+						} catch (ReflectiveOperationException e) {
+							throw new IllegalStateException(e);
+						}
+						break search;
+					}
+				}
+			}
+		}
+	}
+
 	private static void scrollList(MinecraftClient mc) {
 		Object screen = mc.currentScreen;
 		if (screen == null) {
@@ -184,6 +237,12 @@ public final class Shot {
 		if (!SCREEN.isEmpty() && !screenOpened && now - joinedAt >= START_MS / 2) {
 			screenOpened = true;
 			openScreen(mc);
+		}
+		if (SCREEN.startsWith("pause-stats-") && !tabClicked && now - joinedAt >= START_MS * 3 / 4) {
+			// the tab buttons work once the statistics have arrived; they sit at height - 52, 80 wide, from width / 2 - 160
+			tabClicked = true;
+			int index = SCREEN.endsWith("blocks") ? 1 : SCREEN.endsWith("items") ? 2 : 3;
+			clickScreen(mc, mc.currentScreen.width / 2 - 160 + index * 80 + 40, mc.currentScreen.height - 42);
 		}
 		if (DIR == null || taken >= COUNT || now - joinedAt < START_MS + taken * EVERY_MS) {
 			return;

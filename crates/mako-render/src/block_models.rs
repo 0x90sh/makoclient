@@ -138,6 +138,59 @@ impl ModelSet {
         &self.quads[model.start as usize..(model.start + model.len) as usize]
     }
 
+    pub fn held_model(
+        &self,
+        model: &Model,
+        icon: &dyn Fn(&str) -> Option<[f32; 3]>,
+    ) -> mako_assets::HeldModel {
+        const NORMALS: [[f32; 3]; 6] = [
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0],
+        ];
+        let names = render_tables().texture_names();
+        let mut quads = Vec::new();
+        for quad in self.quads(model) {
+            let index = usize::from(quad.tile);
+            let name = names.get(index).or_else(|| {
+                index
+                    .checked_sub(self.first_extra_tile)
+                    .and_then(|i| self.textures.get(i))
+            });
+            let Some(icon) =
+                name.and_then(|name| icon(&format!("blocks/{name}")).or_else(|| icon(name)))
+            else {
+                continue;
+            };
+            let at = |c: [u16; 3]| {
+                c.map(|v| (f32::from(v) - MODEL_BIAS as f32) / (UNITS_PER_STEP * 16.0))
+            };
+            quads.push(mako_assets::HeldQuad {
+                corners: quad.corners.map(at),
+                uv: quad.uvs.map(|[u, v]| {
+                    let scale = icon[2] / (UV_STEPS * 16.0);
+                    [
+                        icon[0] + f32::from(u) * scale,
+                        icon[1] + f32::from(v) * scale,
+                    ]
+                }),
+                normal: NORMALS[usize::from(quad.normal).min(5)],
+                tint: mako_assets::TINT_NONE,
+            });
+        }
+        mako_assets::HeldModel {
+            quads,
+            block: true,
+            frame_turned: false,
+            third_person: mako_assets::ItemDisplay::default(),
+            first_person: mako_assets::ItemDisplay::default(),
+            head: mako_assets::ItemDisplay::default(),
+        }
+    }
+
     pub fn first_extra_tile(&self) -> usize {
         self.first_extra_tile
     }
@@ -368,6 +421,29 @@ mod tests {
         assert_eq!(up.uvs[2], [36, 32]);
         assert_eq!(up.cull, NO_CULL);
         assert!(up.corners.iter().all(|c| c[1] == MODEL_BIAS as u16 + 80));
+    }
+
+    #[test]
+    fn held_models_place_quads_in_the_unit_block_inside_the_icon() {
+        let set = build();
+        let model = set.model(BlockState::new(50, 5), 0).unwrap();
+        let held = set.held_model(model, &|name| {
+            (name == "blocks/torch_on").then_some([32.0, 64.0, 16.0])
+        });
+        assert_eq!(held.quads.len(), 2);
+        let up = held
+            .quads
+            .iter()
+            .find(|q| q.normal == [0.0, 1.0, 0.0])
+            .unwrap();
+        assert!(up.corners.iter().all(|c| (c[1] - 10.0 / 16.0).abs() < 1e-4));
+        assert!(
+            up.uv
+                .iter()
+                .all(|uv| (39.0..=41.0).contains(&uv[0]) && (70.0..=72.0).contains(&uv[1]))
+        );
+        let none = set.held_model(model, &|_| None);
+        assert!(none.quads.is_empty());
     }
 
     #[test]

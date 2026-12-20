@@ -1,0 +1,681 @@
+import { Theme, ThemeArt, ThemeParticles, ParticleShape, Drift, UiSound } from "theme.slint";
+import { PlayState } from "pages/play.slint";
+import { SettingsState } from "pages/settings.slint";
+import { FigureLayer } from "figures.slint";
+import { StudioPart, StudioPick, PickZone, PickRect, StudioLayers } from "pick.slint";
+import { SafeZone, Snapping } from "snap.slint";
+import { StudioCompare } from "studio_compare.slint";
+
+// The game's title screen with a launcher theme, rebuilt from the game's own code so the Theme Studio can show it
+// live: the layout of `Menu::title_layout` and `Menu::items`, the drawing of `Menu::draw` (`Page::Title`), the
+// theme parts of `launcher_look.rs` and the particles of `theme_particles.rs` (all in `crates/mako-client`). The
+// game's window is 1920 x 1080 at its automatic GUI scale 4, so 480 x 270 GUI units; `u` is one GUI unit here.
+// Only plain shapes and the theme's own pictures: no Minecraft textures.
+
+/// The game's icon glyphs (`mod_menu::Glyph`), drawn as plain strokes.
+component Glyph inherits Path {
+    in property <string> icon;
+    in property <color> tint;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: root.icon;
+    stroke: root.tint;
+    stroke-width: root.width / 8;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+}
+
+/// The modern title button's glass (`menu.rs` `glass`): dark, with the theme's accent as the edge under the
+/// pointer and the theme's corner radius at half size.
+component Glass inherits Rectangle {
+    in property <length> u;
+    in property <length> corner;
+    in property <bool> hover;
+    border-radius: root.corner;
+    background: root.hover ? #262a33d1 : #0b0d11a8;
+    border-width: 0.8 * root.u;
+    border-color: root.hover ? Theme.accent : #ffffff24;
+}
+
+/// Singleplayer, Multiplayer, Store and Themes (`main_button`).
+component MainButton inherits Rectangle {
+    in property <length> u;
+    in property <length> corner;
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> store;
+    property <bool> hover: touch.has-hover;
+
+    Glass {
+        u: root.u;
+        corner: root.corner;
+        hover: root.hover;
+    }
+    // The Store button's gold edge (`coin_pill::GOLD`).
+    if root.store: Rectangle {
+        border-radius: 2 * root.u;
+        border-width: 1 * root.u;
+        border-color: root.hover ? #f5c542 : #f5c542cc;
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 7 * root.u;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                width: 11.2 * root.u;
+                height: 11.2 * root.u;
+                icon: root.icon;
+                tint: root.hover ? white : #ffffffe6;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.hover ? white : #ffffffe6;
+            font-size: 8 * root.u;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+    PickZone {
+        part: StudioPart.accent;
+        level: 3;
+    }
+}
+
+/// Mods, Locker, Options and Quit in the bar at the bottom (`bar_button`), with the game's tooltip above it.
+component BarButton inherits Rectangle {
+    in property <length> u;
+    in property <length> corner;
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> danger;
+    /// The safe-area slot, or -1.
+    in property <int> safe-slot: -1;
+    property <bool> hover: touch.has-hover;
+
+    if !(root.hover && root.danger): Glass {
+        u: root.u;
+        corner: root.corner;
+        hover: root.hover;
+    }
+    if root.hover && root.danger: Rectangle {
+        border-radius: root.corner;
+        background: #e5484dd9;
+    }
+    Glyph {
+        width: 12 * root.u;
+        height: 12 * root.u;
+        icon: root.icon;
+        tint: root.hover ? white : #ffffffd9;
+    }
+    if root.hover: Rectangle {
+        width: tip.preferred-width + 10 * root.u;
+        height: 13 * root.u;
+        x: (parent.width - self.width) / 2;
+        y: -self.height - 5 * root.u;
+        border-radius: 4 * root.u;
+        background: #08090ceb;
+        border-width: 0.7 * root.u;
+        border-color: #ffffff2e;
+        tip := Text {
+            text: root.label;
+            color: white;
+            font-size: 6 * root.u;
+            font-weight: Theme.semibold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+    PickZone {
+        part: StudioPart.accent;
+        level: 3;
+    }
+    if root.safe-slot >= 0: SafeZone {
+        slot: root.safe-slot;
+    }
+}
+
+/// One particle as the game moves and draws it (`theme_particles::draw`): the same pool and clock as the
+/// launcher's, the game's own motion, fades and sizes. Covers the screen.
+component GameParticle inherits Rectangle {
+    in property <Drift> drift;
+    /// Seconds.
+    in property <float> clock;
+    in property <length> u;
+    /// The game grows particles with its window from a 780 unit high launcher.
+    in property <float> grow;
+
+    property <ParticleShape> shape: ThemeParticles.shape;
+    property <float> p: mod(root.clock * ThemeParticles.speed + root.drift.offset, root.drift.seconds) / root.drift.seconds;
+    property <float> a: (root.drift.x * 7.31 + root.drift.y * 3.17) - floor(root.drift.x * 7.31 + root.drift.y * 3.17);
+    property <float> b: root.drift.seconds * 0.613 - floor(root.drift.seconds * 0.613);
+    property <length> size: root.drift.size * root.grow * root.u;
+    property <length> cx: root.drift.x * root.width + root.drift.sway * root.grow * root.u * sin((root.p * 2 + root.drift.y) * 360deg);
+    property <length> travel: root.height + 4 * root.size;
+    property <length> fall-y: -2 * root.size + root.travel * root.p;
+    property <length> rise-y: root.height + 2 * root.size - root.travel * root.p;
+    property <float> fade: root.p < 0.1 ? min(root.p / 0.02, 1) : root.p < 0.85 ? 1 : (1 - root.p) / 0.15;
+
+    if root.shape == ParticleShape.petals: Path {
+        property <float> tumble: cos((root.p * (2 + 2 * root.a) + root.b) * 360deg);
+        property <float> sign: root.b < 0.5 ? 1 : -1;
+        width: root.size * 0.8 * (0.35 + 0.65 * abs(self.tumble));
+        height: root.size;
+        x: root.cx - self.width / 2;
+        y: root.fall-y - self.height / 2;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        // The game's petal is a slim leaf in its quad.
+        commands: "M5 0 C7.6 3 7.6 7 5 10 C2.4 7 2.4 3 5 0 Z";
+        fill: ThemeParticles.color.with-alpha((0.6 + 0.35 * root.b) * root.fade);
+        transform-rotation: (root.a + (root.p * (1 + 2 * root.b) + root.a) * self.sign) * 360deg
+            + 0.35 * 57.29578deg * cos((root.p * 2 + root.drift.y) * 360deg);
+    }
+
+    if root.shape == ParticleShape.snow: Rectangle {
+        width: root.size;
+        height: root.size;
+        x: root.cx - self.width / 2;
+        y: root.fall-y - self.height / 2;
+        border-radius: self.width / 2;
+        background: ThemeParticles.color.with-alpha((0.55 + 0.4 * root.a) * root.fade);
+    }
+
+    if root.shape == ParticleShape.stars: Path {
+        property <float> twinkle: 0.5 + 0.5 * sin((root.p + root.drift.y) * 360deg);
+        width: root.size * 1.6 * (0.6 + 0.4 * self.twinkle);
+        height: self.width;
+        x: root.drift.x * root.width - self.width / 2;
+        y: root.drift.y * root.height - self.height / 2;
+        viewbox-width: 2;
+        viewbox-height: 2;
+        commands: "M1 0 L1.25 0.75 L2 1 L1.25 1.25 L1 2 L0.75 1.25 L0 1 L0.75 0.75 Z";
+        fill: ThemeParticles.color.with-alpha(0.15 + 0.85 * self.twinkle);
+        transform-rotation: 0.2 * 57.29578deg * sin((root.p + root.a) * 360deg);
+    }
+
+    if root.shape == ParticleShape.lilies: Path {
+        width: root.size;
+        height: root.size;
+        x: root.cx - self.width / 2;
+        y: root.rise-y - self.height / 2;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M5 1 C7 4 7 8 5 10 C3 8 3 4 5 1 Z M0.5 3 C3 5 4 8 5 10 C2 10 0 7 0.5 3 Z M9.5 3 C7 5 6 8 5 10 C8 10 10 7 9.5 3 Z";
+        fill: ThemeParticles.color.with-alpha((0.6 + 0.3 * root.b) * root.fade);
+        transform-rotation: 0.25 * 57.29578deg * sin((root.p * 1.5 + root.a) * 360deg);
+    }
+
+    if root.shape == ParticleShape.bubbles: Rectangle {
+        property <float> wobble: 1 + 0.06 * sin((root.p * 9 + root.a) * 360deg);
+        width: root.size * self.wobble;
+        height: root.size / self.wobble;
+        x: root.cx - self.width / 2;
+        y: root.rise-y - self.height / 2;
+        border-radius: min(self.width, self.height) / 2;
+        border-width: max(1px, 0.12 * root.size);
+        border-color: ThemeParticles.color.with-alpha((0.6 + 0.3 * root.b) * root.fade);
+        background: ThemeParticles.color.with-alpha(0.15 * (0.6 + 0.3 * root.b) * root.fade);
+    }
+}
+
+/// The game's brand lockup (`brand::lockup`): the shark mark and MAKO CLIENT in the brand font, with the game's
+/// one-unit shadow. `size` is the logo size in GUI units.
+component BrandLockup inherits Rectangle {
+    in property <length> u;
+    in property <float> size;
+    in property <color> body: #eef4fa;
+    in property <color> word: #5aa2ff;
+    in property <bool> shadow;
+    property <length> mark-h: root.size * 1.45 * root.u;
+    property <length> line: root.size * 1.5 * root.u;
+    out property <length> natural-width: root.mark-h * 1.5298 + 0.5 * root.size * root.u + mako.preferred-width + client.preferred-width;
+    out property <length> natural-height: max(root.mark-h, root.line);
+
+    if !root.shadow: Image {
+        x: 0;
+        y: (root.natural-height - root.mark-h) / 2;
+        width: root.mark-h * 1.5298;
+        height: root.mark-h;
+        source: @image-url("../../../launcher/assets/mark.svg");
+    }
+    if root.shadow: Image {
+        x: 0;
+        y: (root.natural-height - root.mark-h) / 2;
+        width: root.mark-h * 1.5298;
+        height: root.mark-h;
+        source: @image-url("../../../launcher/assets/mark.svg");
+        colorize: root.body;
+    }
+    mako := Text {
+        x: root.mark-h * 1.5298 + 0.5 * root.size * root.u;
+        y: (root.natural-height - root.line) / 2;
+        height: root.line;
+        text: "MAKO ";
+        color: root.body;
+        font-family: Theme.brand-font;
+        font-size: root.size * root.u;
+        font-weight: Theme.bold;
+        letter-spacing: 0.16 * root.size * root.u;
+        vertical-alignment: center;
+    }
+    client := Text {
+        x: mako.x + mako.preferred-width;
+        y: mako.y;
+        height: root.line;
+        text: "CLIENT";
+        color: root.word;
+        font-family: Theme.brand-font;
+        font-size: root.size * root.u;
+        font-weight: Theme.bold;
+        letter-spacing: 0.16 * root.size * root.u;
+        vertical-alignment: center;
+    }
+}
+
+/// One note at the bottom (version, not affiliated), with the small shade the picture needs behind it.
+component Note inherits Rectangle {
+    in property <length> u;
+    in property <string> text;
+    /// The safe-area slot, or -1.
+    in property <int> safe-slot: -1;
+    width: label.preferred-width;
+    height: 5.5 * 1.5 * root.u;
+
+    if ThemeArt.game-footer-scrim > 0: Rectangle {
+        x: -3 * root.u;
+        y: -1 * root.u;
+        width: parent.width + 6 * root.u;
+        height: parent.height + 2 * root.u;
+        border-radius: 3 * root.u;
+        background: ThemeArt.game-footer-dark ? #f5f8fcdb : #0a0d12db;
+    }
+    label := Text {
+        text: root.text;
+        color: (ThemeArt.custom-text ? ThemeArt.custom-colour : ThemeArt.game-footer-dark ? #0b0f14 : #f5f8fc).with-alpha(0.8);
+        font-size: 5.5 * root.u;
+        vertical-alignment: center;
+    }
+    PickZone {
+        part: StudioPart.text;
+        level: 2;
+    }
+    if root.safe-slot >= 0: SafeZone {
+        slot: root.safe-slot;
+    }
+}
+
+/// The game's title screen with the theme, fitted into the preview at 16:9. While `picking`, a click picks the
+/// part under the pointer (`StudioPick`), as on the launcher preview.
+export component GamePreview inherits Rectangle {
+    in property <bool> picking;
+    callback picked(StudioPart);
+    // The game's window in GUI units (1920 x 1080 at GUI scale 4).
+    property <float> gw: 480;
+    property <float> gh: 270;
+    property <length> screen-width: min(root.width, root.height * root.gw / root.gh);
+    /// One GUI unit.
+    property <length> u: root.screen-width / root.gw;
+    /// The preview's size against the game's 1920 pixel wide window.
+    out property <float> k: root.screen-width / 1920px;
+
+    // `Menu::title_layout` with the account chip shown (the game started from the launcher) and the modern
+    // buttons, which a theme with a corner radius always gets (`Menu::set_button_style`).
+    property <float> top: 6 + 28 + 4;
+    property <float> bar-top: floor(root.gh - 12 - 24);
+    property <float> room: root.gh - 12 - 24 - 8 - root.top - (3 * 26 + 2 * 6);
+    property <float> fitted: min((root.room - 16 - 8) / 1.5, 26);
+    property <float> logo-size: root.fitted >= 8 ? root.fitted : 0;
+    property <float> logo-room: root.logo-size > 0 ? root.logo-size * 1.5 + 16 : 0;
+    property <float> logo-top: root.top + max((root.room - root.logo-room) * 0.45, 0);
+    property <float> buttons-top: floor(root.logo-top + root.logo-room);
+    property <float> buttons-width: max(0, min(root.gw - 24, 230));
+    property <float> left: root.gw / 2 - root.buttons-width / 2;
+    property <float> half: (root.buttons-width - 6) / 2;
+    /// The theme's corner radius at half size, at most 12 (`Menu::look_radius`).
+    property <length> corner: max(0, min(12, Theme.radius / 1px * 0.5)) * root.u;
+    property <float> clock;
+
+    changed picking => {
+        StudioPick.on = root.picking;
+        if !root.picking {
+            StudioPick.clear();
+        }
+    }
+    init => {
+        StudioPick.on = root.picking;
+        Snapping.tracking = true;
+    }
+
+    // The window's shadow under the screen.
+    Rectangle {
+        x: screen.x;
+        y: screen.y;
+        width: screen.width;
+        height: screen.height;
+        background: #111317;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+    }
+
+    screen := Rectangle {
+        x: (root.width - root.screen-width) / 2;
+        y: 0;
+        width: root.screen-width;
+        height: root.screen-width * root.gh / root.gw;
+        clip: true;
+        background: #111317;
+
+        // The theme's picture with its dim in the game's window colour (`draw_look_background`).
+        if ThemeArt.has-background && !ThemeArt.has-video && !StudioLayers.hides(StudioPart.background, -1): Image {
+            width: parent.width;
+            height: parent.height;
+            source: ThemeArt.background;
+            image-fit: ThemeArt.background-contain ? ImageFit.contain : ImageFit.cover;
+        }
+        if ThemeArt.has-background && !ThemeArt.has-video && !StudioLayers.hides(StudioPart.background, -1): Rectangle {
+            background: #111317.with-alpha(ThemeArt.dim);
+        }
+        PickZone {
+            part: StudioPart.background;
+        }
+
+        // 25 updates a second while the studio is in use, none while it is in the background.
+        if ThemeParticles.shape != ParticleShape.none && !StudioLayers.hides(StudioPart.particles, -1): Rectangle {
+            Timer {
+                interval: 40ms;
+                running: PlayState.scene-awake;
+                triggered => { root.clock = animation-tick() / 1s; }
+            }
+            for drift in ThemeParticles.drifts: GameParticle {
+                width: parent.width;
+                height: parent.height;
+                drift: drift;
+                clock: root.clock;
+                u: root.u;
+                grow: max(0.6, min(3, root.gh / 780));
+            }
+        }
+
+        PickZone {
+            part: StudioPart.particles;
+            pickable: false;
+        }
+
+        // Placed figures, as fractions of the whole window (`draw_look_figure`); they drag and resize here too.
+        if ThemeArt.figures.length > 0: FigureLayer {
+            width: parent.width;
+            height: parent.height;
+            editable: true;
+            scene: 1;
+        }
+        // The older single figure, only without placed ones (`draw_look_art`).
+        if ThemeArt.has-art && ThemeArt.figures.length == 0: Image {
+            property <length> wanted: min(parent.height * 0.78 * ThemeArt.art-scale, parent.height);
+            property <float> aspect: ThemeArt.art.width / max(1, ThemeArt.art.height);
+            width: min(self.wanted * self.aspect, parent.width * 0.45);
+            height: self.width / max(0.01, self.aspect);
+            x: ThemeArt.art-left ? parent.width * 0.02 : parent.width * 0.98 - self.width;
+            y: parent.height - self.height;
+            source: ThemeArt.art;
+            opacity: ThemeArt.art-opacity;
+        }
+
+        // The theme's logo, or the brand lockup with a soft dark glow where the picture is light.
+        if root.logo-size > 0 && ThemeArt.has-logo && !StudioLayers.hides(StudioPart.logo, -1): Image {
+            property <float> aspect: ThemeArt.logo.width / max(1, ThemeArt.logo.height);
+            property <length> full: root.logo-size * 1.5 * root.u;
+            height: min(self.full, (root.gw - 24) * root.u / max(0.01, self.aspect));
+            width: self.height * self.aspect;
+            x: (parent.width - self.width) / 2;
+            y: root.logo-top * root.u + (self.full - self.height) / 2;
+            source: ThemeArt.logo;
+
+            PickZone {
+                part: StudioPart.logo;
+                level: 2;
+            }
+            SafeZone {
+                slot: 16;
+            }
+        }
+        if root.logo-size > 0 && !ThemeArt.has-logo: brand := Rectangle {
+            property <length> full: root.logo-size * 1.5 * root.u;
+            property <float> strength: max(0, min(0.45, ThemeArt.game-logo-scrim * 0.6));
+            property <length> feather: max(8, min(40, lockup.natural-height / root.u * 0.6)) * root.u;
+            width: lockup.natural-width;
+            height: lockup.natural-height;
+            x: (parent.width - self.width) / 2;
+            y: root.logo-top * root.u + (self.full - self.height) / 2;
+
+            if brand.strength > 0.01: Rectangle {
+                x: -brand.feather * 0.2;
+                width: brand.width + brand.feather * 0.4;
+                border-radius: self.height / 2;
+                // The game's `soft_rect` fades out past the edge; a wide shadow around a fainter core comes close.
+                background: #05070a.with-alpha(brand.strength * 0.6);
+                drop-shadow-color: #05070a.with-alpha(brand.strength);
+                drop-shadow-blur: brand.feather * 2;
+            }
+            BrandLockup {
+                x: 1 * root.u;
+                y: 1 * root.u;
+                u: root.u;
+                size: root.logo-size;
+                body: #0000008c;
+                word: #0000008c;
+                shadow: true;
+            }
+            lockup := BrandLockup {
+                u: root.u;
+                size: root.logo-size;
+            }
+            PickZone {
+                part: StudioPart.logo;
+                level: 2;
+            }
+            SafeZone {
+                slot: 16;
+            }
+        }
+
+        // The account chip in the top right (`profile_chip`), a plain square for the head.
+        Rectangle {
+            width: (6 + 16 + 6 + 6 * 6 + 6 + 7 + 10) * root.u;
+            height: 28 * root.u;
+            x: parent.width - 6 * root.u - self.width;
+            y: 6 * root.u;
+            border-radius: 14 * root.u;
+            background: #111317b8;
+            border-width: 1 * root.u;
+            border-color: #ffffff3d;
+            Rectangle {
+                x: 6 * root.u;
+                width: 16 * root.u;
+                height: 16 * root.u;
+                border-radius: 3 * root.u;
+                background: #3a404a;
+            }
+            Text {
+                x: 28 * root.u;
+                text: "Player";
+                color: white;
+                font-size: 7 * root.u;
+                vertical-alignment: center;
+            }
+            Glyph {
+                x: parent.width - 17 * root.u;
+                width: 7 * root.u;
+                height: 7 * root.u;
+                icon: "M5 9l7 7 7-7";
+                tint: #ffffff8c;
+            }
+            SafeZone {
+                slot: 24;
+            }
+        }
+
+        single := MainButton {
+            x: root.left * root.u;
+            y: root.buttons-top * root.u;
+            width: root.buttons-width * root.u;
+            height: 26 * root.u;
+            u: root.u;
+            corner: root.corner;
+            label: "Singleplayer";
+            icon: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0";
+        }
+        MainButton {
+            x: root.left * root.u;
+            y: (root.buttons-top + 32) * root.u;
+            width: root.buttons-width * root.u;
+            height: 26 * root.u;
+            u: root.u;
+            corner: root.corner;
+            label: "Multiplayer";
+            icon: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a6 6 0 0 1 4 7";
+        }
+        store-button := MainButton {
+            x: root.left * root.u;
+            y: (root.buttons-top + 64) * root.u;
+            width: root.half * root.u;
+            height: 26 * root.u;
+            u: root.u;
+            corner: root.corner;
+            label: "Store";
+            store: true;
+            icon: "M3 4h2l2.5 11h10.5l2.5-8H6.5M9 20h.01M18 20h.01";
+        }
+        MainButton {
+            x: (root.left + root.buttons-width - root.half) * root.u;
+            y: (root.buttons-top + 64) * root.u;
+            width: root.half * root.u;
+            height: 26 * root.u;
+            u: root.u;
+            corner: root.corner;
+            label: "Themes";
+            icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1.2 1.3-2.3-.8-1.2 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 11h.01M10 7h.01M15 7.5h.01";
+        }
+
+        // The button stack as one box, from the first button to the last row.
+        SafeZone {
+            x: single.x;
+            y: single.y;
+            width: single.width;
+            height: store-button.y + store-button.height - single.y;
+            slot: 17;
+        }
+
+        for item[i] in [
+            { label: "Mods", icon: "M4 4h6v6H4zM4 14h6v6H4zM14 14h6v6h-6zM17 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },
+            { label: "Locker", icon: "M8 3L3 6l2 4 3-1v12h8V9l3 1 2-4-5-3c-.6 1.5-2 2.5-4 2.5S8.6 4.5 8 3z" },
+            { label: "Options", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" },
+            { label: "Quit Game", icon: "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" },
+        ]: BarButton {
+            x: (root.gw / 2 - (4 * 24 + 3 * 8) / 2 + i * (24 + 8)) * root.u;
+            y: root.bar-top * root.u;
+            width: 24 * root.u;
+            height: 24 * root.u;
+            u: root.u;
+            corner: root.corner;
+            label: item.label;
+            icon: item.icon;
+            danger: i == 3;
+            safe-slot: 18 + i;
+        }
+
+        Note {
+            x: 6 * root.u;
+            y: (root.gh - 3 - 5.5 * 1.5) * root.u;
+            u: root.u;
+            text: "Mako Client " + PlayState.version;
+            safe-slot: 22;
+        }
+        Note {
+            x: parent.width - 6 * root.u - self.width;
+            y: (root.gh - 3 - 5.5 * 1.5) * root.u;
+            u: root.u;
+            text: "Not affiliated with Mojang or Microsoft";
+            safe-slot: 23;
+        }
+
+        if root.picking: TouchArea {
+            mouse-cursor: crosshair;
+            changed mouse-x => { screen.track(self.mouse-x, self.mouse-y); }
+            changed mouse-y => { screen.track(self.mouse-x, self.mouse-y); }
+            changed has-hover => {
+                if !self.has-hover {
+                    StudioPick.px = -1px;
+                    StudioPick.py = -1px;
+                    StudioPick.clear();
+                }
+            }
+            clicked => {
+                if StudioPick.hovered == StudioPart.figure {
+                    SettingsState.figure-selected = StudioPick.hovered-index;
+                }
+                if StudioPick.hovered != StudioPart.none {
+                    StudioLayers.select(StudioPick.hovered, StudioPick.hovered-index);
+                    UiSound.click();
+                    root.picked(StudioPick.hovered);
+                }
+            }
+            scroll-event(event) => { accept }
+        }
+
+        function track(x: length, y: length) {
+            StudioPick.px = self.absolute-position.x + x;
+            StudioPick.py = self.absolute-position.y + y;
+        }
+
+        // The part under the pointer, outlined and named, as on the launcher preview.
+        if root.picking && !StudioCompare.capturing && StudioPick.hovered != StudioPart.none: Rectangle {
+            property <PickRect> r: StudioPick.hovered-rect;
+            x: self.r.x - screen.absolute-position.x;
+            y: self.r.y - screen.absolute-position.y;
+            width: self.r.width;
+            height: self.r.height;
+            border-width: 2px;
+            border-color: #3d9bff;
+            background: #3d9bff1f;
+            border-radius: 3px;
+
+            Rectangle {
+                x: 0;
+                y: parent.y > 2 * Theme.rem ? -self.height - 4px : parent.height + 4px;
+                width: name.preferred-width + Theme.rem;
+                height: 1.625 * Theme.rem;
+                border-radius: 4px;
+                background: #3d9bff;
+
+                name := Text {
+                    x: 0.5 * Theme.rem;
+                    height: parent.height;
+                    text: StudioPick.label(StudioPick.hovered) + " · click to edit";
+                    color: white;
+                    font-size: 0.8125 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.frame-edge;
+        }
+    }
+}

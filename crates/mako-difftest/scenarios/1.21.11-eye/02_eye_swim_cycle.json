@@ -1,0 +1,111 @@
+{
+ "name": "eye_swim_cycle",
+ "start": {
+  "x": 0.5,
+  "y": 5,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "swim": true,
+ "fall": true,
+ "camera_eye": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    26
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    8,
+    26
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    8,
+    26
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    6,
+    25
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    9,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    26
+   ],
+   "to": [
+    4,
+    9,
+    26
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": "R"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "WR"
+  }
+ ]
+}

@@ -1,0 +1,106 @@
+name: Shot scenarios
+
+# Renders our 1.21.11 dev client on shot scenarios (crates/mako-difftest/scenarios/<dir>/<name>.json)
+# under lavapipe, so the frames can be compared with the real client's frames of an oracle run
+# without the busy Proxmox runner. The player name comes from a real run's state.json.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario_dir:
+        description: Directory name under crates/mako-difftest/scenarios
+        required: true
+      scenarios:
+        description: Scenario names without .json, separated by spaces
+        required: true
+      state_run:
+        description: Oracle run id whose screenshots hold a state.json (gives the player name)
+        required: true
+      env:
+        description: Optional MAKO_* variables for the client, for example "MAKO_BOW_POSE=0,0,0,0,0,0", separated by spaces
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: shot-scenarios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p mako-client --features mako-client/dev
+      - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
+        run: MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Block and item reports from Mojang's data generator (the client reads block states from them)
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
+          mkdir -p "$work" "$reports"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+          curl -fsSL "$meta" -o "$work/version.json"
+          read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json")
+          curl -fsSL "$url" -o "$work/server.jar"
+          echo "$sha  $work/server.jar" | sha1sum -c -
+          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
+          cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
+      - name: Player name from the real run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_RUN: ${{ inputs.state_run }}
+        run: |
+          set -euo pipefail
+          case "$STATE_RUN" in ''|*[!0-9]*) echo "state_run must be a number"; exit 1 ;; esac
+          mkdir -p real
+          gh run download "$STATE_RUN" -D real --repo "$GITHUB_REPOSITORY"
+          state="$(find real -name '*.state.json' -print -quit)"
+          [ -n "$state" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
+          echo "STATE_DIR=$(dirname "$state")" >> "$GITHUB_ENV"
+      - name: Render
+        shell: bash
+        env:
+          WGPU_BACKEND: vulkan
+          DIR: ${{ inputs.scenario_dir }}
+          NAMES: ${{ inputs.scenarios }}
+          EXTRA: ${{ inputs.env }}
+        run: |
+          set -u
+          icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+          export VK_ICD_FILENAMES="$icd" VK_DRIVER_FILES="$icd" MAKO_MINECRAFT_DIR="$HOME/.minecraft"
+          case "$DIR" in *[!A-Za-z0-9._-]*|*..*) echo "bad scenario_dir"; exit 1 ;; esac
+          for pair in $EXTRA; do
+            case "$pair" in MAKO_[A-Z0-9_]*=[A-Za-z0-9.,:_+-]*) export "$pair" ;; *) echo "bad env $pair"; exit 1 ;; esac
+          done
+          name="$(python3 -c "import json,glob,sys;print(json.load(open(glob.glob(sys.argv[1]+'/*.state.json')[0]))['name'])" "$STATE_DIR")"
+          mkdir -p out
+          port=26000
+          for sc in $NAMES; do
+            case "$sc" in *[!A-Za-z0-9._-]*) echo "bad name $sc"; continue ;; esac
+            port=$((port+1))
+            echo "== $sc"
+            MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" MAKO_SHOT_STATE="$STATE_DIR" \
+              timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || echo "exit $?"
+          done
+          find out -maxdepth 2 | sort | sed -n 1,50p
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shot-scenarios-${{ github.run_id }}
+          path: out/
+          retention-days: 7

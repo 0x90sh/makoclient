@@ -1,0 +1,69 @@
+{
+ "name": "arrow_wall",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:arrow",
+   "count": 64
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    21
+   ],
+   "to": [
+    8,
+    16,
+    21
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": 0
+  },
+  {
+   "ticks": 90,
+   "keys": "",
+   "pitch": 0
+  }
+ ]
+}

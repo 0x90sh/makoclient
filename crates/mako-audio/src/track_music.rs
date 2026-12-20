@@ -124,6 +124,11 @@ impl TrackMusic {
         self.gain
     }
 
+    /// Ticks left before the next track starts.
+    pub fn wait(&self) -> i32 {
+        self.countdown
+    }
+
     pub fn playing(&self) -> Option<&'static str> {
         self.playing
     }

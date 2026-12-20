@@ -1,0 +1,313 @@
+{
+ "name": "adv_tooltips",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only mako:one/root",
+    "advancement grant @a only mako:one/a",
+    "advancement grant @a only mako:two/root",
+    "advancement grant @a only mako:three/root",
+    "advancement grant @a only mako:two/a",
+    "advancement grant @a only mako:two/b",
+    "advancement grant @a only mako:two/c",
+    "advancement grant @a only mako:two/d"
+   ]
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/root",
+    "title": "Alpha",
+    "description": "First tab",
+    "item": "minecraft:stone",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "background": "stone"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/a",
+    "title": "Iron Thing",
+    "description": "Do the first thing",
+    "item": "minecraft:iron_ingot",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "parent": "mako:one/root"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/b",
+    "title": "Shiny",
+    "description": "Find a shiny",
+    "item": "minecraft:diamond",
+    "x": 2,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:one/a",
+    "frame": "goal"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:one/c",
+    "title": "Feast",
+    "description": "Eat well",
+    "item": "minecraft:golden_apple",
+    "x": 3,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:one/b",
+    "frame": "challenge"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:three/root",
+    "title": "Gamma",
+    "description": "Third tab",
+    "item": "minecraft:end_stone",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "background": "end"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:three/a",
+    "title": "Pearl",
+    "description": "Throw it",
+    "item": "minecraft:ender_pearl",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:three/root"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/root",
+    "title": "Beta",
+    "description": "Second tab",
+    "item": "minecraft:netherrack",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "background": "nether"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/a",
+    "title": "Rods",
+    "description": "Collect a rod",
+    "item": "minecraft:blaze_rod",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "parent": "mako:two/root"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/b",
+    "title": "Medium title here",
+    "description": "Short",
+    "item": "minecraft:gold_ingot",
+    "x": 2,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "parent": "mako:two/a"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/c",
+    "title": "T",
+    "description": "A long description that has to wrap onto several lines for sure, really",
+    "item": "minecraft:emerald",
+    "x": 3,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "parent": "mako:two/b"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/d",
+    "title": "A very long advancement title here",
+    "description": "x",
+    "item": "minecraft:redstone",
+    "x": 4,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "parent": "mako:two/c"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "mako:two/e",
+    "title": "Two steps",
+    "description": "Needs two criteria",
+    "item": "minecraft:coal",
+    "x": 5,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "mako:two/d"
+   }
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -150.0,
+    "y": 200.0
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -49.0,
+    "y": 38.0
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -49.0,
+    "y": 38.0
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -12.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 15.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 310,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 43.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 420,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 71.5,
+    "y": 122.5
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "beta"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "tip_b"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "tip_c"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "tip_d"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "tip_e"
+  }
+ ],
+ "received_wire": true
+}

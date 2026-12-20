@@ -144,8 +144,17 @@ pub struct ModConfig {
     pub button_style: ButtonStyle,
     pub wallpaper: Wallpaper,
     pub accent: u32,
+    /// The title screen and menus show the theme chosen in the launcher (its picture, figure, logo and colours)
+    /// instead of `menu_theme`. On by default; picking a built-in theme in the game turns it off.
+    pub launcher_theme: bool,
+    /// A `.makotheme` from the game's themes folder applied in the game, whose pictures and colours the title
+    /// screen and menus show (before the launcher's theme). A plain file name.
+    theme_file: Option<String>,
     pub panel_opacity: f32,
     pub gui_height: GuiHeight,
+    /// The in-game HUD colours of the theme on screen. Never saved: the game sets it from the theme file when
+    /// one loads, and it stays empty (everything as it is) without a theme.
+    pub hud_theme: crate::HudColors,
     peakstone_placements: BTreeMap<String, Placement>,
 }
 
@@ -303,8 +312,11 @@ impl Default for ModConfig {
             button_style: ButtonStyle::default(),
             wallpaper: Wallpaper::default(),
             accent: DEFAULT_ACCENT,
+            launcher_theme: true,
+            theme_file: None,
             panel_opacity: 0.0,
             gui_height: GuiHeight::default(),
+            hud_theme: crate::HudColors::default(),
             peakstone_placements: BTreeMap::new(),
         }
     }
@@ -456,6 +468,26 @@ impl ModConfig {
         BUILTIN.iter().position(|m| m.id == id)
     }
 
+    /// The theme file applied in the game whose pictures show, if any.
+    pub fn theme_file(&self) -> Option<&str> {
+        self.theme_file.as_deref()
+    }
+
+    /// Keeps a plain `.makotheme` file name (no folders, no hidden files); anything else clears it.
+    pub fn set_theme_file(&mut self, name: Option<&str>) {
+        self.theme_file = name
+            .filter(|name| {
+                name.len() <= 128
+                    && name.len() > ".makotheme".len()
+                    && name.to_ascii_lowercase().ends_with(".makotheme")
+                    && !name.starts_with('.')
+                    && !name.contains(['/', '\\', ':'])
+                    && !name.contains("..")
+                    && !name.chars().any(char::is_control)
+            })
+            .map(str::to_owned);
+    }
+
     pub fn from_json(text: &str) -> Result<Self, ConfigError> {
         let root: Value = serde_json::from_str(text)?;
         let root = root.as_object().ok_or(ConfigError::NotObject)?;
@@ -475,6 +507,10 @@ impl ModConfig {
         if let Some(key) = root.get("wallpaper").and_then(Value::as_str) {
             config.wallpaper = Wallpaper::from_key(key).unwrap_or_default();
         }
+        if let Some(on) = root.get("launcher_theme").and_then(Value::as_bool) {
+            config.launcher_theme = on;
+        }
+        config.set_theme_file(root.get("theme_file").and_then(Value::as_str));
         if let Some(accent) = root
             .get("accent")
             .and_then(Value::as_str)
@@ -600,6 +636,10 @@ impl ModConfig {
         root.insert("menu_theme".into(), Value::from(self.menu_theme.name()));
         root.insert("button_style".into(), Value::from(self.button_style.name()));
         root.insert("wallpaper".into(), Value::from(self.wallpaper.key()));
+        root.insert("launcher_theme".into(), Value::from(self.launcher_theme));
+        if let Some(file) = &self.theme_file {
+            root.insert("theme_file".into(), Value::from(file.as_str()));
+        }
         root.insert(
             "accent".into(),
             Value::from(format!("#{:06x}", self.accent & 0xff_ffff)),
@@ -696,6 +736,17 @@ impl ModConfig {
             Some(SettingValue::Color(c)) => c,
             _ => 0xffffffff,
         }
+    }
+
+    /// The player has not changed this setting from its default, so a theme may colour it instead.
+    pub fn is_default(&self, id: &str, key: &str) -> bool {
+        let Some(i) = Self::index(id) else {
+            return true;
+        };
+        let Some((slot, def)) = BUILTIN[i].setting(key) else {
+            return true;
+        };
+        self.states[i].values[slot] == default_value(def.kind)
     }
 
     pub fn set_value(&mut self, id: &str, key: &str, value: SettingValue) -> bool {
@@ -1132,6 +1183,40 @@ mod tests {
     }
 
     #[test]
+    fn an_applied_theme_file_is_kept_by_plain_name_only() {
+        let mut config = ModConfig::default();
+        assert_eq!(config.theme_file(), None);
+        config.set_theme_file(Some("My theme 2.makotheme"));
+        assert_eq!(config.theme_file(), Some("My theme 2.makotheme"));
+        let read = ModConfig::from_json(&config.to_json()).unwrap();
+        assert_eq!(read.theme_file(), Some("My theme 2.makotheme"));
+        for bad in [
+            "../x.makotheme",
+            "a/b.makotheme",
+            "a\\b.makotheme",
+            ".makotheme",
+            "x.txt",
+            "",
+        ] {
+            config.set_theme_file(Some(bad));
+            assert_eq!(config.theme_file(), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn launcher_theme_is_on_by_default_and_saved() {
+        assert!(ModConfig::default().launcher_theme);
+        let off = ModConfig::from_json("{\"launcher_theme\": false}").unwrap();
+        assert!(!off.launcher_theme);
+        assert!(!ModConfig::from_json(&off.to_json()).unwrap().launcher_theme);
+        assert!(
+            ModConfig::from_json("{\"launcher_theme\": 1}")
+                .unwrap()
+                .launcher_theme
+        );
+    }
+
+    #[test]
     fn button_style_defaults_to_vanilla_and_rejects_unknown_names() {
         assert_eq!(ModConfig::default().button_style, ButtonStyle::Vanilla);
         let modern = ModConfig::from_json("{\"button_style\": \"Modern\"}").unwrap();
@@ -1311,6 +1396,15 @@ mod tests {
         assert!(config.favorite(crate::CPS));
         assert!(config.flag(crate::CPS, "right"));
         assert_eq!(config.placement(crate::CPS).map(|p| p.x), Some(0.0));
+    }
+
+    #[test]
+    fn a_setting_is_default_until_the_player_changes_it() {
+        let mut config = ModConfig::default();
+        assert!(config.is_default(crate::FPS, "text_color"));
+        assert!(config.set_value(crate::FPS, "text_color", SettingValue::Color(0x12345600)));
+        assert!(!config.is_default(crate::FPS, "text_color"));
+        assert!(config.is_default(crate::FPS, "background_color"));
     }
 
     #[test]

@@ -1,0 +1,91 @@
+{
+ "name": "mannequins",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:mannequin -4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"a\"],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1},head:{id:\"minecraft:iron_helmet\",count:1}}}",
+    "summon minecraft:mannequin -1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"b\"],pose:\"crouching\",CustomName:\"Manny\",CustomNameVisible:1b}",
+    "summon minecraft:mannequin 1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"c\"],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:mannequin 4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"d\"],pose:\"swimming\"}"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "data merge entity @e[tag=a,limit=1] {pose:\"crouching\"}",
+    "data merge entity @e[tag=b,limit=1] {pose:\"standing\"}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data merge entity @e[tag=a,limit=1] {Fire:200s}",
+    "data merge entity @e[tag=c,limit=1] {Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "effect give @e[tag=b,limit=1] minecraft:invisibility 1000 0 true",
+    "data merge entity @e[tag=d,limit=1] {pose:\"standing\"}"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "item replace entity @e[tag=a,limit=1] weapon.offhand with minecraft:shield",
+    "item replace entity @e[tag=c,limit=1] weapon.mainhand with minecraft:bow"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "data merge entity @e[tag=b,limit=1] {CustomName:\"Other\"}",
+    "effect clear @e[tag=b,limit=1] minecraft:invisibility",
+    "data merge entity @e[tag=a,limit=1] {Fire:0s}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "data merge entity @e[tag=d,limit=1] {pose:\"fall_flying\"}",
+    "data merge entity @e[tag=c,limit=1] {Health:5f}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  }
+ ]
+}

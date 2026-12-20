@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { DialogButton } from "import.slint";
-import { Pressable } from "../pressable.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 
 export struct ApiRow {
     name: string,
@@ -24,7 +24,7 @@ export global QuickSetupState {
     in property <bool> applied;
     in property <string> error;
 
-    /// For Settings -> Performance: the last result ("Vulkan · 1,234 FPS"), whether the Optimize button works and
+    /// For Settings -> Play: the last result ("Vulkan · 1,234 FPS"), whether the Optimize button works and
     /// why not, and the "Not working?" link.
     in property <string> summary;
     in property <bool> can-open;
@@ -116,28 +116,25 @@ export component QuickSetupDialog inherits Rectangle {
         }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                if QuickSetupState.stage == 1 {
-                    QuickSetupState.cancel();
-                } else if QuickSetupState.stage == 0 {
-                    QuickSetupState.later();
-                } else {
-                    QuickSetupState.close();
-                }
-                return accept;
+    FocusTrap {
+        escape => {
+            if QuickSetupState.stage == 1 {
+                QuickSetupState.cancel();
+            } else if QuickSetupState.stage == 0 {
+                QuickSetupState.later();
+            } else {
+                QuickSetupState.close();
             }
-            reject
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
+            // Room between the title bar and the bottom edge; a taller dialog scrolls inside it.
+            property <length> room: root.height - Theme.bar - 2 * Theme.rem;
             width: min(32 * Theme.rem, root.width - 48px);
-            height: content.preferred-height;
+            height: min(content.preferred-height, self.room);
             x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
+            y: Theme.bar + Theme.rem + (self.room - self.height) / 2;
+            clip: true;
             background: Theme.surface;
             border-radius: Theme.radius-lg;
             drop-shadow-color: #0000008c;
@@ -148,12 +145,16 @@ export component QuickSetupDialog inherits Rectangle {
 
             TouchArea { }
 
+            Flickable {
+                content-height: content.preferred-height;
+
             content := VerticalLayout {
+                width: panel.width;
                 padding: 1.5 * Theme.rem;
                 spacing: 1.25 * Theme.rem;
 
-                // Left out in a short window, so the dialog still fits under the title bar.
-                if root.height >= 720px: Image {
+                // Left out in a short window, so the dialog fits under the title bar without scrolling.
+                if root.height >= 900px: Image {
                     height: 4.5 * Theme.rem;
                     source: @image-url("../../../../launcher/assets/mark.svg");
                     image-fit: contain;
@@ -170,14 +171,14 @@ export component QuickSetupDialog inherits Rectangle {
                 if QuickSetupState.stage == 0: VerticalLayout {
                     spacing: 1.25 * Theme.rem;
                     Text {
-                        text: "Pick a mode. Mako tests each graphics API in a full-screen game window and applies the best settings for that mode. It takes about 30 seconds. Close other programs first. Do not touch the keyboard or mouse while it runs. Press Esc to cancel.";
+                        text: "Pick a mode. It takes about 30 seconds in a full-screen test. Close other programs and leave the mouse alone. Esc cancels.";
                         color: Theme.soft;
                         font-size: 0.9375 * Theme.rem;
                         wrap: word-wrap;
                         horizontal-alignment: center;
                     }
                     if QuickSetupState.battery: Text {
-                        text: "Your laptop is on battery. Plug in the charger first, or the results will be too low.";
+                        text: "On battery. Plug in first, or results will be low.";
                         color: Theme.bad-soft;
                         font-size: 0.875 * Theme.rem;
                         wrap: word-wrap;
@@ -331,6 +332,7 @@ export component QuickSetupDialog inherits Rectangle {
                         }
                     }
                 }
+            }
             }
 
             Rectangle {

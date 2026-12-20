@@ -1,0 +1,14 @@
+# Look down and break the block below while standing on it, then fall.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 66 180 205 67 182 stone
+3
+chat /give Bot iron_pickaxe 1
+10
+chat /tp Bot 204.5 68 181.5 -90 90
+40
+1 slot=0
+40 lhold
+40

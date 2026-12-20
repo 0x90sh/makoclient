@@ -1,8 +1,16 @@
 pub mod block_sounds;
 mod block_sounds_data;
+pub mod component_hash;
+pub mod display;
 pub mod entities;
 pub mod inventory;
+pub mod lectern_ui;
+pub mod lid;
+pub mod machine_rules;
+pub mod menu_click;
+pub mod menu_pointer;
 pub mod menus;
+pub mod merchant_ui;
 pub mod motion;
 pub mod registry;
 pub mod sizes;
@@ -26,7 +34,11 @@ pub use inventory::{
     max_stack_size, menu_index_to_player_inventory_slot, player_inventory_slot_to_menu_index,
 };
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
-pub use motion::{EntityPose, Motion, MotionEvent, Motions, TICK_SECONDS, wrap_degrees};
+pub use motion::{
+    AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
+    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, motion_rules_aged,
+    motion_rules_for, vehicle_seat, wrap_degrees,
+};
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
     EntityTypeRegistry, ItemEntry, ItemRegistry, RegistryError, RegistryLookups, ReportNames,
@@ -272,12 +284,16 @@ pub enum BiomeSection {
 
 impl BiomeSection {
     fn from_protocol(section: &ChunkSection) -> Option<Self> {
-        if let Palette::Single(id) = section.biomes.palette {
+        Self::from_container(&section.biomes)
+    }
+
+    fn from_container(container: &mako_protocol::v774::chunk::PalettedContainer) -> Option<Self> {
+        if let Palette::Single(id) = container.palette {
             return Some(Self::Uniform(BiomeId::try_from(id).ok()?));
         }
         let mut biomes = [0; SECTION_BIOMES];
         for (i, slot) in biomes.iter_mut().enumerate() {
-            *slot = BiomeId::try_from(section.biomes.get(i)?).ok()?;
+            *slot = BiomeId::try_from(container.get(i)?).ok()?;
         }
         let first = biomes[0];
         if biomes.iter().all(|&b| b == first) {
@@ -319,6 +335,26 @@ impl LightSection {
                 let byte = arr[i >> 1];
                 if i & 1 == 0 { byte & 0x0f } else { byte >> 4 }
             }
+        }
+    }
+
+    /// Sets one cell, turning a uniform section into an array first.
+    pub fn set(&mut self, x: usize, y: usize, z: usize, level: u8) {
+        let level = level & 15;
+        if let Self::Uniform(v) = *self {
+            if v == level {
+                return;
+            }
+            *self = Self::Array(Box::new([v * 0x11; LIGHT_ARRAY_BYTES]));
+        }
+        if let Self::Array(arr) = self {
+            let i = cell(x & 15, y & 15, z & 15);
+            let byte = &mut arr[i >> 1];
+            *byte = if i & 1 == 0 {
+                (*byte & 0xf0) | level
+            } else {
+                (*byte & 0x0f) | (level << 4)
+            };
         }
     }
 }
@@ -404,6 +440,8 @@ pub struct World {
     pub ui: UiState,
     pub inventory: InventoryState,
     pub registries: RegistryLookups,
+    /// Chests whose lid swings as its own entity: the chunk mesh leaves their lid out.
+    lidless: rustc_hash::FxHashSet<[i32; 3]>,
 }
 
 impl World {
@@ -416,7 +454,21 @@ impl World {
             ui: UiState::default(),
             inventory: InventoryState::default(),
             registries: RegistryLookups::empty(),
+            lidless: Default::default(),
         }
+    }
+
+    /// Marks a chest as drawn without its lid by the chunk mesh (or not), true when that changed.
+    pub fn set_lidless(&mut self, at: [i32; 3], lidless: bool) -> bool {
+        if lidless {
+            self.lidless.insert(at)
+        } else {
+            self.lidless.remove(&at)
+        }
+    }
+
+    pub fn is_lidless(&self, at: [i32; 3]) -> bool {
+        !self.lidless.is_empty() && self.lidless.contains(&at)
     }
 
     pub fn apply_registries(&mut self, session: &ConfiguredSession) -> Result<(), RegistryError> {
@@ -450,6 +502,7 @@ impl World {
     pub fn reset(&mut self, dimension: Dimension) {
         self.dimension = dimension;
         self.columns.clear();
+        self.lidless.clear();
         self.entities.clear();
         self.inventory.open_container = None;
     }
@@ -504,6 +557,26 @@ impl World {
             },
         );
         Ok(())
+    }
+
+    /// Applies a Chunk Biomes packet to the columns that are loaded. Returns their positions.
+    pub fn apply_chunk_biomes(
+        &mut self,
+        packet: &mako_protocol::v774::chunk::ChunkBiomes,
+    ) -> Vec<(i32, i32)> {
+        let mut changed = Vec::new();
+        for chunk in &packet.chunks {
+            let Some(column) = self.columns.get_mut(&(chunk.x, chunk.z)) else {
+                continue;
+            };
+            for (slot, container) in column.biomes.iter_mut().zip(&chunk.biomes) {
+                if let Some(section) = BiomeSection::from_container(container) {
+                    *slot = section;
+                }
+            }
+            changed.push((chunk.x, chunk.z));
+        }
+        changed
     }
 
     #[doc(hidden)]
@@ -584,6 +657,227 @@ impl World {
         )
     }
 
+    /// Recomputes the sky light inside the box `min..=max` (and a ring of `margin` blocks round
+    /// it in x and z) from the blocks `opaque` calls solid: a column with nothing solid above is
+    /// 15, and light spreads sideways and down losing one level per block. The shot harness
+    /// places blocks on the client alone, with no light update from a server; the real client
+    /// then shades whatever stands under a roof. Cells above the box keep their light. Returns
+    /// the sections (block coordinates divided by 16) whose light changed.
+    pub fn relight_sky_box(
+        &mut self,
+        min: [i32; 3],
+        max: [i32; 3],
+        margin: i32,
+        opaque: &dyn Fn(BlockState) -> bool,
+    ) -> Vec<[i32; 3]> {
+        self.relight_sky_box_dimmed(min, max, margin, opaque, &|_| false)
+    }
+
+    /// `relight_sky_box` where `dims` marks blocks (water) that take one level off the straight
+    /// sky light that falls through them.
+    pub fn relight_sky_box_dimmed(
+        &mut self,
+        min: [i32; 3],
+        max: [i32; 3],
+        margin: i32,
+        opaque: &dyn Fn(BlockState) -> bool,
+        dims: &dyn Fn(BlockState) -> bool,
+    ) -> Vec<[i32; 3]> {
+        let (x0, x1) = (min[0] - margin, max[0] + margin);
+        let (z0, z1) = (min[2] - margin, max[2] + margin);
+        let (y0, y1) = (min[1] - 1, max[1] + 16);
+        let (nx, ny, nz) = (
+            (x1 - x0 + 1) as usize,
+            (y1 - y0 + 1) as usize,
+            (z1 - z0 + 1) as usize,
+        );
+        if nx * ny * nz > 8_000_000 {
+            return Vec::new();
+        }
+        let index = |x: usize, y: usize, z: usize| (y * nz + z) * nx + x;
+        let mut level = vec![0u8; nx * ny * nz];
+        let mut solid = vec![false; nx * ny * nz];
+        let mut queue = std::collections::VecDeque::new();
+        for z in 0..nz {
+            for x in 0..nx {
+                let mut open = true;
+                let mut lost = 0u8;
+                for y in (0..ny).rev() {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let state = self.block(at[0], at[1], at[2]);
+                    let blocked = state.is_some_and(opaque);
+                    let i = index(x, y, z);
+                    solid[i] = blocked;
+                    if blocked {
+                        open = false;
+                    } else if open {
+                        if state.is_some_and(dims) {
+                            lost = lost.saturating_add(1);
+                        }
+                        level[i] = 15u8.saturating_sub(lost);
+                        if level[i] > 0 {
+                            queue.push_back((x, y, z));
+                        }
+                    }
+                }
+            }
+        }
+        while let Some((x, y, z)) = queue.pop_front() {
+            let here = level[index(x, y, z)];
+            if here <= 1 {
+                continue;
+            }
+            for (dx, dy, dz) in [
+                (1i32, 0i32, 0i32),
+                (-1, 0, 0),
+                (0, 1, 0),
+                (0, -1, 0),
+                (0, 0, 1),
+                (0, 0, -1),
+            ] {
+                let (Some(nx_), Some(ny_), Some(nz_)) = (
+                    x.checked_add_signed(dx as isize).filter(|v| *v < nx),
+                    y.checked_add_signed(dy as isize).filter(|v| *v < ny),
+                    z.checked_add_signed(dz as isize).filter(|v| *v < nz),
+                ) else {
+                    continue;
+                };
+                let i = index(nx_, ny_, nz_);
+                if !solid[i] && level[i] + 1 < here {
+                    level[i] = here - 1;
+                    queue.push_back((nx_, ny_, nz_));
+                }
+            }
+        }
+        let mut changed = Vec::new();
+        for z in 0..nz {
+            for x in 0..nx {
+                for y in 0..ny {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let Some((section, local_y)) = self.dimension.light_section_index(at[1]) else {
+                        continue;
+                    };
+                    let Some(column) = self.columns.get_mut(&(at[0] >> 4, at[2] >> 4)) else {
+                        continue;
+                    };
+                    let Some(light) = column.sky_light.get_mut(section) else {
+                        continue;
+                    };
+                    let (lx, lz) = ((at[0] & 15) as usize, (at[2] & 15) as usize);
+                    let new = level[index(x, y, z)];
+                    if light.get(lx, local_y, lz) != new {
+                        light.set(lx, local_y, lz, new);
+                        let pos = [at[0] >> 4, at[1] >> 4, at[2] >> 4];
+                        if !changed.contains(&pos) {
+                            changed.push(pos);
+                        }
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    /// Recomputes the block light inside `min..=max` plus `margin` round it, from the light
+    /// `emission` gives each block: sources spread to the six neighbours and lose one level per
+    /// block, solid blocks (`opaque`) stop it. The shot harness places `light` blocks and torches
+    /// on the client alone, with no server light update. Returns the changed sections.
+    pub fn relight_block_box(
+        &mut self,
+        min: [i32; 3],
+        max: [i32; 3],
+        margin: i32,
+        opaque: &dyn Fn(BlockState) -> bool,
+        emission: &dyn Fn(BlockState) -> u8,
+    ) -> Vec<[i32; 3]> {
+        let (x0, x1) = (min[0] - margin, max[0] + margin);
+        let (y0, y1) = (min[1] - margin, max[1] + margin);
+        let (z0, z1) = (min[2] - margin, max[2] + margin);
+        let (nx, ny, nz) = (
+            (x1 - x0 + 1) as usize,
+            (y1 - y0 + 1) as usize,
+            (z1 - z0 + 1) as usize,
+        );
+        if nx * ny * nz > 8_000_000 {
+            return Vec::new();
+        }
+        let index = |x: usize, y: usize, z: usize| (y * nz + z) * nx + x;
+        let mut level = vec![0u8; nx * ny * nz];
+        let mut solid = vec![false; nx * ny * nz];
+        let mut queue = std::collections::VecDeque::new();
+        for y in 0..ny {
+            for z in 0..nz {
+                for x in 0..nx {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let Some(state) = self.block(at[0], at[1], at[2]) else {
+                        continue;
+                    };
+                    let i = index(x, y, z);
+                    solid[i] = opaque(state);
+                    let source = emission(state).min(15);
+                    if source > 0 {
+                        level[i] = source;
+                        queue.push_back((x, y, z));
+                    }
+                }
+            }
+        }
+        while let Some((x, y, z)) = queue.pop_front() {
+            let here = level[index(x, y, z)];
+            if here <= 1 {
+                continue;
+            }
+            for (dx, dy, dz) in [
+                (1i32, 0i32, 0i32),
+                (-1, 0, 0),
+                (0, 1, 0),
+                (0, -1, 0),
+                (0, 0, 1),
+                (0, 0, -1),
+            ] {
+                let (Some(ax), Some(ay), Some(az)) = (
+                    x.checked_add_signed(dx as isize).filter(|v| *v < nx),
+                    y.checked_add_signed(dy as isize).filter(|v| *v < ny),
+                    z.checked_add_signed(dz as isize).filter(|v| *v < nz),
+                ) else {
+                    continue;
+                };
+                let i = index(ax, ay, az);
+                if !solid[i] && level[i] + 1 < here {
+                    level[i] = here - 1;
+                    queue.push_back((ax, ay, az));
+                }
+            }
+        }
+        let mut changed = Vec::new();
+        for z in 0..nz {
+            for x in 0..nx {
+                for y in 0..ny {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let Some((section, local_y)) = self.dimension.light_section_index(at[1]) else {
+                        continue;
+                    };
+                    let Some(column) = self.columns.get_mut(&(at[0] >> 4, at[2] >> 4)) else {
+                        continue;
+                    };
+                    let Some(light) = column.block_light.get_mut(section) else {
+                        continue;
+                    };
+                    let (lx, lz) = ((at[0] & 15) as usize, (at[2] & 15) as usize);
+                    let new = level[index(x, y, z)];
+                    if light.get(lx, local_y, lz) != new {
+                        light.set(lx, local_y, lz, new);
+                        let pos = [at[0] >> 4, at[1] >> 4, at[2] >> 4];
+                        if !changed.contains(&pos) {
+                            changed.push(pos);
+                        }
+                    }
+                }
+            }
+        }
+        changed
+    }
+
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> Option<u8> {
         let (section, local_y) = self.dimension.light_section_index(y)?;
         let column = self.columns.get(&(x >> 4, z >> 4))?;
@@ -600,6 +894,41 @@ impl World {
         column
             .block_entities
             .get(&((x & 15) as u8, y, (z & 15) as u8))
+    }
+
+    /// The block entities within `radius` blocks (horizontally) of `x`, `z`, with their positions.
+    pub fn block_entities_near(
+        &self,
+        x: f64,
+        z: f64,
+        radius: f64,
+    ) -> impl Iterator<Item = ([i32; 3], &BlockEntityEntry)> {
+        let min = (
+            ((x - radius).floor() as i32) >> 4,
+            ((z - radius).floor() as i32) >> 4,
+        );
+        let max = (
+            ((x + radius).floor() as i32) >> 4,
+            ((z + radius).floor() as i32) >> 4,
+        );
+        (min.0..=max.0).flat_map(move |cx| {
+            (min.1..=max.1).flat_map(move |cz| {
+                self.columns
+                    .get(&(cx, cz))
+                    .into_iter()
+                    .flat_map(move |column| {
+                        column
+                            .block_entities
+                            .iter()
+                            .map(move |(&(lx, y, lz), entry)| {
+                                (
+                                    [(cx << 4) + i32::from(lx), y, (cz << 4) + i32::from(lz)],
+                                    entry,
+                                )
+                            })
+                    })
+            })
+        })
     }
 
     pub fn set_block_entity(&mut self, packet: &BlockEntityData) -> bool {
@@ -766,6 +1095,34 @@ mod tests {
     }
 
     #[test]
+    fn chunk_biomes_replace_the_loaded_columns_biomes_only() {
+        use mako_protocol::v774::chunk::{ChunkBiomeData, ChunkBiomes, PalettedContainer};
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        let before = world.biome(1, -64, 1).unwrap();
+        let single_seven = PalettedContainer::read(&mut [0u8, 7].as_slice(), 64, 4).unwrap();
+        let packet = ChunkBiomes {
+            chunks: vec![
+                ChunkBiomeData {
+                    x: 0,
+                    z: 0,
+                    biomes: vec![single_seven.clone()],
+                },
+                ChunkBiomeData {
+                    x: 9,
+                    z: 9,
+                    biomes: vec![single_seven],
+                },
+            ],
+        };
+        assert_eq!(world.apply_chunk_biomes(&packet), vec![(0, 0)]);
+        assert_eq!(world.biome(1, -64, 1), Some(7));
+        assert_ne!(before, 7);
+        // The second section was not in the packet and keeps its biome.
+        assert_eq!(world.biome(1, -48, 1), Some(0));
+    }
+
+    #[test]
     fn a_flat_chunk_reads_back_by_world_position() {
         let mut world = World::new(Dimension::OVERWORLD);
         world.load_chunk(&flat_chunk(-1, 2)).unwrap();
@@ -801,6 +1158,29 @@ mod tests {
         );
         assert!(world.unload(-1, 2));
         assert!(world.is_empty());
+    }
+
+    #[test]
+    fn block_light_spreads_from_a_source_and_stops_at_solid_blocks() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        // State 1 stands for a light source (level 14), state 2 for a wall.
+        assert!(world.set_block(3, 100, 4, 1));
+        assert!(world.set_block(5, 100, 4, 2));
+        let changed =
+            world.relight_block_box([3, 100, 4], [3, 100, 4], 4, &|state| state == 2, &|state| {
+                if state == 1 { 14 } else { 0 }
+            });
+        assert!(!changed.is_empty());
+        assert_eq!(world.block_light(3, 100, 4), Some(14));
+        assert_eq!(world.block_light(4, 100, 4), Some(13));
+        assert_eq!(world.block_light(3, 100, 8), Some(10));
+        assert_eq!(world.block_light(5, 100, 4), Some(0), "the wall");
+        assert_eq!(
+            world.block_light(6, 100, 4),
+            Some(9),
+            "round the wall, five steps"
+        );
     }
 
     #[test]

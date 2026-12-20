@@ -1,0 +1,57 @@
+{
+ "name": "packet_types",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:crit -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:enchanted_hit -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:damage_indicator -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:sweep_attack 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:smoke 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:large_smoke 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:explosion -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:poof -2.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:cloud -0.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:flame 1.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:heart 3.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:bubble 5.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:block{block_state:\"minecraft:stone\"} -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:block{block_state:\"minecraft:oak_planks\"} -2.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:block{block_state:\"minecraft:grass_block\"} -0.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:block_crumble{block_state:\"minecraft:dirt\"} 1.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:item{item:\"minecraft:apple\"} 3.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:item{item:\"minecraft:iron_sword\"} 5.5 7.0 8.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,64 @@
+{
+ "name": "f5_fire",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 25,
+   "commands": [
+    "setblock 0 4 0 minecraft:fire"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "setblock 0 4 0 minecraft:air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "calm"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "burn_back"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "burn_front"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "burn_first"
+  }
+ ]
+}

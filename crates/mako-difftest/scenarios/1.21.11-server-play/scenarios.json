@@ -1,0 +1,577 @@
+[
+ {
+  "name": "channels",
+  "stage": "play",
+  "config": [
+   {
+    "kind": "payload",
+    "channel": "minecraft:register",
+    "data": "6d616b6f3a7465737400666978747572653a6f74686572"
+   },
+   {
+    "kind": "payload",
+    "channel": "minecraft:unregister",
+    "data": "6d616b6f3a74657374"
+   },
+   {
+    "kind": "payload",
+    "channel": "minecraft:brand",
+    "data": "0766697874757265"
+   },
+   {
+    "kind": "payload",
+    "channel": "fixture:unknown",
+    "data": "010203"
+   }
+  ],
+  "script": [
+   {
+    "kind": "payload",
+    "channel": "minecraft:register",
+    "data": "6d616b6f3a7465737400666978747572653a6f74686572",
+    "at": 300
+   },
+   {
+    "kind": "payload",
+    "channel": "minecraft:unregister",
+    "data": "6d616b6f3a74657374",
+    "at": 400
+   },
+   {
+    "kind": "payload",
+    "channel": "minecraft:brand",
+    "data": "0766697874757265",
+    "at": 500
+   },
+   {
+    "kind": "payload",
+    "channel": "fixture:unknown",
+    "data": "010203",
+    "at": 600
+   }
+  ],
+  "steps": [],
+  "end": 4000,
+  "end_ticks": 120
+ },
+ {
+  "name": "links_config",
+  "stage": "play",
+  "config": [
+   {
+    "kind": "links",
+    "links": [
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     },
+     {
+      "known": 1,
+      "url": "https://example.com/community-guidelines"
+     },
+     {
+      "known": 2,
+      "url": "https://example.com/support"
+     },
+     {
+      "known": 3,
+      "url": "https://example.com/status"
+     },
+     {
+      "known": 4,
+      "url": "https://example.com/feedback"
+     },
+     {
+      "known": 5,
+      "url": "https://example.com/community"
+     },
+     {
+      "known": 6,
+      "url": "https://example.com/website"
+     },
+     {
+      "known": 7,
+      "url": "https://example.com/forums"
+     },
+     {
+      "known": 8,
+      "url": "https://example.com/news"
+     },
+     {
+      "known": 9,
+      "url": "https://example.com/announcements"
+     },
+     {
+      "label": "Our Discord",
+      "url": "https://example.com/discord"
+     }
+    ]
+   }
+  ],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 130,
+    "do": "probe",
+    "name": "pause"
+   },
+   {
+    "tick": 135,
+    "do": "shot",
+    "name": "server_links_config-pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 170,
+    "do": "probe",
+    "name": "links"
+   },
+   {
+    "tick": 175,
+    "do": "shot",
+    "name": "server_links_config-screen"
+   },
+   {
+    "tick": 185,
+    "do": "press",
+    "text": "Support"
+   },
+   {
+    "tick": 200,
+    "do": "probe",
+    "name": "confirm"
+   },
+   {
+    "tick": 205,
+    "do": "shot",
+    "name": "server_links_config-confirm"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 230
+ },
+ {
+  "name": "links_play",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     },
+     {
+      "known": 1,
+      "url": "https://example.com/community-guidelines"
+     },
+     {
+      "known": 2,
+      "url": "https://example.com/support"
+     },
+     {
+      "known": 3,
+      "url": "https://example.com/status"
+     },
+     {
+      "known": 4,
+      "url": "https://example.com/feedback"
+     },
+     {
+      "known": 5,
+      "url": "https://example.com/community"
+     },
+     {
+      "known": 6,
+      "url": "https://example.com/website"
+     },
+     {
+      "known": 7,
+      "url": "https://example.com/forums"
+     },
+     {
+      "known": 8,
+      "url": "https://example.com/news"
+     },
+     {
+      "known": 9,
+      "url": "https://example.com/announcements"
+     },
+     {
+      "label": "Our Discord",
+      "url": "https://example.com/discord"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 130,
+    "do": "probe",
+    "name": "pause"
+   },
+   {
+    "tick": 135,
+    "do": "shot",
+    "name": "server_links-pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 170,
+    "do": "probe",
+    "name": "links"
+   },
+   {
+    "tick": 175,
+    "do": "shot",
+    "name": "server_links-screen"
+   },
+   {
+    "tick": 185,
+    "do": "press",
+    "text": "Support"
+   },
+   {
+    "tick": 200,
+    "do": "probe",
+    "name": "confirm"
+   },
+   {
+    "tick": 205,
+    "do": "shot",
+    "name": "server_links-confirm"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 230
+ },
+ {
+  "name": "links_none",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 130,
+    "do": "probe",
+    "name": "pause"
+   },
+   {
+    "tick": 135,
+    "do": "shot",
+    "name": "server_links_none-pause"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "links_replaced",
+  "stage": "play",
+  "config": [
+   {
+    "kind": "links",
+    "links": [
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     },
+     {
+      "known": 1,
+      "url": "https://example.com/community-guidelines"
+     }
+    ]
+   }
+  ],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "label": "Custom",
+      "url": "https://example.com/c"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 130,
+    "do": "probe",
+    "name": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 170,
+    "do": "probe",
+    "name": "links"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 200
+ },
+ {
+  "name": "play_accept",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use the Mako test pack?"
+   },
+   {
+    "at": 6000,
+    "kind": "pop",
+    "id": 1
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 9000,
+  "end_ticks": 200,
+  "config": [],
+  "prompt_shot": "pack_consent-prompt"
+ },
+ {
+  "name": "play_decline",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1
+   }
+  ],
+  "presses": [
+   1
+  ],
+  "end": 7000,
+  "end_ticks": 200,
+  "config": [],
+  "prompt_shot": "pack_consent-plain"
+ },
+ {
+  "name": "play_bad_hash",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "hash": "bad"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 7000,
+  "end_ticks": 200,
+  "config": []
+ },
+ {
+  "name": "play_invalid_url",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "url": "bad"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 7000,
+  "end_ticks": 200,
+  "config": []
+ },
+ {
+  "name": "play_forced_accept",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "forced": true,
+    "prompt": "Required"
+   },
+   {
+    "at": 6000,
+    "kind": "pop",
+    "id": null
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 9000,
+  "end_ticks": 200,
+  "config": [],
+  "prompt_shot": "pack_consent-forced"
+ },
+ {
+  "name": "play_forced_decline",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "forced": true
+   }
+  ],
+  "presses": [
+   1
+  ],
+  "end": 9000,
+  "end_ticks": 300,
+  "steps": [
+   {
+    "tick": 80,
+    "do": "probe",
+    "name": "before_decline"
+   }
+  ],
+  "config": [],
+  "prompt_shot": "pack_consent-forced_plain"
+ },
+ {
+  "name": "play_forced_bad_hash",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "forced": true,
+    "hash": "bad"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 290,
+  "config": [],
+  "steps": [
+   {
+    "tick": 60,
+    "do": "probe",
+    "name": "after_press"
+   },
+   {
+    "tick": 260,
+    "do": "probe",
+    "name": "later"
+   }
+  ]
+ },
+ {
+  "name": "play_pop_unknown",
+  "stage": "play",
+  "script": [
+   {
+    "at": 300,
+    "kind": "pop",
+    "id": 9
+   },
+   {
+    "at": 400,
+    "kind": "pop",
+    "id": null
+   }
+  ],
+  "presses": [],
+  "end": 3000,
+  "end_ticks": 100,
+  "config": []
+ },
+ {
+  "name": "config_accept_then_play",
+  "stage": "play",
+  "config": [
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Config pack"
+   }
+  ],
+  "script": [],
+  "presses": [
+   0
+  ],
+  "end": 8000,
+  "end_ticks": 200,
+  "config_settle": 4
+ },
+ {
+  "name": "play_two_packs",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Pack one"
+   },
+   {
+    "at": 1500,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Pack two"
+   },
+   {
+    "at": 9000,
+    "kind": "pop",
+    "id": 1
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "end": 30000,
+  "end_ticks": 600
+ }
+]

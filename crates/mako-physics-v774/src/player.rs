@@ -21,6 +21,20 @@ const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
 const SNEAK_EDGE_STEP: f64 = 0.05;
 pub const SPIN_ATTACK_TICKS: u8 = 20;
+/// How hard water pushes along its flow.
+const WATER_PUSH: f64 = 0.014;
+/// Ticks of freezing that fill the body.
+const FREEZE_TICKS: i32 = 140;
+/// How hard flowing lava pushes in a dimension that is not ultra warm (the Minecraft Wiki).
+const LAVA_PUSH: f64 = 0.0023333333333333335;
+/// How hard flowing lava pushes in an ultra warm dimension, the Nether (the Minecraft Wiki;
+/// `1.21.11-dimension-lava` traces).
+const LAVA_PUSH_ULTRAWARM: f64 = 0.007;
+/// The weakest push a nearly still player gets from water that flows at all (one step above
+/// 0.0045, as the real client computes it).
+const MIN_WATER_PUSH: f64 = 0.0045000000000000005;
+/// Ticks after a jump press in which another press toggles the flight.
+const FLY_TOGGLE_TICKS: u8 = 7;
 const RIPTIDE_HOP: f64 = 1.1999999f32 as f64;
 // A float 0.15 widened to double, as the ladder recording pins.
 const CLIMB_SPEED: f64 = 0.15f32 as f64;
@@ -168,7 +182,9 @@ impl SentState {
             on_ground: false,
             horizontal_collision: false,
             ticks_since_position: 0,
-            inputs: None,
+            // A fresh client has sent no keys yet: the first packet follows the first key press
+            // (no Player Input in the 1.21.11 join and respawn captures).
+            inputs: Some(0),
         }
     }
 }
@@ -182,6 +198,11 @@ pub struct Player {
     pub on_ground: bool,
     pub horizontal_collision: bool,
     pub prev_horizontal_collision: bool,
+    /// The last horizontal collision still let the player move the way the keys point
+    /// (within about 8 degrees), so it does not stop a sprint.
+    pub minor_horizontal_collision: bool,
+    /// The keys held in the last move as (strafe, forward), for telling a minor collision.
+    move_input: (f32, f32),
     pub vertical_collision: bool,
     pub pose: Pose,
     pub sprinting: bool,
@@ -190,19 +211,52 @@ pub struct Player {
     pub fall_flying: bool,
     /// A worn glider (elytra) that still has durability, from the equipment.
     pub has_glider: bool,
+    /// Leather boots on the feet: powder snow holds the player up and lets them climb out.
+    pub wears_leather_boots: bool,
+    /// The sneak key was down at the start of this tick (powder snow lets go of a sneaking walker).
+    descending: bool,
     /// The creative flight toggle fired this tick and used up the jump press.
     pub flight_toggled: bool,
+    /// Touching the ground ended a flight this tick: send the abilities packet.
+    pub flight_landed: bool,
+    /// Ticks left in which a second jump press toggles the flight, and whether jump was
+    /// down at the last tick.
+    fly_timer: u8,
+    fly_jump_down: bool,
     /// The server's spin attack flag (living flags bit 4), which picks the pose.
     pub spin_attack: bool,
     /// The local spin attack counter, 20 at a Riptide release.
     pub spin_ticks: u8,
     pub in_water: bool,
+    /// The velocity the last move used (after this tick's acceleration, before friction and
+    /// gravity): what the splash and swim sounds measure.
+    pub move_velocity: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
     eyes_seen: bool,
     pub in_lava: bool,
+    /// The dimension's `ultrawarm` property from the server's dimension type registry: lava
+    /// flows faster there, as in the Nether. Set when the player joins or respawns.
+    pub ultrawarm: bool,
+    /// How far the lava reaches above the feet, from the scan at the start of the tick.
+    pub lava_height: f64,
+    /// How far the water reaches above the feet (the highest block of the water the box touches).
+    pub water_height: f64,
+    /// The block the player stands on while on the ground, the one closest to the feet among
+    /// those the box rests on. Friction and block speed read it, not the block under the centre.
+    pub main_support: Option<[i32; 3]>,
     pub in_cobweb: bool,
     pub in_powder_snow: bool,
+    /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
+    /// one tick (`powder_walk_boots`).
+    powder_last_tick: bool,
+    /// The client's own freeze counter (`ticks_frozen`, entity data 7): it counts up in powder
+    /// snow and down outside it, and the server's value replaces it whenever one arrives.
+    pub ticks_frozen: i32,
+    /// A server value reached the counter since the last tick: the drain is skipped then.
+    frozen_set: bool,
+    /// Whether the body touched powder snow where the last tick ended.
+    powder_touched: bool,
     pub on_climbable: bool,
     pub fall_distance: f64,
     pub jump_cooldown: u8,
@@ -217,7 +271,16 @@ pub struct Player {
     sneak_was_down: bool,
     /// How far the last move went up or down, after collisions.
     move_dy: f64,
+    /// The camera's eye height, which eases toward the pose's eye height instead of jumping,
+    /// and its value one tick earlier (for blending by the frame's partial tick).
+    camera_eye: f32,
+    camera_eye_old: f32,
+    /// The scale attribute the camera saw: it ticks before the packets of the same tick, so a
+    /// new scale reaches the eye height one tick later than the box (`scale_2_walk`).
+    camera_scale: f64,
 }
+
+const STANDING_EYE_HEIGHT: f32 = 1.62;
 
 impl Player {
     pub fn new(x: f64, y: f64, z: f64, yaw: f32, pitch: f32) -> Self {
@@ -229,6 +292,8 @@ impl Player {
             on_ground: false,
             horizontal_collision: false,
             prev_horizontal_collision: false,
+            minor_horizontal_collision: false,
+            move_input: (0.0, 0.0),
             vertical_collision: false,
             pose: Pose::Standing,
             sprinting: false,
@@ -236,15 +301,29 @@ impl Player {
             swimming: false,
             fall_flying: false,
             has_glider: false,
+            wears_leather_boots: false,
+            descending: false,
             flight_toggled: false,
+            flight_landed: false,
+            fly_timer: 0,
+            fly_jump_down: false,
             spin_attack: false,
             spin_ticks: 0,
             in_water: false,
+            move_velocity: [0.0; 3],
             eyes_in_water: false,
             eyes_seen: false,
             in_lava: false,
+            ultrawarm: false,
+            lava_height: 0.0,
+            water_height: 0.0,
+            main_support: None,
             in_cobweb: false,
             in_powder_snow: false,
+            powder_last_tick: false,
+            ticks_frozen: 0,
+            frozen_set: false,
+            powder_touched: false,
             on_climbable: false,
             fall_distance: 0.0,
             jump_cooldown: 0,
@@ -257,6 +336,9 @@ impl Player {
             jump_was_down: false,
             sneak_was_down: false,
             move_dy: 0.0,
+            camera_eye: STANDING_EYE_HEIGHT,
+            camera_eye_old: STANDING_EYE_HEIGHT,
+            camera_scale: 1.0,
         }
     }
 
@@ -300,16 +382,71 @@ impl Player {
     }
 
     pub fn aabb(&self) -> Aabb {
-        self.pose
-            .aabb_at(self.position[0], self.position[1], self.position[2])
+        self.pose_aabb(self.pose)
+    }
+
+    /// The box the player would have in `pose` where they stand: the pose table times the
+    /// scale attribute.
+    fn pose_aabb(&self, pose: Pose) -> Aabb {
+        let dims = pose.scaled_dimensions(self.attributes.scale as f32);
+        Aabb::from_feet(
+            self.position[0],
+            self.position[1],
+            self.position[2],
+            dims.width,
+            dims.height,
+        )
     }
 
     pub fn eye_height(&self) -> f32 {
-        self.pose.dimensions().eye_height
+        self.pose
+            .scaled_dimensions(self.attributes.scale as f32)
+            .eye_height
+    }
+
+    /// The camera's eye height after the last tick: it moves half of the gap to the pose's eye
+    /// height every tick (`ease_camera_eye`).
+    pub fn camera_eye_height(&self) -> f32 {
+        self.camera_eye
+    }
+
+    /// The camera's eye height one tick before `camera_eye_height`.
+    pub fn camera_eye_height_old(&self) -> f32 {
+        self.camera_eye_old
+    }
+
+    /// The camera's eye height blended by the frame's partial tick (0 = last tick, 1 = now).
+    pub fn camera_eye_height_at(&self, partial: f32) -> f32 {
+        self.camera_eye_old + (self.camera_eye - self.camera_eye_old) * partial
+    }
+
+    /// One camera tick: the eye height moves half of the remaining gap toward the pose's.
+    pub fn ease_camera_eye(&mut self) {
+        self.camera_eye_old = self.camera_eye;
+        let target = self
+            .pose
+            .scaled_dimensions(self.camera_scale as f32)
+            .eye_height;
+        self.camera_eye += (target - self.camera_eye) * 0.5;
+        self.camera_scale = self.attributes.scale;
+    }
+
+    /// Sets the camera's eye height and its value a tick earlier (a replay starts from the
+    /// recorded camera, which may still be easing from an earlier pose).
+    pub fn set_camera_eye(&mut self, now: f32, old: f32) {
+        self.camera_eye = now;
+        self.camera_eye_old = old;
+    }
+
+    /// Puts the camera straight on the pose's eye height (a new player or a teleport).
+    pub fn snap_camera_eye(&mut self) {
+        self.camera_scale = self.attributes.scale;
+        self.camera_eye = self.eye_height();
+        self.camera_eye_old = self.camera_eye;
     }
 
     pub fn can_fit_pose(&self, pose: Pose, world: &impl CollisionWorld) -> bool {
-        let candidate = pose.aabb_at(self.position[0], self.position[1], self.position[2]);
+        let candidate = self.pose_aabb(pose);
         !has_collision(&candidate, world)
     }
 
@@ -437,6 +574,24 @@ impl Player {
         }
     }
 
+    /// Two jump presses within seven ticks toggle the flight of a player who may fly (the
+    /// game's double jump). Runs at the start of a walking tick, before the move.
+    fn update_flight_toggle(&mut self, input: Input) {
+        self.flight_toggled = false;
+        self.fly_timer = self.fly_timer.saturating_sub(1);
+        let pressed = input.jump && !self.fly_jump_down;
+        self.fly_jump_down = input.jump;
+        if self.abilities.may_fly && pressed && !self.swimming {
+            if self.fly_timer == 0 {
+                self.fly_timer = FLY_TOGGLE_TICKS;
+            } else {
+                self.abilities.flying = !self.abilities.flying;
+                self.fly_timer = 0;
+                self.flight_toggled = true;
+            }
+        }
+    }
+
     pub fn tick(&mut self, input: Input, world: &impl CollisionWorld) -> TickOutput {
         self.tick_pushed(input, world, &[], &[])
     }
@@ -451,6 +606,10 @@ impl Player {
         pushers: &[Pusher],
         spin_targets: &[SpinTarget],
     ) -> TickOutput {
+        // The game ticks the camera before the player: it eases toward the pose of the last tick.
+        self.ease_camera_eye();
+        self.descending = input.shift;
+        self.update_flight_toggle(input);
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
         let wire_bits = input.to_wire_bits();
@@ -475,10 +634,18 @@ impl Player {
         }
 
         let prev_pose = self.pose;
+        self.powder_last_tick = self.in_powder_snow;
         self.scan_mediums(world);
-
-        if self.on_climbable {
-            self.fall_flying = false;
+        self.push_by_water(world);
+        let lava_push = if self.ultrawarm {
+            LAVA_PUSH_ULTRAWARM
+        } else {
+            LAVA_PUSH
+        };
+        self.push_by_fluid(world, true, lava_push);
+        // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
+        if self.in_lava {
+            self.fall_distance *= 0.5;
         }
 
         let eyes_before = self.eyes_in_water;
@@ -561,20 +728,25 @@ impl Player {
         let mut fall_damage = 0.0f32;
         let start_box = self.aabb();
         let collided_block = self.step_travel(input, forward, strafe, world);
+        // Bubble columns act once the player has moved and the water has slowed it.
+        self.apply_bubble_columns(world, &start_box);
         let spin_hit = self.spin_attack_check(&start_box, spin_targets);
         self.push_apart(pushers);
+        self.update_frozen(world, &start_box);
 
+        // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
+        let in_web = self.in_cobweb || self.in_powder_snow || self.touching_cobweb(world);
         // Vanilla `checkFallDamage`: on the ground the distance always resets.
         if self.on_ground {
             if self.fall_distance > 0.0
                 && collided_block != BlockKind::Slime
                 && !self.in_water
-                && !self.in_cobweb
+                && !in_web
             {
                 fall_damage = self.compute_fall_damage(collided_block);
             }
             self.fall_distance = 0.0;
-        } else if self.in_water || self.in_cobweb || self.abilities.flying {
+        } else if self.in_water || in_web {
             self.fall_distance = 0.0;
         } else if self.move_dy < 0.0 {
             if self.touching_water(world) {
@@ -582,6 +754,12 @@ impl Player {
             } else {
                 self.fall_distance -= f64::from(self.move_dy as f32);
             }
+        }
+
+        // Touching the ground ends a flight once the player has moved, before the pose is set.
+        self.flight_landed = self.on_ground && self.abilities.flying;
+        if self.flight_landed {
+            self.abilities.flying = false;
         }
 
         if self.can_fit_pose(Pose::Swimming, world) {
@@ -628,7 +806,7 @@ impl Player {
     fn update_sprinting(&mut self, input: Input, under_water: bool) {
         let has_food = self.food_level > 6 || self.abilities.may_fly;
         let shallow = self.in_water && !under_water && !self.abilities.flying;
-        let wall = self.prev_horizontal_collision && !self.swimming;
+        let wall = self.horizontal_collision && !self.minor_horizontal_collision && !self.swimming;
         if input.sprint
             && input.has_forward_impulse()
             && !self.blocks_sprint_start(input, under_water)
@@ -666,12 +844,69 @@ impl Player {
             floor_double(eye_y),
             floor_double(self.position[2]),
         );
-        let kind = world.block_physics(x, y, z).kind;
-        self.eyes_in_water = matches!(
-            kind,
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-        ) && (world.block_physics(x, y + 1, z).kind == kind
-            || eye_y < f64::from(y) + f64::from(8.0f32 / 9.0f32));
+        self.eyes_in_water = f64::from(y as f32 + fluid_height(world, x, y, z)) > eye_y
+            && !world.fluid_state(x, y, z).is_empty();
+    }
+
+    fn feet_climbable(&self, world: &impl CollisionWorld) -> bool {
+        world
+            .block_physics(
+                floor_double(self.position[0]),
+                floor_double(self.position[1]),
+                floor_double(self.position[2]),
+            )
+            .kind
+            .is_climbable()
+    }
+
+    /// The server's freeze counter (entity data 7) replaces the client's.
+    pub fn set_ticks_frozen(&mut self, ticks: i32) {
+        self.ticks_frozen = ticks;
+        self.frozen_set = true;
+    }
+
+    /// Notes whether the body already touches powder snow (a player placed into the world or
+    /// a replay that starts mid-scenario), so the first tick counts it like the later ones.
+    pub fn prime_powder_contact(&mut self, world: &impl CollisionWorld) {
+        let now = self.aabb();
+        self.powder_touched = powder_contact(world, &now, &now).0;
+    }
+
+    /// How far the body has frozen, 0 to 1 (140 ticks is all the way).
+    pub fn percent_frozen(&self) -> f32 {
+        self.ticks_frozen.clamp(0, FREEZE_TICKS) as f32 / FREEZE_TICKS as f32
+    }
+
+    /// One tick of the freeze counter after the move (`freeze_stand`, `freeze_walk_out`,
+    /// `powder_route_bare` against the real client): the counter drains by 2 unless the body
+    /// touched powder snow where the last tick ended or a server value arrived; then it counts
+    /// 1 for that touch and 1 more when the move took the body into a powder snow block it was
+    /// not in before. Leather boots stop both. It tops out at 140.
+    fn update_frozen(&mut self, world: &impl CollisionWorld, start: &Aabb) {
+        let touched_before = self.powder_touched;
+        let (touched, entered) = powder_contact(world, start, &self.aabb());
+        self.powder_touched = touched;
+        let mut ticks = self.ticks_frozen;
+        if !touched_before && !self.frozen_set {
+            ticks = (ticks - 2).max(0);
+        }
+        self.frozen_set = false;
+        if !self.wears_leather_boots {
+            ticks += i32::from(touched_before) + i32::from(entered);
+            ticks = ticks.min(FREEZE_TICKS.max(self.ticks_frozen));
+        }
+        self.ticks_frozen = ticks;
+    }
+
+    fn feet_in_powder_snow(&self, world: &impl CollisionWorld) -> bool {
+        world
+            .block_physics(
+                floor_double(self.position[0]),
+                floor_double(self.position[1]),
+                floor_double(self.position[2]),
+            )
+            .kind
+            == BlockKind::PowderSnow
     }
 
     fn feet_in_water(&self, world: &impl CollisionWorld) -> bool {
@@ -698,9 +933,13 @@ impl Player {
 
         self.in_water = false;
         self.in_lava = false;
+        self.lava_height = 0.0;
         self.in_cobweb = false;
         self.in_powder_snow = false;
-        self.on_climbable = false;
+        // Only the block the feet are in lets the player climb, not every block the box touches.
+        self.on_climbable = self.feet_climbable(world);
+        // Powder snow holds a living entity only where its feet are (`powder_walk`).
+        self.in_powder_snow = self.feet_in_powder_snow(world);
 
         for y in min_y..=max_y {
             for z in min_z..=max_z {
@@ -710,19 +949,44 @@ impl Player {
                         BlockKind::Water
                         | BlockKind::BubbleColumnUp
                         | BlockKind::BubbleColumnDown => {
-                            if water_reaches(world, x, y, z, phys.kind, box_now.min_y) {
+                            if water_reaches(world, x, y, z, box_now.min_y) {
                                 self.in_water = true;
                             }
                         }
-                        BlockKind::Lava => self.in_lava = true,
+                        BlockKind::Lava => {
+                            let top = f64::from(y)
+                                + if world.block_physics(x, y + 1, z).kind == BlockKind::Lava {
+                                    1.0
+                                } else {
+                                    f64::from(f32::from(world.lava_state(x, y, z).amount) / 9.0f32)
+                                };
+                            let feet = box_now.min_y + 0.001;
+                            if top >= feet {
+                                self.in_lava = true;
+                                self.lava_height = self.lava_height.max(top - feet);
+                            }
+                        }
                         BlockKind::Cobweb => self.in_cobweb = true,
-                        BlockKind::PowderSnow => self.in_powder_snow = true,
-                        BlockKind::Climbable => self.on_climbable = true,
                         _ => {}
                     }
                 }
             }
         }
+    }
+
+    /// Whether a cobweb touches the player's box where it is now.
+    fn touching_cobweb(&self, world: &impl CollisionWorld) -> bool {
+        let bounds = self.aabb();
+        for y in floor_double(bounds.min_y + 0.001)..=floor_double(bounds.max_y - 0.001) {
+            for z in floor_double(bounds.min_z + 0.001)..=floor_double(bounds.max_z - 0.001) {
+                for x in floor_double(bounds.min_x + 0.001)..=floor_double(bounds.max_x - 0.001) {
+                    if world.block_physics(x, y, z).kind == BlockKind::Cobweb {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Whether water touches the player's box where it is now.
@@ -735,7 +999,7 @@ impl Player {
                     if matches!(
                         kind,
                         BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-                    ) && water_reaches(world, x, y, z, kind, bounds.min_y)
+                    ) && water_reaches(world, x, y, z, bounds.min_y)
                     {
                         return true;
                     }
@@ -745,22 +1009,110 @@ impl Player {
         false
     }
 
+    /// Water carries the player along (a current moves a swimmer, not a flier): the flow of
+    /// each water block the box touches, weaker in shallow water, averaged. It acts at the
+    /// start of each tick and, for a player who came into the water during the move, once more
+    /// where the move ended.
+    fn push_by_water(&mut self, world: &impl CollisionWorld) {
+        self.water_height = self.push_by_fluid(world, false, WATER_PUSH);
+    }
+
+    /// The flow push of whichever fluid `world` calls its fluid; returns how deep the fluid
+    /// stands over the feet.
+    fn push_by_fluid(&mut self, world: &impl CollisionWorld, lava: bool, strength: f64) -> f64 {
+        let bounds = self.aabb();
+        let (min_x, max_x) = (
+            floor_double(bounds.min_x + 0.001),
+            (bounds.max_x - 0.001).ceil() as i32,
+        );
+        let (min_y, max_y) = (
+            floor_double(bounds.min_y + 0.001),
+            (bounds.max_y - 0.001).ceil() as i32,
+        );
+        let (min_z, max_z) = (
+            floor_double(bounds.min_z + 0.001),
+            (bounds.max_z - 0.001).ceil() as i32,
+        );
+        let feet = bounds.min_y + 0.001;
+        let mut height = 0.0f64;
+        let mut push = [0.0f64; 3];
+        let mut count = 0u32;
+        for x in min_x..max_x {
+            for y in min_y..max_y {
+                for z in min_z..max_z {
+                    if fluid_in(world, lava, x, y, z).is_empty() {
+                        continue;
+                    }
+                    let top = f64::from(y as f32 + fluid_height_of(world, lava, x, y, z));
+                    if top < feet {
+                        continue;
+                    }
+                    height = height.max(top - feet);
+                    if self.abilities.flying {
+                        continue;
+                    }
+                    let mut flow = water_flow(world, lava, x, y, z);
+                    if height < 0.4 {
+                        for axis in &mut flow {
+                            *axis *= height;
+                        }
+                    }
+                    for axis in 0..3 {
+                        push[axis] += flow[axis];
+                    }
+                    count += 1;
+                }
+            }
+        }
+        let length = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
+        if length <= 0.0 {
+            return height;
+        }
+        let share = 1.0 / f64::from(count);
+        let mut push = push.map(|axis| axis * share * strength);
+        let push_length = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
+        if self.velocity[0].abs() < 0.003
+            && self.velocity[2].abs() < 0.003
+            && push_length < MIN_WATER_PUSH
+        {
+            push = push.map(|axis| axis / push_length * MIN_WATER_PUSH);
+        }
+        for (velocity, delta) in self.velocity.iter_mut().zip(push) {
+            *velocity += delta;
+        }
+        height
+    }
+
     fn handle_jump(&mut self, input: Input, world: &impl CollisionWorld) {
         if !input.jump || self.abilities.flying {
             return;
         }
-        if self.in_water || self.in_lava {
+        // Standing on the bottom of shallow liquid still jumps; deeper liquid (or no ground)
+        // swims up.
+        let threshold = if self.eye_height() < 0.4 { 0.0 } else { 0.4 };
+        let in_water = self.in_water && self.water_height > 0.0;
+        let height = if self.in_lava {
+            self.lava_height
+        } else {
+            self.water_height
+        };
+        if (in_water || self.in_lava) && (!self.on_ground || height > threshold) {
             self.velocity[1] += 0.03999999910593033;
             return;
         }
-        if self.on_ground && self.jump_cooldown == 0 {
+        if (self.on_ground || in_water) && self.jump_cooldown == 0 {
             let boost = if self.effects.jump_boost > 0 {
                 0.1f32 * f32::from(self.effects.jump_boost)
             } else {
                 0.0
             };
             let factor = self.movement_factor(world, |p| p.jump_factor);
-            self.velocity[1] = f64::from(self.attributes.jump_strength as f32 * factor + boost);
+            let power = self.attributes.jump_strength as f32 * factor + boost;
+            // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
+            if power <= 1.0e-5 {
+                return;
+            }
+            self.velocity[1] = f64::from(power);
             if self.sprinting {
                 let rad = self.yaw * DEG_TO_RAD;
                 self.velocity[0] -= f64::from(sin(rad)) * 0.2;
@@ -777,21 +1129,33 @@ impl Player {
         strafe: f32,
         world: &impl CollisionWorld,
     ) -> BlockKind {
+        self.move_input = (strafe, forward);
         let support = self.supporting_block(world);
 
         if self.abilities.flying {
-            let speed = self.abilities.flying_speed;
-            self.move_relative(speed, strafe, forward);
+            // Flying doubles the speed while sprinting. The vertical keys add to the
+            // velocity first; the vertical velocity then keeps 60 % of that sum whatever
+            // the move hit (a ceiling does not stop it). The fall distance restarts each
+            // tick, so only this tick's drop is counted.
+            let speed = if self.sprinting {
+                self.abilities.flying_speed * 2.0
+            } else {
+                self.abilities.flying_speed
+            };
+            self.fall_distance = 0.0;
             if input.jump {
-                self.velocity[1] += f64::from(speed * 3.0);
+                self.velocity[1] += f64::from(self.abilities.flying_speed * 3.0);
             }
             if input.shift {
-                self.velocity[1] -= f64::from(speed * 3.0);
+                self.velocity[1] -= f64::from(self.abilities.flying_speed * 3.0);
             }
+            let kept_y = self.velocity[1] * 0.6;
+            self.move_relative(speed, strafe, forward);
             let res = self.move_and_collide(world, false);
-            self.velocity[0] *= 0.91;
-            self.velocity[1] *= 0.6;
-            self.velocity[2] *= 0.91;
+            let friction = f64::from(0.91f32);
+            self.velocity[0] *= friction;
+            self.velocity[1] = kept_y;
+            self.velocity[2] *= friction;
             return if res.collided_y {
                 support.kind
             } else {
@@ -831,9 +1195,8 @@ impl Player {
                 }
             }
             let falling = self.velocity[1] <= 0.0;
-            self.apply_bubble_column(world);
             let res = self.move_and_collide(world, false);
-            if res.horizontal_collision && self.on_climbable {
+            if res.horizontal_collision && self.feet_climbable(world) {
                 self.velocity[1] = 0.2;
             }
             self.velocity[0] *= f64::from(drag);
@@ -857,12 +1220,34 @@ impl Player {
         }
 
         if self.in_lava {
+            let falling = self.velocity[1] <= 0.0;
             self.move_relative(0.02, strafe, forward);
-            let _ = self.move_and_collide(world, false);
-            self.velocity[0] *= 0.5;
-            self.velocity[1] *= 0.5;
-            self.velocity[2] *= 0.5;
+            let res = self.move_and_collide(world, false);
+            let threshold = if self.eye_height() < 0.4 { 0.0 } else { 0.4 };
+            if self.lava_height <= threshold {
+                self.velocity[0] *= 0.5;
+                self.velocity[1] *= f64::from(0.8f32);
+                self.velocity[2] *= 0.5;
+                if self.attributes.gravity != 0.0 && !self.sprinting {
+                    let sink = self.attributes.gravity / 16.0;
+                    self.velocity[1] = if falling
+                        && (self.velocity[1] - 0.005).abs() >= 0.003
+                        && (self.velocity[1] - sink).abs() < 0.003
+                    {
+                        -0.003
+                    } else {
+                        self.velocity[1] - sink
+                    };
+                }
+            } else {
+                self.velocity[0] *= 0.5;
+                self.velocity[1] *= 0.5;
+                self.velocity[2] *= 0.5;
+            }
             self.velocity[1] -= self.attributes.gravity / 4.0;
+            if res.horizontal_collision && self.can_hop_out_of_fluid(world) {
+                self.velocity[1] = 0.30000001192092896;
+            }
             return BlockKind::Lava;
         }
 
@@ -876,7 +1261,7 @@ impl Player {
         }
 
         let friction = if self.on_ground {
-            support.friction
+            self.block_below(world).friction
         } else {
             1.0
         };
@@ -898,45 +1283,63 @@ impl Player {
             self.velocity[0] = self.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
             self.velocity[2] = self.velocity[2].clamp(-CLIMB_SPEED, CLIMB_SPEED);
             self.velocity[1] = self.velocity[1].max(-CLIMB_SPEED);
-            if self.crouching && self.velocity[1] < 0.0 {
+            if input.shift && self.velocity[1] < 0.0 {
                 self.velocity[1] = 0.0;
             }
         }
 
         if self.in_cobweb {
             self.velocity[0] *= 0.25;
-            self.velocity[1] *= 0.05;
+            // The vertical factor is a single-precision 0.05 (`cobweb_landing`).
+            self.velocity[1] *= f64::from(0.05f32);
             self.velocity[2] *= 0.25;
         }
         if self.in_powder_snow {
-            self.velocity[0] *= 0.9;
+            // Single precision 0.9, as the real client has it (`powder_walk`).
+            self.velocity[0] *= f64::from(0.9f32);
             self.velocity[1] *= 1.5;
-            self.velocity[2] *= 0.9;
+            self.velocity[2] *= f64::from(0.9f32);
         }
 
         let pre_vy = self.velocity[1];
         let check_edge = self.on_ground && input.shift && self.velocity[1] <= 0.0;
         let res = self.move_and_collide(world, check_edge);
 
-        if self.on_climbable && (res.horizontal_collision || input.jump) {
+        // A move through powder snow, like one through a web, leaves no motion behind
+        // (`powder_fall`: the motion stays at one tick of gravity).
+        if self.in_powder_snow {
+            self.velocity = [0.0; 3];
+            self.fall_distance = 0.0;
+        }
+
+        // Leather boots climb out of powder snow like a ladder (`powder_walk_boots`).
+        if (res.horizontal_collision || input.jump)
+            && (self.feet_climbable(world) || (self.wears_leather_boots && self.powder_last_tick))
+        {
             self.velocity[1] = 0.2;
         }
 
         if self.in_cobweb {
             self.velocity = [0.0; 3];
+            // Stuck in a cobweb a fall starts over (`cobweb_landing`).
+            self.fall_distance = 0.0;
         }
 
         let speed_factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
         self.velocity[0] *= speed_factor;
         self.velocity[2] *= speed_factor;
 
-        if res.collided_y && pre_vy < 0.0 && support.kind == BlockKind::Slime && !input.shift {
+        // The bounce is decided by the block landed on, after the move: from above, `support`
+        // still names the air the player fell through (`slime_landing`).
+        if res.collided_y
+            && pre_vy < 0.0
+            && !input.shift
+            && self.block_below(world).kind == BlockKind::Slime
+        {
             self.velocity[1] = -pre_vy;
         }
 
-        if self.horizontal_collision && self.velocity[1] < -0.13 && self.touching_honey(world) {
-            self.velocity[1] = -0.05;
-        }
+        let slide_scale = self.slide_down_honey(world);
 
         if self.effects.levitation > 0 {
             self.velocity[1] +=
@@ -952,6 +1355,23 @@ impl Player {
         self.velocity[0] *= drag_xz;
         self.velocity[1] *= 0.9800000190734863;
         self.velocity[2] *= drag_xz;
+        // The sideways part of a honey slide lands on the motion after the drag, which is the
+        // order of operations that gives the real client's last bit (`honey_wall`).
+        if let Some(scale) = slide_scale {
+            self.velocity[0] *= scale;
+            self.velocity[2] *= scale;
+        }
+
+        // Walking on slime slows the player by how little they move vertically, from the
+        // motion that is left at the end of the tick (`slime_walk`).
+        if self.on_ground && !input.shift && self.velocity[1].abs() < 0.1 {
+            let [bx, by, bz] = self.block_below_pos(world);
+            if world.block_physics(bx, by, bz).kind == BlockKind::Slime {
+                let f = 0.4 + self.velocity[1].abs() * 0.2;
+                self.velocity[0] *= f;
+                self.velocity[2] *= f;
+            }
+        }
 
         support.kind
     }
@@ -1073,34 +1493,52 @@ impl Player {
             return;
         }
         let look = view_vector(self.yaw, self.pitch);
-        for axis in 0..3 {
-            self.velocity[axis] +=
-                look[axis] * 0.1 + (look[axis] * 1.5 - self.velocity[axis]) * 0.5;
+        for (velocity, look_axis) in self.velocity.iter_mut().zip(look) {
+            *velocity += look_axis * 0.1 + (look_axis * 1.5 - *velocity) * 0.5;
         }
     }
 
-    fn apply_bubble_column(&mut self, world: &impl CollisionWorld) {
-        let bx = floor_double(self.position[0]);
-        let by = floor_double(self.position[1]);
-        let bz = floor_double(self.position[2]);
-        let phys = world.block_physics(bx, by, bz);
-        let above_air = world.block_physics(bx, by + 1, bz).kind == BlockKind::Air;
-        match phys.kind {
-            BlockKind::BubbleColumnUp => {
-                if above_air {
-                    self.velocity[1] = (self.velocity[1] + 0.1).min(1.0);
-                } else {
-                    self.velocity[1] = (self.velocity[1] + 0.06).min(0.7);
+    /// After the tick's move, every bubble column block the box overlaps where it ended
+    /// pushes the player: up or down, harder where air is above the block.
+    fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
+        let now = self.aabb();
+        let (min_x, max_x) = (
+            floor_double(now.min_x.min(start.min_x) + 1.0e-5),
+            floor_double(now.max_x.max(start.max_x) - 1.0e-5),
+        );
+        let (min_y, max_y) = (
+            floor_double(now.min_y + 1.0e-5),
+            floor_double(now.max_y - 1.0e-5),
+        );
+        let (min_z, max_z) = (
+            floor_double(now.min_z.min(start.min_z) + 1.0e-5),
+            floor_double(now.max_z.max(start.max_z) - 1.0e-5),
+        );
+        // The cells are taken in the direction the player moved.
+        let down = self.move_dy < 0.0;
+        for z in min_z..=max_z {
+            for step in 0..=(max_y - min_y) {
+                let y = if down { max_y - step } else { min_y + step };
+                for x in min_x..=max_x {
+                    let kind = world.block_physics(x, y, z).kind;
+                    if !matches!(
+                        kind,
+                        BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+                    ) {
+                        continue;
+                    }
+                    let above = world.block_physics(x, y + 1, z);
+                    let air_above = matches!(above.kind, BlockKind::Air | BlockKind::Passable)
+                        && world.fluid_state(x, y + 1, z).is_empty();
+                    let vy = self.velocity[1];
+                    self.velocity[1] = match (kind, air_above) {
+                        (BlockKind::BubbleColumnUp, true) => (vy + 0.1).min(1.8),
+                        (BlockKind::BubbleColumnUp, false) => (vy + 0.06).min(0.7),
+                        (_, true) => (vy - 0.03).max(-0.9),
+                        (_, false) => (vy - 0.03).max(-0.3),
+                    };
                 }
             }
-            BlockKind::BubbleColumnDown => {
-                if above_air {
-                    self.velocity[1] = (self.velocity[1] - 0.03).max(-0.9);
-                } else {
-                    self.velocity[1] = (self.velocity[1] - 0.03).max(-0.3);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -1127,18 +1565,43 @@ impl Player {
         true
     }
 
-    fn touching_honey(&self, world: &impl CollisionWorld) -> bool {
-        let expanded = self.aabb().expand(0.05, 0.0, 0.05);
-        for y in floor_double(expanded.min_y)..=floor_double(expanded.max_y) {
-            for z in floor_double(expanded.min_z)..=floor_double(expanded.max_z) {
-                for x in floor_double(expanded.min_x)..=floor_double(expanded.max_x) {
-                    if world.block_physics(x, y, z).kind == BlockKind::Honey {
-                        return true;
+    /// A falling player pressed against the side of a honey block slides at 0.05 a tick: the
+    /// move's end sets the fall to that, and a faster fall takes its sideways motion with it
+    /// (`honey_wall`).
+    fn slide_down_honey(&mut self, world: &impl CollisionWorld) -> Option<f64> {
+        if self.on_ground || self.velocity[1] >= -0.08 {
+            return None;
+        }
+        let bounds = self.aabb();
+        let eps = f64::from(1.0e-5f32);
+        let reach = 0.4375
+            + f64::from(
+                self.pose
+                    .scaled_dimensions(self.attributes.scale as f32)
+                    .width,
+            ) / 2.0;
+        for y in floor_double(bounds.min_y + eps)..=floor_double(bounds.max_y - eps) {
+            for z in floor_double(bounds.min_z + eps)..=floor_double(bounds.max_z - eps) {
+                for x in floor_double(bounds.min_x + eps)..=floor_double(bounds.max_x - eps) {
+                    if world.block_physics(x, y, z).kind != BlockKind::Honey {
+                        continue;
                     }
+                    if self.position[1] > f64::from(y) + 0.9375 - 1.0e-7 {
+                        continue;
+                    }
+                    let dx = (f64::from(x) + 0.5 - self.position[0]).abs();
+                    let dz = (f64::from(z) + 0.5 - self.position[2]).abs();
+                    if dx + 1.0e-7 <= reach && dz + 1.0e-7 <= reach {
+                        continue;
+                    }
+                    let scale = (self.velocity[1] < -0.13).then(|| -0.05 / self.velocity[1]);
+                    self.velocity[1] = -0.05;
+                    self.fall_distance = 0.0;
+                    return scale;
                 }
             }
         }
-        false
+        None
     }
 
     fn movement_factor(
@@ -1153,7 +1616,90 @@ impl Player {
         if factor != 1.0 || here.is_liquid() {
             return factor;
         }
-        pick(world.block_physics(x, floor_double(self.position[1] - 0.500001), z))
+        let [bx, by, bz] = self.block_below_pos(world);
+        pick(world.block_physics(bx, by, bz))
+    }
+
+    /// The block whose friction and speed factor move the player: the one under the block
+    /// the player rests on, or under the feet in the air.
+    fn block_below(&self, world: &impl CollisionWorld) -> crate::collision::BlockPhysics {
+        let [x, y, z] = self.block_below_pos(world);
+        world.block_physics(x, y, z)
+    }
+
+    fn block_below_pos(&self, world: &impl CollisionWorld) -> [i32; 3] {
+        const OFFSET: f64 = 0.500001;
+        let y = floor_double(self.position[1] - OFFSET);
+        if let Some([x, sy, z]) = self.main_support {
+            let kind = world.block_physics(x, sy, z).kind;
+            return if kind.is_fence_or_wall() {
+                [x, sy, z]
+            } else {
+                [x, y, z]
+            };
+        }
+        let (x, z) = (
+            floor_double(self.position[0]),
+            floor_double(self.position[2]),
+        );
+        if world.block_physics(x, y, z).kind == BlockKind::Air
+            && world.block_physics(x, y - 1, z).kind.is_fence_or_wall()
+        {
+            return [x, y - 1, z];
+        }
+        [x, y, z]
+    }
+
+    /// Vanilla's `checkSupportingBlock`, run after each move.
+    fn update_main_support(&mut self, world: &impl CollisionWorld, dx: f64, dz: f64) {
+        if !self.on_ground {
+            self.main_support = None;
+            return;
+        }
+        let found = self.find_support(world, 0.0, 0.0);
+        if found.is_some() {
+            self.main_support = found;
+        } else if self.horizontal_collision {
+            self.main_support = self.find_support(world, -dx, -dz);
+        }
+    }
+
+    /// The block under the feet whose collision touches a sliver just below the box, the
+    /// closest to the feet by centre, the lowest position on a tie.
+    fn find_support(&self, world: &impl CollisionWorld, ox: f64, oz: f64) -> Option<[i32; 3]> {
+        let b = self.aabb();
+        let probe = Aabb::new(
+            b.min_x + ox,
+            b.min_y - 1.0e-6,
+            b.min_z + oz,
+            b.max_x + ox,
+            b.min_y,
+            b.max_z + oz,
+        );
+        let mut boxes = Vec::new();
+        let mut best: Option<([i32; 3], f64)> = None;
+        for y in floor_double(probe.min_y)..=floor_double(probe.max_y) {
+            for z in floor_double(probe.min_z)..=floor_double(probe.max_z) {
+                for x in floor_double(probe.min_x)..=floor_double(probe.max_x) {
+                    boxes.clear();
+                    world.block_boxes(x, y, z, &mut boxes);
+                    if !boxes.iter().any(|b| b.intersects(&probe)) {
+                        continue;
+                    }
+                    let d = (f64::from(x) + 0.5 - self.position[0]).powi(2)
+                        + (f64::from(y) + 0.5 - self.position[1]).powi(2)
+                        + (f64::from(z) + 0.5 - self.position[2]).powi(2);
+                    let better = match best {
+                        None => true,
+                        Some((at, bd)) => d < bd || (d == bd && (y, z, x) < (at[1], at[2], at[0])),
+                    };
+                    if better {
+                        best = Some(([x, y, z], d));
+                    }
+                }
+            }
+        }
+        best.map(|(pos, _)| pos)
     }
 
     fn supporting_block(&self, world: &impl CollisionWorld) -> crate::collision::BlockPhysics {
@@ -1165,7 +1711,7 @@ impl Player {
             return phys;
         }
         let below = world.block_physics(x, y - 1, z);
-        if matches!(below.kind, BlockKind::Fence | BlockKind::Wall) {
+        if below.kind.is_fence_or_wall() {
             below
         } else {
             phys
@@ -1199,10 +1745,18 @@ impl Player {
         check_sneak_edge: bool,
     ) -> crate::collision::CollisionResult {
         let (mut dx, dy, mut dz) = (self.velocity[0], self.velocity[1], self.velocity[2]);
+        self.move_velocity = self.velocity;
+        let start = self.aabb();
+        let view = PowderView {
+            inner: world,
+            feet_y: self.position[1],
+            falling: self.fall_distance > 2.5,
+            walker: self.wears_leather_boots && !self.descending,
+        };
+        let world = &view;
         if check_sneak_edge {
             (dx, dz) = self.back_off_from_edge(dx, dz, world);
         }
-        let start = self.aabb();
         let res = collide_swept(
             &start,
             dx,
@@ -1218,8 +1772,11 @@ impl Player {
         self.move_dy = res.dy;
         self.prev_horizontal_collision = self.horizontal_collision;
         self.horizontal_collision = res.horizontal_collision;
+        self.minor_horizontal_collision =
+            res.horizontal_collision && self.collision_is_minor(res.dx, res.dz);
         self.vertical_collision = res.collided_y;
         self.on_ground = res.collided_y && dy < 0.0;
+        self.update_main_support(world, res.dx, res.dz);
         if res.collided_x {
             self.velocity[0] = 0.0;
         }
@@ -1229,7 +1786,34 @@ impl Player {
         if res.collided_z {
             self.velocity[2] = 0.0;
         }
+        // A player who was out of the water and ends the move in it is pushed there too,
+        // before the travel's friction (`flow_jump`, `flow_shallow_jump`).
+        if !self.in_water {
+            self.push_by_water(world);
+        }
         res
+    }
+
+    /// A collision is minor when the player still moved, and moved within about 8 degrees
+    /// of where the held keys point: brushing a wall or climbing a step, not pushing into it.
+    fn collision_is_minor(&self, dx: f64, dz: f64) -> bool {
+        // Single precision limits, as the real client compares them.
+        const MIN_LENGTH_SQ: f64 = 1.0e-5f32 as f64;
+        const MAX_ANGLE: f64 = 0.139_626_34f32 as f64;
+        let moved_sq = dx * dx + dz * dz;
+        if moved_sq < MIN_LENGTH_SQ {
+            return false;
+        }
+        let rad = self.yaw * DEG_TO_RAD;
+        let (s, c) = (f64::from(sin(rad)), f64::from(cos(rad)));
+        let (strafe, forward) = (f64::from(self.move_input.0), f64::from(self.move_input.1));
+        let g = strafe * c - forward * s;
+        let h = forward * c + strafe * s;
+        let wanted_sq = g * g + h * h;
+        if wanted_sq < MIN_LENGTH_SQ {
+            return false;
+        }
+        ((g * dx + h * dz) / (wanted_sq * moved_sq).sqrt()).acos() < MAX_ANGLE
     }
 
     fn back_off_from_edge(
@@ -1350,22 +1934,179 @@ impl Player {
     }
 }
 
+/// Whether `now` touches powder snow, and whether it touches a powder snow block that `before`
+/// did not (boxes shrunk by 1e-5 like the real client's inside-block check).
+fn powder_contact(world: &impl CollisionWorld, before: &Aabb, now: &Aabb) -> (bool, bool) {
+    const EPS: f64 = 1.0e-5;
+    let range = |lo: f64, hi: f64| (floor_double(lo + EPS), floor_double(hi - EPS));
+    let (bx0, bx1) = range(before.min_x, before.max_x);
+    let (by0, by1) = range(before.min_y, before.max_y);
+    let (bz0, bz1) = range(before.min_z, before.max_z);
+    let (x0, x1) = range(now.min_x, now.max_x);
+    let (y0, y1) = range(now.min_y, now.max_y);
+    let (z0, z1) = range(now.min_z, now.max_z);
+    let (mut touched, mut entered) = (false, false);
+    for y in y0..=y1 {
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                if world.block_physics(x, y, z).kind != BlockKind::PowderSnow {
+                    continue;
+                }
+                touched = true;
+                let was_in = (bx0..=bx1).contains(&x)
+                    && (by0..=by1).contains(&y)
+                    && (bz0..=bz1).contains(&z);
+                entered |= !was_in;
+            }
+        }
+    }
+    (touched, entered)
+}
+
 /// Whether the water in block `(x, y, z)` reaches up to a box whose bottom is at `min_y`.
-fn water_reaches(
+/// The height of the water in a block: a full block when water sits above it, else the
+/// block's own level.
+/// How far the water reaches over the feet of `bounds` (0 when the box touches none): the
+/// highest water surface among the blocks the box overlaps, less the feet plus a thousandth.
+pub(crate) fn water_depth(world: &impl CollisionWorld, bounds: &Aabb) -> f64 {
+    let feet = bounds.min_y + 0.001;
+    let (min_x, max_x) = (
+        floor_double(bounds.min_x + 0.001),
+        (bounds.max_x - 0.001).ceil() as i32,
+    );
+    let (min_y, max_y) = (floor_double(feet), (bounds.max_y - 0.001).ceil() as i32);
+    let (min_z, max_z) = (
+        floor_double(bounds.min_z + 0.001),
+        (bounds.max_z - 0.001).ceil() as i32,
+    );
+    let mut depth = 0.0f64;
+    for x in min_x..max_x {
+        for y in min_y..max_y {
+            for z in min_z..max_z {
+                if world.fluid_state(x, y, z).is_empty() {
+                    continue;
+                }
+                let top = f64::from(y as f32 + fluid_height(world, x, y, z));
+                if top >= feet {
+                    depth = depth.max(top - feet);
+                }
+            }
+        }
+    }
+    depth
+}
+
+fn fluid_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> f32 {
+    fluid_height_of(world, false, x, y, z)
+}
+
+/// The fluid in a block: the water, or the lava when `lava` is set.
+pub(crate) fn fluid_in(
     world: &impl CollisionWorld,
+    lava: bool,
     x: i32,
     y: i32,
     z: i32,
-    kind: BlockKind,
-    min_y: f64,
-) -> bool {
-    let covered = world.block_physics(x, y + 1, z).kind == kind;
-    let height = if covered {
-        1.0
+) -> crate::collision::FluidState {
+    if lava {
+        world.lava_state(x, y, z)
     } else {
-        f64::from(8.0f32 / 9.0f32)
-    };
-    f64::from(y) + height >= min_y + 0.001
+        world.fluid_state(x, y, z)
+    }
+}
+
+pub(crate) fn fluid_height_of(
+    world: &impl CollisionWorld,
+    lava: bool,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> f32 {
+    let fluid = fluid_in(world, lava, x, y, z);
+    if fluid.is_empty() {
+        0.0
+    } else if fluid_in(world, lava, x, y + 1, z).is_empty() {
+        fluid.own_height()
+    } else {
+        1.0
+    }
+}
+
+/// Whether the water in the block reaches up to `min_y` (a hair above the feet).
+fn water_reaches(world: &impl CollisionWorld, x: i32, y: i32, z: i32, min_y: f64) -> bool {
+    f64::from(y as f32 + fluid_height(world, x, y, z)) >= min_y + 0.001
+}
+
+/// Whether the block stops a mover (a wall of the water's channel).
+fn blocks_motion(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> bool {
+    world.block_physics(x, y, z).is_solid_support()
+}
+
+/// Whether the block shows a full, sturdy face to water beside it.
+fn solid_face(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> bool {
+    fluid_in(world, lava, x, y, z).is_empty()
+        && matches!(
+            world.block_physics(x, y, z).kind,
+            BlockKind::Solid
+                | BlockKind::PackedIce
+                | BlockKind::BlueIce
+                | BlockKind::Slime
+                | BlockKind::SoulSoil
+        )
+}
+
+const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+
+/// The unit vector water in the block flows along: towards lower neighbours, down a drop and,
+/// for falling water against a wall, straight down.
+pub(crate) fn water_flow(
+    world: &impl CollisionWorld,
+    lava: bool,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> [f64; 3] {
+    let own = fluid_in(world, lava, x, y, z);
+    let (mut fx, mut fz) = (0.0f64, 0.0f64);
+    for (dx, dz) in HORIZONTAL {
+        let beside = fluid_in(world, lava, x + dx, y, z + dz);
+        let mut height = beside.own_height();
+        let mut diff = 0.0f32;
+        if height == 0.0 {
+            if !blocks_motion(world, x + dx, y, z + dz) {
+                let below = fluid_in(world, lava, x + dx, y - 1, z + dz);
+                height = below.own_height();
+                if height > 0.0 {
+                    diff = own.own_height() - (height - 0.8888889f32);
+                }
+            }
+        } else {
+            diff = own.own_height() - height;
+        }
+        if diff != 0.0 {
+            fx += f64::from(dx) * f64::from(diff);
+            fz += f64::from(dz) * f64::from(diff);
+        }
+    }
+    let mut flow = [fx, 0.0, fz];
+    if own.falling
+        && HORIZONTAL.iter().any(|&(dx, dz)| {
+            solid_face(world, lava, x + dx, y, z + dz)
+                || solid_face(world, lava, x + dx, y + 1, z + dz)
+        })
+    {
+        let length = (fx * fx + fz * fz).sqrt();
+        if length > 0.0 {
+            flow = [fx / length, 0.0, fz / length];
+        }
+        flow[1] -= 6.0;
+    }
+    let length = (flow[0] * flow[0] + flow[1] * flow[1] + flow[2] * flow[2]).sqrt();
+    if length < 1.0e-5 {
+        [0.0; 3]
+    } else {
+        [flow[0] / length, flow[1] / length, flow[2] / length]
+    }
 }
 
 fn impulses(input: Input) -> (f32, f32) {
@@ -1379,6 +2120,19 @@ fn impulses(input: Input) -> (f32, f32) {
         (false, true) => -1.0,
         _ => 0.0,
     };
+    (forward, strafe)
+}
+
+/// The forward and strafe impulses a mount reads from the rider's keys: scaled to 0.98 and kept
+/// inside the unit square when two keys are held (the same numbers the rider walks with).
+pub fn move_impulses(input: Input) -> (f32, f32) {
+    let (mut forward, mut strafe) = impulses(input);
+    if forward != 0.0 || strafe != 0.0 {
+        let length = sqrt_float(strafe * strafe + forward * forward);
+        forward = forward / length * 0.98;
+        strafe = strafe / length * 0.98;
+        (forward, strafe) = square_movement(forward, strafe);
+    }
     (forward, strafe)
 }
 
@@ -1409,6 +2163,63 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
     let x2 = v[0] * cy - z1 * sy;
     let z2 = v[0] * sy + z1 * cy;
     [x2, y1, z2]
+}
+
+/// The world as seen by one walker for powder snow: the block has no collision, except that a
+/// falling body (fall distance above 2.5) lands on its top 0.9 and a walker in leather boots
+/// stands on a full block when its feet are above that block and it is not sneaking
+/// (`powder_fall_far`, `powder_walk_boots`).
+struct PowderView<'a, W: CollisionWorld> {
+    inner: &'a W,
+    feet_y: f64,
+    falling: bool,
+    walker: bool,
+}
+
+impl<W: CollisionWorld> CollisionWorld for PowderView<'_, W> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> crate::collision::BlockPhysics {
+        self.inner.block_physics(x, y, z)
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        if self.inner.block_physics(x, y, z).kind != BlockKind::PowderSnow {
+            self.inner.block_boxes(x, y, z, out);
+            return;
+        }
+        let (bx, by, bz) = (f64::from(x), f64::from(y), f64::from(z));
+        if self.falling {
+            out.push(Aabb::new(
+                bx,
+                by,
+                bz,
+                bx + 1.0,
+                by + f64::from(0.9f32),
+                bz + 1.0,
+            ));
+        } else if self.walker && self.feet_y > by + 1.0 - f64::from(1.0e-5f32) {
+            out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0));
+        }
+    }
+
+    fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.inner.pick_boxes(x, y, z, out);
+    }
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.inner.is_loaded(chunk_x, chunk_z)
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> crate::collision::FluidState {
+        self.inner.fluid_state(x, y, z)
+    }
+
+    fn lava_state(&self, x: i32, y: i32, z: i32) -> crate::collision::FluidState {
+        self.inner.lava_state(x, y, z)
+    }
+
+    fn dig_world(&self) -> Option<crate::collision::WorldCollider<'_>> {
+        self.inner.dig_world()
+    }
 }
 
 #[cfg(test)]
@@ -1537,6 +2348,8 @@ mod tests {
         let mut p = Player::new(0.5, 1.0, 0.5, 0.0, 0.0);
         p.tick(Input::default(), &world);
         assert!(p.in_water);
+        assert!(p.velocity[1] > 0.0);
+        p.tick(Input::default(), &world);
         assert!(p.position[1] > 1.0);
 
         let sync = SyncPosition {
@@ -1551,5 +2364,34 @@ mod tests {
         assert!((p.position[1] - 2.0).abs() < 1e-9);
         assert_eq!(p.yaw, 90.0);
         assert_eq!(p.pitch, 10.0);
+    }
+
+    #[test]
+    fn gliding_cannot_start_on_climbable_but_continues_through_it() {
+        let mut world = TestWorld::flat(0, 8);
+        world.blocks.insert(
+            (0, 10, 0),
+            BlockPhysics {
+                kind: BlockKind::Climbable,
+                ..BlockPhysics::AIR
+            },
+        );
+        let jump = Input {
+            jump: true,
+            ..Input::default()
+        };
+
+        let mut on_vine = Player::new(0.5, 10.0, 0.5, 0.0, 0.0);
+        on_vine.has_glider = true;
+        on_vine.tick(jump, &world);
+        assert!(!on_vine.fall_flying);
+
+        let mut gliding = Player::new(0.5, 10.0, 0.5, 0.0, 0.0);
+        gliding.has_glider = true;
+        gliding.fall_flying = true;
+        gliding.pose = Pose::FallFlying;
+        gliding.tick(Input::default(), &world);
+        assert!(gliding.fall_flying);
+        assert_eq!(gliding.pose, Pose::FallFlying);
     }
 }

@@ -1,5 +1,5 @@
-import { Theme, UiSound } from "theme.slint";
-import { Pressable } from "pressable.slint";
+import { Theme, ThemeParts, UiSound } from "theme.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
 
 export enum PillKind { hidden, checking, up-to-date, available, downloading, ready, installing, failed, offline }
 
@@ -175,8 +175,10 @@ export component DialogButton inherits Rectangle {
     in property <bool> accent;
     callback clicked;
     height: 2.75 * Theme.rem;
-    border-radius: Theme.button-radius;
-    background: accent ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? Theme.surface-hover : Theme.surface-3);
+    border-radius: ThemeParts.button-radius;
+    border-width: root.accent ? ThemeParts.button-border-width : 0px;
+    border-color: ThemeParts.button-border;
+    background: accent ? (touch.pressed ? ThemeParts.button-pressed : touch.has-hover ? ThemeParts.button-hover : ThemeParts.button) : (touch.has-hover ? Theme.surface-hover : Theme.surface-3);
     animate background { duration: Theme.fast; }
     accessible-role: button;
     accessible-label: root.label;
@@ -184,7 +186,7 @@ export component DialogButton inherits Rectangle {
 
     Text {
         text: root.label;
-        color: root.accent ? Theme.white : Theme.text;
+        color: root.accent ? ThemeParts.button-text : Theme.text;
         font-size: 0.9375 * Theme.rem;
         font-weight: Theme.semibold;
         horizontal-alignment: center;
@@ -205,16 +207,10 @@ export component CrashDialog inherits Rectangle {
         clicked => { CrashState.close(); }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                CrashState.close();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            CrashState.close();
         }
-        init => { self.focus(); }
 
         // Holds the report for the Copy button: select all, copy to the system clipboard.
         clip := TextInput {

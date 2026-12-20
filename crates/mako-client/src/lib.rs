@@ -1,95 +1,75 @@
-mod achievements;
+#[allow(unused_imports)]
+use mako_client_base::{
+    achievements, banner_tex, block_properties, book, border_view, boss, brand, chat, chat_badge,
+    chat_history, chat_item, chat_view, chunk_borders, chunk_ram, clipboard, connect_error,
+    crosshair, debug_screen, demo, font, fov, frame_graph, framestats, game_options, hand, heads,
+    held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
+    mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
+    screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui, sign_editor,
+    skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
+    unicode_font, v774_settings, visual, vitals, wheel, widgets,
+};
+#[allow(unused_imports)]
+use mako_client_cosmetics::{
+    cape_cloth, coin_pill, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
+};
+use mako_client_survival::{block_ticks, mobs, survival};
+#[allow(unused_imports)]
+use mako_client_v774::{
+    v774_bob, v774_chat, v774_chat_events, v774_containers, v774_controls, v774_crafting,
+    v774_creative, v774_death, v774_debug, v774_effects, v774_game, v774_hand, v774_host, v774_hud,
+    v774_hud_mods, v774_hurt, v774_icons, v774_item_name, v774_join, v774_level_events,
+    v774_motion_sounds, v774_music, v774_options, v774_overlay, v774_particles, v774_pause,
+    v774_recipe_book, v774_server_hud, v774_shell, v774_sounds, v774_weather, v774_worlds,
+};
+pub use mako_client_v774::{v774_item_use, v774_player};
+
 mod ambient;
 mod animation;
 mod anvil;
 mod app;
-mod banner_tex;
 mod beacon_ui;
 mod benchmark;
 mod block_info;
-mod block_properties;
-mod block_ticks;
-mod book;
-mod border_view;
-mod boss;
 mod bot;
-mod brand;
 mod cape_catalog;
-mod cape_cloth;
 mod catalog_icons;
-mod chat;
-mod chat_badge;
-mod chat_history;
-mod chat_item;
-mod chat_view;
-mod chunk_borders;
-mod chunk_ram;
-mod clipboard;
-mod coin_pill;
-mod coins;
 mod commands;
 mod containers;
-mod cosmetics;
-mod cosmetics_sync;
 mod crash;
 mod crash_log;
-mod crosshair;
-mod debug_screen;
-mod demo;
 mod enchant_book;
 mod enchant_ui;
 mod environment;
 mod favicon;
-mod font;
-mod fov;
-mod frame_graph;
 #[cfg(feature = "frame-log")]
 mod framelog;
-mod framestats;
-mod game_options;
 mod gear;
-mod hand;
 #[cfg(feature = "dev")]
 mod hand_parity;
 mod headless;
-mod heads;
 mod health_tag;
-mod held_name;
-mod hitbox;
-mod hud;
-mod hud_mods;
-mod image_clipboard;
 mod importer;
 mod input;
-mod items;
-mod keybinds;
 mod lan;
 mod language;
 #[cfg(feature = "frame-log")]
 mod latency;
 mod launcher_link;
-mod limiter;
-mod links;
+mod launcher_look;
 mod local_windows;
 mod lod_source;
 mod map_view;
 mod menu;
-mod menu_theme;
-mod mobs;
 mod mod_menu;
 mod mod_preview;
 mod mod_profiles;
-mod model_cosmetics;
 mod modrinth;
-mod mods;
-mod nametag;
-mod needles;
 mod net;
 mod options;
 mod options_menu;
-mod owner_badge;
+mod os_info;
 mod pack_browser;
-mod pack_cache;
 mod pack_menu;
 mod packs;
 mod particles;
@@ -98,85 +78,33 @@ mod peakstone_world;
 mod perfrec;
 mod pickup;
 mod plugin_channels;
-mod profile_chip;
 mod projectiles;
 mod safe_mode;
 mod sandbox;
 mod saves;
-mod scoreboard_ui;
 mod screen_effects;
-mod screenshot;
-mod screenshot_actions;
-mod screenshot_panel;
-mod screenshot_upload;
-mod server_ui;
 mod settings;
-mod sign_editor;
 mod sim;
-mod skins;
-mod smooth_scroll;
 mod snapshot;
 mod sound;
 mod startup;
-mod statistics;
-mod stats_data;
-mod store;
-mod survival;
 mod tab_complete;
 mod table_books;
 mod teardown;
 mod telemetry;
-mod text;
-mod text_field;
+mod theme_particles;
+mod theme_studio;
 mod tile_view;
-mod titles;
 mod tnt_timer;
-mod tooltip;
 mod trade_ui;
 mod turn_trace;
-mod ui_style;
-mod unicode_font;
-mod v774_bob;
-mod v774_chat;
-mod v774_chat_events;
-mod v774_containers;
-mod v774_controls;
-mod v774_crafting;
-mod v774_creative;
-mod v774_death;
-mod v774_debug;
-mod v774_effects;
-mod v774_game;
-mod v774_hand;
-mod v774_host;
-mod v774_hud;
-mod v774_hud_mods;
-mod v774_icons;
-mod v774_item_name;
-pub mod v774_item_use;
-mod v774_join;
-mod v774_level_events;
-mod v774_motion_sounds;
-mod v774_music;
-mod v774_options;
-mod v774_overlay;
-mod v774_particles;
-mod v774_pause;
-pub mod v774_player;
-mod v774_server_hud;
-mod v774_settings;
-mod v774_sounds;
-mod v774_weather;
-mod v774_worlds;
+mod v774_bot;
 mod view;
 mod view_bob;
 mod view_hurt;
-mod visual;
-mod vitals;
 mod wallpaper;
 mod waypoints;
 mod weather;
-mod widgets;
 mod world_icon;
 mod world_screen;
 mod world_sounds;
@@ -191,8 +119,28 @@ use winit::event_loop::{ControlFlow, EventLoop};
 
 const OFFLINE_ALLOWED: bool = cfg!(any(debug_assertions, feature = "dev"));
 
+/// Development and debug builds only: `MAKO_TEST_PANIC=<stage>` panics when the client reaches that
+/// stage (`startup`, `1.8.9` or `1.21.11`, the headless game paths), so a test can check the crash
+/// report and the log of a child process. Release builds ignore the variable.
+fn test_panic(stage: &str) {
+    if cfg!(any(debug_assertions, feature = "dev"))
+        && std::env::var("MAKO_TEST_PANIC").is_ok_and(|wanted| wanted == stage)
+    {
+        log::info!("test panic requested at stage {stage}");
+        panic!("test panic requested by MAKO_TEST_PANIC ({stage})");
+    }
+}
+
 /// Run the graphical client with the command-line arguments of this process.
 pub fn run() -> Result<()> {
+    let result = run_client();
+    if let Err(error) = &result {
+        telemetry::startup_failed(&format!("{error:#}"));
+    }
+    result
+}
+
+fn run_client() -> Result<()> {
     startup::begin();
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,wgpu_hal=off,wgpu_core=warn"),
@@ -202,10 +150,7 @@ pub fn run() -> Result<()> {
 
     crash::install();
 
-    #[cfg(feature = "dev")]
-    if std::env::var_os("MAKO_TEST_PANIC").is_some() {
-        panic!("test panic requested by MAKO_TEST_PANIC");
-    }
+    test_panic("startup");
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -287,7 +232,22 @@ pub fn run() -> Result<()> {
         Some(id) => ProtocolVersion::from_game_version(id)
             .with_context(|| format!("unknown --game-version {id}; use 1.8.9 or 1.21.11"))?,
     };
-    if game_version == ProtocolVersion::V1_21_11 {
+    telemetry::set_game(game_version.game_version());
+    v774_game::set_activity_hook(|code| {
+        telemetry::heartbeat(match code {
+            1 => telemetry::Activity::Singleplayer,
+            2 => telemetry::Activity::Multiplayer,
+            _ => telemetry::Activity::Menu,
+        });
+    });
+    // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts or
+    // runs headless; the title screen needs the 1.8.9 font and widgets.
+    let modern = game_version == ProtocolVersion::V1_21_11
+        && connect.is_none()
+        && !has("--host")
+        && !has("--headless")
+        && mako_assets::MinecraftDir::locate().is_ok_and(|dir| dir.has_game_files());
+    if game_version == ProtocolVersion::V1_21_11 && !modern {
         let hosting = has("--host");
         if connect.is_some() && (hosting || has("--lan")) {
             bail!("--host and --lan open your own world; do not combine them with --connect");
@@ -335,6 +295,17 @@ pub fn run() -> Result<()> {
             .transpose()
             .context("invalid --seconds")?
             .unwrap_or(15);
+        log::info!("starting the 1.21.11 headless game");
+        test_panic("1.21.11");
+        if let Some(path) = value("--bot-route") {
+            let route = bot::route::Route::load(std::path::Path::new(path))?;
+            let seconds = value("--seconds")
+                .map(str::parse)
+                .transpose()
+                .context("invalid --seconds")?
+                .unwrap_or(600);
+            return v774_bot::run(&target, Some(&route), seconds, path);
+        }
         return v774_join::run(&target, seconds);
     }
     if let Some(path) = value("--screenshot") {
@@ -350,6 +321,7 @@ pub fn run() -> Result<()> {
                 let (x, y) = v.split_once(',')?;
                 Some((x.parse().ok()?, y.parse().ok()?))
             }),
+            scroll: value("--scroll").and_then(|v| v.parse().ok()),
             skin: value("--skin").map(std::path::Path::new),
             cape: value("--cape").map(std::path::Path::new),
         };
@@ -369,6 +341,8 @@ pub fn run() -> Result<()> {
         }
         let scenario_name = scenario_name.unwrap_or("idle");
         let scenario = bot::Scenario::parse(scenario_name)?;
+        log::info!("starting the 1.8.9 headless game");
+        test_panic("1.8.9");
         let seconds = value("--seconds")
             .map(str::parse)
             .transpose()
@@ -412,6 +386,7 @@ pub fn run() -> Result<()> {
         log::error!(
             "The Minecraft 1.8.9 files were not found. Open Mako Launcher and press Play, and it downloads them from Mojang."
         );
+        telemetry::startup_failed("the Minecraft 1.8.9 files were not found");
         std::process::exit(mako_assets::MISSING_FILES_EXIT_CODE);
     }
 
@@ -427,6 +402,7 @@ pub fn run() -> Result<()> {
         benchmark,
         backends,
         record_packets: has("--record-packets"),
+        modern,
     };
 
     startup::mark("arguments read");

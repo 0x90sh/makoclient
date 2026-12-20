@@ -1,0 +1,50 @@
+{
+ "name": "note_block",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "setblock 2 4 4 minecraft:note_block[note=0]",
+    "setblock -2 4 4 minecraft:note_block[note=12]",
+    "setblock 4 4 4 minecraft:note_block[note=24]"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "setblock 2 4 5 minecraft:redstone_block",
+    "setblock -2 4 5 minecraft:redstone_block",
+    "setblock 4 4 5 minecraft:redstone_block"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ]
+}

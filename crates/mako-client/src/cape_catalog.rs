@@ -685,8 +685,9 @@ fn prune(dir: &Path, catalog: &Catalog) {
 mod tests {
     use super::*;
 
-    const TEXTURE: &[u8] = include_bytes!("../assets/capes/mako-beta.png");
-    const FRAMES: &[u8] = include_bytes!("../assets/capes/mako-beta-hd.png");
+    const TEXTURE: &[u8] = include_bytes!("../../mako-client-cosmetics/assets/capes/mako-beta.png");
+    const FRAMES: &[u8] =
+        include_bytes!("../../mako-client-cosmetics/assets/capes/mako-beta-hd.png");
 
     fn catalog(capes: &str) -> String {
         format!(r#"{{"version":1,"capes":[{capes}]}}"#)

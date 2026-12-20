@@ -1,0 +1,49 @@
+{
+ "name": "30_crack_east_face",
+ "start": {
+  "x": 60.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    54,
+    3,
+    -6
+   ],
+   "to": [
+    66,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    57,
+    5,
+    0
+   ],
+   "to": [
+    57,
+    5,
+    0
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 52,
+   "keys": "L",
+   "screenshot": "s3"
+  }
+ ]
+}

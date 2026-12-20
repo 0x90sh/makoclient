@@ -1,0 +1,40 @@
+{
+ "name": "chat_wrap",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\":\"This server message is long enough that it has to wrap onto a second and a third row of the chat, so the grey bar at the left edge shows whether every row of the message carries it or only the first one of them.\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "wrap"
+  }
+ ]
+}

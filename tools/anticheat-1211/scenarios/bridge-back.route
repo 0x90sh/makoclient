@@ -1,0 +1,13 @@
+# Bridge backwards over open air while sneaking, looking down at the side face of the last block.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 199 99 140 202 99 142 stone
+3
+chat /give Bot stone 64
+10
+chat /tp Bot 201.5 100 141.5 -90 80
+40
+1 slot=0
+160 sneak back rhold

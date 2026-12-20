@@ -1,0 +1,1 @@
+{"name": "o08_outline_cactus", "shot_hud": true, "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 29.249}, "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 8], "id": 5, "meta": 0}, {"from": [0, 4, 2], "to": [0, 4, 2], "id": 81, "meta": 0}], "steps": [{"ticks": 20, "keys": ""}, {"ticks": 2, "keys": "", "screenshot": "view"}]}

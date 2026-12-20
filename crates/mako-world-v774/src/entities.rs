@@ -24,6 +24,17 @@ const REL_DX: u32 = 1 << 5;
 const REL_DY: u32 = 1 << 6;
 const REL_DZ: u32 = 1 << 7;
 
+/// A relative move: the client rounds where it thinks the entity is to 1/4096 of a block and
+/// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001).
+fn moved(position: [f64; 3], dx: i16, dy: i16, dz: i16) -> [f64; 3] {
+    let step = |p: f64, d: i16| ((p * 4096.0 + 0.5).floor() + f64::from(d)) / 4096.0;
+    [
+        step(position[0], dx),
+        step(position[1], dy),
+        step(position[2], dz),
+    ]
+}
+
 fn byte_angle(b: i8) -> f32 {
     f32::from(b) * (360.0 / 256.0)
 }
@@ -81,6 +92,8 @@ pub struct Entity {
     pub effects: FxHashMap<i32, MobEffect>,
     pub metadata: FxHashMap<u8, EntityDataValue>,
     pub equipment: FxHashMap<u8, Slot>,
+    /// How many teleports this entity has had: a teleport moves it without making it walk.
+    pub teleports: u32,
 }
 
 impl Entity {
@@ -118,6 +131,7 @@ impl EntityStore {
                 effects: FxHashMap::default(),
                 metadata: FxHashMap::default(),
                 equipment: FxHashMap::default(),
+                teleports: 0,
             },
         );
     }
@@ -136,9 +150,7 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
-        e.position[0] += f64::from(p.dx) / 4096.0;
-        e.position[1] += f64::from(p.dy) / 4096.0;
-        e.position[2] += f64::from(p.dz) / 4096.0;
+        e.position = moved(e.position, p.dx, p.dy, p.dz);
         e.on_ground = p.on_ground;
         true
     }
@@ -147,9 +159,7 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
-        e.position[0] += f64::from(p.dx) / 4096.0;
-        e.position[1] += f64::from(p.dy) / 4096.0;
-        e.position[2] += f64::from(p.dz) / 4096.0;
+        e.position = moved(e.position, p.dx, p.dy, p.dz);
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
@@ -218,6 +228,7 @@ impl EntityStore {
             p.pitch
         };
         e.on_ground = p.on_ground;
+        e.teleports = e.teleports.wrapping_add(1);
         true
     }
 
@@ -329,6 +340,10 @@ impl EntityStore {
             e.equipment.insert(*slot, item.clone());
         }
         true
+    }
+
+    pub fn get_mut(&mut self, id: i32) -> Option<&mut Entity> {
+        self.entities.get_mut(&id)
     }
 
     pub fn get(&self, id: i32) -> Option<&Entity> {

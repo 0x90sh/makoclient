@@ -122,10 +122,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move || controller.recheck_beta()
     });
-    state.on_view_log({
-        let controller = controller.clone();
-        move || controller.view_log()
-    });
     state.on_open_settings({
         let window = app.as_weak();
         move || {
@@ -443,25 +439,6 @@ impl Controller {
             }
         });
     }
-
-    /// Opens the client log in the system's text viewer. The web page shows the last 16 KB in a dialog; that
-    /// dialog is part of a later step.
-    fn view_log(self: &Arc<Self>) {
-        let controller = self.clone();
-        std::thread::spawn(move || {
-            let path = launcher::lock(&controller.launcher).map(|launcher| launcher.log_path());
-            let opened = match path {
-                Ok(path) if path.is_file() => {
-                    mako_launcher_core::crash::open_report(&path).map_err(anyhow::Error::from)
-                }
-                Ok(_) => Err(anyhow::anyhow!("No client log is available yet.")),
-                Err(error) => Err(error),
-            };
-            if let Err(error) = opened {
-                controller.set_ui(|ui| ui.error = Some(format!("{error:#}")));
-            }
-        });
-    }
 }
 
 fn phase(phase: Phase) -> LaunchPhase {
@@ -519,6 +496,15 @@ fn apply(app: &AppWindow, model: &Model) {
 }
 
 /// A fixed state for `--screenshot --page play --state <name>`.
+/// Shows the release badge (BETA before 1.0) as the real top bar does, for screenshots of any page.
+pub fn show_env_badge(app: &AppWindow) {
+    if let Some((badge, dev)) = accounts::env_badge(crate::VERSION, false) {
+        let state = app.global::<AccountState>();
+        state.set_env_badge(badge.into());
+        state.set_env_dev(dev);
+    }
+}
+
 pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
     use mako_launcher_core::account::Phase as AccountPhase;
     use mako_launcher_core::beta;

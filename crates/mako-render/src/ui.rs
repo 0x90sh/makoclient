@@ -11,14 +11,18 @@ use crate::queue_gate::GatedQueue;
 const ATLAS_SIZE: u32 = 1024;
 const GUI_WIDTH: u32 = mako_assets::GUI_ATLAS_SIZE;
 const GUI_HEIGHT: u32 = mako_assets::GUI_ATLAS_HEIGHT;
+/// The size of the pictures callers hand in (server favicons); they are stored at twice that, see `ICON_CELL`.
 pub const ICON_SIZE: u32 = 64;
+/// One slot of the icon texture. 128 keeps a 128x128 picture (the unknown server and pack icons) sharp, as the real
+/// client draws its texture at full resolution; a 64x64 picture is doubled, which samples the same texels.
+const ICON_CELL: u32 = 128;
 const ICON_COLS: u32 = 8;
-const ICON_ROWS: u32 = 12;
+const ICON_ROWS: u32 = 14;
 pub const ICON_SLOTS: u16 = (ICON_COLS * ICON_ROWS) as u16;
 const CAPE_FACE: (u32, u32) = crate::entities::HD_CAPE_FRONT;
 const CAPE_SLOTS: u32 = crate::entities::HD_CAPES as u32;
 const GLINT_SIZE: u32 = mako_assets::GLINT_SIZE;
-const ICON_SHEET: (u32, u32) = (ICON_COLS * ICON_SIZE, ICON_ROWS * ICON_SIZE);
+const ICON_SHEET: (u32, u32) = (ICON_COLS * ICON_CELL, ICON_ROWS * ICON_CELL);
 const GLYPH_PADDING: u32 = 1;
 const GLYPH_COLUMNS: u32 = GUI_WIDTH / mako_assets::GLYPH_CELL;
 const GLYPH_SLOTS: u32 = GLYPH_COLUMNS * mako_assets::GUI_GLYPH_ROWS;
@@ -28,9 +32,14 @@ const REGULAR_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-Regular.ttf")
 const SEMIBOLD_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf");
 const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
+mod mc_text;
+pub use mc_text::{TextStyle, mc_factor};
+
 pub type Color = [f32; 4];
 
 const VANILLA_GLINT_TINT: Color = [0.5, 0.25, 0.8, 1.0];
+/// The whole theme image as a `[u0, v0, u1, v1]` region.
+pub const FULL_REGION: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 const NO_CLIP: [f32; 4] = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
 
 pub const fn rgb(hex: u32) -> Color {
@@ -103,6 +112,7 @@ pub struct Ui {
     dirty: Option<Dirty>,
     vertices: Vec<UiVertex>,
     model_split: Option<u32>,
+    blur_split: Option<u32>,
     invert: std::ops::Range<u32>,
     scale: f32,
     width: f32,
@@ -114,6 +124,9 @@ pub struct Ui {
     cells_full: bool,
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
     blurs: bool,
+    mc: Option<mc_text::McState>,
+    /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
+    particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
 }
 
 impl Ui {
@@ -135,6 +148,7 @@ impl Ui {
             dirty: None,
             vertices: Vec::new(),
             model_split: None,
+            blur_split: None,
             invert: 0..0,
             scale: 1.0,
             width: 1.0,
@@ -146,6 +160,8 @@ impl Ui {
             cells_full: false,
             cell_uploads: Vec::new(),
             blurs: false,
+            mc: None,
+            particles: [[None; 2]; PARTICLE_SHAPES],
         }
     }
 
@@ -165,6 +181,7 @@ impl Ui {
         self.vertices.clear();
         self.blurs = false;
         self.model_split = None;
+        self.blur_split = None;
         self.invert = 0..0;
         self.clip = NO_CLIP;
         if self.cells_full {
@@ -240,6 +257,36 @@ impl Ui {
         }
     }
 
+    /// A straight line with flat ends, from `from` to `to` exactly (no round caps), `width` wide.
+    pub fn flat_line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        let s = self.scale;
+        let (ax, ay, bx, by) = (from.0 * s, from.1 * s, to.0 * s, to.1 * s);
+        let (dx, dy) = (bx - ax, by - ay);
+        let length = (dx * dx + dy * dy).sqrt();
+        if width <= 0.0 || color[3] <= 0.0 || !length.is_finite() || length <= 0.0 {
+            return;
+        }
+        let (ux, uy) = (dx / length, dy / length);
+        let half = [length / 2.0, width * s / 2.0];
+        let pad = 1.0;
+        let center = ((ax + bx) / 2.0, (ay + by) / 2.0);
+        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let local = [lx * (half[0] + pad), ly * (half[1] + pad)];
+            self.vertices.push(UiVertex {
+                pos: [
+                    center.0 + local[0] * ux - local[1] * uy,
+                    center.1 + local[0] * uy + local[1] * ux,
+                ],
+                uv: [0.0, 0.0],
+                color,
+                local,
+                half,
+                shape: [0.0, 0.0],
+                clip: self.clip,
+            });
+        }
+    }
+
     pub fn quad_count(&self) -> usize {
         self.vertices.len() / 4
     }
@@ -261,8 +308,46 @@ impl Ui {
         self.model_split = Some(self.index_count());
     }
 
+    /// Everything drawn before this call is part of the scene the full screen background blur
+    /// blurs (the HUD under a menu); everything after it is drawn sharp on top of the blur.
+    pub fn split_for_blur(&mut self) {
+        self.blur_split = Some(self.index_count());
+    }
+
+    /// Whether something already marked where the part under the blur ends.
+    pub fn has_blur_split(&self) -> bool {
+        self.blur_split.is_some()
+    }
+
     pub fn vertex_count(&self) -> usize {
         self.vertices.len()
+    }
+
+    /// The box (x, y, width, height in GUI units) around the vertices from `start` on, for tests
+    /// and layout checks.
+    pub fn extent_since(&self, start: usize) -> Option<[f32; 4]> {
+        let mut it = self.vertices.iter().skip(start);
+        let first = it.next()?;
+        let (mut x0, mut y0, mut x1, mut y1) =
+            (first.pos[0], first.pos[1], first.pos[0], first.pos[1]);
+        for v in it {
+            x0 = x0.min(v.pos[0]);
+            y0 = y0.min(v.pos[1]);
+            x1 = x1.max(v.pos[0]);
+            y1 = y1.max(v.pos[1]);
+        }
+        let s = self.scale;
+        Some([x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s])
+    }
+
+    /// The texture coordinates of one vertex, for tests.
+    pub fn vertex_uv(&self, index: usize) -> Option<[f32; 2]> {
+        self.vertices.get(index).map(|v| v.uv)
+    }
+
+    /// The colour of one vertex.
+    pub fn vertex_color(&self, index: usize) -> Option<Color> {
+        self.vertices.get(index).map(|v| v.color)
     }
 
     pub fn scale_since(&mut self, start: usize, center: (f32, f32), factor: (f32, f32)) {
@@ -354,6 +439,42 @@ impl Ui {
         }
     }
 
+    /// A rounded rectangle whose edge fades out over `feather` past its bounds: a soft shadow or glow.
+    #[allow(clippy::too_many_arguments)]
+    pub fn soft_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        color: Color,
+        radius: f32,
+        feather: f32,
+    ) {
+        if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 || !feather.is_finite() || feather < 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
+        let half = [w / 2.0, h / 2.0];
+        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
+        let feather = (feather * s).max(1.0);
+        let center = (x + half[0], y + half[1]);
+        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let local = [lx * (half[0] + feather), ly * (half[1] + feather)];
+            self.vertices.push(UiVertex {
+                pos: [center.0 + local[0], center.1 + local[1]],
+                // The feather rides in `uv`, which a plain shape does not use.
+                uv: [feather, 0.0],
+                color,
+                local,
+                half,
+                shape: [radius, 8.0],
+                clip: self.clip,
+            });
+        }
+    }
+
     pub fn blur_rect(&mut self, x: f32, y: f32, w: f32, h: f32, tint: Color, radius: f32) {
         if w <= 0.0 || h <= 0.0 {
             return;
@@ -398,11 +519,35 @@ impl Ui {
         tint: Color,
         radius: f32,
     ) {
+        self.rounded_image_region(x, y, w, h, aspect, FULL_REGION, tint, radius);
+    }
+
+    /// Part of the theme image: `region` is `[u0, v0, u1, v1]` of the texture, `aspect` that part's width over
+    /// height. The part covers the rectangle (cropped in the middle, never stretched).
+    #[allow(clippy::too_many_arguments)]
+    pub fn rounded_image_region(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        aspect: f32,
+        region: [f32; 4],
+        tint: Color,
+        radius: f32,
+    ) {
         if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 {
             return;
         }
         let (u_half, v_half) = cover(w / h, aspect);
-        let (u0, u1, v0, v1) = (0.5 - u_half, 0.5 + u_half, 0.5 - v_half, 0.5 + v_half);
+        let [ru0, rv0, ru1, rv1] = region;
+        let along = |from: f32, to: f32, t: f32| from + (to - from) * t;
+        let (u0, u1, v0, v1) = (
+            along(ru0, ru1, 0.5 - u_half),
+            along(ru0, ru1, 0.5 + u_half),
+            along(rv0, rv1, 0.5 - v_half),
+            along(rv0, rv1, 0.5 + v_half),
+        );
         let s = self.scale;
         let (x, y, w, h) = (x * s, y * s, w * s, h * s);
         let half = [w / 2.0, h / 2.0];
@@ -510,10 +655,10 @@ impl Ui {
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
-            (slot % ICON_COLS * ICON_SIZE) as f32 / sw,
-            (slot / ICON_COLS * ICON_SIZE) as f32 / sh,
+            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
+            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
         );
-        let (u1, v1) = (u0 + ICON_SIZE as f32 / sw, v0 + ICON_SIZE as f32 / sh);
+        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         for (px, py, u, v) in [
             (x, y, u0, v0),
             (x + w, y, u1, v0),
@@ -554,10 +699,10 @@ impl Ui {
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
-            (slot % ICON_COLS * ICON_SIZE) as f32 / sw,
-            (slot / ICON_COLS * ICON_SIZE) as f32 / sh,
+            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
+            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
         );
-        let (u1, v1) = (u0 + ICON_SIZE as f32 / sw, v0 + ICON_SIZE as f32 / sh);
+        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         for (px, py, u, v) in [
             (x, y, u0, v0),
             (x + w, y, u1, v0),
@@ -656,6 +801,39 @@ impl Ui {
         }
     }
 
+    /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
+    /// game's glint strength option, 0.75 by default) scales the glint picture.
+    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, strength: f32) {
+        if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let slot = u32::from(slot);
+        let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
+        let (u0, v0) = (
+            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
+            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
+        );
+        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
+        let tint = [strength, strength, strength, 1.0];
+        for (lx, ly, u, v) in [
+            (0.0, 0.0, u0, v0),
+            (w, 0.0, u1, v0),
+            (w, h, u1, v1),
+            (0.0, h, u0, v1),
+        ] {
+            self.vertices.push(UiVertex {
+                pos: [(x + lx) * s, (y + ly) * s],
+                uv: [u, v],
+                color: tint,
+                local: [lx, ly],
+                half: [0.0, 0.0],
+                shape: [0.0, 6.3],
+                clip: self.clip,
+            });
+        }
+    }
+
     pub fn glint_quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4]) {
         let s = self.scale;
         let gw = GUI_WIDTH as f32;
@@ -673,11 +851,88 @@ impl Ui {
         }
     }
 
+    /// One soft particle (`Particle`) centred on `center`, `size` wide and tall before it turns by `angle`
+    /// radians. The shapes are baked once into the glyph atlas, so a whole pool is one batch.
+    pub fn particle(
+        &mut self,
+        shape: Particle,
+        center: (f32, f32),
+        size: (f32, f32),
+        angle: f32,
+        color: Color,
+    ) {
+        let s = self.scale;
+        let (w, h) = (size.0 * s, size.1 * s);
+        if color[3] <= 0.0 || !(w > 0.0 && h > 0.0) || !angle.is_finite() {
+            return;
+        }
+        let large = usize::from(w.max(h) > PARTICLE_SMALL as f32 * 1.25);
+        let Some([u0, v0, u1, v1]) = self.particle_uv(shape, large) else {
+            return;
+        };
+        let (sin, cos) = angle.sin_cos();
+        let (cx, cy) = (center.0 * s, center.1 * s);
+        let (hw, hh) = (w / 2.0, h / 2.0);
+        for (lx, ly, u, v) in [
+            (-hw, -hh, u0, v0),
+            (hw, -hh, u1, v0),
+            (hw, hh, u1, v1),
+            (-hw, hh, u0, v1),
+        ] {
+            self.vertices.push(UiVertex {
+                pos: [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos],
+                uv: [u, v],
+                color,
+                local: [0.0, 0.0],
+                half: [0.0, 0.0],
+                // Coverage from the glyph atlas, sampled smoothly (x = 1) because the quad turns and scales.
+                shape: [1.0, 1.0],
+                clip: self.clip,
+            });
+        }
+    }
+
+    fn particle_uv(&mut self, shape: Particle, large: usize) -> Option<[f32; 4]> {
+        if let Some(uv) = self.particles[shape as usize][large] {
+            return Some(uv);
+        }
+        let side = if large == 1 {
+            PARTICLE_LARGE
+        } else {
+            PARTICLE_SMALL
+        };
+        let mut bitmap = [0u8; (PARTICLE_LARGE * PARTICLE_LARGE) as usize];
+        let bitmap = &mut bitmap[..(side * side) as usize];
+        bake_particle(shape, side, bitmap);
+        let uv = match self.pack_alpha(side, side, bitmap) {
+            Some(uv) => uv,
+            None => {
+                self.reset_atlas();
+                self.pack_alpha(side, side, bitmap)?
+            }
+        };
+        // Half a texel in, so the smooth sampler never reads the neighbours.
+        let inset = 0.5 / ATLAS_SIZE as f32;
+        let uv = [uv[0] + inset, uv[1] + inset, uv[2] - inset, uv[3] - inset];
+        self.particles[shape as usize][large] = Some(uv);
+        Some(uv)
+    }
+
     pub fn line_height(&self, size: f32) -> f32 {
+        if self.mc.is_some() {
+            return 8.0 * mc_factor(size);
+        }
         size * LINE_HEIGHT
     }
 
     pub fn text_width(&mut self, text: &str, size: f32, weight: Weight) -> f32 {
+        if self.mc.is_some() && weight != Weight::Brand {
+            let style = TextStyle {
+                bold: weight == Weight::SemiBold,
+                ..TextStyle::default()
+            };
+            return self.mc_text_width(text, size, style);
+        }
         let px = self.pixel_size(size);
         let mut width = 0.0;
         for ch in text.chars() {
@@ -695,6 +950,9 @@ impl Ui {
     }
 
     pub fn cap_middle(&mut self, y: f32, size: f32, weight: Weight) -> f32 {
+        if self.mc.is_some() && weight != Weight::Brand {
+            return y + 3.5 * mc_factor(size);
+        }
         let px = self.pixel_size(size);
         let baseline = self.baseline(y, size);
         match self.glyph(weight, px, 'H') {
@@ -712,6 +970,30 @@ impl Ui {
         weight: Weight,
         color: Color,
     ) -> f32 {
+        self.text_slanted(x, y, text, size, weight, color, false)
+    }
+
+    /// Like `text`; `italic` leans each glyph by one GUI pixel at the top.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_slanted(
+        &mut self,
+        x: f32,
+        y: f32,
+        text: &str,
+        size: f32,
+        weight: Weight,
+        color: Color,
+        italic: bool,
+    ) -> f32 {
+        if self.mc.is_some() && weight != Weight::Brand {
+            let style = TextStyle {
+                bold: weight == Weight::SemiBold,
+                italic,
+                ..TextStyle::default()
+            };
+            return self.mc_text(x, y, text, size, color, style);
+        }
+        let lean = if italic { self.scale } else { 0.0 };
         let px = self.pixel_size(size);
         let baseline = self.baseline(y, size);
         let mut pen = (x * self.scale).round();
@@ -724,8 +1006,8 @@ impl Ui {
                 let top = baseline - glyph.height - glyph.ymin;
                 let [u0, v0, u1, v1] = glyph.uv;
                 for (px, py, u, v) in [
-                    (left, top, u0, v0),
-                    (left + glyph.width, top, u1, v0),
+                    (left + lean, top, u0, v0),
+                    (left + glyph.width + lean, top, u1, v0),
                     (left + glyph.width, top + glyph.height, u1, v1),
                     (left, top + glyph.height, u0, v1),
                 ] {
@@ -777,36 +1059,11 @@ impl Ui {
 
     fn pack(&mut self, metrics: &fontdue::Metrics, bitmap: &[u8]) -> Option<Glyph> {
         let (w, h) = (metrics.width as u32, metrics.height as u32);
-        let mut uv = [0.0; 4];
-        if w > 0 && h > 0 {
-            if w + 2 * GLYPH_PADDING > ATLAS_SIZE || h + 2 * GLYPH_PADDING > ATLAS_SIZE {
-                return None;
-            }
-            if self.shelf_x + w + GLYPH_PADDING > ATLAS_SIZE {
-                self.shelf_x = GLYPH_PADDING;
-                self.shelf_y += self.shelf_h + GLYPH_PADDING;
-                self.shelf_h = 0;
-            }
-            if self.shelf_y + h + GLYPH_PADDING > ATLAS_SIZE {
-                return None;
-            }
-            let (x0, y0) = (self.shelf_x, self.shelf_y);
-            for row in 0..h {
-                let src = (row * w) as usize;
-                let dst = ((y0 + row) * ATLAS_SIZE + x0) as usize;
-                self.atlas[dst..dst + w as usize].copy_from_slice(&bitmap[src..src + w as usize]);
-            }
-            self.mark_dirty(y0, y0 + h);
-            self.shelf_x += w + GLYPH_PADDING;
-            self.shelf_h = self.shelf_h.max(h);
-            let size = ATLAS_SIZE as f32;
-            uv = [
-                x0 as f32 / size,
-                y0 as f32 / size,
-                (x0 + w) as f32 / size,
-                (y0 + h) as f32 / size,
-            ];
-        }
+        let uv = if w > 0 && h > 0 {
+            self.pack_alpha(w, h, bitmap)?
+        } else {
+            [0.0; 4]
+        };
         Some(Glyph {
             uv,
             width: w as f32,
@@ -817,8 +1074,44 @@ impl Ui {
         })
     }
 
+    /// Copies a `w` by `h` coverage bitmap into the glyph atlas and returns its
+    /// texture rectangle, or `None` when it does not fit.
+    fn pack_alpha(&mut self, w: u32, h: u32, bitmap: &[u8]) -> Option<[f32; 4]> {
+        if w + 2 * GLYPH_PADDING > ATLAS_SIZE || h + 2 * GLYPH_PADDING > ATLAS_SIZE {
+            return None;
+        }
+        if self.shelf_x + w + GLYPH_PADDING > ATLAS_SIZE {
+            self.shelf_x = GLYPH_PADDING;
+            self.shelf_y += self.shelf_h + GLYPH_PADDING;
+            self.shelf_h = 0;
+        }
+        if self.shelf_y + h + GLYPH_PADDING > ATLAS_SIZE {
+            return None;
+        }
+        let (x0, y0) = (self.shelf_x, self.shelf_y);
+        for row in 0..h {
+            let src = (row * w) as usize;
+            let dst = ((y0 + row) * ATLAS_SIZE + x0) as usize;
+            self.atlas[dst..dst + w as usize].copy_from_slice(&bitmap[src..src + w as usize]);
+        }
+        self.mark_dirty(y0, y0 + h);
+        self.shelf_x += w + GLYPH_PADDING;
+        self.shelf_h = self.shelf_h.max(h);
+        let size = ATLAS_SIZE as f32;
+        Some([
+            x0 as f32 / size,
+            y0 as f32 / size,
+            (x0 + w) as f32 / size,
+            (y0 + h) as f32 / size,
+        ])
+    }
+
     fn reset_atlas(&mut self) {
         self.glyphs.clear();
+        self.particles = [[None; 2]; PARTICLE_SHAPES];
+        if let Some(mc) = &mut self.mc {
+            mc.forget_glyphs();
+        }
         self.atlas.fill(0);
         self.shelf_x = GLYPH_PADDING;
         self.shelf_y = GLYPH_PADDING;
@@ -837,6 +1130,94 @@ impl Ui {
             None => Dirty { min_y, max_y },
         });
     }
+}
+
+/// The soft shapes `Ui::particle` draws: our own simple generated shapes, no art from anywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Particle {
+    /// A cherry blossom petal: an egg with a small notch in its wide end (at the top).
+    Petal,
+    /// A soft round dot (snow).
+    Dot,
+    /// A four-pointed twinkle with a little glow.
+    Sparkle,
+    /// Three petals of a lily, joined at the bottom.
+    Lily,
+    /// A thin ring with a faint fill and a highlight.
+    Bubble,
+}
+
+const PARTICLE_SHAPES: usize = 5;
+const PARTICLE_SMALL: u32 = 16;
+const PARTICLE_LARGE: u32 = 48;
+const PARTICLE_SUBSAMPLES: u32 = 4;
+
+/// Bakes `shape` as a `side` x `side` coverage bitmap, 4 x 4 samples per pixel. Runs once per shape and size.
+fn bake_particle(shape: Particle, side: u32, out: &mut [u8]) {
+    let n = PARTICLE_SUBSAMPLES;
+    for py in 0..side {
+        for px in 0..side {
+            let mut sum = 0.0;
+            for sy in 0..n {
+                for sx in 0..n {
+                    // -1 to 1 across the cell, a small margin left for the smooth sampler.
+                    let x = ((px * n + sx) as f32 + 0.5) / (side * n) as f32 * 2.0 - 1.0;
+                    let y = ((py * n + sy) as f32 + 0.5) / (side * n) as f32 * 2.0 - 1.0;
+                    sum += particle_coverage(shape, x * 1.06, y * 1.06);
+                }
+            }
+            out[(py * side + px) as usize] = (sum / (n * n) as f32 * 255.0).round() as u8;
+        }
+    }
+}
+
+/// How much of `shape` covers the point (`x`, `y`), both -1 to 1, y down.
+fn particle_coverage(shape: Particle, x: f32, y: f32) -> f32 {
+    let r = (x * x + y * y).sqrt();
+    let inside = |hit: bool| if hit { 1.0 } else { 0.0 };
+    match shape {
+        Particle::Petal => {
+            // Wide and round at the top, narrowing to the base; a small V cut into the top.
+            let half = 0.62 * (1.0 - 0.38 * y);
+            let egg = (x / half).powi(2) + y * y <= 1.0;
+            let notch = y < -0.74 - 1.6 * x.abs();
+            // A little lighter towards the base, like a real petal.
+            inside(egg && !notch) * (0.78 + 0.22 * (1.0 - y) / 2.0)
+        }
+        Particle::Dot => smooth(1.0, 0.35, r),
+        Particle::Sparkle => {
+            let star = x.abs().sqrt() + y.abs().sqrt() <= 1.0;
+            inside(star).max(0.35 * smooth(0.55, 0.0, r))
+        }
+        Particle::Lily => {
+            let ellipse = |cx: f32, cy: f32, angle: f32, rx: f32, ry: f32| {
+                let (sin, cos) = angle.sin_cos();
+                let (dx, dy) = (x - cx, y - cy);
+                let (u, v) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+                (u / rx).powi(2) + (v / ry).powi(2) <= 1.0
+            };
+            let middle = ellipse(0.0, 0.05, 0.0, 0.3, 0.9);
+            let left = ellipse(-0.42, 0.25, -0.6, 0.24, 0.66);
+            let right = ellipse(0.42, 0.25, 0.6, 0.24, 0.66);
+            if middle {
+                1.0
+            } else {
+                0.8 * inside(left || right)
+            }
+        }
+        Particle::Bubble => {
+            let ring = smooth(1.0, 0.92, r) * smooth(0.7, 0.86, r);
+            let fill = 0.16 * inside(r < 0.9);
+            let shine = 0.85 * smooth(0.22, 0.08, ((x + 0.38).powi(2) + (y + 0.38).powi(2)).sqrt());
+            ring.max(fill).max(shine)
+        }
+    }
+}
+
+/// 0 at `edge0`, 1 at `edge1`, smooth between (either order).
+fn smooth(edge0: f32, edge1: f32, v: f32) -> f32 {
+    let t = ((v - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 impl Default for Ui {
@@ -879,6 +1260,7 @@ pub struct UiRenderer {
     repeat: wgpu::Sampler,
     index_count: u32,
     split: u32,
+    blur_split: Option<u32>,
     invert: std::ops::Range<u32>,
 }
 
@@ -1188,6 +1570,7 @@ impl UiRenderer {
             repeat,
             index_count: 0,
             split: 0,
+            blur_split: None,
             invert: 0..0,
         }
     }
@@ -1474,7 +1857,14 @@ impl UiRenderer {
     }
 
     pub fn set_icon(&self, queue: &GatedQueue, slot: u16, rgba: &[u8]) -> bool {
-        if slot >= ICON_SLOTS || rgba.len() != (ICON_SIZE * ICON_SIZE * 4) as usize {
+        let doubled;
+        let rgba = if rgba.len() == (ICON_SIZE * ICON_SIZE * 4) as usize {
+            doubled = double_icon(rgba);
+            &doubled[..]
+        } else {
+            rgba
+        };
+        if slot >= ICON_SLOTS || rgba.len() != (ICON_CELL * ICON_CELL * 4) as usize {
             return false;
         }
         let slot = u32::from(slot);
@@ -1483,8 +1873,8 @@ impl UiRenderer {
                 texture: &self.icons,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
-                    x: slot % ICON_COLS * ICON_SIZE,
-                    y: slot / ICON_COLS * ICON_SIZE,
+                    x: slot % ICON_COLS * ICON_CELL,
+                    y: slot / ICON_COLS * ICON_CELL,
                     z: 0,
                 },
                 aspect: wgpu::TextureAspect::All,
@@ -1492,12 +1882,12 @@ impl UiRenderer {
             rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(ICON_SIZE * 4),
-                rows_per_image: Some(ICON_SIZE),
+                bytes_per_row: Some(ICON_CELL * 4),
+                rows_per_image: Some(ICON_CELL),
             },
             wgpu::Extent3d {
-                width: ICON_SIZE,
-                height: ICON_SIZE,
+                width: ICON_CELL,
+                height: ICON_CELL,
                 depth_or_array_layers: 1,
             },
         );
@@ -1584,6 +1974,7 @@ impl UiRenderer {
         self.split = ui
             .model_split
             .map_or(self.index_count, |s| s.min(self.index_count));
+        self.blur_split = ui.blur_split.map(|s| s.min(self.index_count));
         let end = ui.invert.end.min(self.index_count);
         self.invert = ui.invert.start.min(end)..end;
     }
@@ -1594,6 +1985,21 @@ impl UiRenderer {
 
     pub fn draw_in_depth_pass(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_range(true, pass, 0..self.index_count);
+    }
+
+    /// Whether the interface has a part that belongs under the background blur.
+    pub fn has_blur_split(&self) -> bool {
+        self.blur_split.is_some()
+    }
+
+    /// The part drawn into the scene before the background blur.
+    pub fn draw_under_blur(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_range(false, pass, 0..self.blur_split.unwrap_or(0));
+    }
+
+    /// The part drawn sharp over the blurred scene.
+    pub fn draw_over_blur(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_range(false, pass, self.blur_split.unwrap_or(0)..self.index_count);
     }
 
     pub fn draw_before_models(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -1660,6 +2066,19 @@ impl UiRenderer {
     }
 }
 
+/// A 64x64 picture as 128x128, every texel four times.
+fn double_icon(rgba: &[u8]) -> Vec<u8> {
+    let side = ICON_SIZE as usize;
+    let mut out = Vec::with_capacity(rgba.len() * 4);
+    for y in 0..side * 2 {
+        for x in 0..side * 2 {
+            let from = ((y / 2) * side + x / 2) * 4;
+            out.extend_from_slice(&rgba[from..from + 4]);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1685,6 +2104,26 @@ mod tests {
         assert!(ui.vertices.iter().all(|v| v.shape == [0.0, 6.0]));
         assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
+    }
+
+    #[test]
+    fn an_icon_glint_is_one_quad_masked_by_the_icon_and_scaled_by_the_strength() {
+        let mut ui = Ui::new();
+        ui.begin(100, 100, 2.0);
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5, 0.75);
+        assert_eq!(ui.vertices.len(), 4);
+        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
+        assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
+        assert!(
+            ui.vertices
+                .iter()
+                .all(|v| v.color == [0.75, 0.75, 0.75, 1.0])
+        );
+        ui.begin(100, 100, 2.0);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, 0.0);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, f32::NAN);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX, 0.75);
+        assert!(ui.vertices.is_empty());
     }
 
     #[test]
@@ -1811,5 +2250,52 @@ mod tests {
             ui.text_width("ABCDEFGHIJKLMNOPQRSTUVWXYZ", size, Weight::SemiBold);
         }
         assert!(ui.text_width("A", 200.0, Weight::Regular) > 0.0);
+    }
+
+    #[test]
+    fn particle_shapes_are_solid_in_the_middle_and_empty_in_the_corners() {
+        for shape in [
+            Particle::Petal,
+            Particle::Dot,
+            Particle::Sparkle,
+            Particle::Lily,
+        ] {
+            let mut bitmap = [0u8; (PARTICLE_LARGE * PARTICLE_LARGE) as usize];
+            bake_particle(shape, PARTICLE_LARGE, &mut bitmap);
+            let at = |x: u32, y: u32| bitmap[(y * PARTICLE_LARGE + x) as usize];
+            let mid = PARTICLE_LARGE / 2;
+            assert!(at(mid, mid) > 150, "{shape:?} is solid in the middle");
+            for (x, y) in [(0, 0), (PARTICLE_LARGE - 1, 0), (0, PARTICLE_LARGE - 1)] {
+                assert_eq!(at(x, y), 0, "{shape:?} is empty in the corner");
+            }
+        }
+        let mut ring = [0u8; (PARTICLE_LARGE * PARTICLE_LARGE) as usize];
+        bake_particle(Particle::Bubble, PARTICLE_LARGE, &mut ring);
+        let mid = PARTICLE_LARGE / 2;
+        let edge = ring[(mid * PARTICLE_LARGE + 3) as usize];
+        assert!(edge > ring[(mid * PARTICLE_LARGE + mid) as usize]);
+    }
+
+    #[test]
+    fn a_particle_is_one_turned_quad_and_is_baked_once() {
+        let mut ui = Ui::new();
+        ui.begin(200, 200, 1.0);
+        let turn = std::f32::consts::FRAC_PI_2;
+        ui.particle(Particle::Petal, (50.0, 50.0), (10.0, 20.0), turn, [1.0; 4]);
+        assert_eq!(ui.quad_count(), 1);
+        let first = ui.vertices[0].pos;
+        assert!((first[0] - 60.0).abs() < 1e-3 && (first[1] - 45.0).abs() < 1e-3);
+        let uv = ui.particles[Particle::Petal as usize][0];
+        assert!(uv.is_some());
+        ui.particle(Particle::Petal, (80.0, 80.0), (12.0, 12.0), 0.0, [1.0; 4]);
+        assert_eq!(ui.particles[Particle::Petal as usize][0], uv);
+        ui.particle(
+            Particle::Dot,
+            (80.0, 80.0),
+            (12.0, 12.0),
+            0.0,
+            [1.0, 1.0, 1.0, 0.0],
+        );
+        assert_eq!(ui.quad_count(), 2);
     }
 }

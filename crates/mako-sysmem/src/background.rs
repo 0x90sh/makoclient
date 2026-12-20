@@ -68,7 +68,15 @@ fn lower() -> std::io::Result<()> {
     const NICE: libc::c_int = 5;
     // SAFETY: gettid takes no arguments and only returns the id of the calling thread.
     let tid = unsafe { libc::gettid() };
-    // SAFETY: setpriority only reads its integer arguments; on Linux a thread id selects one thread.
+    // SAFETY: getpriority only reads its integer arguments; on Linux a thread id selects one thread.
+    let current = unsafe { libc::getpriority(libc::PRIO_PROCESS, tid as libc::id_t) };
+    // A thread that is already at least this nice (the game started under `nice -n 10`) must stay
+    // so: raising its priority again needs privileges the process does not have and would fail.
+    // getpriority returns -1 on error too, but then the thread is not "nicer" and we try anyway.
+    if current >= NICE {
+        return Ok(());
+    }
+    // SAFETY: as above.
     let result = unsafe { libc::setpriority(libc::PRIO_PROCESS, tid as libc::id_t, NICE) };
     if result == 0 {
         Ok(())

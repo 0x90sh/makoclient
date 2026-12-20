@@ -1,0 +1,39 @@
+{
+ "name": "client_info_opts",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "options": {
+  "chatVisibility": 1,
+  "chatColors": 0,
+  "mainHand": 0,
+  "particles": 2,
+  "allowServerListing": 0
+ },
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

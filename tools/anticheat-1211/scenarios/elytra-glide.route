@@ -1,0 +1,19 @@
+# Take off with an elytra, glide level, dive, climb, hold jump, and land.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot firework_rocket 16
+10
+chat /item replace entity Bot armor.chest with elytra
+10
+chat /tp Bot 212.5 160 -90.5 -90 0
+40
+8
+1 jump
+30 pitch=0
+30 pitch=40
+30 pitch=-30
+30 forward
+1 pitch=10
+80

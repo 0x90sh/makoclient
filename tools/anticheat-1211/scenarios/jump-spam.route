@@ -1,0 +1,9 @@
+# Hold jump and forward, then jump in place.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 -40.5 -90 0
+30
+100 forward jump
+60 jump

@@ -1,0 +1,68 @@
+{
+ "name": "honey_wall",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    12,
+    8
+   ],
+   "state": "minecraft:honey_block"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 60,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  }
+ ]
+}

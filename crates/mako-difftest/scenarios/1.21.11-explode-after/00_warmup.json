@@ -1,0 +1,36 @@
+{
+ "name": "warmup",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:obsidian"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=minecraft:tnt]",
+  "kill @e[type=minecraft:wind_charge]",
+  "kill @e[type=minecraft:item]"
+ ]
+}

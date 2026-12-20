@@ -1,0 +1,54 @@
+{
+ "name": "bubble_blocks",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    3
+   ],
+   "to": [
+    6,
+    9,
+    15
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "record_particles": true,
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "setblock -3 4 8 minecraft:soul_sand",
+    "setblock 3 4 8 minecraft:magma_block"
+   ]
+  }
+ ]
+}

@@ -27,11 +27,33 @@ const FALL_RESET_BLOCKS: &[&str] = &[
     "minecraft:scaffolding",
 ];
 
+/// The motion the server sends right after it hurts a player: its own delta movement for a
+/// player standing on the ground (no walking, one tick of gravity), recorded from the real
+/// server in `1.21.11-fall`. It stops the client's walk dead and is the same for any damage.
+pub const HURT_MOTION: [f64; 3] = [0.0, -0.0784, 0.0];
+
+/// How much of a fall a landing block lets through: slime none (the player bounces), hay
+/// bales and honey a fifth, beds a half. Measured with the real 1.21.11 client for slime, hay
+/// and honey (`1.21.11-fall`); beds are from the Minecraft Wiki's Damage page.
+pub fn fall_damage_scale(name: &str) -> f32 {
+    match name {
+        "minecraft:slime_block" => 0.0,
+        "minecraft:hay_block" | "minecraft:honey_block" => 0.2,
+        _ if name.ends_with("_bed") => 0.5,
+        _ => 1.0,
+    }
+}
+
+/// Whether the block with this name (no properties) ends a fall when the feet are in it.
+pub fn resets_fall(name: &str) -> bool {
+    FALL_RESET_BLOCKS.contains(&name)
+}
+
 pub fn fall_reset_states(registry: &BlockRegistry) -> Vec<u32> {
     let mut out = Vec::new();
     for id in 0..registry.state_count() as u32 {
         if let Some(name) = registry.block_name(id)
-            && FALL_RESET_BLOCKS.contains(&name)
+            && resets_fall(name)
         {
             out.push(id);
         }
@@ -70,7 +92,9 @@ pub struct Vitals {
     pub saturation: f32,
     pub exhaustion: f32,
     pub food_timer: i64,
-    pub fall_distance: f32,
+    /// A double, like the real server's: summed in single precision a ten block fall comes
+    /// out just under 10 and costs a hp too little.
+    pub fall_distance: f64,
     pub dead: bool,
 }
 
@@ -94,7 +118,7 @@ impl Vitals {
             saturation: saved.saturation,
             exhaustion: saved.exhaustion,
             food_timer: saved.food_timer,
-            fall_distance: saved.fall_distance,
+            fall_distance: f64::from(saved.fall_distance),
             dead,
         }
     }
@@ -106,7 +130,7 @@ impl Vitals {
             saturation: self.saturation,
             exhaustion: self.exhaustion,
             food_timer: self.food_timer,
-            fall_distance: self.fall_distance,
+            fall_distance: self.fall_distance as f32,
         }
     }
 
@@ -126,7 +150,7 @@ impl Vitals {
         self.exhaustion += amount;
     }
 
-    fn damage(&mut self, amount: f32) -> VitalsChange {
+    pub fn damage(&mut self, amount: f32) -> VitalsChange {
         if self.dead || amount <= 0.0 {
             return VitalsChange::NONE;
         }
@@ -193,6 +217,22 @@ impl Vitals {
         on_ground: bool,
         resets_fall: bool,
     ) -> VitalsChange {
+        self.on_move_scaled(from, to, on_ground, resets_fall, 1.0)
+    }
+
+    /// `on_move` with the landing block's fall damage scale (see [`fall_damage_scale`]).
+    ///
+    /// The real client's trace shows the server counts every downward step, the one that
+    /// lands included: a drop of exactly 4 blocks costs 1 hp, and a drop of 9.5 blocks onto a
+    /// slab costs 6 (`floor(distance - 3)`).
+    pub fn on_move_scaled(
+        &mut self,
+        from: [f64; 3],
+        to: [f64; 3],
+        on_ground: bool,
+        resets_fall: bool,
+        scale: f32,
+    ) -> VitalsChange {
         let mut change = VitalsChange::NONE;
         if self.dead {
             return change;
@@ -201,12 +241,14 @@ impl Vitals {
             self.fall_distance = 0.0;
         } else {
             let dy = to[1] - from[1];
-            if !on_ground && dy < 0.0 {
-                self.fall_distance += (-dy) as f32;
+            if dy < 0.0 {
+                self.fall_distance += -dy;
             }
         }
         if on_ground && self.fall_distance > 0.0 {
-            let damage = (self.fall_distance - SAFE_FALL_DISTANCE).floor().max(0.0);
+            let damage = ((self.fall_distance - f64::from(SAFE_FALL_DISTANCE)) * f64::from(scale))
+                .floor()
+                .max(0.0) as f32;
             self.fall_distance = 0.0;
             if damage > 0.0 {
                 change |= self.damage(damage);

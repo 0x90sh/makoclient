@@ -1,0 +1,77 @@
+{
+ "name": "tab_list",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "scoreboard objectives add hp health {\"text\":\"hp\"}",
+    "scoreboard objectives modify hp rendertype hearts",
+    "scoreboard objectives setdisplay list hp",
+    "damage @p 7"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "scoreboard objectives setdisplay list hp",
+    "scoreboard objectives add kills dummy {\"text\":\"kills\"}",
+    "scoreboard objectives setdisplay list kills",
+    "scoreboard players set @p kills 42",
+    "team add vip",
+    "team modify vip color green",
+    "team join vip @p"
+   ]
+  },
+  {
+   "tick": 100,
+   "gamemode": "spectator"
+  }
+ ],
+ "cleanup": [
+  "scoreboard objectives remove hp",
+  "scoreboard objectives remove kills",
+  "team remove vip"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "tab": true,
+   "screenshot": "hearts"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "tab": true,
+   "screenshot": "score"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "tab": true,
+   "screenshot": "spectator"
+  }
+ ]
+}

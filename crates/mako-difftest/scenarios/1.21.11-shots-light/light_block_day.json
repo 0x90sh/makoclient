@@ -1,0 +1,282 @@
+{
+ "name": "light_block_day",
+ "start": {
+  "x": 8.5,
+  "y": 4.0,
+  "z": 24.0,
+  "yaw": 90.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -6
+   ],
+   "to": [
+    30,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -40,
+    8,
+    2
+   ],
+   "to": [
+    40,
+    8,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    16
+   ],
+   "to": [
+    0,
+    6,
+    16
+   ],
+   "state": "minecraft:light[level=0]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    17
+   ],
+   "to": [
+    0,
+    6,
+    17
+   ],
+   "state": "minecraft:light[level=1]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    18
+   ],
+   "to": [
+    0,
+    6,
+    18
+   ],
+   "state": "minecraft:light[level=2]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    19
+   ],
+   "to": [
+    0,
+    6,
+    19
+   ],
+   "state": "minecraft:light[level=3]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    20
+   ],
+   "to": [
+    0,
+    6,
+    20
+   ],
+   "state": "minecraft:light[level=4]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    21
+   ],
+   "to": [
+    0,
+    6,
+    21
+   ],
+   "state": "minecraft:light[level=5]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    22
+   ],
+   "to": [
+    0,
+    6,
+    22
+   ],
+   "state": "minecraft:light[level=6]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    23
+   ],
+   "to": [
+    0,
+    6,
+    23
+   ],
+   "state": "minecraft:light[level=7]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    24
+   ],
+   "to": [
+    0,
+    6,
+    24
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    25
+   ],
+   "to": [
+    0,
+    6,
+    25
+   ],
+   "state": "minecraft:light[level=9]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    26
+   ],
+   "to": [
+    0,
+    6,
+    26
+   ],
+   "state": "minecraft:light[level=10]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    27
+   ],
+   "to": [
+    0,
+    6,
+    27
+   ],
+   "state": "minecraft:light[level=11]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    28
+   ],
+   "to": [
+    0,
+    6,
+    28
+   ],
+   "state": "minecraft:light[level=12]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    29
+   ],
+   "to": [
+    0,
+    6,
+    29
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    30
+   ],
+   "to": [
+    0,
+    6,
+    30
+   ],
+   "state": "minecraft:light[level=14]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    31
+   ],
+   "to": [
+    0,
+    6,
+    31
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "harness_gamma": 0.5,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig 0.5 4 16.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 17.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 18.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 19.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 20.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 21.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 22.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 23.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 24.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 25.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 26.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 27.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 28.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 29.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 30.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 31.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "pigs"
+  }
+ ]
+}

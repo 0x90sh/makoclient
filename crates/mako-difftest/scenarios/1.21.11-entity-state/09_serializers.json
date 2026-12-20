@@ -1,0 +1,118 @@
+{
+ "name": "serializers",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    23
+   ],
+   "to": [
+    12,
+    9,
+    23
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:frog -11 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:tadpole -9 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:sniffer -7 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:armadillo -5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:copper_golem -3 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:nautilus -1 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:zombie_nautilus 1 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:mooshroom 3 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:tropical_fish 5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:axolotl 7 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:parrot 9 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:fox 11 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:panda -11 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:llama -9 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:trader_llama -7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:goat -5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:camel -3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:strider -1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:turtle 1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:bee 3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:squid 5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:glow_squid 7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:dolphin 9 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:salmon 11 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cod -11 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pufferfish -9 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:ocelot -7 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:donkey -5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:mule -3 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:skeleton_horse -1 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:zombie_horse 1 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:shulker 3 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:tnt 5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:interaction 7 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:marker 9 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:minecart 11 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:oak_boat -11 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:bamboo_raft -9 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:text_display -7 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],text:\"Hi\"}",
+    "summon minecraft:block_display -5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],block_state:{Name:\"minecraft:stone\"}}",
+    "summon minecraft:item_display -3 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],item:{id:\"minecraft:apple\",count:1}}",
+    "summon minecraft:falling_block -1 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],BlockState:{Name:\"minecraft:sand\"},Time:1,NoGravity:1b}",
+    "summon minecraft:painting 1 6 22 {facing:2b,variant:\"minecraft:kebab\"}",
+    "summon minecraft:area_effect_cloud 3 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Particle:{type:\"minecraft:dust\",color:[1.0f,0.0f,0.0f],scale:1.0f},Radius:1.0f,Duration:2000}",
+    "summon minecraft:firework_rocket 5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],LifeTime:2000,Motion:[0.0,0.0,0.0],FireworksItem:{id:\"minecraft:firework_rocket\",count:1},NoGravity:1b}",
+    "summon minecraft:end_crystal 7 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],BeamTarget:[0,6,2],ShowBottom:0b}",
+    "summon minecraft:item_frame 9 6 22 {Facing:2b,Item:{id:\"minecraft:apple\",count:1}}",
+    "summon minecraft:item 11 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:experience_orb -11 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:splash_potion -9 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:snowball -7 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:arrow -5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:trident -3 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:evoker_fangs -1 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:wolf 1 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cat 3 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pig 5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cow 7 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:chicken 9 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:villager 11 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:zombie_villager -11 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": ""
+  }
+ ]
+}

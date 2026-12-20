@@ -303,6 +303,7 @@ impl PackBrowser {
             slot: ROW,
             rows: self.hits.len(),
             bar_x: x + width - 6.0,
+            lead: 0.0,
         }
     }
 

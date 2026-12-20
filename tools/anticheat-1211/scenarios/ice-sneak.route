@@ -1,0 +1,28 @@
+# Sneak, walk and sprint-jump on ice, brake and strafe. Own arena at z 420 to 444.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 395 416 435 448
+5
+chat /fill 396 66 420 434 66 444 stone
+3
+chat /fill 396 67 420 434 80 444 air
+3
+chat /fill 404 66 428 424 66 436 ice
+3
+chat /tp Bot 400.5 67 432.5 -90 0
+30
+40 forward sneak
+30 sneak left
+30 forward
+30 forward sprint jump
+40 back
+20 left
+40
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 66 420 434 80 444 air
+10
+chat /forceload remove 395 416 435 448
+3

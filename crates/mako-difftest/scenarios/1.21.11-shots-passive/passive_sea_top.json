@@ -1,0 +1,62 @@
+{
+ "name": "passive_sea_top",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -1
+   ],
+   "to": [
+    9,
+    8,
+    13
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:squid -4.7 5.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b}",
+    "summon minecraft:glow_squid -2.1 5.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b}",
+    "summon minecraft:dolphin 0.5 5.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b}",
+    "summon minecraft:turtle 3.1 5.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b}",
+    "summon minecraft:axolotl 5.7 5.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],NoGravity:1b,Variant:1}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

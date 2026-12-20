@@ -6,6 +6,7 @@ use mako_render::{Ui, rgb, rgba};
 
 use crate::chat::{self, Format, Span, Translations};
 use crate::font::{BitmapFont, LINE};
+use crate::importer::{PACK_ICON_BASE, PACK_ICON_SLOTS};
 use crate::text::{draw_spans, spans_width, wrap_spans};
 use crate::widgets::{self, BUTTON_H, List, Rect};
 
@@ -17,6 +18,7 @@ const CONTROLS_HEIGHT: u32 = 64;
 const ICON_ROWS_HEIGHT: u32 = PACK_ICON_HEIGHT - CONTROLS_HEIGHT;
 
 const ICON: f32 = 32.0;
+const SLOT_ICONS: usize = PACK_ICON_SLOTS as usize;
 const ROW: f32 = 36.0;
 const LIST_TOP: f32 = 32.0;
 const ENTRY_TOP: f32 = 44.0;
@@ -154,6 +156,7 @@ impl PackMenu {
             slot: ROW,
             rows: self.columns[column].len() + column,
             bar_x: x[column] + width - 6.0,
+            lead: 0.0,
         }
     }
 
@@ -202,7 +205,7 @@ impl PackMenu {
     }
 
     fn buttons((w, h): (f32, f32)) -> [Rect; 2] {
-        buttons(w, h.floor() - 48.0)
+        buttons_gap(w, h.floor() - 48.0, 4.0)
     }
 
     fn row_rect(&self, size: (f32, f32), column: usize, row: usize) -> Rect {
@@ -210,7 +213,7 @@ impl PackMenu {
         let list = self.list(size, column);
         Rect::new(
             x[column] + 2.0,
-            list.row_y(row, list.clamp(self.scroll[column])),
+            list.row_y(row, list.clamp(self.scroll[column])) + 1.0,
             width - 8.0,
             ICON,
         )
@@ -312,7 +315,7 @@ impl PackMenu {
 
     fn icons(&self, size: (f32, f32)) -> (u32, impl Iterator<Item = (usize, usize)> + use<>) {
         let [left, right] = [self.visible(size, 0), self.visible(size, 1)];
-        let count = left.len() + right.len();
+        let count = (left.len() + right.len()).saturating_sub(SLOT_ICONS);
         let cell = [32, 16, 8, 4, 2, 1]
             .into_iter()
             .find(|&cell| count <= (PACK_ICON_WIDTH / cell * (ICON_ROWS_HEIGHT / cell)) as usize)
@@ -328,15 +331,50 @@ impl PackMenu {
             Some(&i) => self.entries[i]
                 .icon
                 .as_deref()
+                .or(self.default_icon.as_ref())
                 .or(self.fallback_icon.as_ref()),
             None => self.default_icon.as_ref().or(self.fallback_icon.as_ref()),
         }
     }
 
+    /// The pictures of the first visible entries, one texture each at their own size (up to 128x128), like the real
+    /// client draws a pack's `pack.png`; the rest share the small sheet from `icon_sheet`.
+    pub fn icon_slots(&self, size: (f32, f32)) -> Vec<(u16, Image)> {
+        let (_, rows) = self.icons(size);
+        rows.take(SLOT_ICONS)
+            .enumerate()
+            .filter_map(|(i, (column, row))| {
+                let image = self.icon(column, row)?;
+                let side = if image.width >= 128 && image.height >= 128 {
+                    128
+                } else {
+                    64
+                };
+                let rgba = (0..side * side)
+                    .flat_map(|n| {
+                        let (x, y) = (n % side, n / side);
+                        let from = (((y * image.height / side) * image.width
+                            + x * image.width / side)
+                            * 4) as usize;
+                        image.rgba.get(from..from + 4).unwrap_or(&[0; 4]).to_vec()
+                    })
+                    .collect();
+                Some((
+                    PACK_ICON_BASE + i as u16,
+                    Image {
+                        width: side,
+                        height: side,
+                        rgba,
+                    },
+                ))
+            })
+            .collect()
+    }
+
     pub fn icon_sheet(&self, size: (f32, f32)) -> Image {
         let (cell, rows) = self.icons(size);
         let mut rgba = vec![0; (PACK_ICON_WIDTH * PACK_ICON_HEIGHT * 4) as usize];
-        for (i, (column, row)) in rows.enumerate() {
+        for (i, (column, row)) in rows.skip(SLOT_ICONS).enumerate() {
             let Some(image) = self.icon(column, row) else {
                 continue;
             };
@@ -395,7 +433,7 @@ impl PackMenu {
         font: &BitmapFont,
         lang: &Translations,
         (column, row): (usize, usize),
-        tex: [f32; 4],
+        tex: Tex,
     ) {
         let size = ui.size();
         let rect = self.row_rect(size, column, row);
@@ -406,21 +444,45 @@ impl PackMenu {
             && rect.contains(self.cursor);
         let icon_rect = Rect::new(rect.x, rect.y, ICON, ICON);
         if incompatible {
-            ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x552222), 0.0);
+            ui.rect(
+                rect.x - 1.0,
+                rect.y - 1.0,
+                rect.w,
+                ICON + 2.0,
+                rgb(0x770000),
+                0.0,
+            );
         }
-        let tex = if self.icon(column, row).is_some() {
-            tex
-        } else {
-            [
-                GUI_BACKGROUND.x as f32,
-                GUI_BACKGROUND.y as f32,
-                GUI_BACKGROUND.size as f32,
-                GUI_BACKGROUND.size as f32,
-            ]
-        };
-        ui.sprite(rect.x, rect.y, ICON, ICON, tex, rgb(WHITE));
+        match tex {
+            Tex::Slot(slot) if self.icon(column, row).is_some() => {
+                ui.icon(rect.x, rect.y, ICON, ICON, slot, rgb(WHITE));
+            }
+            Tex::Sheet(src) if self.icon(column, row).is_some() => {
+                ui.sprite(rect.x, rect.y, ICON, ICON, src, rgb(WHITE));
+            }
+            _ => ui.sprite(
+                rect.x,
+                rect.y,
+                ICON,
+                ICON,
+                [
+                    GUI_BACKGROUND.x as f32,
+                    GUI_BACKGROUND.y as f32,
+                    GUI_BACKGROUND.size as f32,
+                    GUI_BACKGROUND.size as f32,
+                ],
+                rgb(WHITE),
+            ),
+        }
         if entry.is_some() && hover {
-            ui.rect(rect.x, rect.y, ICON, ICON, rgba(0, 0.5), 0.0);
+            ui.rect(
+                rect.x,
+                rect.y,
+                ICON,
+                ICON,
+                rgba(0x909090, 160.0 / 255.0),
+                0.0,
+            );
             let hit = icon_rect.contains(self.cursor);
             if column == 0 {
                 self.arrow(ui, rect, Arrow::Add, hit);
@@ -520,7 +582,17 @@ impl PackMenu {
         }
         let (cell, rows) = self.icons(size);
         for (i, (column, row)) in rows.enumerate() {
-            let [x, y] = icon_offset(i, cell);
+            if i < SLOT_ICONS {
+                self.draw_entry(
+                    ui,
+                    font,
+                    lang,
+                    (column, row),
+                    Tex::Slot(PACK_ICON_BASE + i as u16),
+                );
+                continue;
+            }
+            let [x, y] = icon_offset(i - SLOT_ICONS, cell);
             if y + cell > ICON_ROWS_HEIGHT {
                 break;
             }
@@ -529,12 +601,12 @@ impl PackMenu {
                 font,
                 lang,
                 (column, row),
-                [
+                Tex::Sheet([
                     (PACK_ICON_X + x) as f32,
                     (PACK_ICON_Y + y) as f32,
                     cell as f32,
                     cell as f32,
-                ],
+                ]),
             );
         }
         widgets::background_band(ui, 0.0, ENTRY_TOP);
@@ -551,15 +623,21 @@ impl PackMenu {
             ui.rect(x, LIST_TOP, width, ENTRY_TOP - LIST_TOP, rgba(0, 0.5), 0.0);
             let title = fitted(font, translated(lang, key, label), width);
             let center = x + width / 2.0;
-            font.draw_centered(ui, center, 34.0, title, rgb(WHITE));
-            let under = font.width(title).min(width);
-            ui.rect(
-                (center - under / 2.0).round(),
-                42.0,
-                under,
-                1.0,
+            // bold and underlined like the real list headers
+            let bold = Format {
+                bold: true,
+                underline: true,
+                ..Format::default()
+            };
+            let title_width = font.width_styled(title, true);
+            font.draw_styled(
+                ui,
+                ((center - title_width / 2.0).round() + 2.0, 35.0),
+                title,
                 rgb(WHITE),
-                0.0,
+                1.0,
+                false,
+                bold,
             );
             let list = self.list(size, column);
             ui.rect(x, bottom - 2.0, width, 2.0, rgba(0, 0.65), 0.0);
@@ -568,7 +646,7 @@ impl PackMenu {
         font.draw_centered(
             ui,
             cx,
-            15.0,
+            16.0,
             fitted(
                 font,
                 translated(lang, "resourcePack.title", "Select Resource Packs"),
@@ -608,7 +686,7 @@ impl PackMenu {
         );
         font.draw_centered(
             ui,
-            folder.x + folder.w / 2.0,
+            cx - 77.0,
             folder.y + BUTTON_H + 2.0,
             fitted(
                 font,
@@ -699,6 +777,12 @@ fn icon_offset(i: usize, cell: u32) -> [u32; 2] {
 }
 
 #[derive(Clone, Copy)]
+enum Tex {
+    Slot(u16),
+    Sheet([f32; 4]),
+}
+
+#[derive(Clone, Copy)]
 enum Arrow {
     Add,
     Remove,
@@ -779,11 +863,17 @@ fn incompatible_text(lang: &Translations, format: u32, confirm: bool) -> &str {
 }
 
 fn buttons(w: f32, y: f32) -> [Rect; 2] {
+    buttons_gap(w, y, 5.0)
+}
+
+/// Two buttons side by side with `gap` pixels from the centre line (5 on the question screen,
+/// 4 on the pack lists, measured against the real client).
+fn buttons_gap(w: f32, y: f32, gap: f32) -> [Rect; 2] {
     let cx = (w / 2.0).floor();
-    let width = (cx - 5.0).clamp(0.0, 150.0);
+    let width = (cx - gap).clamp(0.0, 150.0);
     [
-        Rect::new(cx - width - 5.0, y, width, BUTTON_H),
-        Rect::new(cx + 5.0, y, width, BUTTON_H),
+        Rect::new(cx - width - gap, y, width, BUTTON_H),
+        Rect::new(cx + gap, y, width, BUTTON_H),
     ]
 }
 
@@ -992,8 +1082,8 @@ mod tests {
         menu.set_cursor((50.0, 90.0), SIZE);
         menu.wheel(-4, SIZE);
         assert_eq!(menu.scroll, [72.0, 0.0]);
-        let icons = menu.icon_sheet(SIZE);
-        assert_eq!(&icons.rgba[..4], &[2, 0, 0, 255]);
+        let slots = menu.icon_slots(SIZE);
+        assert_eq!(&slots[0].1.rgba[..4], &[2, 0, 0, 255]);
         menu.set_cursor((250.0, 90.0), SIZE);
         menu.wheel(-1, SIZE);
         assert_eq!(menu.scroll, [72.0, 18.0]);

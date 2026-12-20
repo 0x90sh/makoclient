@@ -1,0 +1,165 @@
+{
+ "name": "e01_book_anim",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "xp set @p 25 levels"
+   ]
+  },
+  {
+   "tick": 2,
+   "open": {
+    "kind": "enchanting",
+    "title": "Enchant",
+    "items": [
+     {
+      "slot": 0,
+      "item": "minecraft:diamond_sword",
+      "count": 1
+     },
+     {
+      "slot": 1,
+      "item": "minecraft:lapis_lazuli",
+      "count": 5
+     }
+    ],
+    "data": [
+     10,
+     20,
+     30,
+     305419896,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "a00"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a01"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a02"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a03"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a04"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a05"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a06"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a07"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a08"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a09"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a10"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a11"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 64
+  }
+ ]
+}

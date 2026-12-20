@@ -1,0 +1,94 @@
+{
+ "name": "aqua_efficiency1_water_shovel",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    2,
+    6,
+    5
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:dirt"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": "L"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:wooden_shovel",
+   "ench": [
+    {
+     "id": "minecraft:efficiency",
+     "level": 1
+    }
+   ]
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ]
+ ],
+ "armor": [
+  {
+   "slot": 3,
+   "item": "minecraft:iron_helmet",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:aqua_affinity",
+     "level": 1
+    }
+   ]
+  }
+ ]
+}

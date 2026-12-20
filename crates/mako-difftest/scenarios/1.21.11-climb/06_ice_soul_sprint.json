@@ -1,0 +1,66 @@
+{
+ "name": "ice_soul_sprint",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    3
+   ],
+   "to": [
+    6,
+    3,
+    19
+   ],
+   "state": "minecraft:ice"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    20
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:soul_sand"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "WR"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "yaw": 180.0
+  },
+  {
+   "ticks": 59,
+   "keys": "WR"
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+ "name": "packet_water",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -2.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    0
+   ],
+   "to": [
+    8,
+    9,
+    12
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:bubble_column_up -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:current_down -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:bubble -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:bubble_pop 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:underwater 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:fishing 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:splash -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:dolphin -2.5 7.0 5.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

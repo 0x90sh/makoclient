@@ -105,6 +105,23 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
     })
 }
 
+fn progress_line(status: &mako_auth::CoinStatus) -> String {
+    let days = if status.streak == 1 { "day" } else { "days" };
+    let daily = if status.daily_claimed {
+        format!(
+            "next daily reward {}",
+            crate::coins::label(status.next_daily_coins)
+        )
+    } else {
+        "daily reward ready".to_owned()
+    };
+    format!(
+        "Earned today {}. Streak {} {days}, {daily}.",
+        crate::coins::label(status.earned_today),
+        status.streak,
+    )
+}
+
 fn matches_chip(entry: &Entry, chip: usize) -> bool {
     let hd = entry.cape.is_some_and(|cape| cape.hd().is_some());
     match chip {
@@ -346,7 +363,8 @@ impl ModMenu {
             self.push(rect, hit);
             x += w + 14.0;
         }
-        let balance = "0";
+        let balance = crate::coins::balance().map_or_else(|| "-".to_owned(), crate::coins::label);
+        let balance = balance.as_str();
         let text_w = ui.text_width(balance, size, Weight::SemiBold);
         let d = 8.0;
         let pill_w = d + text_w + 15.0;
@@ -1325,14 +1343,48 @@ impl ModMenu {
             y += ui.line_height(5.0) + 7.0;
         }
         if y + ui.line_height(5.0) <= view.y + view.h {
+            let progress = crate::coins::status().map_or_else(
+                || Cow::Borrowed("Sign in to see your coins, today's progress and your streak."),
+                |status| Cow::Owned(progress_line(&status)),
+            );
             ui.text(
                 x,
                 y + 2.0,
-                "Your progress today and your streak will show here.",
+                &progress,
                 5.0,
                 Weight::Regular,
                 alpha(self.palette.muted, 0.7),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn status(streak: u32, daily_claimed: bool) -> mako_auth::CoinStatus {
+        mako_auth::CoinStatus {
+            balance: 1_250,
+            earned_today: 1_050,
+            daily_cap: 60,
+            streak,
+            daily_claimed,
+            next_daily_at: 0,
+            next_daily_coins: 60,
+            earn: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_progress_line_shows_today_and_the_streak() {
+        assert_eq!(
+            progress_line(&status(9, true)),
+            "Earned today 1,050. Streak 9 days, next daily reward 60."
+        );
+        assert_eq!(
+            progress_line(&status(1, false)),
+            "Earned today 1,050. Streak 1 day, daily reward ready."
+        );
     }
 }

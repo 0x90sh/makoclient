@@ -1,15 +1,52 @@
 import { Theme } from "theme.slint";
 
+/// Where the keyboard focus goes back to when a dialog closes. Every `Pressable` gets a number when it is created;
+/// pressing one with Enter or Space notes that number, the window keeps the number that was noted when a dialog
+/// opened, and when the last dialog closes the button with that number takes the focus again (like a web
+/// `<dialog>` returning the focus to its opener).
+export global FocusMemory {
+    in-out property <int> next-id;
+    /// The last button pressed with the keyboard; 0 after a mouse click.
+    in-out property <int> last-press;
+    /// The button that opened the open dialog.
+    in-out property <int> opener;
+    /// Bumped when the last dialog closes; `opener` then takes the focus.
+    in-out property <int> restore;
+    /// Moves the focus one stop on, as Tab (true) or Shift+Tab (false) would. Set by the Rust side.
+    callback move-focus(bool);
+}
+
 /// The click area of every button: a `TouchArea` that Tab can also reach. Enter or Space presses it, and a ring
 /// shows while it has the keyboard focus (like `:focus-visible` in the web launcher). A mouse click does not take
 /// the focus, so no ring appears after a click.
 export component Pressable inherits FocusScope {
     in property <MouseCursor> mouse-cursor: pointer;
     in property <length> ring-radius: 8px;
+    /// Arrow keys call `step` (-1 for left and up, 1 for right and down) instead of leaving the key to the parent.
+    in property <bool> arrows: false;
     out property <bool> has-hover: touch.has-hover;
     out property <bool> pressed: touch.pressed;
     property <bool> keyboard: false;
+    property <int> id: 0;
+    property <int> restore: FocusMemory.restore;
     callback clicked;
+    callback step(int);
+
+    /// Takes the focus and shows the ring, as after Tab.
+    public function focus-key() {
+        root.focus();
+        root.keyboard = true;
+    }
+
+    init => {
+        FocusMemory.next-id += 1;
+        root.id = FocusMemory.next-id;
+    }
+    changed restore => {
+        if FocusMemory.opener == root.id && root.id != 0 {
+            root.focus-key();
+        }
+    }
 
     focus-on-click: false;
     focus-gained(reason) => {
@@ -21,8 +58,19 @@ export component Pressable inherits FocusScope {
     }
     key-pressed(event) => {
         if event.text == " " || event.text == Key.Return {
+            FocusMemory.last-press = root.id;
             root.clicked();
             return accept;
+        }
+        if root.arrows {
+            if event.text == Key.UpArrow || event.text == Key.LeftArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.DownArrow || event.text == Key.RightArrow {
+                root.step(1);
+                return accept;
+            }
         }
         reject
     }
@@ -30,7 +78,10 @@ export component Pressable inherits FocusScope {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.mouse-cursor;
-        clicked => { root.clicked(); }
+        clicked => {
+            FocusMemory.last-press = 0;
+            root.clicked();
+        }
     }
 
     if root.has-focus && root.keyboard: Rectangle {
@@ -41,5 +92,68 @@ export component Pressable inherits FocusScope {
         border-radius: root.ring-radius + 3px;
         border-width: 2px;
         border-color: Theme.accent-bright;
+    }
+}
+
+/// An invisible stop at either end of a dialog. When Tab (or Shift+Tab) lands on it, `reached` moves the focus to
+/// the dialog's other end, so the keyboard focus stays inside the open dialog.
+export component FocusEdge inherits FocusScope {
+    callback reached();
+    width: 0px;
+    height: 0px;
+    focus-on-click: false;
+    focus-gained(reason) => {
+        if reason == FocusReason.tab-navigation {
+            root.reached();
+        }
+    }
+}
+
+/// The key handler around a dialog. It takes the focus when the dialog opens, calls `escape` for the Escape key, and
+/// keeps Tab and Shift+Tab inside the dialog: an invisible stop before and after the dialog sends the focus round to
+/// the other end, like the focus trap of a web `<dialog>`.
+export component FocusTrap inherits Rectangle {
+    /// False for a dialog whose text field takes the focus itself.
+    in property <bool> take-focus: true;
+    /// Ctrl+V outside a text field calls `paste` (the Theme Studio pastes a picture).
+    in property <bool> takes-paste: false;
+    callback escape();
+    callback paste();
+
+    start := FocusEdge {
+        reached => {
+            end.focus();
+            FocusMemory.move-focus(false);
+        }
+    }
+
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            if root.takes-paste && (event.modifiers.control || event.modifiers.meta) && (event.text == "v" || event.text == "V") {
+                root.paste();
+                return accept;
+            }
+            reject
+        }
+        init => {
+            if root.take-focus {
+                self.focus();
+            }
+        }
+
+        @children
+    }
+
+    end := FocusEdge {
+        reached => {
+            start.focus();
+            FocusMemory.move-focus(true);
+        }
     }
 }

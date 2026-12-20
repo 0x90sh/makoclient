@@ -1,0 +1,86 @@
+{
+ "music": true,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    -1,
+    -3
+   ],
+   "to": [
+    3,
+    8,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    0,
+    -2
+   ],
+   "to": [
+    2,
+    7,
+    2
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "name": "underwater_frozen_ocean",
+ "steps": [
+  {
+   "ticks": 220,
+   "keys": ""
+  }
+ ],
+ "options": {
+  "musicFrequency": 2.0
+ },
+ "settle": 30,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:water_breathing 1000 0 true"
+   ]
+  },
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 12 12 minecraft:frozen_ocean"
+   ]
+  },
+  {
+   "tick": 0,
+   "commands": [
+    "stopsound @a music"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @p",
+  "fillbiome -12 0 -12 12 12 12 minecraft:plains"
+ ]
+}

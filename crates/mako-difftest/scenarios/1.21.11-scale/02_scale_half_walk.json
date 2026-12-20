@@ -1,0 +1,66 @@
+{
+ "name": "scale_half_walk",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "attrs": true,
+ "fall": true,
+ "swim": true,
+ "camera_eye": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "attribute": {
+    "name": "scale",
+    "uuid": "sh",
+    "amount": -0.5,
+    "operation": "add_value"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 30,
+   "keys": "WR"
+  },
+  {
+   "ticks": 25,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 20,
+   "keys": "WN"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

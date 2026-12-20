@@ -20,7 +20,13 @@ pub enum TintKind {
     None,
     Grass,
     Foliage,
+    /// The dry foliage map (leaf litter).
+    DryFoliage,
     Water,
+    /// Fixed colours: birch and spruce leaves and the lily pad.
+    Birch,
+    Spruce,
+    LilyPad,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +62,11 @@ pub struct ModelSetV774 {
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
     state_to_model: Vec<u32>,
+    /// For a state that holds water without being water (waterlogged blocks, kelp, seagrass), the
+    /// water model drawn in its cell as well.
+    state_to_water: Vec<u32>,
+    /// A chest state's model without the lid, drawn while the lid swings as its own entity.
+    lidless: HashMap<u32, u32>,
     textures: Vec<String>,
 }
 
@@ -72,6 +83,8 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: Vec::new(),
+            state_to_water: Vec::new(),
+            lidless: Default::default(),
             textures: vec!["stone".to_string()],
         }
     }
@@ -82,6 +95,8 @@ impl ModelSetV774 {
             boxes: Vec::new(),
             models: Vec::new(),
             state_to_model: vec![NO_MODEL; registry.state_count()],
+            state_to_water: vec![NO_MODEL; registry.state_count()],
+            lidless: Default::default(),
             textures: vec!["stone".to_string()],
         };
         let mut builder = Builder {
@@ -89,6 +104,7 @@ impl ModelSetV774 {
             baked: HashMap::new(),
             tile_map: HashMap::from([("stone".to_string(), 0u16)]),
             entity_models: HashMap::new(),
+            clear_pixels: HashMap::new(),
         };
 
         for state_id in 0..registry.state_count() as u32 {
@@ -124,12 +140,52 @@ impl ModelSetV774 {
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
             }
+            // Waterlogged blocks and the plants that always grow in water hold a water source.
+            let holds_water = entry.render_class != BlockRenderClass::Liquid
+                && (matches!(
+                    entry.short_name.as_str(),
+                    "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
+                ) || info
+                    .properties
+                    .iter()
+                    .any(|(k, v)| k.as_ref() == "waterlogged" && v.as_ref() == "true"));
+            if holds_water && let Some(water) = builder.liquid(&mut set, "water", "0") {
+                set.state_to_water[state_id as usize] = water;
+            }
+            if let Some(shape) =
+                block_entities::lidless_shape_of(&entry.short_name, &info.properties)
+            {
+                let name = format!("{}-lidless", entry.short_name);
+                if let Some(idx) = builder.entity_model(&mut set, &name, &info.properties, shape) {
+                    set.lidless.insert(state_id, idx);
+                }
+            }
         }
         set
     }
 
+    /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
+    pub fn water_model(&self, state: BlockState) -> Option<&V774Model> {
+        let slot = *self.state_to_water.get(state as usize)?;
+        self.models.get(slot as usize)
+    }
+
+    /// Whether the cell is full of water: a water block or a state that holds water.
+    pub fn holds_water(&self, state: BlockState) -> bool {
+        self.water_model(state).is_some()
+            || self
+                .model(state)
+                .is_some_and(|m| m.is_liquid && m.is_translucent)
+    }
+
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
         let slot = *self.state_to_model.get(state as usize)?;
+        self.models.get(slot as usize)
+    }
+
+    /// The model of a chest state with its lid left out, `None` for other states.
+    pub fn lidless_model(&self, state: BlockState) -> Option<&V774Model> {
+        let slot = *self.lidless.get(&state)?;
         self.models.get(slot as usize)
     }
 
@@ -202,9 +258,29 @@ struct Builder {
     baked: HashMap<BakeKey, Option<u32>>,
     tile_map: HashMap<String, u16>,
     entity_models: HashMap<String, u32>,
+    /// Whether a block texture (animation strips included) has fully clear pixels.
+    clear_pixels: HashMap<String, bool>,
 }
 
 impl Builder {
+    /// Whether the block texture `name` has a fully transparent pixel, so a solid class block
+    /// that uses it (a campfire's flames, a sculk sensor's tendrils, a candle) needs alpha
+    /// testing or the clear pixels draw black.
+    fn has_clear_pixels(
+        &mut self,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        name: &str,
+    ) -> bool {
+        if let Some(&known) = self.clear_pixels.get(name) {
+            return known;
+        }
+        let clear = read(&format!("assets/minecraft/textures/block/{name}.png"))
+            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+            .is_some_and(|image| image.rgba.iter().skip(3).step_by(4).any(|a| *a == 0));
+        self.clear_pixels.insert(name.to_string(), clear);
+        clear
+    }
+
     /// A chest or bed, built in code because the game draws it as a block
     /// entity.
     fn entity_model(
@@ -220,13 +296,16 @@ impl Builder {
         }
         let tile = self.tile(set, &shape.texture)?;
         let start = set.quads.len() as u32;
-        let texture_units = block_entities::TEXTURE_SIZE / MAX_UV;
+        let texture_units = shape.size.map(|side| side / MAX_UV);
         for quad in &shape.quads {
             set.quads.push(V774Quad {
                 corners: quad.corners.map(|p| p.map(quantise_position)),
-                uvs: quad
-                    .uvs
-                    .map(|uv| uv.map(|v| quantise_uv(v / texture_units))),
+                uvs: quad.uvs.map(|uv| {
+                    [
+                        quantise_uv(uv[0] / texture_units[0]),
+                        quantise_uv(uv[1] / texture_units[1]),
+                    ]
+                }),
                 tile,
                 tint_index: -1,
                 cull: NO_CULL,
@@ -345,6 +424,26 @@ impl Builder {
                 normal: shade,
             });
         }
+        // The surface of water also shows from below (the real client draws its back face), seen
+        // from under the water or from a third-person camera in the air next to it.
+        if is_water {
+            let up = Dir::Up.index();
+            let mut corners = LIQUID_CORNERS[up]
+                .map(|p| [p[0] * 16.0, p[1] * top, p[2] * 16.0].map(quantise_position));
+            corners.reverse();
+            let mut uvs = [[0, 0], [0, 64], [64, 64], [64, 0]];
+            uvs.reverse();
+            let shade = Dir::Up.index() as u8;
+            set.quads.push(V774Quad {
+                corners,
+                uvs,
+                tile,
+                tint_index: 0,
+                cull: shade,
+                shade,
+                normal: Dir::Down.index() as u8,
+            });
+        }
         let index = set.models.len() as u32;
         set.models.push(V774Model {
             start,
@@ -448,8 +547,16 @@ impl Builder {
                 .quads
                 .iter()
                 .any(|quad| quad.texture.ends_with("_overlay"));
+            let clear = matches!(render_class, BlockRenderClass::Opaque)
+                && !overlay
+                && baked_model
+                    .quads
+                    .iter()
+                    .any(|quad| self.has_clear_pixels(read, &quad.texture));
             let pass = match render_class {
-                BlockRenderClass::Opaque | BlockRenderClass::Air if overlay => PASS_CUTOUT as u8,
+                BlockRenderClass::Opaque | BlockRenderClass::Air if overlay || clear => {
+                    PASS_CUTOUT as u8
+                }
                 BlockRenderClass::Opaque | BlockRenderClass::Air => PASS_OPAQUE as u8,
                 BlockRenderClass::Cutout => PASS_CUTOUT as u8,
                 BlockRenderClass::Translucent | BlockRenderClass::Liquid => PASS_TRANSLUCENT as u8,
@@ -529,16 +636,22 @@ fn classify_tint(short_name: &str) -> TintKind {
             | "pink_petals"
             | "bush"
             | "wildflowers"
-            | "leaf_litter"
     ) {
         return TintKind::Grass;
+    }
+    match short_name {
+        "leaf_litter" => return TintKind::DryFoliage,
+        "birch_leaves" => return TintKind::Birch,
+        "spruce_leaves" => return TintKind::Spruce,
+        "lily_pad" => return TintKind::LilyPad,
+        _ => {}
     }
     if (short_name.ends_with("_leaves")
         && !matches!(
             short_name,
             "cherry_leaves" | "pale_oak_leaves" | "azalea_leaves" | "flowering_azalea_leaves"
         ))
-        || matches!(short_name, "vine" | "lily_pad")
+        || short_name == "vine"
     {
         return TintKind::Foliage;
     }
@@ -650,6 +763,30 @@ mod tests {
     }
 
     #[test]
+    fn every_leaf_block_has_its_real_tint() {
+        for biome in ["oak", "jungle", "acacia", "dark_oak", "mangrove"] {
+            assert_eq!(
+                classify_tint(&format!("{biome}_leaves")),
+                TintKind::Foliage,
+                "{biome}"
+            );
+        }
+        assert_eq!(classify_tint("birch_leaves"), TintKind::Birch);
+        assert_eq!(classify_tint("spruce_leaves"), TintKind::Spruce);
+        for plain in [
+            "cherry_leaves",
+            "pale_oak_leaves",
+            "azalea_leaves",
+            "flowering_azalea_leaves",
+        ] {
+            assert_eq!(classify_tint(plain), TintKind::None, "{plain}");
+        }
+        assert_eq!(classify_tint("vine"), TintKind::Foliage);
+        assert_eq!(classify_tint("leaf_litter"), TintKind::DryFoliage);
+        assert_eq!(classify_tint("snow"), TintKind::None);
+    }
+
+    #[test]
     fn bakes_cube_stairs_multipart_leaves_and_water() {
         let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
         let assets = sample_assets();
@@ -683,7 +820,7 @@ mod tests {
         assert!(water.is_translucent);
         assert_eq!(water.pass, PASS_TRANSLUCENT as u8);
         assert_eq!(water.tint_kind, TintKind::Water);
-        assert_eq!(set.quads(water).len(), 6);
+        assert_eq!(set.quads(water).len(), 7);
     }
 
     #[test]
@@ -801,7 +938,8 @@ mod tests {
         }
         let chest = set.model(1).unwrap();
         assert_eq!(set.quads(chest).len(), 18);
-        assert_eq!(set.quads(set.model(3).unwrap()).len(), 18);
+        // A bed half draws only its outer end: the foot has no face toward the head.
+        assert_eq!(set.quads(set.model(3).unwrap()).len(), 17);
         assert_ne!(
             set.quads(chest)[0].corners,
             set.quads(set.model(2).unwrap())[0].corners,

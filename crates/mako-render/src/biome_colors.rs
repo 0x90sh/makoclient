@@ -167,6 +167,17 @@ fn temperature_noise(noise: &Simplex, x: i32, z: i32) -> f32 {
 }
 
 static TEMPERATURE_NOISE: OnceLock<Simplex> = OnceLock::new();
+static SWAMP_NOISE: OnceLock<Simplex> = OnceLock::new();
+
+/// The noise that splits swamp grass into its two colours (the same field in 1.8.9 and 1.21.11).
+pub(crate) fn swamp_noise_at(x: i32, z: i32) -> f64 {
+    SWAMP_NOISE
+        .get_or_init(|| Simplex::new(GRASS_NOISE_SEED))
+        .value(
+            f64::from(x) * SWAMP_NOISE_SCALE,
+            f64::from(z) * SWAMP_NOISE_SCALE,
+        )
+}
 
 pub fn temperature_at(biome: u8, x: i32, y: i32, z: i32) -> f32 {
     let base = biome_climate(biome).temperature;

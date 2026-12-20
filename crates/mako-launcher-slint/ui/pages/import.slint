@@ -1,5 +1,6 @@
-import { Theme, UiSound } from "../theme.slint";
-import { Pressable } from "../pressable.slint";
+import { Theme, ThemeParts, UiSound } from "../theme.slint";
+import { StudioPart, PickZone } from "../pick.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 
 /// One client the import found. `kind`: 0 offer, 1 importing, 2 done, 3 error, 4 undoing or restored (text only).
 export struct ImportRow {
@@ -16,7 +17,8 @@ export struct ImportRow {
 /// (`src/pages/import.rs`) and handles the callbacks.
 export global ImportState {
     in property <[ImportRow]> rows;
-    in property <bool> empty;
+    /// Shown when there are no rows: still looking, nothing found, or nothing new.
+    in property <string> empty-text;
     in property <string> status;
     in property <bool> status-error;
     in property <bool> busy;
@@ -38,6 +40,7 @@ export global ImportState {
     callback hint-import();
     callback hint-undo-clicked();
     callback hint-dismiss();
+    callback open-discord();
 }
 
 component Icon inherits Path {
@@ -55,13 +58,18 @@ export component DialogButton inherits Rectangle {
     in property <string> label;
     in property <bool> accent;
     in property <bool> enabled: true;
+    /// The pointer is over it, for a parent that tracks where the pointer is.
+    out property <bool> over: touch.has-hover || touch.pressed;
     callback clicked;
     height: 2.5 * Theme.rem;
     width: text.preferred-width + 2.5 * Theme.rem;
-    border-radius: Theme.button-radius;
-    background: !root.enabled ? (root.accent ? Theme.accent : Theme.surface-3)
-        : touch.has-hover ? (root.accent ? Theme.accent-hover : Theme.surface-hover)
-        : root.accent ? Theme.accent : Theme.surface-3;
+    border-radius: ThemeParts.button-radius;
+    border-width: root.accent ? ThemeParts.button-border-width : 0px;
+    border-color: ThemeParts.button-border;
+    background: !root.enabled ? (root.accent ? ThemeParts.button : Theme.surface-3)
+        : touch.pressed && root.accent ? ThemeParts.button-pressed
+        : touch.has-hover ? (root.accent ? ThemeParts.button-hover : Theme.surface-hover)
+        : root.accent ? ThemeParts.button : Theme.surface-3;
     opacity: root.enabled ? 1 : 0.6;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -73,7 +81,7 @@ export component DialogButton inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.label;
-        color: root.accent ? Theme.white : Theme.text;
+        color: root.accent ? ThemeParts.button-text : Theme.text;
         font-size: 0.875 * Theme.rem;
         font-weight: Theme.semibold;
     }
@@ -83,6 +91,11 @@ export component DialogButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
     }
 }
 
@@ -130,20 +143,46 @@ component SourceRow inherits Rectangle {
 
         Rectangle {
             width: 1.75 * Theme.rem;
-            if root.entry.has-logo: Image {
+            // The same rounded square for every client.
+            Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 1.75 * Theme.rem;
                 height: 1.75 * Theme.rem;
-                source: root.entry.logo;
+                border-radius: 6px;
+                background: Theme.surface-3;
+                clip: true;
+
+                if root.entry.has-logo: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.entry.logo;
+                    image-fit: contain;
+                }
+                // No logo found on this computer: a plain game controller we draw ourselves.
+                if !root.entry.has-logo: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 1.125 * Theme.rem;
+                    commands: "M6 11h4m-2-2v4m7-1h.01m2-2h.01M7 6h10a4 4 0 0 1 4 4v4a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.8A3 3 0 0 1 3 14v-4a4 4 0 0 1 4-4z";
+                    stroke: Theme.soft;
+                }
             }
-            if !root.entry.has-logo: Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                size: 1.375 * Theme.rem;
-                commands: root.entry.kind == 2 || root.entry.kind == 4 ? "m5 12 5 5 9-10"
-                    : root.entry.kind == 3 ? "M12 8v5m0 3.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"
-                    : "m12 3 8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5";
-                stroke: root.entry.kind == 3 ? Theme.bad : root.entry.kind == 2 ? Theme.good : Theme.soft;
+            // Done, restored or failed: a small badge on the corner.
+            if root.entry.kind >= 2: Rectangle {
+                x: parent.width - self.width / 2 - 2px;
+                y: (parent.height - 1.75 * Theme.rem) / 2 - self.height / 2 + 2px;
+                width: 0.875 * Theme.rem;
+                height: 0.875 * Theme.rem;
+                border-radius: self.width / 2;
+                background: root.entry.kind == 3 ? Theme.bad : Theme.good;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 0.625 * Theme.rem;
+                    commands: root.entry.kind == 3 ? "M12 6v8m0 4v.01" : "m5 12 5 5 9-10";
+                    stroke: Theme.white;
+                }
             }
         }
 
@@ -173,12 +212,6 @@ component SourceRow inherits Rectangle {
                 accent: true;
                 enabled: !ImportState.busy;
                 clicked => { ImportState.import-source(root.entry.id); }
-            }
-            if root.entry.kind == 0: LinkAction {
-                y: (parent.height - self.height) / 2;
-                label: "Not now";
-                enabled: !ImportState.busy;
-                clicked => { ImportState.later-source(root.entry.id); }
             }
             if root.entry.kind == 1: DialogButton {
                 y: (parent.height - self.height) / 2;
@@ -210,8 +243,8 @@ export component ImportList inherits VerticalLayout {
 
     for row in ImportState.rows: SourceRow { entry: row; }
 
-    if ImportState.empty: Text {
-        text: "No other client found on this computer.";
+    if ImportState.rows.length == 0 && ImportState.empty-text != "": Text {
+        text: ImportState.empty-text;
         color: Theme.muted;
         font-size: 0.875 * Theme.rem;
     }
@@ -221,6 +254,26 @@ export component ImportList inherits VerticalLayout {
         color: ImportState.status-error ? Theme.bad-soft : Theme.muted;
         font-size: 0.75 * Theme.rem;
         wrap: word-wrap;
+    }
+}
+
+export component MissingClientLink inherits HorizontalLayout {
+    spacing: 0px;
+    alignment: start;
+
+    Text {
+        height: 1.75 * Theme.rem;
+        text: "Missing a client?";
+        color: Theme.muted;
+        font-size: 0.8125 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    LinkAction {
+        height: 1.75 * Theme.rem;
+        label: "Join Discord and let us know";
+        accent: true;
+        clicked => { ImportState.open-discord(); }
     }
 }
 
@@ -236,16 +289,12 @@ export component ImportDialog inherits Rectangle {
         }
     }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape && !ImportState.busy {
+    FocusTrap {
+        escape => {
+            if !ImportState.busy {
                 ImportState.close-dialog();
-                return accept;
             }
-            reject
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             width: min(42 * Theme.rem, root.width - 48px);
@@ -281,7 +330,11 @@ export component ImportDialog inherits Rectangle {
                 }
                 ImportList { }
                 HorizontalLayout {
-                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        MissingClientLink { height: 1.75 * Theme.rem; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                     DialogButton {
                         label: ImportState.imported ? "Continue" : "Not now";
                         accent: ImportState.imported;

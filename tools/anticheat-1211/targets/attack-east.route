@@ -1,0 +1,9 @@
+# Second client: attacks the Bot from the other side.
+chat /effect clear Target2
+3
+chat /clear Target2
+3
+chat /tp Target2 220.5 67 -40.5 90 0
+200
+150 aim=player forward sprint lclick=10
+150 aim=player forward sprint jump lclick=8

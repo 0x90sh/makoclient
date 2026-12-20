@@ -556,6 +556,8 @@ pub mod clientbound {
         ClearDialog,
         ShowDialog,
         CodeOfConduct(CodeOfConduct),
+        /// Server Links in configuration state (the same body as the play packet, id 0x10).
+        ServerLinks(Box<crate::v774::screens::clientbound::ServerLinks>),
         Ignored(i32),
     }
 
@@ -593,7 +595,24 @@ pub mod clientbound {
                 ConfigPacket::ShowDialog
             }
             CodeOfConduct::ID => ConfigPacket::CodeOfConduct(CodeOfConduct::decode(payload)?),
-            id @ (CUSTOM_REPORT_DETAILS | SERVER_LINKS) => ConfigPacket::Ignored(id),
+            SERVER_LINKS => {
+                // Links are a convenience: a body that does not parse is ignored, it never
+                // ends the connection.
+                let mut body = payload;
+                let parsed = read_var_int(&mut body).and_then(|_| {
+                    let links = crate::v774::screens::clientbound::ServerLinks::read(&mut body)?;
+                    if body.is_empty() {
+                        Ok(links)
+                    } else {
+                        Err(Error::TrailingBytes(body.len()))
+                    }
+                });
+                match parsed {
+                    Ok(links) => ConfigPacket::ServerLinks(Box::new(links)),
+                    Err(_) => ConfigPacket::Ignored(SERVER_LINKS),
+                }
+            }
+            CUSTOM_REPORT_DETAILS => ConfigPacket::Ignored(CUSTOM_REPORT_DETAILS),
             id => {
                 return Err(Error::UnknownPacket {
                     state: "configuration",
@@ -1059,9 +1078,37 @@ mod tests {
             decode(&[CUSTOM_REPORT_DETAILS as u8, 0]).unwrap(),
             ConfigPacket::Ignored(CUSTOM_REPORT_DETAILS)
         );
+        // A Server Links body that does not parse is ignored too.
+        assert_eq!(
+            decode(&[SERVER_LINKS as u8, 1]).unwrap(),
+            ConfigPacket::Ignored(SERVER_LINKS)
+        );
+    }
+
+    #[test]
+    fn config_server_links_decode_like_the_play_packet() {
+        use crate::v774::screens::clientbound::{ServerLink, ServerLinkLabel, ServerLinks};
+        let links = ServerLinks {
+            links: vec![
+                ServerLink {
+                    label: ServerLinkLabel::Known(2),
+                    url: "https://example.com/support".into(),
+                },
+                ServerLink {
+                    label: ServerLinkLabel::Custom(Nbt::String("Our Discord".into())),
+                    url: "https://example.com/discord".into(),
+                },
+            ],
+        };
+        let mut wire = vec![SERVER_LINKS as u8];
+        links.write(&mut wire).unwrap();
+        assert_eq!(
+            decode(&wire).unwrap(),
+            ConfigPacket::ServerLinks(Box::new(links))
+        );
         assert_eq!(
             decode(&[SERVER_LINKS as u8, 0]).unwrap(),
-            ConfigPacket::Ignored(SERVER_LINKS)
+            ConfigPacket::ServerLinks(Box::default())
         );
     }
 }

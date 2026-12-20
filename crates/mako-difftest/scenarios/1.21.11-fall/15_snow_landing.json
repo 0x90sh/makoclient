@@ -1,0 +1,67 @@
+{
+ "name": "snow_landing",
+ "start": {
+  "x": 0.5,
+  "y": 14,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    13,
+    -3
+   ],
+   "to": [
+    3,
+    13,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    10
+   ],
+   "state": "minecraft:snow[layers=4]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": "W"
+  },
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ],
+ "fall": true,
+ "combat": true
+}

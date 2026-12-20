@@ -1,0 +1,10 @@
+# Sprint forward, stop, sprint again.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 -40.5 -90 0
+30
+60 forward sprint
+10
+40 forward sprint

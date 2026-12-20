@@ -1,0 +1,70 @@
+{
+ "name": "head_skins",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    9
+   ],
+   "to": [
+    12,
+    9,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock -5 4 4 minecraft:player_head[rotation=8]",
+    "setblock -3 4 4 minecraft:player_head[rotation=8]{profile:{name:\"Notch\",properties:[{name:\"textures\",value:\"ewogICJ0aW1lc3RhbXAiIDogMTc5NzY3MTY0MDE2NCwKICAicHJvZmlsZUlkIiA6ICIwNjlhNzlmNDQ0ZTk0NzI2YTViZWZjYTkwZTM4YWFmNSIsCiAgInByb2ZpbGVOYW1lIiA6ICJOb3RjaCIsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yOTIwMDlhNDkyNWI1OGYwMmM3N2RhZGMzZWNlZjA3ZWE0Yzc0NzJmNjRlMGZkYzMyY2U1NTIyNDg5MzYyNjgwIgogICAgfQogIH0KfQ==\"}]}}",
+    "setblock -1 4 4 minecraft:player_head[rotation=6]{profile:{name:\"Notch\",properties:[{name:\"textures\",value:\"ewogICJ0aW1lc3RhbXAiIDogMTc5NzY3MTY0MDE2NCwKICAicHJvZmlsZUlkIiA6ICIwNjlhNzlmNDQ0ZTk0NzI2YTViZWZjYTkwZTM4YWFmNSIsCiAgInByb2ZpbGVOYW1lIiA6ICJOb3RjaCIsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yOTIwMDlhNDkyNWI1OGYwMmM3N2RhZGMzZWNlZjA3ZWE0Yzc0NzJmNjRlMGZkYzMyY2U1NTIyNDg5MzYyNjgwIgogICAgfQogIH0KfQ==\"}]}}",
+    "setblock 1 4 4 minecraft:piglin_head[rotation=4]",
+    "setblock 3 4 4 minecraft:piglin_head[rotation=8]",
+    "setblock 5 4 4 minecraft:piglin_head[rotation=12]",
+    "setblock -3 4 8 minecraft:player_wall_head[facing=north]{profile:{name:\"Notch\",properties:[{name:\"textures\",value:\"ewogICJ0aW1lc3RhbXAiIDogMTc5NzY3MTY0MDE2NCwKICAicHJvZmlsZUlkIiA6ICIwNjlhNzlmNDQ0ZTk0NzI2YTViZWZjYTkwZTM4YWFmNSIsCiAgInByb2ZpbGVOYW1lIiA6ICJOb3RjaCIsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yOTIwMDlhNDkyNWI1OGYwMmM3N2RhZGMzZWNlZjA3ZWE0Yzc0NzJmNjRlMGZkYzMyY2U1NTIyNDg5MzYyNjgwIgogICAgfQogIH0KfQ==\"}]}}",
+    "setblock 1 4 8 minecraft:piglin_wall_head[facing=north]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "setblock -5 4 4 minecraft:air",
+  "setblock -3 4 4 minecraft:air",
+  "setblock -1 4 4 minecraft:air",
+  "setblock 1 4 4 minecraft:air",
+  "setblock 3 4 4 minecraft:air",
+  "setblock 5 4 4 minecraft:air",
+  "setblock -3 4 8 minecraft:air",
+  "setblock 1 4 8 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

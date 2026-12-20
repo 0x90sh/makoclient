@@ -1,0 +1,171 @@
+{
+ "name": "s_main",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    12,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    8,
+    -6
+   ],
+   "to": [
+    12,
+    8,
+    12
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:skeleton -4.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:skeleton -3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:wither_skeleton -1.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:zombie 0 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}",
+    "summon minecraft:husk 1.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:piglin 3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:zombified_piglin 4.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 30,
+   "server_swing": {
+    "tag": "w",
+    "hand": "main"
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m7"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m8"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m9"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m10"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "l1"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "l2"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "l3"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "l4"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "l5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "l6"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "l7"
+  }
+ ]
+}

@@ -6,7 +6,7 @@ use mako_assets::{HeldModel, ItemDisplay};
 use mako_world::SkinModel;
 
 use super::mob_models::MobQuad;
-use crate::player_model::{PIXEL, PartKind, PlayerPose, box_faces, skin_boxes};
+use crate::player_model::{ArmPose, PIXEL, PartKind, PlayerPose, box_faces, skin_boxes};
 
 const SKIN_SIZE: f32 = 64.0;
 
@@ -20,13 +20,42 @@ pub fn arm_quads(
     light: Mat3,
     out: &mut Vec<MobQuad>,
 ) {
-    let joint = PlayerPose::default()
-        .skeleton(model)
-        .joint(PartKind::RightArm)
-        .matrix();
+    arm_part_quads(
+        matrix,
+        model,
+        PartKind::RightArm,
+        ArmPose::Empty,
+        sleeve,
+        light,
+        out,
+    );
+}
+
+/// One arm (`PartKind::RightArm` or `LeftArm`) of a 64 x 64 skin in the given arm pose.
+pub fn arm_part_quads(
+    matrix: Mat4,
+    model: SkinModel,
+    part: PartKind,
+    pose: ArmPose,
+    sleeve: bool,
+    light: Mat3,
+    out: &mut Vec<MobQuad>,
+) {
+    let joint = PlayerPose {
+        arm: pose,
+        ..PlayerPose::default()
+    }
+    .skeleton(model)
+    .joint(part)
+    .matrix();
     let m = matrix * joint;
+    let name = if part == PartKind::LeftArm {
+        "left_arm"
+    } else {
+        "right_arm"
+    };
     for skin_box in skin_boxes(model) {
-        if skin_box.part != PartKind::RightArm || (skin_box.outer && !sleeve) {
+        if skin_box.part != part || (skin_box.outer && !sleeve) {
             continue;
         }
         for face in box_faces(&skin_box) {
@@ -37,8 +66,9 @@ pub fn arm_quads(
                     .map(|corner| m.transform_point3(corner * PIXEL)),
                 uvs: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
                 normal: (light * m.transform_vector3(face.normal)).normalize_or_zero(),
-                part: "right_arm",
+                part: name,
                 overlay: false,
+                translucent: false,
             });
         }
     }
@@ -75,6 +105,7 @@ pub fn held_quads(
             normal: (normals * Vec3::from(quad.normal)).normalize_or_zero(),
             part: "held_item",
             overlay: false,
+            translucent: false,
         });
     }
 }
@@ -202,6 +233,7 @@ mod tests {
             frame_turned: false,
             third_person: ItemDisplay::default(),
             first_person: ItemDisplay::default(),
+            head: ItemDisplay::default(),
         };
         let mut out = Vec::new();
         held_quads(Mat4::IDENTITY, &held, 108.0, Mat3::IDENTITY, &mut out);

@@ -1,0 +1,10 @@
+# Second client: a player that walks toward the Bot and takes hits. Resistance keeps it alive, knockback still applies.
+chat /effect clear Target
+3
+chat /effect give Target minecraft:resistance 100000 4 true
+3
+chat /clear Target
+3
+chat /tp Target 210.5 67 -40.5 90 0
+40
+1200 aim=player forward

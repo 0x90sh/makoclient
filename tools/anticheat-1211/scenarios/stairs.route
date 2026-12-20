@@ -1,0 +1,10 @@
+# Sprint up the stairs, over the plateau and down, then turn around and sprint back up the descending stairs.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 0.5 -90 0
+30
+70 forward sprint
+5 yaw=90
+70 forward sprint

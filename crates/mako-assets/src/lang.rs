@@ -93,26 +93,33 @@ pub fn read_language_json(
         return Err(Error::MissingFile(format!("minecraft/lang/{code}.json")));
     }
     let lower = code.to_ascii_lowercase();
-    let bytes = if lower == "en_us" {
-        jar.read("assets/minecraft/lang/en_us.json")?
+    // Every layer (the game's file, then each enabled pack, bottom to top) adds to the one below,
+    // so a pack can change a few strings and keep the rest.
+    let layers = if lower == "en_us" {
+        jar.read_layers("assets/minecraft/lang/en_us.json")?
     } else {
-        match store.read(&format!("minecraft/lang/{lower}.json")) {
-            Ok(bytes) => bytes,
-            Err(Error::MissingFile(_)) => {
-                jar.read(&format!("assets/minecraft/lang/{lower}.json"))?
-            }
-            Err(e) => return Err(e),
+        let mut layers = store.read_layers(&format!("minecraft/lang/{lower}.json"))?;
+        if layers.is_empty() {
+            layers = jar.read_layers(&format!("assets/minecraft/lang/{lower}.json"))?;
         }
+        layers
     };
-    if bytes.len() > MAX_JSON_LANG_BYTES {
-        return Err(Error::AssetTooLarge(lower));
+    let mut entries: HashMap<String, String> = HashMap::new();
+    for bytes in &layers {
+        if bytes.len() > MAX_JSON_LANG_BYTES {
+            return Err(Error::AssetTooLarge(lower));
+        }
+        let layer: HashMap<String, String> = serde_json::from_slice(bytes)
+            .map_err(|e| Error::InvalidMetadata(format!("{lower}.json: {e}")))?;
+        entries.extend(layer);
+        if entries.len() > MAX_LANG_ENTRIES {
+            return Err(Error::InvalidMetadata(format!(
+                "{lower}.json has too many entries"
+            )));
+        }
     }
-    let entries: HashMap<String, String> = serde_json::from_slice(&bytes)
-        .map_err(|e| Error::InvalidMetadata(format!("{lower}.json: {e}")))?;
-    if entries.len() > MAX_LANG_ENTRIES {
-        return Err(Error::InvalidMetadata(format!(
-            "{lower}.json has too many entries"
-        )));
+    if layers.is_empty() {
+        return Err(Error::MissingFile(format!("minecraft/lang/{lower}.json")));
     }
     Ok(entries)
 }

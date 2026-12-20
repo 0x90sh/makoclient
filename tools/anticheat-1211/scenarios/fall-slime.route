@@ -1,0 +1,13 @@
+# Free fall onto slime: no damage, the bounces keep going until the Bot settles. Sneaking lands without bounce.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /effect give Bot minecraft:instant_health 1 5 true
+3
+chat /tp Bot 203.5 79 175.5 -90 0
+120
+chat /tp Bot 203.5 79 175.5 -90 0
+3
+20 sneak
+40

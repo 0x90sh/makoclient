@@ -9,12 +9,12 @@ use mako_render::{ParticleBatch, ParticleInstance};
 use mako_world::{BlockState, Column, ColumnPos, SECTIONS_PER_COLUMN, WORLD_HEIGHT, World};
 
 pub use effects::{
-    ambient, break_block, critical_wave, death_puff, explosion, hit_block, item_crack,
+    ambient, break_block, critical_wave, death_puff, explosion, hit_block, item_crack, note,
     potion_swirl, rain_splashes, sprint_dust, thrown_impact, water_entry, world_effect,
 };
 pub use rng::Rng;
 pub use spawn::{entity_status, from_packet, make};
-pub use spec::{Behaviour, BlockTexture, Sprite, sheet_uv};
+pub use spec::{Anim, Behaviour, BlockTexture, Sprite, sheet_uv, sheet_uv_rows};
 
 pub const CAP: usize = 4000;
 const MAX_PER_PACKET: i32 = 1000;
@@ -50,6 +50,8 @@ mod fill_tests {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Particle {
+    /// A particle this one wants made at the end of its tick (see `ParticleSystem::take_requests`).
+    pub spawn: Option<SpawnRequest>,
     pub pos: [f64; 3],
     pub prev: [f64; 3],
     pub vel: [f64; 3],
@@ -69,11 +71,29 @@ pub struct Particle {
     pub light_cell: [i32; 3],
 }
 
+/// The request kind of the smoke a 1.21.11 lava spark leaves.
+pub const LAVA_SMOKE: u8 = 1;
+/// The first request kind of the falling drips a hanging drip lets go: `DRIP_FALL + n` is the
+/// n-th entry of the owner's list.
+pub const DRIP_FALL: u8 = 2;
+/// The first request kind of what a falling drip becomes when it lands: `DRIP_LAND + n` is the
+/// n-th entry of the owner's list.
+pub const DRIP_LAND: u8 = 16;
+
+/// A request for a new particle: `kind` is the owner's own code.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpawnRequest {
+    pub kind: u8,
+    pub pos: [f64; 3],
+    pub vel: [f64; 3],
+}
+
 impl Particle {
     pub fn new(pos: [f64; 3], vel: [f64; 3], behaviour: Behaviour) -> Self {
         let half = f64::from(0.2f32) / 2.0;
         let height = f64::from(0.2f32);
         Self {
+            spawn: None,
             pos,
             prev: pos,
             vel,
@@ -143,7 +163,10 @@ pub struct ParticleSystem {
     cursor: usize,
     pub rng: Rng,
     pub setting: Setting,
+    /// How many cells tall the sprite sheet is (16 wide); 16 for the 1.8.9 sheet.
+    pub sheet_rows: i32,
     boxes: Vec<Aabb>,
+    requests: Vec<SpawnRequest>,
     emitters: Vec<Emitter>,
     spawned: Vec<Particle>,
     pending: Vec<firework::Pending>,
@@ -157,7 +180,9 @@ impl ParticleSystem {
             cursor: 0,
             rng: Rng::new(seed),
             setting: Setting::All,
+            sheet_rows: 16,
             boxes: Vec::with_capacity(16),
+            requests: Vec::with_capacity(32),
             emitters: Vec::new(),
             spawned: Vec::with_capacity(64),
             pending: Vec::new(),
@@ -287,7 +312,11 @@ impl ParticleSystem {
         self.tick_pending();
         let mut i = 0;
         while i < self.items.len() {
-            if step(&mut self.items[i], world, &mut self.boxes, &mut self.rng) {
+            let alive = step(&mut self.items[i], world, &mut self.boxes, &mut self.rng);
+            if let Some(request) = self.items[i].spawn.take() {
+                self.requests.push(request);
+            }
+            if alive {
                 let p = self.items[i];
                 if firework::trails(&p) {
                     self.spawned.push(firework::trail_spark(&p, &mut self.rng));
@@ -308,6 +337,12 @@ impl ParticleSystem {
         while let Some(p) = self.spawned.pop() {
             self.push(p);
         }
+    }
+
+    /// The particles that other particles asked for during the last tick (a hanging drip that
+    /// lets go, a lava spark that smokes); the owner makes them and pushes them.
+    pub fn take_requests(&mut self, out: &mut Vec<SpawnRequest>) {
+        out.append(&mut self.requests);
     }
 
     pub fn fill(&self, batch: &mut ParticleBatch, partial: f64) {
@@ -331,7 +366,7 @@ impl ParticleSystem {
             };
             let mut alpha = p.alpha;
             let (uv, layer) = match p.sprite {
-                Sprite::Sheet { cell } => (sheet_uv(cell), &mut batch.sheet),
+                Sprite::Sheet { cell } => (sheet_uv_rows(cell, self.sheet_rows), &mut batch.sheet),
                 Sprite::Block { rect, .. } => (rect, &mut batch.blocks),
                 Sprite::Item { rect } => (rect, &mut batch.items),
                 Sprite::Footprint => {

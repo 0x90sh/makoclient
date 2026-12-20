@@ -2,24 +2,109 @@ package eu.makoclient.oracle;
 
 import com.google.gson.annotations.SerializedName;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 final class Scenario {
 	String name;
+	/** Dimension id the scenario runs in (minecraft:the_nether); the overworld when absent. */
+	String dimension;
 	Start start;
 	int settle = 20;
 	boolean creative;
 	boolean adventure;
 	boolean spectator;
 	boolean wire;
+	/** Records the tooltip lines of every stack in the open menu at the last tick. */
+	boolean tooltips;
+	/** Records, for each slot of the first open container menu, which items it accepts. */
+	@com.google.gson.annotations.SerializedName("slot_rules")
+	boolean slotRules;
+	/**
+	 * Client options set for this scenario and put back when it ends, by their name in the options object
+	 * (chatScale, chatOpacity, textBackgroundOpacity, chatLineSpacing, chatWidth, chatHeightFocused, chatDelay, ...).
+	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
+	 */
+	Map<String, Double> options = new LinkedHashMap<>();
+	/** A language code (cs_cz) the client switches to for this scenario and back from. */
+	String language;
 	boolean particles;
 	boolean fall;
 	boolean loose;
 	boolean elytra;
+	boolean hurt;
+	/** Records the first-person hand heights, the swaying angles and the drawn items each tick. */
+	boolean hand;
+	/** Writes every packet the client received and sent since the last scenario, with its payload. */
+	@SerializedName("received_wire")
+	boolean receivedWire;
+	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
+	boolean toasts;
+
+	/** Keeps the View Bobbing option on for the shot runs (they switch it off otherwise). */
+	@SerializedName("bob_view")
+	boolean bobView;
+	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
+	@SerializedName("dump_block_sounds")
+	boolean dumpBlockSounds;
+	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
+	@SerializedName("dump_sound_catalog")
+	boolean dumpSoundCatalog;
+	/** Writes `particle-types.json`: the particle type registry with network ids. */
+	@SerializedName("dump_particle_types")
+	boolean dumpParticleTypes;
+	/** Writes `data-serializer-users.json`: which serializer ids the entity classes declare. */
+	@SerializedName("dump_data_serializers")
+	boolean dumpDataSerializers;
+	/** Records the music manager's fields (timers, current track) each tick. */
+	boolean music;
+	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
+	@SerializedName("net_fixtures")
+	boolean netFixtures;
 	boolean riptide;
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
 	boolean swim;
+	/** Records pose, box height, eye height and swim amount of every other living entity near the player each tick. */
+	@SerializedName("swim_amounts")
+	boolean swimAmounts;
+	/** Records the client's own position, previous position, rotations and head and body yaw of every other entity near the player each tick, and the move, teleport and head packets it handles. */
+	@SerializedName("remote_motion")
+	boolean remoteMotion;
+	/**
+	 * Records, each tick, what the client holds for every other entity near the player after it handled
+	 * the server's packets: its entity data entries (index, type, wire bytes, whether still the default),
+	 * the flags, name, pose, health, baby and held and worn items through the entity's public getters,
+	 * the swing and hurt fields of living entities, and the entity packets handled that tick (wire bytes).
+	 */
+	@SerializedName("entity_state")
+	boolean entityState;
+	/**
+	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
+	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
+	 */
+	@SerializedName("probe_lids")
+	List<int[]> probeLids = new ArrayList<>();
+	/**
+	 * Records, each tick, the client's player list as the tab list shows it: the entries in display order with
+	 * game mode, ping, listed flag, hat, list order, display name, the name drawn (team decorated) and the
+	 * skin the client picked, plus every entry by id.
+	 */
+	@SerializedName("tab_state")
+	boolean tabState;
+	/** Records the camera's eased eye height and its value one tick earlier each tick. */
+	@SerializedName("camera_eye")
+	boolean cameraEye;
+	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
+	@SerializedName("camera_pos")
+	boolean cameraPos;
+	/** Record the physics attributes (gravity, jump, step height, scale ...) every tick. */
+	@SerializedName("attrs")
+	boolean attrs;
+	/** A current moves the player during setup, so the start position is not waited for. */
+	@SerializedName("free_start")
+	boolean freeStart;
 	boolean combat;
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
@@ -27,21 +112,35 @@ final class Scenario {
 	/** Writes the position and motion of every scenario entity each tick. */
 	@SerializedName("record_targets")
 	boolean recordTargets;
+	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
+	boolean projectiles;
+	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
+	@SerializedName("record_particles")
+	boolean recordParticles;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
 	List<Stack> hotbar = new ArrayList<>();
+	/** Maps the server creates before the scenario: known colours under a fixed map id. */
+	List<MapSpec> maps = new ArrayList<>();
 	List<Stack> armor = new ArrayList<>();
 	List<Stack> inventory = new ArrayList<>();
 	Stack offhand;
 	List<Effect> effects = new ArrayList<>();
+	/** Transient attribute modifiers added to the player during setup (digging speed attributes, for example). */
+	List<Attribute> attributes = new ArrayList<>();
 	List<Event> events = new ArrayList<>();
 	List<Box> blocks = new ArrayList<>();
 	List<Step> steps = new ArrayList<>();
 	List<Target> entities = new ArrayList<>();
 	Mount mount;
+	/** Server commands run when the scenario ends, to remove boss bars, scoreboards and the like. */
+	List<String> cleanup = new ArrayList<>();
+	/** Resource paths inside the game jar (recipes, tags) written into the trace as text, for server-side replays. */
+	@SerializedName("dump_resources")
+	List<String> dumpResources = new ArrayList<>();
 
 	static final class Start {
 		double x;
@@ -51,12 +150,42 @@ final class Scenario {
 		float pitch;
 	}
 
+	static final class MapSpec {
+		int id;
+		/** "palette": every colour code 0..247 in 8 x 8 pixel cells, left to right, top to bottom. */
+		String pattern = "palette";
+		int scale;
+		int x;
+		int z;
+		boolean tracking;
+		/** Leave the map unlocked (its tooltip shows the scaling line). */
+		boolean unlocked;
+		List<DecorationSpec> decorations = new ArrayList<>();
+	}
+
+	/** A map marker: a decoration type name (red_x, banner_white, ...), a world position and a turn in degrees. */
+	static final class DecorationSpec {
+		String type;
+		double x;
+		double z;
+		double rotation;
+	}
+
 	static final class Stack {
+		/** A filled map's id (a map from "maps"). */
+		@SerializedName("map_id")
+		Integer mapId;
 		int slot;
 		String item;
 		int count = 1;
+		/** With "set": true edits the open menu instead of the player menu. */
+		boolean container;
 		Ench[] ench = new Ench[0];
 		String name;
+		Integer damage;
+		@SerializedName("custom_name")
+		String customName;
+		boolean unbreakable;
 	}
 
 	static final class Ench {
@@ -97,11 +226,134 @@ final class Scenario {
 		/** The integrated server replaces this block, normally to break it without client input. */
 		@SerializedName("server_block")
 		ServerBlock serverBlock;
+		/** The integrated server makes entities swing an arm: the client then handles an Animate packet. */
+		@SerializedName("server_swing")
+		Swing serverSwing;
+		/**
+		 * The integrated server queues a block event (what a chest sends when a player opens it) without anyone
+		 * opening a screen: the client gets a Block Event packet and moves the lid.
+		 */
+		@SerializedName("server_block_event")
+		BlockEventSpec serverBlockEvent;
+		/** The integrated server adds (or removes) a second connected player. */
+		@SerializedName("server_fake_player")
+		FakePlayerSpec serverFakePlayer;
+		@SerializedName("server_tab_list")
+		TabText serverTabList;
+		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
+		List<String> commands = new ArrayList<>();
+		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */
+		Ui ui;
+		/** The integrated server opens a container menu for the player. */
+		Window open;
+		/** The integrated server sets a slot of the open menu (or of the player menu without "container"). */
+		Stack set;
+		@SerializedName("server_close")
+		boolean serverClose;
+		/** A command the integrated server runs with full permission, for example a give with components. */
+		String command;
+		/** The player right-clicks the nearest villager, which opens its trading screen. */
+		Boolean trade;
+		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
+		boolean respawn;
+	}
+
+	static final class BlockEventSpec {
+		int[] pos;
+		/** The block's name, for our replay harness (the real server reads the block at the position). */
+		String block;
+		/** Event id: 1 is "viewer count" for chests and the open or close flag for shulker boxes. */
+		int type = 1;
+		int param = 1;
+	}
+
+	static final class FakePlayerSpec {
+		String name = "Bot";
+		String tag;
+		boolean remove;
+		/** Remove every fake player. */
+		boolean all;
+		/** Change the connected player of this name instead of adding one. */
+		boolean update;
+		/** Add this many players, named `name` plus a two digit number. */
+		int count;
+		Integer latency;
+		Boolean listed;
+		Boolean hat;
+		/** The skin parts byte at spawn (1 cape, 2 jacket, ...; 127 all), overriding `hat`. */
+		Integer parts;
+		/** Tab list display name as JSON text, or `none`. */
+		@SerializedName("list_name")
+		String listName;
+		@SerializedName("list_order")
+		Integer listOrder;
+		Boolean sneak;
+		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
+		String skin;
+		boolean slim;
+	}
+
+	/** The integrated server sets the tab list header and footer (no vanilla command does). */
+	static final class TabText {
+		String header = "";
+		String footer = "";
+	}
+
+	static final class Swing {
+		/** Entities carrying this tag swing (all living entities when absent). */
+		String tag;
+		/** `main` or `off`. */
+		String hand = "main";
+	}
+
+	static final class Window {
+		String kind = "chest";
+		int rows = 3;
+		String title = "Container";
+		List<Stack> items = new ArrayList<>();
+		/** Synced menu numbers in packet property order: furnace (lit, lit total, cook, cook total), brewing (time, fuel), anvil (cost), enchanting (3 costs, seed, 3 clues, 3 levels). */
+		List<Integer> data = new ArrayList<>();
+		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
+		@SerializedName("held_item")
+		boolean heldItem;
+		/** Puts a copy of the player's main hand item into this slot (a result with components made by a command). */
+		@SerializedName("held_slot")
+		Integer heldSlot;
+		/** The block the menu belongs to (a crafting table must stand there): without it the menu has no world access and crafts nothing. */
+		int[] pos;
+	}
+
+	static final class Ui {
+		String open;
+		String close;
+		String mouse;
+		Integer slot;
+		int button;
+		boolean shift;
+		boolean ctrl;
+		/** The second click of a double click. */
+		@SerializedName("double")
+		boolean doubleClick;
+		/** GLFW key code. */
+		Integer key;
+		/** Menu slot under the mouse when the key is pressed (-1 for none). */
+		Integer hover;
+		/** x is relative to the middle of the window and y to its top, for screens without a panel (books). */
+		boolean centered;
+		/** Raw mouse position relative to the screen's top left corner (instead of a slot). */
+		Double x;
+		Double y;
+		/** Vertical scroll amount sent to the screen with the mouse at x, y. */
+		Double scroll;
+		/** Characters typed into the open screen one by one (the real charTyped path), for sign and book editors. */
+		String text;
 	}
 
 	static final class ServerBlock {
 		int[] pos;
 		String state = "minecraft:air";
+		/** Changes only the server's block (no update flag), so the client keeps showing the old state until the server corrects it. */
+		boolean silent;
 	}
 
 	static final class Abilities {
@@ -138,6 +390,10 @@ final class Scenario {
 		boolean saddled;
 		/** Horses only: tamed, so a saddled horse takes the rider's keys. */
 		boolean tamed;
+		/** Base value of the movement speed attribute, when it should not be the default. */
+		Double speed;
+		/** Base value of the jump strength attribute, when it should not be the default. */
+		Double jump;
 	}
 
 	static final class Target {
@@ -149,6 +405,8 @@ final class Scenario {
 		int facing = -1;
 		boolean saddled;
 		boolean tamed;
+		/** Wolves, cats and parrots: tamed through their own setTame(boolean, boolean). */
+		boolean owned;
 		boolean harnessed;
 		Boolean baby;
 		Double scale;
@@ -167,6 +425,17 @@ final class Scenario {
 		double[] velocity;
 		Integer slot;
 		Integer input;
+		/**
+		 * Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this
+		 * step, so the step's length is how long the state has to settle.
+		 */
+		String screenshot;
+		/** Presses the perspective key (F5) this many times on the first tick of this step. */
+		int f5;
+		/** Holds the player list key (Tab) during this step. */
+		boolean tab;
+		/** Holds the chat screen open during this step. */
+		boolean chat;
 	}
 
 	void validate(String file) {
@@ -266,6 +535,9 @@ final class Scenario {
 			if (step.input != null && (step.input < 0 || step.input > 127)) {
 				throw new IllegalStateException(file + ": step input bitmask needs 0..127");
 			}
+			if (step.screenshot != null && !step.screenshot.matches("[a-z0-9_-]+")) {
+				throw new IllegalStateException(file + ": screenshot names use a-z, 0-9, _ and -");
+			}
 			if (step.slot != null && (step.slot < 0 || step.slot > 8)) {
 				throw new IllegalStateException(file + ": step slot needs 0..8");
 			}
@@ -286,12 +558,42 @@ final class Scenario {
 		return all;
 	}
 
+	boolean hasUi() {
+		for (Event event : events) {
+			if (event.ui != null || event.open != null || event.set != null || event.serverClose || event.command != null || event.trade != null) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	boolean usesItems() {
 		if (heldState) {
 			return true;
 		}
 		for (Step step : steps) {
 			if (step.keys.matches(".*[UV].*")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The screenshot name asked for on this tick, which is the last tick of its step, or null. */
+	String screenshotAt(int tick) {
+		int remaining = tick;
+		for (Step step : steps) {
+			if (remaining < step.ticks) {
+				return remaining == step.ticks - 1 ? step.screenshot : null;
+			}
+			remaining -= step.ticks;
+		}
+		return null;
+	}
+
+	boolean hasScreenshots() {
+		for (Step step : steps) {
+			if (step.screenshot != null) {
 				return true;
 			}
 		}

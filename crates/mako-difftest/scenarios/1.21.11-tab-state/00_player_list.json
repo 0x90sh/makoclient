@@ -1,0 +1,246 @@
+{
+ "name": "player_list",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "tab_state": true,
+ "received_wire": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "team add red",
+    "team modify red color red",
+    "team modify red prefix {\"text\":\"[R] \",\"color\":\"gold\"}",
+    "team modify red suffix {\"text\":\" *\",\"color\":\"yellow\"}",
+    "team add blue",
+    "team modify blue color blue"
+   ]
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Bob"
+   }
+  },
+  {
+   "tick": 6,
+   "server_fake_player": {
+    "name": "alice"
+   }
+  },
+  {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Zed"
+   }
+  },
+  {
+   "tick": 10,
+   "server_fake_player": {
+    "name": "Mallory"
+   }
+  },
+  {
+   "tick": 20,
+   "server_fake_player": {
+    "name": "Bob",
+    "update": true,
+    "latency": 250
+   }
+  },
+  {
+   "tick": 20,
+   "server_fake_player": {
+    "name": "alice",
+    "update": true,
+    "latency": 800
+   }
+  },
+  {
+   "tick": 22,
+   "server_fake_player": {
+    "name": "Zed",
+    "update": true,
+    "listed": false
+   }
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "gamemode spectator Mallory"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "team join red Bob"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "team join blue alice",
+    "team join blue Mallory"
+   ]
+  },
+  {
+   "tick": 52,
+   "server_fake_player": {
+    "name": "Zed",
+    "update": true,
+    "listed": true
+   }
+  },
+  {
+   "tick": 52,
+   "server_fake_player": {
+    "name": "Zed",
+    "update": true,
+    "list_name": "{\"text\": \"The Zed\", \"color\": \"green\"}"
+   }
+  },
+  {
+   "tick": 54,
+   "server_fake_player": {
+    "name": "Bob",
+    "update": true,
+    "hat": true
+   }
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "alice",
+    "update": true,
+    "list_order": 5
+   }
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "Mallory",
+    "update": true,
+    "list_order": -3
+   }
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "team join red @p"
+   ]
+  },
+  {
+   "tick": 68,
+   "server_fake_player": {
+    "name": "Zed",
+    "update": true,
+    "list_name": "none"
+   }
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "gamemode creative Mallory"
+   ]
+  },
+  {
+   "tick": 76,
+   "server_fake_player": {
+    "name": "alice",
+    "remove": true
+   }
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "team leave Bob"
+   ]
+  },
+  {
+   "tick": 84,
+   "server_fake_player": {
+    "name": "Zed",
+    "remove": true
+   }
+  },
+  {
+   "tick": 92,
+   "server_fake_player": {
+    "name": "Zed",
+    "latency": 50
+   }
+  },
+  {
+   "tick": 92,
+   "server_fake_player": {
+    "name": "Amy",
+    "latency": 1500,
+    "hat": true
+   }
+  },
+  {
+   "tick": 92,
+   "server_fake_player": {
+    "name": "amy2",
+    "latency": -1
+   }
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "team remove red",
+    "team remove blue"
+   ]
+  },
+  {
+   "tick": 112,
+   "server_fake_player": {
+    "all": true
+   }
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "team join red Zed"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "team leave Zed"
+   ]
+  }
+ ],
+ "cleanup": [
+  "time set noon",
+  "team remove red",
+  "team remove blue"
+ ],
+ "steps": [
+  {
+   "ticks": 130,
+   "keys": ""
+  }
+ ]
+}

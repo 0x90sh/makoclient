@@ -16,6 +16,7 @@ pub mod item_data;
 pub mod light;
 pub mod maps;
 pub mod model_state;
+pub mod pistons;
 pub mod players;
 pub mod scoreboard;
 pub mod sizes;
@@ -201,6 +202,7 @@ pub struct World {
     skyless: bool,
     pub breaks: BlockBreaks,
     pub tiles: Tiles,
+    pub moving: pistons::MovingBlocks,
     pub maps: Maps,
     pub border: Border,
     edited: FxHashSet<ColumnPos>,

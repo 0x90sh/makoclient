@@ -1,0 +1,25 @@
+# Sneak from a stair onto the plateau edge, from both ends.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 0.5 -90 0
+30
+36 forward
+10 left sneak
+10 forward left sneak
+10 sneak
+10 right sneak
+5 sneak
+15 left
+40
+chat /tp Bot 216.5 67 0.5 90 0
+30
+36 forward
+10 left sneak
+10 forward left sneak
+10 sneak
+10 right sneak
+5 sneak
+15 left
+40

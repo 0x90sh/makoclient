@@ -21,6 +21,7 @@ pub const MAX_SLOT_DEPTH: usize = 8;
 pub const MAX_EFFECT_DEPTH: usize = 8;
 pub const MAX_COMPONENTS: usize = 256;
 pub const MAX_CONTAINER_SLOTS: usize = 256;
+pub const MAX_TRADES: usize = 256;
 pub const MAX_EQUIPMENT_SLOTS: usize = 16;
 pub const MAX_PROFILE_PROPERTIES: usize = 64;
 
@@ -993,7 +994,7 @@ pub struct Fireworks {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BeehiveOccupant {
-    pub entity_data: Nbt,
+    pub entity_data: TypedEntityData,
     pub ticks_in_hive: i32,
     pub min_ticks_in_hive: i32,
 }
@@ -1432,7 +1433,7 @@ impl DataComponent {
             })?)),
             75 => Ok(Self::Bees(read_list(r, |s| {
                 Ok(BeehiveOccupant {
-                    entity_data: read_network_nbt(s)?,
+                    entity_data: TypedEntityData::read(s)?,
                     ticks_in_hive: read_var_int(s)?,
                     min_ticks_in_hive: read_var_int(s)?,
                 })
@@ -1743,7 +1744,7 @@ impl DataComponent {
                 write_string(o, v, MAX_STRING_CHARS)
             }),
             Self::Bees(bees) => write_list(out, bees, |b, o| {
-                write_network_nbt(o, &b.entity_data)?;
+                b.entity_data.write(o)?;
                 write_var_int(o, b.ticks_in_hive);
                 write_var_int(o, b.min_ticks_in_hive);
                 Ok(())
@@ -2097,6 +2098,122 @@ pub mod clientbound {
                     container_id: read_var_int(s)?,
                     property: read_i16(s)?,
                     value: read_i16(s)?,
+                })
+            })
+        }
+    }
+
+    /// What a trade asks for: an item, how many, and the component values it must carry.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct ItemCost {
+        pub item_id: i32,
+        pub count: i32,
+        pub components: Vec<DataComponent>,
+    }
+
+    impl ItemCost {
+        fn read(r: &mut &[u8]) -> Result<Self> {
+            Ok(Self {
+                item_id: read_var_int(r)?,
+                count: read_var_int(r)?,
+                components: read_vec(r, MAX_COMPONENTS, |s| DataComponent::read_depth(s, 1))?,
+            })
+        }
+
+        fn write(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.item_id);
+            write_var_int(out, self.count);
+            write_vec(out, &self.components, MAX_COMPONENTS, |c, o| {
+                c.write_depth(o, 1)
+            })
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct TradeOffer {
+        pub cost_a: ItemCost,
+        pub result: Slot,
+        pub cost_b: Option<ItemCost>,
+        pub out_of_stock: bool,
+        pub uses: i32,
+        pub max_uses: i32,
+        pub xp: i32,
+        pub special_price: i32,
+        pub price_multiplier: f32,
+        pub demand: i32,
+    }
+
+    impl TradeOffer {
+        fn read(r: &mut &[u8]) -> Result<Self> {
+            Ok(Self {
+                cost_a: ItemCost::read(r)?,
+                result: Slot::read(r)?,
+                cost_b: if read_bool(r)? {
+                    Some(ItemCost::read(r)?)
+                } else {
+                    None
+                },
+                out_of_stock: read_bool(r)?,
+                uses: read_i32(r)?,
+                max_uses: read_i32(r)?,
+                xp: read_i32(r)?,
+                special_price: read_i32(r)?,
+                price_multiplier: read_f32(r)?,
+                demand: read_i32(r)?,
+            })
+        }
+
+        fn write(&self, out: &mut Vec<u8>) -> Result<()> {
+            self.cost_a.write(out)?;
+            self.result.write(out)?;
+            write_bool(out, self.cost_b.is_some());
+            if let Some(cost) = &self.cost_b {
+                cost.write(out)?;
+            }
+            write_bool(out, self.out_of_stock);
+            write_i32(out, self.uses);
+            write_i32(out, self.max_uses);
+            write_i32(out, self.xp);
+            write_i32(out, self.special_price);
+            write_f32(out, self.price_multiplier);
+            write_i32(out, self.demand);
+            Ok(())
+        }
+    }
+
+    /// Merchant Offers: the trades a villager or wandering trader offers.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct MerchantOffers {
+        pub container_id: i32,
+        pub offers: Vec<TradeOffer>,
+        pub villager_level: i32,
+        pub villager_xp: i32,
+        pub show_progress: bool,
+        pub can_restock: bool,
+    }
+
+    impl Packet for MerchantOffers {
+        const ID: i32 = 0x32;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.container_id);
+            write_vec(out, &self.offers, MAX_TRADES, TradeOffer::write)?;
+            write_var_int(out, self.villager_level);
+            write_var_int(out, self.villager_xp);
+            write_bool(out, self.show_progress);
+            write_bool(out, self.can_restock);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    container_id: read_var_int(s)?,
+                    offers: read_vec(s, MAX_TRADES, TradeOffer::read)?,
+                    villager_level: read_var_int(s)?,
+                    villager_xp: read_var_int(s)?,
+                    show_progress: read_bool(s)?,
+                    can_restock: read_bool(s)?,
                 })
             })
         }
@@ -2717,10 +2834,10 @@ mod tests {
             DataComponent::Container(vec![sample_slot(), Slot::empty()]),
             DataComponent::BlockState(vec![("lit".into(), "true".into())]),
             DataComponent::Bees(vec![BeehiveOccupant {
-                entity_data: Nbt::Compound(vec![(
-                    "id".into(),
-                    Nbt::String("minecraft:bee".into()),
-                )]),
+                entity_data: TypedEntityData {
+                    kind: 11,
+                    data: Nbt::Compound(vec![("x".into(), Nbt::Int(1))]),
+                },
                 ticks_in_hive: 120,
                 min_ticks_in_hive: 2400,
             }]),
@@ -2839,13 +2956,16 @@ mod tests {
         );
 
         let bees = DataComponent::Bees(vec![BeehiveOccupant {
-            entity_data: Nbt::Compound(Vec::new()),
+            entity_data: TypedEntityData {
+                kind: 11,
+                data: Nbt::Compound(Vec::new()),
+            },
             ticks_in_hive: 1,
             min_ticks_in_hive: 2,
         }]);
         let mut out = Vec::new();
         bees.write_depth(&mut out, 0).unwrap();
-        assert_eq!(out, [75, 1, 10, 0, 1, 2]);
+        assert_eq!(out, [75, 1, 11, 10, 0, 1, 2]);
         assert_eq!(DataComponent::read_depth(&mut &out[..], 0).unwrap(), bees);
     }
 
@@ -2931,7 +3051,10 @@ mod tests {
     #[test]
     fn hostile_slot_encodings_are_rejected() {
         let bees = DataComponent::Bees(vec![BeehiveOccupant {
-            entity_data: Nbt::Compound(Vec::new()),
+            entity_data: TypedEntityData {
+                kind: 11,
+                data: Nbt::Compound(Vec::new()),
+            },
             ticks_in_hive: 1,
             min_ticks_in_hive: 2,
         }]);
@@ -2945,7 +3068,7 @@ mod tests {
         slot.write(&mut out).unwrap();
         assert_eq!(
             out,
-            [3, 37, 1, 1, 75, 1, 10, 0, 1, 2, 9],
+            [3, 37, 1, 1, 75, 1, 11, 10, 0, 1, 2, 9],
             "count first, then item id, then the component patch"
         );
         assert_eq!(Slot::read(&mut &out[..]).unwrap(), slot);

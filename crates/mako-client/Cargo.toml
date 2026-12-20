@@ -15,9 +15,12 @@ glam.workspace = true
 itoa = "1"
 jiff.workspace = true
 log.workspace = true
-lz4_flex = "0.11"
 mako-assets.workspace = true
 mako-audio.workspace = true
+mako-client-survival.workspace = true
+mako-client-base.workspace = true
+mako-client-cosmetics.workspace = true
+mako-client-v774.workspace = true
 mako-auth.workspace = true
 mako-import.workspace = true
 mako-integrated-server.workspace = true
@@ -35,6 +38,7 @@ mako-world-v774.workspace = true
 peakstone-host.workspace = true
 getrandom = "0.4"
 if-addrs = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 image-webp.workspace = true
 mimalloc.workspace = true
 pollster.workspace = true
@@ -45,18 +49,13 @@ rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
-sha1 = "0.11"
 tempfile = "3"
 socket2 = "0.6"
 wgpu.workspace = true
 winit.workspace = true
-arboard.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-arboard = { workspace = true, features = ["wayland-data-control"] }
 
 [features]
-dev = []
+dev = ["mako-client-base/dev", "mako-client-v774/dev", "mako-mods/dev"]
 frame-log = []
 tracy = ["profiling/profile-with-tracy"]
 

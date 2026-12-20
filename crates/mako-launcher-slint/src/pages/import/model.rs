@@ -29,9 +29,7 @@ pub fn changed_ids(plan: &ImportPlan) -> Vec<String> {
 }
 
 pub fn offer_text(label: &str) -> String {
-    format!(
-        "Coming from {label}? Import your settings and play like you always do, with better FPS."
-    )
+    label.to_owned()
 }
 
 pub fn imported_message(label: &str, count: usize) -> String {

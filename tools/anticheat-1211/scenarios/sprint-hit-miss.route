@@ -1,0 +1,28 @@
+# Sprint hit versus sprint miss versus standing hit.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 218.5 67 -40.5 90 0
+40
+repeat 6
+6 forward sprint aim=player
+1 forward sprint aim=player lclick
+4 forward sprint aim=player
+5 aim=player
+end
+repeat 6
+1 yaw=-90 pitch=0
+5 forward sprint
+1 forward sprint lclick
+4 forward sprint
+5
+chat /tp Bot 218.5 67 -40.5 90 0
+10
+end
+repeat 6
+6 aim=player
+1 aim=player lclick
+4 aim=player
+end

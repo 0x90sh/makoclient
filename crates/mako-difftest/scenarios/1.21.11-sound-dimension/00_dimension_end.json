@@ -1,0 +1,68 @@
+{
+ "music": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "dimension_end",
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": ""
+  }
+ ],
+ "options": {
+  "musicFrequency": 2.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_end run forceload add -32 -32 32 32"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute in minecraft:the_end run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_end run fill -4 100 -4 4 110 4 minecraft:air"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 0.5 100 0.5"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "stopsound @a music"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5"
+   ]
+  }
+ ]
+}

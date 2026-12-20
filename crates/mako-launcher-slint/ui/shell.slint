@@ -1,0 +1,476 @@
+import { Theme, ThemeParts, ThemeArt, Tip, Shade, UiSound } from "theme.slint";
+import { BackgroundPicture } from "background.slint";
+import { AccountState, AccountChip } from "accounts.slint";
+import { UpdateState, PillKind, UpdatePill } from "updates.slint";
+import { PlayPage, PlayState } from "pages/play.slint";
+import { ImportState, ImportHint } from "pages/import.slint";
+import { QuickSetupState } from "pages/quick_setup.slint";
+import { ModsPage } from "pages/mods.slint";
+import { PacksPage } from "pages/packs.slint";
+import { ServersPage } from "pages/servers.slint";
+import { SettingsPage, SettingsState } from "pages/settings.slint";
+import { Pressable } from "pressable.slint";
+import { StudioPart, PickZone, StudioLayers } from "pick.slint";
+import { SafeZone } from "snap.slint";
+
+export enum Page { play, mods, packs, servers, settings }
+
+component Brand inherits Rectangle {
+    callback clicked;
+    property <length> mark-width: 2.5 * Theme.rem;
+    property <length> logo-height: 1.75 * Theme.rem;
+    property <length> logo-width: min(6 * Theme.rem, root.logo-height * ThemeArt.logo.width / max(1, ThemeArt.logo.height));
+    property <length> shown-width: ThemeArt.has-logo ? root.logo-width : root.mark-width;
+    width: root.shown-width + gap.width + mako.preferred-width + client.preferred-width;
+    accessible-role: button;
+    accessible-label: "Mako Launcher home";
+    accessible-action-default => { root.clicked(); }
+
+    if !ThemeArt.has-logo: Image {
+        x: -1px;
+        width: root.mark-width;
+        height: root.mark-width * 302 / 462;
+        source: @image-url("../../../launcher/assets/mark.svg");
+    }
+
+    if ThemeArt.has-logo: Image {
+        visible: !StudioLayers.hides(StudioPart.logo, -1);
+        x: -1px;
+        y: (root.height - self.height) / 2;
+        width: root.logo-width;
+        height: root.logo-height;
+        source: ThemeArt.logo;
+        image-fit: contain;
+    }
+
+    gap := Rectangle {
+        x: root.shown-width - 1px;
+        width: 0.875 * Theme.rem;
+    }
+
+    mako := Text {
+        x: gap.x + gap.width;
+        y: (root.height - self.height) / 2 + 1px;
+        height: Theme.rem;
+        text: "MAKO ";
+        color: ThemeArt.bar.text;
+        font-family: Theme.brand-font;
+        font-size: Theme.rem;
+        font-weight: Theme.bold;
+        letter-spacing: 0.2 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    client := Text {
+        x: mako.x + mako.preferred-width;
+        y: mako.y;
+        height: mako.height;
+        text: "CLIENT";
+        // Like the BETA badge: the accent where it reads on the bar.
+        color: ThemeArt.behind && !ThemeArt.badge-reads ? ThemeArt.bar.text : Theme.accent-bright;
+        font-family: Theme.brand-font;
+        font-size: Theme.rem;
+        font-weight: Theme.bold;
+        letter-spacing: 0.2 * Theme.rem;
+        vertical-alignment: center;
+    }
+
+    Pressable {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    PickZone {
+        part: StudioPart.logo;
+        level: 2;
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <length> padding-x: 1.125 * Theme.rem;
+    callback clicked;
+    width: label-text.preferred-width + 2 * root.padding-x;
+    height: 2.25 * Theme.rem;
+    border-radius: 9px;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    label-text := Text {
+        x: root.padding-x;
+        height: root.height;
+        text: root.label;
+        font-size: Theme.font-size;
+        font-weight: Theme.semibold;
+        color: root.active ? (ThemeArt.behind || ThemeParts.top-bar-ink != 0 || Theme.text.to-hsv().value < 0.5 ? ThemeArt.bar.text : Theme.white) : touch.has-hover ? ThemeArt.bar.text : ThemeArt.bar.muted;
+        vertical-alignment: center;
+        animate color { duration: Theme.fast; }
+    }
+
+    touch := Pressable {
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+}
+
+export component WindowButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> close;
+    callback clicked;
+    width: 46px;
+    height: 32px;
+    background: !touch.has-hover ? transparent : root.close ? Theme.close-hover : Theme.window-hover;
+    animate background { duration: Theme.window-fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        width: 0.875 * Theme.rem;
+        height: 0.875 * Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: !touch.has-hover ? ThemeArt.bar.soft : root.close ? Theme.white : Theme.text;
+        stroke-width: 1.5px * 14 / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        animate stroke { duration: Theme.window-fast; }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The launcher as it looks inside its window: the theme's backdrop, the top bar, the page and the footer. The
+/// window (`AppWindow`) shows one, and the Theme Studio shows another as its live preview, so the preview is the
+/// launcher itself and cannot drift from it.
+export component LauncherShell inherits Rectangle {
+    in property <string> version;
+    in property <bool> show-servers: false;
+    /// Hides the top bar's navigation and account chip (the pop-out Theme Studio's window).
+    in property <bool> bare: false;
+    /// The Theme Studio's preview: figures on Play can be dragged and resized.
+    in property <bool> figures-editable: false;
+    in-out property <Page> page: Page.play;
+    /// A left press on the empty part of the top bar.
+    callback title-bar-pressed();
+    callback minimize();
+    callback maximize();
+    callback close();
+    property <length> inline: Theme.inline(root.width);
+    property <int> settings-section: SettingsState.section;
+    /// Where the page sits: below the top bar, above the footer, within the side gutters.
+    out property <length> main-x: root.inline;
+    out property <length> main-y: Theme.bar;
+    out property <length> main-width: root.width - 2 * root.inline;
+    out property <length> main-height: root.height - Theme.bar - Theme.footer-height;
+
+    /// Tells the theme which page shows and how big the window is, for the text colours over its picture. Called
+    /// again when another shell (the in-window studio's preview) has set them.
+    public function sync() {
+        ThemeArt.on-play = root.page == Page.play;
+        ThemeArt.split = root.page == Page.settings;
+        ThemeArt.resized(root.width / 1px, root.height / 1px);
+    }
+
+    changed page => {
+        Tip.text = "";
+        root.sync();
+    }
+    init => { root.sync(); }
+    changed width => { ThemeArt.resized(root.width / 1px, root.height / 1px); }
+    changed height => { ThemeArt.resized(root.width / 1px, root.height / 1px); }
+    changed settings-section => { Tip.text = ""; }
+
+    background: Theme.bg;
+
+    if Theme.has-gradient: Rectangle {
+        background: @linear-gradient(Theme.gradient-angle, Theme.gradient-from 0%, Theme.gradient-to 100%);
+    }
+
+    // On Play the picture fills the hero instead (`pages/play.slint`).
+    if ThemeArt.behind: Rectangle {
+        BackgroundPicture {
+            awake: PlayState.scene-awake;
+        }
+        Rectangle {
+            background: Theme.bg.with-alpha(ThemeArt.dim);
+        }
+    }
+
+    // Over a picture the top bar is dark glass, darker still where the picture is too bright for its light
+    // text (`src/contrast.rs`). The page's text gets small local shades instead (`Shade`), never a wash.
+    if ThemeArt.behind: Rectangle {
+        y: 0;
+        height: Theme.bar;
+        background: black.with-alpha(1 - (1 - ThemeArt.bar-glass) * (1 - ThemeArt.bar-scrim));
+    }
+
+    // The theme's own colour and picture for the top bar.
+    if ThemeParts.has-top-bar-bg: Rectangle {
+        y: 0;
+        height: Theme.bar;
+        background: ThemeParts.top-bar-bg;
+    }
+    if ThemeParts.has-top-bar-image: Image {
+        visible: !StudioLayers.hides(StudioPart.top-bar, -1);
+        y: 0;
+        width: parent.width;
+        height: Theme.bar;
+        source: ThemeParts.top-bar-image;
+        image-fit: ImageFit.cover;
+    }
+
+    // Below the top bar: a click on the window's own background (not on a panel) picks the background.
+    PickZone {
+        y: Theme.bar;
+        height: root.height - Theme.bar;
+        part: StudioPart.background;
+    }
+
+    title-bar := Rectangle {
+        y: 0;
+        height: Theme.bar;
+
+        // A press on the empty bar hands the window to the system's move (Rust: `window_drag.rs`); a second press
+        // soon after maximises or restores it. `WindowMoveArea` waited for a drag past a threshold, which Windows
+        // did not follow cleanly.
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    root.title-bar-pressed();
+                }
+            }
+        }
+
+        PickZone {
+            part: StudioPart.top-bar;
+        }
+        SafeZone {
+            slot: 0;
+        }
+
+        Brand {
+            x: root.inline;
+            height: parent.height;
+            clicked => { root.page = Page.play; }
+        }
+
+        // Centred, but moved left when the badge and the account chip would reach it (a narrow window or a long
+        // player name).
+        nav := HorizontalLayout {
+            visible: !root.bare;
+            x: min((root.width + root.inline - self.preferred-width) / 2, side.x - 1.5 * Theme.rem - self.preferred-width);
+            y: (parent.height - 2.25 * Theme.rem) / 2;
+            height: 2.25 * Theme.rem;
+            spacing: 0.25 * Theme.rem;
+            accessible-role: tab-list;
+            accessible-label: "Main navigation";
+
+            NavItem {
+                label: "Play";
+                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
+                active: root.page == Page.play;
+                clicked => { root.page = Page.play; }
+            }
+            NavItem {
+                label: "Mods";
+                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
+                active: root.page == Page.mods;
+                clicked => { root.page = Page.mods; }
+            }
+            NavItem {
+                label: "Packs";
+                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
+                active: root.page == Page.packs;
+                clicked => { root.page = Page.packs; }
+            }
+            if root.show-servers: NavItem {
+                label: "Servers";
+                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
+                active: root.page == Page.servers;
+                clicked => { root.page = Page.servers; }
+            }
+            NavItem {
+                label: "Settings";
+                padding-x: root.width <= 1100px ? Theme.rem : 1.125 * Theme.rem;
+                active: root.page == Page.settings;
+                clicked => { root.page = Page.settings; }
+            }
+        }
+
+        // The badge and the account chip end where the window buttons start (138px) plus the web page's
+        // 0.25rem margin and 1rem gap.
+        side := HorizontalLayout {
+            visible: !root.bare;
+            x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.preferred-width;
+            y: (title-bar.height - 2.5 * Theme.rem) / 2;
+            width: self.preferred-width;
+            height: 2.5 * Theme.rem;
+            spacing: Theme.rem;
+
+            if AccountState.env-badge != "": Text {
+                text: AccountState.env-badge;
+                // Over a picture the accent only stays when it reads on the bar (`contrast::update`).
+                color: AccountState.env-dev ? #ffb84d : ThemeArt.behind && !ThemeArt.badge-reads ? ThemeArt.bar.text : Theme.accent-bright;
+                font-family: Theme.brand-font;
+                font-size: 0.6875 * Theme.rem;
+                font-weight: Theme.bold;
+                letter-spacing: 0.14 * 0.6875 * Theme.rem;
+                vertical-alignment: center;
+            }
+
+            if AccountState.chip-visible: AccountChip {
+                label: AccountState.label;
+                head: AccountState.head;
+                has-head: AccountState.has-head;
+                chevron: AccountState.entries.length > 0;
+                open: AccountState.menu-open;
+                clicked => { AccountState.chip-clicked(); }
+            }
+        }
+
+        HorizontalLayout {
+            x: root.width - self.preferred-width;
+            y: 0;
+            height: 32px;
+
+            WindowButton {
+                label: "Minimize";
+                icon: "M5 12h14";
+                clicked => { root.minimize(); }
+            }
+            WindowButton {
+                label: "Maximize";
+                icon: "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z";
+                clicked => { root.maximize(); }
+            }
+            WindowButton {
+                label: "Close";
+                icon: "M5 5l14 14M19 5L5 19";
+                close: true;
+                clicked => { root.close(); }
+            }
+        }
+    }
+
+    main := Rectangle {
+        x: root.main-x;
+        y: root.main-y;
+        width: root.main-width;
+        height: root.main-height;
+
+        if root.page == Page.play: PlayPage {
+            window-width: root.width;
+            window-height: root.height;
+            figures-editable: root.figures-editable;
+        }
+        if root.page == Page.play && ThemeArt.has-art: Image {
+            source: ThemeArt.art;
+            opacity: ThemeArt.art-opacity;
+            height: min(parent.height, ThemeArt.art.height * 1px) * ThemeArt.art-scale;
+            width: self.height * ThemeArt.art.width / max(1, ThemeArt.art.height);
+            y: parent.height - self.height;
+            x: ThemeArt.art-left ? 0px : parent.width - self.width;
+        }
+        // Theme particles over every page would go here; today the Play page draws its own `ParticleLayer` in
+        // the hero (`pages/play.slint`), so the studio's preview shows them as the launcher does.
+
+        if root.page == Page.mods: ModsPage { }
+        if root.page == Page.packs: PacksPage { }
+        if root.page == Page.servers: ServersPage {
+            window-width: root.width;
+            window-height: root.height;
+        }
+        if root.page == Page.settings: SettingsPage {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {
+            x: Theme.rem;
+            y: Theme.rem;
+        }
+    }
+
+    footer := Rectangle {
+        y: root.height - self.height;
+        height: Theme.footer-height;
+
+        version-text := Shade {
+            x: root.inline;
+            y: Theme.rem;
+            width: self.preferred-width;
+            height: Theme.rem;
+            dark: ThemeArt.footer-dark;
+            strength: ThemeArt.footer-scrim;
+
+            Text {
+                text: "Mako Launcher " + root.version;
+                color: ThemeArt.footer.muted;
+                font-size: Theme.small-size;
+                vertical-alignment: center;
+            }
+        }
+
+        if UpdateState.kind != PillKind.hidden: UpdatePill {
+            x: version-text.x + version-text.width + Theme.rem;
+            y: Theme.rem;
+        }
+
+        PickZone {
+            x: version-text.x;
+            y: version-text.y;
+            width: version-text.width;
+            height: version-text.height;
+            part: StudioPart.text;
+            level: 2;
+        }
+        SafeZone {
+            x: version-text.x;
+            y: version-text.y;
+            width: version-text.width;
+            height: version-text.height;
+            slot: 5;
+        }
+
+        notice := Shade {
+            x: root.width - root.inline - self.width;
+            y: Theme.rem;
+            width: self.preferred-width;
+            height: Theme.rem;
+            dark: ThemeArt.footer-dark;
+            strength: ThemeArt.footer-scrim;
+
+            Text {
+                text: "Not affiliated with Mojang or Microsoft.";
+                color: ThemeArt.footer.muted;
+                font-size: Theme.small-size;
+                vertical-alignment: center;
+            }
+        }
+
+        PickZone {
+            x: notice.x;
+            y: notice.y;
+            width: notice.width;
+            height: notice.height;
+            part: StudioPart.text;
+            level: 2;
+        }
+        SafeZone {
+            x: notice.x;
+            y: notice.y;
+            width: notice.width;
+            height: notice.height;
+            slot: 6;
+        }
+    }
+}

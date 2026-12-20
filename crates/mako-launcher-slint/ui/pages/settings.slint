@@ -1,13 +1,46 @@
-import { Theme, ThemeArt, UiSound } from "../theme.slint";
-import { ImportList, DialogButton, LinkAction } from "import.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
+import { StudioPart, PickZone, StudioLayers } from "../pick.slint";
+import { ImportList, ImportState, MissingClientLink, DialogButton, LinkAction } from "import.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
 import { Pressable } from "../pressable.slint";
 
+/// One theme in the picker: what the launcher's card in `src/pages/settings.rs` fills.
+export struct ThemeCard {
+    name: string,
+    /// "by <author>", "Built in" or empty.
+    byline: string,
+    bg: color,
+    surface: color,
+    accent: color,
+    has-thumb: bool,
+    /// The theme's background picture, small.
+    thumb: image,
+}
+
+/// One picture slot of the Theme Studio.
+export struct StudioSlot {
+    title: string,
+    help: string,
+    /// The name of the chosen file, or empty.
+    file: string,
+}
+
+/// One placed figure in the Theme Studio's list.
+export struct StudioFigure {
+    name: string,
+    /// 0 to 100.
+    opacity: int,
+    /// Height as a percent of the Play area.
+    size: int,
+    flip: bool,
+}
+
 /// Everything the Settings page shows and every change it asks for. Rust sets the properties
 /// (`src/pages/settings.rs`) and handles the callbacks; each callback saves one preference.
 export global SettingsState {
-    /// 0 Game, 1 Performance, 2 Privacy, 3 Updates, 4 Import, 5 About, 6 Appearance (shown after Performance).
+    /// 0 Play, 1 Appearance, 2 Privacy, 3 Updates, 4 Import, 5 About (the development-only Developer part with the
+    /// player name is in 5).
     in-out property <int> section: 0;
     in-out property <string> player-name;
     in property <bool> name-invalid;
@@ -31,6 +64,8 @@ export global SettingsState {
     in property <string> game-version: "1.8.9";
     /// "Default" first, then the installed themes.
     in property <[string]> theme-labels: ["Default"];
+    /// A card for each of `theme-labels`, in the same order.
+    in property <[ThemeCard]> theme-cards;
     in property <int> theme-index;
     /// Author and tags of the chosen theme.
     in property <string> theme-detail;
@@ -58,6 +93,8 @@ export global SettingsState {
     callback auto-update-toggled(bool);
     callback channel-picked(int);
     callback theme-picked(int);
+    /// Opens the system file chooser for a .makotheme; a chosen file is imported like a typed path.
+    callback theme-browse();
     callback light-toggled(bool);
     callback match-game-toggled(bool);
     callback sound-volume-changed(int);
@@ -71,22 +108,106 @@ export global SettingsState {
     in-out property <string> editor-hex;
     in property <int> editor-style: 1;
     /// The file name of the chosen background picture, empty for none.
-    in property <string> editor-picture;
-    in-out property <string> editor-picture-input;
     in-out property <string> editor-name;
     /// The draft is on the window and not saved yet.
     in property <bool> editor-previewing;
-    callback editor-use-picture(string);
-    callback editor-clear-picture();
+    // The Theme Studio (`ui/studio.slint`): a full-page editor over the window.
+    in-out property <bool> studio-open;
+    /// Background, Figure and Logo, in that order (`Slot::ALL`).
+    in property <[StudioSlot]> editor-slots;
+    /// Bumped after a typed path was used, so the slot's field empties.
+    in-out property <int> editor-input-reset;
+    /// The placed figures, back to front, and the one the preview's handles show (-1 for none).
+    in property <[StudioFigure]> editor-figures;
+    in-out property <int> figure-selected: -1;
+    /// A figure was dragged to a new centre, or resized to a new height (fractions of the Play area).
+    callback figure-moved(int, float, float);
+    callback figure-resized(int, float);
+    callback figure-opacity(int, int);
+    callback figure-flip(int);
+    /// One step to the front (true) or the back.
+    callback figure-order(int, bool);
+    callback figure-duplicate(int);
+    callback figure-delete(int);
+    /// A figure was dragged to this place in the list; a figure got a layer name.
+    callback figure-reorder(int, int);
+    callback figure-rename(int, string);
+    /// Text over the picture: 0 Auto, 1 Light, 2 Dark, 3 Custom.
+    in property <int> editor-text-mode;
+    in-out property <string> editor-text-hex: "#ffd166";
+    callback editor-use-slot(int, string);
+    callback editor-browse-slot(int);
+    /// Puts the picture on the clipboard (a copied picture, or a copied picture file) into the slot.
+    callback editor-paste-slot(int);
+    /// The slot Ctrl+V pastes into: the one the pointer was last over, the background at first.
+    in-out property <int> editor-paste-target: 0;
+    callback editor-clear-slot(int);
+    /// The background fills the window (cover) or shows whole (contain).
+    in property <bool> editor-contain;
+    callback editor-fit(bool);
+    /// The background picture can be framed again (it came in through the studio, not only from a file).
+    in property <bool> editor-can-frame;
+    /// The framing step for the background: open, the picture as it came in, the window's shape, and the zoom
+    /// (1 to 4) and centre (0 to 1 across the picture) the player chose.
+    in-out property <bool> frame-open;
+    in property <image> frame-image;
+    in property <float> frame-aspect: 1180 / 780;
+    in-out property <float> frame-zoom: 1;
+    in-out property <float> frame-x: 0.5;
+    in-out property <float> frame-y: 0.5;
+    /// Opens the framing step again for the background in the draft.
+    callback editor-frame();
+    /// Crops the background to the chosen frame.
+    callback editor-frame-apply(float, float, float);
+    /// Keeps the whole background picture, uncropped.
+    callback editor-frame-whole();
+    callback editor-text-picked(int);
+    callback editor-text-hex-submitted(string);
+    callback studio-opened();
+    /// Open Theme Studio: Rust starts the studio as its own window, or opens it here when that fails.
+    callback open-studio();
+    callback studio-closed();
     callback editor-swatch-picked(int);
     callback editor-hex-submitted(string);
     callback editor-style-picked(int);
     callback editor-save(string);
+    /// Darkening of the picture and panel opacity in percent; -1 is Auto (the launcher decides).
+    in property <int> editor-dim: -1;
+    in property <int> editor-panel: -1;
+    callback editor-dim-picked(int);
+    callback editor-panel-picked(int);
+    /// A gradient over the window colour: on, from, to (`#rrggbb`) and the angle in degrees.
+    in property <bool> editor-gradient-on;
+    in-out property <string> editor-gradient-from: "#203a5c";
+    in-out property <string> editor-gradient-to: "#07090d";
+    in property <int> editor-gradient-angle: 180;
+    callback editor-gradient(bool, string, string, int);
+    /// Particles: the kind (None, Petals, Snow, Stars, Lilies, Bubbles), an optional colour, the count and the
+    /// speed in percent.
+    in property <int> editor-particle-kind;
+    in-out property <string> editor-particle-color;
+    in property <int> editor-particle-density: 60;
+    in property <int> editor-particle-speed: 100;
+    callback editor-particles(int, string, int, int);
+    /// Click, hover and launch: the file name of each sound, or empty.
+    in property <[string]> editor-sounds: ["", "", ""];
+    callback editor-browse-sound(int);
+    /// Plays the sound of a slot (0 click, 1 hover, 2 launch) once.
+    callback editor-test-sound(int);
+    callback editor-use-sound(int, string);
+    callback editor-clear-sound(int);
+    /// The chosen theme is an installed file the Studio can open.
+    in property <bool> theme-editable;
+    callback theme-edit();
+    /// Save as a new theme, keeping the one the draft was opened from.
+    callback editor-save-new(string);
+    /// The draft was opened from a saved theme: Save replaces that file.
+    in property <bool> editor-from-file;
     callback editor-discard();
 }
 
 /// A round colour to pick, with a ring when it is the chosen one.
-component Swatch inherits Rectangle {
+export component Swatch inherits Rectangle {
     in property <color> colour;
     in property <bool> chosen;
     callback clicked;
@@ -116,9 +237,16 @@ component Swatch inherits Rectangle {
 }
 
 /// The "i" button: the tip shows on hover or focus, and a click keeps it open until the next click.
-component InfoTip inherits Rectangle {
+export component InfoTip inherits Rectangle {
     in property <string> text;
     property <bool> pinned;
+    // Another tip took the one tooltip: this one is no longer kept open, or it would show nothing and need two clicks.
+    property <string> shown-tip: Tip.text;
+    changed shown-tip => {
+        if root.pinned && Tip.text != "" && Tip.text != root.text {
+            root.pinned = false;
+        }
+    }
     width: 1.25 * Theme.rem;
     height: 1.25 * Theme.rem;
     accessible-role: button;
@@ -145,42 +273,36 @@ component InfoTip inherits Rectangle {
         clicked => {
             root.pinned = !root.pinned;
             if root.pinned {
-                bubble.show();
+                root.show-tip();
             } else {
-                bubble.close();
+                root.hide-tip();
             }
         }
         changed has-hover => {
             if self.has-hover {
-                bubble.show();
-            } else if !root.pinned {
-                bubble.close();
+                root.show-tip();
+            } else if !root.pinned && !self.has-focus {
+                root.hide-tip();
+            }
+        }
+        changed has-focus => {
+            if self.has-focus {
+                root.show-tip();
+            } else if !root.pinned && !self.has-hover {
+                root.hide-tip();
             }
         }
     }
 
-    bubble := PopupWindow {
-        x: -0.5 * Theme.rem;
-        y: root.height + 8px;
-        width: 20 * Theme.rem;
-        height: tip-text.preferred-height + 1.25 * Theme.rem;
-        close-policy: PopupClosePolicy.no-auto-close;
+    function show-tip() {
+        Tip.text = root.text;
+        Tip.x = root.absolute-position.x - 0.5 * Theme.rem;
+        Tip.y = root.absolute-position.y + root.height + 8px;
+    }
 
-        Rectangle {
-            background: Theme.surface-3;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.a(Theme.text, 36);
-        }
-
-        tip-text := Text {
-            x: 0.875 * Theme.rem;
-            y: 0.625 * Theme.rem;
-            width: parent.width - 1.75 * Theme.rem;
-            text: root.text;
-            color: Theme.soft;
-            font-size: 0.8125 * Theme.rem;
-            wrap: word-wrap;
+    function hide-tip() {
+        if Tip.text == root.text {
+            Tip.text = "";
         }
     }
 }
@@ -206,6 +328,150 @@ component Switch inherits Rectangle {
 }
 
 /// A row of a settings box: the name and its info tip on the left, the control (the children) on the right.
+/// A small drawing of the launcher in a theme's colours: its picture (or window colour), the side bar, a card and
+/// the accent Play button.
+component ThemePreview inherits Rectangle {
+    in property <ThemeCard> card;
+    background: root.card.bg;
+    clip: true;
+
+    if root.card.has-thumb: Image {
+        width: root.width;
+        height: root.height;
+        source: root.card.thumb;
+        image-fit: cover;
+    }
+    // The side bar.
+    Rectangle {
+        x: 0;
+        width: root.width * 0.16;
+        background: Theme.a(root.card.surface, root.card.has-thumb ? 200 : 255);
+    }
+    if !root.card.has-thumb: Rectangle {
+        x: root.width * 0.24;
+        y: root.height * 0.18;
+        width: root.width * 0.68;
+        height: root.height * 0.36;
+        border-radius: 4px;
+        background: root.card.surface;
+    }
+    // The Play button.
+    Rectangle {
+        x: root.width * 0.24;
+        y: root.height * 0.68;
+        width: root.width * 0.3;
+        height: root.height * 0.16;
+        border-radius: self.height / 2;
+        background: root.card.accent;
+    }
+}
+
+/// The theme picker: a card with a preview for every theme, as many side by side as fit. Arrow keys move the choice.
+component ThemeGrid inherits Rectangle {
+    in property <[ThemeCard]> cards;
+    in property <int> current;
+    callback picked(int);
+    property <length> pad: 1.25 * Theme.rem;
+    property <length> gap: 0.75 * Theme.rem;
+    property <int> columns: max(1, floor((root.width - 2 * root.pad + root.gap) / (10 * Theme.rem + root.gap)));
+    property <length> card-width: (root.width - 2 * root.pad - (root.columns - 1) * root.gap) / root.columns;
+    property <length> picture-height: root.card-width * 9 / 16;
+    property <length> card-height: root.picture-height + 3.25 * Theme.rem;
+    property <int> rows: ceil(root.cards.length / root.columns);
+    // The card the arrow keys just picked; it takes the focus, then this goes back to -1.
+    property <int> focus-index: -1;
+    accessible-role: list;
+    accessible-label: "Themes";
+    height: root.pad * 1.5 + root.rows * root.card-height + max(0, root.rows - 1) * root.gap;
+
+    function step(from: int, delta: int) {
+        root.focus-index = from + delta < 0 ? root.cards.length - 1 : from + delta >= root.cards.length ? 0 : from + delta;
+        root.picked(root.focus-index);
+    }
+
+    for card[index] in root.cards: Rectangle {
+        property <bool> chosen: index == root.current;
+        property <bool> wanted: root.focus-index == index;
+        changed wanted => {
+            if self.wanted {
+                touch.focus-key();
+                root.focus-index = -1;
+            }
+        }
+        x: root.pad + mod(index, root.columns) * (root.card-width + root.gap);
+        y: root.pad * 0.5 + floor(index / root.columns) * (root.card-height + root.gap);
+        width: root.card-width;
+        height: root.card-height;
+        border-radius: Theme.radius;
+        background: Theme.bg;
+        border-width: self.chosen ? 2px : 1px;
+        border-color: self.chosen ? Theme.accent : touch.has-hover ? Theme.a(Theme.text, 40) : Theme.a(Theme.text, 15);
+        accessible-role: list-item;
+        accessible-label: card.name;
+        accessible-item-selected: self.chosen;
+        accessible-action-default => { root.picked(index); }
+
+        ThemePreview {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: root.picture-height - 8px;
+            border-radius: Theme.radius - 4px;
+            card: card;
+        }
+        if index == root.current: Rectangle {
+            x: parent.width - self.width - 0.5 * Theme.rem;
+            y: 0.5 * Theme.rem;
+            width: 1.25 * Theme.rem;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.accent;
+
+            Path {
+                width: 0.75 * Theme.rem;
+                height: self.width;
+                commands: "M5 12.5 10 17 19 7";
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: white;
+                stroke-width: 2.5px;
+                fill: transparent;
+            }
+        }
+        VerticalLayout {
+            y: root.picture-height;
+            height: parent.height - root.picture-height;
+            padding-left: 0.75 * Theme.rem;
+            padding-right: 0.75 * Theme.rem;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: card.name;
+                color: Theme.text;
+                font-size: 0.875 * Theme.rem;
+                font-weight: index == root.current ? Theme.semibold : Theme.regular;
+                overflow: elide;
+            }
+            if card.byline != "": Text {
+                text: card.byline;
+                color: Theme.muted;
+                font-size: 0.75 * Theme.rem;
+                overflow: elide;
+            }
+        }
+
+        touch := Pressable {
+            mouse-cursor: pointer;
+            arrows: true;
+            ring-radius: Theme.radius;
+            clicked => { UiSound.click(); root.picked(index); }
+            step(delta) => { UiSound.click(); root.step(index, delta); }
+            changed has-hover => { if self.has-hover { UiSound.hover(); } }
+        }
+    }
+}
+
 component Row inherits Rectangle {
     in property <string> name;
     in property <string> tip;
@@ -275,6 +541,75 @@ component ToggleRow inherits Rectangle {
     }
 }
 
+/// A slider from `minimum` to `maximum`: dragging shows the value, letting go reports it.
+export component NumberSlider inherits Rectangle {
+    in property <int> value;
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in property <string> suffix: "%";
+    in property <string> label;
+    callback released(int);
+    property <bool> dragging;
+    property <int> shown: 0;
+    property <int> current: root.dragging ? root.shown : max(root.minimum, min(root.maximum, root.value));
+    height: 2.25 * Theme.rem;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.current;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-action-increment => { root.released(min(root.maximum, root.current + 5)); }
+    accessible-action-decrement => { root.released(max(root.minimum, root.current - 5)); }
+
+    Rectangle {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: number.x - 0.5 * Theme.rem;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.surface-3;
+
+        Rectangle {
+            x: 0;
+            width: parent.width * (root.current - root.minimum) / max(1, root.maximum - root.minimum);
+            border-radius: 3px;
+            background: Theme.accent;
+        }
+    }
+
+    number := Text {
+        x: root.width - self.width;
+        width: 3 * Theme.rem;
+        height: root.height;
+        text: "\{root.current}\{root.suffix}";
+        color: Theme.soft;
+        font-size: 0.8125 * Theme.rem;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: number.x - 0.5 * Theme.rem;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.dragging = true;
+            }
+            if root.dragging && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move) {
+                root.shown = max(root.minimum, min(root.maximum, round(root.minimum + self.mouse-x / self.width * (root.maximum - root.minimum))));
+            }
+            if event.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                UiSound.click();
+                root.released(root.shown);
+            }
+            if event.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+    }
+}
+
 /// A 0 to 100 slider: dragging shows the value, letting go saves it.
 component VolumeSlider inherits Rectangle {
     in property <int> value;
@@ -340,10 +675,18 @@ component VolumeSlider inherits Rectangle {
     }
 }
 
-component Segmented inherits Rectangle {
+export component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
+    // The option the arrow keys just picked; it takes the focus, then this goes back to -1.
+    property <int> focus-index: -1;
     callback picked(int);
+
+    // Arrow keys pick the next or previous option and move the focus with it, like web tabs (round at the ends).
+    function step(from: int, delta: int) {
+        root.focus-index = from + delta < 0 ? root.options.length - 1 : from + delta >= root.options.length ? 0 : from + delta;
+        root.picked(root.focus-index);
+    }
     width: strip.preferred-width + 6px;
     height: 2.25 * Theme.rem;
     background: Theme.bg;
@@ -357,6 +700,13 @@ component Segmented inherits Rectangle {
         spacing: 2px;
 
         for option[index] in root.options: Rectangle {
+            property <bool> wanted: root.focus-index == index;
+            changed wanted => {
+                if self.wanted {
+                    touch.focus-key();
+                    root.focus-index = -1;
+                }
+            }
             background: index == root.current ? Theme.surface-3 : transparent;
             border-radius: 8px;
             accessible-role: tab;
@@ -378,7 +728,9 @@ component Segmented inherits Rectangle {
 
             touch := Pressable {
                 mouse-cursor: pointer;
+                arrows: true;
                 clicked => { UiSound.click(); root.picked(index); }
+                step(delta) => { UiSound.click(); root.step(index, delta); }
                 changed has-hover => { if self.has-hover { UiSound.hover(); } }
             }
         }
@@ -389,8 +741,24 @@ component Segmented inherits Rectangle {
 component Select inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
+    // The option the arrow keys point at while the list is open.
+    property <int> highlight: -1;
+    // The list was opened from the keyboard, so the focus goes back to the box when it closes.
+    property <bool> by-key;
     callback picked(int);
-    width: 14 * Theme.rem;
+
+    function open-list(by-key: bool) {
+        root.by-key = by-key;
+        root.highlight = by-key ? root.current : -1;
+        list.show();
+    }
+    function close-list() {
+        list.close();
+        if root.by-key {
+            touch.focus-key();
+        }
+    }
+    width: 18 * Theme.rem;
     height: 2.25 * Theme.rem;
     background: Theme.bg;
     border-radius: Theme.radius;
@@ -426,13 +794,49 @@ component Select inherits Rectangle {
 
     touch := Pressable {
         mouse-cursor: pointer;
-        clicked => { list.show(); }
+        arrows: true;
+        clicked => { root.open-list(self.has-focus); }
+        // Up or Down on the closed box opens the list, like the web launcher's drop-downs.
+        step(delta) => { root.open-list(true); }
     }
 
     list := PopupWindow {
         y: root.height + 4px;
         width: root.width;
         height: min(root.options.length * 2.25 * Theme.rem + 8px, 14 * Theme.rem);
+
+        // Up, Down, Home and End move through the list (round at the ends), Enter or Space picks, Escape closes.
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.DownArrow {
+                    root.highlight = root.highlight + 1 >= root.options.length ? 0 : root.highlight + 1;
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.highlight = root.highlight - 1 < 0 ? root.options.length - 1 : root.highlight - 1;
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    root.highlight = 0;
+                    return accept;
+                }
+                if event.text == Key.End {
+                    root.highlight = root.options.length - 1;
+                    return accept;
+                }
+                if (event.text == Key.Return || event.text == " ") && root.highlight >= 0 {
+                    root.picked(root.highlight);
+                    root.close-list();
+                    return accept;
+                }
+                if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                    root.close-list();
+                    return accept;
+                }
+                reject
+            }
+        }
 
         Rectangle {
             background: Theme.surface-3;
@@ -452,7 +856,7 @@ component Select inherits Rectangle {
                 for option[index] in root.options: Rectangle {
                     height: 2.25 * Theme.rem;
                     border-radius: 8px;
-                    background: option-touch.has-hover ? Theme.surface : transparent;
+                    background: option-touch.has-hover || index == root.highlight ? Theme.surface : transparent;
 
                     Text {
                         x: 0.625 * Theme.rem;
@@ -477,22 +881,24 @@ component Select inherits Rectangle {
 }
 
 /// Side by side up to four choices, a drop-down beyond that: the web launcher's rule (`SEGMENT_MAX`).
-component Choice inherits Rectangle {
+export component Choice inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     callback picked(int);
-    width: root.options.length <= 4 ? segmented.width : select.width;
+    // Up to three short choices side by side; more, or long ones, in a list.
+    property <bool> side-by-side: root.options.length <= 3 && segmented.width <= 24 * Theme.rem;
+    width: root.side-by-side ? segmented.width : select.width;
     height: 2.25 * Theme.rem;
 
     segmented := Segmented {
-        visible: root.options.length <= 4;
+        visible: root.side-by-side;
         options: root.options;
         current: root.current;
         picked(index) => { root.picked(index); }
     }
 
     select := Select {
-        visible: root.options.length > 4;
+        visible: !root.side-by-side;
         options: root.options;
         current: root.current;
         picked(index) => { root.picked(index); }
@@ -505,10 +911,10 @@ component NameField inherits Rectangle {
     callback submitted(string);
     width: 14 * Theme.rem;
     height: 2.25 * Theme.rem;
-    background: Theme.bg;
+    background: ThemeParts.input-bg;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: root.invalid ? Theme.bad : input.has-focus ? Theme.accent-bright : Theme.edge;
+    border-color: root.invalid ? Theme.bad : input.has-focus ? Theme.accent-bright : ThemeParts.input-border;
     accessible-role: text-input;
     accessible-label: "Player name";
 
@@ -518,7 +924,7 @@ component NameField inherits Rectangle {
         width: root.width - 1.75 * Theme.rem;
         height: root.height;
         text <=> root.text;
-        color: Theme.text;
+        color: ThemeParts.input-text;
         font-size: 0.875 * Theme.rem;
         vertical-alignment: center;
         single-line: true;
@@ -532,17 +938,19 @@ component NameField inherits Rectangle {
 }
 
 /// A text field for a path or a pasted code: the same look as `NameField`, a hint while it is empty.
-component PathField inherits Rectangle {
+export component PathField inherits Rectangle {
     in-out property <string> text;
     in property <string> hint;
     in property <string> label;
     callback submitted(string);
+    /// The field has the keyboard focus.
+    out property <bool> focused: input.has-focus;
     width: 18 * Theme.rem;
     height: 2.25 * Theme.rem;
-    background: Theme.bg;
+    background: ThemeParts.input-bg;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.accent-bright : Theme.edge;
+    border-color: input.has-focus ? Theme.accent-bright : ThemeParts.input-border;
     accessible-role: text-input;
     accessible-label: root.label;
 
@@ -563,7 +971,7 @@ component PathField inherits Rectangle {
         width: root.width - 1.75 * Theme.rem;
         height: root.height;
         text <=> root.text;
-        color: Theme.text;
+        color: ThemeParts.input-text;
         font-size: 0.8125 * Theme.rem;
         vertical-alignment: center;
         single-line: true;
@@ -571,7 +979,7 @@ component PathField inherits Rectangle {
     }
 }
 
-component LinkButton inherits Rectangle {
+export component LinkButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked;
@@ -609,28 +1017,24 @@ component Box inherits Rectangle {
         padding: 1px;
         @children
     }
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
 }
 
 /// A titled box: the section heading above a rounded panel that holds the rows.
 component Section inherits Rectangle {
+    // Kept for accessibility: the side menu already shows the section's name, so no title is drawn above the box.
     in property <string> title;
-    height: stack.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    height: box.preferred-height;
 
-    stack := VerticalLayout {
-        spacing: 0.625 * Theme.rem;
-
-        Text {
-            text: root.title;
-            color: Theme.muted;
-            font-size: 0.8125 * Theme.rem;
-            font-weight: Theme.semibold;
-            height: 1.25 * Theme.rem;
-            horizontal-alignment: left;
-        }
-
-        Box {
-            VerticalLayout { @children }
-        }
+    box := Box {
+        width: root.width;
+        VerticalLayout { @children }
     }
 }
 
@@ -659,7 +1063,17 @@ component MenuItem inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <bool> active;
+    /// Set when the arrow keys moved to this item: it takes the focus and calls `taken`.
+    in property <bool> wanted;
     callback clicked;
+    callback step(int);
+    callback taken();
+    changed wanted => {
+        if root.wanted {
+            touch.focus-key();
+            root.taken();
+        }
+    }
     height: 2.625 * Theme.rem;
     border-radius: Theme.radius;
     background: root.active ? Theme.surface : transparent;
@@ -676,7 +1090,7 @@ component MenuItem inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        stroke: root.active ? (ThemeParts.sidebar-ink != 0 ? ThemeArt.side.text : Theme.text) : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         stroke-width: 1.5px * 18 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -687,7 +1101,7 @@ component MenuItem inherits Rectangle {
         x: 2.75 * Theme.rem;
         height: root.height;
         text: root.label;
-        color: root.active || touch.has-hover ? Theme.text : Theme.muted;
+        color: root.active ? (ThemeParts.sidebar-ink != 0 ? ThemeArt.side.text : Theme.text) : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
         font-size: 0.875 * Theme.rem;
         font-weight: root.active ? Theme.semibold : Theme.regular;
         vertical-alignment: center;
@@ -696,12 +1110,29 @@ component MenuItem inherits Rectangle {
 
     touch := Pressable {
         mouse-cursor: pointer;
+        arrows: true;
         clicked => { root.clicked(); }
+        step(delta) => { root.step(delta); }
+    }
+
+    PickZone {
+        part: StudioPart.text;
+        level: 2;
     }
 }
 
 export component SettingsPage inherits Rectangle {
     property <bool> data-open;
+    // The menu from top to bottom, as section numbers, for the arrow keys.
+    property <[int]> menu-order: [0, 1, 2, 3, 4, 5];
+    // The menu row the arrow keys just moved to, or -1.
+    property <int> menu-focus: -1;
+
+    // Up and Down in the menu open the next or previous section and move the focus with it (round at the ends).
+    function menu-step(at: int, delta: int) {
+        root.menu-focus = at + delta < 0 ? root.menu-order.length - 1 : at + delta >= root.menu-order.length ? 0 : at + delta;
+        SettingsState.section = root.menu-order[root.menu-focus];
+    }
     property <length> gap: min(3.5 * Theme.rem, max(1.5 * Theme.rem, root.width * 0.04));
 
     init => { SettingsState.refresh(); }
@@ -713,15 +1144,22 @@ export component SettingsPage inherits Rectangle {
         Rectangle {
             height: 2.75 * Theme.rem;
 
-            Text {
+            Shade {
                 x: -1px;
+                width: self.preferred-width;
                 height: parent.height;
-                text: "Settings";
-                color: Theme.text;
-                font-family: Theme.brand-font;
-                font-size: 1.75 * Theme.rem;
-                font-weight: Theme.semibold;
-                vertical-alignment: center;
+                dark: ThemeArt.header-dark;
+                strength: ThemeArt.header-scrim;
+                pad-y: 0px;
+
+                Text {
+                    text: "Settings";
+                    color: ThemeArt.header.text;
+                    font-family: Theme.brand-font;
+                    font-size: 1.75 * Theme.rem;
+                    font-weight: Theme.semibold;
+                    vertical-alignment: center;
+                }
             }
 
             Text {
@@ -730,7 +1168,7 @@ export component SettingsPage inherits Rectangle {
                 height: parent.height;
                 text: SettingsState.feedback;
                 color: SettingsState.feedback-tone == 1 ? Theme.good
-                    : SettingsState.feedback-tone == 2 ? Theme.bad : Theme.soft;
+                    : SettingsState.feedback-tone == 2 ? Theme.bad : ThemeArt.header.soft;
                 font-size: 0.875 * Theme.rem;
                 horizontal-alignment: right;
                 vertical-alignment: center;
@@ -743,54 +1181,105 @@ export component SettingsPage inherits Rectangle {
             spacing: root.gap;
             alignment: start;
 
-            VerticalLayout {
+            Rectangle {
                 width: 12.5 * Theme.rem;
-                alignment: start;
-                spacing: 2px;
-                accessible-role: tab-list;
-                accessible-label: "Settings sections";
 
-                MenuItem {
-                    label: "Game";
-                    icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
-                    active: SettingsState.section == 0;
-                    clicked => { SettingsState.section = 0; }
+                // A small shade around the menu when the picture behind it is too busy (`Shade`).
+                Rectangle {
+                    x: -0.5 * Theme.rem;
+                    y: -0.5 * Theme.rem;
+                    width: parent.width + Theme.rem;
+                    height: menu.preferred-height + Theme.rem;
+                    visible: ThemeArt.behind && ThemeArt.side-scrim > 0.01;
+                    background: ThemeArt.side-dark ? Theme.shade-light : Theme.shade-dark;
+                    border-radius: Theme.radius + 0.25 * Theme.rem;
                 }
-                MenuItem {
-                    label: "Performance";
-                    icon: "M13 2 4 14h7l-1 8 9-12h-7Z";
-                    active: SettingsState.section == 1;
-                    clicked => { SettingsState.section = 1; }
+
+                // The theme's own colour and picture for the side menu.
+                if ThemeParts.has-sidebar-bg || ThemeParts.has-sidebar-image: Rectangle {
+                    x: -0.5 * Theme.rem;
+                    y: -0.5 * Theme.rem;
+                    width: parent.width + Theme.rem;
+                    height: menu.preferred-height + Theme.rem;
+                    border-radius: Theme.radius + 0.25 * Theme.rem;
+                    clip: true;
+                    background: ThemeParts.has-sidebar-bg ? ThemeParts.sidebar-bg : transparent;
+
+                    if ThemeParts.has-sidebar-image: Image {
+                        visible: !StudioLayers.hides(StudioPart.side, -1);
+                        width: parent.width;
+                        height: parent.height;
+                        source: ThemeParts.sidebar-image;
+                        image-fit: ImageFit.cover;
+                    }
+                    PickZone {
+                        part: StudioPart.side;
+                        pickable: false;
+                    }
                 }
-                MenuItem {
-                    label: "Appearance";
-                    icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
-                    active: SettingsState.section == 6;
-                    clicked => { SettingsState.section = 6; }
-                }
-                MenuItem {
-                    label: "Privacy";
-                    icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
-                    active: SettingsState.section == 2;
-                    clicked => { SettingsState.section = 2; }
-                }
-                MenuItem {
-                    label: "Updates";
-                    icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
-                    active: SettingsState.section == 3;
-                    clicked => { SettingsState.section = 3; }
-                }
-                MenuItem {
-                    label: "Import";
-                    icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
-                    active: SettingsState.section == 4;
-                    clicked => { SettingsState.section = 4; }
-                }
-                MenuItem {
-                    label: "About";
-                    icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
-                    active: SettingsState.section == 5;
-                    clicked => { SettingsState.section = 5; }
+
+                menu := VerticalLayout {
+                    y: 0;
+                    width: 12.5 * Theme.rem;
+                    height: self.preferred-height;
+                    spacing: 2px;
+                    accessible-role: tab-list;
+                    accessible-label: "Settings sections";
+
+                    MenuItem {
+                        label: "Play";
+                        icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
+                        active: SettingsState.section == 0;
+                        wanted: root.menu-focus == 0;
+                        clicked => { SettingsState.section = 0; }
+                        step(delta) => { root.menu-step(0, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Appearance";
+                        icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
+                        active: SettingsState.section == 1;
+                        wanted: root.menu-focus == 1;
+                        clicked => { SettingsState.section = 1; }
+                        step(delta) => { root.menu-step(1, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Privacy";
+                        icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
+                        active: SettingsState.section == 2;
+                        wanted: root.menu-focus == 2;
+                        clicked => { SettingsState.section = 2; }
+                        step(delta) => { root.menu-step(2, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Updates";
+                        icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
+                        active: SettingsState.section == 3;
+                        wanted: root.menu-focus == 3;
+                        clicked => { SettingsState.section = 3; }
+                        step(delta) => { root.menu-step(3, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "Import";
+                        icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
+                        active: SettingsState.section == 4;
+                        wanted: root.menu-focus == 4;
+                        clicked => { SettingsState.section = 4; }
+                        step(delta) => { root.menu-step(4, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
+                        label: "About";
+                        icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
+                        active: SettingsState.section == 5;
+                        wanted: root.menu-focus == 5;
+                        clicked => { SettingsState.section = 5; }
+                        step(delta) => { root.menu-step(5, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
                 }
             }
 
@@ -804,29 +1293,13 @@ export component SettingsPage inherits Rectangle {
                     spacing: 1.5 * Theme.rem;
 
                     if SettingsState.section == 0: Section {
-                        title: "Game";
+                        title: "Play";
 
-                        if SettingsState.dev-build: Row {
+                        // Only with a saved server: with none, Title screen is the one choice.
+                        if SettingsState.start-labels.length > 1: Row {
                             first: true;
-                            name: "Player name";
-                            tip: "Your name on offline servers. 3 to 16 letters, numbers or underscores.";
-
-                            NameField {
-                                text <=> SettingsState.player-name;
-                                invalid: SettingsState.name-invalid;
-                                submitted(name) => { SettingsState.name-submitted(name); }
-                            }
-                        }
-                        if SettingsState.dev-build: ToggleRow {
-                            name: "Checker textures";
-                            tip: "Test textures instead of the Minecraft ones.";
-                            checked: SettingsState.checker;
-                            toggled(on) => { SettingsState.checker-toggled(on); }
-                        }
-                        Row {
-                            first: !SettingsState.dev-build;
                             name: "Start in";
-                            tip: "Choose where the PLAY button takes you: the main menu, or straight into a saved server.";
+                            tip: "Where the PLAY button takes you: the main menu, or straight into a saved server.";
 
                             Choice {
                                 options: SettingsState.start-labels;
@@ -835,6 +1308,7 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Row {
+                            first: SettingsState.start-labels.length <= 1;
                             name: "Launcher while playing";
                             tip: "Hide closes the launcher window while the game runs and brings it back when the game closes. Keep open leaves it on screen.";
 
@@ -846,19 +1320,13 @@ export component SettingsPage inherits Rectangle {
                         }
                         ToggleRow {
                             name: "Vertical sync";
-                            tip: "Locks the frame rate to your monitor refresh rate. This stops screen tearing and saves power, but caps your FPS and can add a little input delay. Turn it off for the highest FPS.";
+                            tip: "Locks the frame rate to your monitor refresh rate. It stops tearing and saves power, but caps FPS and can add a little input delay.";
                             checked: SettingsState.vsync;
                             toggled(on) => { SettingsState.vsync-toggled(on); }
                         }
-                    }
-
-                    if SettingsState.section == 1: Section {
-                        title: "Performance";
-
                         Row {
-                            first: true;
                             name: "Optimize for your PC";
-                            tip: "Runs a short test of each graphics API on this computer. It keeps the fastest one and picks matching settings. It takes about 30 seconds. You can undo it afterwards.";
+                            tip: "Tests each graphics API (about 30 seconds), keeps the fastest and picks matching settings. You can undo it.";
 
                             HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -894,18 +1362,29 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if SettingsState.section == 6: Section {
+                    if SettingsState.section == 1: Section {
                         title: "Appearance";
 
                         Row {
                             first: true;
                             name: "Theme";
                             tip: "Colours and picture of the launcher. Default is the standard look. Picking a theme shows it right away.";
+                        }
+                        ThemeGrid {
+                            cards: SettingsState.theme-cards;
+                            current: SettingsState.theme-index;
+                            picked(index) => { SettingsState.theme-picked(index); }
+                        }
+                        if SettingsState.theme-editable: Row {
+                            name: "Edit this theme";
+                            tip: "Opens the theme in the Theme Studio. Save theme there replaces it here and in the game.";
 
-                            Choice {
-                                options: SettingsState.theme-labels;
-                                current: SettingsState.theme-index;
-                                picked(index) => { SettingsState.theme-picked(index); }
+                            HorizontalLayout {
+                                alignment: end;
+                                DialogButton {
+                                    label: "Edit in Theme Studio";
+                                    clicked => { SettingsState.theme-edit(); }
+                                }
                             }
                         }
                         if SettingsState.theme-detail != "": Row {
@@ -921,18 +1400,18 @@ export component SettingsPage inherits Rectangle {
                         }
                         if ThemeArt.has-video: Row {
                             name: "Video background";
+                            tip: "Plays only in the game. The launcher shows the theme's colours.";
 
                             Text {
-                                text: "Plays only in the game. The launcher shows the theme's colours.";
+                                text: "In game only";
                                 color: Theme.muted;
                                 font-size: 0.8125 * Theme.rem;
                                 horizontal-alignment: right;
-                                overflow: elide;
                             }
                         }
                         Row {
                             name: "Add a theme";
-                            tip: "Type the path of a .makotheme file, for example ~/Downloads/sakura.makotheme, or paste a MAKO1. share code. Press Enter or Import. The theme is added to the list and shown.";
+                            tip: "Browse for a .makotheme file, type its path or paste a MAKO1. code, then press Enter or Import.";
 
                             HorizontalLayout {
                                 spacing: 0.75 * Theme.rem;
@@ -943,6 +1422,10 @@ export component SettingsPage inherits Rectangle {
                                     hint: "~/theme.makotheme or MAKO1.…";
                                     label: "Theme file or code";
                                     submitted(text) => { SettingsState.theme-import(text); }
+                                }
+                                DialogButton {
+                                    label: "Browse…";
+                                    clicked => { SettingsState.theme-browse(); }
                                 }
                                 DialogButton {
                                     label: "Import";
@@ -959,7 +1442,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         ToggleRow {
                             name: "Match game theme";
-                            tip: "The launcher colours follow the menu theme and accent colour you use in the game. It updates when the game closes. Pictures and sounds still come from the theme chosen above.";
+                            tip: "Launcher colours follow your in-game menu theme and accent. Updates when the game closes.";
                             checked: SettingsState.match-game-theme;
                             toggled(on) => { SettingsState.match-game-toggled(on); }
                         }
@@ -978,106 +1461,18 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if SettingsState.section == 6: Section {
+                    if SettingsState.section == 1: Section {
                         title: "Make a theme";
 
                         Row {
                             first: true;
-                            name: "Background picture";
-                            tip: "Type the path of a PNG, JPEG or WebP picture (up to 8 MB), for example ~/Pictures/sky.png, and press Enter or Use. It shows behind the launcher at once.";
+                            name: "Theme Studio";
+                            tip: "Make a theme from a background picture. Add a figure, logo, colours and buttons. Saved as a .makotheme the game can use too.";
 
-                            HorizontalLayout {
-                                spacing: 0.75 * Theme.rem;
-                                alignment: end;
-
-                                if SettingsState.editor-picture != "": Text {
-                                    text: SettingsState.editor-picture;
-                                    color: Theme.soft;
-                                    font-size: 0.8125 * Theme.rem;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    max-width: 10 * Theme.rem;
-                                }
-                                if SettingsState.editor-picture != "": LinkButton {
-                                    y: (2.25 * Theme.rem - self.height) / 2;
-                                    label: "Remove";
-                                    clicked => { SettingsState.editor-clear-picture(); }
-                                }
-                                PathField {
-                                    width: 14 * Theme.rem;
-                                    text <=> SettingsState.editor-picture-input;
-                                    hint: "~/Pictures/sky.png";
-                                    label: "Background picture";
-                                    submitted(text) => { SettingsState.editor-use-picture(text); }
-                                }
-                                DialogButton {
-                                    label: "Use";
-                                    enabled: SettingsState.editor-picture-input != "";
-                                    clicked => { SettingsState.editor-use-picture(SettingsState.editor-picture-input); }
-                                }
-                            }
-                        }
-                        Row {
-                            name: "Accent colour";
-                            tip: "The colour of buttons, links and highlights, in the launcher and in the game's menus. Pick one or type a colour like #e0508a and press Enter.";
-
-                            HorizontalLayout {
-                                spacing: 0.375 * Theme.rem;
-                                alignment: end;
-
-                                for colour[i] in SettingsState.editor-swatches: VerticalLayout {
-                                    alignment: center;
-                                    Swatch {
-                                        colour: colour;
-                                        chosen: i == SettingsState.editor-swatch;
-                                        clicked => { SettingsState.editor-swatch-picked(i); }
-                                    }
-                                }
-                                Rectangle { width: 0.375 * Theme.rem; }
-                                PathField {
-                                    width: 6.5 * Theme.rem;
-                                    text <=> SettingsState.editor-hex;
-                                    hint: "#0772fe";
-                                    label: "Accent colour";
-                                    submitted(text) => { SettingsState.editor-hex-submitted(text); }
-                                }
-                            }
-                        }
-                        Row {
-                            name: "Button style";
-                            tip: "Square, rounded or round corners for buttons and panels.";
-
-                            Choice {
-                                options: SettingsState.editor-styles;
-                                current: SettingsState.editor-style;
-                                picked(index) => { SettingsState.editor-style-picked(index); }
-                            }
-                        }
-                        Row {
-                            name: "Name";
-                            tip: "The theme is saved as a .makotheme file in the launcher's themes and in the game's themes folder, so the game can use its accent colour too. The same name replaces the earlier theme.";
-
-                            HorizontalLayout {
-                                spacing: 0.75 * Theme.rem;
-                                alignment: end;
-
-                                PathField {
-                                    width: 12 * Theme.rem;
-                                    text <=> SettingsState.editor-name;
-                                    hint: "My theme";
-                                    label: "Theme name";
-                                    submitted(text) => { SettingsState.editor-save(text); }
-                                }
-                                DialogButton {
-                                    label: "Discard";
-                                    enabled: SettingsState.editor-previewing;
-                                    clicked => { SettingsState.editor-discard(); }
-                                }
-                                DialogButton {
-                                    label: "Save theme";
-                                    accent: true;
-                                    clicked => { SettingsState.editor-save(SettingsState.editor-name); }
-                                }
+                            DialogButton {
+                                label: "Open Theme Studio";
+                                accent: true;
+                                clicked => { SettingsState.open-studio(); }
                             }
                         }
                     }
@@ -1091,19 +1486,19 @@ export component SettingsPage inherits Rectangle {
                             ToggleRow {
                                 first: true;
                                 name: "Crash reports";
-                                tip: "When the game crashes, the error text, game version, system and graphics card are sent to us. Your name, account and IP address are not sent. It is on by default.";
+                                tip: "On a crash: error text, game version, system and graphics card. Never your name, account or IP address. On by default.";
                                 checked: SettingsState.crash-reports;
                                 toggled(on) => { SettingsState.crash-reports-toggled(on); }
                             }
                             ToggleRow {
                                 name: "Count me as a player";
-                                tip: "Once a day the game sends its version, system and the date, and how many minutes you played on your last day. While the game is open it also says so every 5 minutes, with a random number that is new each time you start it, for the \"playing now\" count. There is no lasting ID, so your days cannot be linked. Your name, account and IP address are not sent. It is on by default.";
+                                tip: "Once a day: version, system, date and minutes played. While the game is open, a random number that changes each start counts you as playing now. No lasting ID, name, account or IP address. On by default.";
                                 checked: SettingsState.daily-count;
                                 toggled(on) => { SettingsState.daily-count-toggled(on); }
                             }
                             ToggleRow {
                                 name: "Usage statistics";
-                                tip: "Sends game version, system, graphics card, FPS, play time and benchmark results with a random install ID. It never sends your name, account, servers or chat. It stays off until you allow it.";
+                                tip: "Game version, exact system version, graphics card, the settings that affect speed, FPS, how many frames were slow and why, play time and benchmarks with a random install ID. Never your name, account, servers or chat. Off until you allow it.";
                                 checked: SettingsState.analytics;
                                 toggled(on) => { SettingsState.analytics-toggled(on); }
                             }
@@ -1147,7 +1542,7 @@ export component SettingsPage inherits Rectangle {
                                 }
                                 DataItem {
                                     term: "Usage statistics, benchmark results and Quick setup results";
-                                    detail: "Version, OS, CPU, graphics card, FPS and play time, to telemetry.makoclient.com and bench.makoclient.com. A random install ID goes with usage statistics only. Only if you allow it above.";
+                                    detail: "Game version, exact OS version, CPU, graphics card, speed settings, FPS, slow frame counts and play time, to telemetry.makoclient.com and bench.makoclient.com. A random install ID goes with usage statistics only. Only if you allow it above.";
                                 }
                                 DataItem {
                                     term: "Beta access check";
@@ -1175,13 +1570,13 @@ export component SettingsPage inherits Rectangle {
                         ToggleRow {
                             first: true;
                             name: "Automatic updates";
-                            tip: "Checks for a new launcher and game version in the background. It installs the update when the game is closed. Turn it off to update only when you press Check for updates.";
+                            tip: "Installs updates in the background when the game is closed. Off: update only with Check for updates.";
                             checked: SettingsState.auto-update;
                             toggled(on) => { SettingsState.auto-update-toggled(on); }
                         }
                         Row {
                             name: "Update channel";
-                            tip: "Stable gets releases that are already tested. Experimental gets new features first, but may have more bugs. Switching never installs an older version.";
+                            tip: "Stable is tested. Experimental gets features first but may have bugs. Never installs an older version.";
 
                             Segmented {
                                 options: ["Stable", "Experimental"];
@@ -1222,7 +1617,20 @@ export component SettingsPage inherits Rectangle {
                     if SettingsState.section == 4: Section {
                         title: "Import from another client";
 
-                        Rectangle {
+                        if ImportState.rows.length == 0: VerticalLayout {
+                            padding: 1.25 * Theme.rem;
+                            spacing: 0.75 * Theme.rem;
+
+                            Text {
+                                text: ImportState.empty-text;
+                                color: Theme.soft;
+                                font-size: 0.875 * Theme.rem;
+                                wrap: word-wrap;
+                            }
+                            MissingClientLink { }
+                        }
+
+                        if ImportState.rows.length > 0: Rectangle {
                             height: list.preferred-height + 2.5 * Theme.rem;
 
                             list := VerticalLayout {
@@ -1231,12 +1639,7 @@ export component SettingsPage inherits Rectangle {
                                 alignment: center;
 
                                 ImportList { }
-                                Text {
-                                    text: "One click. Your current settings are backed up first. Choose items and see past imports in the game: Mods → Settings → Import.";
-                                    color: Theme.muted;
-                                    font-size: 0.75 * Theme.rem;
-                                    wrap: word-wrap;
-                                }
+                                MissingClientLink { }
                             }
                         }
                     }
@@ -1261,13 +1664,27 @@ export component SettingsPage inherits Rectangle {
                                 font-size: 0.8125 * Theme.rem;
                             }
                         }
+                    }
+
+                    if SettingsState.dev-build && SettingsState.section == 5: Section {
+                        title: "Developer";
+
                         Row {
-                            name: "Servers";
-                            Text {
-                                text: "Offline mode";
-                                color: Theme.muted;
-                                font-size: 0.8125 * Theme.rem;
+                            first: true;
+                            name: "Player name";
+                            tip: "Your name on offline servers. 3 to 16 letters, numbers or underscores.";
+
+                            NameField {
+                                text <=> SettingsState.player-name;
+                                invalid: SettingsState.name-invalid;
+                                submitted(name) => { SettingsState.name-submitted(name); }
                             }
+                        }
+                        ToggleRow {
+                            name: "Checker textures";
+                            tip: "Test textures instead of the Minecraft ones.";
+                            checked: SettingsState.checker;
+                            toggled(on) => { SettingsState.checker-toggled(on); }
                         }
                     }
                 }

@@ -4,7 +4,7 @@ chat /effect Bot clear
 3
 chat /clear Bot
 3
-chat /tp Bot 212.5 131 30.5 90 0
+chat /tp Bot 212.5 131 200.5 90 0
 60
 repeat 8
 20 forward sprint aim=player lclick=3

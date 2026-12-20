@@ -1,0 +1,125 @@
+{
+ "name": "screen_toast_time",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "minecraft:story/root",
+    "title": "Minecraft",
+    "description": "The heart and story of the game",
+    "item": "minecraft:crafting_table",
+    "toast": false,
+    "done": false
+   }
+  },
+  {
+   "tick": 2,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "parent": "minecraft:story/root",
+    "title": "Stone Age",
+    "description": "Mine stone with your new pickaxe",
+    "item": "minecraft:wooden_pickaxe",
+    "x": 1.0,
+    "y": 0.0,
+    "toast": true,
+    "done": false
+   }
+  },
+  {
+   "tick": 6,
+   "harness_advancement": {
+    "id": "minecraft:story/mine_stone",
+    "update_only": true,
+    "title": "Stone Age",
+    "description": "x",
+    "done": true,
+    "show": true
+   },
+   "commands": [
+    "advancement grant @a only minecraft:story/mine_stone"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t8"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t20"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t50"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t80"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t110"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t140"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t170"
+  }
+ ],
+ "toasts": true
+}

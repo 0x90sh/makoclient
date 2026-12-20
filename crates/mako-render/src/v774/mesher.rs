@@ -7,6 +7,9 @@ use crate::mesher::{
 use crate::occlusion::Connectivity;
 use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
 
+use super::biome_tint::{
+    BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb,
+};
 use super::models::{ModelSetV774, TintKind};
 
 const SECTION_SIZE: usize = 16;
@@ -18,15 +21,222 @@ const MODEL_UNITS: u32 = 128;
 const WHITE_TINT: u32 = 0xFF_FFFF;
 const GRASS_TINT: u32 = 0x7C_BD6B;
 const FOLIAGE_TINT: u32 = 0x48_B518;
+const DRY_FOLIAGE_TINT: u32 = 0x7B_5334;
 const WATER_TINT: u32 = 0x3F_76E4;
+const BIRCH_TINT: u32 = 0x80_A755;
+const SPRUCE_TINT: u32 = 0x61_9961;
+const LILY_PAD_TINT: u32 = 0x20_8030;
 
-/// The flat colour the mesher paints tinted faces of this kind, as `0xRRGGBB`.
+/// The flat colour for tinted faces of this kind when no biome colours are installed (and the
+/// colour particles of the block use), as `0xRRGGBB`.
 pub fn tint_rgb(kind: TintKind) -> u32 {
     match kind {
         TintKind::None => WHITE_TINT,
         TintKind::Grass => GRASS_TINT,
         TintKind::Foliage => FOLIAGE_TINT,
+        TintKind::DryFoliage => DRY_FOLIAGE_TINT,
         TintKind::Water => WATER_TINT,
+        TintKind::Birch => BIRCH_TINT,
+        TintKind::Spruce => SPRUCE_TINT,
+        TintKind::LilyPad => LILY_PAD_TINT,
+    }
+}
+
+/// Default Biome Blend option (5x5).
+pub const DEFAULT_BIOME_BLEND: u8 = 2;
+const MAX_BLEND: usize = 7;
+const SAMPLE_SIDE: usize = SECTION_SIZE + 2 * MAX_BLEND;
+const LAYERS: usize = SECTION_SIZE / 4;
+const SOURCES: usize = 4;
+const NO_BIOME: u32 = u32::MAX;
+
+/// Per section: the palette of tint colours the section's vertices index, and the biome colour
+/// grids it fills on first use. Everything is allocated once and reused for every section.
+struct Tinter {
+    palette: [u32; PALETTE_SIZE],
+    len: usize,
+    blend: usize,
+    origin: [i32; 3],
+    ids: Box<[[u32; SAMPLE_SIDE * SAMPLE_SIDE]; LAYERS]>,
+    ids_ready: [bool; LAYERS],
+    grid: Box<[[[u32; SECTION_SIZE * SECTION_SIZE]; LAYERS]; SOURCES]>,
+    grid_ready: [[bool; LAYERS]; SOURCES],
+    raw: Box<[[u8; 3]; SAMPLE_SIDE * SAMPLE_SIDE]>,
+    visuals: Vec<(u32, &'static BiomeVisual)>,
+}
+
+fn boxed<T: Clone, const N: usize>(value: T) -> Box<[T; N]> {
+    vec![value; N]
+        .into_boxed_slice()
+        .try_into()
+        .unwrap_or_else(|_| unreachable!())
+}
+
+impl Tinter {
+    fn new() -> Self {
+        Self {
+            palette: [WHITE_TINT; PALETTE_SIZE],
+            len: 1,
+            blend: usize::from(DEFAULT_BIOME_BLEND),
+            origin: [0; 3],
+            ids: boxed([0; SAMPLE_SIDE * SAMPLE_SIDE]),
+            ids_ready: [false; LAYERS],
+            grid: boxed([[0; SECTION_SIZE * SECTION_SIZE]; LAYERS]),
+            grid_ready: [[false; LAYERS]; SOURCES],
+            raw: boxed([0; 3]),
+            visuals: Vec::new(),
+        }
+    }
+
+    fn begin(&mut self, pos: SectionPos) {
+        self.len = 1;
+        self.origin = [pos.x * 16, pos.y * 16, pos.z * 16];
+        self.ids_ready = [false; LAYERS];
+        self.grid_ready = [[false; LAYERS]; SOURCES];
+        self.visuals.clear();
+    }
+
+    fn intern(&mut self, rgb: u32) -> u8 {
+        if let Some(i) = self.palette[..self.len].iter().position(|&c| c == rgb) {
+            return i as u8;
+        }
+        if self.len < PALETTE_SIZE {
+            self.palette[self.len] = rgb;
+            self.len += 1;
+            return (self.len - 1) as u8;
+        }
+        let distance = |c: u32| {
+            (0..3)
+                .map(|s| {
+                    let d = ((c >> (s * 8)) & 0xFF) as i32 - ((rgb >> (s * 8)) & 0xFF) as i32;
+                    d * d
+                })
+                .sum::<i32>()
+        };
+        // Slot 0 is the plain white of untinted faces: a tinted face that does not fit takes the
+        // nearest real colour, never the white that would draw a grey leaf.
+        let from = usize::from(rgb != WHITE_TINT && self.len > 1);
+        (from..self.len)
+            .min_by_key(|&i| distance(self.palette[i]))
+            .unwrap_or(0) as u8
+    }
+
+    /// The palette index of the tint of `kind` for the block at section-local `x`, `y`, `z`.
+    fn tint(
+        &mut self,
+        kind: TintKind,
+        world: &World,
+        tints: Option<&'static BiomeTints>,
+        [x, y, z]: [usize; 3],
+    ) -> u8 {
+        let source = match kind {
+            TintKind::None => return 0,
+            TintKind::Birch => return self.intern(BIRCH_TINT),
+            TintKind::Spruce => return self.intern(SPRUCE_TINT),
+            TintKind::LilyPad => return self.intern(LILY_PAD_TINT),
+            TintKind::Grass => Source::Grass,
+            TintKind::Foliage => Source::Foliage,
+            TintKind::DryFoliage => Source::DryFoliage,
+            TintKind::Water => Source::Water,
+        };
+        let Some(tints) = tints else {
+            return self.intern(tint_rgb(kind));
+        };
+        let (index, layer) = (source as usize, y >> 2);
+        if !self.grid_ready[index][layer] {
+            self.fill_grid(world, tints, source, layer);
+        }
+        let rgb = self.grid[index][layer][z * SECTION_SIZE + x];
+        self.intern(rgb)
+    }
+
+    fn visual(
+        &mut self,
+        world: &World,
+        tints: &'static BiomeTints,
+        id: u32,
+    ) -> &'static BiomeVisual {
+        if let Some((_, visual)) = self.visuals.iter().find(|(known, _)| *known == id) {
+            return visual;
+        }
+        let visual = world
+            .registries
+            .name(BIOME_REGISTRY, id as i32)
+            .map_or(tints.visual("minecraft:plains"), |name| tints.visual(name));
+        self.visuals.push((id, visual));
+        visual
+    }
+
+    fn fill_ids(&mut self, world: &World, layer: usize) {
+        let blend = self.blend;
+        let side = SECTION_SIZE + 2 * blend;
+        let by = self.origin[1] + layer as i32 * 4;
+        let mut first = None;
+        for sz in 0..side {
+            for sx in 0..side {
+                let wx = self.origin[0] + sx as i32 - blend as i32;
+                let wz = self.origin[2] + sz as i32 - blend as i32;
+                let id = world.biome(wx, by, wz).unwrap_or(NO_BIOME);
+                if first.is_none() && id != NO_BIOME {
+                    first = Some(id);
+                }
+                self.ids[layer][sz * SAMPLE_SIDE + sx] = id;
+            }
+        }
+        // Columns that are not loaded count as the biome in the middle of the section.
+        let centre = world
+            .biome(self.origin[0] + 8, by, self.origin[2] + 8)
+            .or(first)
+            .unwrap_or(0);
+        for sz in 0..side {
+            for sx in 0..side {
+                let cell = &mut self.ids[layer][sz * SAMPLE_SIDE + sx];
+                if *cell == NO_BIOME {
+                    *cell = centre;
+                }
+            }
+        }
+        self.ids_ready[layer] = true;
+    }
+
+    fn fill_grid(
+        &mut self,
+        world: &World,
+        tints: &'static BiomeTints,
+        source: Source,
+        layer: usize,
+    ) {
+        if !self.ids_ready[layer] {
+            self.fill_ids(world, layer);
+        }
+        let blend = self.blend;
+        let side = SECTION_SIZE + 2 * blend;
+        for sz in 0..side {
+            for sx in 0..side {
+                let id = self.ids[layer][sz * SAMPLE_SIDE + sx];
+                let visual = self.visual(world, tints, id);
+                let wx = self.origin[0] + sx as i32 - blend as i32;
+                let wz = self.origin[2] + sz as i32 - blend as i32;
+                self.raw[sz * SAMPLE_SIDE + sx] = tints.colour(visual, source, wx, wz);
+            }
+        }
+        let count = ((2 * blend + 1) * (2 * blend + 1)) as u32;
+        for z in 0..SECTION_SIZE {
+            for x in 0..SECTION_SIZE {
+                let mut sum = [0u32; 3];
+                for dz in 0..=2 * blend {
+                    let row = (z + dz) * SAMPLE_SIDE + x;
+                    for colour in &self.raw[row..row + 2 * blend + 1] {
+                        for (total, channel) in sum.iter_mut().zip(colour) {
+                            *total += u32::from(*channel);
+                        }
+                    }
+                }
+                self.grid[source as usize][layer][z * SECTION_SIZE + x] =
+                    pack_rgb(sum.map(|total| (total / count) as u8));
+            }
+        }
+        self.grid_ready[source as usize][layer] = true;
     }
 }
 
@@ -135,7 +345,9 @@ impl Cells<'_> {
                 }
             }
         }
-        (sky, block, solid)
+        // Leaves let light through but darken the corners next to them like a full block does.
+        let shades = solid || self.models.model(state).is_some_and(|m| m.is_leaves);
+        (sky, block, shades)
     }
 
     fn flat_light(&self, i: usize) -> VertexLight {
@@ -214,6 +426,7 @@ pub struct MesherV774 {
     lists: [[Vec<PackedVertex>; FACE_SLOTS]; 3],
     flood_stack: Vec<u16>,
     settings: TerrainSettings,
+    tinter: Tinter,
 }
 
 impl Default for MesherV774 {
@@ -244,11 +457,18 @@ impl MesherV774 {
             lists: std::array::from_fn(|_| std::array::from_fn(|_| Vec::new())),
             flood_stack: Vec::with_capacity(256),
             settings,
+            tinter: Tinter::new(),
         }
     }
 
     pub fn set_settings(&mut self, settings: TerrainSettings) {
         self.settings = settings;
+    }
+
+    /// The Biome Blend option: the square of columns around a block whose colours are averaged
+    /// reaches this many columns to each side (0 to 7).
+    pub fn set_biome_blend(&mut self, radius: u8) {
+        self.tinter.blend = usize::from(radius).min(MAX_BLEND);
     }
 
     pub fn mesh_section(
@@ -280,6 +500,8 @@ impl MesherV774 {
         }
 
         let connectivity = self.connectivity(models);
+        self.tinter.begin(pos);
+        let biome_tints = super::biome_tint::installed();
         let cells = Cells {
             padded: &self.padded,
             sky: &self.sky,
@@ -301,93 +523,111 @@ impl MesherV774 {
                     if registry.is_air(state) {
                         continue;
                     }
-                    let Some(model) = models.model(state) else {
+                    let Some(primary) = models.model(state) else {
                         continue;
                     };
-                    let pass = if !fancy && model.is_leaves {
-                        PASS_OPAQUE
+                    // A chest whose lid swings as an entity is meshed without it.
+                    let primary = if world.is_lidless([
+                        pos.x * 16 + x as i32,
+                        pos.y * 16 + y as i32,
+                        pos.z * 16 + z as i32,
+                    ]) {
+                        models.lidless_model(state).unwrap_or(primary)
                     } else {
-                        usize::from(model.pass)
+                        primary
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
                     let own = cells.flat_light(i);
                     let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
 
-                    for quad in models.quads(model) {
-                        let cull = usize::from(quad.cull);
-                        let neighbour =
-                            (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
-                        if let Some(n) = neighbour {
-                            let n_state = cells.padded[n];
-                            if let Some(n_model) = models.model(n_state) {
-                                if n_model.occludes || (!fancy && n_model.is_leaves) {
-                                    continue;
-                                }
-                                if model.is_liquid
-                                    && n_model.is_liquid
-                                    && same_block(registry, state, n_state)
-                                {
-                                    continue;
-                                }
-                                if model.is_translucent && !model.is_liquid && n_state == state {
-                                    continue;
-                                }
-                            }
-                        }
+                    // A waterlogged block or a water plant is drawn with the water that fills its cell.
+                    for model in std::iter::once(primary).chain(models.water_model(state)) {
+                        let water_overlay = !std::ptr::eq(model, primary);
+                        let pass = if !fancy && model.is_leaves {
+                            PASS_OPAQUE
+                        } else {
+                            usize::from(model.pass)
+                        };
+                        let mut block_tint: Option<u8> = None;
 
-                        let smooth_lights = match neighbour {
-                            Some(n) if model.ambient_occlusion && smooth > 0 => Some(
-                                *cached[cull]
-                                    .get_or_insert_with(|| cells.face_lights(n, cull, smooth)),
-                            ),
-                            _ => None,
-                        };
-                        let flat = neighbour.map_or(own, |n| cells.flat_light(n));
-                        let tint = if quad.tint_index >= 0 {
-                            match model.tint_kind {
-                                TintKind::None => 0,
-                                TintKind::Grass => 1,
-                                TintKind::Foliage => 2,
-                                TintKind::Water => 3,
-                            }
-                        } else {
-                            0
-                        };
-                        let slot = if quad.cull < 6 && quad.normal == quad.cull {
-                            usize::from(quad.cull)
-                        } else {
-                            FACE_CROSS as usize
-                        };
-                        let list = &mut self.lists[pass][slot];
-                        for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
-                            let light = match smooth_lights {
-                                Some(lights) => {
-                                    let [t1, t2] = FACE_AXES[cull];
-                                    let cslot = [
-                                        if u32::from(corner[t1]) > half { 2 } else { 0 },
-                                        if u32::from(corner[t2]) > half { 2 } else { 0 },
-                                    ];
-                                    FACE_CORNER_SLOTS[cull]
-                                        .iter()
-                                        .position(|s| *s == cslot)
-                                        .map_or(flat, |idx| lights[idx])
+                        for quad in models.quads(model) {
+                            let cull = usize::from(quad.cull);
+                            let neighbour =
+                                (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
+                            if let Some(n) = neighbour {
+                                let n_state = cells.padded[n];
+                                if water_overlay && models.holds_water(n_state) {
+                                    continue;
                                 }
-                                None => flat,
+                                if let Some(n_model) = models.model(n_state) {
+                                    if n_model.occludes || (!fancy && n_model.is_leaves) {
+                                        continue;
+                                    }
+                                    if model.is_liquid
+                                        && n_model.is_liquid
+                                        && same_block(registry, state, n_state)
+                                    {
+                                        continue;
+                                    }
+                                    if model.is_translucent && !model.is_liquid && n_state == state
+                                    {
+                                        continue;
+                                    }
+                                }
+                            }
+
+                            let smooth_lights = match neighbour {
+                                Some(n) if model.ambient_occlusion && smooth > 0 => Some(
+                                    *cached[cull]
+                                        .get_or_insert_with(|| cells.face_lights(n, cull, smooth)),
+                                ),
+                                _ => None,
                             };
-                            list.push(PackedVertex::pack_model(ModelVertexFields {
-                                x: base[0] + u32::from(corner[0]),
-                                y: base[1] + u32::from(corner[1]),
-                                z: base[2] + u32::from(corner[2]),
-                                u: u32::from(uv[0]),
-                                v: u32::from(uv[1]),
-                                tile: u32::from(quad.tile),
-                                tint,
-                                shade: u32::from(quad.shade),
-                                sky: light.sky,
-                                block: light.block,
-                                ao: light.ao,
-                            }));
+                            let flat = neighbour.map_or(own, |n| cells.flat_light(n));
+                            let tint = if quad.tint_index >= 0 {
+                                *block_tint.get_or_insert_with(|| {
+                                    self.tinter
+                                        .tint(model.tint_kind, world, biome_tints, [x, y, z])
+                                })
+                            } else {
+                                0
+                            };
+                            let slot = if quad.cull < 6 && quad.normal == quad.cull {
+                                usize::from(quad.cull)
+                            } else {
+                                FACE_CROSS as usize
+                            };
+                            let list = &mut self.lists[pass][slot];
+                            for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
+                                let light = match smooth_lights {
+                                    Some(lights) => {
+                                        let [t1, t2] = FACE_AXES[cull];
+                                        let cslot = [
+                                            if u32::from(corner[t1]) > half { 2 } else { 0 },
+                                            if u32::from(corner[t2]) > half { 2 } else { 0 },
+                                        ];
+                                        FACE_CORNER_SLOTS[cull]
+                                            .iter()
+                                            .position(|s| *s == cslot)
+                                            .map_or(flat, |idx| lights[idx])
+                                    }
+                                    None => flat,
+                                };
+                                list.push(PackedVertex::pack_model(ModelVertexFields {
+                                    x: base[0] + u32::from(corner[0]),
+                                    y: base[1] + u32::from(corner[1]),
+                                    z: base[2] + u32::from(corner[2]),
+                                    u: u32::from(uv[0]),
+                                    v: u32::from(uv[1]),
+                                    tile: u32::from(quad.tile),
+                                    tint: u32::from(tint),
+                                    shade: u32::from(quad.shade),
+                                    sky: light.sky,
+                                    block: light.block,
+                                    ao: light.ao,
+                                }));
+                            }
                         }
                     }
                 }
@@ -518,10 +758,7 @@ impl MesherV774 {
                 ..SectionMesh::default()
             };
         };
-        let mut tints = [WHITE_TINT; PALETTE_SIZE];
-        tints[1] = GRASS_TINT;
-        tints[2] = FOLIAGE_TINT;
-        tints[3] = WATER_TINT;
+        let tints = self.tinter.palette;
         SectionMesh {
             bounds: vertex_bounds(&vertices),
             vertices,
@@ -665,6 +902,64 @@ mod tests {
         ChunkData::decode(&bytes).unwrap()
     }
 
+    fn gradient_tints() -> &'static BiomeTints {
+        let map: Vec<[u8; 3]> = (0..256 * 256)
+            .map(|i| [(i % 256) as u8, (i / 256) as u8, 7])
+            .collect();
+        Box::leak(Box::new(BiomeTints::from_parts(
+            [map.clone(), map.clone(), map],
+            HashMap::new(),
+        )))
+    }
+
+    #[test]
+    fn a_full_palette_never_maps_a_tint_to_white() {
+        let mut tinter = Tinter::new();
+        for i in 0..PALETTE_SIZE as u32 - 1 {
+            // Every colour is far from the pale one asked for below.
+            tinter.intern(0x10_0000 + i);
+        }
+        assert_eq!(tinter.len, PALETTE_SIZE);
+        let near_white = tinter.intern(0xF0_F0_F0);
+        assert_ne!(near_white, 0);
+        assert_eq!(tinter.intern(WHITE_TINT), 0);
+    }
+
+    #[test]
+    fn grass_takes_the_biome_colour_and_fixed_tints_ignore_it() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        let mut tinter = Tinter::new();
+        tinter.begin(SectionPos { x: 0, y: -4, z: 0 });
+        let tints = Some(gradient_tints());
+        let grass = tinter.tint(TintKind::Grass, &world, tints, [3, 1, 4]);
+        // Plains (no registry names here): the map at 0.8, 0.4: x = 50 (the float 0.8 is a hair above), y = 173.
+        assert_eq!(tinter.palette[usize::from(grass)], 0x32_AD07);
+        let birch = tinter.tint(TintKind::Birch, &world, tints, [3, 1, 4]);
+        assert_eq!(tinter.palette[usize::from(birch)], BIRCH_TINT);
+        assert_eq!(tinter.tint(TintKind::None, &world, tints, [0, 0, 0]), 0);
+        // The same colour is one palette entry, and without colour maps the flat colour is used.
+        assert_eq!(
+            tinter.tint(TintKind::Grass, &world, tints, [9, 2, 9]),
+            grass
+        );
+        let flat = tinter.tint(TintKind::Water, &world, None, [0, 0, 0]);
+        assert_eq!(tinter.palette[usize::from(flat)], WATER_TINT);
+    }
+
+    #[test]
+    fn a_blend_of_zero_reads_one_column_and_seven_stays_inside_the_scratch() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        for blend in [0, 7] {
+            let mut tinter = Tinter::new();
+            tinter.blend = blend;
+            tinter.begin(SectionPos { x: 0, y: -4, z: 0 });
+            let grass = tinter.tint(TintKind::Grass, &world, Some(gradient_tints()), [0, 0, 0]);
+            assert_eq!(tinter.palette[usize::from(grass)], 0x32_AD07);
+        }
+    }
+
     #[test]
     fn meshes_v774_blocks_culls_across_chunks_and_separates_passes() {
         let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
@@ -690,7 +985,7 @@ mod tests {
 
         assert_eq!(mesh.counts[PASS_OPAQUE], 9 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 6 * 4);
-        assert_eq!(mesh.counts[PASS_TRANSLUCENT], 6 * 4);
+        assert_eq!(mesh.counts[PASS_TRANSLUCENT], 7 * 4);
         assert!(mesh.vertices.iter().all(|v| v.is_model()));
         assert!(mesh.connectivity.connects(0, 1));
 

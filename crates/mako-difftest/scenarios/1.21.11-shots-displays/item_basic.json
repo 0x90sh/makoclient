@@ -1,0 +1,53 @@
+{
+ "name": "item_basic",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item_display -3.0 5.0 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:diamond_sword\",count:1},item_display:\"none\"}",
+    "summon minecraft:item_display -1.5 5.0 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:diamond_sword\",count:1},item_display:\"fixed\"}",
+    "summon minecraft:item_display 0.0 5.0 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:diamond_sword\",count:1},item_display:\"ground\"}",
+    "summon minecraft:item_display 1.5 5.0 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:stone\",count:1},item_display:\"fixed\"}",
+    "summon minecraft:item_display 3.0 5.0 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:stone\",count:1},item_display:\"gui\"}",
+    "summon minecraft:item_display -3.0 6.5 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:apple\",count:1},item_display:\"none\",transformation:{translation:[0f,0f,0f],scale:[2f,2f,2f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:item_display -1.5 6.5 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:stone\",count:1},item_display:\"none\"}",
+    "summon minecraft:item_display 0.0 6.5 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:stone\",count:1},item_display:\"head\"}",
+    "summon minecraft:item_display 1.5 6.5 5.0 {Rotation:[180f,0f],item:{id:\"minecraft:stick\",count:1},item_display:\"thirdperson_righthand\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

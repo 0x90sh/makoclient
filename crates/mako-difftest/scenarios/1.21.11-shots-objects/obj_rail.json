@@ -1,0 +1,168 @@
+{
+ "name": "obj_rail",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    5
+   ],
+   "to": [
+    -6,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    5
+   ],
+   "to": [
+    -4,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    5,
+    4,
+    5
+   ],
+   "to": [
+    5,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    7,
+    4,
+    5
+   ],
+   "to": [
+    7,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    5
+   ],
+   "to": [
+    -7,
+    4,
+    5
+   ],
+   "state": "minecraft:rail[shape=ascending_east]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    -3,
+    4,
+    5
+   ],
+   "state": "minecraft:rail[shape=ascending_west]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    4,
+    5
+   ],
+   "state": "minecraft:rail[shape=east_west]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    5
+   ],
+   "to": [
+    4,
+    4,
+    5
+   ],
+   "state": "minecraft:rail[shape=ascending_east]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    4,
+    5
+   ],
+   "state": "minecraft:rail[shape=ascending_west]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:minecart -6.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:minecart -2.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:minecart 0.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:minecart 4.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:minecart 8.5 4.0 5.5 {Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

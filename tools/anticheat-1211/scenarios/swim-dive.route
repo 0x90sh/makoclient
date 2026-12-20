@@ -1,0 +1,13 @@
+# Swim down looking down, along the floor, then up to the surface.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 204.5 67 30.5 -90 0
+30
+20 forward sprint pitch=60
+40 forward sprint
+1 pitch=-50
+40 forward sprint
+1 pitch=0
+30 forward

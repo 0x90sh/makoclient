@@ -528,6 +528,9 @@ pub struct SectionSnapshot {
     pub pos: SectionPos,
     around: [Option<Section>; 27],
     outside: u8,
+    /// Light of the border cells that lie in sections that were never sent, when a block
+    /// above them shades them (see `World::absent_section_sky`).
+    shaded: Option<Box<[u8; PAD_VOLUME]>>,
     biomes: Box<[u8; BIOME_PAD * BIOME_PAD]>,
     pots: Vec<(u16, u8)>,
 }
@@ -563,13 +566,62 @@ pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapsho
     load_biomes(&mut biomes, world, pos);
     let mut pots = Vec::new();
     load_pots(&mut pots, world, pos);
+    let shaded = shaded_border(world, pos, &around);
     Some(SectionSnapshot {
         pos,
         around,
         outside: world.default_sky_light() << 4,
+        shaded,
         biomes,
         pots,
     })
+}
+
+/// The border cells inside absent sections, lit like the real client lights them. `None` when
+/// every absent neighbour is open to the sky (the common case: the air above the terrain).
+fn shaded_border(
+    world: &World,
+    pos: SectionPos,
+    around: &[Option<Section>; 27],
+) -> Option<Box<[u8; PAD_VOLUME]>> {
+    if !world.has_sky_light() {
+        return None;
+    }
+    let side = |a: usize| match a {
+        0 => (0usize, SECTION_SIZE - 1),
+        a if a > SECTION_SIZE => (2, 0),
+        a => (1, a - 1),
+    };
+    let size = SECTION_SIZE as i32;
+    let mut map: Option<Box<[u8; PAD_VOLUME]>> = None;
+    for py in 0..PAD {
+        for pz in 0..PAD {
+            let border_row = py == 0 || py == PAD - 1 || pz == 0 || pz == PAD - 1;
+            let step = if border_row { 1 } else { PAD - 1 };
+            let (sy, _) = side(py);
+            let (sz, _) = side(pz);
+            for px in (0..PAD).step_by(step) {
+                let (sx, _) = side(px);
+                if around[sy * 9 + sz * 3 + sx].is_some() {
+                    continue;
+                }
+                let at = [
+                    pos.x * size + px as i32 - 1,
+                    pos.y * size + py as i32 - 1,
+                    pos.z * size + pz as i32 - 1,
+                ];
+                if let Some(level) = world.absent_section_sky(at[0], at[1], at[2])
+                    && level != world.default_sky_light()
+                {
+                    let map = map.get_or_insert_with(|| {
+                        Box::new([world.default_sky_light() << 4; PAD_VOLUME])
+                    });
+                    map[py * PAD_LAYER + pz * PAD + px] = level << 4;
+                }
+            }
+        }
+    }
+    map
 }
 
 fn load_biomes(out: &mut [u8; BIOME_PAD * BIOME_PAD], world: &World, pos: SectionPos) {
@@ -605,6 +657,7 @@ fn load_padded(
     light: &mut [u8; PAD_VOLUME],
     around: &[Option<Section>; 27],
     outside: u8,
+    shaded: Option<&[u8; PAD_VOLUME]>,
 ) {
     let Some(section) = &around[13] else {
         padded.fill(BlockState::AIR);
@@ -647,7 +700,7 @@ fn load_padded(
                     }
                     None => {
                         padded[i] = BlockState::AIR;
-                        light[i] = outside;
+                        light[i] = shaded.map_or(outside, |map| map[i]);
                     }
                 }
             }
@@ -721,6 +774,7 @@ impl Mesher {
             &mut self.light,
             &snap.around,
             snap.outside,
+            snap.shaded.as_deref(),
         );
         self.tinter.begin(&snap.biomes, snap.pos);
         self.pots.clear();
@@ -809,7 +863,12 @@ impl Mesher {
                                     cells: &cells,
                                     flags,
                                     fancy: settings.fancy,
-                                    smooth: settings.smooth_lighting,
+                                    // Light sources take the flat light path in vanilla.
+                                    smooth: if light_tables().emission(state) == 0 {
+                                        settings.smooth_lighting
+                                    } else {
+                                        0
+                                    },
                                 };
                                 let origin = [x as u32, y as u32, z as u32];
                                 emit_model(
@@ -839,9 +898,18 @@ impl Mesher {
                     if info.kind == RenderKind::Cross {
                         let (tile, kind) = cross_look(tables, padded, i, info);
                         let tint = tinter.slot(kind, origin);
+                        let offset = if has_plant_offset(state.0 >> 4) {
+                            plant_offset(
+                                section.x * SECTION_SIZE as i32 + x as i32,
+                                section.z * SECTION_SIZE as i32 + z as i32,
+                            )
+                        } else {
+                            [0, 0]
+                        };
                         emit_cross(
                             (tile, tint),
                             origin,
+                            offset,
                             VertexLight::flat(cells.cell_light(i)),
                             &mut lists[FACE_CROSS as usize],
                         );
@@ -1127,6 +1195,41 @@ fn liquid_heights(
     out
 }
 
+/// True when all four corners of the quad lie on the block boundary the face looks at.
+fn quad_flush(corners: &[[u16; 3]; 4], face: usize) -> bool {
+    let axis = FACE_NORMAL_AXIS[face];
+    let edge = if POSITIVE_FACES[face] {
+        MODEL_BIAS + MODEL_UNITS
+    } else {
+        MODEL_BIAS
+    };
+    corners.iter().all(|c| u32::from(c[axis]) == edge)
+}
+
+const FACE_NORMAL_AXIS: [usize; 6] = [1, 1, 2, 2, 0, 0];
+
+/// Bilinear mix of the four corner lights of a face at the position of a model vertex inside the block
+/// face. Ambient occlusion comes out in tenths (the shader scales model vertices by 0.1 per step).
+fn interpolate_light(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) -> VertexLight {
+    let [t1, t2] = FACE_AXES[face];
+    let unit = |axis: usize| {
+        ((i32::from(corner[axis]) - MODEL_BIAS as i32) as f32 / MODEL_UNITS as f32).clamp(0.0, 1.0)
+    };
+    let (u, v) = (unit(t1), unit(t2));
+    let (mut sky, mut block, mut ao) = (0.0f32, 0.0f32, 0.0f32);
+    for (light, [a, b]) in lights.iter().zip(FACE_CORNER_SLOTS[face]) {
+        let weight = if a == 2 { u } else { 1.0 - u } * if b == 2 { v } else { 1.0 - v };
+        sky += weight * light.sky as f32;
+        block += weight * light.block as f32;
+        ao += weight * light.ao as f32;
+    }
+    VertexLight {
+        sky: sky.round() as u32,
+        block: block.round() as u32,
+        ao: ((ao * 2.0).round() as u32).min(7),
+    }
+}
+
 struct ModelContext<'a> {
     cells: &'a Cells<'a>,
     flags: &'a [u32],
@@ -1145,15 +1248,14 @@ fn emit_model(
     origin: [u32; 3],
     (tinter, dynamic): (&mut Tinter, Option<[u8; 3]>),
 ) {
-    let own = VertexLight::flat(ctx.cells.cell_light(i));
     let mut tints = [None; tint::COUNT];
-    let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
-    let half = MODEL_BIAS + 64;
+    let mut cached: [Option<[VertexLight; 4]>; 12] = [None; 12];
+    let smooth_on = model.ambient_occlusion && ctx.smooth > 0;
     let base = origin.map(|o| o * MODEL_UNITS);
     for quad in set.quads(model) {
         let cull = usize::from(quad.cull);
-        let neighbour = (cull < 6).then(|| i.wrapping_add_signed(FACE_OFFSETS[cull]));
-        if let Some(n) = neighbour {
+        if cull < 6 {
+            let n = i.wrapping_add_signed(FACE_OFFSETS[cull]);
             let state = ctx.cells.padded[n];
             if state.0 >= 16 {
                 let nf = ctx.flags[usize::from(state.0)];
@@ -1162,13 +1264,20 @@ fn emit_model(
                 }
             }
         }
-        let smooth = match neighbour {
-            Some(n) if model.ambient_occlusion && ctx.smooth > 0 => Some(
-                *cached[cull].get_or_insert_with(|| ctx.cells.face_lights(n, cull, ctx.smooth)),
-            ),
-            _ => None,
+        // Light like the vanilla block model renderer: a quad that lies on the block boundary takes the
+        // cell it faces, every other quad the cell of its own block.
+        let face = usize::from(quad.normal).min(5);
+        let flush = quad_flush(&quad.corners, face);
+        let light_cell = if flush {
+            i.wrapping_add_signed(FACE_OFFSETS[face])
+        } else {
+            i
         };
-        let flat = neighbour.map_or(own, |n| VertexLight::flat(ctx.cells.cell_light(n)));
+        let smooth = smooth_on.then(|| {
+            *cached[face * 2 + usize::from(flush)]
+                .get_or_insert_with(|| ctx.cells.face_lights(light_cell, face, ctx.smooth))
+        });
+        let flat = VertexLight::flat(ctx.cells.cell_light(light_cell));
         let kind = usize::from(quad.tint) & (tint::COUNT - 1);
         let slot = *tints[kind].get_or_insert_with(|| match dynamic {
             Some(color) if kind == usize::from(tint::DYNAMIC) => tinter.intern(pack_rgb(color)),
@@ -1176,17 +1285,7 @@ fn emit_model(
         });
         for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
             let light = match smooth {
-                Some(lights) => {
-                    let [t1, t2] = FACE_AXES[cull];
-                    let slot = [
-                        if u32::from(corner[t1]) > half { 2 } else { 0 },
-                        if u32::from(corner[t2]) > half { 2 } else { 0 },
-                    ];
-                    FACE_CORNER_SLOTS[cull]
-                        .iter()
-                        .position(|s| *s == slot)
-                        .map_or(flat, |c| lights[c])
-                }
+                Some(lights) => interpolate_light(&lights, face, corner),
                 None => flat,
             };
             list.push(PackedVertex::pack_model(ModelVertexFields {
@@ -1219,18 +1318,39 @@ fn cross_look(
     }
 }
 
+/// Flowers sit at a random spot inside their block in 1.8.9 (measured side by side: red and yellow flowers).
+fn has_plant_offset(id: u16) -> bool {
+    id == 37 || id == 38
+}
+
+/// The sideways shift of a plant at a block column in 1/16 blocks: two 4 bit values of a hash of the column,
+/// each spread over -1/4 to +1/4 block. Fitted to the positions the real client draws (96 flowers at two
+/// heights agree with it to 0.04 block, and the height plays no part).
+fn plant_offset(x: i32, z: i32) -> [i32; 2] {
+    let mut h = i64::from(x.wrapping_mul(3_129_871)) ^ i64::from(z).wrapping_mul(116_129_781);
+    h = h
+        .wrapping_mul(h)
+        .wrapping_mul(42_317_861)
+        .wrapping_add(h.wrapping_mul(11));
+    let spread = |bits: i64| (((bits & 15) as f32 / 15.0 - 0.5) * 8.0).round() as i32;
+    [spread(h >> 16), spread(h >> 24)]
+}
+
 fn emit_cross(
     (tile, tint): (u16, u32),
     origin: [u32; 3],
+    offset: [i32; 2],
     light: VertexLight,
     list: &mut Vec<PackedVertex>,
 ) {
+    // The shader takes one block (16 units) off the cross positions, so an offset block at the section edge
+    // never goes below zero.
     for quad in &CROSS_QUADS {
         for (corner, c) in quad.iter().enumerate() {
             list.push(PackedVertex::pack(VertexFields {
-                x: origin[0] * FULL + c[0],
+                x: (origin[0] * FULL + FULL + c[0]).saturating_add_signed(offset[0]),
                 y: origin[1] * FULL + c[1] * FULL,
-                z: origin[2] * FULL + c[2],
+                z: (origin[2] * FULL + FULL + c[2]).saturating_add_signed(offset[1]),
                 corner: corner as u32,
                 face: FACE_CROSS,
                 tile: u32::from(tile),
@@ -1246,11 +1366,23 @@ fn emit_cross(
 }
 
 pub fn mesh_sections(world: &World, positions: &[SectionPos]) -> Vec<(SectionPos, SectionMesh)> {
+    mesh_sections_with(world, positions, TerrainSettings::default())
+}
+
+/// Like [`mesh_sections`] with the player's terrain settings: a section rebuilt on the spot
+/// after a block change must look like the ones the mesh queue builds, or the edited area
+/// jumps between two looks.
+pub fn mesh_sections_with(
+    world: &World,
+    positions: &[SectionPos],
+    settings: TerrainSettings,
+) -> Vec<(SectionPos, SectionMesh)> {
     positions
         .par_iter()
-        .map_init(Mesher::new, |mesher, &pos| {
-            (pos, mesher.mesh_section(world, pos))
-        })
+        .map_init(
+            || Mesher::with_settings(settings),
+            |mesher, &pos| (pos, mesher.mesh_section(world, pos)),
+        )
         .collect()
 }
 
@@ -1447,9 +1579,27 @@ mod tests {
         let f = fields(&m);
         assert!(f.iter().all(|v| v.face == FACE_CROSS));
         let xs: Vec<u32> = f.iter().map(|v| v.x).collect();
-        assert!(xs.iter().all(|&x| (2 * 16 + 1..=2 * 16 + 15).contains(&x)));
+        assert!(
+            xs.iter()
+                .all(|&x| (3 * 16 + 1 - 4..=3 * 16 + 15 + 4).contains(&x))
+        );
         assert_ne!(f[0].x, f[2].x);
         assert_eq!(f[0].z, f[1].z);
+    }
+
+    #[test]
+    fn flowers_sit_at_a_column_dependent_spot_within_a_quarter_block() {
+        let mut spots = std::collections::HashSet::new();
+        for x in -20..20 {
+            for z in -20..20 {
+                let [dx, dz] = plant_offset(x, z);
+                assert!((-4..=4).contains(&dx) && (-4..=4).contains(&dz));
+                spots.insert((dx, dz));
+            }
+        }
+        assert!(spots.len() > 60);
+        assert_eq!(plant_offset(5, 7), plant_offset(5, 7));
+        assert!(has_plant_offset(37) && has_plant_offset(38) && !has_plant_offset(31));
     }
 
     #[test]
@@ -1823,6 +1973,55 @@ mod tests {
         assert!(names.contains(&"double_plant_rose_top"));
     }
 
+    fn corner_at(x: u32, y: u32, z: u32) -> [u16; 3] {
+        [x, y, z].map(|v| (MODEL_BIAS + v) as u16)
+    }
+
+    #[test]
+    fn a_quad_on_the_block_boundary_is_flush_and_an_inset_one_is_not() {
+        let top = [
+            corner_at(0, 128, 0),
+            corner_at(0, 128, 128),
+            corner_at(128, 128, 128),
+            corner_at(128, 128, 0),
+        ];
+        assert!(quad_flush(&top, 0));
+        assert!(!quad_flush(&top, 1));
+        let inset = top.map(|c| [c[0], c[1] - 16, c[2]]);
+        assert!(!quad_flush(&inset, 0));
+        let west = [
+            corner_at(0, 0, 0),
+            corner_at(0, 0, 128),
+            corner_at(0, 128, 128),
+            corner_at(0, 128, 0),
+        ];
+        assert!(quad_flush(&west, 5));
+    }
+
+    #[test]
+    fn model_light_mixes_the_corner_lights_by_position_and_counts_occlusion_in_tenths() {
+        let dark = VertexLight {
+            sky: 0,
+            block: 0,
+            ao: 2,
+        };
+        let lit = VertexLight {
+            sky: 240,
+            block: 0,
+            ao: 0,
+        };
+        // The corner at slot [0, 0] is dark and occluded, the other three are lit.
+        let lights = FACE_CORNER_SLOTS[0].map(|slot| if slot == [0, 0] { dark } else { lit });
+        let corner = interpolate_light(&lights, 0, &corner_at(0, 0, 0));
+        assert_eq!((corner.sky, corner.ao), (0, 4));
+        let far = interpolate_light(&lights, 0, &corner_at(128, 0, 128));
+        assert_eq!((far.sky, far.ao), (240, 0));
+        let middle = interpolate_light(&[lit; 4], 0, &corner_at(64, 0, 64));
+        assert_eq!((middle.sky, middle.ao), (240, 0));
+        let half = interpolate_light(&[dark; 4], 0, &corner_at(64, 0, 64));
+        assert_eq!(half.ao, 4);
+    }
+
     #[test]
     fn quads_wind_counter_clockwise_seen_from_outside() {
         let normals = [
@@ -2088,6 +2287,127 @@ mod tests {
             .filter(|f| f.y == 4 * 16)
             .collect();
         assert!(after.iter().all(|f| f.sky < 240 && f.sky > 0), "{after:?}");
+    }
+
+    fn all_sections() -> Vec<SectionPos> {
+        let mut out = Vec::new();
+        for x in -1..=1 {
+            for y in 0..=2 {
+                for z in -1..=1 {
+                    out.push(SectionPos { x, y, z });
+                }
+            }
+        }
+        out
+    }
+
+    fn relit_from_scratch(w: &World) -> World {
+        let mut fresh = World::new();
+        for (pos, column) in w.columns() {
+            fresh.insert_column(*pos, column.clone());
+        }
+        fresh.compute_light();
+        fresh
+    }
+
+    /// The meshes built right after a block is placed (only the sections the relight reports,
+    /// built before anything else happens) hold the same light and ambient occlusion as meshes
+    /// built after a full relight, and every section whose mesh differs afterwards is reported.
+    #[test]
+    fn the_first_mesh_after_placing_a_block_has_the_light_of_a_full_relight() {
+        let mut w = world();
+        for x in -16..32 {
+            for z in -16..32 {
+                for y in 0..=20 {
+                    w.set_block(x, y, z, STONE);
+                }
+            }
+        }
+        w.set_block(8, 21, 8, GLOWSTONE);
+        w.compute_light();
+        let places = [
+            [15, 21, 15],
+            [16, 21, 15],
+            [0, 21, 0],
+            [15, 22, 3],
+            [3, 21, 15],
+            [15, 23, 15],
+            [-1, 21, 0],
+            [5, 24, 5],
+            [5, 25, 5],
+            [6, 24, 5],
+            [7, 21, 8],
+        ];
+        for at in places {
+            let before: Vec<_> = all_sections()
+                .into_iter()
+                .map(|p| fields(&mesh(&w, p.x, p.y, p.z)))
+                .collect();
+            let mut dirty = Vec::new();
+            assert!(w.set_block_lit(at[0], at[1], at[2], STONE, &mut dirty));
+            dirty.sort_unstable_by_key(|p| (p.x, p.y, p.z));
+            dirty.dedup();
+            let first: std::collections::HashMap<_, _> = mesh_sections(&w, &dirty)
+                .into_iter()
+                .map(|(pos, m)| (pos, fields(&m)))
+                .collect();
+            let fresh = relit_from_scratch(&w);
+            for (i, p) in all_sections().into_iter().enumerate() {
+                let want = fields(&mesh(&fresh, p.x, p.y, p.z));
+                match first.get(&p) {
+                    Some(got) => assert_eq!(got, &want, "section {p:?} after placing {at:?}"),
+                    None => assert_eq!(
+                        before[i], want,
+                        "section {p:?} changed but was not reported after placing {at:?}"
+                    ),
+                }
+            }
+            w = fresh;
+        }
+    }
+
+    #[test]
+    fn the_underside_of_an_island_over_the_void_is_dark() {
+        let mut w = world();
+        for x in 0..16 {
+            for z in 0..16 {
+                w.set_block(x, 32, z, STONE);
+            }
+        }
+        w.compute_light();
+        // Section y 2 (32 to 47) holds the slab on its lowest layer; the section below it was
+        // never sent.
+        let under: Vec<_> = fields(&mesh(&w, 0, 2, 0))
+            .into_iter()
+            .filter(|f| {
+                f.face == 1 && f.y == 0 && (16..=240).contains(&f.x) && (16..=240).contains(&f.z)
+            })
+            .collect();
+        assert!(!under.is_empty());
+        assert!(under.iter().all(|f| f.sky == 0), "{under:?}");
+        let top: Vec<_> = fields(&mesh(&w, 0, 2, 0))
+            .into_iter()
+            .filter(|f| f.face == 0 && f.y == 16)
+            .collect();
+        assert!(top.iter().all(|f| f.sky == 240), "{top:?}");
+    }
+
+    #[test]
+    fn sections_rebuilt_on_the_spot_follow_the_terrain_settings() {
+        let mut w = world();
+        w.set_block(3, 3, 3, STONE);
+        w.set_block(4, 4, 3, STONE);
+        w.compute_light();
+        let at = [SectionPos { x: 0, y: 0, z: 0 }];
+        let flat = TerrainSettings {
+            smooth_lighting: 0,
+            ..TerrainSettings::default()
+        };
+        let queued = mesh_with(&w, 0, 0, 0, flat);
+        let spot = &mesh_sections_with(&w, &at, flat)[0].1;
+        assert_eq!(fields(&queued), fields(spot));
+        let default = &mesh_sections(&w, &at)[0].1;
+        assert_ne!(fields(&queued), fields(default));
     }
 
     #[test]

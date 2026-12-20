@@ -1,0 +1,54 @@
+{
+ "name": "bobber_summon",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    5
+   ],
+   "to": [
+    3,
+    3,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "setblock 0 3 7 minecraft:water",
+    "summon minecraft:fishing_bobber 0.5 4.5 7.5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 160,
+   "keys": ""
+  }
+ ]
+}

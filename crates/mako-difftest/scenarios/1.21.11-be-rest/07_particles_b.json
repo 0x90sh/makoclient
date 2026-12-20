@@ -1,0 +1,79 @@
+{
+ "name": "particles_b",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    10
+   ],
+   "to": [
+    14,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:campfire_cosy_smoke -4.0 5.6 4.0 0 0 0 0 100 force",
+    "particle minecraft:composter -2.4 5.6 4.0 0 0 0 0 100 force",
+    "particle minecraft:dragon_breath -0.8 5.6 4.0 0 0 0 0 100 force",
+    "particle minecraft:item{item:\"minecraft:apple\"} 0.8 5.6 4.0 0 0 0 0 100 force",
+    "particle minecraft:item{item:\"minecraft:iron_sword\"} 2.4 5.6 4.0 0 0 0 0 100 force",
+    "particle minecraft:note 4.0 5.6 4.0 0 0 0 0 100 force",
+    "particle minecraft:dust{color:[1.0,0.0,0.0],scale:1.0} -4.0 5.6 7.0 0 0 0 0 100 force",
+    "particle minecraft:totem_of_undying -2.4 5.6 7.0 0 0 0 0 100 force",
+    "particle minecraft:end_rod -0.8 5.6 7.0 0 0 0 0 100 force",
+    "particle minecraft:effect 0.8 5.6 7.0 0 0 0 0 100 force",
+    "particle minecraft:portal 2.4 5.6 7.0 0 0 0 0 100 force",
+    "particle minecraft:enchant 4.0 5.6 7.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t4"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t24"
+  }
+ ]
+}

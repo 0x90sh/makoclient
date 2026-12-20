@@ -1,0 +1,56 @@
+{
+ "name": "effect_order_tie_b",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:invisibility 1000 0",
+    "effect give @p minecraft:night_vision 1000 0",
+    "effect give @p minecraft:health_boost 1000 0",
+    "effect give @p minecraft:absorption 1000 0",
+    "effect give @p minecraft:luck 1000 0",
+    "effect give @p minecraft:slow_falling 1000 0",
+    "effect give @p minecraft:conduit_power 1000 0",
+    "effect give @p minecraft:dolphins_grace 1000 0",
+    "effect give @p minecraft:poison 1000 0",
+    "effect give @p minecraft:wither 1000 0",
+    "effect give @p minecraft:levitation 1000 0",
+    "effect give @p minecraft:unluck 1000 0",
+    "effect give @p minecraft:darkness 1000 0",
+    "effect give @p minecraft:speed infinite 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "ties-b"
+  }
+ ]
+}

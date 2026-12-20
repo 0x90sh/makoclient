@@ -1,0 +1,1528 @@
+{
+"scenario": "to_end",
+"version": "1.21.11",
+"screens": [
+[
+0,
+""
+],
+[
+105,
+"LevelLoadingScreen"
+],
+[
+115,
+""
+],
+[
+173,
+"LevelLoadingScreen"
+],
+[
+183,
+""
+]
+],
+"traffic": [
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 20,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 21,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 22,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 23,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 24,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 25,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 26,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 27,
+"wire": "3fe000000000000040100000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 27,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 28,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 29,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 30,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 31,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 32,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 33,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 34,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 35,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 36,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 37,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 38,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 39,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 40,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 41,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 42,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 43,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 44,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 45,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 46,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 47,
+"wire": "3fe000000000000040100000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 47,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 48,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 49,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 50,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 51,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 52,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 53,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 54,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 55,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 56,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 57,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 58,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 59,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 60,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 61,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 62,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 63,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 64,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 65,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 66,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 67,
+"wire": "3fe000000000000040100000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 67,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 68,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 69,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 70,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 71,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 72,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 73,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 74,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 75,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 76,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 77,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 78,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 79,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 80,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 81,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 82,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 83,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 84,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 85,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 86,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 87,
+"wire": "3fe000000000000040100000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 87,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 88,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 89,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 90,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 91,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 92,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 93,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 94,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 95,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 96,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 97,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 98,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 99,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 100,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 101,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 102,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 103,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 104,
+"wire": ""
+},
+{
+"dir": "clientbound",
+"name": "minecraft:respawn",
+"tick": 104,
+"wire": "02116d696e6563726166743a7468655f656e647a0b81a1f57055af00ff000100000003"
+},
+{
+"dir": "clientbound",
+"name": "minecraft:player_position",
+"tick": 104,
+"wire": "033fe000000000000040590000000000003fe0000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+},
+{
+"dir": "clientbound",
+"name": "minecraft:game_event",
+"tick": 104,
+"wire": "0d00000000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:accept_teleportation",
+"tick": 104,
+"wire": "03"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos_rot",
+"tick": 104,
+"wire": "3fe000000000000040590000000000003fe0000000000000000000000000000000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 105,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 106,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 107,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 108,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 109,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 110,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 111,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 112,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 113,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 114,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:player_loaded",
+"tick": 115,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 115,
+"wire": "3fe000000000000040590000000000003fe000000000000000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 115,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_status_only",
+"tick": 116,
+"wire": "01"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 116,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 117,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 118,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 119,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 120,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 121,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 122,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 123,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 124,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 125,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 126,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 127,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 128,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 129,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 130,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 131,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 132,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 133,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 134,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 135,
+"wire": "3fe000000000000040590000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 135,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 136,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 137,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 138,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 139,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 140,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 141,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 142,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 143,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 144,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 145,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 146,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 147,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 148,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 149,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 150,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 151,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 152,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 153,
+"wire": "3fe333333333333340590000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 153,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 154,
+"wire": "3fe666666666666640590000000000003fd999999999999a01"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 154,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 155,
+"wire": "3fe999999999999940590000000000003fd333333333333401"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 155,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 156,
+"wire": "3feccccccccccccc40590000000000003fc999999999999b01"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 156,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 157,
+"wire": "3fefffffffffffff40590000000000003fc29c778cccccce01"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 157,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 158,
+"wire": "3ff199999999999940590000000000003fbd973354d0718201"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 158,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 159,
+"wire": "3ff333333333333340590000000000003fb96c763ff8103e01"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 159,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 160,
+"wire": "3ff4cccccccccccd40590000000000003fb72605c731a15001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 160,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 161,
+"wire": "3ff5ac710e6666674058fafb7e8f5c293fb5e802ba2039e000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 161,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 162,
+"wire": "3ff6268ccab2f8e94058f10c2c57afea3fb53a6049bba7a000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 162,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 163,
+"wire": "3ff695ab26e6b3654058e24b367a1bd03fb49c5e6328373900"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 163,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 164,
+"wire": "3ff6fac95727f2224058ced14930b8723fb40c94fa057b9f00"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 164,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 165,
+"wire": "3ff756cdc5cd40304058c000000000003fb389bc6975f84801"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 165,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 166,
+"wire": "3ff7aa8a206853694058c000000000003fb312aa898699cb01"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 166,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 167,
+"wire": "3ff7d842608ff29a4058c000000000003fb2d1a76e81a18501"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 167,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 168,
+"wire": "3ff7f138e615b7094058c000000000003fb2ae284b83fc0901"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 168,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 169,
+"wire": "3ff7feda1fbb5c4c4058c000000000003fb29ac6b7c044e701"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 169,
+"wire": ""
+},
+{
+"dir": "clientbound",
+"name": "minecraft:respawn",
+"tick": 170,
+"wire": "00136d696e6563726166743a6f766572776f726c647a0b81a1f57055af00ff00010000c1ffffff0f03"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 170,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 171,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 172,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 173,
+"wire": ""
+},
+{
+"dir": "clientbound",
+"name": "minecraft:player_position",
+"tick": 173,
+"wire": "043fe000000000000040100000000000003fe0000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+},
+{
+"dir": "clientbound",
+"name": "minecraft:game_event",
+"tick": 173,
+"wire": "0d00000000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:accept_teleportation",
+"tick": 173,
+"wire": "04"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos_rot",
+"tick": 173,
+"wire": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 174,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 175,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 176,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 177,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 178,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 179,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 180,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 181,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 182,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:player_loaded",
+"tick": 183,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 183,
+"wire": "3fe000000000000040100000000000003fe000000000000000"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 183,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_status_only",
+"tick": 184,
+"wire": "01"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 184,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 185,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 186,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 187,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 188,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 189,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 190,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 191,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 192,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 193,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 194,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 195,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 196,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 197,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 198,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 199,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 200,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 201,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 202,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 203,
+"wire": "3fe000000000000040100000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 203,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 204,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 205,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 206,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 207,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 208,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 209,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 210,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 211,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 212,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 213,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 214,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 215,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 216,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 217,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 218,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 219,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 220,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 221,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 222,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:move_player_pos",
+"tick": 223,
+"wire": "3fe000000000000040100000000000003fe000000000000001"
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 223,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 224,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 225,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 226,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 227,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 228,
+"wire": ""
+},
+{
+"dir": "serverbound",
+"name": "minecraft:client_tick_end",
+"tick": 229,
+"wire": ""
+}
+]
+}

@@ -1,0 +1,19 @@
+# Creative breaking: one block per click, then the 5 tick delay, held across a wall and a floor.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode creative Bot
+5
+chat /fill 203 67 -52 203 69 -50 stone
+3
+chat /fill 201 66 -51 201 66 -51 stone
+3
+chat /tp Bot 201.5 67 -50.5 -90 0
+40
+1 slot=0
+30 lhold
+1 pitch=25
+30 lhold
+chat /gamemode survival Bot
+10

@@ -161,6 +161,9 @@ pub struct Renderer {
     entities: EntityMesh,
     entities_v774: crate::v774::EntityMeshV774,
     hand_v774: crate::v774::EntityMeshV774,
+    gui_v774: crate::v774::EntityMeshV774,
+    /// Where the GUI model in `gui_v774` stands, in GUI pixels; none draws nothing.
+    gui_v774_at: Option<(f32, f32)>,
     hd_capes: Vec<(u16, HdCape)>,
     gui_entities: EntityMesh,
     hand_entities: EntityMesh,
@@ -993,6 +996,8 @@ impl Renderer {
             entities: EntityMesh::default(),
             entities_v774: crate::v774::EntityMeshV774::default(),
             hand_v774: crate::v774::EntityMeshV774::default(),
+            gui_v774: crate::v774::EntityMeshV774::default(),
+            gui_v774_at: None,
             hd_capes: Vec::new(),
             gui_entities: EntityMesh::default(),
             hand_entities: EntityMesh::default(),
@@ -1154,6 +1159,10 @@ impl Renderer {
     pub fn settle_lod(&mut self, camera: &Camera, timeout: Duration) -> bool {
         self.lod
             .settle(&self.device, &self.queue, camera.position, timeout)
+    }
+
+    pub fn set_boss_darken(&mut self, amount: f32) {
+        self.world.set_boss_darken(amount);
     }
 
     pub fn set_brightness(&mut self, gamma: f32) {
@@ -1345,10 +1354,30 @@ impl Renderer {
         self.sky_state = state;
         self.world.set_end_light(state.dimension == Dimension::End);
         self.world.set_night_vision(state.night_vision);
-        self.world.set_sun_brightness(weathered_sun_brightness(
+        Self::apply_sun(
+            &mut self.world,
             celestial_angle(state.time),
             self.weather,
-        ));
+            state.modern_water_fog,
+        );
+    }
+
+    /// The sun brightness of the lightmap. 1.8.9 folds the weather into it; the 1.21.11 lightmap
+    /// scales the sky light level per channel with the weather (`rain_light`).
+    fn apply_sun(world: &mut WorldRenderer, angle: f32, weather: WeatherView, modern: bool) {
+        if !modern {
+            world.set_sun_brightness(weathered_sun_brightness(angle, weather));
+            world.set_sky_scale(0.0, 0.0);
+            return;
+        }
+        let time_only = WeatherView {
+            rain: 0.0,
+            thunder: 0.0,
+            ..weather
+        };
+        world.set_sun_brightness(weathered_sun_brightness(angle, time_only));
+        let (blue, red_green) = crate::daylight::rain_light(weather.rain, weather.thunder);
+        world.set_sky_scale(red_green, blue);
     }
 
     pub fn set_weather(&mut self, weather: WeatherView) {
@@ -1569,8 +1598,8 @@ impl Renderer {
     }
 
     pub fn set_server_icon(&self, slot: u16, image: &Image) -> bool {
-        image.width == ICON_SIZE
-            && image.height == ICON_SIZE
+        image.width == image.height
+            && (image.width == ICON_SIZE || image.width == 2 * ICON_SIZE)
             && self.ui_renderer.set_icon(&self.queue, slot, &image.rgba)
     }
 
@@ -1580,6 +1609,16 @@ impl Renderer {
 
     pub fn entities_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
         &mut self.entities_v774
+    }
+
+    /// The 1.21.11 model drawn in the GUI (the inventory's player) and where it stands; `None`
+    /// hides it. The mesh keeps its quads between frames.
+    pub fn gui_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
+        &mut self.gui_v774
+    }
+
+    pub fn set_gui_v774_at(&mut self, at: Option<(f32, f32)>) {
+        self.gui_v774_at = at;
     }
 
     pub fn hand_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
@@ -1616,8 +1655,8 @@ impl Renderer {
         self.world.set_animations(animator);
     }
 
-    pub fn advance_block_animations(&mut self, seconds: f64) {
-        self.world.advance_animations(seconds);
+    pub fn advance_block_animations(&mut self, seconds: f64, all: bool) {
+        self.world.advance_animations(seconds, all);
     }
 
     pub fn set_outline(&mut self, target: Option<(Vec3, Vec3)>) {
@@ -1948,7 +1987,12 @@ impl Renderer {
             self.weather,
         );
         let sun = weathered_sun_brightness(environment.angle, environment.weather);
-        self.world.set_sun_brightness(sun);
+        Self::apply_sun(
+            &mut self.world,
+            environment.angle,
+            environment.weather,
+            self.sky_state.modern_water_fog,
+        );
         // The fog eye is relative to the render origin, like every world
         // position the shaders compare it with.
         let fog_eye = camera.eye_offset();
@@ -2109,6 +2153,20 @@ impl Renderer {
             &gui_projection,
             &self.gui_entities,
         );
+        match self.gui_v774_at {
+            Some((x, y)) => self.entities_v774_renderer.prepare_gui(
+                &mut self.frame_uniforms,
+                &mut self.frame_arena,
+                &(gui_projection * Mat4::from_translation(Vec3::new(x, y, 0.0))),
+                &self.gui_v774,
+            ),
+            None => self.entities_v774_renderer.prepare_gui(
+                &mut self.frame_uniforms,
+                &mut self.frame_arena,
+                &gui_projection,
+                &crate::v774::EntityMeshV774::default(),
+            ),
+        }
         self.entity_renderer.prepare_hand(
             &self.device,
             &mut self.frame_uniforms,
@@ -2119,7 +2177,9 @@ impl Renderer {
                 * hand_bob_correction(self.view_bobbing, self.view_bob)),
             &self.hand_entities,
         );
-        let gui_layer = self.entity_renderer.has_gui() || self.sky.has_preview();
+        let gui_layer = self.entity_renderer.has_gui()
+            || self.entities_v774_renderer.has_gui()
+            || self.sky.has_preview();
         let preview_target = (self.config.width, self.config.height);
         let merge_overlay = blur.is_none()
             && motion.is_none()
@@ -2267,6 +2327,7 @@ impl Renderer {
                     self.sky.draw_preview(&mut pass, preview_target);
                     self.entity_renderer.reset_depth(&mut pass);
                     self.entity_renderer.draw_gui(&mut pass);
+                    self.entities_v774_renderer.draw_gui(&mut pass);
                     self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
                 } else {
                     self.ui_renderer.draw_in_depth_pass(&mut pass);
@@ -2322,6 +2383,25 @@ impl Renderer {
         {
             scaled.draw(&mut encoder, scene_view);
         }
+        // The HUD under a menu is part of what the full screen blur blurs.
+        let hud_under_blur =
+            full_blur && blur.is_some() && !gui_layer && self.ui_renderer.has_blur_split();
+        if hud_under_blur {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hud under blur"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: scene_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            self.ui_renderer.draw_under_blur(&mut pass);
+        }
         let post = motion.is_some() || self.panorama_active || blur.is_some() || scaled.is_some();
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             motion.draw(&mut encoder, &self.queue, view, weight);
@@ -2363,6 +2443,8 @@ impl Renderer {
             });
             if gui_layer {
                 self.ui_renderer.draw_before_models(&mut pass);
+            } else if hud_under_blur {
+                self.ui_renderer.draw_over_blur(&mut pass);
             } else {
                 self.ui_renderer.draw(&mut pass);
             }
@@ -2394,6 +2476,7 @@ impl Renderer {
                 });
                 self.sky.draw_preview(&mut pass, preview_target);
                 self.entity_renderer.draw_gui(&mut pass);
+                self.entities_v774_renderer.draw_gui(&mut pass);
                 timer.mark(&mut pass, Section::Hud);
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

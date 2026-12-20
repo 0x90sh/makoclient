@@ -1,0 +1,69 @@
+{
+ "name": "ice_trapped",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 6.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    5
+   ],
+   "to": [
+    3,
+    3,
+    25
+   ],
+   "state": "minecraft:ice"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    5
+   ],
+   "to": [
+    3,
+    5,
+    25
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

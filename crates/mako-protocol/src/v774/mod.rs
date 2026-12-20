@@ -5,19 +5,22 @@ pub mod chunk;
 pub mod command_sign;
 pub mod configuration;
 pub mod containers;
+pub mod debug;
 pub mod entities;
 pub mod hud;
 pub mod login;
 pub mod metadata;
 pub mod nbt;
 pub mod play;
+pub mod recipe_book;
+pub mod screens;
 pub mod session;
 pub mod slot;
 
 pub use chat_sign::ChatKeys;
 pub use session::{
-    ConfiguredSession, ConnectOptions, GameProfile, PlayEvent, PlaySender, PlaySession, SessionIo,
-    SharedWriter, connect,
+    ConfigPackHandler, ConfiguredSession, ConnectOptions, GameProfile, PackHook, PackReplies,
+    PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect,
 };
 
 use crate::codec::{read_var_int, write_var_int};

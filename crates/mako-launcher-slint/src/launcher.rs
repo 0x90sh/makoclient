@@ -20,7 +20,11 @@ pub use setup::{QuickSetupView, start_quick_setup};
 
 /// The folder name under the per-user config, cache and log folders. The Tauri launcher uses the same one, so
 /// players who update keep their preferences and accounts.
-const IDENTIFIER: &str = "eu.makomc.launcher";
+const IDENTIFIER: &str = if cfg!(feature = "dev") {
+    "eu.makomc.launcher.dev"
+} else {
+    "eu.makomc.launcher"
+};
 
 /// What the Play page needs to know, copied out of the state so the lock is not held while the UI draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,6 +129,22 @@ impl Launcher {
         Ok(launcher)
     }
 
+    /// The state the pop-out Theme Studio needs: the preferences, to save the chosen theme. No accounts are
+    /// restored and no updates are checked, so it opens fast and never touches the keychain.
+    pub fn for_studio() -> Result<Self> {
+        let folders = Folders::for_user()?;
+        let accounts = Arc::new(Accounts::new(
+            None,
+            account::DEV_BUILD,
+            mako_auth::Endpoints::default(),
+            keychain::TokenStore::new(Box::new(keychain::SystemKeychain)),
+            None,
+            None,
+            None,
+        ));
+        Self::with_parts(&folders, client_path()?, accounts)
+    }
+
     pub fn with_parts(
         folders: &Folders,
         client_path: PathBuf,
@@ -222,6 +242,13 @@ impl Launcher {
         self.preferences = preferences;
         self.warning = None;
         Ok(())
+    }
+
+    /// Takes a theme choice another process saved in `preferences.json` (the pop-out Theme Studio), so the next
+    /// save here keeps it instead of writing the old one back. Nothing is written.
+    pub fn adopt_look(&mut self, theme: Option<String>, match_game: bool) {
+        self.preferences.launcher_theme = theme;
+        self.preferences.match_game_theme = match_game;
     }
 
     /// Applies one edit to the preferences and saves the result. Nothing is written when nothing changed.

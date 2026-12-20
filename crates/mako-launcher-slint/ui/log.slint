@@ -1,0 +1,233 @@
+import { Theme, UiSound } from "theme.slint";
+import { Pressable, FocusTrap } from "pressable.slint";
+import { CloseButton } from "changelog.slint";
+
+/// "Client Log" on the Play page opens this dialog: the last 16 KB of the game's output, read again every second
+/// while the dialog is open (the web launcher's log dialog).
+export global LogState {
+    in-out property <bool> open;
+    in property <string> text;
+    in property <string> status;
+    callback close();
+    callback refresh();
+    callback copied();
+    callback open-folder();
+}
+
+component LinkButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    callback clicked;
+    width: row.preferred-width;
+    height: 1.75 * Theme.rem;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    row := HorizontalLayout {
+        spacing: 0.375 * Theme.rem;
+
+        Path {
+            y: (root.height - self.height) / 2;
+            width: Theme.rem;
+            height: Theme.rem;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.icon;
+            stroke: touch.has-hover ? Theme.text : Theme.soft;
+            stroke-width: 1.5px * 16 / 24;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+        Text {
+            text: root.label;
+            color: touch.has-hover ? Theme.text : Theme.soft;
+            font-size: 0.9375 * Theme.rem;
+            font-weight: Theme.semibold;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := Pressable {
+        mouse-cursor: pointer;
+        clicked => { UiSound.click(); root.clicked(); }
+        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+}
+
+component LiveDot inherits Rectangle {
+    width: 7px;
+    height: 7px;
+    border-radius: 3.5px;
+    background: Theme.good;
+    // The web page pulses the dot with a 1.6 s animation; this only runs while the dialog is open.
+    opacity: 0.55 + 0.45 * abs(sin(animation-tick() / 1.6s * 180deg));
+}
+
+export component LogDialog inherits Rectangle {
+    background: Theme.a(Theme.bg, 224);
+
+    TouchArea {
+        clicked => { LogState.close(); }
+    }
+
+    FocusTrap {
+        escape => {
+            LogState.close();
+        }
+
+        // Holds the log for the Copy button: select all, copy to the system clipboard.
+        clip := TextInput {
+            visible: false;
+            width: 0px;
+            height: 0px;
+            read-only: true;
+            text: LogState.text;
+        }
+
+        panel := Rectangle {
+            width: min(52 * Theme.rem, root.width - 48px);
+            height: content.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            drop-shadow-color: #0000008c;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
+            accessible-role: groupbox;
+            accessible-label: "Client log";
+
+            // Swallows clicks so the backdrop does not close the dialog from inside it.
+            TouchArea { }
+
+            content := VerticalLayout {
+                padding: 1.5 * Theme.rem;
+                padding-top: 1.25 * Theme.rem;
+                spacing: 0;
+
+                HorizontalLayout {
+                    height: 2.5 * Theme.rem;
+
+                    Text {
+                        text: "Client log";
+                        color: Theme.text;
+                        font-family: Theme.brand-font;
+                        font-size: 1.5 * Theme.rem;
+                        font-weight: Theme.semibold;
+                        vertical-alignment: center;
+                    }
+                    CloseButton {
+                        label: "Close client log";
+                        clicked => { LogState.close(); }
+                    }
+                }
+
+                Rectangle { height: Theme.rem; }
+
+                HorizontalLayout {
+                    spacing: 0.5 * Theme.rem;
+
+                    LiveDot {
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: "Live output of the game, the latest 16 KB. Stored on this device.";
+                        color: Theme.soft;
+                        font-size: 0.875 * Theme.rem;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                Rectangle { height: Theme.rem; }
+
+                Rectangle {
+                    // The web page caps the log at min(52vh, 32rem) and scrolls inside it.
+                    height: min(root.height * 0.52, 32 * Theme.rem, max(8 * Theme.rem, output.preferred-height + 2 * Theme.rem));
+                    background: Theme.bg;
+                    border-radius: Theme.radius;
+                    clip: true;
+                    accessible-role: text;
+                    accessible-label: "Client log output";
+
+                    flick := Flickable {
+                        // True while the view sits at the bottom; new lines then keep it there.
+                        property <bool> following: true;
+                        x: Theme.rem;
+                        y: Theme.rem;
+                        width: parent.width - 2 * Theme.rem;
+                        height: parent.height - 2 * Theme.rem;
+                        content-width: self.width;
+                        content-height: output.preferred-height;
+                        flicked => {
+                            self.following = self.content-y <= self.height - self.content-height + 24px;
+                        }
+                        changed content-height => {
+                            if self.following {
+                                self.content-y = min(0px, self.height - self.content-height);
+                            }
+                        }
+                        init => {
+                            self.content-y = min(0px, self.height - self.content-height);
+                        }
+
+                        output := Text {
+                            width: parent.width;
+                            text: LogState.text == "" ? "No output yet." : LogState.text;
+                            color: Theme.soft;
+                            font-family: "DejaVu Sans Mono";
+                            font-size: 0.8125 * Theme.rem;
+                            wrap: char-wrap;
+                        }
+                    }
+                }
+
+                if LogState.status != "": VerticalLayout {
+                    padding-top: 0.75 * Theme.rem;
+
+                    Text {
+                        text: LogState.status;
+                        color: Theme.muted;
+                        font-size: 0.8125 * Theme.rem;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                    }
+                }
+
+                Rectangle { height: 1.75 * Theme.rem; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 2 * Theme.rem;
+
+                    LinkButton {
+                        label: "Open folder";
+                        icon: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z";
+                        clicked => { LogState.open-folder(); }
+                    }
+                    LinkButton {
+                        label: "Copy log";
+                        icon: "M9 9h10v12H9Z M5 15V3h10";
+                        clicked => {
+                            clip.select-all();
+                            clip.copy();
+                            LogState.copied();
+                        }
+                    }
+                    LinkButton {
+                        label: "Refresh log";
+                        icon: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
+                        clicked => { LogState.refresh(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                border-width: 1px;
+                border-color: Theme.edge;
+            }
+        }
+    }
+}

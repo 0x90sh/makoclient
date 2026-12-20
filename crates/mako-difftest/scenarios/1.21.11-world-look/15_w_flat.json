@@ -1,0 +1,93 @@
+{
+ "name": "w_flat",
+ "loose": true,
+  "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 14.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -8
+   ],
+   "to": [
+    24,
+    3,
+    44
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -32 0 -16 32 12 48 minecraft:plains",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "weather rain 100000"
+   ]
+  },
+  {
+   "tick": 440,
+   "commands": [
+    "weather thunder 100000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000"
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "r000"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "r025"
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "r050"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "r100"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "r100b"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t030"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t060"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "t100"
+  }
+ ]
+}

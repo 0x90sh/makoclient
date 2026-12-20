@@ -1,0 +1,49 @@
+{
+ "name": "passive_horses_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:horse -4.7 4.0 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Variant:0}",
+    "summon minecraft:donkey -2.1 4.0 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:mule 0.5 4.0 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:skeleton_horse 3.1 4.0 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:zombie_horse 5.7 4.0 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

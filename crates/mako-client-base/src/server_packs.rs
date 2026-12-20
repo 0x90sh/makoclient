@@ -1,0 +1,442 @@
+//! Server resource packs of the 1.21.11 client: what to answer when the server pushes or pops a
+//! pack, in which order, and which packs are on the stack.
+//!
+//! [`Flow`] is the pure state machine. It takes events (a push, the player's answer, a finished
+//! download, a finished reload, a pop) and returns the [`Step`]s to carry out: Resource Pack
+//! Response statuses to send, the consent screen to show, the download to start, the reload to
+//! run, the disconnect to do. The game and the configuration-state handler carry the steps out;
+//! the difftest drives the same flow and compares the statuses with the real client's.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+use mako_assets::ResourcePack;
+use reqwest::Url;
+
+use crate::pack_download::http_url;
+
+/// Resource Pack Response result codes (minecraft.wiki, Java Edition protocol).
+pub const LOADED: i32 = 0;
+pub const DECLINED: i32 = 1;
+pub const FAILED_DOWNLOAD: i32 = 2;
+pub const ACCEPTED: i32 = 3;
+pub const DOWNLOADED: i32 = 4;
+pub const INVALID_URL: i32 = 5;
+pub const FAILED_RELOAD: i32 = 6;
+pub const DISCARDED: i32 = 7;
+
+/// What the disconnect screen says when the player turns down a pack the server requires.
+pub const REQUIRED_DISCONNECT: &str = "This server requires a custom resource pack";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub uuid: u128,
+    pub url: String,
+    pub hash: String,
+    pub forced: bool,
+    /// The server's prompt message as plain text.
+    pub prompt: Option<String>,
+}
+
+/// What the player decided for this server so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Consent {
+    /// Ask on the next push.
+    #[default]
+    Ask,
+    Allowed,
+    Denied,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// Send a Resource Pack Response.
+    Reply(u128, i32),
+    /// Show the consent screen for this pack.
+    Ask(Offer),
+    /// Download this pack (the answer comes back through [`Flow::downloaded`]).
+    Download(Offer),
+    /// Rebuild the assets with the pack stack as it is now (answer: [`Flow::reloaded`]).
+    Reload,
+    /// Leave the server with this message.
+    Disconnect(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Asking,
+    Downloading,
+    /// Downloaded and waiting for the reload that brings it in.
+    Applying,
+    Active,
+}
+
+#[derive(Debug, Clone)]
+struct Entry {
+    offer: Offer,
+    state: State,
+    pack: Option<ResourcePack>,
+}
+
+#[derive(Debug, Default)]
+pub struct Flow {
+    consent: Consent,
+    entries: Vec<Entry>,
+    reloading: bool,
+    /// Play state: a required pack whose download failed gets no status and no disconnect
+    /// (recorded: `play_forced_bad_hash` in `traces/1.21.11-server-play/packserver.json`; in
+    /// configuration state the client sends FAILED_DOWNLOAD and leaves).
+    play: bool,
+}
+
+/// True for an address the client may fetch: http or https with a host and no credentials.
+pub fn valid_url(address: &str) -> bool {
+    Url::parse(address).ok().is_some_and(|url| http_url(&url))
+}
+
+impl Flow {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The connection is in play state from now on.
+    pub fn enter_play(&mut self) {
+        self.play = true;
+    }
+
+    pub fn consent(&self) -> Consent {
+        self.consent
+    }
+
+    /// The packs that are on the stack, in the order the server pushed them.
+    pub fn active(&self) -> Vec<ResourcePack> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.state == State::Active)
+            .filter_map(|entry| entry.pack.clone())
+            .collect()
+    }
+
+    /// The packs on the stack plus the ones a reload is about to bring in.
+    pub fn pending_stack(&self) -> Vec<ResourcePack> {
+        self.entries
+            .iter()
+            .filter(|entry| matches!(entry.state, State::Active | State::Applying))
+            .filter_map(|entry| entry.pack.clone())
+            .collect()
+    }
+
+    fn position(&self, uuid: u128) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| entry.offer.uuid == uuid)
+    }
+
+    /// The pack will not be used. The real client sends nothing when the player turns down a
+    /// pack the server requires; it just leaves (recorded: `forced_decline` in
+    /// `traces/1.21.11-packs/packserver.json`).
+    fn refuse(&self, offer: &Offer, status: i32, steps: &mut Vec<Step>) {
+        if self.play && offer.forced && status == FAILED_DOWNLOAD {
+            return;
+        }
+        if !(offer.forced && status == DECLINED) {
+            steps.push(Step::Reply(offer.uuid, status));
+        }
+        if offer.forced {
+            steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
+        }
+    }
+
+    /// The server pushed a pack.
+    pub fn push(&mut self, offer: Offer) -> Vec<Step> {
+        let mut steps = Vec::new();
+        if !valid_url(&offer.url) {
+            steps.push(Step::Reply(offer.uuid, INVALID_URL));
+            return steps;
+        }
+        // A push with a known id replaces that pack.
+        if let Some(i) = self.position(offer.uuid) {
+            let old = self.entries.remove(i);
+            if old.state == State::Active {
+                steps.push(Step::Reload);
+            } else {
+                steps.push(Step::Reply(old.offer.uuid, DISCARDED));
+            }
+        }
+        match self.consent {
+            Consent::Denied => self.refuse(&offer, DECLINED, &mut steps),
+            Consent::Allowed => {
+                self.accept(offer, &mut steps);
+            }
+            Consent::Ask => {
+                self.entries.push(Entry {
+                    offer: offer.clone(),
+                    state: State::Asking,
+                    pack: None,
+                });
+                steps.push(Step::Ask(offer));
+            }
+        }
+        steps
+    }
+
+    fn accept(&mut self, offer: Offer, steps: &mut Vec<Step>) {
+        steps.push(Step::Reply(offer.uuid, ACCEPTED));
+        steps.push(Step::Download(offer.clone()));
+        match self.position(offer.uuid) {
+            Some(i) => self.entries[i].state = State::Downloading,
+            None => self.entries.push(Entry {
+                offer,
+                state: State::Downloading,
+                pack: None,
+            }),
+        }
+    }
+
+    /// The player answered the consent screen. The answer counts for the rest of the connection.
+    pub fn answer(&mut self, uuid: u128, accept: bool) -> Vec<Step> {
+        let mut steps = Vec::new();
+        self.consent = if accept {
+            Consent::Allowed
+        } else {
+            Consent::Denied
+        };
+        let pending: Vec<u128> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.state == State::Asking)
+            .map(|entry| entry.offer.uuid)
+            .collect();
+        for id in pending {
+            let Some(i) = self.position(id) else { continue };
+            let offer = self.entries[i].offer.clone();
+            if accept {
+                self.accept(offer, &mut steps);
+            } else {
+                self.entries.remove(i);
+                self.refuse(&offer, DECLINED, &mut steps);
+            }
+        }
+        let _ = uuid;
+        steps
+    }
+
+    /// The download of a pack ended.
+    pub fn downloaded(&mut self, uuid: u128, result: Result<ResourcePack, String>) -> Vec<Step> {
+        let mut steps = Vec::new();
+        let Some(i) = self.position(uuid) else {
+            return steps;
+        };
+        if self.entries[i].state != State::Downloading {
+            return steps;
+        }
+        match result {
+            Ok(pack) => {
+                self.entries[i].pack = Some(pack);
+                self.entries[i].state = State::Applying;
+                steps.push(Step::Reply(uuid, DOWNLOADED));
+                if !self.reloading {
+                    self.reloading = true;
+                    steps.push(Step::Reload);
+                }
+            }
+            Err(_) => {
+                let offer = self.entries.remove(i).offer;
+                self.refuse(&offer, FAILED_DOWNLOAD, &mut steps);
+            }
+        }
+        steps
+    }
+
+    /// The assets were rebuilt. `ok` is false when the reload failed.
+    pub fn reloaded(&mut self, ok: bool) -> Vec<Step> {
+        let mut steps = Vec::new();
+        self.reloading = false;
+        let applying: Vec<u128> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.state == State::Applying)
+            .map(|entry| entry.offer.uuid)
+            .collect();
+        for id in applying {
+            let Some(i) = self.position(id) else { continue };
+            if ok {
+                self.entries[i].state = State::Active;
+                steps.push(Step::Reply(id, LOADED));
+            } else {
+                let offer = self.entries.remove(i).offer;
+                self.refuse(&offer, FAILED_RELOAD, &mut steps);
+            }
+        }
+        steps
+    }
+
+    /// The server removed one pack, or all of them (`None`).
+    pub fn pop(&mut self, uuid: Option<u128>) -> Vec<Step> {
+        let mut steps = Vec::new();
+        let before = self.active().len();
+        // A pack that was only offered or still loading is discarded; one that is on the stack
+        // leaves it without an answer of its own.
+        let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| uuid.is_none_or(|id| entry.offer.uuid == id));
+        self.entries = kept;
+        for entry in dropped {
+            if entry.state != State::Active {
+                steps.push(Step::Reply(entry.offer.uuid, DISCARDED));
+            }
+        }
+        if self.active().len() != before {
+            // The reload brings the remaining packs in again and the real client reports each of
+            // them as loaded once more (recorded: `play_two_packs`, status 0 for the second pack
+            // after the first was removed).
+            for entry in &mut self.entries {
+                if entry.state == State::Active {
+                    entry.state = State::Applying;
+                }
+            }
+            self.reloading = true;
+            steps.push(Step::Reload);
+        }
+        steps
+    }
+}
+
+static ACTIVE: Mutex<Vec<ResourcePack>> = Mutex::new(Vec::new());
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Publishes the packs the server has on the stack now; the game reads them when it builds its
+/// assets.
+pub fn publish(packs: Vec<ResourcePack>) {
+    *ACTIVE.lock().unwrap_or_else(PoisonError::into_inner) = packs;
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
+/// The server's packs, bottom to top.
+pub fn active() -> Vec<ResourcePack> {
+    ACTIVE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Changes every time [`publish`] runs.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::SeqCst)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn offer(forced: bool, url: &str) -> Offer {
+        Offer {
+            uuid: 7,
+            url: url.into(),
+            hash: String::new(),
+            forced,
+            prompt: None,
+        }
+    }
+
+    fn pack() -> ResourcePack {
+        ResourcePack::from_zip(
+            "p".into(),
+            include_bytes!("../tests/fixtures/resource-pack.zip").to_vec(),
+        )
+        .unwrap()
+    }
+
+    fn replies(steps: &[Step]) -> Vec<i32> {
+        steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Reply(_, status) => Some(*status),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn accept_download_reload_sends_accepted_downloaded_loaded() {
+        let mut flow = Flow::new();
+        let steps = flow.push(offer(false, "https://example.com/p.zip"));
+        assert!(matches!(steps.as_slice(), [Step::Ask(_)]));
+        let steps = flow.answer(7, true);
+        assert_eq!(replies(&steps), [ACCEPTED]);
+        assert!(matches!(steps[1], Step::Download(_)));
+        let steps = flow.downloaded(7, Ok(pack()));
+        assert_eq!(replies(&steps), [DOWNLOADED]);
+        assert!(steps.contains(&Step::Reload));
+        assert_eq!(flow.pending_stack().len(), 1);
+        assert!(flow.active().is_empty());
+        let steps = flow.reloaded(true);
+        assert_eq!(replies(&steps), [LOADED]);
+        assert_eq!(flow.active().len(), 1);
+        // The answer counts for the rest of the connection: the next push is not asked about.
+        let mut again = offer(false, "https://example.com/q.zip");
+        again.uuid = 8;
+        assert_eq!(replies(&flow.push(again)), [ACCEPTED]);
+    }
+
+    #[test]
+    fn decline_sends_one_status_and_forced_decline_only_leaves() {
+        let mut flow = Flow::new();
+        flow.push(offer(false, "https://example.com/p.zip"));
+        assert_eq!(replies(&flow.answer(7, false)), [DECLINED]);
+        let mut flow = Flow::new();
+        flow.push(offer(true, "https://example.com/p.zip"));
+        let steps = flow.answer(7, false);
+        assert_eq!(steps, [Step::Disconnect(REQUIRED_DISCONNECT.into())]);
+    }
+
+    #[test]
+    fn bad_download_and_bad_urls_are_answered_like_the_real_client() {
+        let mut flow = Flow::new();
+        flow.push(offer(false, "https://example.com/p.zip"));
+        flow.answer(7, true);
+        assert_eq!(
+            replies(&flow.downloaded(7, Err("hash".into()))),
+            [FAILED_DOWNLOAD]
+        );
+        let mut flow = Flow::new();
+        for url in [
+            "not a url",
+            "ftp://example.com/p.zip",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert_eq!(
+                replies(&flow.push(offer(false, url))),
+                [INVALID_URL],
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn failed_reload_removes_the_pack_and_pop_clears_the_stack() {
+        let mut flow = Flow::new();
+        flow.push(offer(false, "https://example.com/p.zip"));
+        flow.answer(7, true);
+        flow.downloaded(7, Ok(pack()));
+        assert_eq!(replies(&flow.reloaded(false)), [FAILED_RELOAD]);
+        assert!(flow.pending_stack().is_empty());
+        flow.push(offer(false, "https://example.com/p.zip"));
+        flow.downloaded(7, Ok(pack()));
+        flow.reloaded(true);
+        assert_eq!(flow.pop(Some(7)), [Step::Reload]);
+        assert!(flow.active().is_empty());
+        assert!(flow.pop(None).is_empty());
+    }
+
+    #[test]
+    fn publishing_changes_the_generation() {
+        let before = generation();
+        publish(vec![pack()]);
+        assert_eq!(active().len(), 1);
+        assert_ne!(generation(), before);
+        publish(Vec::new());
+    }
+}

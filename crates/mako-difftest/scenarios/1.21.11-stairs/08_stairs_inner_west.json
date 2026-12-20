@@ -1,0 +1,69 @@
+{
+ "name": "stairs_inner_west",
+ "start": {
+  "x": 0.15,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    9
+   ],
+   "to": [
+    0,
+    4,
+    9
+   ],
+   "state": "minecraft:stone_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    10
+   ],
+   "to": [
+    0,
+    4,
+    10
+   ],
+   "state": "minecraft:stone_stairs[facing=south,half=bottom,shape=inner_left,waterlogged=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

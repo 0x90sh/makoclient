@@ -1,0 +1,57 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:spawner"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ],
+ "name": "spawner",
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "data merge block 0 4 6 {SpawnData:{entity:{id:\"minecraft:chicken\"}},Delay:10s,MinSpawnDelay:20s,MaxSpawnDelay:30s,SpawnCount:2s,RequiredPlayerRange:16s,SpawnRange:3s}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": ""
+  }
+ ]
+}

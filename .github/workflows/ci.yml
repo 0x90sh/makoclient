@@ -30,6 +30,8 @@ jobs:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v7
+      - name: No oracle screenshots in the tree
+        run: tools/check-no-oracle-shots.sh
       # Deleting runs in the background while the toolchain installs; the
       # build only needs the space minutes later. Orphans live until job end.
       - name: Free disk space
@@ -86,6 +88,8 @@ jobs:
       - run: node --test tools/world-draw.test.mjs
       - run: python3 tools/test-package-launcher-slint.py
       - run: cargo clippy --workspace --all-targets
+      # The shot harness only builds with `dev`; without this a broken harness passes CI.
+      - run: cargo clippy -p mako-client-v774 --features dev --all-targets
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-deny,cargo-machete
@@ -132,6 +136,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-dev
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

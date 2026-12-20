@@ -1,4 +1,5 @@
-import { Theme, UiSound } from "theme.slint";
+import { Theme, ThemeParts, ThemeArt, UiSound, Shade } from "theme.slint";
+import { StudioPart, PickZone } from "pick.slint";
 import { Pressable } from "pressable.slint";
 
 /// One label under a row: a category (blue) or a permission (grey). `title` is the sentence shown for a permission.
@@ -55,9 +56,11 @@ export component Button inherits Rectangle {
     callback clicked;
     width: text.preferred-width + root.icon-room + 2.5 * Theme.rem;
     height: 2.75 * Theme.rem;
-    border-radius: Theme.button-radius;
+    border-radius: ThemeParts.button-radius;
+    border-width: root.accent ? ThemeParts.button-border-width : 0px;
+    border-color: ThemeParts.button-border;
     background: root.accent
-        ? (touch.has-hover && root.enabled ? Theme.accent-hover : Theme.accent)
+        ? (touch.pressed && root.enabled ? ThemeParts.button-pressed : touch.has-hover && root.enabled ? ThemeParts.button-hover : ThemeParts.button)
         : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface-3);
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
@@ -74,7 +77,7 @@ export component Button inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.accent ? Theme.white : Theme.text;
+        stroke: root.accent ? ThemeParts.button-text : Theme.text;
         stroke-width: 1.8px * 16 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -84,7 +87,7 @@ export component Button inherits Rectangle {
         x: 1.25 * Theme.rem + root.icon-room;
         width: self.preferred-width;
         text: root.label;
-        color: root.accent ? Theme.white : Theme.text;
+        color: root.accent ? ThemeParts.button-text : Theme.text;
         font-size: 0.9375 * Theme.rem;
         font-weight: Theme.semibold;
         horizontal-alignment: center;
@@ -96,6 +99,11 @@ export component Button inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
     }
 }
 
@@ -160,20 +168,44 @@ export component Dropdown inherits Rectangle {
     in property <[string]> options;
     in property <int> index;
     in property <length> box-width: 11 * Theme.rem;
+    // The option the arrow keys point at while the list is open.
+    property <int> highlight: -1;
+    // The list was opened from the keyboard, so the focus goes back to the box when it closes.
+    property <bool> by-key;
     callback selected(int);
+
+    function open-list(by-key: bool) {
+        root.by-key = by-key;
+        root.highlight = by-key ? root.index : -1;
+        popup.show();
+    }
+    function close-list() {
+        popup.close();
+        if root.by-key {
+            touch.focus-key();
+        }
+    }
     width: root.box-width;
     height: 1.375 * Theme.rem + 2.5 * Theme.rem;
     accessible-role: combobox;
     accessible-label: root.label;
 
-    Text {
+    Shade {
         x: 0;
         y: 0;
+        width: self.preferred-width;
         height: 1.125 * Theme.rem;
-        text: root.label;
-        color: Theme.muted;
-        font-size: Theme.small-size;
-        vertical-alignment: center;
+        dark: ThemeArt.body-dark;
+        strength: ThemeArt.body-scrim;
+        pad-x: 0.375 * Theme.rem;
+        pad-y: 0.0625 * Theme.rem;
+
+        Text {
+            text: root.label;
+            color: ThemeArt.body.muted;
+            font-size: Theme.small-size;
+            vertical-alignment: center;
+        }
     }
 
     box := Rectangle {
@@ -211,7 +243,10 @@ export component Dropdown inherits Rectangle {
 
         touch := Pressable {
             mouse-cursor: pointer;
-            clicked => { popup.show(); }
+            arrows: true;
+            clicked => { root.open-list(self.has-focus); }
+            // Up or Down on the closed box opens the list, like the web launcher's drop-downs.
+            step(delta) => { root.open-list(true); }
         }
     }
 
@@ -219,6 +254,39 @@ export component Dropdown inherits Rectangle {
         x: box.x;
         y: box.y + box.height + 4px;
         width: box.width;
+
+        // Up, Down, Home and End move through the list (round at the ends), Enter or Space picks, Escape closes.
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.DownArrow {
+                    root.highlight = root.highlight + 1 >= root.options.length ? 0 : root.highlight + 1;
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.highlight = root.highlight - 1 < 0 ? root.options.length - 1 : root.highlight - 1;
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    root.highlight = 0;
+                    return accept;
+                }
+                if event.text == Key.End {
+                    root.highlight = root.options.length - 1;
+                    return accept;
+                }
+                if (event.text == Key.Return || event.text == " ") && root.highlight >= 0 {
+                    root.selected(root.highlight);
+                    root.close-list();
+                    return accept;
+                }
+                if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                    root.close-list();
+                    return accept;
+                }
+                reject
+            }
+        }
 
         Rectangle {
             background: Theme.surface-3;
@@ -231,7 +299,7 @@ export component Dropdown inherits Rectangle {
                 for option[i] in root.options: Rectangle {
                     height: 2.25 * Theme.rem;
                     border-radius: 6px;
-                    background: option-touch.has-hover ? Theme.accent : i == root.index ? Theme.surface-hover : transparent;
+                    background: option-touch.has-hover || i == root.highlight ? Theme.accent : i == root.index ? Theme.surface-hover : transparent;
 
                     Text {
                         x: 0.5 * Theme.rem;
@@ -259,6 +327,8 @@ export component ListItem inherits Rectangle {
     in property <bool> busy;
     callback action;
     height: layout.preferred-height + 1.75 * Theme.rem;
+    // Over a theme's picture the rows sit on a panel, so their text keeps the theme's own colours.
+    background: ThemeArt.behind ? Theme.a(Theme.surface, 235) : transparent;
 
     Rectangle {
         y: 0;
@@ -359,6 +429,11 @@ export component ListItem inherits Rectangle {
                 }
             }
         }
+    }
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
     }
 }
 

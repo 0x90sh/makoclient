@@ -1,0 +1,79 @@
+{
+ "name": "lava_walk",
+ "start": {
+  "x": 0.5,
+  "y": 7.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "effects": [
+  {
+   "effect": "minecraft:fire_resistance",
+   "amplifier": 0
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    2,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    6,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    8
+   ],
+   "to": [
+    6,
+    6,
+    40
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "WR"
+  },
+  {
+   "ticks": 50,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 20,
+   "keys": "WN"
+  },
+  {
+   "ticks": 30,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 30,
+   "keys": "W"
+  }
+ ]
+}

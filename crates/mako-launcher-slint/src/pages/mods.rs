@@ -74,6 +74,14 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move |path| controller.add(path.as_str())
     });
+    let window = app.as_weak();
+    state.on_browse(move || {
+        crate::file_pick::pick(window.clone(), crate::file_pick::Kind::Mod, |app, path| {
+            let state = app.global::<ModsState>();
+            state.set_add_path(path.as_str().into());
+            state.invoke_add(path.into());
+        });
+    });
 }
 
 impl Controller {

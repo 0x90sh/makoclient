@@ -1,0 +1,24 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:redstone"
+  },
+  "title": {
+   "text": "A very long advancement title here"
+  },
+  "description": {
+   "text": "x"
+  },
+  "frame": "task",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 4,
+  "y": 0
+ },
+ "criteria": {
+  "x0": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "mako:two/c"
+}

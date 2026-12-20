@@ -13,16 +13,26 @@
 //!   drag 0.99 applied before gravity (terminal velocity 5.00 = 0.05 / 0.01);
 //!   eggs, snowballs and ender pearls fall 0.03 with drag 0.99 and tick
 //!   "acceleration, drag, position" since 1.21.2.
-//! - "Arrow": velocity times 0.6 in water; a block hit moves the arrow 0.05
-//!   blocks back from the hit point and it sticks (`inGround`).
+//! - "Arrow": velocity times 0.6 in water; a block hit moves the arrow back from
+//!   the hit point and it sticks (`inGround`): 0.05 on each axis it moves along,
+//!   against the sign of its motion (measured on 1.21.11, `projectiles_1211`).
 //! - "Trident": a thrown trident does not slow down in water.
 //! - "Java Edition protocol/Entity metadata": Abstract Arrow index 8 flags
 //!   (0x01 critical, 0x02 no-clip, used by returning loyalty tridents),
-//!   index 10 in ground.
+//!   index 10 in ground; Thrown Trident index 11 loyalty level, 12 glint.
+//! - Loyalty return (the brief's numbers, confirmed against the real client
+//!   in `1.21.11-trident`): once a loyalty trident has hit something (it sat
+//!   in the ground more than [`RETURN_GROUND_TICKS`] ticks, or the server set
+//!   the no-clip flag) and its owner is in the world, each tick it goes
+//!   no-clip, its position rises by `(owner eye y - y) * 0.015 * loyalty`
+//!   and its velocity becomes `velocity * 0.95 + unit(to eye) * 0.05 *
+//!   loyalty` (the direction taken before the lift); then the ordinary flight
+//!   runs without a block trace and without gravity (no-clip), drag 0.99.
 
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, CollisionWorld};
 use crate::math::floor_double;
+use crate::player::{fluid_height_of, fluid_in, water_flow};
 use crate::raycast::raycast_block_in;
 
 const ARROW_GRAVITY: f64 = 0.05;
@@ -30,18 +40,29 @@ const THROWN_GRAVITY: f64 = 0.03;
 /// Minecraft Wiki "Entity", motion table: thrown potions 0.05, bottle o' enchanting 0.07.
 const POTION_GRAVITY: f64 = 0.05;
 const EXPERIENCE_BOTTLE_GRAVITY: f64 = 0.07;
-const DRAG: f32 = 0.99;
-const ARROW_WATER_DRAG: f32 = 0.6;
-/// Thrown items in water: the 1.8.9 recordings (`1.8.9-projectiles`,
-/// `snowball_water`) measured 0.8; not re-measured on 1.21.11.
-const THROWN_WATER_DRAG: f32 = 0.8;
+/// The drags are single precision numbers in the real client: 0.99 as an f32 differs from 0.99 by
+/// 9.5e-9, which is 2.5e-8 blocks a tick at arrow speed and the whole drift the 1.21.11
+/// recordings showed over a 40 tick flight (`projectiles_1211`: 4e-6 blocks with f64 0.99,
+/// 1e-9 with the f32 value).
+const DRAG: f64 = 0.99_f32 as f64;
+const ARROW_WATER_DRAG: f64 = 0.6_f32 as f64;
+/// Thrown items in water: 0.8 in the 1.8.9 recordings (`1.8.9-projectiles`, `snowball_water`) and
+/// on 1.21.11 (`1.21.11-projectiles` `water_mix`: snowball and potion, 0.8000000119 every tick).
+const THROWN_WATER_DRAG: f64 = 0.8_f32 as f64;
+/// The push of water flowing under a projectile, per tick along the unit flow (measured on 1.21.11:
+/// `-0.014` on z, exactly, on the tick a snowball, a potion and an arrow met flowing water,
+/// `projectiles_1211`).
+pub(crate) const FLOW_PUSH: f64 = 0.014;
 const STICK_BACK_OFF: f64 = 0.05;
+/// A loyalty trident starts back once it sat in the ground more than this many ticks.
+pub const RETURN_GROUND_TICKS: u32 = 4;
+/// Per-loyalty-level share of the height gap added to the position each return tick.
+const RETURN_LIFT: f64 = 0.015;
+/// Per-loyalty-level pull towards the owner's eyes each return tick, and the old velocity's share.
+const RETURN_PULL: f64 = 0.05;
+const RETURN_KEEP: f64 = 0.95;
 /// Ticks an arrow quivers after it sticks (the 1.8.9 recordings).
 pub const SHAKE_TICKS: u32 = 7;
-/// Ticks over which a server position is blended in.
-const CORRECTION_TICKS: u32 = 3;
-/// A server position further than this from ours is taken at once.
-const SNAP_DISTANCE_SQ: f64 = 4.0 * 4.0;
 /// Share of the turn towards the flight direction per tick (visual only).
 const ROTATION_FOLLOW: f32 = 0.2;
 
@@ -85,11 +106,20 @@ impl ProjectileKind {
         }
     }
 
-    fn water_drag(self) -> f32 {
+    fn water_drag(self) -> f64 {
         match self {
             Self::Arrow => ARROW_WATER_DRAG,
             Self::Trident => DRAG,
             Self::Thrown | Self::Potion | Self::ExperienceBottle => THROWN_WATER_DRAG,
+        }
+    }
+
+    /// Side of the square hitbox: 0.5 for arrows and tridents, 0.25 for thrown items (the
+    /// recorded `bb_width` and `bb_height`).
+    fn size(self) -> f64 {
+        match self {
+            Self::Arrow | Self::Trident => 0.5,
+            Self::Thrown | Self::Potion | Self::ExperienceBottle => 0.25,
         }
     }
 
@@ -109,6 +139,10 @@ pub struct ServerState {
     pub in_ground: bool,
     /// Entity metadata no-clip flag (a returning loyalty trident).
     pub no_clip: bool,
+    /// Entity metadata no-gravity flag (index 5).
+    pub no_gravity: bool,
+    /// Thrown trident metadata index 11: the loyalty level (0 for none), fixed at spawn.
+    pub loyalty: u8,
 }
 
 impl ServerState {
@@ -143,14 +177,24 @@ pub struct Projectile {
     prev_yaw: f32,
     prev_pitch: f32,
     /// Server position still to blend in, and the ticks left to do it.
-    correction: [f64; 3],
-    correction_ticks: u32,
     stuck: bool,
     /// A thrown item that reached a wall: it waits there for its removal.
     stopped: bool,
     no_clip: bool,
+    no_gravity: bool,
     shake: u32,
     seen: ServerState,
+    /// Loyalty level of a trident, 0 for none.
+    loyalty: u8,
+    /// Ticks the projectile has sat in the ground (counts while stuck).
+    ground_ticks: u32,
+    /// A loyalty trident has started back.
+    returning: bool,
+    /// The return sound has not been taken yet.
+    return_sound: bool,
+    /// Whether the box touched water at the end of the last step (set after each move, so
+    /// the drag of the next tick follows it); `None` until the first step decides it.
+    wet: Option<bool>,
 }
 
 /// The flight direction of a velocity as yaw and pitch in degrees.
@@ -190,6 +234,53 @@ fn in_water(world: &impl CollisionWorld, pos: [f64; 3]) -> bool {
     )
 }
 
+/// Whether `bounds` touches water, and the unit vector flowing water pushes it along (zero
+/// when there is none): the flow of each water block the box overlaps (surface reaching the
+/// feet), summed and normalised. Not a player: the real entity's push on each of 8 recorded
+/// projectile ticks and on mounts in a channel was that vector times 0.014, exactly
+/// (`projectiles_1211`, `riding_mobs_1211`).
+pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, [f64; 3]) {
+    let (min_x, max_x) = (
+        floor_double(bounds.min_x + 0.001),
+        (bounds.max_x - 0.001).ceil() as i32,
+    );
+    let (min_y, max_y) = (
+        floor_double(bounds.min_y + 0.001),
+        (bounds.max_y - 0.001).ceil() as i32,
+    );
+    let (min_z, max_z) = (
+        floor_double(bounds.min_z + 0.001),
+        (bounds.max_z - 0.001).ceil() as i32,
+    );
+    let feet = bounds.min_y + 0.001;
+    let mut touched = false;
+    let mut push = [0.0f64; 3];
+    for x in min_x..max_x {
+        for y in min_y..max_y {
+            for z in min_z..max_z {
+                if fluid_in(world, false, x, y, z).is_empty() {
+                    continue;
+                }
+                let top = f64::from(y as f32 + fluid_height_of(world, false, x, y, z));
+                if top < feet {
+                    continue;
+                }
+                touched = true;
+                let flow = water_flow(world, false, x, y, z);
+                for (sum, f) in push.iter_mut().zip(flow) {
+                    *sum += f;
+                }
+            }
+        }
+    }
+    let length = length_sq(push).sqrt();
+    if length > 1e-5 {
+        (touched, push.map(|p| p / length))
+    } else {
+        (touched, [0.0; 3])
+    }
+}
+
 impl Projectile {
     /// A projectile as the spawn packet places it. `yaw` and `pitch` are the
     /// spawn angles, used while it does not move (a stuck arrow coming into
@@ -209,13 +300,21 @@ impl Projectile {
             pitch,
             prev_yaw: yaw,
             prev_pitch: pitch,
-            correction: [0.0; 3],
-            correction_ticks: 0,
             stuck: server.in_ground,
             stopped: false,
             no_clip: server.no_clip,
+            no_gravity: server.no_gravity,
             shake: 0,
             seen: server,
+            loyalty: if kind == ProjectileKind::Trident {
+                server.loyalty.min(127)
+            } else {
+                0
+            },
+            ground_ticks: 0,
+            returning: false,
+            return_sound: false,
+            wet: None,
         }
     }
 
@@ -235,6 +334,21 @@ impl Projectile {
         self.stuck
     }
 
+    /// The trident's loyalty level, 0 for none.
+    pub fn loyalty(&self) -> u8 {
+        self.loyalty
+    }
+
+    /// Whether the projectile ignores blocks (the no-clip flag, or a loyalty return).
+    pub fn is_no_clip(&self) -> bool {
+        self.no_clip
+    }
+
+    /// True once, on the first tick of a loyalty return: the client plays the return sound.
+    pub fn take_return_sound(&mut self) -> bool {
+        std::mem::take(&mut self.return_sound)
+    }
+
     /// Takes in what the server says now; only changes since the last call
     /// act. Call once per tick before [`Self::tick`].
     pub fn sync(&mut self, server: ServerState) {
@@ -251,15 +365,11 @@ impl Projectile {
             }
         }
         if server.position != seen.position {
-            let gap = [0, 1, 2].map(|i| server.position[i] - self.pos[i]);
-            if length_sq(gap) > SNAP_DISTANCE_SQ {
-                self.pos = server.position;
-                self.prev = server.position;
-                self.correction_ticks = 0;
-            } else {
-                self.correction = gap;
-                self.correction_ticks = CORRECTION_TICKS;
-            }
+            // The server's position replaces ours at once: the real client's entity takes every
+            // position sync exactly (the recorded flights of `projectiles_1211` match to 1e-9 on
+            // the ticks after one, and miss by 0.5e-3 to 0.2 blocks when it is blended instead).
+            self.pos = server.position;
+            self.prev = server.position;
         }
         if server.in_ground != seen.in_ground {
             if server.in_ground {
@@ -272,12 +382,20 @@ impl Projectile {
                 self.stuck = false;
             }
         }
-        self.no_clip = server.no_clip;
+        if server.no_clip != seen.no_clip {
+            // The client starts the return on its own too, so only a change counts.
+            self.no_clip = server.no_clip;
+        }
+        if self.kind == ProjectileKind::Trident && server.loyalty != seen.loyalty {
+            self.loyalty = server.loyalty.min(127);
+        }
+        self.no_gravity = server.no_gravity;
     }
 
-    /// One client tick of flight. `owner_eye` steers a returning loyalty
-    /// trident (no-clip) towards its thrower at its current speed; the
-    /// server's updates still decide where it really is.
+    /// One client tick of flight. `owner_eye` (the thrower's eye position,
+    /// when the thrower is in the client world) lets a loyalty trident that
+    /// hit something curve back to it; the server's updates still decide
+    /// where it really is.
     pub fn tick(
         &mut self,
         world: &impl CollisionWorld,
@@ -288,29 +406,23 @@ impl Projectile {
         self.prev_yaw = self.yaw;
         self.prev_pitch = self.pitch;
         self.shake = self.shake.saturating_sub(1);
-        if self.correction_ticks > 0 {
-            let share = 1.0 / f64::from(self.correction_ticks);
-            for i in 0..3 {
-                let step = self.correction[i] * share;
-                self.pos[i] += step;
-                self.correction[i] -= step;
+        // The count runs after the check: a trident the server put in the ground on
+        // tick F starts back on tick F + 5 (`loyalty_1_wall`).
+        let sat_long = self.ground_ticks > RETURN_GROUND_TICKS;
+        if self.stuck {
+            self.ground_ticks += 1;
+        } else {
+            self.ground_ticks = 0;
+        }
+        if self.loyalty > 0 && owner_eye.is_some() && (self.no_clip || sat_long) {
+            self.no_clip = true;
+            self.stuck = false;
+            self.stopped = false;
+            if let Some(eye) = owner_eye {
+                self.steer_back(eye);
             }
-            self.correction_ticks -= 1;
         }
         if self.stuck || self.stopped {
-            return;
-        }
-        if self.no_clip {
-            if let Some(eye) = owner_eye {
-                let to = [0, 1, 2].map(|i| eye[i] - self.pos[i]);
-                let distance = length_sq(to).sqrt();
-                let speed = length_sq(self.velocity).sqrt();
-                if distance > 1e-6 && speed > 1e-6 {
-                    self.velocity = to.map(|d| d / distance * speed.min(distance));
-                }
-            }
-            self.advance();
-            self.follow_motion();
             return;
         }
         match self.kind {
@@ -321,12 +433,34 @@ impl Projectile {
         }
     }
 
+    /// One return tick's pull towards the owner's eyes (non-finite input is ignored).
+    fn steer_back(&mut self, eye: [f64; 3]) {
+        if !eye.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let level = f64::from(self.loyalty);
+        if !self.returning {
+            self.returning = true;
+            self.return_sound = true;
+        }
+        // The pull points from where the trident was before this tick's lift
+        // (`loyalty_3_wall`: 5e-8 blocks over 5 ticks; after the lift it is off by 4e-4).
+        let to = [0, 1, 2].map(|i| eye[i] - self.pos[i]);
+        self.pos[1] += (eye[1] - self.pos[1]) * RETURN_LIFT * level;
+        let distance = length_sq(to).sqrt();
+        if distance > 1e-7 {
+            for (v, t) in self.velocity.iter_mut().zip(to) {
+                *v = *v * RETURN_KEEP + t / distance * RETURN_PULL * level;
+            }
+        }
+    }
+
     fn drag(&self, world: &impl CollisionWorld) -> f64 {
-        f64::from(if in_water(world, self.pos) {
+        if self.wet.unwrap_or_else(|| in_water(world, self.pos)) {
             self.kind.water_drag()
         } else {
             DRAG
-        })
+        }
     }
 
     fn advance(&mut self) {
@@ -335,11 +469,35 @@ impl Projectile {
         }
     }
 
-    fn follow_motion(&mut self) {
-        if length_sq(self.velocity) < 1e-12 {
-            return;
+    /// After a move: whether the box touches water (the next tick's drag) and the push of flowing
+    /// water, which lands on the velocity after the tick's drag (see [`water_touch`]).
+    fn touch_water(&mut self, world: &impl CollisionWorld) {
+        let half = self.kind.size() / 2.0;
+        let bounds = Aabb::new(
+            self.pos[0] - half,
+            self.pos[1],
+            self.pos[2] - half,
+            self.pos[0] + half,
+            self.pos[1] + self.kind.size(),
+            self.pos[2] + half,
+        );
+        let (touched, push) = water_touch(world, &bounds);
+        self.wet = Some(touched);
+        for (v, p) in self.velocity.iter_mut().zip(push) {
+            *v += p * FLOW_PUSH;
         }
-        let (yaw, pitch) = motion_angles(self.velocity);
+    }
+
+    fn follow_motion(&mut self) {
+        // A projectile in the air with no motion eases to angle zero, the
+        // direction its motion gives (measured on the real client: an arrow
+        // summoned with Rotation [90, 0] or [0, -30] and no motion shows
+        // yaw 0 and pitch 0 30 ticks later).
+        let (yaw, pitch) = if length_sq(self.velocity) < 1e-12 {
+            (0.0, 0.0)
+        } else {
+            motion_angles(self.velocity)
+        };
         self.prev_yaw = unwrap_towards(self.prev_yaw, yaw);
         self.prev_pitch = unwrap_towards(self.prev_pitch, pitch);
         self.yaw = self.prev_yaw + (yaw - self.prev_yaw) * ROTATION_FOLLOW;
@@ -354,9 +512,28 @@ impl Projectile {
     }
 
     fn tick_arrow(&mut self, world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
+        if self.no_clip {
+            self.advance();
+            self.follow_motion();
+            // A no-clip trident has no gravity: the recorded return curves with 1e-9
+            // error only without it (`loyalty_3_wall`).
+            let drag = self.drag(world);
+            self.velocity = self.velocity.map(|v| v * drag);
+            return;
+        }
         if let Some(hit) = self.trace(world, scratch) {
-            let length = length_sq(self.velocity).sqrt();
-            let back = self.velocity.map(|v| v / length * STICK_BACK_OFF);
+            // 0.05 back on each axis the arrow moves along, in the sign of its motion, not 0.05
+            // along the motion (`projectiles_1211`: measured on 1.21.11 arrows and tridents in
+            // walls and floors; an axis with no motion stays).
+            let back = self.velocity.map(|v| {
+                if v > 0.0 {
+                    STICK_BACK_OFF
+                } else if v < 0.0 {
+                    -STICK_BACK_OFF
+                } else {
+                    0.0
+                }
+            });
             self.follow_motion();
             self.pos = [0, 1, 2].map(|i| hit[i] - back[i]);
             self.velocity = [0.0; 3];
@@ -368,11 +545,16 @@ impl Projectile {
         self.follow_motion();
         let drag = self.drag(world);
         self.velocity = self.velocity.map(|v| v * drag);
-        self.velocity[1] -= self.kind.gravity();
+        if !self.no_gravity {
+            self.velocity[1] -= self.kind.gravity();
+        }
+        self.touch_water(world);
     }
 
     fn tick_thrown(&mut self, world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
-        self.velocity[1] -= self.kind.gravity();
+        if !self.no_gravity {
+            self.velocity[1] -= self.kind.gravity();
+        }
         let drag = self.drag(world);
         self.velocity = self.velocity.map(|v| v * drag);
         if let Some(hit) = self.trace(world, scratch) {
@@ -382,6 +564,7 @@ impl Projectile {
         }
         self.advance();
         self.follow_motion();
+        self.touch_water(world);
     }
 
     /// The pose `t` (0 to 1) of the way from the last tick to the next.
@@ -441,6 +624,8 @@ mod tests {
             velocity,
             in_ground: false,
             no_clip: false,
+            no_gravity: false,
+            loyalty: 0,
         }
     }
 
@@ -479,7 +664,7 @@ mod tests {
         p.tick(&OPEN, None, &mut scratch);
         assert_eq!(p.position(), [0.5, 100.0, 3.5]);
         let v = p.velocity();
-        assert!((v[2] - 3.0 * f64::from(DRAG)).abs() < 1e-12);
+        assert!((v[2] - 3.0 * DRAG).abs() < 1e-12);
         assert!((v[1] + ARROW_GRAVITY).abs() < 1e-12);
     }
 
@@ -566,6 +751,30 @@ mod tests {
     }
 
     #[test]
+    fn a_stuck_arrow_steps_back_a_twentieth_on_each_axis_of_its_motion() {
+        // Measured on 1.21.11 (`projectiles_1211`): the stuck position is the hit point minus
+        // 0.05 times the sign of the motion on each axis, not 0.05 along the motion.
+        let wall = TestWorld {
+            wall: Some(3),
+            water_top: -1000,
+        };
+        let mut p = Projectile::new(
+            ProjectileKind::Arrow,
+            server([2.5, 10.5, 0.5], [1.0, -0.2, 1.0]),
+            0.0,
+            0.0,
+        );
+        let mut scratch = Vec::new();
+        p.tick(&wall, None, &mut scratch);
+        assert!(p.is_stuck());
+        let at = p.position();
+        // The hit is at x 3, 0.5 of the way: z 1.0, y 10.4.
+        assert!((at[0] - 2.95).abs() < 1e-9, "{at:?}");
+        assert!((at[1] - 10.45).abs() < 1e-9, "{at:?}");
+        assert!((at[2] - 0.95).abs() < 1e-9, "{at:?}");
+    }
+
+    #[test]
     fn an_arrow_sticks_a_twentieth_back_from_the_wall_and_quivers() {
         let wall = TestWorld {
             wall: Some(5),
@@ -596,6 +805,50 @@ mod tests {
     }
 
     #[test]
+    fn a_motionless_arrow_in_the_air_eases_to_angle_zero_unless_stuck() {
+        let mut still = server([0.5, 100.5, 0.5], [0.0; 3]);
+        still.no_gravity = true;
+        let mut p = Projectile::new(ProjectileKind::Arrow, still, 90.0, -30.0);
+        assert_eq!(p.sample(0.0).yaw, 90.0, "the spawn angle shows at first");
+        let mut scratch = Vec::new();
+        for _ in 0..30 {
+            p.tick(&OPEN, None, &mut scratch);
+        }
+        let pose = p.sample(0.0);
+        assert!(pose.yaw.abs() < 0.5 && pose.pitch.abs() < 0.5, "{pose:?}");
+        assert_eq!(pose.position, [0.5, 100.5, 0.5], "no gravity, no motion");
+        let mut stuck = still;
+        stuck.in_ground = true;
+        let mut q = Projectile::new(ProjectileKind::Arrow, stuck, 90.0, -30.0);
+        for _ in 0..30 {
+            q.tick(&OPEN, None, &mut scratch);
+        }
+        assert_eq!(q.sample(0.0).yaw, 90.0, "a stuck arrow keeps its angle");
+    }
+
+    #[test]
+    fn no_gravity_keeps_a_projectile_level() {
+        let mut flat = server([0.5, 100.5, 0.5], [1.0, 0.0, 0.0]);
+        flat.no_gravity = true;
+        let mut p = Projectile::new(ProjectileKind::Arrow, flat, 0.0, 0.0);
+        let mut scratch = Vec::new();
+        for _ in 0..5 {
+            p.tick(&OPEN, None, &mut scratch);
+        }
+        assert_eq!(p.position()[1], 100.5);
+        let mut falling = Projectile::new(
+            ProjectileKind::Arrow,
+            server([0.5, 100.5, 0.5], [1.0, 0.0, 0.0]),
+            0.0,
+            0.0,
+        );
+        for _ in 0..5 {
+            falling.tick(&OPEN, None, &mut scratch);
+        }
+        assert!(falling.position()[1] < 100.5);
+    }
+
+    #[test]
     fn a_snowball_stops_at_the_wall_and_waits_for_the_server() {
         let wall = TestWorld {
             wall: Some(5),
@@ -615,28 +868,22 @@ mod tests {
     }
 
     #[test]
-    fn a_server_position_is_blended_in_over_three_ticks() {
+    fn a_server_position_is_taken_at_once() {
         let start = server([0.0, 100.0, 0.0], [0.0; 3]);
         let mut p = Projectile::new(ProjectileKind::Arrow, start, 0.0, 0.0);
         let mut scratch = Vec::new();
         p.sync(ServerState {
-            in_ground: true,
+            position: [0.0003, 100.0, 0.0],
             ..start
         });
+        assert_eq!(p.position(), [0.0003, 100.0, 0.0]);
         p.sync(ServerState {
             position: [0.3, 100.0, 0.0],
             in_ground: true,
             ..start
         });
-        let mut xs = Vec::new();
-        for _ in 0..4 {
-            p.tick(&OPEN, None, &mut scratch);
-            xs.push(p.position()[0]);
-        }
-        assert!((xs[0] - 0.1).abs() < 1e-9, "{xs:?}");
-        assert!((xs[1] - 0.2).abs() < 1e-9, "{xs:?}");
-        assert!((xs[2] - 0.3).abs() < 1e-9, "{xs:?}");
-        assert!((xs[3] - 0.3).abs() < 1e-9, "{xs:?}");
+        p.tick(&OPEN, None, &mut scratch);
+        assert_eq!(p.position()[0], 0.3);
     }
 
     #[test]
@@ -678,17 +925,124 @@ mod tests {
             velocity: [-0.5, 0.0, 0.0],
             in_ground: false,
             no_clip: true,
+            no_gravity: false,
+            loyalty: 1,
         };
         let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
         let mut scratch = Vec::new();
         let owner = Some([0.0, 101.0, 0.0]);
-        for _ in 0..20 {
+        for _ in 0..40 {
             p.tick(&wall, owner, &mut scratch);
         }
         assert!(!p.is_stuck());
-        let [x, y, _] = p.position();
-        assert!(x < 1.0, "it passed the wall at x 5: {x}");
-        assert!(y > 100.0, "no gravity while returning: {y}");
+        let [x, _, _] = p.position();
+        assert!(x < 5.0, "it passed the wall at x 5: {x}");
+    }
+
+    #[test]
+    fn a_loyalty_return_step_follows_the_brief_numbers() {
+        let state = ServerState {
+            position: [10.0, 100.0, 0.0],
+            velocity: [0.0; 3],
+            in_ground: true,
+            no_clip: false,
+            loyalty: 3,
+            no_gravity: false,
+        };
+        let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
+        let mut scratch = Vec::new();
+        let eye = Some([0.0, 102.0, 0.0]);
+        for _ in 0..=RETURN_GROUND_TICKS {
+            p.tick(&OPEN, eye, &mut scratch);
+            assert!(p.is_stuck() && !p.is_no_clip() && !p.take_return_sound());
+        }
+        // The sixth tick in the ground starts the return.
+        p.tick(&OPEN, eye, &mut scratch);
+        assert!(p.is_no_clip() && !p.is_stuck());
+        assert!(p.take_return_sound(), "the sound plays once");
+        // Lift: 2 * 0.015 * 3 = 0.09. Pull: unit vector from where it was before the
+        // lift, (-10, 2, 0) / |..|, times 0.15; then the drag 0.99, no gravity.
+        let to = [-10.0_f64, 2.0, 0.0];
+        let d = (to[0] * to[0] + to[1] * to[1]).sqrt();
+        let vx = to[0] / d * 0.15;
+        let vy = to[1] / d * 0.15;
+        let pos = p.position();
+        assert!((pos[0] - (10.0 + vx)).abs() < 1e-12, "{pos:?}");
+        assert!((pos[1] - (100.09 + vy)).abs() < 1e-12, "{pos:?}");
+        let v = p.velocity();
+        assert!((v[0] - vx * DRAG).abs() < 1e-12, "{v:?}");
+        assert!((v[1] - vy * DRAG).abs() < 1e-12, "{v:?}");
+        p.tick(&OPEN, eye, &mut scratch);
+        assert!(!p.take_return_sound());
+    }
+
+    #[test]
+    fn a_return_curves_and_ends_near_loyalty_speed() {
+        for level in 1..=3u8 {
+            let state = ServerState {
+                position: [1000.0, 100.0, 0.0],
+                velocity: [0.0; 3],
+                in_ground: false,
+                no_clip: true,
+                loyalty: level,
+                no_gravity: false,
+            };
+            let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
+            let mut scratch = Vec::new();
+            for _ in 0..400 {
+                p.tick(&OPEN, Some([0.0, 101.6, 0.0]), &mut scratch);
+            }
+            let v = p.velocity();
+            let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            assert!(
+                speed > 0.5 * f64::from(level) && speed < 1.5 * f64::from(level),
+                "level {level}: {speed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plain_trident_and_one_without_an_owner_do_not_return() {
+        let stuck = ServerState {
+            position: [10.0, 100.0, 0.0],
+            velocity: [0.0; 3],
+            in_ground: true,
+            no_clip: false,
+            loyalty: 0,
+            no_gravity: false,
+        };
+        let mut plain = Projectile::new(ProjectileKind::Trident, stuck, 0.0, 0.0);
+        let mut loyal = Projectile::new(
+            ProjectileKind::Trident,
+            ServerState {
+                loyalty: 3,
+                ..stuck
+            },
+            0.0,
+            0.0,
+        );
+        let mut scratch = Vec::new();
+        for _ in 0..20 {
+            plain.tick(&OPEN, Some([0.0, 101.0, 0.0]), &mut scratch);
+            loyal.tick(&OPEN, None, &mut scratch);
+        }
+        assert!(plain.is_stuck() && loyal.is_stuck());
+    }
+
+    #[test]
+    fn a_non_finite_eye_does_not_poison_a_return() {
+        let state = ServerState {
+            position: [10.0, 100.0, 0.0],
+            velocity: [0.0; 3],
+            in_ground: false,
+            no_clip: true,
+            loyalty: 2,
+            no_gravity: false,
+        };
+        let mut p = Projectile::new(ProjectileKind::Trident, state, 0.0, 0.0);
+        let mut scratch = Vec::new();
+        p.tick(&OPEN, Some([f64::NAN, 1.0, 1.0]), &mut scratch);
+        assert!(p.position().iter().all(|v| v.is_finite()));
     }
 
     #[test]

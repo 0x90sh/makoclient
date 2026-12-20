@@ -1,0 +1,1029 @@
+{
+ "name": "rare_emitters2",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    11,
+    18
+   ],
+   "to": [
+    -10,
+    11,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    17
+   ],
+   "to": [
+    -10,
+    10,
+    17
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    19
+   ],
+   "to": [
+    -10,
+    10,
+    19
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -11,
+    10,
+    18
+   ],
+   "to": [
+    -11,
+    10,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    10,
+    18
+   ],
+   "to": [
+    -9,
+    10,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    11,
+    18
+   ],
+   "to": [
+    -12,
+    11,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    10,
+    17
+   ],
+   "to": [
+    -12,
+    10,
+    17
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    10,
+    19
+   ],
+   "to": [
+    -12,
+    10,
+    19
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -13,
+    10,
+    18
+   ],
+   "to": [
+    -13,
+    10,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -11,
+    10,
+    18
+   ],
+   "to": [
+    -11,
+    10,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    11,
+    14
+   ],
+   "to": [
+    -6,
+    11,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    10,
+    13
+   ],
+   "to": [
+    -6,
+    10,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    10,
+    15
+   ],
+   "to": [
+    -6,
+    10,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    10,
+    14
+   ],
+   "to": [
+    -7,
+    10,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    10,
+    14
+   ],
+   "to": [
+    -5,
+    10,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    11,
+    14
+   ],
+   "to": [
+    -8,
+    11,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    10,
+    13
+   ],
+   "to": [
+    -8,
+    10,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    10,
+    15
+   ],
+   "to": [
+    -8,
+    10,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    10,
+    14
+   ],
+   "to": [
+    -9,
+    10,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    10,
+    14
+   ],
+   "to": [
+    -7,
+    10,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    11,
+    14
+   ],
+   "to": [
+    -10,
+    11,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    13
+   ],
+   "to": [
+    -10,
+    10,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    15
+   ],
+   "to": [
+    -10,
+    10,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -11,
+    10,
+    14
+   ],
+   "to": [
+    -11,
+    10,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    10,
+    14
+   ],
+   "to": [
+    -9,
+    10,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    10,
+    11,
+    10
+   ],
+   "to": [
+    10,
+    11,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    10,
+    10,
+    9
+   ],
+   "to": [
+    10,
+    10,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    10,
+    10,
+    11
+   ],
+   "to": [
+    10,
+    10,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    9,
+    10,
+    10
+   ],
+   "to": [
+    9,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    11,
+    10,
+    10
+   ],
+   "to": [
+    11,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    11,
+    10
+   ],
+   "to": [
+    8,
+    11,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    10,
+    9
+   ],
+   "to": [
+    8,
+    10,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    10,
+    11
+   ],
+   "to": [
+    8,
+    10,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    7,
+    10,
+    10
+   ],
+   "to": [
+    7,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    9,
+    10,
+    10
+   ],
+   "to": [
+    9,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    11,
+    10
+   ],
+   "to": [
+    6,
+    11,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    10,
+    9
+   ],
+   "to": [
+    6,
+    10,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    10,
+    11
+   ],
+   "to": [
+    6,
+    10,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    5,
+    10,
+    10
+   ],
+   "to": [
+    5,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    7,
+    10,
+    10
+   ],
+   "to": [
+    7,
+    10,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    8
+   ],
+   "to": [
+    -10,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    7
+   ],
+   "to": [
+    -10,
+    5,
+    7
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    8
+   ],
+   "to": [
+    -8,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    7
+   ],
+   "to": [
+    -8,
+    5,
+    7
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    8
+   ],
+   "to": [
+    -6,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    7
+   ],
+   "to": [
+    -6,
+    5,
+    7
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    8
+   ],
+   "to": [
+    -4,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    7
+   ],
+   "to": [
+    -4,
+    5,
+    7
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    -2,
+    4,
+    8
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    4,
+    8
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    8
+   ],
+   "to": [
+    4,
+    4,
+    8
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    6,
+    9,
+    10
+   ],
+   "to": [
+    6,
+    9,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    10,
+    10
+   ],
+   "to": [
+    6,
+    10,
+    10
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    6,
+    8,
+    10
+   ],
+   "to": [
+    6,
+    8,
+    10
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    8,
+    9,
+    10
+   ],
+   "to": [
+    8,
+    9,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    10,
+    10
+   ],
+   "to": [
+    8,
+    10,
+    10
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    8,
+    8,
+    10
+   ],
+   "to": [
+    8,
+    8,
+    10
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    10,
+    9,
+    10
+   ],
+   "to": [
+    10,
+    9,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    10,
+    10,
+    10
+   ],
+   "to": [
+    10,
+    10,
+    10
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    10,
+    8,
+    10
+   ],
+   "to": [
+    10,
+    8,
+    10
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    -10,
+    9,
+    14
+   ],
+   "to": [
+    -10,
+    9,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    14
+   ],
+   "to": [
+    -10,
+    10,
+    14
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -10,
+    8,
+    14
+   ],
+   "to": [
+    -10,
+    8,
+    14
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    -8,
+    9,
+    14
+   ],
+   "to": [
+    -8,
+    9,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    10,
+    14
+   ],
+   "to": [
+    -8,
+    10,
+    14
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -8,
+    8,
+    14
+   ],
+   "to": [
+    -8,
+    8,
+    14
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    -6,
+    9,
+    14
+   ],
+   "to": [
+    -6,
+    9,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    10,
+    14
+   ],
+   "to": [
+    -6,
+    10,
+    14
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    14
+   ],
+   "to": [
+    -6,
+    8,
+    14
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    0,
+    3,
+    14
+   ],
+   "to": [
+    2,
+    3,
+    16
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    4,
+    3,
+    14
+   ],
+   "to": [
+    4,
+    3,
+    14
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    18
+   ],
+   "to": [
+    -12,
+    9,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    10,
+    18
+   ],
+   "to": [
+    -12,
+    10,
+    18
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -10,
+    9,
+    18
+   ],
+   "to": [
+    -10,
+    9,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    18
+   ],
+   "to": [
+    -10,
+    10,
+    18
+   ],
+   "state": "minecraft:lava"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set midnight"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2000,
+   "keys": ""
+  }
+ ]
+}

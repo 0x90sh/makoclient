@@ -1,0 +1,49 @@
+[package]
+name = "mako-client-base"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+arboard.workspace = true
+glam.workspace = true
+itoa = "1"
+jiff.workspace = true
+log.workspace = true
+lz4_flex = "0.11"
+mako-assets.workspace = true
+mako-audio.workspace = true
+mako-auth.workspace = true
+mako-inventory.workspace = true
+mako-mods.workspace = true
+mako-physics.workspace = true
+mako-protocol.workspace = true
+mako-render.workspace = true
+mako-sysmem.workspace = true
+mako-world.workspace = true
+png.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls"] }
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.11"
+tempfile = "3"
+winit.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { workspace = true, features = ["wayland-data-control"] }
+
+[features]
+dev = []
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+wat = "1"
+zip.workspace = true
+wgpu = { workspace = true, features = ["noop"] }

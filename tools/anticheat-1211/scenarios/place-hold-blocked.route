@@ -1,0 +1,13 @@
+# Hold the use key at a stone face: two blocks fit, then every retry lands inside the player and is refused.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 -20 203 67 -20 stone
+3
+chat /give Bot stone 64
+10
+chat /tp Bot 200.5 67 -19.5 -90 0
+40
+1 slot=0 pitch=30
+60 rhold

@@ -40,7 +40,9 @@ fn folder_and_zip_overlay_jar_resources_in_priority_order() {
     std::fs::write(local.join("B archive.zip"), &zip).unwrap();
     std::fs::write(local.join("invalid.zip"), b"not a zip").unwrap();
 
-    let packs = minecraft.resource_packs().unwrap();
+    // The file system decides the order, like the real client.
+    let mut packs = minecraft.resource_packs().unwrap();
+    packs.sort_by(|a, b| a.name.cmp(&b.name));
     assert_eq!(packs.len(), 2);
     assert_eq!(packs[0].name, "A folder");
     assert_eq!(packs[0].description, "Local pack");

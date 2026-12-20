@@ -1,0 +1,109 @@
+{
+ "name": "sidebar_rows",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "scoreboard objectives add rows dummy {\"text\":\"Many rows\",\"color\":\"gold\",\"bold\":true}",
+    "scoreboard objectives setdisplay sidebar rows",
+    "scoreboard players set Row01 rows 1",
+    "scoreboard players set Row02 rows 2",
+    "scoreboard players set Row03 rows 3",
+    "scoreboard players set Row04 rows 4",
+    "scoreboard players set Row05 rows 5",
+    "scoreboard players set Row06 rows 6",
+    "scoreboard players set Row07 rows 7",
+    "scoreboard players set Row08 rows 8",
+    "scoreboard players set Row09 rows 9",
+    "scoreboard players set Row10 rows 10",
+    "scoreboard players set Row11 rows 11",
+    "scoreboard players set Row12 rows 12",
+    "scoreboard players set Row13 rows 13",
+    "scoreboard players set Row14 rows 14",
+    "scoreboard players set Row15 rows 15",
+    "scoreboard players set Row16 rows 16",
+    "scoreboard players set Row17 rows 17",
+    "scoreboard players set Row18 rows 18",
+    "scoreboard players set Zeta rows 10",
+    "scoreboard players set Alpha rows 10",
+    "team add red",
+    "team modify red color red",
+    "team modify red prefix {\"text\":\"[A] \",\"color\":\"aqua\"}",
+    "team modify red suffix {\"text\":\" <\",\"color\":\"green\"}",
+    "team join red Row18", "team join red Row05",
+    "team add blue",
+    "team modify blue color blue",
+    "team join blue Row17"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "scoreboard objectives modify rows numberformat blank"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "scoreboard objectives modify rows numberformat fixed {\"text\":\"*\",\"color\":\"aqua\"}"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "scoreboard objectives modify rows numberformat styled {\"color\":\"green\",\"bold\":true}",
+    "scoreboard players display name Row18 rows {\"text\":\"Custom name\",\"color\":\"light_purple\"}",
+    "scoreboard players display numberformat Row17 rows fixed {\"text\":\"fix\",\"color\":\"yellow\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "scoreboard objectives remove rows",
+  "team remove red",
+  "team remove blue"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "number"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "blank"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "fixed"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "styled"
+  }
+ ]
+}

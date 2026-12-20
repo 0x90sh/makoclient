@@ -1,0 +1,51 @@
+{
+ "name": "eye_crawl_cycle",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "swim": true,
+ "fall": true,
+ "camera_eye": true,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    130
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    4
+   ],
+   "to": [
+    4,
+    5,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "W"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ]
+}

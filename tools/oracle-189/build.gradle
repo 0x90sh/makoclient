@@ -40,6 +40,9 @@ loom {
 				vmArg "-Dmako.hand.fast=${project.findProperty('handProbeFast') ?: 'false'}"
 				vmArg "-Dmako.hand.slim=${project.findProperty('handProbeSlim') ?: 'false'}"
 				programArgs "--server", "127.0.0.1", "--port", "${project.handProbePort}", "--width", "1280", "--height", "720"
+			} else if (project.hasProperty("replayPort")) {
+				// Joins a replay server and sends no input at all (an idle player).
+				programArgs "--server", "127.0.0.1", "--port", "${project.replayPort}", "--width", "854", "--height", "480"
 			} else if (project.hasProperty("shotPort")) {
 				if (project.hasProperty("shotDir")) {
 					vmArg "-Dmako.shot.dir=${project.shotDir}"
@@ -56,6 +59,7 @@ loom {
 				vmArg "-Dmako.shot.count=${project.findProperty('shotCount') ?: '1'}"
 				vmArg "-Dmako.shot.tab=${project.findProperty('shotTab') ?: 'false'}"
 				vmArg "-Dmako.shot.screen=${project.findProperty('shotScreen') ?: ''}"
+				vmArg "-Dmako.shot.text=${project.findProperty('shotText') ?: 'Play.Example.com:25599'}"
 				vmArg "-Dmako.shot.scroll=${project.findProperty('shotScroll') ?: '0'}"
 				programArgs "--server", "127.0.0.1", "--port", "${project.shotPort}", "--width", "1280", "--height", "720"
 			} else if (project.hasProperty("benchPort")) {
@@ -73,6 +77,14 @@ loom {
 				}
 				vmArg "-Dmako.oracle.scenarios=${project.findProperty('oracleScenarios') ?: file('../../crates/mako-difftest/scenarios/1.8.9').absolutePath}"
 				vmArg "-Dmako.oracle.out=${project.findProperty('oracleOut') ?: file('../../crates/mako-difftest/traces/1.8.9').absolutePath}"
+				if (project.hasProperty("oracleShots")) {
+					// Screenshot runs use a fixed window size so frames match the Mako side pixel for pixel.
+					vmArg "-Dmako.oracle.shots=${project.oracleShots}"
+					programArgs "--width", "854", "--height", "480"
+				}
+				if (project.hasProperty("oracleBiome")) {
+					vmArg "-Dmako.oracle.biome=${project.oracleBiome}"
+				}
 				if (project.hasProperty("oracleDump")) {
 					vmArg "-Dmako.oracle.dump=${project.oracleDump}"
 				}

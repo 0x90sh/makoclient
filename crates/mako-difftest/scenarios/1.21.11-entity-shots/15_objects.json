@@ -1,0 +1,77 @@
+{
+ "name": "objects",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    10,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item -4 4 4 {Item:{id:\"minecraft:diamond\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -2 4 4 {Item:{id:\"minecraft:stone\",count:5},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.5 4 4 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 3 4 4 {Item:{id:\"minecraft:oak_log\",count:64},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:experience_orb -4 4 9.5 {Value:1}",
+    "summon minecraft:experience_orb -2 4 9.5 {Value:5}",
+    "summon minecraft:experience_orb 0.5 4 9.5 {Value:20}",
+    "summon minecraft:experience_orb 3 4 9.5 {Value:100}",
+    "summon minecraft:arrow -3 5 6 {NoGravity:1b,Motion:[0.0,0.0,0.0],Rotation:[90f,0f]}",
+    "summon minecraft:arrow 1 5 6 {NoGravity:1b,Motion:[0.0,0.0,0.0],Rotation:[0f,-30f]}",
+    "summon minecraft:item_frame -5 5 11 {Facing:2b,Item:{id:\"minecraft:diamond\",count:1}}",
+    "summon minecraft:item_frame -3 5 11 {Facing:2b,Item:{id:\"minecraft:compass\",count:1},ItemRotation:2b}",
+    "summon minecraft:glow_item_frame -1 5 11 {Facing:2b,Item:{id:\"minecraft:diamond_sword\",count:1}}",
+    "summon minecraft:item_frame 1 5 11 {Facing:2b}",
+    "summon minecraft:painting 3 5 11 {facing:2b,variant:\"minecraft:kebab\"}",
+    "summon minecraft:painting 8 7 11 {facing:2b,variant:\"minecraft:pigscene\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}

@@ -148,6 +148,12 @@ impl Sounds {
                 let pitch = 1.0 + self.rng.spread(0.2);
                 self.named("game.player.hurt", own, 1.0, pitch);
             }
+            NetSound::GuardianCurse => self.audio.play("mob.guardian.curse", None, 1.0, 1.0),
+            NetSound::ZombieRemedy { at } => {
+                let volume = 1.0 + self.rng.next_f32();
+                let pitch = 0.3 + self.rng.next_f32() * 0.7;
+                self.named("mob.zombie.remedy", *at, volume, pitch);
+            }
             NetSound::HitDing => self.audio.play(
                 "random.successful_hit",
                 None,

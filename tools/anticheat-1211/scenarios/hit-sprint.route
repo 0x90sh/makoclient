@@ -1,0 +1,13 @@
+# Sprint at the target and W-tap: release forward for one tick after every hit so sprint restarts.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 218.5 67 -40.5 90 0
+40
+12 forward sprint aim=player
+repeat 25
+2 forward sprint aim=player lclick
+1 aim=player
+end

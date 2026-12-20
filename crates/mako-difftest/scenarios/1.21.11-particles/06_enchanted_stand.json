@@ -1,0 +1,67 @@
+{
+ "name": "enchanted_stand",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "combat": true,
+ "events": [
+  {
+   "tick": 0,
+   "server_mob": {
+    "type": "mob",
+    "name": "minecraft:iron_golem",
+    "x": 0.5,
+    "y": 4.0,
+    "z": 2.5
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:sharpness",
+     "level": 3
+    }
+   ]
+  }
+ ]
+}

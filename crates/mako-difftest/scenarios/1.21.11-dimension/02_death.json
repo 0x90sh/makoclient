@@ -1,0 +1,92 @@
+{
+ "name": "death",
+ "all_packets": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setworldspawn 0 4 0"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "kill @a"
+   ]
+  },
+  {
+   "tick": 55,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "dead"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "r2"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "r4"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "r8"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "r18"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "r28"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "r48"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "r98"
+  }
+ ]
+}

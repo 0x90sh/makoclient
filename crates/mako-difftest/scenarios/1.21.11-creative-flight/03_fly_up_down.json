@@ -1,0 +1,68 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 20.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "creative": true,
+ "flight": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "abilities": {
+    "allow": true,
+    "flying": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "J"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "N"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 10,
+   "keys": "WN"
+  }
+ ],
+ "name": "fly_up_down"
+}

@@ -1,0 +1,99 @@
+{
+ "name": "swing_types",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:zombie -10.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:husk -7.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:drowned -4.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:zombie_villager -1.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:zombified_piglin 1.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:skeleton 4.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:stray 7.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:wither_skeleton 10.5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:bogged -10.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:creeper -7.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:spider -4.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:cave_spider -1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:enderman 1.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:witch 4.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:vindicator 7.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:pillager 10.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:evoker -10.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:vex -7.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:blaze -4.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:slime -1.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:magma_cube 1.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:ghast 4.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:phantom 7.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:piglin 10.5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:piglin_brute -10.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:hoglin -7.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:zoglin -4.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:silverfish -1.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:endermite 1.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:wolf 4.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:cat 7.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:cow 10.5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:sheep -10.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:chicken -7.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:pig -4.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:villager -1.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:iron_golem 1.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:snow_golem 4.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:horse 7.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:wandering_trader 10.5 4 14 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:guardian -10.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:ravager -7.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:warden -4.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:breeze -1.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:creaking 1.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:rabbit 4.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:bat 7.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:allay 10.5 4 17 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}"
+   ]
+  },
+  {
+   "tick": 5,
+   "server_swing": {
+    "tag": "w",
+    "hand": "main"
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": ""
+  }
+ ]
+}

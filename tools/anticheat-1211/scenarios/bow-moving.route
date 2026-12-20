@@ -1,0 +1,23 @@
+# Draw a bow standing, walking and sprint-jumping, then shoot.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot bow 1
+3
+chat /give Bot arrow 32
+10
+chat /tp Bot 212.5 67 -90.5 90 -5
+40
+1 slot=0
+repeat 3
+1 rclick rhold
+24 rhold
+10
+1 rclick rhold forward
+24 rhold forward
+10
+1 rclick rhold forward sprint jump
+24 rhold forward sprint jump
+10 forward sprint
+end

@@ -18,7 +18,10 @@ use crate::keybinds::code_label;
 
 pub const OFFER: &str =
     "Coming from {label}? Import your settings and play like you always do, with better FPS.";
-pub const ICON_SLOT_BASE: u16 = ICON_SLOTS - 1 - Client::ALL.len() as u16;
+/// Slots for the icons of the packs on the Resource Packs screen, just below the logo.
+pub const PACK_ICON_SLOTS: u16 = 16;
+pub const PACK_ICON_BASE: u16 = ICON_SLOTS - 1 - PACK_ICON_SLOTS;
+pub const ICON_SLOT_BASE: u16 = PACK_ICON_BASE - Client::ALL.len() as u16;
 pub const PEAKSTONE_ICON_SLOTS: u16 = 24;
 pub const PEAKSTONE_ICON_BASE: u16 = ICON_SLOT_BASE - PEAKSTONE_ICON_SLOTS;
 const MAX_ICON_BYTES: usize = 1024 * 1024;

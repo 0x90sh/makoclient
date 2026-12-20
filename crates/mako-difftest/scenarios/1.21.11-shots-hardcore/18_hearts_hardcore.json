@@ -1,0 +1,152 @@
+{
+ "name": "hearts_hardcore",
+ "start": {
+  "x": 120.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    114,
+    3,
+    -6
+   ],
+   "to": [
+    126,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "harness_hardcore": true,
+ "events": [
+  {
+   "tick": 21,
+   "commands": [
+    "damage @p 7"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "effect give @p minecraft:poison 60 2 false"
+   ]
+  },
+  {
+   "tick": 131,
+   "commands": [
+    "effect clear @p",
+    "effect give @p minecraft:instant_health 1 5"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "effect give @p minecraft:wither 20 0 false"
+   ]
+  },
+  {
+   "tick": 231,
+   "commands": [
+    "effect clear @p",
+    "effect give @p minecraft:instant_health 1 5"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "effect give @p minecraft:absorption 60 2 false"
+   ]
+  },
+  {
+   "tick": 261,
+   "commands": [
+    "damage @p 5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "full"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "blink-01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "blink-02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "blink-03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "blink-04"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "blink-06"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "blink-08"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "blink-12"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "blink-16"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "blink-20"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "blink-30"
+  },
+  {
+   "ticks": 79,
+   "keys": "",
+   "screenshot": "poison"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "wither"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "absorption"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "absorption-hurt"
+  }
+ ]
+}

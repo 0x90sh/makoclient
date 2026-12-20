@@ -1,0 +1,15 @@
+# Start and stop sprinting and sneaking every few ticks: Player Command start and stop sprinting, input sneak bit.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 200.5 67 -20.5 -90 0
+30
+repeat 6
+8 forward sprint
+4 forward
+6 forward sneak
+3 forward sprint
+end
+10 sneak
+10

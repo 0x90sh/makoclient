@@ -1,0 +1,286 @@
+import { Theme } from "theme.slint";
+
+/// The parts of the launcher the Theme Studio can pick in its live preview. Each opens its section in the editor.
+export enum StudioPart { none, background, figure, logo, accent, panels, buttons, text, top-bar, particles, side }
+
+/// A rectangle in window coordinates.
+export struct PickRect {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+/// Edit mode of the Theme Studio's preview: while `on`, every `PickZone` follows the pointer and the deepest zone
+/// under it is the part a click edits. Zones nest in three levels (1 the window areas, 2 panels and text, 3
+/// buttons); each level keeps the zone the pointer is in, and the deepest level wins. Outside the studio `on`
+/// stays false and the zones make nothing, so the real launcher pays nothing for them.
+export global StudioPick {
+    in-out property <bool> on;
+    /// The pointer, in window coordinates.
+    in-out property <length> px: -1px;
+    in-out property <length> py: -1px;
+    /// The launcher preview's rectangle in window coordinates, so marks are drawn only inside it (the studio's own
+    /// buttons are `PickZone`s too).
+    in-out property <PickRect> preview;
+    in-out property <int> next-id;
+    in-out property <StudioPart> part1;
+    in-out property <int> id1;
+    in-out property <PickRect> rect1;
+    in-out property <int> index1;
+    in-out property <StudioPart> part2;
+    in-out property <int> id2;
+    in-out property <PickRect> rect2;
+    in-out property <int> index2;
+    in-out property <StudioPart> part3;
+    in-out property <int> id3;
+    in-out property <PickRect> rect3;
+    in-out property <int> index3;
+    out property <StudioPart> hovered: root.part3 != StudioPart.none ? root.part3
+        : root.part2 != StudioPart.none ? root.part2 : root.part1;
+    /// Which one of several, for a figure: its place in `ThemeArt.figures`.
+    out property <int> hovered-index: root.part3 != StudioPart.none ? root.index3
+        : root.part2 != StudioPart.none ? root.index2 : root.index1;
+    out property <PickRect> hovered-rect: root.part3 != StudioPart.none ? root.rect3
+        : root.part2 != StudioPart.none ? root.rect2 : root.rect1;
+
+    /// Forgets every zone, when the pointer leaves the preview or the page changes.
+    public function clear() {
+        root.part1 = StudioPart.none;
+        root.part2 = StudioPart.none;
+        root.part3 = StudioPart.none;
+        root.id1 = 0;
+        root.id2 = 0;
+        root.id3 = 0;
+    }
+
+    /// The name the preview shows next to the outline.
+    public pure function label(part: StudioPart) -> string {
+        if part == StudioPart.background { return "Background"; }
+        if part == StudioPart.figure { return "Figure"; }
+        if part == StudioPart.logo { return "Logo"; }
+        if part == StudioPart.accent { return "Accent colour"; }
+        if part == StudioPart.panels { return "Panels and cards"; }
+        if part == StudioPart.buttons { return "Buttons"; }
+        if part == StudioPart.text { return "Text colour"; }
+        if part == StudioPart.top-bar { return "Top bar"; }
+        if part == StudioPart.particles { return "Particles"; }
+        if part == StudioPart.side { return "Side picture"; }
+        ""
+    }
+}
+
+/// One text the readability check found hard to read (`src/theme_check.rs`).
+export struct ContrastRow {
+    what: string,
+    detail: string,
+    /// The colour a fix changes (`theme_check::Target`).
+    target: int,
+    /// The fixed colour, or -1 for "hand it back to Auto".
+    rgb: int,
+}
+
+/// The readability check's result, set by Rust each time the Studio shows a draft.
+export global StudioIssues {
+    in property <int> count;
+    in property <[ContrastRow]> rows;
+    in property <bool> bad-text;
+    in property <bool> bad-top-bar;
+    in property <bool> bad-buttons;
+    /// The list of problems is open.
+    in-out property <bool> open;
+    callback fix(int, int);
+
+    /// Whether a pickable part is marked: the zones of a part with a problem get a red outline in edit mode.
+    public pure function marked(part: StudioPart) -> bool {
+        if part == StudioPart.text { return root.bad-text; }
+        if part == StudioPart.top-bar { return root.bad-top-bar; }
+        if part == StudioPart.accent || part == StudioPart.buttons { return root.bad-buttons; }
+        false
+    }
+}
+
+/// The Layers panel's state, which the previews read: which layers are hidden or locked, and which one is
+/// selected. Studio-only view state, never saved into a theme: outside the studio it stays all zero. The fixed
+/// layers take one bit each (`bit`); the figures take one bit each in their own masks, bit 0 for the first.
+export global StudioLayers {
+    in-out property <int> hidden;
+    in-out property <int> locked;
+    in-out property <int> hidden-figures;
+    in-out property <int> locked-figures;
+    /// The selected layer, outlined in the previews: a layer's part (`none` for no layer) and, for a figure, its place.
+    in-out property <StudioPart> selected: StudioPart.none;
+    in-out property <int> selected-index: -1;
+
+    /// The bit of a fixed layer, -1 for a part that is not one.
+    pure public function bit(part: StudioPart) -> int {
+        if part == StudioPart.background { return 0; }
+        if part == StudioPart.logo { return 1; }
+        if part == StudioPart.particles { return 2; }
+        if part == StudioPart.top-bar { return 3; }
+        if part == StudioPart.side { return 4; }
+        -1
+    }
+    pure public function has(mask: int, bit: int) -> bool {
+        bit >= 0 && mod(floor(mask / pow(2, bit)), 2) == 1
+    }
+    pure public function hides(part: StudioPart, index: int) -> bool {
+        part == StudioPart.figure ? StudioLayers.has(StudioLayers.hidden-figures, index)
+            : StudioLayers.has(StudioLayers.hidden, StudioLayers.bit(part))
+    }
+    pure public function locks(part: StudioPart, index: int) -> bool {
+        part == StudioPart.figure ? StudioLayers.has(StudioLayers.locked-figures, index)
+            : StudioLayers.has(StudioLayers.locked, StudioLayers.bit(part))
+    }
+    /// The same mask with one bit turned over.
+    pure public function flip(mask: int, bit: int) -> int {
+        StudioLayers.has(mask, bit) ? mask - floor(pow(2, bit)) : mask + floor(pow(2, bit))
+    }
+    pure public function marks(part: StudioPart, index: int) -> bool {
+        part != StudioPart.none && StudioLayers.selected == part && StudioLayers.selected-index == index
+    }
+    /// A click in a preview: selects the layer of that part (a part that is no layer selects none).
+    public function select(part: StudioPart, index: int) {
+        if part == StudioPart.figure || StudioLayers.bit(part) >= 0 {
+            root.selected = part;
+            root.selected-index = part == StudioPart.figure ? index : -1;
+        } else {
+            root.selected = StudioPart.none;
+            root.selected-index = -1;
+        }
+    }
+    /// Forgets all of it, when the studio closes.
+    public function reset() {
+        root.hidden = 0;
+        root.locked = 0;
+        root.hidden-figures = 0;
+        root.locked-figures = 0;
+        root.selected = StudioPart.none;
+        root.selected-index = -1;
+    }
+}
+
+/// A part of the launcher the Theme Studio can pick. Put it last in a component that is not a layout, so it covers
+/// the component; it makes nothing unless the studio's edit mode is on.
+export component PickZone inherits Rectangle {
+    in property <StudioPart> part;
+    /// 1 for whole areas, 2 for panels and text in them, 3 for buttons.
+    in property <int> level: 1;
+    /// Which one of several (a figure's place), or -1.
+    in property <int> index: -1;
+    /// False for a part that is only outlined when it is the selected layer, never picked.
+    in property <bool> pickable: true;
+
+    // The layer chosen in the Layers panel stays outlined, also with edit mode off.
+    if StudioLayers.marks(root.part, root.index): Rectangle {
+        border-width: 2px;
+        border-color: #3d9bff;
+        border-radius: 3px;
+        background: #3d9bff1a;
+    }
+
+    // A locked layer cannot be picked.
+    if StudioPick.on && root.pickable && !StudioLayers.locks(root.part, root.index): zone := Rectangle {
+        property <int> id;
+        property <bool> in-preview: self.absolute-position.x >= StudioPick.preview.x - 1px
+            && self.absolute-position.y >= StudioPick.preview.y - 1px
+            && corner.absolute-position.x <= StudioPick.preview.x + StudioPick.preview.width + 1px
+            && corner.absolute-position.y <= StudioPick.preview.y + StudioPick.preview.height + 1px;
+        // The far corner, so the zone's extent in window coordinates also holds under the preview's scale.
+        property <bool> inside: StudioPick.px >= self.absolute-position.x && StudioPick.px < corner.absolute-position.x
+            && StudioPick.py >= self.absolute-position.y && StudioPick.py < corner.absolute-position.y;
+
+        function rect() -> PickRect {
+            return {
+                x: self.absolute-position.x,
+                y: self.absolute-position.y,
+                width: corner.absolute-position.x - self.absolute-position.x,
+                height: corner.absolute-position.y - self.absolute-position.y,
+            };
+        }
+        function claim() {
+            if root.level == 1 {
+                StudioPick.part1 = root.part;
+                StudioPick.id1 = self.id;
+                StudioPick.index1 = root.index;
+                StudioPick.rect1 = self.rect();
+            } else if root.level == 2 {
+                StudioPick.part2 = root.part;
+                StudioPick.id2 = self.id;
+                StudioPick.index2 = root.index;
+                StudioPick.rect2 = self.rect();
+            } else {
+                StudioPick.part3 = root.part;
+                StudioPick.id3 = self.id;
+                StudioPick.index3 = root.index;
+                StudioPick.rect3 = self.rect();
+            }
+        }
+        function release() {
+            if root.level == 1 && StudioPick.id1 == self.id {
+                StudioPick.part1 = StudioPart.none;
+            } else if root.level == 2 && StudioPick.id2 == self.id {
+                StudioPick.part2 = StudioPart.none;
+            } else if root.level >= 3 && StudioPick.id3 == self.id {
+                StudioPick.part3 = StudioPart.none;
+            }
+        }
+
+        init => {
+            StudioPick.next-id += 1;
+            self.id = StudioPick.next-id;
+            if self.inside {
+                self.claim();
+            }
+        }
+        changed inside => {
+            if self.inside {
+                self.claim();
+            } else {
+                self.release();
+            }
+        }
+
+        // A part the readability check found hard to read.
+        if StudioIssues.marked(root.part) && zone.in-preview: Rectangle {
+            border-width: 2px;
+            border-color: #ff5a4f;
+            border-radius: 3px;
+            background: #ff5a4f1f;
+        }
+
+        corner := Rectangle {
+            x: parent.width;
+            y: parent.height;
+            width: 0px;
+            height: 0px;
+        }
+    }
+}
+
+/// The Theme Studio's own state that Rust also sets (the screenshot mode): edit mode, the section the editor
+/// shows, and the page of the live preview.
+export global StudioEdit {
+    /// Clicks on the preview pick parts instead of pressing them.
+    in-out property <bool> edit-mode;
+    /// The editor section a pick opened (`Section` numbers in `studio.slint`), -1 for none.
+    in-out property <int> section: -1;
+    /// Bumped by `show`, so the editor scrolls to a section also when it is the one already shown.
+    in-out property <int> pulse;
+    /// Undo and redo (Rust keeps the drafts) and putting one section back as a new theme has it.
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    callback undo();
+    callback redo();
+    callback reset(int);
+    /// The preview's page: 0 Play, 1 Mods, 2 Packs, 3 Servers, 4 Settings (`Page`).
+    in-out property <int> preview-page;
+    /// The preview shows the game's title screen instead of the launcher.
+    in-out property <bool> in-game;
+
+    /// Opens a section in the editor: outlines it and scrolls to it.
+    public function show(section: int) {
+        root.section = section;
+        root.pulse += 1;
+    }
+}

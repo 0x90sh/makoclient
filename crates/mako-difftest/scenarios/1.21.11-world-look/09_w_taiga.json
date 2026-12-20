@@ -1,0 +1,164 @@
+{
+ "name": "w_taiga",
+ "loose": true,
+  "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -6,
+    2,
+    8
+   ],
+   "to": [
+    -2,
+    2,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    8
+   ],
+   "to": [
+    -2,
+    3,
+    12
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    3,
+    7,
+    4
+   ],
+   "to": [
+    9,
+    7,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    6,
+    4
+   ],
+   "state": "minecraft:oak_log[axis=y]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    10
+   ],
+   "to": [
+    9,
+    6,
+    10
+   ],
+   "state": "minecraft:oak_log[axis=y]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    14
+   ],
+   "to": [
+    1,
+    4,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    15
+   ],
+   "to": [
+    1,
+    6,
+    15
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:taiga"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "weather rain 100000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -16 0 -12 16 12 34 minecraft:plains"
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "r000"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "r020"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "r060"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "r110"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "r150"
+  }
+ ]
+}

@@ -3,6 +3,7 @@
 mod animation;
 mod atlas;
 mod block_models;
+mod font_glyphs;
 mod install;
 mod items;
 mod lang;
@@ -13,6 +14,7 @@ mod store;
 mod tile_items;
 mod tiles;
 mod unicode_font;
+mod unicode_pages;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -28,10 +30,14 @@ pub use block_models::{
     BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,
     bake_cached, bake_variants, bake_variants_cached, blockstate_path,
 };
+pub use font_glyphs::{
+    Glyph, SHEET_CELL, SHEET_HIGH, SHEET_LEAD, SPACE_WIDTH, bold_offset, glyph_advance, glyph_for,
+    glyph_widths, sheet_code,
+};
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use items::{
     GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, ICON, ItemDisplay, ItemModel, ItemModels,
-    Layer, TINT_NONE, frame_key,
+    Layer, SpecialItem, TINT_NONE, frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
 pub use mobs::{
@@ -46,13 +52,14 @@ pub use skin::{
 pub use store::AssetStore;
 pub use tile_items::{BANNER_TEXTURE_AT, SIGN_TEXTURE_AT, SKULL_TEXTURE_AT};
 pub use tiles::{
-    BANNER_PATTERNS, SheetRect, TILE_BANNER_SLOTS, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, TileSheet,
-    font_widths, pack_sheet, tile_banner_rect,
+    BANNER_PATTERNS, SheetRect, TILE_BANNER_SLOTS, TILE_GLYPH_SLOTS, TILE_SHEET_HEIGHT,
+    TILE_SHEET_WIDTH, TileSheet, font_widths, pack_sheet, tile_banner_rect, tile_glyph_rect,
 };
 pub use unicode_font::{
     GLYPH_CELL, GLYPH_CELL_BYTES, GLYPH_COUNT, GLYPH_SIZES_PATH, GlyphSizes, glyph_cell,
     glyph_location, glyph_page_path, page_alpha,
 };
+pub use unicode_pages::UnicodeFont;
 
 const PARTICLE_TEXTURE: &str = "assets/minecraft/textures/particle/particles.png";
 const FOOTPRINT_TEXTURE: &str = "assets/minecraft/textures/particle/footprint.png";
@@ -60,7 +67,35 @@ pub const MAX_IMAGE_SIZE: u32 = 4096;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_VERSION_META_BYTES: u64 = 4 * 1024 * 1024;
 /// Entity texture folders whose files join the 1.21.11 block atlas.
-const ENTITY_TILE_DIRS: [&str; 2] = ["entity/chest/", "entity/bed/"];
+const ENTITY_TILE_DIRS: [&str; 10] = [
+    "entity/chest/",
+    "entity/bed/",
+    "entity/shulker/",
+    "entity/signs/",
+    "entity/signs/hanging/",
+    "entity/skeleton/",
+    "entity/zombie/",
+    "entity/creeper/",
+    "entity/piglin/",
+    "entity/player/wide/",
+];
+
+/// An entity texture twice as wide as it is tall (signs, skulls) gets transparent rows added
+/// below so it packs as a square tile; its pixels keep their place.
+fn square_entity_tile(image: Image) -> Image {
+    if image.width <= image.height
+        || image.width as usize * image.height as usize * 4 != image.rgba.len()
+    {
+        return image;
+    }
+    let mut rgba = image.rgba;
+    rgba.resize(image.width as usize * image.width as usize * 4, 0);
+    Image {
+        width: image.width,
+        height: image.width,
+        rgba,
+    }
+}
 
 const BLOCK_TEXTURE_DIRS: [&str; 2] = [
     "assets/minecraft/textures/blocks/",
@@ -443,7 +478,7 @@ impl VersionJar {
                 continue;
             };
             match decode_png(&self.read(name)?) {
-                Ok(image) => tiles.push((tile, image)),
+                Ok(image) => tiles.push((tile, square_entity_tile(image))),
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
         }
@@ -681,7 +716,45 @@ pub const GUI_BEACON: GuiSheet = container_sheet(
     GUI_WINDOWS_TOP,
 );
 
-pub const GUI_SHEETS: [GuiSheet; 23] = [
+const fn tile_sheet(path: &'static str, x: u32, y: u32) -> GuiSheet {
+    GuiSheet {
+        path,
+        x,
+        y,
+        size: 16,
+    }
+}
+
+/// Block textures behind the Achievements map, in the free row next to the font sheet (the last one under the statistics icons).
+pub const GUI_TILE_STONE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/stone.png", 144, 256);
+pub const GUI_TILE_DIRT: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/dirt.png", 160, 256);
+pub const GUI_TILE_SAND: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/sand.png", 176, 256);
+pub const GUI_TILE_BEDROCK: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/bedrock.png", 192, 256);
+pub const GUI_TILE_IRON_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/iron_ore.png", 208, 256);
+pub const GUI_TILE_COAL_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/coal_ore.png", 224, 256);
+pub const GUI_TILE_DIAMOND_ORE: GuiSheet =
+    tile_sheet("assets/minecraft/textures/blocks/diamond_ore.png", 240, 256);
+pub const GUI_TILE_REDSTONE_ORE: GuiSheet = tile_sheet(
+    "assets/minecraft/textures/blocks/redstone_ore.png",
+    256,
+    1152,
+);
+
+pub const GUI_SHEETS: [GuiSheet; 31] = [
+    GUI_TILE_STONE,
+    GUI_TILE_DIRT,
+    GUI_TILE_SAND,
+    GUI_TILE_BEDROCK,
+    GUI_TILE_IRON_ORE,
+    GUI_TILE_COAL_ORE,
+    GUI_TILE_DIAMOND_ORE,
+    GUI_TILE_REDSTONE_ORE,
     GUI_WIDGETS,
     GUI_ICONS,
     GUI_FONT,
@@ -878,9 +951,15 @@ impl VersionJar {
     /// (`textures/particle/<name>.png`), each scaled to its cell. A missing
     /// texture leaves its cell empty.
     pub fn particle_sprite_sheet(&mut self, cells: &[(usize, String)]) -> Image {
+        self.particle_sprite_sheet_rows(cells, 16)
+    }
+
+    /// Like `particle_sprite_sheet` for a sheet `rows` cells tall (16 wide).
+    pub fn particle_sprite_sheet_rows(&mut self, cells: &[(usize, String)], rows: usize) -> Image {
         const CELL: usize = 32;
         const SIDE: usize = CELL * 16;
-        let mut rgba = vec![0u8; SIDE * SIDE * 4];
+        let height_px = CELL * rows;
+        let mut rgba = vec![0u8; SIDE * height_px * 4];
         for (cell, name) in cells {
             let Ok(bytes) = self.read(&format!("assets/minecraft/textures/particle/{name}.png"))
             else {
@@ -890,7 +969,7 @@ impl VersionJar {
                 continue;
             };
             let (width, height) = (image.width as usize, image.height as usize);
-            if *cell >= 256 || image.rgba.len() != width * height * 4 {
+            if *cell >= 16 * rows || image.rgba.len() != width * height * 4 {
                 continue;
             }
             let (left, top) = (cell % 16 * CELL, cell / 16 * CELL);
@@ -904,7 +983,7 @@ impl VersionJar {
         }
         Image {
             width: SIDE as u32,
-            height: SIDE as u32,
+            height: height_px as u32,
             rgba,
         }
     }
@@ -917,6 +996,44 @@ fn parse_frame_ticks(meta: &[u8]) -> Option<u64> {
     let meta: serde_json::Value = serde_json::from_slice(meta).ok()?;
     let ticks = meta.get("animation")?.get("frametime")?.as_u64()?;
     Some(ticks.max(1))
+}
+
+/// The `frames` list of an animation, when every entry is a frame number (or `{"index": n}`).
+fn parse_frame_order(meta: &[u8]) -> Option<Vec<usize>> {
+    let meta: serde_json::Value = serde_json::from_slice(meta).ok()?;
+    let frames = meta.get("animation")?.get("frames")?.as_array()?;
+    let order: Option<Vec<usize>> = frames
+        .iter()
+        .map(|frame| {
+            frame
+                .as_u64()
+                .or_else(|| frame.get("index").and_then(serde_json::Value::as_u64))
+                .map(|n| n as usize)
+        })
+        .collect();
+    order.filter(|order| !order.is_empty())
+}
+
+/// `image` (a stack of square frames) with its frames in `order`; `None` if one is missing.
+fn reorder_frames(image: &Image, order: &[usize]) -> Option<Image> {
+    let side = image.width as usize;
+    if side == 0 || !(image.height as usize).is_multiple_of(side) {
+        return None;
+    }
+    let frames = image.height as usize / side;
+    let bytes = side * side * 4;
+    let mut rgba = Vec::with_capacity(order.len() * bytes);
+    for &n in order {
+        if n >= frames {
+            return None;
+        }
+        rgba.extend_from_slice(image.rgba.get(n * bytes..(n + 1) * bytes)?);
+    }
+    Some(Image {
+        width: image.width,
+        height: (order.len() * side) as u32,
+        rgba,
+    })
 }
 
 impl VersionJar {
@@ -957,6 +1074,14 @@ impl VersionJar {
             .ok()
             .and_then(|bytes| parse_frame_ticks(&bytes))
             .unwrap_or(1);
+        // `frames` lists the order the frames play in (fire_0 starts at frame 16, so its flames
+        // are half a cycle ahead of fire_1's): put them in that order.
+        let image = self
+            .read(&format!("{path}.mcmeta"))
+            .ok()
+            .and_then(|bytes| parse_frame_order(&bytes))
+            .and_then(|order| reorder_frames(&image, &order))
+            .unwrap_or(image);
         Some((image, frame_ticks))
     }
 
@@ -1118,6 +1243,23 @@ mod tests {
         );
         assert_eq!(parse_frame_ticks(br#"{"animation":{}}"#), None);
         assert_eq!(parse_frame_ticks(b"not json"), None);
+    }
+
+    #[test]
+    fn a_frame_list_reorders_the_strip() {
+        let order = parse_frame_order(br#"{"animation":{"frames":[1,{"index":0}]}}"#).unwrap();
+        assert_eq!(order, vec![1, 0]);
+        assert_eq!(parse_frame_order(br#"{"animation":{}}"#), None);
+        let mut rgba = vec![1u8; 4];
+        rgba.extend_from_slice(&[2u8; 4]);
+        let image = Image {
+            width: 1,
+            height: 2,
+            rgba,
+        };
+        let flipped = reorder_frames(&image, &order).unwrap();
+        assert_eq!(flipped.rgba, [2, 2, 2, 2, 1, 1, 1, 1]);
+        assert!(reorder_frames(&image, &[2]).is_none());
     }
 
     fn encode(

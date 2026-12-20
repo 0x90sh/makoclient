@@ -1789,13 +1789,26 @@ pub mod clientbound {
 
     use super::super::configuration::clientbound as config_cb;
     use super::super::containers::clientbound as containers_cb;
+    use super::super::debug::clientbound as debug_cb;
     use super::super::entities::clientbound as entity_cb;
     use super::super::hud::clientbound as hud_cb;
     use super::super::metadata::clientbound as meta_cb;
+    use super::super::recipe_book::clientbound as recipe_book_cb;
+    use super::super::screens::clientbound as screens_cb;
     use super::super::slot::clientbound as slot_cb;
 
     #[derive(Debug, Clone, PartialEq)]
     pub enum PlayPacket {
+        DebugBlockValue(Box<debug_cb::DebugBlockValue>),
+        DebugChunkValue(Box<debug_cb::DebugChunkValue>),
+        DebugEntityValue(Box<debug_cb::DebugEntityValue>),
+        DebugEvent(Box<debug_cb::DebugEvent>),
+        DebugSample(debug_cb::DebugSample),
+        GameTestHighlightPos(debug_cb::GameTestHighlightPos),
+        TagQuery(Box<debug_cb::TagQuery>),
+        TestInstanceBlockStatus(Box<debug_cb::TestInstanceBlockStatus>),
+        ProjectilePower(debug_cb::ProjectilePower),
+        CustomReportDetails(debug_cb::CustomReportDetails),
         BundleDelimiter,
         AcknowledgeBlockChange(entity_cb::AcknowledgeBlockChange),
         Animate(hud_cb::Animate),
@@ -1822,6 +1835,18 @@ pub mod clientbound {
         Cooldown(slot_cb::Cooldown),
         DamageEvent(Box<hud_cb::DamageEvent>),
         DeclareRecipes(Box<containers_cb::DeclareRecipes>),
+        MerchantOffers(Box<slot_cb::MerchantOffers>),
+        RecipeBookAdd(Box<recipe_book_cb::RecipeBookAdd>),
+        OpenSignEditor(screens_cb::OpenSignEditor),
+        OpenBook(screens_cb::OpenBook),
+        ShowDialog(Box<screens_cb::ShowDialog>),
+        ClearDialog,
+        ServerLinks(Box<screens_cb::ServerLinks>),
+        SelectAdvancementsTab(screens_cb::SelectAdvancementsTab),
+        UpdateAdvancements(Box<screens_cb::UpdateAdvancements>),
+        RecipeBookRemove(recipe_book_cb::RecipeBookRemove),
+        RecipeBookSettings(recipe_book_cb::RecipeBookSettings),
+        PlaceGhostRecipe(Box<recipe_book_cb::PlaceGhostRecipe>),
         DeleteChat(hud_cb::DeleteChat),
         Disconnect(Disconnect),
         DisguisedChat(Box<hud_cb::DisguisedChat>),
@@ -1982,6 +2007,63 @@ pub mod clientbound {
                 match containers_cb::DeclareRecipes::decode(payload) {
                     Ok(recipes) => PlayPacket::DeclareRecipes(Box::new(recipes)),
                     Err(_) => PlayPacket::Other(containers_cb::DeclareRecipes::ID),
+                }
+            }
+            // An offer list we cannot read only costs the trading screen, never the connection.
+            slot_cb::MerchantOffers::ID => match slot_cb::MerchantOffers::decode(payload) {
+                Ok(offers) => PlayPacket::MerchantOffers(Box::new(offers)),
+                Err(_) => PlayPacket::Other(slot_cb::MerchantOffers::ID),
+            },
+            // A screen packet we cannot read costs that screen, never the connection.
+            screens_cb::OpenSignEditor::ID => match screens_cb::OpenSignEditor::decode(payload) {
+                Ok(p) => PlayPacket::OpenSignEditor(p),
+                Err(_) => PlayPacket::Other(screens_cb::OpenSignEditor::ID),
+            },
+            screens_cb::OpenBook::ID => match screens_cb::OpenBook::decode(payload) {
+                Ok(p) => PlayPacket::OpenBook(p),
+                Err(_) => PlayPacket::Other(screens_cb::OpenBook::ID),
+            },
+            screens_cb::ShowDialog::ID => match screens_cb::ShowDialog::decode(payload) {
+                Ok(p) => PlayPacket::ShowDialog(Box::new(p)),
+                Err(_) => PlayPacket::Other(screens_cb::ShowDialog::ID),
+            },
+            screens_cb::ClearDialog::ID => match screens_cb::ClearDialog::decode(payload) {
+                Ok(_) => PlayPacket::ClearDialog,
+                Err(_) => PlayPacket::Other(screens_cb::ClearDialog::ID),
+            },
+            screens_cb::ServerLinks::ID => match screens_cb::ServerLinks::decode(payload) {
+                Ok(p) => PlayPacket::ServerLinks(Box::new(p)),
+                Err(_) => PlayPacket::Other(screens_cb::ServerLinks::ID),
+            },
+            screens_cb::SelectAdvancementsTab::ID => {
+                match screens_cb::SelectAdvancementsTab::decode(payload) {
+                    Ok(p) => PlayPacket::SelectAdvancementsTab(p),
+                    Err(_) => PlayPacket::Other(screens_cb::SelectAdvancementsTab::ID),
+                }
+            }
+            screens_cb::UpdateAdvancements::ID => {
+                match screens_cb::UpdateAdvancements::decode(payload) {
+                    Ok(p) => PlayPacket::UpdateAdvancements(Box::new(p)),
+                    Err(_) => PlayPacket::Other(screens_cb::UpdateAdvancements::ID),
+                }
+            }
+            // The book only costs the player its recipe list, never the connection.
+            recipe_book_cb::RecipeBookAdd::ID => {
+                match recipe_book_cb::RecipeBookAdd::decode(payload) {
+                    Ok(add) => PlayPacket::RecipeBookAdd(Box::new(add)),
+                    Err(_) => PlayPacket::Other(recipe_book_cb::RecipeBookAdd::ID),
+                }
+            }
+            recipe_book_cb::RecipeBookRemove::ID => {
+                PlayPacket::RecipeBookRemove(recipe_book_cb::RecipeBookRemove::decode(payload)?)
+            }
+            recipe_book_cb::RecipeBookSettings::ID => {
+                PlayPacket::RecipeBookSettings(recipe_book_cb::RecipeBookSettings::decode(payload)?)
+            }
+            recipe_book_cb::PlaceGhostRecipe::ID => {
+                match recipe_book_cb::PlaceGhostRecipe::decode(payload) {
+                    Ok(ghost) => PlayPacket::PlaceGhostRecipe(Box::new(ghost)),
+                    Err(_) => PlayPacket::Other(recipe_book_cb::PlaceGhostRecipe::ID),
                 }
             }
             hud_cb::DeleteChat::ID => PlayPacket::DeleteChat(hud_cb::DeleteChat::decode(payload)?),
@@ -2197,6 +2279,52 @@ pub mod clientbound {
             entity_cb::VehicleMove::ID => {
                 PlayPacket::VehicleMove(entity_cb::VehicleMove::decode(payload)?)
             }
+            debug_cb::DebugBlockValue::ID => match debug_cb::DebugBlockValue::decode(payload) {
+                Ok(p) => PlayPacket::DebugBlockValue(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugBlockValue::ID),
+            },
+            debug_cb::DebugChunkValue::ID => match debug_cb::DebugChunkValue::decode(payload) {
+                Ok(p) => PlayPacket::DebugChunkValue(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugChunkValue::ID),
+            },
+            debug_cb::DebugEntityValue::ID => match debug_cb::DebugEntityValue::decode(payload) {
+                Ok(p) => PlayPacket::DebugEntityValue(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugEntityValue::ID),
+            },
+            debug_cb::DebugEvent::ID => match debug_cb::DebugEvent::decode(payload) {
+                Ok(p) => PlayPacket::DebugEvent(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugEvent::ID),
+            },
+            debug_cb::DebugSample::ID => match debug_cb::DebugSample::decode(payload) {
+                Ok(p) => PlayPacket::DebugSample(p),
+                Err(_) => PlayPacket::Other(debug_cb::DebugSample::ID),
+            },
+            debug_cb::GameTestHighlightPos::ID => {
+                match debug_cb::GameTestHighlightPos::decode(payload) {
+                    Ok(p) => PlayPacket::GameTestHighlightPos(p),
+                    Err(_) => PlayPacket::Other(debug_cb::GameTestHighlightPos::ID),
+                }
+            }
+            debug_cb::TagQuery::ID => match debug_cb::TagQuery::decode(payload) {
+                Ok(p) => PlayPacket::TagQuery(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::TagQuery::ID),
+            },
+            debug_cb::TestInstanceBlockStatus::ID => {
+                match debug_cb::TestInstanceBlockStatus::decode(payload) {
+                    Ok(p) => PlayPacket::TestInstanceBlockStatus(Box::new(p)),
+                    Err(_) => PlayPacket::Other(debug_cb::TestInstanceBlockStatus::ID),
+                }
+            }
+            debug_cb::ProjectilePower::ID => match debug_cb::ProjectilePower::decode(payload) {
+                Ok(p) => PlayPacket::ProjectilePower(p),
+                Err(_) => PlayPacket::Other(debug_cb::ProjectilePower::ID),
+            },
+            debug_cb::CustomReportDetails::ID => {
+                match debug_cb::CustomReportDetails::decode(payload) {
+                    Ok(p) => PlayPacket::CustomReportDetails(p),
+                    Err(_) => PlayPacket::Other(debug_cb::CustomReportDetails::ID),
+                }
+            }
             id => PlayPacket::Other(id),
         })
     }
@@ -2298,6 +2426,9 @@ pub mod serverbound {
     pub const INPUT_SPRINT: u8 = 1 << 6;
 
     pub const CLIENT_COMMAND_RESPAWN: i32 = 0;
+    /// Client Status / Client Command action 1: ask for the statistics (Minecraft Wiki, Java
+    /// Edition protocol).
+    pub const CLIENT_COMMAND_REQUEST_STATS: i32 = 1;
     pub const CLIENT_COMMAND_STATS: i32 = 1;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3049,10 +3180,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn no_clientbound_play_id_is_skipped_and_hostile_bodies_never_panic() {
+        // Every id 0x00..=0x8a has a decoder; none comes back as `Other` for a body that
+        // is valid, and hostile bytes only ever give an error or `Other`.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for id in 0..=0x8ai32 {
+            for len in [0usize, 1, 2, 7, 33, 200] {
+                for _ in 0..40 {
+                    let mut bytes = Vec::new();
+                    write_var_int(&mut bytes, id);
+                    for _ in 0..len {
+                        bytes.push(next() as u8);
+                    }
+                    let _ = cb::decode(&bytes);
+                }
+            }
+        }
+        let decoded_ids = [0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x27, 0x79, 0x7c, 0x85, 0x86];
+        for id in decoded_ids {
+            let mut bytes = Vec::new();
+            write_var_int(&mut bytes, id);
+            // Even an empty body must be an error or `Other`, never a panic.
+            assert!(matches!(
+                cb::decode(&bytes),
+                Err(_) | Ok(PlayPacket::Other(_))
+            ));
+        }
+    }
+
+    #[test]
     fn unknown_play_packets_are_skipped_and_bad_ones_fail() {
         assert_eq!(
             cb::decode(&[0x1a, 1, 2, 3]).unwrap(),
             PlayPacket::Other(0x1a)
+        );
+        assert_eq!(
+            cb::decode(&[0x90, 1, 2, 3]).unwrap(),
+            PlayPacket::Other(0x90)
         );
         let mut long = cb::KeepAlive { id: 5 }.encode().unwrap();
         long.push(0);

@@ -644,6 +644,31 @@ impl ItemRegistry {
         Ok(Self { items, by_name })
     }
 
+    /// Builds a registry from `(name, max stack size, components)` in network id order.
+    pub fn from_listing(
+        listing: impl IntoIterator<Item = (String, i32, serde_json::Map<String, serde_json::Value>)>,
+    ) -> Self {
+        let mut items = Vec::new();
+        let mut by_name = FxHashMap::default();
+        for (name, max_stack_size, components) in listing {
+            by_name.insert(name.clone(), items.len() as u16);
+            items.push(ItemEntry {
+                short_name: strip_minecraft_prefix(&name).to_string(),
+                name,
+                max_stack_size,
+                max_damage: component_i64(&components, "minecraft:max_damage")
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0),
+                is_food: false,
+                is_equippable: components.contains_key("minecraft:equippable"),
+                is_damageable: components.contains_key("minecraft:max_damage"),
+                tool: None,
+                components,
+            });
+        }
+        Self { items, by_name }
+    }
+
     pub fn item(&self, index: u16) -> Option<&ItemEntry> {
         self.items.get(usize::from(index))
     }
@@ -669,6 +694,18 @@ impl ItemRegistry {
 
     pub fn item_count(&self) -> usize {
         self.items.len()
+    }
+
+    /// The item an item leaves behind when it is used up in a recipe (a
+    /// bucket for milk, a bowl for stew), from its `use_remainder` component.
+    pub fn use_remainder(&self, index: u16) -> Option<u16> {
+        let name = self
+            .item(index)?
+            .components
+            .get("minecraft:use_remainder")?
+            .get("id")?
+            .as_str()?;
+        self.index(name)
     }
 }
 
@@ -950,6 +987,8 @@ pub struct RegistryLookups {
     songs: Vec<JukeboxSong>,
     orders: FxHashMap<String, RegistryOrder>,
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
+    /// Highest level of each enchantment, by registry id, from the server's registry data.
+    enchantment_max_levels: Vec<i32>,
 }
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
@@ -996,7 +1035,23 @@ impl RegistryLookups {
         }
         let mut orders = FxHashMap::default();
         let mut songs = Vec::new();
+        let mut enchantment_max_levels = Vec::new();
         for registry in registries {
+            if registry.id == "minecraft:enchantment" {
+                for entry in &registry.entries {
+                    let max = entry
+                        .data
+                        .as_ref()
+                        .and_then(|data| data.get("max_level"))
+                        .and_then(|level| match level {
+                            Nbt::Int(v) => Some(*v),
+                            Nbt::Byte(v) => Some(i32::from(*v)),
+                            Nbt::Short(v) => Some(i32::from(*v)),
+                            _ => None,
+                        });
+                    enchantment_max_levels.push(max.unwrap_or(1));
+                }
+            }
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
             }
@@ -1046,7 +1101,31 @@ impl RegistryLookups {
             songs,
             orders,
             tags: tag_map,
+            enchantment_max_levels,
         })
+    }
+
+    /// Replaces the names of one registry, in id order. The dev shot harness uses it to give a
+    /// hosted world the whole entity type list, which the small integrated server does not send.
+    pub fn set_names(&mut self, registry: &str, names: &[String]) {
+        let order = RegistryOrder {
+            names: names.iter().map(|n| n.as_str().into()).collect(),
+            by_name: names
+                .iter()
+                .enumerate()
+                .map(|(id, n)| (n.as_str().into(), id as u32))
+                .collect(),
+        };
+        self.orders.insert(registry.to_string(), order);
+    }
+
+    /// Sets the contents of one tag (registry ids, in the tag's order). The dev shot harness
+    /// uses it to give a hosted world the tags the small integrated server does not send.
+    pub fn set_tag(&mut self, registry: &str, tag: &str, ids: &[i32]) {
+        self.tags
+            .entry(registry.to_string())
+            .or_default()
+            .insert(tag.to_string(), ids.into());
     }
 
     pub fn entries(&self, registry: &str) -> usize {
@@ -1074,6 +1153,13 @@ impl RegistryLookups {
                     .copied()
             })
         }
+    }
+
+    /// The highest level of enchantment `id`, if the server sent it.
+    pub fn enchantment_max_level(&self, id: i32) -> Option<i32> {
+        self.enchantment_max_levels
+            .get(usize::try_from(id).ok()?)
+            .copied()
     }
 
     pub fn item_name(&self, id: i32) -> Option<&str> {
@@ -1306,6 +1392,27 @@ mod tests {
             ReportNames::from_registries_report(gap, &[REGISTRY_ITEM]),
             Err(RegistryError::ProtocolIdOutOfRange(4))
         ));
+    }
+
+    #[test]
+    fn use_remainder_names_the_item_left_behind() {
+        let reg = ItemRegistry::from_items_report(
+            br#"{
+                "minecraft:bucket": {},
+                "minecraft:milk_bucket": {"components": {"minecraft:use_remainder": {"count": 1, "id": "minecraft:bucket"}}},
+                "minecraft:lost": {"components": {"minecraft:use_remainder": {"id": "minecraft:nothing"}}},
+                "minecraft:stick": {}
+            }"#,
+        )
+        .unwrap();
+        let id = |name| reg.index(name).unwrap();
+        assert_eq!(
+            reg.use_remainder(id("minecraft:milk_bucket")),
+            Some(id("minecraft:bucket"))
+        );
+        assert_eq!(reg.use_remainder(id("minecraft:stick")), None);
+        assert_eq!(reg.use_remainder(id("minecraft:lost")), None);
+        assert_eq!(reg.use_remainder(999), None);
     }
 
     #[test]

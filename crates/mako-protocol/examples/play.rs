@@ -77,6 +77,7 @@ fn main() -> ExitCode {
                 dimension_type = r.spawn.dimension_type;
                 println!("respawn: dimension {}", r.spawn.dimension);
             }
+            Ok(PlayEvent::Ping(_)) => {}
             Ok(PlayEvent::Reconfigured) => println!("reconfigured"),
             Ok(
                 PlayEvent::BlockUpdate(_)
@@ -180,7 +181,19 @@ fn main() -> ExitCode {
                 | PlayEvent::PlayerLookAt(_)
                 | PlayEvent::TrackedWaypoint(_)
                 | PlayEvent::MapItemData(_)
-                | PlayEvent::DeclareRecipes(_),
+                | PlayEvent::DeclareRecipes(_)
+                | PlayEvent::MerchantOffers(_)
+                | PlayEvent::RecipeBookAdd(_)
+                | PlayEvent::RecipeBookRemove(_)
+                | PlayEvent::RecipeBookSettings(_)
+                | PlayEvent::PlaceGhostRecipe(_)
+                | PlayEvent::OpenSignEditor(_)
+                | PlayEvent::OpenBook(_)
+                | PlayEvent::ShowDialog(_)
+                | PlayEvent::ClearDialog
+                | PlayEvent::ServerLinks(_)
+                | PlayEvent::SelectAdvancementsTab(_)
+                | PlayEvent::UpdateAdvancements(_),
             ) => {}
             Ok(PlayEvent::Other(id)) => *other.entry(id).or_default() += 1,
             Err(e) => {

@@ -1,0 +1,46 @@
+{
+ "name": "scale_2_fall",
+ "start": {
+  "x": 0.5,
+  "y": 14.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "attrs": true,
+ "fall": true,
+ "swim": true,
+ "camera_eye": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "attribute": {
+    "name": "scale",
+    "uuid": "s2",
+    "amount": 1.0,
+    "operation": "add_value"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

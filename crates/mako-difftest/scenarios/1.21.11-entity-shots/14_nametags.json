@@ -1,0 +1,85 @@
+{
+ "name": "nametags",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "team add red",
+    "team modify red color red",
+    "team add blue",
+    "team modify blue color aqua",
+    "team modify blue prefix {\"text\":\"[B] \",\"color\":\"blue\"}",
+    "team modify blue suffix {\"text\":\" *\",\"color\":\"yellow\"}",
+    "summon minecraft:armor_stand -4.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Stand\",CustomNameVisible:1b}",
+    "summon minecraft:husk -2 4 5.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Zed\",CustomNameVisible:1b}",
+    "summon minecraft:pig 0.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Hidden pig\"}",
+    "summon minecraft:armor_stand 2.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Reddy\",CustomNameVisible:1b,Tags:[\"red\"]}",
+    "summon minecraft:husk 5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:{text:\"Bluey\",bold:true},CustomNameVisible:1b,Tags:[\"blue\"]}",
+    "summon minecraft:pig -3 4 9.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Far Pig\",CustomNameVisible:1b}",
+    "summon minecraft:cow 3.5 4 9.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Farmer Cow\",CustomNameVisible:1b,Tags:[\"red\"]}",
+    "team join red @e[tag=red]",
+    "team join blue @e[tag=blue]"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "team modify red nametagVisibility never",
+    "team modify blue nametagVisibility hideForOtherTeams"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "team join blue @e[type=minecraft:cow]",
+    "team modify blue nametagVisibility always",
+    "team modify red nametagVisibility always"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "team remove red",
+  "team remove blue"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ]
+}

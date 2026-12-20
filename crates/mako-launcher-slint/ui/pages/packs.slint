@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, ThemeArt, Shade } from "../theme.slint";
 import { Button, Dropdown, ListItem, ListNote, ListRow, PageToast, SearchBox } from "../list.slint";
 
 /// What the Packs page shows and asks for. Rust sets the properties (`src/pages/packs.rs`) and handles the callbacks.
@@ -43,22 +43,32 @@ export component PacksPage inherits Rectangle {
             padding-bottom: 1.5 * Theme.rem;
             spacing: 1.5 * Theme.rem;
 
-            VerticalLayout {
-                spacing: 0.5 * Theme.rem;
+            HorizontalLayout {
+                alignment: start;
 
-                Text {
-                    text: "Resource packs";
-                    color: Theme.text;
-                    font-family: Theme.brand-font;
-                    font-size: 1.75 * Theme.rem;
-                    font-weight: Theme.semibold;
-                    accessible-role: text;
-                }
-                Text {
-                    text: "Packs for 1.8.9 from Modrinth. Turn them on in the game under Options, Resource Packs.";
-                    color: Theme.muted;
-                    font-size: 0.9375 * Theme.rem;
-                    wrap: word-wrap;
+                Shade {
+                    dark: ThemeArt.header-dark;
+                    strength: ThemeArt.header-scrim;
+                    inset: true;
+
+                    VerticalLayout {
+                        spacing: 0.5 * Theme.rem;
+
+                        Text {
+                            text: "Resource packs";
+                            color: ThemeArt.header.text;
+                            font-family: Theme.brand-font;
+                            font-size: 1.75 * Theme.rem;
+                            font-weight: Theme.semibold;
+                            accessible-role: text;
+                        }
+                        Text {
+                            text: "Packs for 1.8.9 from Modrinth.";
+                            color: ThemeArt.header.muted;
+                            font-size: 0.9375 * Theme.rem;
+                            wrap: word-wrap;
+                        }
+                    }
                 }
             }
 
@@ -103,10 +113,21 @@ export component PacksPage inherits Rectangle {
                 }
             }
 
-            if PacksState.count-text != "": Text {
-                text: PacksState.count-text;
-                color: Theme.muted;
-                font-size: 0.8125 * Theme.rem;
+            if PacksState.count-text != "": HorizontalLayout {
+                alignment: start;
+
+                Shade {
+                    dark: ThemeArt.body-dark;
+                    strength: ThemeArt.body-scrim;
+                    pad-y: 0.125 * Theme.rem;
+                    inset: true;
+
+                    Text {
+                        text: PacksState.count-text;
+                        color: ThemeArt.body.muted;
+                        font-size: 0.8125 * Theme.rem;
+                    }
+                }
             }
             if PacksState.note != "": ListNote {
                 text: PacksState.note;
@@ -132,11 +153,17 @@ export component PacksPage inherits Rectangle {
                     enabled: PacksState.has-prev;
                     clicked => { PacksState.previous(); }
                 }
-                Text {
-                    text: PacksState.page-text;
-                    color: Theme.muted;
-                    font-size: 0.875 * Theme.rem;
-                    vertical-alignment: center;
+                Shade {
+                    dark: ThemeArt.body-dark;
+                    strength: ThemeArt.body-scrim;
+                    pad-y: 0px;
+
+                    Text {
+                        text: PacksState.page-text;
+                        color: ThemeArt.body.muted;
+                        font-size: 0.875 * Theme.rem;
+                        vertical-alignment: center;
+                    }
                 }
                 Button {
                     label: "Next";
@@ -145,11 +172,21 @@ export component PacksPage inherits Rectangle {
                 }
             }
 
-            Text {
-                text: "Packs come from Modrinth and belong to their authors. Check each pack's license before you share it.";
-                color: Theme.muted;
-                font-size: 0.875 * Theme.rem;
-                wrap: word-wrap;
+            HorizontalLayout {
+                alignment: start;
+
+                Shade {
+                    dark: ThemeArt.body-dark;
+                    strength: ThemeArt.body-scrim;
+                    inset: true;
+
+                    Text {
+                        text: "From Modrinth. Check a pack's license before sharing it.";
+                        color: ThemeArt.body.muted;
+                        font-size: 0.875 * Theme.rem;
+                        wrap: word-wrap;
+                    }
+                }
             }
         }
     }

@@ -1,0 +1,150 @@
+{
+ "name": "water_mix",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:snowball",
+   "count": 4
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:splash_potion",
+   "count": 4
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:arrow",
+   "count": 64
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:loyalty",
+     "level": 2
+    }
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    2,
+    6
+   ],
+   "to": [
+    8,
+    2,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    6
+   ],
+   "to": [
+    8,
+    4,
+    60
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 8
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 8
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 8
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "pitch": 15,
+   "slot": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 15
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 15
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "pitch": 12,
+   "slot": 2
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": 12
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": 12
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "pitch": 25,
+   "slot": 4
+  },
+  {
+   "ticks": 15,
+   "keys": "U",
+   "pitch": 25
+  },
+  {
+   "ticks": 140,
+   "keys": "",
+   "pitch": 25
+  }
+ ]
+}

@@ -27,6 +27,8 @@ struct VertexOut {
     @location(2) rel: vec3<f32>,
 };
 
+const HURT_MIX: f32 = 0.3;
+
 fn fog_factor(distance: f32) -> f32 {
     if fog.eye_start.w < 0.0 {
         return 1.0 - exp(-fog.color_end.w * distance);
@@ -51,10 +53,28 @@ fn vs_main(v: VertexIn) -> VertexOut {
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
-    if (texel.a * v.color.a < 0.1) {
+    let alpha = abs(v.color.a);
+    if (texel.a * alpha < 0.1) {
         discard;
     }
-    let shaded = texel.rgb * v.color.rgb;
+    // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.
+    let flash = select(0.0, clamp(fog.hit.w * HURT_MIX, 0.0, 1.0), v.color.a < 0.0);
+    let shaded = mix(texel.rgb, fog.hit.rgb, flash) * v.color.rgb;
     let f = fog_factor(length(v.rel));
-    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), texel.a * v.color.a);
+    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), texel.a * alpha);
+}
+
+// The enchantment glint: v.uv holds glint tiles (turned and scrolled on the CPU), v.color.xy the
+// sheet position of the glint texture. Two layers are added onto what is behind them.
+const GLINT_TILE: vec2<f32> = vec2<f32>(64.0 / 2048.0, 64.0 / 3072.0);
+// Fitted to the real 1.21.11 thrown trident frames (`projectile-shots`: the glint adds (21, 13, 48) to the
+// trident colours on average over four frames, ours with the 1.8.9 tint (0.5, 0.25, 0.8) added (22, 10, 111); fitted by rendering again, the masks make it not linear).
+const GLINT_TINT: vec3<f32> = vec3<f32>(0.48, 0.31, 0.45);
+
+@fragment
+fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSampleLevel(sheet, sheet_sampler, v.color.xy + fract(v.uv) * GLINT_TILE, 0.0);
+    let c = texel.rgb * GLINT_TINT;
+    let f = fog_factor(length(v.rel));
+    return vec4<f32>(c * c * (1.0 - f), 1.0);
 }

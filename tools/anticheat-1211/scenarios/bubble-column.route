@@ -1,0 +1,22 @@
+# Ride a bubble column up (soul sand) and down (magma) in the pool, swim out sideways at the top.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode creative Bot
+3
+chat /setblock 210 63 30 soul_sand
+chat /setblock 214 63 30 magma_block
+20
+chat /gamemode survival Bot
+chat /effect give Bot minecraft:resistance 100000 4 true
+chat /tp Bot 210.5 64 30.5 -90 0
+100
+10 jump
+30 forward
+chat /tp Bot 214.5 66 30.5 -90 0
+80
+10 forward
+chat /setblock 210 63 30 water
+chat /setblock 214 63 30 water
+20

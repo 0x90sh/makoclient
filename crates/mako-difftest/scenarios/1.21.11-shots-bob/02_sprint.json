@@ -1,0 +1,44 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "bob_view": true,
+ "name": "02_sprint",
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "WR",
+   "screenshot": "s14"
+  },
+  {
+   "ticks": 4,
+   "keys": "WR",
+   "screenshot": "s18"
+  }
+ ]
+}

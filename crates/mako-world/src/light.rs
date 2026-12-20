@@ -315,7 +315,41 @@ impl World {
     }
 
     pub fn sky_light_at(&self, x: i32, y: i32, z: i32) -> u8 {
+        if let Some(level) = self.absent_section_sky(x, y, z) {
+            return level;
+        }
         self.light_cell(Layer::Sky, [x, y, z]).unwrap_or(0)
+    }
+
+    /// Sky light of a cell whose section was never sent. The real client reads 15 there when
+    /// no light-blocking block stands above the cell in its column and 0 when one does
+    /// (measured with `scenarios/1.8.9-light`), so the underside of an island over the void
+    /// is dark. `None` when the cell is in a section that exists, or its column is not loaded.
+    pub fn absent_section_sky(&self, x: i32, y: i32, z: i32) -> Option<u8> {
+        if self.skyless || !(0..WORLD_HEIGHT).contains(&y) {
+            return None;
+        }
+        let column = self.columns.get(&ColumnPos {
+            x: x >> 4,
+            z: z >> 4,
+        })?;
+        let sy = (y >> 4) as usize;
+        if column.sections[sy].is_some() {
+            return None;
+        }
+        let tables = light_tables();
+        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        for section in column.sections[sy + 1..].iter().flatten() {
+            if section.is_empty() {
+                continue;
+            }
+            for ly in 0..SECTION_SIZE {
+                if tables.opacity(section.blocks()[Section::index(lx, ly, lz)]) > 0 {
+                    return Some(0);
+                }
+            }
+        }
+        Some(MAX_LIGHT)
     }
 
     pub fn block_light_at(&self, x: i32, y: i32, z: i32) -> u8 {
@@ -340,7 +374,11 @@ impl World {
                 let index = Section::index((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
                 (section.sky_light.get(index), section.block_light.get(index))
             }
-            None => (self.default_sky_light(), 0),
+            None => (
+                self.absent_section_sky(x, y, z)
+                    .unwrap_or(self.default_sky_light()),
+                0,
+            ),
         }
     }
 
@@ -842,6 +880,55 @@ mod tests {
         }
         fresh.compute_light();
         fresh
+    }
+
+    #[test]
+    fn a_bridge_placed_off_an_island_lights_like_a_full_relight() {
+        let mut world = flat_world(1, 60);
+        for x in -16..32 {
+            for z in 10..32 {
+                for y in 0..=60 {
+                    world.set_block(x, y, z, BlockState::AIR);
+                }
+            }
+        }
+        world.compute_light();
+        // Bridge out over the void, one block at a time, a second line beside it and a
+        // pillar on top, the way a player runs a bridge.
+        let mut steps = Vec::new();
+        for z in 10..24 {
+            steps.push([0, 60, z]);
+            if z % 3 == 0 {
+                steps.push([1, 60, z]);
+            }
+        }
+        steps.push([0, 61, 12]);
+        steps.push([0, 62, 12]);
+        steps.push([0, 60, 11]);
+        for &[x, y, z] in &steps {
+            lit(&mut world, x, y, z, STONE);
+            let fresh = rebuilt(&world, 1);
+            for cx in -16..32 {
+                for cz in -16..32 {
+                    for cy in 48..WORLD_HEIGHT {
+                        assert_eq!(
+                            (
+                                world.sky_light_at(cx, cy, cz),
+                                world.block_light_at(cx, cy, cz)
+                            ),
+                            (
+                                fresh.sky_light_at(cx, cy, cz),
+                                fresh.block_light_at(cx, cy, cz)
+                            ),
+                            "cell {cx} {cy} {cz} after placing at {x} {y} {z}"
+                        );
+                    }
+                }
+            }
+        }
+        // The cell right under the bridge is shaded only by that one block.
+        assert_eq!(world.sky_light_at(0, 59, 20), 14);
+        assert_eq!(world.sky_light_at(0, 61, 20), 15);
     }
 
     #[test]

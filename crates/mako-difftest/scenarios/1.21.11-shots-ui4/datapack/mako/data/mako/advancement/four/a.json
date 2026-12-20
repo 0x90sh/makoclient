@@ -1,0 +1,24 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:stone"
+  },
+  "title": {
+   "text": "A"
+  },
+  "description": {
+   "text": "B"
+  },
+  "frame": "task",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 0,
+  "y": 0
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "mako:four/root"
+}

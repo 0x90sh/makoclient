@@ -1,0 +1,57 @@
+[
+ {
+  "name": "accept",
+  "hash": "good",
+  "prompt": "Use the Mako test pack?",
+  "press": 0,
+  "pop": "one"
+ },
+ {
+  "name": "decline",
+  "hash": "good",
+  "press": 1
+ },
+ {
+  "name": "bad_hash",
+  "hash": "bad",
+  "press": 0
+ },
+ {
+  "name": "invalid_url",
+  "url": "bad",
+  "hash": "good",
+  "press": 0
+ },
+ {
+  "name": "forced_accept",
+  "hash": "good",
+  "forced": true,
+  "prompt": "Required",
+  "press": 0,
+  "pop": "all"
+ },
+ {
+  "name": "forced_decline",
+  "hash": "good",
+  "forced": true,
+  "press": 1
+ },
+ {
+  "name": "forced_bad_hash",
+  "hash": "bad",
+  "forced": true,
+  "press": 0
+ },
+ {
+  "name": "no_hash",
+  "hash": "none",
+  "press": 0,
+  "pop": "one"
+ },
+ {
+  "name": "forced_invalid_url",
+  "url": "bad",
+  "forced": true,
+  "press": 0
+ }
+]

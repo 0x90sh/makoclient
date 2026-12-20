@@ -98,7 +98,7 @@ else
   [[ "$channel" == "STABLE" ]] || { echo "latest Paper $mc build is $channel, not STABLE" >&2; exit 1; }
   lock="$(printf '%s' "$build" | jq --arg mc "$mc" --arg ch "$grim_channel" '{minecraft: $mc, grim_channel: $ch, paper: {build: .id, filename: .downloads["server:default"].name, url: .downloads["server:default"].url, sha256: .downloads["server:default"].checksums.sha256}, plugins: []}')"
   slugs=(grimac viaversion viabackwards viarewind)
-  [[ "$mc" == 1.8.* ]] && slugs=(grimac)
+  [[ "$mc" == 1.8.* || "$mc" == 1.21.11 ]] && slugs=(grimac)
   for slug in "${slugs[@]}"; do
     versions="$(fetch "https://api.modrinth.com/v2/project/$slug/version?loaders=%5B%22paper%22%5D&game_versions=%5B%22$mc%22%5D")"
     if [[ "$slug" == grimac ]]; then

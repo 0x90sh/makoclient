@@ -1,0 +1,224 @@
+{
+ "name": "mannequin_walk_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    16,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:mannequin 5.5 4 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"m\"],hide_description:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.7 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 9,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.9 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "tp @e[tag=m,limit=1] 6.1 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "tp @e[tag=m,limit=1] 6.3 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp @e[tag=m,limit=1] 6.5 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "tp @e[tag=m,limit=1] 6.7 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "tp @e[tag=m,limit=1] 6.9 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "tp @e[tag=m,limit=1] 7.1 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp @e[tag=m,limit=1] 7.3 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "tp @e[tag=m,limit=1] 7.5 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "tp @e[tag=m,limit=1] 7.7 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "tp @e[tag=m,limit=1] 7.9 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @e[tag=m,limit=1] 8.1 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "tp @e[tag=m,limit=1] 8.3 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp @e[tag=m,limit=1] 8.5 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "tp @e[tag=m,limit=1] 8.7 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp @e[tag=m,limit=1] 8.9 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp @e[tag=m,limit=1] 9.1 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "tp @e[tag=m,limit=1] 9.3 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "tp @e[tag=m,limit=1] 9.5 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp @e[tag=m,limit=1] 9.7 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "tp @e[tag=m,limit=1] 9.9 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp @e[tag=m,limit=1] 10.1 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp @e[tag=m,limit=1] 10.3 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp @e[tag=m,limit=1] 10.5 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tp @e[tag=m,limit=1] 10.7 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp @e[tag=m,limit=1] 10.9 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "tp @e[tag=m,limit=1] 11.1 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp @e[tag=m,limit=1] 11.3 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp @e[tag=m,limit=1] 11.5 4 5.5 0 0"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true
+}

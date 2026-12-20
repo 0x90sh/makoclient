@@ -1,0 +1,13 @@
+# W-tap combo: hit while sprinting, release forward for 2 ticks, sprint again.
+# target: follow
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+repeat 14
+1 forward sprint aim=player lclick
+2 aim=player
+7 forward sprint aim=player
+end

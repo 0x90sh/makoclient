@@ -21,6 +21,7 @@ mako-world-v774.workspace = true
 thiserror.workspace = true
 wgpu.workspace = true
 fontdue.workspace = true
+zip.workspace = true
 mako-sysmem.workspace = true
 
 [dev-dependencies]
@@ -32,6 +33,10 @@ wgpu = { workspace = true, features = ["noop"] }
 [[bench]]
 name = "mesher"
 harness = false
+
+[features]
+# Fit hooks for debug and CI shot builds (`v774::dev_pose`); never in release builds.
+dev = []
 
 [lints]
 workspace = true

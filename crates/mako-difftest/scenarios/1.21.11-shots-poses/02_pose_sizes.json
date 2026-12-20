@@ -1,0 +1,49 @@
+{
+ "name": "pose_sizes",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "swim_amounts": true,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mannequin -3 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,pose:\"standing\"}",
+    "summon minecraft:mannequin -1 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,pose:\"crouching\"}",
+    "summon minecraft:mannequin 1 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,pose:\"swimming\"}",
+    "summon minecraft:mannequin 3 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,pose:\"fall_flying\"}",
+    "summon minecraft:mannequin 5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,pose:\"crouching\",attributes:[{id:\"minecraft:scale\",base:2.0d}]}",
+    "summon minecraft:mannequin 7 4 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],hide_description:1b,pose:\"standing\",attributes:[{id:\"minecraft:scale\",base:0.5d}]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

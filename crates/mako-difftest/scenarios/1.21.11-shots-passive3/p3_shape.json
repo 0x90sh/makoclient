@@ -1,0 +1,680 @@
+{
+ "name": "p3_shape",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    16,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    -1
+   ],
+   "to": [
+    16,
+    12,
+    30
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "events": [
+  {
+   "tick": 40,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 243,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],HasLeftHorn:0b}"
+   ]
+  },
+  {
+   "tick": 343,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
+   ]
+  },
+  {
+   "tick": 440,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],HasLeftHorn:0b}"
+   ]
+  },
+  {
+   "tick": 443,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
+   ]
+  },
+  {
+   "tick": 540,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],HasLeftHorn:0b}"
+   ]
+  },
+  {
+   "tick": 543,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
+   ]
+  },
+  {
+   "tick": 640,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],HasRightHorn:0b}"
+   ]
+  },
+  {
+   "tick": 643,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
+   ]
+  },
+  {
+   "tick": 740,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],HasRightHorn:0b}"
+   ]
+  },
+  {
+   "tick": 743,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
+   ]
+  },
+  {
+   "tick": 840,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],HasRightHorn:0b}"
+   ]
+  },
+  {
+   "tick": 843,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
+   ]
+  },
+  {
+   "tick": 940,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],IsScreamingGoat:1b}"
+   ]
+  },
+  {
+   "tick": 943,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
+   ]
+  },
+  {
+   "tick": 1040,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],IsScreamingGoat:1b}"
+   ]
+  },
+  {
+   "tick": 1043,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
+   ]
+  },
+  {
+   "tick": 1140,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],IsScreamingGoat:1b}"
+   ]
+  },
+  {
+   "tick": 1143,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
+   ]
+  },
+  {
+   "tick": 1240,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:sniffer 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 1243,
+   "commands": [
+    "tp @e[type=minecraft:sniffer,x=0.5,y=4,z=6.0,distance=..2] 0.5 4 6.0 180 0"
+   ]
+  },
+  {
+   "tick": 1340,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:sniffer 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 1343,
+   "commands": [
+    "tp @e[type=minecraft:sniffer,x=0.5,y=4,z=6.0,distance=..2] 0.5 4 6.0 90 0"
+   ]
+  },
+  {
+   "tick": 1440,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:sniffer 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 1443,
+   "commands": [
+    "tp @e[type=minecraft:sniffer,x=0.5,y=4,z=6.0,distance=..2] 0.5 4 6.0 0 0"
+   ]
+  },
+  {
+   "tick": 1540,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mooshroom 0.5 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 1640,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mooshroom 0.5 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 1740,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mooshroom 0.5 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 1840,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mooshroom 0.5 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Type:\"brown\"}"
+   ]
+  },
+  {
+   "tick": 1940,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mooshroom 0.5 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Type:\"brown\"}"
+   ]
+  },
+  {
+   "tick": 2040,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:mooshroom 0.5 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],Type:\"brown\"}"
+   ]
+  },
+  {
+   "tick": 2140,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 2143,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 180 0"
+   ]
+  },
+  {
+   "tick": 2240,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 2243,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 90 0"
+   ]
+  },
+  {
+   "tick": 2340,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 2343,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 0 0"
+   ]
+  },
+  {
+   "tick": 2440,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],state:\"scared\"}"
+   ]
+  },
+  {
+   "tick": 2443,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 180 0"
+   ]
+  },
+  {
+   "tick": 2540,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],state:\"scared\"}"
+   ]
+  },
+  {
+   "tick": 2543,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 90 0"
+   ]
+  },
+  {
+   "tick": 2640,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],state:\"scared\"}"
+   ]
+  },
+  {
+   "tick": 2643,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 0 0"
+   ]
+  },
+  {
+   "tick": 2740,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:frog 0.5 4 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 2743,
+   "commands": [
+    "tp @e[type=minecraft:frog,x=0.5,y=4,z=2.5,distance=..2] 0.5 4 2.5 180 0"
+   ]
+  },
+  {
+   "tick": 2840,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:frog 0.5 4 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 2843,
+   "commands": [
+    "tp @e[type=minecraft:frog,x=0.5,y=4,z=2.5,distance=..2] 0.5 4 2.5 90 0"
+   ]
+  },
+  {
+   "tick": 2940,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:frog 0.5 4 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 2943,
+   "commands": [
+    "tp @e[type=minecraft:frog,x=0.5,y=4,z=2.5,distance=..2] 0.5 4 2.5 0 0"
+   ]
+  },
+  {
+   "tick": 3040,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:allay 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 3043,
+   "commands": [
+    "tp @e[type=minecraft:allay,x=0.5,y=4,z=3.0,distance=..2] 0.5 4 3.0 180 0"
+   ]
+  },
+  {
+   "tick": 3140,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:allay 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 3143,
+   "commands": [
+    "tp @e[type=minecraft:allay,x=0.5,y=4,z=3.0,distance=..2] 0.5 4 3.0 90 0"
+   ]
+  },
+  {
+   "tick": 3240,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:allay 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 3243,
+   "commands": [
+    "tp @e[type=minecraft:allay,x=0.5,y=4,z=3.0,distance=..2] 0.5 4 3.0 0 0"
+   ]
+  },
+  {
+   "tick": 3340,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:snow_golem 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 3440,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:snow_golem 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 3540,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:snow_golem 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 3640,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:snow_golem 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Pumpkin:0b}"
+   ]
+  },
+  {
+   "tick": 3740,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:snow_golem 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Pumpkin:0b}"
+   ]
+  },
+  {
+   "tick": 3840,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:snow_golem 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],Pumpkin:0b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_no_left_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_no_left_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_no_left_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_no_right_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_no_right_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_no_right_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_scream_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_scream_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "goat_scream_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "sniffer_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "sniffer_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "sniffer_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "mooshroom_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "mooshroom_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "mooshroom_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "mooshroom_brown_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "mooshroom_brown_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "mooshroom_brown_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "armadillo_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "armadillo_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "armadillo_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "armadillo_rolled_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "armadillo_rolled_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "armadillo_rolled_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "frog_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "frog_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "frog_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "allay_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "allay_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "allay_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "snow_golem_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "snow_golem_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "snow_golem_back"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "snow_golem_bare_front"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "snow_golem_bare_side"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "snow_golem_bare_back"
+  }
+ ]
+}

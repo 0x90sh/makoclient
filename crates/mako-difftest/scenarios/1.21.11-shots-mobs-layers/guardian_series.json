@@ -1,0 +1,84 @@
+{
+ "name": "guardian_series",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:guardian 0.5 4 4.0 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t07"
+  }
+ ]
+}

@@ -1,0 +1,86 @@
+{
+ "name": "stairs_top",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    5
+   ],
+   "state": "minecraft:stone_stairs[facing=south,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    9
+   ],
+   "to": [
+    2,
+    4,
+    9
+   ],
+   "state": "minecraft:stone_stairs[facing=north,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    12
+   ],
+   "to": [
+    2,
+    5,
+    12
+   ],
+   "state": "minecraft:stone_stairs[facing=south,half=top,shape=straight,waterlogged=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 45,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 40,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

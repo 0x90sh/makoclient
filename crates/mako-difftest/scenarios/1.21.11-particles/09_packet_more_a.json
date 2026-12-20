@@ -1,0 +1,55 @@
+{
+ "name": "packet_more_a",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.0,0.0],scale:1.0} -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:dust{color:[0.0,1.0,0.0],scale:2.0} -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:dust_color_transition{from_color:[1.0,0.0,0.0],to_color:[0.0,0.0,1.0],scale:1.0} -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:note 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:happy_villager 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:angry_villager 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:splash -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:end_rod -2.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:totem_of_undying -0.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:effect 1.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:instant_effect 3.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:entity_effect 5.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:witch -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:soul -2.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:soul_fire_flame -0.5 7.0 8.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ],
+ "dump_particle_types": true
+}

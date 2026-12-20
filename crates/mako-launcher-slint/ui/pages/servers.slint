@@ -1,6 +1,7 @@
 import { Theme, UiSound } from "../theme.slint";
+import { StudioPart, PickZone } from "../pick.slint";
 import { PlayState } from "play.slint";
-import { Pressable } from "../pressable.slint";
+import { Pressable, FocusTrap } from "../pressable.slint";
 
 export enum Reach { checking, online, offline }
 
@@ -91,6 +92,11 @@ component Btn inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { UiSound.click(); root.clicked(); }
         changed has-hover => { if self.has-hover { UiSound.hover(); } }
+    }
+
+    PickZone {
+        part: root.accent ? StudioPart.accent : StudioPart.buttons;
+        level: 3;
     }
 }
 
@@ -270,6 +276,11 @@ component ServerLine inherits Rectangle {
         enabled: !root.changes-locked;
         clicked => { root.remove(); }
     }
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
 }
 
 component Field inherits Rectangle {
@@ -334,14 +345,10 @@ component FormDialog inherits Rectangle {
 
     TouchArea { }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                ServersState.cancel-form();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        take-focus: false;
+        escape => {
+            ServersState.cancel-form();
         }
 
         panel := Rectangle {
@@ -421,16 +428,10 @@ component RemoveDialog inherits Rectangle {
 
     TouchArea { }
 
-    FocusScope {
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                ServersState.cancel-remove();
-                return accept;
-            }
-            reject
+    FocusTrap {
+        escape => {
+            ServersState.cancel-remove();
         }
-        init => { self.focus(); }
 
         panel := Rectangle {
             width: min(33 * Theme.rem - 1.5 * Theme.rem, root.width - 48px);
@@ -543,7 +544,7 @@ export component ServersPage inherits Rectangle {
             }
 
             Text {
-                text: "Servers you save here also show up in Multiplayer in the game.";
+                text: "Also shown in the game's Multiplayer.";
                 color: Theme.muted;
                 font-size: 0.9375 * Theme.rem;
             }
@@ -559,15 +560,6 @@ export component ServersPage inherits Rectangle {
                     font-size: 0.9375 * Theme.rem;
                     font-weight: Theme.semibold;
                     vertical-alignment: center;
-                }
-
-                Btn {
-                    x: parent.width - self.width;
-                    y: (parent.height - 1px - self.height) / 2;
-                    label: "Add server";
-                    icon: "M12 5v14M5 12h14";
-                    enabled: !ServersState.locked;
-                    clicked => { ServersState.add(); }
                 }
 
                 Rectangle {

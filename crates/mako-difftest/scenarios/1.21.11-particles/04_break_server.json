@@ -1,0 +1,81 @@
+{
+ "name": "break_server",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    3
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    3
+   ],
+   "to": [
+    -2,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_leaves"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "setblock 0 5 3 minecraft:air destroy",
+    "setblock 2 5 3 minecraft:air destroy",
+    "setblock -2 5 3 minecraft:air destroy"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,164 @@
+{
+ "name": "pig_walk_slow_updates",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    16,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:pig 5.5 4 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"m\"],Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 5.7 0 0"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 6.1 0 0"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 6.5 0 0"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 6.9 0 0"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 7.3 0 0"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 7.7 0 0"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 8.1 0 0"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 8.5 0 0"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 8.9 0 0"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 9.3 0 0"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 9.7 0 0"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 10.100000000000001 0 0"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 10.5 0 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 10.9 0 0"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 11.3 0 0"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 11.7 0 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 12.100000000000001 0 0"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 12.5 0 0"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 12.9 0 0"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp @e[tag=m,limit=1] 5.5 4 13.3 0 0"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 70,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true
+}

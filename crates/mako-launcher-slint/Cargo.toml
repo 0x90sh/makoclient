@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# Ctrl+V in the Theme Studio: a copied picture or picture file.
+arboard.workspace = true
 base64.workspace = true
 dirs = "7"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
@@ -21,19 +23,30 @@ mako-mods.workspace = true
 mako-sysmem.workspace = true
 mako-peakstone.workspace = true
 png.workspace = true
+# The system file chooser; on Linux through the XDG portal, so no GTK.
+rfd = "0.17.2"
 slint = { version = "1.19.1", default-features = false, features = [
     "std",
     "compat-1-2",
     "backend-winit",
+    "unstable-winit-030",
     "renderer-femtovg",
     "renderer-software",
     "software-renderer-path",
     "accessibility",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { workspace = true, features = ["wayland-data-control"] }
+
+[features]
+dev = ["mako-launcher-core/dev"]
+
 [dev-dependencies]
 serde_json.workspace = true
+sha2 = "0.11"
 tempfile = "3"
+zip.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true

@@ -1,0 +1,70 @@
+{
+ "name": "04_overlay",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "effect clear @a",
+    "setblock 0 4 0 minecraft:lava"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "setblock 0 4 0 minecraft:air"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "effect clear @a",
+  "setblock 0 4 0 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

@@ -1,0 +1,49 @@
+# Overworld, Nether, End and back with /execute in ... run tp, then a death in the Nether.
+# The server sends a Respawn for every dimension change; the client must reset the world, wait for
+# the new terrain, keep sending sane movement (Grim stays quiet) and come back to the overworld.
+# expect-log: respawn: dimension minecraft:the_nether
+# expect-log: respawn: dimension minecraft:the_end
+# expect-log: respawn: dimension minecraft:overworld
+# expect-log: terrain loaded
+chat /effect clear Bot
+3
+chat /gamemode survival Bot
+3
+chat /execute in minecraft:the_nether run forceload add 0 0 32 32
+60
+chat /execute in minecraft:the_nether run fill 0 99 0 31 105 31 stone hollow
+5
+chat /execute in minecraft:the_nether run kill @e[type=!minecraft:player,x=0,y=99,z=0,dx=32,dy=7,dz=32]
+5
+chat /execute in minecraft:the_end run forceload add 0 0 32 32
+60
+chat /execute in minecraft:the_end run fill 0 99 0 31 105 31 stone hollow
+5
+chat /execute in minecraft:the_end run kill @e[type=!minecraft:player,x=0,y=99,z=0,dx=32,dy=7,dz=32]
+5
+chat /effect give Bot minecraft:speed 1000 1 true
+5
+chat /execute in minecraft:the_nether run tp Bot 8.5 100 8.5 0 0
+60
+repeat 3
+10 forward sprint
+5 forward sprint jump
+end
+chat /execute in minecraft:the_end run tp Bot 8.5 100 8.5 0 0
+60
+repeat 3
+10 forward sprint
+5 forward sprint jump
+end
+chat /execute in minecraft:overworld run tp Bot 212.5 67 -40.5 90 0
+60
+repeat 3
+10 forward sprint
+5 forward sprint jump
+end
+chat /execute in minecraft:the_nether run tp Bot 8.5 100 8.5 0 0
+60
+10 forward
+chat /execute in minecraft:overworld run tp Bot 212.5 67 -40.5 90 0
+60
+10 forward sprint

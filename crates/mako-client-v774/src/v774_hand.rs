@@ -1,0 +1,509 @@
+//! The first-person hand of the 1.21.11 client: the right arm of the player
+//! skin, or the held item, at the vanilla hand position with the six-tick
+//! swing.
+
+use std::collections::HashMap;
+
+use glam::Mat4;
+use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
+use mako_render::first_person::{Bobbing, HandPose, HandUse};
+use mako_render::player_model::{ArmPose, PartKind};
+use mako_render::v774::hand::{arm_part_quads, arm_quads, display_matrix, held_quads};
+use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_world::SkinModel;
+
+const TICK_SECONDS: f32 = 0.05;
+const SWING_SECONDS: f32 = 6.0 * TICK_SECONDS;
+/// A swing may restart once it is half over.
+const RESTART_SECONDS: f32 = SWING_SECONDS / 2.0;
+
+/// The attack and use swing: progress 0 to 1 over six ticks.
+#[derive(Debug, Default)]
+pub struct Swing {
+    elapsed: Option<f32>,
+}
+
+impl Swing {
+    pub fn trigger(&mut self) {
+        if self.elapsed.is_none_or(|t| t >= RESTART_SECONDS) {
+            self.elapsed = Some(0.0);
+        }
+    }
+
+    pub fn advance(&mut self, dt: f32) {
+        if let Some(elapsed) = &mut self.elapsed {
+            *elapsed += dt;
+            if *elapsed >= SWING_SECONDS {
+                self.elapsed = None;
+            }
+        }
+    }
+
+    pub fn progress(&self) -> f32 {
+        self.elapsed
+            .map_or(0.0, |t| (t / SWING_SECONDS).clamp(0.0, 1.0))
+    }
+}
+
+/// The shield as a raised one is another model.
+const BOW: &str = "minecraft:bow";
+/// The stage models of a drawn bow: the item definition switches at 0.65 and 0.9 of a second of
+/// use (13 and 18 ticks).
+fn bow_stage(drawn: f32) -> &'static str {
+    if drawn >= 18.0 {
+        "minecraft:bow_pulling_2"
+    } else if drawn >= 13.0 {
+        "minecraft:bow_pulling_1"
+    } else {
+        "minecraft:bow_pulling_0"
+    }
+}
+const SHIELD: &str = "minecraft:shield";
+const SHIELD_RAISED: &str = "minecraft:shield_blocking";
+
+/// One hand's item and how far its hand is lowered.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HandItem<'a> {
+    pub name: Option<&'a str>,
+    /// How far the hand is lowered by the equip dip, 0 to 1.
+    pub lowered: f32,
+}
+
+/// What the hand needs to know each frame.
+pub struct HandScene<'a> {
+    pub main: HandItem<'a>,
+    pub off: HandItem<'a>,
+    pub skin: (u16, SkinModel),
+    pub brightness: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub bobbing: Bobbing,
+    /// View angle minus lagging angle in degrees: pitch, yaw.
+    pub sway: [f32; 2],
+    /// The hand an item is in use in (`true`: the off hand) and what the use looks like.
+    pub using: Option<(bool, HandUse)>,
+}
+
+/// A texture the renderer has to write into the entity sheet.
+pub struct HandUpload {
+    pub slot: u16,
+    pub size: [u32; 2],
+    pub rgba: Vec<u8>,
+}
+
+/// The display of a left-hand item: the same numbers mirrored (the left hand's own entry in the
+/// model, or the right hand's when it has none).
+fn left_display(sprite: &HeldSprite) -> ItemDisplay {
+    let mut display = sprite
+        .first_person_left
+        .unwrap_or(sprite.model.first_person);
+    display.translation[0] = -display.translation[0];
+    display.rotation[1] = -display.rotation[1];
+    display.rotation[2] = -display.rotation[2];
+    display
+}
+
+#[derive(Default)]
+pub struct Hand {
+    swings: [Swing; 2],
+    baked: HashMap<String, Option<HeldSprite>>,
+    uploaded: [Option<String>; 2],
+    quads: Vec<MobQuad>,
+}
+
+impl Hand {
+    /// Starts the swing of one hand.
+    pub fn swing(&mut self, off_hand: bool) {
+        self.swings[usize::from(off_hand)].trigger();
+    }
+
+    pub fn advance(&mut self, dt: f32) {
+        for swing in &mut self.swings {
+            swing.advance(dt);
+        }
+    }
+
+    /// Forgets the baked held items, so a resource reload bakes them again.
+    pub fn forget_items(&mut self) {
+        self.baked.clear();
+        self.uploaded = [None, None];
+    }
+
+    /// Fills `mesh` with the arms that hold a map and returns the matrix of the map's own
+    /// space (128 pixels, y up, z toward the viewer) and the off hand's atlas upload. With
+    /// `two_handed` (nothing in the off hand) both arms hold the map; otherwise the right arm
+    /// is bare under a smaller map and the off hand's item is drawn as usual.
+    pub fn fill_map(
+        &mut self,
+        scene: &HandScene<'_>,
+        two_handed: bool,
+        off_slot: u16,
+        mut bake: impl FnMut(&str) -> Option<HeldSprite>,
+        mesh: &mut EntityMeshV774,
+    ) -> (Mat4, Option<HandUpload>) {
+        mesh.clear();
+        self.quads.clear();
+        let pose = HandPose {
+            swing: self.swings[0].progress(),
+            pitch: scene.pitch,
+            bobbing: scene.bobbing,
+            lowered: scene.main.lowered,
+            sway: scene.sway,
+            ..HandPose::default()
+        };
+        let light = pose.light(scene.yaw);
+        let (slot, model) = scene.skin;
+        if !two_handed {
+            let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
+            self.quads.clear();
+            arm_quads(pose.arm(), model, true, light, &mut self.quads);
+            mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            return (pose.map_one_handed(), upload);
+        }
+        let arms = pose.map_arms();
+        for (matrix, part) in [
+            (arms.right, PartKind::RightArm),
+            (arms.left, PartKind::LeftArm),
+        ] {
+            arm_part_quads(
+                matrix,
+                model,
+                part,
+                ArmPose::Holding,
+                true,
+                light,
+                &mut self.quads,
+            );
+        }
+        mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+        (pose.map(), None)
+    }
+
+    /// Fills `mesh` with both hands and returns the held item atlases that have to be
+    /// (re)written. `bake` loads an item the first time it is held. The main hand's atlas goes
+    /// to `held_slots[0]`, the off hand's to `held_slots[1]`.
+    pub fn fill(
+        &mut self,
+        scene: &HandScene<'_>,
+        held_slots: [u16; 2],
+        mut bake: impl FnMut(&str) -> Option<HeldSprite>,
+        mesh: &mut EntityMeshV774,
+    ) -> [Option<HandUpload>; 2] {
+        mesh.clear();
+        let mut uploads = [None, None];
+        // The off hand first: it is drawn behind the main hand.
+        for hand in [1usize, 0] {
+            uploads[hand] = self.fill_side(scene, hand == 1, held_slots[hand], &mut bake, mesh);
+        }
+        uploads
+    }
+
+    fn fill_side(
+        &mut self,
+        scene: &HandScene<'_>,
+        off_hand: bool,
+        held_slot: u16,
+        bake: &mut impl FnMut(&str) -> Option<HeldSprite>,
+        mesh: &mut EntityMeshV774,
+    ) -> Option<HandUpload> {
+        let hand = usize::from(off_hand);
+        let side = if off_hand { scene.off } else { scene.main };
+        let using = scene
+            .using
+            .filter(|(in_off_hand, _)| *in_off_hand == off_hand)
+            .map(|(_, using)| using);
+        let pose = HandPose {
+            left: off_hand,
+            swing: self.swings[hand].progress(),
+            pitch: scene.pitch,
+            bobbing: scene.bobbing,
+            lowered: side.lowered,
+            sway: scene.sway,
+            using: using.unwrap_or_default(),
+            ..HandPose::default()
+        };
+        let light = pose.light(scene.yaw);
+        self.quads.clear();
+        let item = side.name.filter(|name| !name.is_empty());
+        // A raised shield is a different model from a carried one.
+        let item = match item {
+            Some(SHIELD) if using == Some(HandUse::Block) => Some(SHIELD_RAISED),
+            Some(BOW) => match using {
+                Some(HandUse::Bow { drawn }) => Some(bow_stage(drawn)),
+                _ => Some(BOW),
+            },
+            other => other,
+        };
+        if let Some(name) = item
+            && !self.baked.contains_key(name)
+        {
+            self.baked.insert(name.to_string(), bake(name));
+        }
+        let sprite = item
+            .and_then(|name| self.baked.get(name))
+            .and_then(Option::as_ref);
+        let Some(sprite) = sprite else {
+            // A bare main hand shows the arm; a bare off hand shows nothing.
+            if !off_hand {
+                let (slot, model) = scene.skin;
+                arm_quads(pose.arm(), model, true, light, &mut self.quads);
+                mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            }
+            return None;
+        };
+        let display = if off_hand {
+            left_display(sprite)
+        } else {
+            sprite.model.first_person
+        };
+        let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        held_quads(
+            matrix,
+            &sprite.model,
+            HELD_ATLAS as f32,
+            light,
+            &mut self.quads,
+        );
+        mesh.push(
+            &self.quads,
+            false,
+            held_slot,
+            [HELD_ATLAS; 2],
+            scene.brightness,
+            false,
+        );
+        let name = item?;
+        if self.uploaded[hand].as_deref() == Some(name) {
+            return None;
+        }
+        self.uploaded[hand] = Some(name.to_string());
+        Some(HandUpload {
+            slot: held_slot,
+            size: [sprite.atlas.width, sprite.atlas.height],
+            rgba: sprite.atlas.rgba.clone(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mako_assets::{HeldModel, HeldQuad, Image, ItemDisplay};
+
+    use super::*;
+
+    fn sprite() -> HeldSprite {
+        HeldSprite {
+            model: HeldModel {
+                quads: vec![HeldQuad {
+                    corners: [
+                        [0.0, 1.0, 0.5],
+                        [1.0, 1.0, 0.5],
+                        [1.0, 0.0, 0.5],
+                        [0.0, 0.0, 0.5],
+                    ],
+                    uv: [[1.0, 1.0], [17.0, 1.0], [17.0, 17.0], [1.0, 17.0]],
+                    normal: [0.0, 0.0, 1.0],
+                    tint: 255,
+                }],
+                block: false,
+                frame_turned: false,
+                third_person: ItemDisplay::default(),
+                first_person: ItemDisplay::default(),
+                head: ItemDisplay::default(),
+            },
+            special: None,
+            first_person_left: None,
+            atlas: Image {
+                width: HELD_ATLAS,
+                height: HELD_ATLAS,
+                rgba: vec![255; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
+            },
+        }
+    }
+
+    fn scene(item: Option<&str>) -> HandScene<'_> {
+        HandScene {
+            main: HandItem {
+                name: item,
+                lowered: 0.0,
+            },
+            off: HandItem::default(),
+            skin: (3, SkinModel::Classic),
+            brightness: 1.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            bobbing: Bobbing::default(),
+            sway: [0.0; 2],
+            using: None,
+        }
+    }
+
+    #[test]
+    fn a_swing_runs_six_ticks_and_ends() {
+        let mut swing = Swing::default();
+        assert_eq!(swing.progress(), 0.0);
+        swing.trigger();
+        swing.advance(0.15);
+        assert!((swing.progress() - 0.5).abs() < 1e-5);
+        swing.advance(0.14);
+        assert!(swing.progress() < 1.0 && swing.progress() > 0.9);
+        swing.advance(0.02);
+        assert_eq!(swing.progress(), 0.0);
+    }
+
+    #[test]
+    fn a_swing_restarts_only_after_its_half() {
+        let mut swing = Swing::default();
+        swing.trigger();
+        swing.advance(0.1);
+        swing.trigger();
+        assert!((swing.progress() - 0.1 / SWING_SECONDS).abs() < 1e-5);
+        swing.advance(0.06);
+        swing.trigger();
+        assert_eq!(swing.progress(), 0.0);
+    }
+
+    #[test]
+    fn an_empty_hand_draws_the_arm_with_its_sleeve() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let upload = hand.fill(
+            &scene(None),
+            [60, 61],
+            |_| panic!("nothing to bake"),
+            &mut mesh,
+        );
+        assert!(upload.iter().all(Option::is_none));
+        assert_eq!(mesh.quad_count(), 12);
+    }
+
+    #[test]
+    fn a_held_item_replaces_the_arm_and_uploads_its_atlas_once() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let [upload, off] = hand.fill(
+            &scene(Some("minecraft:stick")),
+            [60, 61],
+            |_| Some(sprite()),
+            &mut mesh,
+        );
+        let upload = upload.expect("first upload");
+        assert!(off.is_none());
+        assert_eq!(upload.slot, 60);
+        assert_eq!(upload.size, [HELD_ATLAS; 2]);
+        assert_eq!(mesh.quad_count(), 1);
+        let again = hand.fill(
+            &scene(Some("minecraft:stick")),
+            [60, 61],
+            |_| panic!("cached"),
+            &mut mesh,
+        );
+        assert!(again.iter().all(Option::is_none));
+        assert_eq!(mesh.quad_count(), 1);
+    }
+
+    #[test]
+    fn an_item_without_a_model_falls_back_to_the_arm() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        hand.fill(
+            &scene(Some("minecraft:chest")),
+            [60, 61],
+            |_| None,
+            &mut mesh,
+        );
+        assert_eq!(mesh.quad_count(), 12);
+    }
+
+    #[test]
+    fn a_new_held_item_bakes_once_and_reuploads_when_swapped_back() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let mut bakes = 0;
+        for item in [
+            "minecraft:stick",
+            "minecraft:bow",
+            "minecraft:stick",
+            "minecraft:stick",
+        ] {
+            hand.fill(
+                &scene(Some(item)),
+                [60, 61],
+                |_| {
+                    bakes += 1;
+                    Some(sprite())
+                },
+                &mut mesh,
+            );
+        }
+        assert_eq!(bakes, 2);
+    }
+
+    #[test]
+    fn a_skin_change_neither_bakes_nor_uploads_the_held_item() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        hand.fill(
+            &scene(Some("minecraft:stick")),
+            [60, 61],
+            |_| Some(sprite()),
+            &mut mesh,
+        );
+        let mut other = scene(Some("minecraft:stick"));
+        other.skin = (9, SkinModel::Slim);
+        let again = hand.fill(&other, [60, 61], |_| panic!("cached"), &mut mesh);
+        assert!(again.iter().all(Option::is_none));
+        // Without an item the new skin slot is used and nothing is baked.
+        let mut bare = scene(None);
+        bare.skin = (9, SkinModel::Slim);
+        let none = hand.fill(&bare, [60, 61], |_| panic!("nothing"), &mut mesh);
+        assert!(none.iter().all(Option::is_none));
+        assert_eq!(mesh.quad_count(), 12);
+    }
+
+    #[test]
+    fn the_off_hand_draws_its_item_in_its_own_slot_and_nothing_when_empty() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let mut scene = scene(Some("minecraft:stick"));
+        scene.off = HandItem {
+            name: Some("minecraft:torch"),
+            lowered: 0.0,
+        };
+        let [main, off] = hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
+        assert_eq!(main.map(|u| u.slot), Some(60));
+        assert_eq!(off.map(|u| u.slot), Some(61));
+        assert_eq!(mesh.quad_count(), 2);
+        scene.off = HandItem::default();
+        hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
+        assert_eq!(mesh.quad_count(), 1);
+    }
+
+    #[test]
+    fn a_raised_shield_is_baked_as_its_own_model() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let mut scene = scene(Some("minecraft:shield"));
+        let mut names = Vec::new();
+        hand.fill(
+            &scene,
+            [60, 61],
+            |name| {
+                names.push(name.to_string());
+                Some(sprite())
+            },
+            &mut mesh,
+        );
+        scene.using = Some((false, HandUse::Block));
+        hand.fill(
+            &scene,
+            [60, 61],
+            |name| {
+                names.push(name.to_string());
+                Some(sprite())
+            },
+            &mut mesh,
+        );
+        assert_eq!(names, ["minecraft:shield", "minecraft:shield_blocking"]);
+    }
+}

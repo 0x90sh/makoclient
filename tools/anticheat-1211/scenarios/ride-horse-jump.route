@@ -1,0 +1,27 @@
+# Ride a horse and let go of charged jumps while standing and while walking.
+# expect-log: steering mount on
+# expect-log: mount jump sent
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:horse]
+3
+chat /tp Bot 200.5 67 -140.5 -90 0
+30
+chat /summon minecraft:horse 200.5 67 -140.5 {Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
+30
+repeat 3
+12 jump
+30
+end
+repeat 3
+4 forward jump
+40 forward
+end
+60 forward jump
+30
+chat /kill @e[type=minecraft:horse]
+20

@@ -1,0 +1,49 @@
+{
+ "name": "33_crack_bottom_face",
+ "start": {
+  "x": 60.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    54,
+    3,
+    -6
+   ],
+   "to": [
+    66,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    60,
+    6,
+    0
+   ],
+   "to": [
+    60,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 52,
+   "keys": "L",
+   "screenshot": "s3"
+  }
+ ]
+}

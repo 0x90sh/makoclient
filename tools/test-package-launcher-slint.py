@@ -80,6 +80,48 @@ class Packaging(unittest.TestCase):
                          'usr/bin/mako-client'):
             self.assertIn(expected, entries)
 
+    def test_dev_linux_image_has_its_own_name_and_desktop_entry(self):
+        launcher = self.fake('launcher', b'\x7fELF launcher')
+        client = self.fake('client', b'\x7fELF client')
+        copy = self.dir / 'desktop-copy'
+        tool = self.dir / 'appimagetool'
+        tool.write_text(f'#!/bin/sh\ncp "$2/mako-launcher.desktop" "{copy}"\ncp "$2/AppRun" "$3"\n')
+        tool.chmod(0o755)
+        run('linux', '--launcher', launcher, '--client', client, '--arch', 'x86_64', '--appimagetool', tool,
+            '--dev', '--out', self.dir / 'out')
+        self.assertTrue((self.dir / 'out' / f'MakoClient-Dev-{VERSION}-linux-x86_64.AppImage').is_file())
+        self.assertFalse((self.dir / 'out' / f'MakoClient-{VERSION}-linux-x86_64.AppImage').exists())
+        lines = copy.read_text().splitlines()
+        self.assertIn('Name=Mako Launcher Dev', lines)
+        self.assertIn('Exec=mako-launcher', lines)
+
+    def test_dev_refuses_release(self):
+        launcher = self.fake('launcher', b'\x7fELF launcher')
+        client = self.fake('client', b'\x7fELF client')
+        for command in ('windows', 'linux'):
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                run(command, '--launcher', launcher, '--client', client, '--dev', '--release',
+                    '--out', self.dir / 'out')
+            self.assertIn('never published', raised.exception.stderr)
+
+    @unittest.skipUnless(shutil.which('makensis'), 'makensis is not installed')
+    def test_dev_windows_installer_and_zip_have_dev_names(self):
+        launcher = self.fake('launcher.exe', b'MZ launcher')
+        client = self.fake('client.exe', b'MZ client')
+        run('windows', '--launcher', launcher, '--client', client, '--arch', 'x64', '--dev',
+            '--out', self.dir / 'out')
+        name = f'MakoClient-Dev-{VERSION}-windows-x64'
+        self.assertGreater((self.dir / 'out' / f'{name}-setup.exe').stat().st_size, 10_000)
+        self.assertTrue((self.dir / 'out' / f'{name}.zip').is_file())
+
+    def test_dev_installer_never_touches_the_normal_install(self):
+        script = (ROOT / 'crates/mako-launcher-slint/packaging/windows/installer.nsi').read_text()
+        self.assertIn('!ifndef DEV\n; Removes the per-user', script)
+        self.assertIn('!ifndef DEV\n  Call RemoveOldInstall\n!endif', script)
+        self.assertEqual(script.count('taskkill'), 2)
+        self.assertIn('!ifndef DEV\n  ${If} $UpdateMode = 1\n    nsExec::Exec \'taskkill', script)
+        self.assertIn('!ifndef DEV\n  nsExec::Exec \'taskkill', script)
+
     def test_nsis_script_keeps_the_handover_contract(self):
         script = (ROOT / 'crates/mako-launcher-slint/packaging/windows/installer.nsi').read_text()
         for needle in ('InstallDir "$LOCALAPPDATA\\${PRODUCT}"', 'RequestExecutionLevel user',

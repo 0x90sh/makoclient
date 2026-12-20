@@ -2,7 +2,13 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
-use mako_assets::{SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, TileSheet, tile_banner_rect};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use mako_assets::{
+    Glyph, Image, SheetRect, TILE_GLYPH_SLOTS, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, TileSheet,
+    UnicodeFont, bold_offset, glyph_advance, glyph_for, tile_banner_rect, tile_glyph_rect,
+};
 use mako_world::item_data::PLAYER_SKULL;
 use mako_world::light::light_tables;
 use mako_world::mob_size;
@@ -11,7 +17,8 @@ use mako_world::{BlockState, TileData, TileKind, World, tiles::lid_rotation};
 
 pub const MAX_SIGN_WIDTH: f32 = 90.0;
 const SIGN_SCALE: f32 = 0.666_666_7;
-const TEXT_SCALE: f32 = 0.016_666_668 * SIGN_SCALE;
+// One sign pixel is 1/64 of the board scale: measured against the real client, 1/60 drew the text 7 % too big.
+const TEXT_SCALE: f32 = 0.015_625 * SIGN_SCALE;
 const BEAM_TOP: i32 = 256;
 const PIG: u8 = 90;
 const SPAWNER_MOB_SCALE: f32 = 0.4375;
@@ -24,6 +31,8 @@ const SWING_REACH: f32 = 0.01;
 const CLOTH_PIVOT: Vec3 = Vec3::new(0.0, -2.0, 0.0);
 const SHEET_W: f32 = TILE_SHEET_WIDTH as f32;
 const SHEET_H: f32 = TILE_SHEET_HEIGHT as f32;
+const PAGE_INSET: f32 = 0.02;
+const PAGE_HEIGHT: f32 = 7.99;
 const SIGN_TEXT_COLORS: [u32; 16] = [
     0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa, 0x555555,
     0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff,
@@ -233,15 +242,8 @@ impl SignStyle {
     }
 }
 
-fn glyph_code(c: char) -> u8 {
-    if (' '..='~').contains(&c) {
-        c as u8
-    } else {
-        b'?'
-    }
-}
-
-fn sign_line_fit(line: &str, widths: &[u8; 128]) -> (f32, usize) {
+/// Fits a sign line like the game's string trimming: the width of the part that fits the board and its byte end.
+fn sign_line_fit(line: &str, widths: &[u8; 256], unicode: Option<&UnicodeFont>) -> (f32, usize) {
     let mut style = SignStyle::default();
     let mut width = 0.0;
     let mut chars = line.char_indices();
@@ -252,7 +254,7 @@ fn sign_line_fit(line: &str, widths: &[u8; 128]) -> (f32, usize) {
             }
             continue;
         }
-        let advance = glyph_advance(widths, glyph_code(c), style.bold);
+        let advance = glyph_advance(glyph_for(c, unicode), widths, unicode, style.bold);
         if width + advance > MAX_SIGN_WIDTH + 1.0 {
             return (width, index);
         }
@@ -261,8 +263,44 @@ fn sign_line_fit(line: &str, widths: &[u8; 128]) -> (f32, usize) {
     (width, line.len())
 }
 
-fn glyph_advance(widths: &[u8; 128], code: u8, bold: bool) -> f32 {
-    f32::from(widths[usize::from(code & 127)]) + if bold { 2.0 } else { 1.0 }
+/// Sheet slots of the unicode page glyphs already uploaded for the sign strip. A slot keeps its glyph until the
+/// font changes, so a glyph is copied to the GPU once, when a sign that uses it is first meshed.
+#[derive(Debug, Default)]
+struct SignGlyphs {
+    font: u32,
+    slots: HashMap<u16, usize>,
+}
+
+impl SignGlyphs {
+    fn rect(
+        &mut self,
+        unicode: &UnicodeFont,
+        point: u16,
+        upload: &mut impl FnMut(SheetRect, &Image) -> bool,
+    ) -> Option<SheetRect> {
+        if self.font != unicode.id() {
+            self.font = unicode.id();
+            self.slots.clear();
+        }
+        if let Some(&slot) = self.slots.get(&point) {
+            return tile_glyph_rect(slot);
+        }
+        let slot = self.slots.len();
+        if slot >= TILE_GLYPH_SLOTS {
+            return None;
+        }
+        let rect = tile_glyph_rect(slot)?;
+        let image = Image {
+            width: rect.width,
+            height: rect.height,
+            rgba: unicode.cell(point)?.to_vec(),
+        };
+        if !upload(rect, &image) {
+            return None;
+        }
+        self.slots.insert(point, slot);
+        Some(rect)
+    }
 }
 
 pub fn pattern_file(code: &str) -> Option<&'static str> {
@@ -387,7 +425,7 @@ impl Painter<'_> {
         matrix: &Mat4,
         corners: [Vec3; 4],
         rect: (f32, f32, f32, f32),
-        shade_override: Option<f32>,
+        centre: Vec3,
     ) {
         let (u, v, w, h) = rect;
         let uvs = [
@@ -397,7 +435,7 @@ impl Painter<'_> {
             self.uv(u, v + h),
         ];
         let world = corners.map(|corner| matrix.transform_point3(corner / 16.0));
-        let shade = shade_override.unwrap_or_else(|| face_shade(&world));
+        let shade = face_shade(&world, matrix.transform_point3(centre / 16.0));
         self.face(world, uvs, shade);
     }
 
@@ -418,47 +456,58 @@ impl Painter<'_> {
         let y1 = origin[1] + dy + expand;
         let z1 = origin[2] + dz + expand;
         let p = Vec3::new;
+        let centre = Vec3::new(
+            origin[0] + dx / 2.0,
+            origin[1] + dy / 2.0,
+            origin[2] + dz / 2.0,
+        );
         self.region(
             matrix,
             [p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)],
             (tu, tv + dz, dz, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)],
             (tu + dz + dx, tv + dz, dz, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)],
             (tu + dz, tv + dz, dx, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)],
             (tu + dz + dx + dz, tv + dz, dx, dy),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
             (tu + dz, tv, dx, dz),
-            None,
+            centre,
         );
         self.region(
             matrix,
             [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)],
             (tu + dz + dx, tv, dx, dz),
-            None,
+            centre,
         );
     }
 }
 
-fn face_shade(corners: &[Vec3; 4]) -> f32 {
-    let normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
+/// Face light factor from the direction the face looks away from the box centre `centre` (world space),
+/// so the shade does not depend on the winding or on a mirrored matrix.
+fn face_shade(corners: &[Vec3; 4], centre: Vec3) -> f32 {
+    let mut normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
+    let middle = (corners[0] + corners[2]) * 0.5;
+    if normal.dot(middle - centre) < 0.0 {
+        normal = -normal;
+    }
     let abs = normal.abs();
     if abs.y >= abs.x && abs.y >= abs.z {
         if normal.y >= 0.0 { 1.0 } else { 0.5 }
@@ -545,13 +594,23 @@ fn chest_matrix(at: [i32; 3], side: Side, double_axis_z: Option<bool>) -> Mat4 {
     )
 }
 
+struct SignFont<'a, U> {
+    unicode: Option<&'a UnicodeFont>,
+    glyphs: &'a mut SignGlyphs,
+    upload: &'a mut U,
+}
+
 pub struct TileBuilder {
     sheet: TileSheet,
+    glyphs: Mutex<SignGlyphs>,
 }
 
 impl TileBuilder {
     pub fn new(sheet: TileSheet) -> Self {
-        Self { sheet }
+        Self {
+            sheet,
+            glyphs: Mutex::new(SignGlyphs::default()),
+        }
     }
 
     pub fn sheet(&self) -> &TileSheet {
@@ -570,16 +629,25 @@ impl TileBuilder {
     }
 
     /// Builds the tile entities around `eye` with their vertices relative
-    /// to `origin` (zero for absolute world positions).
+    /// to `origin` (zero for absolute world positions). Sign text uses
+    /// `unicode` for characters outside the `ascii.png` sheet; `glyph_region`
+    /// copies a glyph into its sheet slot.
     pub fn build_static(
         &self,
         world: &World,
         mesh: &mut StaticMesh,
         (eye, origin): ([f32; 3], IVec3),
+        (unicode, mut glyph_region): (Option<&UnicodeFont>, impl FnMut(SheetRect, &Image) -> bool),
         mut banner_slot: impl FnMut(u8, &[(String, u8)]) -> Option<usize>,
     ) {
         mesh.clear();
         mesh.origin = origin;
+        let mut glyphs = self.glyphs.lock().unwrap_or_else(|e| e.into_inner());
+        let mut font = SignFont {
+            unicode,
+            glyphs: &mut glyphs,
+            upload: &mut glyph_region,
+        };
         for (&at, tile) in world.tiles.iter() {
             if !in_range(at, eye) {
                 continue;
@@ -595,7 +663,7 @@ impl TileBuilder {
                 }
                 TileKind::Sign => {
                     if let TileData::Sign { lines } = &tile.data {
-                        self.sign(place, tile.block, lines, light, &mut mesh.opaque);
+                        self.sign(place, tile.block, lines, light, &mut mesh.opaque, &mut font);
                     } else {
                         self.sign(
                             place,
@@ -603,6 +671,7 @@ impl TileBuilder {
                             &Default::default(),
                             light,
                             &mut mesh.opaque,
+                            &mut font,
                         );
                     }
                 }
@@ -785,6 +854,7 @@ impl TileBuilder {
         lines: &[String; 4],
         light: [f32; 2],
         out: &mut Vec<TileVertex>,
+        font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
     ) {
         let standing = block.id() == STANDING_SIGN;
         let base = Mat4::from_translation(Vec3::new(
@@ -823,17 +893,25 @@ impl TileBuilder {
         let text = frame
             * Mat4::from_translation(Vec3::new(0.0, 0.5 * SIGN_SCALE, 0.07 * SIGN_SCALE))
             * Mat4::from_scale(Vec3::new(TEXT_SCALE, -TEXT_SCALE, TEXT_SCALE));
-        self.text(&text, lines, light, out);
+        self.text(&text, lines, light, out, font);
     }
 
-    fn text(&self, matrix: &Mat4, lines: &[String; 4], light: [f32; 2], out: &mut Vec<TileVertex>) {
-        let Some(font) = self.sheet.rect("font") else {
+    fn text(
+        &self,
+        matrix: &Mat4,
+        lines: &[String; 4],
+        light: [f32; 2],
+        out: &mut Vec<TileVertex>,
+        font: &mut SignFont<'_, impl FnMut(SheetRect, &Image) -> bool>,
+    ) {
+        let Some(ascii) = self.sheet.rect("font") else {
             return;
         };
-        let cell = font.width as f32 / 16.0;
+        let cell = ascii.width as f32 / 16.0;
         let widths = &self.sheet.font_widths;
+        let unicode = font.unicode;
         for (row, line) in lines.iter().enumerate() {
-            let (width, end) = sign_line_fit(line, widths);
+            let (width, end) = sign_line_fit(line, widths, unicode);
             let mut pen = -(width - 1.0).max(0.0) / 2.0;
             let top = row as f32 * 10.0 - 20.0;
             let mut style = SignStyle::default();
@@ -845,26 +923,54 @@ impl TileBuilder {
                     }
                     continue;
                 }
-                let code = glyph_code(c);
-                if code != b' ' {
-                    let gx = f32::from(code % 16) * cell;
-                    let gy = f32::from(code / 16) * cell;
-                    let uv = |u: f32, v: f32| {
+                let glyph = glyph_for(c, unicode);
+                // Source rectangle in the sheet and the quad size in sign pixels, as the GUI font draws it: sheet
+                // glyphs are 8 pixels square, unicode page glyphs half of their ink width.
+                let drawn = match glyph {
+                    Glyph::Sheet(code) => Some((
                         [
-                            (font.x as f32 + gx + u) / SHEET_W,
-                            (font.y as f32 + gy + v) / SHEET_H,
-                        ]
-                    };
-                    let uvs = [uv(0.0, 0.0), uv(cell, 0.0), uv(cell, cell), uv(0.0, cell)];
+                            ascii.x as f32 + f32::from(code % 16) * cell,
+                            ascii.y as f32 + f32::from(code / 16) * cell,
+                            cell,
+                            cell,
+                        ],
+                        (8.0, 8.0, 0.0),
+                    )),
+                    Glyph::Page(point) => unicode.and_then(|unicode| {
+                        let rect = font.glyphs.rect(unicode, point, &mut *font.upload)?;
+                        let sizes = unicode.sizes();
+                        let ink = sizes.ink_width(point) as f32 - PAGE_INSET;
+                        Some((
+                            [
+                                rect.x as f32 + sizes.start(point) as f32,
+                                rect.y as f32,
+                                ink,
+                                rect.height as f32 - PAGE_INSET,
+                            ],
+                            (ink / 2.0, PAGE_HEIGHT, 0.002),
+                        ))
+                    }),
+                    Glyph::Space | Glyph::Empty => None,
+                };
+                if let Some((src, (w, h, drop))) = drawn {
+                    let uv = |u: f32, v: f32| [(src[0] + u) / SHEET_W, (src[1] + v) / SHEET_H];
+                    let uvs = [
+                        uv(0.0, 0.0),
+                        uv(src[2], 0.0),
+                        uv(src[2], src[3]),
+                        uv(0.0, src[3]),
+                    ];
                     let [r, g, b] = style.color;
-                    let shifts: &[f32] = if style.bold { &[0.0, 1.0] } else { &[0.0] };
+                    let echo = [0.0, bold_offset(glyph)];
+                    let shifts: &[f32] = if style.bold { &echo } else { &echo[..1] };
                     for shift in shifts {
                         let x = pen + shift;
+                        let y = top + drop;
                         let corners = [
-                            Vec3::new(x, top, 0.0),
-                            Vec3::new(x + 8.0, top, 0.0),
-                            Vec3::new(x + 8.0, top + 8.0, 0.0),
-                            Vec3::new(x, top + 8.0, 0.0),
+                            Vec3::new(x, y, 0.0),
+                            Vec3::new(x + w, y, 0.0),
+                            Vec3::new(x + w, y + h, 0.0),
+                            Vec3::new(x, y + h, 0.0),
                         ]
                         .map(|corner| matrix.transform_point3(corner));
                         for index in [0, 1, 2, 0, 2, 3] {
@@ -877,7 +983,7 @@ impl TileBuilder {
                         }
                     }
                 }
-                pen += glyph_advance(widths, code, style.bold);
+                pen += glyph_advance(glyph, widths, unicode, style.bold);
             }
         }
     }
@@ -1315,12 +1421,19 @@ mod tests {
                 rgba: vec![0; 4],
             },
             rects,
-            font_widths: [5; 128],
+            font_widths: [5; 256],
         }
     }
 
     fn no_slots(_: u8, _: &[(String, u8)]) -> Option<usize> {
         None
+    }
+
+    fn no_font() -> (
+        Option<&'static UnicodeFont>,
+        impl FnMut(SheetRect, &Image) -> bool,
+    ) {
+        (None, |_, _| true)
     }
 
     #[test]
@@ -1336,7 +1449,13 @@ mod tests {
         world.set_block(6, 5, 6, BlockState::new(116, 0));
         let builder = TileBuilder::new(sheet_with(&[]));
         let mut mesh = StaticMesh::default();
-        builder.build_static(&world, &mut mesh, ([4.0, 5.0, 4.0], IVec3::ZERO), no_slots);
+        builder.build_static(
+            &world,
+            &mut mesh,
+            ([4.0, 5.0, 4.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
         assert_eq!(mesh.spawners, vec![([4, 5, 4], 52)]);
         assert_eq!(mesh.books, vec![[6, 5, 6]]);
         let mut out = Vec::new();
@@ -1369,9 +1488,15 @@ mod tests {
         let builder = TileBuilder::new(sheet_with(&["banner_base"]));
         let far = [4.0 + TILE_RANGE + 10.0, 5.0, 4.0];
         let mut mesh = StaticMesh::default();
-        builder.build_static(&world, &mut mesh, (far, IVec3::ZERO), no_slots);
+        builder.build_static(&world, &mut mesh, (far, IVec3::ZERO), no_font(), no_slots);
         assert!(mesh.banners.is_empty() && mesh.books.is_empty());
-        builder.build_static(&world, &mut mesh, ([4.0, 5.0, 4.0], IVec3::ZERO), no_slots);
+        builder.build_static(
+            &world,
+            &mut mesh,
+            ([4.0, 5.0, 4.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
         assert_eq!(mesh.banners.len(), 1);
         assert_eq!(mesh.books.len(), 1);
         let mut out = Vec::new();
@@ -1400,6 +1525,7 @@ mod tests {
             &world,
             &mut mesh,
             ([2.0, 5.0, 2.0], IVec3::ZERO),
+            no_font(),
             |base, patterns| {
                 asked.push((base, patterns.len()));
                 (base == 1).then_some(7)
@@ -1449,14 +1575,140 @@ mod tests {
 
     #[test]
     fn sign_lines_skip_colour_codes_and_stop_at_the_board_width() {
-        let widths = [5u8; 128];
-        assert_eq!(sign_line_fit("ab", &widths), (12.0, 2));
-        assert_eq!(sign_line_fit("§ca§lb", &widths), (13.0, "§ca§lb".len()));
+        let widths = [5u8; 256];
+        assert_eq!(sign_line_fit("ab", &widths, None), (12.0, 2));
+        assert_eq!(
+            sign_line_fit("§ca§lb", &widths, None),
+            (13.0, "§ca§lb".len())
+        );
         let long = "x".repeat(40);
-        let (width, end) = sign_line_fit(&long, &widths);
+        let (width, end) = sign_line_fit(&long, &widths, None);
         assert_eq!(end, 15);
         assert!(width <= MAX_SIGN_WIDTH + 1.0);
-        assert_eq!(sign_line_fit("§", &widths), (0.0, "§".len()));
+        assert_eq!(sign_line_fit("§", &widths, None), (0.0, "§".len()));
+    }
+
+    fn unicode_font(entries: &[(u16, u8)]) -> UnicodeFont {
+        let mut bytes = vec![0u8; mako_assets::GLYPH_COUNT];
+        for &(point, value) in entries {
+            bytes[usize::from(point)] = value;
+        }
+        UnicodeFont::new(mako_assets::GlyphSizes::parse(&bytes).unwrap(), |_| {
+            Some(Image {
+                width: 256,
+                height: 256,
+                rgba: vec![255; 256 * 256 * 4],
+            })
+        })
+    }
+
+    const SAMPLE_SIZES: [(u16, u8); 3] = [(0x0160, 0x0f), (0x0159, 0x07), (0x0416, 0x1d)];
+
+    #[test]
+    fn sign_lines_measure_extended_and_unicode_glyphs_like_the_gui_font() {
+        let widths = [5u8; 256];
+        let font = unicode_font(&SAMPLE_SIZES);
+        let fit = |line: &str| sign_line_fit(line, &widths, Some(&font)).0;
+        // A with acute is on the ascii sheet: 5 + 1.
+        assert_eq!(fit("Á"), 6.0);
+        // S with caron: ink 16 at half size, plus the gap.
+        assert_eq!(fit("Š"), 9.0);
+        assert_eq!(fit("ř"), 5.0);
+        assert_eq!(fit("Ж"), 7.5);
+        // An emoji is two blank UTF-16 halves: no advance at all.
+        assert_eq!(fit("a😀b"), 12.0);
+        // Colour codes cost nothing, bold adds half a pixel to a page glyph and a pixel to a sheet one.
+        assert_eq!(fit("§cŠ§lŠá"), 9.0 + 9.5 + 7.0);
+        // Without the unicode font the game falls back to a question mark.
+        assert_eq!(sign_line_fit("Š", &widths, None).0, 6.0);
+    }
+
+    #[test]
+    fn the_forced_unicode_option_moves_sheet_characters_to_the_pages() {
+        let widths = [5u8; 256];
+        let font = unicode_font(&[(0x00c1, 0x0f)]);
+        assert_eq!(sign_line_fit("Á", &widths, Some(&font)).0, 6.0);
+        font.set_forced(true);
+        assert_eq!(sign_line_fit("Á", &widths, Some(&font)).0, 9.0);
+    }
+
+    #[test]
+    fn long_unicode_lines_stop_at_the_board_width() {
+        let widths = [5u8; 256];
+        let font = unicode_font(&SAMPLE_SIZES);
+        let line = "Š".repeat(30);
+        let (width, end) = sign_line_fit(&line, &widths, Some(&font));
+        assert_eq!(end, 10 * "Š".len());
+        assert_eq!(width, 90.0);
+    }
+
+    #[test]
+    fn unicode_sign_glyphs_are_uploaded_once_and_drawn_from_the_glyph_strip() {
+        let mut world = world_with_column();
+        world.set_block(1, 5, 1, BlockState::new(STANDING_SIGN, 0));
+        world.tiles.set_data(
+            [1, 5, 1],
+            TileData::Sign {
+                lines: ["ŠŠa😀Ж".into(), "Á".into(), String::new(), String::new()],
+            },
+        );
+        let mut sheet = sheet_with(&["font"]);
+        sheet.rects.get_mut("font").unwrap().width = 128;
+        let builder = TileBuilder::new(sheet);
+        let font = unicode_font(&SAMPLE_SIZES);
+        let mut uploads = Vec::new();
+        let mut mesh = StaticMesh::default();
+        for _ in 0..2 {
+            builder.build_static(
+                &world,
+                &mut mesh,
+                ([1.0, 5.0, 1.0], IVec3::ZERO),
+                (Some(&font), |rect: SheetRect, image: &Image| {
+                    uploads.push(rect);
+                    image.rgba.len() == 16 * 16 * 4
+                }),
+                no_slots,
+            );
+            // Two S with caron, a, the zhe and the sheet A: the emoji draws nothing.
+            assert_eq!(mesh.opaque.len(), 6 * 5);
+        }
+        assert_eq!(
+            uploads.len(),
+            2,
+            "one upload per distinct glyph, none on a rebuild"
+        );
+        let strip = mako_assets::tile_glyph_rect(0).unwrap().y as f32 / SHEET_H;
+        let from_strip = mesh
+            .opaque
+            .iter()
+            .filter(|v| v.uv[1] >= strip - 1e-6)
+            .count();
+        assert_eq!(from_strip, 6 * 3);
+    }
+
+    #[test]
+    fn glyphs_without_a_page_or_a_free_slot_are_skipped_not_fatal() {
+        let mut world = world_with_column();
+        world.set_block(1, 5, 1, BlockState::new(STANDING_SIGN, 0));
+        world.tiles.set_data(
+            [1, 5, 1],
+            TileData::Sign {
+                lines: ["Š".into(), String::new(), String::new(), String::new()],
+            },
+        );
+        let mut sheet = sheet_with(&["font"]);
+        sheet.rects.get_mut("font").unwrap().width = 128;
+        let builder = TileBuilder::new(sheet);
+        let font = unicode_font(&SAMPLE_SIZES);
+        let mut mesh = StaticMesh::default();
+        builder.build_static(
+            &world,
+            &mut mesh,
+            ([1.0, 5.0, 1.0], IVec3::ZERO),
+            (Some(&font), |_: SheetRect, _: &Image| false),
+            no_slots,
+        );
+        assert!(mesh.opaque.is_empty());
     }
 
     #[test]
@@ -1488,7 +1740,13 @@ mod tests {
         sheet.rects.get_mut("font").unwrap().width = 128;
         let builder = TileBuilder::new(sheet);
         let mut mesh = StaticMesh::default();
-        builder.build_static(&world, &mut mesh, ([1.0, 5.0, 1.0], IVec3::ZERO), no_slots);
+        builder.build_static(
+            &world,
+            &mut mesh,
+            ([1.0, 5.0, 1.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
         assert_eq!(mesh.opaque.len(), 6 * 4);
         let colors: Vec<[f32; 4]> = mesh.opaque.chunks(6).map(|q| q[0].color).collect();
         assert_eq!(colors[0], [0.0, 0.0, 0.0, 1.0]);
@@ -1519,7 +1777,13 @@ mod tests {
         );
         let builder = TileBuilder::new(sheet_with(&["skull/human"]));
         let mut mesh = StaticMesh::default();
-        builder.build_static(&world, &mut mesh, ([1.0, 5.0, 1.0], IVec3::ZERO), no_slots);
+        builder.build_static(
+            &world,
+            &mut mesh,
+            ([1.0, 5.0, 1.0], IVec3::ZERO),
+            no_font(),
+            no_slots,
+        );
         assert_eq!(mesh.heads.len(), 1);
         assert_eq!(mesh.heads[0].0, [1, 5, 1]);
         assert_eq!(mesh.opaque.len(), 72);
@@ -1542,8 +1806,10 @@ mod tests {
     #[test]
     fn face_shade_matches_block_faces() {
         let up = [Vec3::ZERO, Vec3::Z, Vec3::new(1.0, 0.0, 1.0), Vec3::X];
-        assert_eq!(face_shade(&up), 1.0);
+        let below = Vec3::new(0.5, -0.5, 0.5);
+        assert_eq!(face_shade(&up, below), 1.0);
         let down = [up[0], up[3], up[2], up[1]];
-        assert_eq!(face_shade(&down), 0.5);
+        assert_eq!(face_shade(&down, below), 1.0);
+        assert_eq!(face_shade(&down, Vec3::new(0.5, 0.5, 0.5)), 0.5);
     }
 }

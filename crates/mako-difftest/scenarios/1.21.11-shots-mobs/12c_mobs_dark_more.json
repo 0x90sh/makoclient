@@ -1,0 +1,61 @@
+{
+ "name": "mobs_dark_more",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    8,
+    -4
+   ],
+   "to": [
+    14,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:creaking -4 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:breeze -1.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:phantom 1.5 4.5 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:warden 5 4 7 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "harness_gamma": 0.5
+}

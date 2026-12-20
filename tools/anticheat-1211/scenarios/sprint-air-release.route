@@ -1,0 +1,14 @@
+# Sprint jump, release all keys for one tick in the air, then walk without sprint.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+repeat 10
+10 forward sprint
+2 forward sprint jump
+1
+12 forward
+15
+end

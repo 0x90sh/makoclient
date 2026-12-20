@@ -18,6 +18,14 @@ assets/minecraft/
 decompiled*/
 mappings/
 
+# Oracle screenshots show Mojang textures: never commit them (CI runs tools/check-no-oracle-shots.sh)
+/oracle-traces/
+/oracle-shots/
+/oracle-compare/
+crates/mako-difftest/shots/
+tools/oracle-*/run/
+*.oracle.png
+
 # Local data
 .local/
 *.log

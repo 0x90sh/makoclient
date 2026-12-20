@@ -49,8 +49,17 @@ pub struct SkyState {
     pub look: [f32; 3],
     pub fog_brightness: f32,
     pub eye_y: f32,
+    /// Height of the camera, which the dark void plane is measured from.
+    pub camera_y: f32,
     pub flat: bool,
     pub fog_start: f32,
+    /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
+    pub modern_water_fog: bool,
+    /// The sky colour of the biome around the camera (1.21 biomes name it); `None` derives it
+    /// from `temperature` like 1.8.9.
+    pub biome_sky: Option<[f32; 3]>,
+    /// The base fog colour of the biome around the camera; `None` is the overworld default.
+    pub biome_fog: Option<[f32; 3]>,
 }
 
 impl Default for SkyState {
@@ -67,8 +76,12 @@ impl Default for SkyState {
             look: [0.0, 0.0, -1.0],
             fog_brightness: 1.0,
             eye_y: 64.0,
+            camera_y: 65.62,
             flat: false,
             fog_start: FOG_START_FRACTION,
+            modern_water_fog: false,
+            biome_sky: None,
+            biome_fog: None,
         }
     }
 }
@@ -78,6 +91,9 @@ const RESPIRATION_DENSITY_STEP: f32 = 0.03;
 const WATER_BREATHING_DENSITY: f32 = 0.01;
 const LAVA_FOG_DENSITY: f32 = 2.0;
 const WATER_FOG_BASE: [f32; 3] = [0.02, 0.02, 0.2];
+/// 1.21 water fog, tuned against real frames (far colour about RGB 22, 35, 130).
+const MODERN_WATER_FOG: [f32; 3] = [0.08, 0.13, 0.5];
+const MODERN_WATER_FOG_DENSITY: f32 = 0.17;
 const WATER_FOG_RESPIRATION: f32 = 0.2;
 const LAVA_FOG: [f32; 3] = [0.6, 0.1, 0.0];
 const BLINDNESS_FOG_END: f32 = 5.0;
@@ -88,6 +104,7 @@ const WATER_BREATHING_FOG_SCALE: f32 = 0.3;
 const WATER_BREATHING_FOG_LIFT: f32 = 0.6;
 const VOID_FOG_FACTOR: f32 = 0.031_25;
 const FLAT_VOID_FOG_FACTOR: f32 = 1.0;
+const VANILLA_HORIZON: f32 = 63.0;
 const SUNRISE_FOG_MIN_CHUNKS: u32 = 4;
 const SKYLIGHT_SUBTRACT_MAX: f32 = 11.0;
 const EYE_FOG_CHASE: f32 = 0.1;
@@ -97,6 +114,19 @@ pub fn skylight_subtracted(angle: f32, weather: WeatherView) -> u8 {
     let day =
         (1.0 - dark) * (1.0 - weather.rain * 5.0 / 16.0) * (1.0 - weather.thunder * 5.0 / 16.0);
     ((1.0 - day) * SKYLIGHT_SUBTRACT_MAX) as u8
+}
+
+/// How rain and thunder scale the sky light level (0 to 15 divided by 15, before the brightness
+/// curve) in the 1.21.11 lightmap: `(blue, red and green)`, 1.0 each when dry. Fitted to the real
+/// client's white concrete under open sky over the rain ramp (0.25, 0.5, 1.0) and the thunder ramp
+/// (0.3, 0.6, 1.0): red and green fall faster than blue, so storms look blue grey. `thunder` is the
+/// combined level (thunder times rain).
+pub fn rain_light(rain: f32, thunder: f32) -> (f32, f32) {
+    let (r, t) = (rain.clamp(0.0, 1.0), thunder.clamp(0.0, 1.0));
+    (
+        (1.0 - 0.107 * r.powf(1.6) - 0.132 * t.powf(1.5)).max(0.2),
+        (1.0 - 0.254 * r.powf(1.3) - 0.181 * t.powf(1.5)).max(0.2),
+    )
 }
 
 pub fn light_brightness(level: u8, ambient: f32) -> f32 {
@@ -361,11 +391,21 @@ pub fn sky_color(angle: f32, temperature: f32) -> [f32; 3] {
 }
 
 pub fn fog_color(angle: f32, sky: [f32; 3], render_chunks: u32) -> [f32; 3] {
+    fog_color_from(FOG_BASE, angle, sky, render_chunks)
+}
+
+/// [`fog_color`] with the biome's own base fog colour.
+pub fn fog_color_from(
+    fog_base: [f32; 3],
+    angle: f32,
+    sky: [f32; 3],
+    render_chunks: u32,
+) -> [f32; 3] {
     let f = brightness(angle);
     let base = [
-        FOG_BASE[0] * (f * 0.94 + 0.06),
-        FOG_BASE[1] * (f * 0.94 + 0.06),
-        FOG_BASE[2] * (f * 0.91 + 0.09),
+        fog_base[0] * (f * 0.94 + 0.06),
+        fog_base[1] * (f * 0.94 + 0.06),
+        fog_base[2] * (f * 0.91 + 0.09),
     ];
     let blend =
         1.0 - (0.25 + 0.75 * render_chunks.min(UNLIMITED_FOG_CHUNKS) as f32 / 32.0).powf(0.25);
@@ -408,6 +448,9 @@ pub struct Environment {
     pub shape: FogShape,
     pub bodies_hidden: bool,
     pub fog_start: f32,
+    /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
+    /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
+    pub void_drop: f32,
 }
 
 impl Environment {
@@ -421,22 +464,33 @@ impl Environment {
         let angle = celestial_angle(state.time);
         let (mut sky, mut fog) = match state.dimension {
             Dimension::Overworld => {
-                let sky = weathered_sky_color(sky_color(angle, state.temperature), weather);
-                let mut fog = fog_color(angle, sky, chunks);
+                let lit = state.biome_sky.map_or_else(
+                    || sky_color(angle, state.temperature),
+                    |biome| biome.map(|c| c * brightness(angle)),
+                );
+                let sky = weathered_sky_color(lit, weather);
+                let mut fog =
+                    fog_color_from(state.biome_fog.unwrap_or(FOG_BASE), angle, sky, chunks);
                 if chunks >= SUNRISE_FOG_MIN_CHUNKS {
                     fog = sunrise_fog(fog, angle, state.look);
                 }
                 (sky, weathered_fog_color(fog, weather))
             }
             Dimension::Nether => (NETHER_FOG, NETHER_FOG),
-            Dimension::End => (END_FOG, END_FOG),
+            Dimension::End => {
+                let fog = state.biome_fog.unwrap_or(END_FOG);
+                (fog, fog)
+            }
         };
         let mut shape = FogShape::Distance;
         let mut hidden = false;
         let density = fluid_fog_density(state.medium, state.respiration, state.water_breathing);
         if let Some(density) = density {
+            let modern_water = state.modern_water_fog && state.medium == Medium::Water;
             fog = if state.medium == Medium::Lava {
                 LAVA_FOG
+            } else if modern_water {
+                MODERN_WATER_FOG
             } else {
                 let mut boost = f32::from(state.respiration) * WATER_FOG_RESPIRATION;
                 if state.water_breathing {
@@ -444,7 +498,11 @@ impl Environment {
                 }
                 WATER_FOG_BASE.map(|c| c + boost)
             };
-            shape = FogShape::Exponential(density);
+            shape = FogShape::Exponential(if modern_water {
+                MODERN_WATER_FOG_DENSITY
+            } else {
+                density
+            });
             far = far.min(FLUID_SKY_RANGE);
             hidden = true;
         }
@@ -501,6 +559,7 @@ impl Environment {
             shape,
             bodies_hidden: hidden,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
+            void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
         }
     }
 
@@ -892,6 +951,24 @@ mod tests {
     }
 
     #[test]
+    fn the_void_plane_lies_at_the_horizon_height_below_the_camera() {
+        let drop = |camera_y, flat| {
+            Environment::new(
+                SkyState {
+                    camera_y,
+                    flat,
+                    ..SkyState::default()
+                },
+                Some(8),
+            )
+            .void_drop
+        };
+        assert!((drop(5.62, true) - 5.62).abs() < 1e-5);
+        assert!((drop(70.0, false) - 7.0).abs() < 1e-5);
+        assert_eq!(drop(40.0, false), 0.0);
+    }
+
+    #[test]
     fn fog_darkens_near_the_void_and_glows_toward_the_sunset() {
         let deep = Environment::new(
             SkyState {
@@ -1106,6 +1183,10 @@ pub struct Lighting {
     pub flicker: f32,
     pub end: bool,
     pub night_vision: f32,
+    /// The 1.21.11 sky light level scale for red and green, and for blue (`rain_light`); 0.0 is the
+    /// 1.8.9 formula, which folds the weather into `sun`.
+    pub sky_rg: f32,
+    pub sky_b: f32,
 }
 
 const END_LIGHT: [f32; 3] = [0.22, 0.28, 0.25];
@@ -1183,6 +1264,8 @@ impl Lighting {
         flicker: 0.0,
         end: false,
         night_vision: 0.0,
+        sky_rg: 0.0,
+        sky_b: 0.0,
     };
 
     fn level(&self, level: f32) -> f32 {
@@ -1200,14 +1283,34 @@ impl Lighting {
     }
 
     pub fn light(&self, sky: u8, block: u8) -> [f32; 3] {
-        let s = self.level(f32::from(sky)) * (self.sun * 0.95 + 0.05);
+        let modern = self.sky_rg > 0.0;
+        let time = self.sun * 0.95 + 0.05;
+        let (s, s_rg) = if modern {
+            (
+                self.level(f32::from(sky) * self.sky_b) * time,
+                self.level(f32::from(sky) * self.sky_rg) * time * (self.sun * 0.65 + 0.35),
+            )
+        } else {
+            let s = self.level(f32::from(sky)) * time;
+            (s, s * (self.sun * 0.65 + 0.35))
+        };
         let b = self.level(f32::from(block)) * (self.flicker * 0.1 + 1.5);
-        let s_rg = s * (self.sun * 0.65 + 0.35);
-        let warm = [
-            b,
-            b * ((b * 0.6 + 0.4) * 0.6 + 0.4),
-            b * (b * b * 0.6 + 0.4),
-        ];
+        let warm = if modern {
+            // The 1.21.11 torch tint measured on the real client (see shader.wgsl for the
+            // terrain). Entities lit by block light 10 to 15 (pigs in light blocks, `light_block`
+            // scenarios) turn whiter than that: green and blue rise with the level.
+            [
+                b,
+                b * (0.52 + 0.43 * b).max(0.65),
+                b * (0.41 - 0.14 * b).max(0.2 + 0.51 * b),
+            ]
+        } else {
+            [
+                b,
+                b * ((b * 0.6 + 0.4) * 0.6 + 0.4),
+                b * (b * b * 0.6 + 0.4),
+            ]
+        };
         let base = [s_rg + warm[0], s_rg + warm[1], s + warm[2]];
         let mut mixed = [0.0; 3];
         for ((out, v), end) in mixed.iter_mut().zip(base).zip(END_LIGHT) {
@@ -1225,6 +1328,23 @@ impl Lighting {
             let boosted = 1.0 - inv * inv * inv * inv;
             let c = c + (boosted - c) * self.gamma;
             *out = (c * 0.96 + 0.03).clamp(0.0, 1.0);
+        }
+        if modern {
+            // Measured on pig bodies in the real client (`light_sky_night`, `light_block_night`):
+            // at night the real colour is about 5 % lower than the curve above, and 10 to 19 %
+            // lower for sky light 13 to 15; by day it matches.
+            let night = (1.0 - self.sun).clamp(0.0, 1.0);
+            let k = 1.0 - night * (0.05 + 0.035 * (f32::from(sky) - 11.0).max(0.0));
+            // Blue by block light at night: a further 5 % lower for levels 6 to 12
+            // (`light_block_night` real / ours blue 0.91 to 0.95 there, 0.99 to 1.03 elsewhere),
+            // fading in over levels 3 to 6 and out over 12 to 14.
+            let b = f32::from(block);
+            let ramp = ((b - 3.0) / 3.0)
+                .clamp(0.0, 1.0)
+                .min(((14.0 - b) / 2.0).clamp(0.0, 1.0));
+            out[0] *= k;
+            out[1] *= k;
+            out[2] *= k * (1.0 - 0.05 * night * ramp);
         }
         out
     }
@@ -1253,6 +1373,30 @@ mod lighting_tests {
         let torch = night.light(0, 14);
         assert!(torch[0] >= torch[2]);
         assert!(torch[0] > sky[0]);
+    }
+
+    #[test]
+    fn modern_night_is_a_little_dimmer_than_the_curve_and_day_is_untouched() {
+        let day = Lighting {
+            sky_rg: 1.0,
+            sky_b: 1.0,
+            ..Lighting::FULL
+        };
+        let night = Lighting { sun: 0.0, ..day };
+        // Block light only: 5 % lower at night, as measured on the real client.
+        let (d, n) = (day.light(0, 8), night.light(0, 8));
+        assert!((n[0] / d[0] - 0.95).abs() < 0.01, "{d:?} {n:?}");
+        // High sky light drops further at night.
+        let (hd, hn) = (day.light(15, 0), night.light(15, 0));
+        assert!(hn[0] / hd[0] < 0.2, "{hd:?} {hn:?}");
+        assert_eq!(day.light(15, 0), Lighting { sun: 1.0, ..day }.light(15, 0));
+        // Blue by block light is a further 5 % lower at night in the middle levels only.
+        let ratio = |block: u8| {
+            let (d, n) = (day.light(0, block), night.light(0, block));
+            (n[2] / d[2]) / (n[0] / d[0])
+        };
+        assert!(ratio(9) < ratio(1) - 0.02, "{} {}", ratio(9), ratio(1));
+        assert!(ratio(9) < ratio(15) - 0.02, "{} {}", ratio(9), ratio(15));
     }
 
     #[test]
@@ -1299,5 +1443,28 @@ mod lighting_tests {
         }
         .light(4, 0);
         assert!(bright[0] > moody[0]);
+    }
+}
+
+#[cfg(test)]
+mod end_fog_tests {
+    use super::*;
+
+    #[test]
+    fn the_end_uses_the_given_fog_colour() {
+        let end = [21.0 / 255.0, 16.0 / 255.0, 21.0 / 255.0];
+        let env = Environment::new(
+            SkyState {
+                dimension: Dimension::End,
+                biome_fog: Some(end),
+                biome_sky: Some(end),
+                eye_y: 71.0,
+                flat: true,
+                ..SkyState::default()
+            },
+            None,
+        );
+        assert_eq!(env.fog, end);
+        assert_eq!(env.sky, end);
     }
 }

@@ -14,6 +14,10 @@ mako-assets = { path = "crates/mako-assets" }
 mako-audio = { path = "crates/mako-audio" }
 mako-auth = { path = "crates/mako-auth" }
 mako-client = { path = "crates/mako-client" }
+mako-client-base = { path = "crates/mako-client-base" }
+mako-client-cosmetics = { path = "crates/mako-client-cosmetics" }
+mako-client-v774 = { path = "crates/mako-client-v774" }
+mako-client-survival = { path = "crates/mako-client-survival" }
 mako-import = { path = "crates/mako-import" }
 mako-launcher-core = { path = "crates/mako-launcher-core" }
 mako-integrated-server = { path = "crates/mako-integrated-server" }
@@ -45,6 +49,7 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 log = "0.4"
 lewton = "0.10"
 mimalloc = { version = "0.1", default-features = false }
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 png = "0.18"
 pollster = "0.4"
 profiling = "1"
@@ -78,6 +83,14 @@ opt-level = 2
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# Release-speed code for testing and screenshots, built several times faster than `release`:
+# no LTO and many codegen units instead of one fat LTO unit. Players always get `release`.
+[profile.release-fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
 
 [profile.profiling]
 inherits = "release"

@@ -1,0 +1,204 @@
+{
+ "name": "advancements_tabs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only minecraft:story/root",
+    "advancement grant @a only minecraft:nether/root",
+    "advancement grant @a only minecraft:end/root",
+    "advancement grant @a only minecraft:adventure/root",
+    "advancement grant @a only minecraft:husbandry/root"
+   ]
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "minecraft:end/root",
+    "title": "The End",
+    "description": "Is it a bird?...",
+    "item": "minecraft:end_stone",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": true,
+    "background": "end"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "minecraft:nether/root",
+    "title": "Nether",
+    "description": "Bring summer clothes",
+    "item": "minecraft:red_nether_bricks",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "background": "nether"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "minecraft:husbandry/root",
+    "title": "Husbandry",
+    "description": "The world is full of friends and food",
+    "item": "minecraft:hay_block",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "background": "husbandry"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "minecraft:adventure/root",
+    "title": "Adventure",
+    "description": "Adventure, exploration and combat",
+    "item": "minecraft:map",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "background": "adventure"
+   }
+  },
+  {
+   "tick": 3,
+   "harness_advancement": {
+    "id": "minecraft:story/root",
+    "title": "Minecraft",
+    "description": "The heart and story of the game",
+    "item": "minecraft:grass_block",
+    "x": 0,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "background": "story"
+   }
+  },
+  {
+   "tick": 4,
+   "harness_advancement": {
+    "id": "minecraft:end/kill_dragon",
+    "title": "Free the End",
+    "description": "Good luck",
+    "item": "minecraft:dragon_head",
+    "x": 1,
+    "y": 0,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:end/root"
+   }
+  },
+  {
+   "tick": 4,
+   "harness_advancement": {
+    "id": "minecraft:end/enter_end_gateway",
+    "title": "Remote Getaway",
+    "description": "Escape the island",
+    "item": "minecraft:ender_pearl",
+    "x": 2,
+    "y": 0.5,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:end/kill_dragon",
+    "frame": "goal"
+   }
+  },
+  {
+   "tick": 4,
+   "harness_advancement": {
+    "id": "minecraft:end/respawn_dragon",
+    "title": "The End... Again...",
+    "description": "Respawn the Ender Dragon",
+    "item": "minecraft:dragon_breath",
+    "x": 2,
+    "y": -1.5,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:end/kill_dragon",
+    "frame": "goal"
+   }
+  },
+  {
+   "tick": 4,
+   "harness_advancement": {
+    "id": "minecraft:end/dragon_egg",
+    "title": "The Next Generation",
+    "description": "Hold the Dragon Egg",
+    "item": "minecraft:dragon_egg",
+    "x": 2,
+    "y": 1.5,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:end/kill_dragon",
+    "frame": "goal"
+   }
+  },
+  {
+   "tick": 4,
+   "harness_advancement": {
+    "id": "minecraft:end/dragon_breath",
+    "title": "You Need a Mint",
+    "description": "Collect dragon's breath in a glass bottle",
+    "item": "minecraft:ender_chest",
+    "x": 2,
+    "y": -0.5,
+    "toast": false,
+    "done": false,
+    "parent": "minecraft:end/kill_dragon",
+    "frame": "goal"
+   }
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "adv"
+  }
+ ],
+ "harness_cursor": [
+  215,
+  124
+ ]
+}

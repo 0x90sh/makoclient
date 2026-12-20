@@ -1,0 +1,427 @@
+package eu.makoclient.oracle;
+
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
+import java.io.File;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.chat.Component;
+
+/**
+ * Resource pack mode: the real client joins tools/pack-fixture-server.py once per scenario in
+ * `-Dmako.oracle.packscenarios`, presses a button of the consent screen (the scenario's
+ * "press": 0 first button, 1 second, -1 none), waits for the server to end the connection and
+ * goes on to the next scenario. The server logs what the client sent.
+ */
+final class PackSession {
+	private enum Phase { TITLE, CONNECT, PROMPT, PLAY, END, DONE }
+
+	private static final String ADDRESS = System.getProperty("mako.oracle.packserver");
+	private static final String SCENARIOS = System.getProperty("mako.oracle.packscenarios");
+	private static final int PROMPT_TICKS = 600;
+	private static final int END_TICKS = 1200;
+
+	private static List<Map<String, Object>> scenarios;
+	private static Phase phase = Phase.TITLE;
+	private static int index = -1;
+	private static int ticks;
+	private static int levelTicks;
+	private static int promptAge;
+	private static int promptsSeen;
+	private static Screen lastPrompt;
+	private static int nextStep;
+	private static boolean optionsSet;
+	private static boolean disconnectProbed;
+	private static String pendingShot;
+	private static Set<String> shotsBefore = new HashSet<>();
+	private static int shotAge;
+	private static final List<Map<String, Object>> RESULTS = new ArrayList<>();
+
+	private PackSession() {
+	}
+
+	static boolean active() {
+		return ADDRESS != null && SCENARIOS != null;
+	}
+
+	static void tick(Minecraft mc) {
+		try {
+			step(mc);
+		} catch (Exception e) {
+			e.printStackTrace();
+			log("FAILED " + e);
+			mc.stop();
+		}
+	}
+
+	private static void step(Minecraft mc) throws Exception {
+		if (scenarios == null) {
+			try (Reader reader = Files.newBufferedReader(new File(SCENARIOS).toPath(), StandardCharsets.UTF_8)) {
+				scenarios = new Gson().fromJson(reader, new TypeToken<List<Map<String, Object>>>() { }.getType());
+			}
+			log("loaded " + scenarios.size() + " pack scenarios");
+		}
+		ticks++;
+		Screen screen = mc.screen;
+		String name = screen == null ? "none" : screen.getClass().getSimpleName();
+		if (!optionsSet && mc.options != null) {
+			optionsSet = true;
+			mc.options.pauseOnLostFocus = false;
+			if (Boolean.getBoolean("mako.oracle.shots")) {
+				// Fixed look for screenshots: GUI scale 2, like the integrated-world shots.
+				mc.options.guiScale().set(2);
+			}
+		}
+		collectShot(mc);
+		switch (phase) {
+			case TITLE -> {
+				if (ticks % 200 == 0) {
+					log("waiting on screen " + name + " overlay " + (mc.getOverlay() != null));
+				}
+				if (screen != null && mc.getOverlay() == null && ticks > 60) {
+					index++;
+					if (index >= scenarios.size()) {
+						phase = Phase.DONE;
+						log("all pack scenarios done");
+						mc.stop();
+						return;
+					}
+					log("scenario " + scenarios.get(index).get("name"));
+					ServerData data = new ServerData("pack", ADDRESS, ServerData.Type.OTHER);
+					ConnectScreen.startConnecting(screen, mc, ServerAddress.parseString(ADDRESS), data, false, null);
+					boolean play = "play".equals(scenarios.get(index).get("stage"));
+					phase = play ? Phase.PLAY : Phase.PROMPT;
+					ticks = 0;
+					levelTicks = 0;
+					promptAge = 0;
+					promptsSeen = 0;
+					lastPrompt = null;
+					nextStep = 0;
+					disconnectProbed = false;
+				}
+			}
+			case PROMPT -> {
+				if (name.contains("PackConfirmScreen")) {
+					int press = ((Number) scenarios.get(index).getOrDefault("press", 0)).intValue();
+					if (screen != lastPrompt) {
+						lastPrompt = screen;
+						probe(mc, "prompt");
+					}
+					if (ticks > 20 && press >= 0) {
+						press(screen, press);
+						phase = Phase.END;
+						ticks = 0;
+					}
+				} else if (name.contains("Disconnected") || ticks > PROMPT_TICKS) {
+					log("no prompt (" + name + ")");
+					phase = Phase.END;
+					ticks = 0;
+				}
+			}
+			case PLAY -> play(mc, screen, name);
+			case END -> {
+				boolean over = name.contains("Disconnected") || screen instanceof TitleScreen;
+				if (name.contains("Disconnected") && !disconnectProbed) {
+					disconnectProbed = true;
+					probe(mc, "disconnected");
+				}
+				if (over || ticks > END_TICKS) {
+					log("scenario over on " + name + " after " + ticks + " ticks");
+					if (mc.level != null || mc.getConnection() != null) {
+						mc.disconnect(new TitleScreen(), false);
+					} else {
+						mc.setScreen(new TitleScreen());
+					}
+					phase = Phase.TITLE;
+					ticks = 0;
+				}
+			}
+			default -> { }
+		}
+	}
+
+	/**
+	 * Play-state scenario: the server joins the client to a world and scripts packets; the consent
+	 * screen is answered from the scenario's "presses" (one entry per screen that appears, -1 to leave
+	 * it open), and "steps" (tick since the world appeared) open the pause menu, press buttons by
+	 * their text, probe the screen's text and save frames.
+	 */
+	@SuppressWarnings("unchecked")
+	private static void play(Minecraft mc, Screen screen, String name) throws Exception {
+		Map<String, Object> scenario = scenarios.get(index);
+		if (mc.level != null) {
+			levelTicks++;
+		}
+		if (levelTicks > 0 && levelTicks % 200 == 0) {
+			log("play tick " + levelTicks + " on screen " + name);
+		}
+		if (name.contains("PackConfirmScreen")) {
+			if (screen != lastPrompt) {
+				lastPrompt = screen;
+				promptAge = 0;
+				probe(mc, "prompt-" + promptsSeen);
+			}
+			promptAge++;
+			if (promptAge == 10 && promptsSeen == 0 && scenario.get("prompt_shot") != null) {
+				takeShot(mc, (String) scenario.get("prompt_shot"));
+			}
+			List<Number> presses = (List<Number>) scenario.getOrDefault("presses", List.of());
+			if (promptAge == 25 && promptsSeen < presses.size() && presses.get(promptsSeen).intValue() >= 0) {
+				press(screen, presses.get(promptsSeen).intValue());
+			}
+			if (promptAge == 25) {
+				promptsSeen++;
+			}
+		}
+		List<Map<String, Object>> steps = (List<Map<String, Object>>) scenario.getOrDefault("steps", List.of());
+		while (nextStep < steps.size() && mc.level != null
+				&& ((Number) steps.get(nextStep).get("tick")).intValue() <= levelTicks) {
+			Map<String, Object> step = steps.get(nextStep++);
+			String action = (String) step.get("do");
+			log("step " + step);
+			switch (action) {
+				case "open" -> openScreen(mc, (String) step.get("screen"));
+				case "press" -> pressText(mc.screen, (String) step.get("text"));
+				case "hover" -> hoverText(mc, (String) step.get("text"));
+				case "probe" -> probe(mc, (String) step.get("name"));
+				case "shot" -> takeShot(mc, (String) step.get("name"));
+				case "close" -> mc.setScreen(null);
+				default -> throw new IllegalStateException("unknown step " + action);
+			}
+			return;
+		}
+		if (name.contains("Disconnected") && !disconnectProbed) {
+			disconnectProbed = true;
+			probe(mc, "disconnected");
+		}
+		int limit = ((Number) scenario.getOrDefault("end_ticks", 600)).intValue();
+		if (name.contains("Disconnected") || (levelTicks > limit && nextStep >= steps.size()) || ticks > 4000) {
+			log("play scenario over on " + name + " after " + levelTicks + " level ticks");
+			phase = Phase.END;
+			ticks = END_TICKS - 40;
+		}
+	}
+
+	private static void openScreen(Minecraft mc, String which) throws Exception {
+		if ("chat".equals(which)) {
+			Class<?> chat = Class.forName("net.minecraft.client.gui.screens.ChatScreen");
+			for (java.lang.reflect.Constructor<?> constructor : chat.getConstructors()) {
+				Class<?>[] types = constructor.getParameterTypes();
+				if (types.length >= 1 && types[0] == String.class) {
+					Object[] args = new Object[types.length];
+					args[0] = "";
+					for (int i = 1; i < types.length; i++) {
+						args[i] = types[i] == boolean.class ? Boolean.FALSE : null;
+					}
+					mc.setScreen((Screen) constructor.newInstance(args));
+					return;
+				}
+			}
+			throw new IllegalStateException("no ChatScreen(String, ...)");
+		}
+		if (!"pause".equals(which)) {
+			throw new IllegalStateException("unknown screen " + which);
+		}
+		Class<?> type = Class.forName("net.minecraft.client.gui.screens.PauseScreen");
+		for (java.lang.reflect.Constructor<?> constructor : type.getConstructors()) {
+			Class<?>[] types = constructor.getParameterTypes();
+			if (types.length == 1 && types[0] == boolean.class) {
+				mc.setScreen((Screen) constructor.newInstance(true));
+				return;
+			}
+		}
+		throw new IllegalStateException("no PauseScreen(boolean)");
+	}
+
+	private static List<AbstractWidget> widgets(Screen screen) {
+		List<AbstractWidget> out = new ArrayList<>();
+		for (GuiEventListener child : screen.children()) {
+			collect(child, out, 0);
+		}
+		return out;
+	}
+
+	/** The widget itself and, one level down, whatever a list widget reports from children(). */
+	private static void collect(Object child, List<AbstractWidget> out, int depth) {
+		if (child instanceof AbstractWidget widget) {
+			out.add(widget);
+		}
+		if (depth >= 3) {
+			return;
+		}
+		try {
+			Object inner = child.getClass().getMethod("children").invoke(child);
+			if (inner instanceof List<?> list) {
+				for (Object item : list) {
+					collect(item, out, depth + 1);
+				}
+			}
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			// not a container
+		}
+	}
+
+	/** Moves the pointer to the middle of the first widget whose text contains `text`, so the next frames show its tooltip. */
+	private static void hoverText(Minecraft mc, String text) {
+		for (AbstractWidget widget : widgets(mc.screen)) {
+			if (widget.getMessage().getString().toLowerCase().contains(text.toLowerCase())) {
+				log("hover [" + widget.getMessage().getString() + "]");
+				Oracle.moveCursor(mc, widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0);
+				return;
+			}
+		}
+		throw new IllegalStateException("no widget with text " + text);
+	}
+
+	private static void pressText(Screen screen, String text) throws Exception {
+		for (AbstractWidget widget : widgets(screen)) {
+			if (widget instanceof Button button && button.getMessage().getString().toLowerCase().contains(text.toLowerCase())) {
+				log("press button [" + button.getMessage().getString() + "]");
+				for (Field field : Button.class.getDeclaredFields()) {
+					if (Button.OnPress.class.isAssignableFrom(field.getType())) {
+						field.setAccessible(true);
+						((Button.OnPress) field.get(button)).onPress(button);
+						return;
+					}
+				}
+			}
+		}
+		throw new IllegalStateException("no button with text " + text);
+	}
+
+	/** Logs and stores the screen's class, title, Component fields and widgets with their text and rectangle. */
+	private static void probe(Minecraft mc, String label) {
+		Screen screen = mc.screen;
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("scenario", scenarios.get(index).get("name"));
+		entry.put("label", label);
+		entry.put("levelTicks", levelTicks);
+		if (screen != null) {
+			entry.put("class", screen.getClass().getName());
+			entry.put("title", screen.getTitle().getString());
+			List<String> texts = new ArrayList<>();
+			for (Class<?> type = screen.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+				for (Field field : type.getDeclaredFields()) {
+					try {
+						field.setAccessible(true);
+						Object value = field.get(screen);
+						if (value instanceof Component component) {
+							texts.add(type.getSimpleName() + "." + field.getName() + "=" + component.getString());
+						}
+					} catch (ReflectiveOperationException | RuntimeException e) {
+						// skip fields that cannot be read
+					}
+				}
+			}
+			entry.put("texts", texts);
+			List<String> found = new ArrayList<>();
+			for (AbstractWidget widget : widgets(screen)) {
+				found.add(widget.getClass().getSimpleName() + "|" + widget.getMessage().getString() + "|"
+						+ widget.getX() + "," + widget.getY() + "," + widget.getWidth() + "," + widget.getHeight());
+			}
+			entry.put("widgets", found);
+		}
+		RESULTS.add(entry);
+		log("probe " + entry);
+		File out = new File(System.getProperty("mako.oracle.out", "."), "packsession.json");
+		try (Writer writer = Files.newBufferedWriter(out.toPath(), StandardCharsets.UTF_8)) {
+			new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(RESULTS, writer);
+		} catch (IOException e) {
+			log("cannot write " + out + ": " + e);
+		}
+	}
+
+	private static void takeShot(Minecraft mc, String name) {
+		File dir = new File(mc.gameDirectory, "screenshots");
+		shotsBefore = pngNames(dir);
+		pendingShot = name;
+		shotAge = 0;
+		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
+		log("screenshot " + name);
+	}
+
+	/** Moves the file the game wrote (on another thread, under a timestamp name) into the output folder. */
+	private static void collectShot(Minecraft mc) {
+		if (pendingShot == null) {
+			return;
+		}
+		shotAge++;
+		File dir = new File(mc.gameDirectory, "screenshots");
+		for (String file : pngNames(dir)) {
+			if (shotsBefore.contains(file)) {
+				continue;
+			}
+			File to = new File(new File(System.getProperty("mako.oracle.out", "."), "screenshots"), pendingShot + ".png");
+			to.getParentFile().mkdirs();
+			try {
+				Files.move(new File(dir, file).toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			} catch (IOException e) {
+				continue;
+			}
+			pendingShot = null;
+			return;
+		}
+		if (shotAge > 200) {
+			log("screenshot " + pendingShot + " was not saved");
+			pendingShot = null;
+		}
+	}
+
+	private static Set<String> pngNames(File dir) {
+		Set<String> names = new HashSet<>();
+		String[] listed = dir.list((d, n) -> n.endsWith(".png"));
+		if (listed != null) {
+			names.addAll(Arrays.asList(listed));
+		}
+		return names;
+	}
+
+	/** Presses the nth button of the screen the way a click would. */
+	private static void press(Screen screen, int index) throws Exception {
+		List<Button> buttons = new ArrayList<>();
+		for (GuiEventListener child : screen.children()) {
+			if (child instanceof Button button) {
+				buttons.add(button);
+			}
+		}
+		StringBuilder names = new StringBuilder();
+		for (Button button : buttons) {
+			names.append('[').append(button.getMessage().getString()).append(']');
+		}
+		log("screen " + screen.getClass().getName() + " buttons " + names + " press " + index);
+		Button button = buttons.get(index);
+		for (Field field : Button.class.getDeclaredFields()) {
+			if (Button.OnPress.class.isAssignableFrom(field.getType())) {
+				field.setAccessible(true);
+				((Button.OnPress) field.get(button)).onPress(button);
+				return;
+			}
+		}
+		throw new IllegalStateException("no press handler on " + button);
+	}
+
+	private static void log(String message) {
+		System.out.println("[mako-oracle] " + message);
+	}
+}

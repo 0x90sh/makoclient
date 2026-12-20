@@ -1,0 +1,57 @@
+{
+ "name": "end_dragon",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 150,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_end run forceload add -32 -32 32 32"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "effect give @a minecraft:resistance 1000 5 true",
+    "gamemode creative"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute in minecraft:the_end run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_end run fill -4 100 -4 4 104 4 minecraft:air"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 0.5 100 0.5 0 0"
+   ]
+  }
+ ],
+ "received_wire": true
+}

@@ -1,0 +1,111 @@
+name: Agent check
+
+# Lint and test any branch on GitHub's machines instead of the Proxmox container.
+# Run it with tools/gh-check.sh, or:
+#   gh workflow run agent-check.yml --ref <branch> -f packages="mako-client" -f filter="test(/vehicle/)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: Crates to check, separated by spaces (empty = whole workspace)
+        required: false
+        default: ''
+      filter:
+        description: nextest filter expression, for example test(/vehicle/) (empty = all tests of the crates)
+        required: false
+        default: ''
+      clippy:
+        description: Run cargo clippy --all-targets with -D warnings
+        type: boolean
+        default: true
+      tests:
+        description: Run cargo nextest
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      PACKAGES: ${{ inputs.packages }}
+      FILTER: ${{ inputs.filter }}
+    steps:
+      - name: Validate inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          crates='^[a-z0-9_ -]*$'
+          expr='^[][A-Za-z0-9_:/()|&!.~=, -]*$'
+          [[ "$PACKAGES" =~ $crates ]] || { echo "packages: only crate names and spaces"; exit 1; }
+          [[ "$FILTER" =~ $expr ]] || { echo "filter: unexpected characters"; exit 1; }
+          args=()
+          if [ -n "${PACKAGES// /}" ]; then
+            for p in $PACKAGES; do args+=(-p "$p"); done
+          else
+            args+=(--workspace)
+          fi
+          echo "SCOPE=${args[*]}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+      - name: Free disk space (whole workspace only)
+        if: env.SCOPE == '--workspace'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: System libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev libfontconfig1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-dev
+          save-if: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: cargo fmt --all --check
+      - name: Clippy
+        if: inputs.clippy
+        run: cargo clippy $SCOPE --all-targets
+      - uses: taiki-e/install-action@v2
+        if: inputs.tests
+        with:
+          tool: cargo-nextest
+      - name: Minecraft 1.8.9 client jar from Mojang (tests read its language file; never committed)
+        if: inputs.tests
+        run: |
+          set -euo pipefail
+          dir="$HOME/.minecraft/versions/1.8.9"
+          mkdir -p "$dir"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.8.9") | .url')"
+          curl -fsSL "$meta" -o "$dir/1.8.9.json"
+          read -r url sha < <(jq -r '.downloads.client | "\(.url) \(.sha1)"' "$dir/1.8.9.json")
+          curl -fsSL "$url" -o "$dir/1.8.9.jar"
+          echo "$sha  $dir/1.8.9.jar" | sha1sum -c -
+      - name: Tests
+        if: inputs.tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$FILTER" ]; then
+            cargo nextest run $SCOPE --no-tests=pass --no-fail-fast -E "$FILTER"
+          else
+            cargo nextest run $SCOPE --no-tests=pass --no-fail-fast
+          fi

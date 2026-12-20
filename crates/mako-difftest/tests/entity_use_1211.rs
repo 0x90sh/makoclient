@@ -171,6 +171,7 @@ impl Target {
             .transpose()?
             .unwrap_or(false);
         let tamed = e.get("tamed").map(boolean).transpose()?.unwrap_or(false);
+        let owned = e.get("owned").map(boolean).transpose()?.unwrap_or(false);
         let frame_filled = e.get("item").is_some_and(|item| !item.is_null());
         let occupied = e
             .get("passenger")
@@ -216,10 +217,10 @@ impl Target {
                 value: EntityDataValue::ItemStack(Box::new(non_empty_slot())),
             });
         }
-        if tamed {
+        if tamed || owned {
             metadata.push(EntityDataEntry {
                 index: 17,
-                value: EntityDataValue::Byte(0x02),
+                value: EntityDataValue::Byte(if owned { 0x04 } else { 0x02 }),
             });
         }
         if !metadata.is_empty()
@@ -401,6 +402,7 @@ impl EntityUseReplay {
                 &target_name,
                 EntityUseState {
                     held_item: item.is_some(),
+                    item: item.as_deref().and_then(mako_physics_v774::entity_use_item),
                     ..target_state
                 },
             );
@@ -428,8 +430,14 @@ impl EntityUseReplay {
             }
             // The scenarios use apple at full hunger: it sends Use Item after a Pass, but
             // cannot start eating. No scenario here needs a held use to suppress the off hand.
-            if item.is_some() {
+            if let Some(item) = &item {
                 self.sent.push("use".to_string());
+                // A golden apple can be eaten at any hunger: the use starts a meal, which ends
+                // the click, so the other hand is not tried (the matrix scenarios 501 and up
+                // record it for every mob that passes the click on).
+                if matches!(item.as_str(), "minecraft:golden_apple" | "golden_apple") {
+                    return Ok(());
+                }
             }
         }
         Ok(())

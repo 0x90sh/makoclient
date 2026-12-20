@@ -38,6 +38,8 @@ pub struct HandStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct HandPose {
+    /// The left hand (the 1.9+ off hand): the pose mirrored.
+    pub left: bool,
     pub style: HandStyle,
     pub lowered: f32,
     pub swing: f32,
@@ -175,18 +177,37 @@ fn item_base(lowered: f32, swing: f32) -> Mat4 {
         * Mat4::from_scale(Vec3::splat(0.4))
 }
 
+/// How far a meal or drink bounces in the hand: `|cos(remaining / 4 pi)| * 0.1` once less than
+/// `EAT_FADE_START` of the time is left.
+fn eat_bounce(remaining: f32, total: f32) -> f32 {
+    if remaining / total.max(1.0) >= EAT_FADE_START {
+        0.0
+    } else {
+        cos(remaining / 4.0 * PI).abs() * 0.1
+    }
+}
+
 fn eat_shake(remaining: f32, total: f32) -> Mat4 {
     let fraction = remaining / total.max(1.0);
-    let mut bounce = cos(remaining / 4.0 * PI).abs() * 0.1;
-    if fraction >= EAT_FADE_START {
-        bounce = 0.0;
-    }
+    let bounce = eat_bounce(remaining, total);
     let tuck = 1.0 - f64::from(fraction).powf(EAT_EXPONENT) as f32;
     shift(0.0, bounce, 0.0)
         * shift(tuck * 0.6, tuck * -0.5, 0.0)
         * rot_y(tuck * 90.0)
         * rot_x(tuck * 10.0)
         * rot_z(tuck * 30.0)
+}
+
+/// The eating pose of the 1.9+ hand: the same bounce and tuck as 1.8, mirrored for the left.
+fn eat_shake_side(remaining: f32, total: f32, side: f32) -> Mat4 {
+    let fraction = remaining / total.max(1.0);
+    let bounce = eat_bounce(remaining, total);
+    let tuck = 1.0 - f64::from(fraction).powf(EAT_EXPONENT) as f32;
+    shift(0.0, bounce, 0.0)
+        * shift(side * tuck * 0.6, tuck * -0.5, 0.0)
+        * rot_y(side * tuck * 90.0)
+        * rot_x(tuck * 10.0)
+        * rot_z(side * tuck * 30.0)
 }
 
 fn old_eat_tilt() -> Mat4 {
@@ -209,6 +230,36 @@ pub fn bow_pull(drawn: f32) -> f32 {
     let f = drawn / BOW_FULL_TICKS;
     ((f * f + f * 2.0) / 3.0).min(1.0)
 }
+
+/// The 1.21 bow in use, as a move of the hand: six numbers (x, y, z, then the turns about x, y
+/// and z in degrees) from the pose at the start of the draw to the pose of a full draw. Fitted to
+/// the real frames of `1.21.11-shots-use` (`bowd`, drawn 12, 16 and 24 ticks) by a search over
+/// the six numbers on renders of our client (about 650 poses); the best one still shows the
+/// arrow thicker and nearer than the real one, so this is an approximation.
+const BOW_MODERN: [[f32; 6]; 2] = [[0.0; 6], [-0.341, 0.507, 0.357, -63.018, 8.609, -24.6]];
+
+static BOW_OVERRIDE: std::sync::Mutex<Option<[[f32; 6]; 2]>> = std::sync::Mutex::new(None);
+
+/// Replaces the bow pose (the shot harness fits it from scenario files).
+pub fn set_bow_pose(pose: Option<[[f32; 6]; 2]>) {
+    if let Ok(mut slot) = BOW_OVERRIDE.lock() {
+        *slot = pose;
+    }
+}
+
+fn bow_modern(drawn: f32) -> Mat4 {
+    let pose = BOW_OVERRIDE
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .unwrap_or(BOW_MODERN);
+    let t = (drawn / BOW_RISE_TICKS).clamp(0.0, 1.0);
+    let at = |i: usize| pose[0][i] + (pose[1][i] - pose[0][i]) * t;
+    shift(at(0), at(1), at(2)) * rot_x(at(3)) * rot_y(at(4)) * rot_z(at(5))
+}
+
+/// Ticks the bow takes to rise from its start pose to the drawn one.
+const BOW_RISE_TICKS: f32 = 10.0;
 
 fn bow_pose(drawn: f32, old: bool) -> Mat4 {
     let drawn = drawn - 1.0;
@@ -269,17 +320,28 @@ impl HandPose {
 
     /// The held item's matrix in the 1.9 and later style: the arm's swing
     /// offset and turns without the 1.8 scale of 0.4, because the item's own
-    /// display transform carries the scale.
+    /// display transform carries the scale. The left hand is the right one mirrored. An item in
+    /// use (eating, drinking, a raised shield) takes no swing.
     pub fn item_modern(&self) -> Mat4 {
         let (curve, arc, wave) = swing_terms(self.swing);
-        self.bob()
-            * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
-            * shift(0.56, -0.52, -0.72)
-            * shift(0.0, self.lowered * -0.6, 0.0)
-            * rot_y(45.0 + curve * -20.0)
-            * rot_z(arc * -20.0)
-            * rot_x(arc * -80.0)
-            * rot_y(-45.0)
+        let s = if self.left { -1.0 } else { 1.0 };
+        let arm = shift(s * 0.56, -0.52, -0.72) * shift(0.0, self.lowered * -0.6, 0.0);
+        match self.using {
+            HandUse::Eat { remaining, total } => {
+                self.bob() * eat_shake_side(remaining, total, s) * arm
+            }
+            HandUse::Block => self.bob() * arm,
+            HandUse::Bow { drawn } => self.bob() * arm * bow_modern(drawn),
+            _ => {
+                self.bob()
+                    * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
+                    * arm
+                    * rot_y(s * (45.0 + curve * -20.0))
+                    * rot_z(s * arc * -20.0)
+                    * rot_x(arc * -80.0)
+                    * rot_y(s * -45.0)
+            }
+        }
     }
 
     fn map_hold(&self) -> Mat4 {
@@ -303,6 +365,20 @@ impl HandPose {
             * rot_x(arc * -20.0)
             * rot_z(arc * 80.0)
             * Mat4::from_scale(Vec3::splat(MAP_SCALE / 64.0))
+            * shift(-64.0, -64.0, 0.0)
+    }
+
+    /// A map held in one hand (the other hand has an item): flat to the view at the lower
+    /// right, a little under half the size of the two-handed map. Position and size fitted to
+    /// the real 1.21.11 frame `map_held_offhand` (`1.21.11-map-shots`): the paper spans x 620 to
+    /// 812 and y 238 to 425 of 854 x 480 at 70 degrees, which at the 0.72 depth of the other map
+    /// poses is the offset (0.609, -0.196) and the scale 0.00284 per map pixel.
+    pub fn map_one_handed(&self) -> Mat4 {
+        let (_, arc, wave) = swing_terms(self.swing);
+        self.bob()
+            * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
+            * shift(0.609, -0.196 + self.lowered * -0.6, -0.72)
+            * Mat4::from_scale(Vec3::splat(0.00284))
             * shift(-64.0, -64.0, 0.0)
     }
 
@@ -357,6 +433,35 @@ impl HandPose {
 
 #[cfg(test)]
 mod tests {
+
+    /// The steak in the real client's hand, one frame per tick of the meal (`1.21.11-shots-use`
+    /// `eat1`, Oracle run 50547519847, 854x480): its top edge sat at row 301 to 308 until the 7th
+    /// tick of use, then rose to 250 on the 9th, fell to 296 on the 11th and rose again to 262 on
+    /// the 12th. With the use counter u and `remaining = 32 - u + 1` the bounce is flat up to
+    /// u = 7, peaks at 9 and 13, is zero at 11 and 15, and halfway on the even ticks.
+    #[test]
+    fn eat_bounce_follows_the_real_frames_tick_for_tick() {
+        let at = |u: u32| eat_bounce(32.0 - u as f32 + 1.0, 32.0);
+        for u in 0..=7 {
+            assert_eq!(at(u), 0.0, "u {u}");
+        }
+        for (u, bounce) in [
+            (9, 0.1),
+            (10, 0.0707),
+            (11, 0.0),
+            (12, 0.0707),
+            (13, 0.1),
+            (15, 0.0),
+        ] {
+            assert!((at(u) - bounce).abs() < 1e-3, "u {u}: {}", at(u));
+        }
+        // The rise between the 11th and the 9th frame, in rows, over 0.1 block: 46 rows, so the
+        // 10th and 12th (0.0707) sit about 13 rows under the peak.
+        let rows = |u: u32| 296.0 - 460.0 * f64::from(at(u));
+        for (u, real) in [(9, 250.0), (10, 264.0), (11, 296.0), (12, 262.0)] {
+            assert!((rows(u) - real).abs() < 3.0, "u {u}: {} vs {real}", rows(u));
+        }
+    }
     use super::*;
 
     #[test]
