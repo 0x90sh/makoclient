@@ -754,7 +754,8 @@ impl EntitiesV774Client {
             let matrix = mako_render::v774::vehicles::content_matrix(vehicle);
             self.dropped.draw_sprite(&block, matrix, brightness, mesh);
         }
-        if model.shadow > 0.0 {
+        // A leaning cart would show its flat shadow in mid-air.
+        if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
             let radius = if baby {
                 model.shadow * 0.5
             } else {

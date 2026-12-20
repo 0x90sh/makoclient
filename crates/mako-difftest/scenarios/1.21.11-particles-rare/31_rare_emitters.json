@@ -1,0 +1,1237 @@
+{
+ "name": "rare_emitters",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    8,
+    12
+   ],
+   "to": [
+    -12,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -12,
+    8,
+    14
+   ],
+   "to": [
+    -12,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -11,
+    8,
+    12
+   ],
+   "to": [
+    -11,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -11,
+    8,
+    14
+   ],
+   "to": [
+    -11,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -10,
+    8,
+    12
+   ],
+   "to": [
+    -10,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -10,
+    8,
+    14
+   ],
+   "to": [
+    -10,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -9,
+    8,
+    12
+   ],
+   "to": [
+    -9,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -9,
+    8,
+    14
+   ],
+   "to": [
+    -9,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -8,
+    8,
+    12
+   ],
+   "to": [
+    -8,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -8,
+    8,
+    14
+   ],
+   "to": [
+    -8,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -7,
+    8,
+    12
+   ],
+   "to": [
+    -7,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -7,
+    8,
+    14
+   ],
+   "to": [
+    -7,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    12
+   ],
+   "to": [
+    -6,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    14
+   ],
+   "to": [
+    -6,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -5,
+    8,
+    12
+   ],
+   "to": [
+    -5,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -5,
+    8,
+    14
+   ],
+   "to": [
+    -5,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -4,
+    8,
+    12
+   ],
+   "to": [
+    -4,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -4,
+    8,
+    14
+   ],
+   "to": [
+    -4,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -3,
+    8,
+    12
+   ],
+   "to": [
+    -3,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -3,
+    8,
+    14
+   ],
+   "to": [
+    -3,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -2,
+    8,
+    12
+   ],
+   "to": [
+    -2,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -2,
+    8,
+    14
+   ],
+   "to": [
+    -2,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -1,
+    8,
+    12
+   ],
+   "to": [
+    -1,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -1,
+    8,
+    14
+   ],
+   "to": [
+    -1,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    0,
+    8,
+    12
+   ],
+   "to": [
+    0,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    0,
+    8,
+    14
+   ],
+   "to": [
+    0,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    1,
+    8,
+    12
+   ],
+   "to": [
+    1,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    1,
+    8,
+    14
+   ],
+   "to": [
+    1,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    2,
+    8,
+    12
+   ],
+   "to": [
+    2,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    2,
+    8,
+    14
+   ],
+   "to": [
+    2,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    3,
+    8,
+    12
+   ],
+   "to": [
+    3,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    3,
+    8,
+    14
+   ],
+   "to": [
+    3,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    4,
+    8,
+    12
+   ],
+   "to": [
+    4,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    4,
+    8,
+    14
+   ],
+   "to": [
+    4,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    5,
+    8,
+    12
+   ],
+   "to": [
+    5,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    5,
+    8,
+    14
+   ],
+   "to": [
+    5,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    6,
+    8,
+    12
+   ],
+   "to": [
+    6,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    6,
+    8,
+    14
+   ],
+   "to": [
+    6,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    7,
+    8,
+    12
+   ],
+   "to": [
+    7,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    7,
+    8,
+    14
+   ],
+   "to": [
+    7,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    8,
+    8,
+    12
+   ],
+   "to": [
+    8,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    8,
+    8,
+    14
+   ],
+   "to": [
+    8,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    9,
+    8,
+    12
+   ],
+   "to": [
+    9,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    9,
+    8,
+    14
+   ],
+   "to": [
+    9,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    10,
+    8,
+    12
+   ],
+   "to": [
+    10,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    10,
+    8,
+    14
+   ],
+   "to": [
+    10,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    11,
+    8,
+    12
+   ],
+   "to": [
+    11,
+    8,
+    12
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    11,
+    8,
+    14
+   ],
+   "to": [
+    11,
+    8,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    12,
+    8,
+    12
+   ],
+   "to": [
+    12,
+    8,
+    12
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    12,
+    8,
+    14
+   ],
+   "to": [
+    12,
+    8,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    4,
+    18
+   ],
+   "state": "minecraft:end_rod[facing=up]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    18
+   ],
+   "to": [
+    -6,
+    4,
+    18
+   ],
+   "state": "minecraft:end_rod[facing=up]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    4,
+    18
+   ],
+   "state": "minecraft:end_rod[facing=up]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    18
+   ],
+   "to": [
+    0,
+    4,
+    18
+   ],
+   "state": "minecraft:end_rod[facing=up]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    22
+   ],
+   "to": [
+    -6,
+    3,
+    24
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    0,
+    3,
+    22
+   ],
+   "to": [
+    2,
+    3,
+    24
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    8,
+    3,
+    22
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -9,
+    9,
+    28
+   ],
+   "to": [
+    -9,
+    9,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    10,
+    28
+   ],
+   "to": [
+    -9,
+    10,
+    28
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -9,
+    8,
+    28
+   ],
+   "to": [
+    -9,
+    8,
+    28
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    -6,
+    9,
+    28
+   ],
+   "to": [
+    -6,
+    9,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    10,
+    28
+   ],
+   "to": [
+    -6,
+    10,
+    28
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    28
+   ],
+   "to": [
+    -6,
+    8,
+    28
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    -3,
+    9,
+    28
+   ],
+   "to": [
+    -3,
+    9,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    10,
+    28
+   ],
+   "to": [
+    -3,
+    10,
+    28
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -3,
+    8,
+    28
+   ],
+   "to": [
+    -3,
+    8,
+    28
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    3,
+    9,
+    28
+   ],
+   "to": [
+    3,
+    9,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    10,
+    28
+   ],
+   "to": [
+    3,
+    10,
+    28
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    3,
+    8,
+    28
+   ],
+   "to": [
+    3,
+    8,
+    28
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    6,
+    9,
+    28
+   ],
+   "to": [
+    6,
+    9,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    10,
+    28
+   ],
+   "to": [
+    6,
+    10,
+    28
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    6,
+    8,
+    28
+   ],
+   "to": [
+    6,
+    8,
+    28
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    9,
+    9,
+    28
+   ],
+   "to": [
+    9,
+    9,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    9,
+    10,
+    28
+   ],
+   "to": [
+    9,
+    10,
+    28
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    9,
+    8,
+    28
+   ],
+   "to": [
+    9,
+    8,
+    28
+   ],
+   "state": "minecraft:pointed_dripstone[thickness=tip,vertical_direction=down]"
+  },
+  {
+   "from": [
+    -9,
+    5,
+    33
+   ],
+   "to": [
+    -9,
+    5,
+    33
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    5,
+    32
+   ],
+   "to": [
+    -9,
+    5,
+    32
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    33
+   ],
+   "to": [
+    -6,
+    5,
+    33
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    32
+   ],
+   "to": [
+    -6,
+    5,
+    32
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    33
+   ],
+   "to": [
+    -3,
+    5,
+    33
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    32
+   ],
+   "to": [
+    -3,
+    5,
+    32
+   ],
+   "state": "minecraft:wall_torch[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    32
+   ],
+   "to": [
+    0,
+    4,
+    32
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    32
+   ],
+   "to": [
+    3,
+    4,
+    32
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    32
+   ],
+   "to": [
+    6,
+    4,
+    32
+   ],
+   "state": "minecraft:redstone_torch[lit=true]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    4
+   ],
+   "to": [
+    9,
+    4,
+    4
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    10,
+    4,
+    10
+   ],
+   "to": [
+    10,
+    4,
+    10
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    11,
+    4,
+    20
+   ],
+   "to": [
+    11,
+    4,
+    20
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    12,
+    4,
+    36
+   ],
+   "to": [
+    12,
+    4,
+    36
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    4
+   ],
+   "to": [
+    -12,
+    4,
+    4
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    10
+   ],
+   "to": [
+    -12,
+    4,
+    10
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    20
+   ],
+   "to": [
+    -12,
+    4,
+    20
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    36
+   ],
+   "to": [
+    -12,
+    4,
+    36
+   ],
+   "state": "minecraft:soul_torch"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set midnight"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2500,
+   "keys": ""
+  }
+ ]
+}
