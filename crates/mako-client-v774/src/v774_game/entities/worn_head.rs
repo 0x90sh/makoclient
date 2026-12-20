@@ -132,7 +132,9 @@ impl WornHeads {
         self.quads.clear();
         let unit = [tex[0] as f32, tex[1] as f32];
         let to_head = |p: [f32; 3]| {
-            head.transform_point3(Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0))
+            head.transform_point3(
+                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0),
+            )
         };
         let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE);
         for q in model {

@@ -2961,6 +2961,28 @@ impl Shots {
                     head_yaw: angle(yaw),
                     data: if hanging { direction } else { 0 },
                 })));
+                // attributes:[{id:"minecraft:scale",base:3.0d}] in the NBT.
+                if let Some(scale) = line
+                    .split("minecraft:scale\",base:")
+                    .nth(1)
+                    .and_then(|rest| {
+                        rest.chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == '.')
+                            .collect::<String>()
+                            .parse::<f64>()
+                            .ok()
+                    })
+                    && let Some(&id) = self.names.attributes.get("minecraft:scale")
+                {
+                    out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                        entity_id,
+                        attributes: vec![entity_cb::EntityAttribute {
+                            id,
+                            base: scale,
+                            modifiers: Vec::new(),
+                        }],
+                    }));
+                }
                 // equipment:{head:{id:"minecraft:iron_helmet"},mainhand:{...}} in the NBT.
                 let mut slots = Vec::new();
                 for (key, slot_id) in [

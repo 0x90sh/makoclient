@@ -1014,6 +1014,7 @@ pub struct EntitiesV774Client {
     textures: EntityTextures,
     skins: SkinProperties,
     worn_heads: worn_head::WornHeads,
+    scale_attribute: Option<i32>,
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
@@ -1365,6 +1366,25 @@ impl EntitiesV774Client {
 
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         self.light_at(world, pos, 1.0).0
+    }
+
+    /// Names the network id of the `minecraft:scale` attribute (see `LocalPlayer::scale_attribute_id`).
+    pub fn set_scale_attribute(&mut self, id: Option<i32>) {
+        self.scale_attribute = id;
+    }
+
+    /// The value of the entity's `minecraft:scale` attribute, 1 when it has none; kept inside
+    /// the attribute's range of 0.0625 to 16.
+    fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
+        let value = self
+            .scale_attribute
+            .and_then(|id| entity.attributes.get(&id))
+            .map_or(1.0, |attribute| attribute.value());
+        if value.is_finite() {
+            value.clamp(0.0625, 16.0) as f32
+        } else {
+            1.0
+        }
     }
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
@@ -1855,6 +1875,9 @@ impl EntitiesV774Client {
         } else {
             stand_scale
         };
+        // The `minecraft:scale` attribute grows or shrinks every living entity (the server's
+        // `/attribute ... minecraft:scale`), a plain model scale about its feet.
+        let scale = scale * self.attribute_scale(entity);
         let upside_down = upside_down(world, entity, name);
         let flip = if upside_down {
             crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
