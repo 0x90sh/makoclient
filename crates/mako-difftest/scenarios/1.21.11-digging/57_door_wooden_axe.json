@@ -1,0 +1,66 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_door"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 50,
+   "keys": "L"
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ]
+ ],
+ "name": "door_wooden_axe",
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:wooden_axe"
+  }
+ ]
+}

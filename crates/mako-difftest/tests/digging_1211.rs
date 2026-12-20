@@ -82,6 +82,10 @@ fn block_registry() -> Result<BlockRegistry> {
         "minecraft:stone": {"states": [{"id": 7, "default": true}]},
         "minecraft:water": {"states": [{"id": 8, "default": true, "properties": {"level": "0"}}]},
         "minecraft:bedrock": {"states": [{"id": 9, "default": true}]},
+        "minecraft:oak_trapdoor": {"states": [{"id": 10, "default": true}]},
+        "minecraft:oak_door": {"states": [{"id": 11, "default": true}]},
+        "minecraft:oak_fence": {"states": [{"id": 12, "default": true}]},
+        "minecraft:iron_trapdoor": {"states": [{"id": 13, "default": true}]},
     });
     Ok(BlockRegistry::from_blocks_report(
         report.to_string().as_bytes(),
