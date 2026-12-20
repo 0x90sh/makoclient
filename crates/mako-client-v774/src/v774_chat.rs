@@ -44,6 +44,10 @@ const MAX_SERVER_SUGGESTIONS: usize = 4096;
 const CHAT_SHOW: Duration = Duration::from_secs(10);
 const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
+/// The typed text's colour: 221 on every channel in the real 1.21.11 frames (`chat_input-typed`).
+const INPUT_TEXT: u32 = 0xdddddd;
+/// The grey bar left of a server message.
+const TAG_BAR_WIDTH: f32 = 2.0;
 /// Chat Text Size 0 would divide by zero; nothing is drawn below this anyway.
 const MIN_SCALE: f32 = 0.01;
 const BACKGROUND_EXTRA: f32 = 12.0;
@@ -52,6 +56,9 @@ const TEXT_ORIGIN: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
+/// Free space right of the line in the input strip: the real box is the window wide less 4 px and
+/// starts at 4, so its text may run to the right edge of the window (real 1.21.11 frame `chat_input-long`).
+const INPUT_RIGHT: f32 = 0.0;
 const WRAP_WIDTH: f32 = 316.0;
 /// Measured from real 1.21.11 frames: the lowest chat line ends 40 GUI px above the bottom, with
 /// 1, 5, 10 and 18 lines and with the chat open or closed.
@@ -584,12 +591,15 @@ struct Message {
     spans: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
+    /// A server message (System Chat, Disguised Chat): its lines carry the grey tag bar.
+    server: bool,
 }
 
 struct Line {
     pieces: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
+    server: bool,
 }
 
 struct ActionBar {
@@ -672,6 +682,8 @@ struct InputState {
     opened_at: Instant,
     completion: Option<Completion>,
     pending: Option<(i32, String)>,
+    /// The first character shown when the line is wider than the box.
+    scroll: usize,
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -819,6 +831,8 @@ pub struct ChatOverlay {
     hover: Option<Arc<SpanEvents>>,
     hover_layout: Option<HoverLayout>,
     prompt: Option<LinkPrompt>,
+    /// The line left in the box when the chat was closed with Escape.
+    draft: String,
 }
 
 impl ChatOverlay {
@@ -838,6 +852,7 @@ impl ChatOverlay {
             hover: None,
             hover_layout: None,
             prompt: None,
+            draft: String::new(),
         }
     }
 
@@ -864,6 +879,9 @@ impl ChatOverlay {
 
     fn push(&mut self, spans: Vec<FlatSpan>, now: Instant) {
         self.push_signed(spans, None, now);
+        if let Some(message) = self.messages.back_mut() {
+            message.server = true;
+        }
     }
 
     /// A message the player has already seen elsewhere (a client line): no Chat Delay.
@@ -872,6 +890,7 @@ impl ChatOverlay {
             spans,
             signature: None,
             at: now,
+            server: false,
         });
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -892,6 +911,7 @@ impl ChatOverlay {
             spans,
             signature,
             at: now + self.look.delay,
+            server: false,
         });
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -1060,6 +1080,11 @@ impl ChatOverlay {
         if open && self.input.is_none() {
             self.open("", now);
         } else if !open && self.input.is_some() {
+            self.draft = self
+                .input
+                .as_ref()
+                .map(|input| input.edit.text())
+                .unwrap_or_default();
             self.input = None;
             self.hover = None;
         }
@@ -1069,6 +1094,8 @@ impl ChatOverlay {
         let mut edit = TextEdit::new(MAX_CHAT_MESSAGE_CHARS);
         if !prefix.is_empty() {
             edit.insert(prefix);
+        } else if !self.draft.is_empty() {
+            edit.insert(&self.draft);
         }
         self.history.reset();
         self.input = Some(InputState {
@@ -1076,6 +1103,7 @@ impl ChatOverlay {
             opened_at: now,
             completion: None,
             pending: None,
+            scroll: 0,
         });
     }
 
@@ -1145,6 +1173,13 @@ impl ChatOverlay {
             }
         }
         if close {
+            // Closing with Escape keeps the line as a draft for the next time the chat opens
+            // (real 1.21.11 frames: a line left in the box came back); sending clears it.
+            self.draft = if code == KeyCode::Escape {
+                input.edit.text()
+            } else {
+                String::new()
+            };
             self.input = None;
             self.hover = None;
         }
@@ -1216,13 +1251,12 @@ impl ChatOverlay {
             let Some(message) = self.messages.remove(next) else {
                 break;
             };
-            for pieces in
-                wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0)
-            {
+            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor()) {
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
                     at: message.at,
+                    server: message.server,
                 });
             }
         }
@@ -1297,6 +1331,18 @@ impl ChatOverlay {
                 rgba(0x000000, look.background_alpha * fade),
                 0.0,
             );
+            if line.server {
+                // Real frames (oracle `chat_fade`): a 2 px bar of 0xd0d0d0 at the left edge, as high as the
+                // row, fading with the line.
+                ui.rect(
+                    0.0,
+                    y,
+                    TAG_BAR_WIDTH,
+                    look.line_height,
+                    rgba(0xd0d0d0, fade),
+                    0.0,
+                );
+            }
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
@@ -1334,18 +1380,56 @@ impl ChatOverlay {
                 pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
             }
         }
-        let Some(input) = &self.input else {
+        let Some(input) = &mut self.input else {
             return;
         };
         let strip_top = height - INPUT_STRIP_HEIGHT;
         ui.rect(2.0, strip_top, width - 4.0, 12.0, rgba(0x000000, 0.5), 0.0);
-        let text = input.edit.text();
         let y = strip_top + 2.0;
-        ui.text(INPUT_LEFT, y, &text, TEXT_SIZE, Weight::Regular, rgb(WHITE));
+        // A line wider than the box scrolls so the caret stays inside it.
+        let room = width - INPUT_LEFT - INPUT_RIGHT;
+        let count = input.edit.len();
+        let cursor_at = input.edit.cursor().min(count);
+        let mut first = input.scroll.min(cursor_at);
+        let mut last = count;
+        if ui.text_width(&input.edit.text(), TEXT_SIZE, Weight::Regular) <= room {
+            first = 0;
+        } else {
+            while first < cursor_at
+                && ui.text_width(
+                    &input.edit.slice(first, cursor_at),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                ) > room
+            {
+                first += 1;
+            }
+            last = first;
+            while last < count
+                && ui.text_width(
+                    &input.edit.slice(first, last + 1),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                ) <= room
+            {
+                last += 1;
+            }
+        }
+        input.scroll = first;
+        let shown = input.edit.slice(first, last);
+        shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT);
         if text_field::blink(input.opened_at.elapsed().as_millis()) {
-            let cursor_x =
-                INPUT_LEFT + ui.text_width(&input.edit.before_cursor(), TEXT_SIZE, Weight::Regular);
-            ui.text(cursor_x, y, "_", TEXT_SIZE, Weight::Regular, rgb(WHITE));
+            let cursor_x = INPUT_LEFT
+                + ui.text_width(
+                    &input.edit.slice(first, cursor_at),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                );
+            if cursor_at < count {
+                ui.rect(cursor_x, y - 1.0, 1.0, LINE + 1.0, rgb(INPUT_TEXT), 0.0);
+            } else {
+                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
+            }
         }
         if let Some(completion) = &input.completion {
             for (row, entry) in completion
@@ -1463,6 +1547,22 @@ impl ChatOverlay {
             );
         }
     }
+}
+
+/// Text with the game font's drop shadow (a quarter of the colour, one pixel down and right).
+fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+    if ui.has_mc_font() {
+        let shadow = (color & 0xfcfcfc) >> 2;
+        ui.text(
+            x + 1.0,
+            y + 1.0,
+            text,
+            TEXT_SIZE,
+            Weight::Regular,
+            rgb(shadow),
+        );
+    }
+    ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(color));
 }
 
 fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {

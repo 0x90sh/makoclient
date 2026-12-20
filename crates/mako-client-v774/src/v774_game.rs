@@ -4659,6 +4659,18 @@ impl Game {
             self.fire_clock = time as f32;
         }
         self.lids.force_openness(frame.lid_openness);
+        // The oracle's typed text and keys reach the open chat before the step that closes it.
+        for (code, text) in &frame.keys {
+            if self.chat.is_open() {
+                let outcome = self.chat.key(*code, text.as_deref(), false, false, false);
+                if let Some(send) = outcome.send
+                    && let Some(net) = &self.net
+                    && let Err(error) = send.deliver(&net.sender)
+                {
+                    log::warn!("cannot send a chat packet: {error}");
+                }
+            }
+        }
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);
@@ -5106,6 +5118,9 @@ impl Game {
         if let Some(text) = out.suggest {
             self.chat.open(&text, Instant::now());
         }
+        if self.server_screens.take_reopen_pause() {
+            self.pause.open();
+        }
         if out.closed {
             self.set_grab(true);
         }
@@ -5136,8 +5151,10 @@ impl Game {
             return;
         }
         self.open_pause();
-        // The oracle's world is singleplayer; ours is hosted over a socket.
-        self.pause.set_singleplayer(true);
+        // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
+        // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        self.pause
+            .set_singleplayer(!self.server_screens.has_links());
         self.pause.open_page_for_shot(menu, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -5158,6 +5175,9 @@ impl Game {
                 at(S::WidgetSliderHandle)?,
                 at(S::WidgetSliderHandleHighlighted)?,
             ],
+            warning: at(S::DialogWarningButton)
+                .zip(at(S::DialogWarningButtonHighlighted))
+                .map(|(plain, lit)| [plain, lit]),
         })
     }
 
@@ -5268,8 +5288,8 @@ impl Game {
                 ));
             }
             PauseAction::OpenUrl(url) => {
-                if let Err(error) = crate::links::open(url) {
-                    log::warn!("cannot open {url}: {error}");
+                if self.server_screens.open_link_prompt(url) {
+                    self.screen_opened();
                 }
             }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
@@ -5582,6 +5602,9 @@ impl ApplicationHandler for Game {
                             Instant::now(),
                         );
                         self.screens_outcome(out);
+                        if self.server_screens.take_disconnect() {
+                            self.pause_action(PauseAction::Quit, event_loop);
+                        }
                     } else if button == MouseButton::Left {
                         self.server_screens.release();
                     }

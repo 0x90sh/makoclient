@@ -1410,8 +1410,8 @@ impl OptionsScreen {
         } else {
             h - FOOTER + ((FOOTER - BUTTON_H) / 2.0).ceil()
         };
-        let left = Rect::new(x - 155.0, y, HALF_W, BUTTON_H);
-        let right = Rect::new(x + 5.0, y, HALF_W, BUTTON_H);
+        let left = Rect::new(x - 154.0, y, HALF_W, BUTTON_H);
+        let right = Rect::new(x + 4.0, y, HALF_W, BUTTON_H);
         match self.page {
             Page::KeyBinds => [Some((Hit::ResetKeys, left)), Some((Hit::Done, right))],
             Page::Language => [Some((Hit::FontSettings, left)), Some((Hit::Done, right))],
@@ -1497,6 +1497,11 @@ impl OptionsScreen {
         };
         match hit {
             Hit::Done => self.back(options),
+            // The real button is greyed out while every bind is at its default (measured frame
+            // `screen_keybinds-keybinds`).
+            Hit::ResetKeys if options.keys.all_default() && options.modern.binds_default() => {
+                Outcome::None
+            }
             Hit::ResetKeys => {
                 options.keys.reset_all();
                 options.modern.reset_binds();
@@ -1702,7 +1707,17 @@ impl OptionsScreen {
                 _ => ("gui.done", "Done"),
             };
             let label = tr(&self.lang, key, fallback);
-            draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
+            let enabled = hit != Hit::ResetKeys
+                || !(options.keys.all_default() && options.modern.binds_default());
+            let color = if enabled { TEXT } else { 0xa0a0a0 };
+            draw_button(
+                ui,
+                rect,
+                label,
+                enabled,
+                enabled && rect.contains(cursor),
+                color,
+            );
         }
     }
 
@@ -1932,11 +1947,21 @@ pub struct ButtonSprites {
     pub slider: [[f32; 4]; 2],
     /// `widget/slider_handle`, `slider_handle_highlighted`.
     pub handle: [[f32; 4]; 2],
+    /// `dialog/warning_button`, `warning_button_highlighted`.
+    pub warning: Option<[[f32; 4]; 2]>,
 }
 
 /// Tells the menu drawing where the real widget sprites are.
 pub fn set_button_sprites(sprites: Option<ButtonSprites>) {
     BUTTON_SPRITES.with(|cell| cell.set(sprites));
+}
+
+/// The 20 square yellow warning button of the jar (`dialog/warning_button`), when the sprites are known.
+pub fn warning_button_sprite(hover: bool) -> Option<[f32; 4]> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .and_then(|sprites| sprites.warning)
+        .map(|pair| pair[usize::from(hover)])
 }
 
 fn sprites_for(rect: Rect) -> Option<ButtonSprites> {
