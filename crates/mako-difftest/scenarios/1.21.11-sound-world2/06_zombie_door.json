@@ -1,0 +1,107 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    8,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    2,
+    7,
+    2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_door[half=lower,facing=south]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_door[half=upper,facing=south]"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]",
+  "gamerule random_tick_speed 3",
+  "difficulty normal"
+ ],
+ "name": "zombie_door",
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamemode survival @p",
+    "effect give @p minecraft:resistance 1000000 4 true",
+    "effect give @p minecraft:regeneration 1000000 4 true",
+    "difficulty hard"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:zombie 0 4 8 {CanBreakDoors:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 400,
+   "keys": ""
+  }
+ ]
+}
