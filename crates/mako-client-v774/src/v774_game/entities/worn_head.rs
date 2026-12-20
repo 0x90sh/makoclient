@@ -4,7 +4,7 @@
 //!
 //! The head frame of a skull model is y up with its front at plus z in 16ths of a block, with
 //! its origin at the middle of the bottom; the worn skull is the model turned into the head
-//! part's frame (y down, front at minus z) and scaled by [`SKULL_SCALE`].
+//! part's frame (a half turn about x: y down, front at minus z) and scaled by [`SKULL_SCALE`].
 
 use glam::{Mat4, Vec3};
 use mako_render::v774::block_entities::{
@@ -132,9 +132,9 @@ impl WornHeads {
         self.quads.clear();
         let unit = [tex[0] as f32, tex[1] as f32];
         let to_head = |p: [f32; 3]| {
-            head.transform_point3(Vec3::new(-(p[0] - 8.0), p[1], p[2] - 8.0) * (SKULL_SCALE / 16.0))
+            head.transform_point3(Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0))
         };
-        let centre = head.transform_point3(Vec3::new(0.0, 0.25, 0.0) * SKULL_SCALE);
+        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE);
         for q in model {
             let c = q.corners.map(to_head);
             let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
