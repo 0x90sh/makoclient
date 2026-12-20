@@ -10,7 +10,7 @@ use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
 
 const TEXT_SIZE: f32 = 8.0;
 const MARGIN: f32 = 2.0;
-const TEXT_COLOR: u32 = 0xe0e0e0;
+const TEXT_COLOR: u32 = 0xdddddd;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
 pub const VERSION: &str = "Minecraft 1.21.11 (Mako Client)";

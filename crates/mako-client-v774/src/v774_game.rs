@@ -3164,6 +3164,15 @@ impl Game {
             };
             let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
             let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            // The fog flag (the ender dragon's bar sends music and fog, flags 6) tints the fog:
+            // the real End frame with the bar against the same view after the dragon died went from
+            // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
+            let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
+            let biome_fog = if fogging {
+                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
+            } else {
+                biome_fog
+            };
             gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
