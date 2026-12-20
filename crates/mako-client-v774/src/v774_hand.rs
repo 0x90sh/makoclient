@@ -295,6 +295,7 @@ mod tests {
                 first_person: ItemDisplay::default(),
                 head: ItemDisplay::default(),
             },
+            special: None,
             first_person_left: None,
             atlas: Image {
                 width: HELD_ATLAS,

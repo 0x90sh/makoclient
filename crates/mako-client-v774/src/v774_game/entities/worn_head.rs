@@ -61,6 +61,20 @@ impl HeadKind {
         })
     }
 
+    /// The skull a skull item's special model draws: `player_head` or `head:<kind>`.
+    pub fn of_special(kind: &str) -> Option<Self> {
+        Some(match kind {
+            "player_head" => Self::Player,
+            "head:zombie" => Self::Zombie,
+            "head:creeper" => Self::Creeper,
+            "head:skeleton" => Self::Skeleton,
+            "head:wither_skeleton" => Self::WitherSkeleton,
+            "head:piglin" => Self::Piglin,
+            "head:dragon" => Self::Dragon,
+            _ => return None,
+        })
+    }
+
     /// The mob whose texture a skull wears (the player head wears a skin, the dragon head its
     /// own texture).
     pub fn mob(self) -> Option<&'static str> {
@@ -129,17 +143,56 @@ impl WornHeads {
         hurt: bool,
         mesh: &mut EntityMeshV774,
     ) {
+        let drop = if kind == HeadKind::Dragon {
+            Vec3::Y * (DRAGON_DROP / 16.0)
+        } else {
+            Vec3::ZERO
+        };
+        let to_head = |p: [f32; 3]| {
+            head.transform_point3(
+                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0) + drop,
+            )
+        };
+        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE + drop);
+        self.push(kind, &to_head, centre, slot, tex, brightness, hurt, mesh);
+    }
+
+    /// Adds the skull `kind` as an item: its block model (16 pixels to the block, front at plus
+    /// z) in the unit cube of the item, placed by `matrix`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_item(
+        &mut self,
+        kind: HeadKind,
+        matrix: Mat4,
+        slot: u16,
+        tex: [u32; 2],
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let to_item = |p: [f32; 3]| matrix.transform_point3(Vec3::from(p) / 16.0);
+        let centre = matrix.transform_point3(Vec3::new(0.5, 0.25, 0.5));
+        self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
+    }
+
+    /// The faces of the skull `kind` mapped by `to` (a point of the block model to the world of
+    /// the mesh), each facing away from `centre`.
+    #[allow(clippy::too_many_arguments)]
+    fn push(
+        &mut self,
+        kind: HeadKind,
+        to: &dyn Fn([f32; 3]) -> Vec3,
+        centre: Vec3,
+        slot: u16,
+        tex: [u32; 2],
+        brightness: f32,
+        hurt: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
         let model = &self.models[kind as usize];
         self.quads.clear();
         let unit = [tex[0] as f32, tex[1] as f32];
-        let to_head = |p: [f32; 3]| {
-            head.transform_point3(
-                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0),
-            )
-        };
-        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE);
         for q in model {
-            let c = q.corners.map(to_head);
+            let c = q.corners.map(to);
             let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
             let middle = (c[0] + c[1] + c[2] + c[3]) * 0.25;
             let mut order = [0, 3, 2, 1];
