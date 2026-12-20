@@ -75,9 +75,9 @@ sprint-air-release 29
 sprint-hit-miss 31
 sprint-jump 13
 sprint-toggle 16
-stair-sneak 23
 stairs 15
 stairs-jump 16
+stair-sneak 23
 strafe-circle 13
 strafe-diagonal 19
 strafe-hit 30
