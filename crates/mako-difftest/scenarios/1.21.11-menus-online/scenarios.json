@@ -134,5 +134,113 @@
   ],
   "end": 20000,
   "end_ticks": 260
+ },
+ {
+  "name": "warmup5",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_screen",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 215,
+    "do": "probe",
+    "name": "credits"
+   },
+   {
+    "tick": 217,
+    "do": "shot",
+    "name": "credits_screen"
+   },
+   {
+    "tick": 225,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 265,
+    "do": "probe",
+    "name": "credits2"
+   },
+   {
+    "tick": 267,
+    "do": "shot",
+    "name": "credits_text"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 300
+ },
+ {
+  "name": "warmup6",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "packs_hover",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Resource Packs"
+   },
+   {
+    "tick": 205,
+    "do": "press",
+    "text": "Programmer Art"
+   },
+   {
+    "tick": 235,
+    "do": "probe",
+    "name": "packs2"
+   },
+   {
+    "tick": 237,
+    "do": "shot",
+    "name": "packs_moved"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 280
  }
 ]

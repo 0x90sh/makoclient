@@ -54,6 +54,9 @@ final class Scenario {
 	/** Writes `particle-types.json`: the particle type registry with network ids. */
 	@SerializedName("dump_particle_types")
 	boolean dumpParticleTypes;
+	/** Writes `data-serializer-users.json`: which serializer ids the entity classes declare. */
+	@SerializedName("dump_data_serializers")
+	boolean dumpDataSerializers;
 	/** Records the music manager's fields (timers, current track) each tick. */
 	boolean music;
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
