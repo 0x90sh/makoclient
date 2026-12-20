@@ -4179,8 +4179,9 @@ impl Game {
                     .advance(needle_ticks, target, dynamic::CLOCK_SPRING);
                 Some(dynamic::clock_frame(angle))
             } else {
+                // Measured (run 50613421111, 80 ticks in the Nether and the End): frame 0.
                 self.clock_needle.reset();
-                None
+                Some(0)
             };
             let [player_x, _, player_z] = self.local.position();
             let compass_target = self
@@ -4198,10 +4199,13 @@ impl Game {
                     Some(dynamic::compass_frame(angle))
                 }
                 None => {
+                    // No spawn in this dimension: measured at frame 8 for 80 ticks (same run).
                     self.compass_needle.reset();
-                    None
+                    Some(8)
                 }
             };
+            let dimension_now = self.dimension_name.as_str();
+            let player_yaw = self.local.yaw();
             let mut resolve = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
@@ -4210,8 +4214,23 @@ impl Game {
                     "minecraft:compass" => compass_frame,
                     _ => None,
                 };
-                if let Some(texture) =
-                    frame.and_then(|frame| crate::v774_dynamic_icons::frame_texture(name, frame))
+                let lodestone = crate::v774_dynamic_icons::parse_lodestone_key(name)
+                    .filter(|(dimension, ..)| *dimension == dimension_now)
+                    .map(|(_, x, z)| {
+                        dynamic::compass_frame(dynamic::compass_angle(
+                            (player_x, player_z),
+                            player_yaw,
+                            (x, z),
+                        ))
+                    });
+                let item = if lodestone.is_some() {
+                    "minecraft:compass"
+                } else {
+                    name
+                };
+                if let Some(texture) = lodestone
+                    .or(frame)
+                    .and_then(|frame| crate::v774_dynamic_icons::frame_texture(item, frame))
                 {
                     return icon_cache.slot_with(&texture.clone(), &mut upload, |read| {
                         crate::v774_icons::build_frame_icon(read, &texture)
