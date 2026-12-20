@@ -743,6 +743,30 @@ mod tests {
     }
 
     #[test]
+    fn every_leaf_block_has_its_real_tint() {
+        for biome in ["oak", "jungle", "acacia", "dark_oak", "mangrove"] {
+            assert_eq!(
+                classify_tint(&format!("{biome}_leaves")),
+                TintKind::Foliage,
+                "{biome}"
+            );
+        }
+        assert_eq!(classify_tint("birch_leaves"), TintKind::Birch);
+        assert_eq!(classify_tint("spruce_leaves"), TintKind::Spruce);
+        for plain in [
+            "cherry_leaves",
+            "pale_oak_leaves",
+            "azalea_leaves",
+            "flowering_azalea_leaves",
+        ] {
+            assert_eq!(classify_tint(plain), TintKind::None, "{plain}");
+        }
+        assert_eq!(classify_tint("vine"), TintKind::Foliage);
+        assert_eq!(classify_tint("leaf_litter"), TintKind::DryFoliage);
+        assert_eq!(classify_tint("snow"), TintKind::None);
+    }
+
+    #[test]
     fn bakes_cube_stairs_multipart_leaves_and_water() {
         let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
         let assets = sample_assets();
