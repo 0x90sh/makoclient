@@ -767,6 +767,12 @@ public final class Oracle {
 			} catch (ReflectiveOperationException e) {
 				log("no jump bar value: " + e);
 			}
+			try {
+				// A camel resting from its dash draws the cooldown bar while this is above 0.
+				state.put("jump_cooldown", vehicle.getClass().getMethod("getJumpCooldown").invoke(vehicle));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no dash rest
+			}
 		}
 		List<Map<String, Object>> effects = effectsState(p);
 		int i = 0;

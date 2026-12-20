@@ -825,6 +825,7 @@ pub struct Game {
     shot_name: Option<String>,
     /// The jump bar fill the shot harness takes from the real client's state file.
     shot_jump: Option<f32>,
+    shot_jump_rest: bool,
     /// The harness holds the attack key (a shot step with `L` in its keys).
     #[cfg(feature = "dev")]
     shot_attack: bool,
@@ -1064,6 +1065,7 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_name: None,
             shot_jump: None,
+            shot_jump_rest: false,
             #[cfg(feature = "dev")]
             shot_attack: false,
             #[cfg(feature = "dev")]
@@ -3999,7 +4001,7 @@ impl Game {
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
             input.mount_health = self.local.mount_health(&self.world);
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
-                input.jump_bar = Some((scale, false));
+                input.jump_bar = Some((scale, self.shot_jump_rest));
             }
             if input.attack_indicator == AttackIndicator::Crosshair
                 && input.grabbed
@@ -5352,6 +5354,7 @@ impl Game {
             );
         }
         self.shot_jump = frame.jump_scale;
+        self.shot_jump_rest = frame.jump_cooldown > 0;
         self.shot_game_time = frame.game_time;
         // The real client's texture animations count world ticks, so a shot that carries the
         // real world time plays the fire frames of that tick.

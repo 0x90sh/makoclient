@@ -235,6 +235,8 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The camel's dash rest the real client reported for this frame (0 when it is not resting).
+    pub jump_cooldown: i64,
     /// The real client's game time at this frame, moved to our world's height (banners wave by
     /// block position), so the cloth is where the real one was.
     pub game_time: Option<f64>,
@@ -476,6 +478,7 @@ pub struct Shots {
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
     glint_millis: Option<f64>,
@@ -1211,6 +1214,7 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            jump_cooldown: 0,
             game_time: None,
             real_time: None,
             glint_millis: None,
@@ -1459,6 +1463,7 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.jump_cooldown = self.jump_cooldown;
         frame.game_time = self.game_time;
         frame.real_time = self.real_time;
         frame.glint_millis = self.glint_millis;
@@ -2059,6 +2064,7 @@ impl Shots {
             .as_f64()
             .filter(|_| jumps)
             .map(|scale| scale as f32);
+        self.jump_cooldown = state["jump_cooldown"].as_i64().unwrap_or(0);
         if let (Some(id), Some(health), Some(max)) = (
             self.mount_id,
             state["vehicle_health"].as_f64(),
