@@ -2182,6 +2182,13 @@ impl Game {
 
     fn apply(&mut self, event: PlayEvent) {
         self.apply_hurt(&event);
+        if let PlayEvent::PlayerCombatKill(kill) = &event {
+            let text: String = crate::v774_chat::flatten(&kill.message, self.chat.lang())
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect();
+            self.death.set_message(text);
+        }
         if self.death.apply_event(&event) {
             // The death screen takes the mouse: no inventory may stay open over it.
             self.inventory_open = false;

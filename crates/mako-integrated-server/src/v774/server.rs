@@ -640,6 +640,11 @@ impl State {
                 source_position: None,
             };
             let mut reply = Output::default();
+            peer.session.set_killer(
+                hit.attacker
+                    .and_then(|id| self.mobs.get(id))
+                    .map(|mob| mob.kind.name().trim_start_matches("minecraft:")),
+            );
             let amount = if super::mobs::armour_applies(hit.damage_type) {
                 let (points, toughness) = peer.session.armour();
                 super::mobs::armour_reduction(hit.amount, points, toughness)

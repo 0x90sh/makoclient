@@ -233,6 +233,8 @@ pub struct Session {
     config: ServerConfig,
     /// The world's difficulty, for the join stream.
     difficulty: u8,
+    /// Entity type name of whatever deals the next damage (`zombie`), for the death message.
+    killer: Option<&'static str>,
     phase: Phase,
     uuid: u128,
     name: String,
@@ -274,6 +276,56 @@ pub struct Session {
 }
 
 impl Session {
+    /// Names the mob behind the damage that follows, for the death message.
+    pub fn set_killer(&mut self, killer: Option<&'static str>) {
+        self.killer = killer;
+    }
+
+    /// The message of the death screen, by the damage type (the keys of the language file:
+    /// `death.attack.mob`, `.arrow`, `.explosion.player`, `death.fell.accident.generic`).
+    fn death_message(&self, damage_type: Option<i32>) -> Nbt {
+        use super::mobs::{
+            DAMAGE_EXPLOSION, DAMAGE_FALL, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE,
+        };
+        let text = |value: &str| Nbt::Compound(vec![("text".into(), Nbt::String(value.into()))]);
+        let victim = text(&self.name);
+        let killer = self.killer.map(|name| {
+            Nbt::Compound(vec![(
+                "translate".into(),
+                Nbt::String(format!("entity.minecraft.{name}")),
+            )])
+        });
+        let (key, with) = match (damage_type, killer) {
+            (Some(DAMAGE_MOB_ATTACK), Some(killer)) => ("death.attack.mob", vec![victim, killer]),
+            (Some(DAMAGE_MOB_PROJECTILE), Some(killer)) => {
+                ("death.attack.arrow", vec![victim, killer])
+            }
+            (Some(DAMAGE_EXPLOSION), Some(killer)) => {
+                ("death.attack.explosion.player", vec![victim, killer])
+            }
+            (Some(DAMAGE_EXPLOSION), None) => ("death.attack.explosion", vec![victim]),
+            (Some(DAMAGE_FALL), _) => ("death.fell.accident.generic", vec![victim]),
+            _ => ("death.attack.generic", vec![victim]),
+        };
+        Nbt::Compound(vec![
+            ("translate".into(), Nbt::String(key.into())),
+            ("with".into(), Nbt::List(with)),
+        ])
+    }
+
+    fn send_death(
+        &mut self,
+        damage_type: Option<i32>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        out.send(&mako_protocol::v774::hud::clientbound::PlayerCombatKill {
+            player_id: self.entity_id,
+            message: self.death_message(damage_type),
+        })?;
+        self.killer = None;
+        Ok(())
+    }
+
     pub fn set_difficulty(&mut self, difficulty: u8) {
         self.difficulty = difficulty.min(3);
     }
@@ -282,6 +334,7 @@ impl Session {
         Self {
             config,
             difficulty: 2,
+            killer: None,
             phase: Phase::Handshake,
             uuid: 0,
             name: String::new(),
@@ -438,6 +491,7 @@ impl Session {
             self.send_health(out)?;
         }
         if change.died {
+            self.send_death(event.map(|e| e.source_type_id), out)?;
             self.drop_inventory(out)?;
         }
         Ok(())
@@ -563,7 +617,7 @@ impl Session {
             return Ok(());
         }
         let change = self.vitals.tick();
-        self.send_vitals_change(change, out)
+        self.send_vitals_change(change, None, out)
     }
 
     pub fn handle(
@@ -1058,6 +1112,7 @@ impl Session {
     fn send_vitals_change(
         &mut self,
         change: VitalsChange,
+        damage_type: Option<i32>,
         out: &mut Output,
     ) -> Result<(), SessionError> {
         if change.damaged {
@@ -1077,6 +1132,7 @@ impl Session {
             self.send_health(out)?;
         }
         if change.died {
+            self.send_death(damage_type, out)?;
             self.drop_inventory(out)?;
         }
         Ok(())
@@ -1216,7 +1272,7 @@ impl Session {
                 let change =
                     self.vitals
                         .on_move_scaled(from, position, on_ground, resets_fall, scale);
-                self.send_vitals_change(change, out)?;
+                self.send_vitals_change(change, Some(super::mobs::DAMAGE_FALL), out)?;
             }
             self.last_move = Some(position);
         }
@@ -3322,6 +3378,58 @@ mod tests {
             move_to(session, world, 0.5, -30.0 - f64::from(step) * 1.5, 0.5, 0);
         }
         move_to(session, world, 0.5, -60.0, 0.5, 1)
+    }
+
+    #[test]
+    fn a_death_sends_the_message_of_the_screen() {
+        use mako_protocol::v774::hud::clientbound::PlayerCombatKill;
+        let text = |kill: &PlayerCombatKill| match &kill.message {
+            Nbt::Compound(entries) => entries
+                .iter()
+                .find(|(key, _)| key.as_str() == "translate")
+                .map(|(_, value)| format!("{value:?}"))
+                .unwrap_or_default(),
+            other => format!("{other:?}"),
+        };
+        // A fall.
+        let (mut session, mut world, _) = survival();
+        let out = fatal_fall(&mut session, &mut world);
+        let kill = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == PlayerCombatKill::ID)
+            .expect("the death screen message is sent");
+        let kill = PlayerCombatKill::decode(kill).unwrap();
+        assert!(
+            text(&kill).contains("death.fell.accident.generic"),
+            "{kill:?}"
+        );
+        // A zombie.
+        let (mut session, _world, _) = survival();
+        session.set_killer(Some("zombie"));
+        let mut out = Output::default();
+        session
+            .take_damage(
+                100.0,
+                Some(hud_cb::DamageEvent {
+                    entity_id: 1,
+                    source_type_id: super::super::mobs::DAMAGE_MOB_ATTACK,
+                    source_cause_id: Some(5),
+                    source_direct_id: Some(5),
+                    source_position: None,
+                }),
+                None,
+                &mut out,
+            )
+            .unwrap();
+        let kill = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == PlayerCombatKill::ID)
+            .unwrap();
+        let kill = PlayerCombatKill::decode(kill).unwrap();
+        assert!(text(&kill).contains("death.attack.mob"), "{kill:?}");
+        assert!(format!("{kill:?}").contains("entity.minecraft.zombie"));
     }
 
     #[test]
