@@ -572,6 +572,8 @@ pub struct Game {
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
+    /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
+    shot_hurt_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -810,6 +812,7 @@ impl Game {
             shot_game_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
+            shot_hurt_seconds: 0.0,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -2908,7 +2911,14 @@ impl Game {
     }
 
     fn step_player(&mut self, dt: f32) {
-        self.hurt_view.advance(dt);
+        // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
+        // entity animations do (the frames of a shot run fast and carry no wall time).
+        let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            std::mem::take(&mut self.shot_hurt_seconds)
+        } else {
+            dt
+        };
+        self.hurt_view.advance(hurt_dt);
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
         let mut input = if self.playing() {
             self.controls.input()
@@ -4719,6 +4729,7 @@ impl Game {
             if frame.tick != 0 {
                 self.shot_last_tick = frame.tick;
             }
+            self.shot_hurt_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
