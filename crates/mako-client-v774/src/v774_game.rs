@@ -3103,7 +3103,13 @@ impl Game {
                     .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
             }
         }
+        let setting = self.effect_setting();
+        let motion = self.local.velocity();
         for sound in self.local.drain_motion_sounds() {
+            if matches!(sound.kind, v774_motion_sounds::MotionKind::Splash { .. }) {
+                self.effects.set_setting(setting);
+                self.effects.water_entry(sound.at, 0.6, motion);
+            }
             v774_motion_sounds::play(
                 &sound,
                 &self.world,
@@ -4627,6 +4633,20 @@ impl Game {
         }
         self.effects.set_setting(self.effect_setting());
         for entity in self.world.entities.iter() {
+            if self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .is_some_and(|name| name.ends_with("spectral_arrow"))
+                && !matches!(
+                    entity.metadata.get(&10),
+                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                        true
+                    ))
+                )
+            {
+                self.effects.spectral_arrow_trail(entity.position);
+            }
             if entity.effects.is_empty() {
                 continue;
             }
