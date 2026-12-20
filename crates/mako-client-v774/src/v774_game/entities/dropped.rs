@@ -368,9 +368,11 @@ impl DroppedItems {
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
     }
 
-    /// Draws an item worn in the head slot of a part with the model matrix `head` (vanilla
-    /// `CustomHeadLayer`: down a quarter block, turned round, shrunk to 0.625 and flipped, then
-    /// the item's `head` display transform).
+    /// Draws an item worn in the head slot of a part with the model matrix `head`: down a
+    /// quarter block, turned round, shrunk to 0.625 and flipped, then the item model's `head`
+    /// display transform. Measured on the real client (run 50586022973, `worn_close-b`): a
+    /// carved pumpkin on a husk's head is 86 px wide and high, ours 86 by 85, where the husk's
+    /// 8-unit head is 66 px: 16 pixels times 0.625 is 10 units, good to about 1.2 % (1 px of 86).
     pub fn draw_worn(
         &mut self,
         name: &str,

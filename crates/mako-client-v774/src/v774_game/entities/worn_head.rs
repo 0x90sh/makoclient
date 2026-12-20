@@ -12,10 +12,20 @@ use mako_render::v774::block_entities::{
 };
 use mako_render::v774::{EntityMeshV774, MobQuad};
 
-/// The size of a worn skull against its model (the model's head is 8 pixels, the mob's 8 too).
+/// The size of a worn skull against its block model, 19/16. Measured on the real client (run
+/// 50586022973, `worn_close-a`, a husk 2.5 blocks away): a worn zombie head is 80 px high next
+/// to the husk's own 8-unit head at 66 px, a ratio of 1.21 (about 1.19 once the nearer front
+/// face is taken out); ours at this value is 80 px, to the pixel, so the value is good to
+/// about 1.3 % (1 px of 80). The scaled stands of `worn_heads-e` (45 px high) agree within 1 px.
 pub const SKULL_SCALE: f32 = 1.1875;
-/// The jaw angle of a worn dragon head: shut, the jaw rests at the middle of its swing.
+/// The jaw of a worn dragon head: the lower jaw edge falls 16 px over 80 px in the real
+/// client's side view (`worn_close-c`), a slope of 0.2, so the jaw is turned by 0.2 radians
+/// (ours measures the same 16 px over 80).
 const DRAGON_JAW: f32 = 0.2;
+/// How far a worn dragon head sits lower than the other skulls, in 1/16 block of the head
+/// part: the real client's dragon head box is 15 px lower than ours without it (rows 115 to 243
+/// against 100 to 228 in `worn_close-c`, 7.8 px to a unit), 1.9 units.
+const DRAGON_DROP: f32 = 1.9;
 
 /// The Set Equipment slot of the head.
 pub const HEAD: u8 = 5;
@@ -132,12 +142,17 @@ impl WornHeads {
         let model = &self.models[kind as usize];
         self.quads.clear();
         let unit = [tex[0] as f32, tex[1] as f32];
+        let drop = if kind == HeadKind::Dragon {
+            Vec3::Y * (DRAGON_DROP / 16.0)
+        } else {
+            Vec3::ZERO
+        };
         let to_head = |p: [f32; 3]| {
             head.transform_point3(
-                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0),
+                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0) + drop,
             )
         };
-        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE);
+        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE + drop);
         for q in model {
             let c = q.corners.map(to_head);
             let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
