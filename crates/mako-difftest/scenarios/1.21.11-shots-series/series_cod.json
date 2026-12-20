@@ -1,0 +1,137 @@
+{
+ "name": "series_cod",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    16,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    -1
+   ],
+   "to": [
+    16,
+    12,
+    30
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:cod 0.5 5.0 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],NoGravity:1b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t15"
+  }
+ ]
+}
