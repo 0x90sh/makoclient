@@ -2522,6 +2522,23 @@ impl Shots {
                     }
                 }
             }
+            // `move <n> x y z yaw pitch`: the n-th summoned entity goes where the real server had
+            // it (a trace of the oracle's entity, replayed tick by tick).
+            ("move", n) => {
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                if let Some(&(id, ..)) = n.parse::<usize>().ok().and_then(|n| self.summoned.get(n))
+                {
+                    out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                        entity_id: id,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        motion: [0.0; 3],
+                        yaw: number(5) as f32,
+                        pitch: number(6) as f32,
+                        relative: 0,
+                        on_ground: true,
+                    }));
+                }
+            }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
                 for (id, .., tags) in &self.summoned {
