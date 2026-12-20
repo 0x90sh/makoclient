@@ -2753,7 +2753,15 @@ public final class Oracle {
 				return Float.NaN;
 			}
 		}
-		log("no float field " + name);
+		StringBuilder names = new StringBuilder();
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+				if (f.getType() == float.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+					names.append(c.getSimpleName()).append('.').append(f.getName()).append(' ');
+				}
+			}
+		}
+		log("no float field " + name + "; float fields: " + names);
 		return Float.NaN;
 	}
 
