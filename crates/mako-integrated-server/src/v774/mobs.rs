@@ -13,17 +13,25 @@ use mako_protocol::v774::entities::clientbound::{
     EntityEvent, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead,
     SetEntityMotion, SpawnEntity, TeleportEntity,
 };
+use mako_protocol::v774::hud::SoundHolder;
+use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+use mako_protocol::v774::metadata::{Particle, ParticleData};
+use mako_protocol::v774::play::clientbound::{Explosion, ExplosionParticle};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 use super::items::{ItemDrop, Rng};
+use super::mob_path::{self as path, Shapes};
+use super::mob_sounds as snd;
 use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
 use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
+use mako_physics_v774::collision::push_block_boxes;
+use mako_physics_v774::{Aabb, BlockPhysicsTable};
 
 const GRAVITY: f64 = 0.08;
 const AIR_DRAG: f64 = 0.98;
@@ -84,6 +92,11 @@ const MAX_MOBS: usize = 400;
 const MAX_ORBS: usize = 256;
 /// Ticks after spawning before a hunter picks a target.
 const TARGET_DELAY: u32 = 22;
+/// Ticks a mob pushes against something before it asks for a path.
+const STUCK_TICKS: u32 = 6;
+const PATH_COOLDOWN: u32 = 40;
+const PATH_GOAL_DRIFT: f64 = 3.0;
+const WAYPOINT_REACHED: f64 = 0.45;
 const PANIC_TICKS: u32 = 42;
 const PANIC_SPEED: f64 = 1.55;
 const MAX_ARROWS: usize = 128;
@@ -244,6 +257,44 @@ impl MobKind {
         matches!(self, Self::Zombie | Self::Skeleton)
     }
 
+    /// The sound event of this kind for `event`, when it has one.
+    fn sound(self, event: SoundEvent) -> Option<i32> {
+        use SoundEvent::{Ambient, Death, Hurt, Step};
+        Some(match (self, event) {
+            (Self::Pig, Ambient) => snd::PIG_AMBIENT,
+            (Self::Pig, Hurt) => snd::PIG_HURT,
+            (Self::Pig, Death) => snd::PIG_DEATH,
+            (Self::Pig, Step) => snd::PIG_STEP,
+            (Self::Cow, Ambient) => snd::COW_AMBIENT,
+            (Self::Cow, Hurt) => snd::COW_HURT,
+            (Self::Cow, Death) => snd::COW_DEATH,
+            (Self::Cow, Step) => snd::COW_STEP,
+            (Self::Sheep, Ambient) => snd::SHEEP_AMBIENT,
+            (Self::Sheep, Hurt) => snd::SHEEP_HURT,
+            (Self::Sheep, Death) => snd::SHEEP_DEATH,
+            (Self::Sheep, Step) => snd::SHEEP_STEP,
+            (Self::Chicken, Ambient) => snd::CHICKEN_AMBIENT,
+            (Self::Chicken, Hurt) => snd::CHICKEN_HURT,
+            (Self::Chicken, Death) => snd::CHICKEN_DEATH,
+            (Self::Chicken, Step) => snd::CHICKEN_STEP,
+            (Self::Zombie, Ambient) => snd::ZOMBIE_AMBIENT,
+            (Self::Zombie, Hurt) => snd::ZOMBIE_HURT,
+            (Self::Zombie, Death) => snd::ZOMBIE_DEATH,
+            (Self::Zombie, Step) => snd::ZOMBIE_STEP,
+            (Self::Skeleton, Ambient) => snd::SKELETON_AMBIENT,
+            (Self::Skeleton, Hurt) => snd::SKELETON_HURT,
+            (Self::Skeleton, Death) => snd::SKELETON_DEATH,
+            (Self::Skeleton, Step) => snd::SKELETON_STEP,
+            (Self::Creeper, Hurt) => snd::CREEPER_HURT,
+            (Self::Creeper, Death) => snd::CREEPER_DEATH,
+            (Self::Spider, Ambient) => snd::SPIDER_AMBIENT,
+            (Self::Spider, Hurt) => snd::SPIDER_HURT,
+            (Self::Spider, Death) => snd::SPIDER_DEATH,
+            (Self::Spider, Step) => snd::SPIDER_STEP,
+            (Self::Creeper, Ambient | Step) => return None,
+        })
+    }
+
     /// Melee damage on Normal difficulty.
     fn melee_damage(self) -> f32 {
         match self {
@@ -265,6 +316,21 @@ pub enum Difficulty {
 }
 
 impl Difficulty {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Peaceful => "peaceful",
+            Self::Easy => "easy",
+            Self::Normal => "normal",
+            Self::Hard => "hard",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Peaceful, Self::Easy, Self::Normal, Self::Hard]
+            .into_iter()
+            .find(|d| d.name() == name)
+    }
+
     /// Damage a mob does at this difficulty, from its Normal damage (Wiki: Difficulty).
     pub fn scale(self, normal: f32) -> f32 {
         match self {
@@ -332,6 +398,46 @@ pub fn armour_applies(damage_type: i32) -> bool {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SoundEvent {
+    Ambient,
+    Hurt,
+    Death,
+    Step,
+}
+
+/// Sound sources of the sound packet.
+const SOURCE_HOSTILE: i32 = 5;
+const SOURCE_NEUTRAL: i32 = 6;
+/// Blocks a mob walks between two footsteps (the real zombie and cow: 1.65).
+const STRIDE: f64 = 1.65;
+const STEP_VOLUME: f32 = 0.15;
+/// Ticks of quiet an ambient sound leaves (the real mobs sounded about every 120 ticks).
+const AMBIENT_QUIET: i32 = -80;
+
+/// A sound packet at `at`.
+fn sound_payload(
+    id: i32,
+    source: i32,
+    at: [f64; 3],
+    volume: f32,
+    pitch: f32,
+    seed: i64,
+) -> Option<Vec<u8>> {
+    (Sound {
+        sound: SoundHolder::Registry(id),
+        source,
+        x: (at[0] * 8.0) as i32,
+        y: (at[1] * 8.0) as i32,
+        z: (at[2] * 8.0) as i32,
+        volume,
+        pitch,
+        seed,
+    })
+    .encode()
+    .ok()
+}
+
 /// Sun position: true between sunset and sunrise, when monsters spawn in the open.
 pub fn is_night(time_of_day: i64) -> bool {
     let t = time_of_day.rem_euclid(DAY_LENGTH);
@@ -370,11 +476,25 @@ fn slipperiness(blocks: &BlockRegistry, state: u32) -> f64 {
     }
 }
 
+thread_local! {
+    /// Boxes of one block while a move is clipped; kept so the move allocates nothing.
+    static BOXES: std::cell::RefCell<Vec<Aabb>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn box_range(b: &Aabb, axis: usize) -> (f64, f64) {
+    match axis {
+        0 => (b.min_x, b.max_x),
+        1 => (b.min_y, b.max_y),
+        _ => (b.min_z, b.max_z),
+    }
+}
+
 /// How far the box at `position` (bottom centre, `width` by `height`) may move along `axis` by
-/// `delta` before a solid block stops it.
+/// `delta` before a block shape (slab, stair, fence, wall, full block) stops it.
 fn clip(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
     position: [f64; 3],
     size: (f64, f64),
     axis: usize,
@@ -383,44 +503,56 @@ fn clip(
     let half = size.0 / 2.0;
     let low = [position[0] - half, position[1], position[2] - half];
     let high = [position[0] + half, position[1] + size.1, position[2] + half];
-    let cells = |from: f64, to: f64| -> (i32, i32) {
-        (
-            (from + EPSILON).floor() as i32,
-            (to - EPSILON).floor() as i32,
-        )
-    };
+    let mut first = [0; 3];
+    let mut last = [0; 3];
+    for a in 0..3 {
+        let (from, to) = if a == axis {
+            (low[a].min(low[a] + delta), high[a].max(high[a] + delta))
+        } else {
+            (low[a] + EPSILON, high[a] - EPSILON)
+        };
+        first[a] = from.floor() as i32;
+        last[a] = to.floor() as i32;
+    }
+    // A fence or wall reaches half a block above its cell.
+    first[1] -= 1;
     let other = match axis {
         0 => [1, 2],
         1 => [0, 2],
         _ => [0, 1],
     };
-    let (a0, a1) = cells(low[other[0]], high[other[0]]);
-    let (b0, b1) = cells(low[other[1]], high[other[1]]);
-    let (s0, s1) = (
-        low[axis].min(low[axis] + delta).floor() as i32,
-        high[axis].max(high[axis] + delta).floor() as i32,
-    );
     let mut allowed = delta;
-    for a in a0..=a1 {
-        for b in b0..=b1 {
-            for s in s0..=s1 {
-                let mut cell = [0; 3];
-                cell[axis] = s;
-                cell[other[0]] = a;
-                cell[other[1]] = b;
-                if !solid_at(world, blocks, cell[0], cell[1], cell[2]) {
-                    continue;
-                }
-                let near = f64::from(s);
-                let far = near + 1.0;
-                if delta > 0.0 && near >= high[axis] - EPSILON {
-                    allowed = allowed.min(near - high[axis]);
-                } else if delta < 0.0 && far <= low[axis] + EPSILON {
-                    allowed = allowed.max(far - low[axis]);
+    BOXES.with_borrow_mut(|boxes| {
+        for x in first[0]..=last[0] {
+            for y in first[1]..=last[1] {
+                for z in first[2]..=last[2] {
+                    let Some(state) = world.block(x, y, z) else {
+                        continue;
+                    };
+                    if state == AIR {
+                        continue;
+                    }
+                    boxes.clear();
+                    push_block_boxes(table.get(blocks, state), x, y, z, boxes);
+                    for b in boxes.iter() {
+                        let overlaps = other.iter().all(|&o| {
+                            let (lo, hi) = box_range(b, o);
+                            lo < high[o] - EPSILON && hi > low[o] + EPSILON
+                        });
+                        if !overlaps {
+                            continue;
+                        }
+                        let (near, far) = box_range(b, axis);
+                        if delta > 0.0 && near >= high[axis] - EPSILON {
+                            allowed = allowed.min(near - high[axis]);
+                        } else if delta < 0.0 && far <= low[axis] + EPSILON {
+                            allowed = allowed.max(far - low[axis]);
+                        }
+                    }
                 }
             }
         }
-    }
+    });
     allowed
 }
 
@@ -434,6 +566,7 @@ struct Moved {
 fn slide(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
     mut position: [f64; 3],
     size: (f64, f64),
     delta: [f64; 3],
@@ -449,7 +582,7 @@ fn slide(
         if wanted == 0.0 {
             continue;
         }
-        let allowed = clip(world, blocks, position, size, axis, wanted);
+        let allowed = clip(world, blocks, table, position, size, axis, wanted);
         hit[axis] = (allowed - wanted).abs() > EPSILON;
         position[axis] += allowed;
     }
@@ -460,27 +593,35 @@ fn slide(
 fn walk(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
     position: [f64; 3],
     size: (f64, f64),
     delta: [f64; 3],
     can_step: bool,
 ) -> Moved {
-    let plain = slide(world, blocks, position, size, delta);
+    let plain = slide(world, blocks, table, position, size, delta);
     if !can_step || !(plain.hit[0] || plain.hit[2]) {
         return plain;
     }
     // Try again from one step higher, then settle back down.
-    let up = clip(world, blocks, position, size, 1, STEP_HEIGHT);
+    let up = clip(world, blocks, table, position, size, 1, STEP_HEIGHT);
     if up <= EPSILON {
         return plain;
     }
     let raised = [position[0], position[1] + up, position[2]];
-    let forward = slide(world, blocks, raised, size, [delta[0], 0.0, delta[2]]);
+    let forward = slide(
+        world,
+        blocks,
+        table,
+        raised,
+        size,
+        [delta[0], 0.0, delta[2]],
+    );
     let walked = |p: [f64; 3]| (p[0] - position[0]).powi(2) + (p[2] - position[2]).powi(2);
     if walked(forward.position) <= walked(plain.position) + EPSILON {
         return plain;
     }
-    let down = clip(world, blocks, forward.position, size, 1, -up);
+    let down = clip(world, blocks, table, forward.position, size, 1, -up);
     let mut end = forward.position;
     end[1] += down;
     Moved {
@@ -559,6 +700,7 @@ pub struct Mob {
     persistent: bool,
     fall_distance: f64,
     sent_position: [f64; 3],
+    sent_velocity: [f64; 3],
     sent_yaw: i8,
     sent_pitch: i8,
     sent_head: i8,
@@ -570,6 +712,13 @@ pub struct Mob {
     panic_speed: f64,
     /// The last move ran into a block sideways.
     blocked: bool,
+    /// Waypoints (cell middles) still to walk, nearest first.
+    path: Vec<[f64; 2]>,
+    path_goal: [f64; 2],
+    stuck: u32,
+    path_cooldown: u32,
+    ambient_time: i32,
+    step_distance: f64,
     rng: Rng,
 }
 
@@ -579,7 +728,8 @@ const CREEPER_TRIGGER: f64 = 3.0;
 const CREEPER_CANCEL: f64 = 7.0;
 const CREEPER_POWER: f64 = 3.0;
 const MELEE_COOLDOWN: u32 = 20;
-const SKELETON_COOLDOWN: u32 = 40;
+/// Ticks between shots; the real skeleton shot at 23, 83, 143, 203 and 263.
+const SKELETON_COOLDOWN: u32 = 60;
 const SKELETON_RANGE: f64 = 15.0;
 const SKELETON_KEEP: f64 = 8.0;
 
@@ -613,6 +763,7 @@ impl Mob {
             persistent: false,
             fall_distance: 0.0,
             sent_position: position,
+            sent_velocity: [0.0; 3],
             sent_yaw: angle_byte(yaw),
             sent_pitch: 0,
             sent_head: angle_byte(yaw),
@@ -621,8 +772,41 @@ impl Mob {
             landed_fall: 0.0,
             panic_speed: 1.0,
             blocked: false,
+            path: Vec::new(),
+            path_goal: [0.0; 2],
+            stuck: 0,
+            path_cooldown: 0,
+            ambient_time: 0,
+            step_distance: 0.0,
             rng,
         }
+    }
+
+    /// Plays one of this mob's sounds where it stands.
+    fn play(&mut self, event: SoundEvent, out: &mut MobOutput) {
+        let Some(id) = self.kind.sound(event) else {
+            return;
+        };
+        let (source, base) = match (event, self.kind) {
+            (SoundEvent::Step, _) => (SOURCE_HOSTILE, STEP_VOLUME),
+            (_, MobKind::Cow) => (SOURCE_NEUTRAL, 0.4),
+            _ => (SOURCE_NEUTRAL, 1.0),
+        };
+        let source = if event == SoundEvent::Step && !self.kind.hostile() {
+            SOURCE_NEUTRAL
+        } else if self.kind.hostile() {
+            SOURCE_HOSTILE
+        } else {
+            source
+        };
+        let pitch = if event == SoundEvent::Step {
+            1.0
+        } else {
+            1.0 + (self.rng.unit() - self.rng.unit()) as f32 * 0.2
+        };
+        let seed = (self.rng.unit() * 9.0e15) as i64;
+        out.broadcast
+            .extend(sound_payload(id, source, self.position, base, pitch, seed));
     }
 
     pub fn is_dead(&self) -> bool {
@@ -703,6 +887,18 @@ impl Mob {
         let moved = before != after;
         let rotated = yaw != self.sent_yaw || pitch != self.sent_pitch;
         let mut payloads = Vec::new();
+        // The real server sends the velocity first whenever it changed since the last one it sent
+        // (traces/1.21.11-mobs-ai: on about two thirds of the move ticks of a walking mob).
+        let change: f64 = self
+            .velocity
+            .iter()
+            .zip(self.sent_velocity)
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum();
+        if change > 1.0e-7 {
+            self.sent_velocity = self.velocity;
+            payloads.extend(self.motion_payload());
+        }
         let overflow = moved
             && after
                 .iter()
@@ -976,6 +1172,7 @@ pub struct World<'a> {
     pub world: &'a mut ServerWorld,
     pub blocks: &'a BlockRegistry,
     pub items: &'a ItemRegistry,
+    pub physics: &'a BlockPhysicsTable,
 }
 
 #[derive(Debug, Default)]
@@ -1288,11 +1485,27 @@ impl Mobs {
                 value: EntityDataValue::Byte(mob.flags()),
             }]));
         }
-        let intent = self.think(mob, ctx, players, night, out);
+        let mut intent = self.think(mob, ctx, players, night, out);
+        Self::steer(mob, ctx, &mut intent);
         if mob.is_dead() {
             return false;
         }
+        let before = mob.position;
         Self::physics(mob, ctx, intent);
+        if mob.on_ground {
+            mob.step_distance += (mob.position[0] - before[0]).hypot(mob.position[2] - before[2]);
+            if mob.step_distance >= STRIDE {
+                mob.step_distance -= STRIDE;
+                mob.play(SoundEvent::Step, out);
+            }
+        } else {
+            mob.step_distance = 0.0;
+        }
+        if (mob.rng.unit() * 1000.0) as i32 <= mob.ambient_time {
+            mob.ambient_time = AMBIENT_QUIET;
+            mob.play(SoundEvent::Ambient, out);
+        }
+        mob.ambient_time += 1;
         if mob.landed_fall > 0.0 {
             let amount = (mob.landed_fall - 3.0).ceil() as f32;
             mob.landed_fall = 0.0;
@@ -1323,6 +1536,40 @@ impl Mobs {
             cell += 1;
         }
         true
+    }
+
+    /// Replaces a straight walk by the waypoints of a path once the mob is stuck against something.
+    fn steer(mob: &mut Mob, ctx: &mut World, intent: &mut Intent) {
+        mob.path_cooldown = mob.path_cooldown.saturating_sub(1);
+        let Some((target, fraction)) = intent.walk_to else {
+            mob.path.clear();
+            mob.stuck = 0;
+            return;
+        };
+        mob.stuck = if mob.blocked { mob.stuck + 1 } else { 0 };
+        let moved_goal = (target[0] - mob.path_goal[0]).hypot(target[1] - mob.path_goal[1]);
+        if moved_goal > PATH_GOAL_DRIFT {
+            mob.path.clear();
+        }
+        if mob.path.is_empty() && mob.stuck >= STUCK_TICKS && mob.path_cooldown == 0 {
+            let mut shapes = Shapes {
+                world: ctx.world,
+                blocks: ctx.blocks,
+                table: ctx.physics,
+            };
+            mob.path = path::find(&mut shapes, mob.position, target);
+            mob.path_goal = target;
+            mob.path_cooldown = PATH_COOLDOWN;
+        }
+        while let Some(next) = mob.path.first() {
+            let close = (next[0] - mob.position[0]).hypot(next[1] - mob.position[2]);
+            if close < WAYPOINT_REACHED {
+                mob.path.remove(0);
+            } else {
+                intent.walk_to = Some((*next, fraction));
+                break;
+            }
+        }
     }
 
     /// Moves the mob one tick in the order the real game uses: the jump and the walking push
@@ -1383,6 +1630,7 @@ impl Mobs {
         let moved = walk(
             ctx.world,
             ctx.blocks,
+            ctx.physics,
             mob.position,
             size,
             delta,
@@ -1679,6 +1927,16 @@ impl Mobs {
             sent: from,
         };
         out.broadcast.extend(arrow.spawn_payloads());
+        let pitch = 1.0 / (self.rng().unit() as f32 * 0.4 + 0.8);
+        let seed = (self.rng().unit() * 9.0e15) as i64;
+        out.broadcast.extend(sound_payload(
+            snd::SKELETON_SHOOT,
+            SOURCE_HOSTILE,
+            mob.position,
+            1.0,
+            pitch,
+            seed,
+        ));
         self.arrows.push(arrow);
     }
 
@@ -1692,6 +1950,7 @@ impl Mobs {
                 arrow.position[2] + arrow.velocity[2],
             ];
             let mut hit = false;
+            let mut hit_block = false;
             // Look along the flight in short steps so a fast arrow cannot skip a thin target.
             'flight: for step in 1..=4 {
                 let t = f64::from(step) / 4.0;
@@ -1708,6 +1967,7 @@ impl Mobs {
                     at[2].floor() as i32,
                 ) {
                     hit = true;
+                    hit_block = true;
                     break 'flight;
                 }
                 for player in players.iter().filter(|p| p.targetable) {
@@ -1735,6 +1995,16 @@ impl Mobs {
                 }
             }
             if hit || arrow.age >= ARROW_LIFETIME {
+                if hit_block {
+                    out.broadcast.extend(sound_payload(
+                        snd::ARROW_HIT,
+                        SOURCE_NEUTRAL,
+                        arrow.position,
+                        1.0,
+                        1.2,
+                        i64::from(arrow.id),
+                    ));
+                }
                 gone.push(arrow.id);
                 continue;
             }
@@ -1814,6 +2084,16 @@ impl Mobs {
         };
         if want != mob.swelling {
             mob.swelling = want;
+            if want {
+                out.broadcast.extend(sound_payload(
+                    snd::CREEPER_PRIMED,
+                    SOURCE_HOSTILE,
+                    mob.position,
+                    1.0,
+                    0.5,
+                    mob.id.into(),
+                ));
+            }
             out.broadcast.extend(mob.data_payload(vec![EntityDataEntry {
                 index: CREEPER_SWELL_INDEX,
                 value: EntityDataValue::Int(if want { 1 } else { -1 }),
@@ -1884,6 +2164,7 @@ impl Mobs {
                 }
             }
         }
+        let block_count = destroyed.len() as i32;
         for cell in destroyed {
             let Some(state) = ctx.world.block(cell[0], cell[1], cell[2]) else {
                 continue;
@@ -1916,6 +2197,43 @@ impl Mobs {
             }
             out.blocks.push((cell, AIR));
         }
+        // The blast packet as the real server sent it (traces/1.21.11-mobs-ai2/05_sounds_creeper):
+        // the explosion particle (22), the generic explode sound and two block particle kinds.
+        out.broadcast.extend(
+            (Explosion {
+                center: mob.position,
+                radius: power as f32,
+                block_count,
+                player_knockback: None,
+                particle: Particle {
+                    id: 22,
+                    data: ParticleData::None,
+                },
+                sound: SoundHolder::Registry(snd::GENERIC_EXPLODE),
+                block_particles: vec![
+                    ExplosionParticle {
+                        particle: Particle {
+                            id: 57,
+                            data: ParticleData::None,
+                        },
+                        scaling: 0.5,
+                        speed: 1.0,
+                        weight: 1,
+                    },
+                    ExplosionParticle {
+                        particle: Particle {
+                            id: 60,
+                            data: ParticleData::None,
+                        },
+                        scaling: 1.0,
+                        speed: 1.0,
+                        weight: 1,
+                    },
+                ],
+            })
+            .encode()
+            .ok(),
+        );
         let radius = power * 2.0;
         for player in players.iter().filter(|p| p.targetable) {
             let body = [
@@ -2022,6 +2340,14 @@ impl Mobs {
             .encode()
             .ok(),
         );
+        mob.play(
+            if died {
+                SoundEvent::Death
+            } else {
+                SoundEvent::Hurt
+            },
+            out,
+        );
         if died {
             mob.death_time = 1;
             out.broadcast.extend(
@@ -2105,7 +2431,14 @@ impl Mobs {
                 }
             }
             orb.velocity[1] -= 0.03;
-            let moved = slide(ctx.world, ctx.blocks, orb.position, ORB_SIZE, orb.velocity);
+            let moved = slide(
+                ctx.world,
+                ctx.blocks,
+                ctx.physics,
+                orb.position,
+                ORB_SIZE,
+                orb.velocity,
+            );
             orb.position = moved.position;
             for axis in 0..3 {
                 if moved.hit[axis] {
@@ -2429,7 +2762,16 @@ impl Mobs {
             return false;
         };
         let (width, height) = kind.size();
-        if clip(ctx.world, ctx.blocks, at, (width, height), 1, 0.01) < 0.01 - EPSILON {
+        if clip(
+            ctx.world,
+            ctx.blocks,
+            ctx.physics,
+            at,
+            (width, height),
+            1,
+            0.01,
+        ) < 0.01 - EPSILON
+        {
             return false;
         }
         let exposed = Self::sky_exposed(ctx, x, y + 1, z);
@@ -2615,7 +2957,13 @@ mod tests {
         "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
         "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
         "minecraft:torch": {"states": [{"id": 11, "default": true}]},
-        "minecraft:bedrock": {"states": [{"id": 85, "default": true}]}
+        "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
+        "minecraft:stone_slab": {"definition": {"type": "minecraft:slab", "properties": {}},
+            "properties": {"type": ["top", "bottom", "double"], "waterlogged": ["true", "false"]},
+            "states": [{"id": 20, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}}]},
+        "minecraft:oak_fence": {"definition": {"type": "minecraft:fence", "properties": {}},
+            "properties": {"east": ["true", "false"], "north": ["true", "false"], "south": ["true", "false"], "waterlogged": ["true", "false"], "west": ["true", "false"]},
+            "states": [{"id": 30, "default": true, "properties": {"east": "true", "north": "false", "south": "false", "waterlogged": "false", "west": "true"}}]}
     }"#;
     const ITEMS: &[u8] = br#"{
         "minecraft:porkchop": {}, "minecraft:rotten_flesh": {}, "minecraft:bone": {},
@@ -2629,6 +2977,7 @@ mod tests {
         world: ServerWorld,
         blocks: BlockRegistry,
         items: ItemRegistry,
+        physics: BlockPhysicsTable,
     }
 
     impl Fixture {
@@ -2637,6 +2986,7 @@ mod tests {
             let flat = FlatBlocks::from_registry(&blocks);
             Self {
                 world: ServerWorld::flat(Dimension::OVERWORLD, flat),
+                physics: BlockPhysicsTable::new(&blocks),
                 blocks,
                 items: ItemRegistry::from_items_report(ITEMS).unwrap(),
             }
@@ -2651,6 +3001,7 @@ mod tests {
                 world: &mut self.world,
                 blocks: &self.blocks,
                 items: &self.items,
+                physics: &self.physics,
             };
             mobs.tick(&mut ctx, players, time, out);
         }
@@ -2872,7 +3223,12 @@ mod tests {
         assert!(applied);
         assert_eq!(
             ids(&out.broadcast),
-            vec![DamageEvent::ID, SetEntityData::ID, SetEntityMotion::ID]
+            vec![
+                DamageEvent::ID,
+                Sound::ID,
+                SetEntityData::ID,
+                SetEntityMotion::ID
+            ]
         );
         let event = DamageEvent::decode(&out.broadcast[0]).unwrap();
         assert_eq!(event.entity_id, id);
@@ -2899,13 +3255,18 @@ mod tests {
         swing.position[1] = ground;
         let (applied, out) = mobs.player_attack(id, swing, 30.0, 1.6, &fx.items);
         assert!(applied);
-        // Real server (`1.21.11-entity-state`, hurt): damage event, entity event 3, then the
-        // pose and health data.
+        // Real server (`1.21.11-entity-state`, hurt; sound from `mobs-ai2`): damage event, the
+        // death sound, entity event 3, then the pose and health data.
         assert_eq!(
-            ids(&out.broadcast)[..3],
-            [DamageEvent::ID, EntityEvent::ID, SetEntityData::ID]
+            ids(&out.broadcast)[..4],
+            [
+                DamageEvent::ID,
+                Sound::ID,
+                EntityEvent::ID,
+                SetEntityData::ID
+            ]
         );
-        let event = EntityEvent::decode(&out.broadcast[1]).unwrap();
+        let event = EntityEvent::decode(&out.broadcast[2]).unwrap();
         assert_eq!((event.entity_id, event.status), (id, 3));
         // The real data packet for the dying zombie: index 6 pose serializer 0x14 value 7,
         // index 9 float 0.
@@ -2913,7 +3274,7 @@ mod tests {
         mako_protocol::codec::write_var_int(&mut want, SetEntityData::ID);
         mako_protocol::codec::write_var_int(&mut want, id);
         want.extend([6, 0x14, 7, 9, 3, 0, 0, 0, 0, 0xff]);
-        assert_eq!(out.broadcast[2], want);
+        assert_eq!(out.broadcast[3], want);
         assert!(mobs.get(id).unwrap().is_dead());
         assert!(
             out.drops.iter().all(|drop| drop.stack.count > 0),
@@ -3224,7 +3585,7 @@ mod tests {
         at: [f64; 3],
         player_at: [f64; 3],
         ticks: usize,
-    ) -> (Vec<(i64, f64, f64)>, Vec<i64>) {
+    ) -> (Vec<(i64, f64, f64)>, Vec<i64>, usize) {
         let mut fx = Fixture::new();
         let ground = fx.surface();
         let mut mobs = quiet();
@@ -3232,6 +3593,7 @@ mod tests {
         let players = [player([player_at[0], ground, player_at[2]])];
         let mut track = Vec::new();
         let mut moves = Vec::new();
+        let mut motions = 0;
         for tick in 0..ticks {
             let mut out = MobOutput::default();
             fx.tick(&mut mobs, &players, 18_000, &mut out);
@@ -3243,12 +3605,19 @@ mod tests {
             });
             if moved {
                 moves.push(tick as i64);
+                if out
+                    .broadcast
+                    .iter()
+                    .any(|p| mako_protocol::packet::packet_id(p).ok() == Some(SetEntityMotion::ID))
+                {
+                    motions += 1;
+                }
             }
             if let Some(mob) = mobs.get(id) {
                 track.push((tick as i64, mob.position[0], mob.position[2]));
             }
         }
-        (track, moves)
+        (track, moves, motions)
     }
 
     fn mean_gap(ticks: &[i64]) -> f64 {
@@ -3267,7 +3636,8 @@ mod tests {
         // Steady approach: from 10 blocks out to 3 blocks out.
         let at = |z: f64| track.iter().find(|t| t.2 <= z).unwrap().0;
         let real_speed = (10.0 - 3.0) / (at(3.0) - at(10.0)) as f64;
-        let (sim, moves) = sim_track(MobKind::Zombie, [0.5, 0.0, 12.5], [0.5, 0.0, 0.5], 200);
+        let (sim, moves, motions) =
+            sim_track(MobKind::Zombie, [0.5, 0.0, 12.5], [0.5, 0.0, 0.5], 200);
         let sim_at = |z: f64| sim.iter().find(|t| t.2 <= z).unwrap().0;
         let sim_speed = (10.0 - 3.0) / (sim_at(3.0) - sim_at(10.0)) as f64;
         eprintln!("zombie: real {real_speed:.4} b/tick, ours {sim_speed:.4}");
@@ -3279,6 +3649,24 @@ mod tests {
         let sim_gap = mean_gap(&moves);
         eprintln!("zombie sync gap: real {real_gap:.2}, ours {sim_gap:.2}");
         assert!((real_gap - sim_gap).abs() < 0.4, "{real_gap} vs {sim_gap}");
+        // Velocity packets ride along with the moves on about 60 % of the real move ticks.
+        let real_motion = real["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| {
+                t["packets"].as_array().is_some_and(|p| {
+                    p.iter().any(|p| p["type"] == "recv_set_entity_motion")
+                        && p.iter().any(|p| p["type"] == "recv_move_entity")
+                })
+            })
+            .count() as f64
+            / real_move_ticks(&real).len() as f64;
+        let sim_motion = motions as f64 / moves.len() as f64;
+        eprintln!(
+            "zombie velocity packets per move tick: real {real_motion:.2}, ours {sim_motion:.2}"
+        );
+        assert!((real_motion - sim_motion).abs() < 0.25);
         // The real zombie visibly stepped 24 ticks after its spawn packet (the client smooths moves).
         let first = sim.iter().find(|t| (t.2 - 12.5).abs() > 0.05).unwrap().0;
         eprintln!("zombie first step: real 24 ticks, ours {first}");
@@ -3298,7 +3686,7 @@ mod tests {
             (MobKind::Chicken, "minecraft:chicken"),
         ] {
             let real_best = best_speed(&real_track(&real, name), 20);
-            let (sim, _) = sim_track(kind, [0.5, 0.0, 6.0], [0.5, 0.0, 60.0], 1200);
+            let (sim, _, _) = sim_track(kind, [0.5, 0.0, 6.0], [0.5, 0.0, 60.0], 1200);
             let sim_best = best_speed(&sim, 20);
             eprintln!("{name}: real best {real_best:.4}, ours {sim_best:.4}");
             assert!(
@@ -3459,6 +3847,167 @@ mod tests {
         fx.tick(&mut mobs, &players, 18_000, &mut out);
         assert_eq!(mobs.len(), 1, "the zombie is gone");
         assert!(mobs.get(cow).is_some(), "animals stay");
+    }
+
+    #[test]
+    fn a_mob_walks_up_a_slab_and_a_fence_stops_it() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        // A slab strip across the way at z = 3, a fence line at z = 8.
+        for x in -10..=10 {
+            fx.world.set_block(x, ground, 3, 20);
+            fx.world.set_block(x, ground, 8, 30);
+        }
+        let mut mobs = quiet();
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        mobs.list[0].age = TARGET_DELAY;
+        let players = [player([0.5, f64::from(ground), 6.5])];
+        let mut out = MobOutput::default();
+        let mut top = f64::MIN;
+        for _ in 0..100 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            top = top.max(mobs.get(zombie).unwrap().position[1]);
+        }
+        let z = mobs.get(zombie).unwrap();
+        assert!(
+            z.position[2] > 5.5,
+            "it crossed the slab strip: z {}",
+            z.position[2]
+        );
+        assert!(
+            top < f64::from(ground) + 0.55,
+            "it stepped, it did not jump: {top}"
+        );
+        // The fence is 1.5 high for collisions: a zombie after a player behind it stays in front.
+        let players = [player([0.5, f64::from(ground), 12.5])];
+        for _ in 0..300 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+        }
+        assert!(
+            mobs.get(zombie).unwrap().position[2] < 8.1,
+            "the fence held: {:?}",
+            mobs.get(zombie).unwrap().position
+        );
+    }
+
+    #[test]
+    fn a_zombie_walks_around_a_wall_to_reach_the_player() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        // A 3 high wall across the way, 13 wide.
+        for x in -6..=6 {
+            for y in 0..3 {
+                fx.world.set_block(x, ground + y, 4, 1);
+            }
+        }
+        let mut mobs = quiet();
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        let players = [player([0.5, f64::from(ground), 8.5])];
+        let mut out = MobOutput::default();
+        let mut crossed = None;
+        for tick in 0..500 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            if crossed.is_none() && mobs.get(zombie).unwrap().position[2] > 5.0 {
+                crossed = Some(tick);
+            }
+        }
+        let tick = crossed.expect("it found the way around the wall");
+        eprintln!("zombie got past the wall after {tick} ticks");
+        assert!(tick < 400);
+    }
+
+    fn trace2(name: &str) -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.21.11-mobs-ai2")
+            .join(name);
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    /// Ticks of the real run in which the sound `id` was sent.
+    fn real_sound_ticks(trace: &serde_json::Value, id: i32) -> Vec<i64> {
+        let mut out = Vec::new();
+        for tick in trace["ticks"].as_array().unwrap() {
+            for p in tick["packets"].as_array().into_iter().flatten() {
+                if p["type"] != "recv_sound" {
+                    continue;
+                }
+                let wire = p["wire"].as_str().unwrap();
+                let bytes: Vec<u8> = (0..wire.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&wire[i..i + 2], 16).unwrap())
+                    .collect();
+                let mut payload = vec![Sound::ID as u8];
+                payload.extend(bytes);
+                if let Ok(sound) = Sound::decode(&payload)
+                    && sound.sound == SoundHolder::Registry(id)
+                {
+                    out.push(tick["tick"].as_i64().unwrap());
+                }
+            }
+        }
+        out
+    }
+
+    /// Ticks of a simulated run in which the sound `id` was sent.
+    fn sim_sound_ticks(
+        kind: MobKind,
+        at: [f64; 3],
+        player_at: [f64; 3],
+        id: i32,
+        ticks: usize,
+    ) -> Vec<i64> {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.spawn(kind, [at[0], ground, at[2]], 180.0);
+        let players = [player([player_at[0], ground, player_at[2]])];
+        let mut found = Vec::new();
+        for tick in 0..ticks {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            for p in &out.broadcast {
+                if mako_protocol::packet::packet_id(p).ok() == Some(Sound::ID)
+                    && Sound::decode(p).is_ok_and(|s| s.sound == SoundHolder::Registry(id))
+                {
+                    found.push(tick as i64);
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn footsteps_and_arrows_follow_the_real_servers_sound_timing() {
+        // Zombie footsteps while it walks up to the player (real: 36 to 122, 14.4 ticks apart).
+        let real = real_sound_ticks(&trace2("02_sounds_zombie.json"), snd::ZOMBIE_STEP);
+        let real_walk: Vec<i64> = real.iter().copied().filter(|t| *t < 130).collect();
+        let sim = sim_sound_ticks(
+            MobKind::Zombie,
+            [0.5, 0.0, 12.5],
+            [0.5, 0.0, 0.5],
+            snd::ZOMBIE_STEP,
+            130,
+        );
+        let gap = |t: &[i64]| (t[t.len() - 1] - t[0]) as f64 / (t.len() - 1) as f64;
+        eprintln!(
+            "zombie step gap: real {:.1}, ours {:.1}",
+            gap(&real_walk),
+            gap(&sim)
+        );
+        assert!((gap(&sim) / gap(&real_walk) - 1.0).abs() < 0.1);
+        // A skeleton with a bow shoots every 60 ticks, the first at 23.
+        let real = real_sound_ticks(&trace2("04_sounds_skeleton.json"), snd::SKELETON_SHOOT);
+        let sim = sim_sound_ticks(
+            MobKind::Skeleton,
+            [0.5, 0.0, 12.5],
+            [0.5, 0.0, 0.5],
+            snd::SKELETON_SHOOT,
+            300,
+        );
+        eprintln!("skeleton shots: real {real:?}, ours {sim:?}");
+        assert!(sim.windows(2).all(|w| (58..=62).contains(&(w[1] - w[0]))));
+        assert!((sim[0] - real[0]).abs() <= 3);
+        assert_eq!(sim.len(), real.len());
     }
 
     #[test]

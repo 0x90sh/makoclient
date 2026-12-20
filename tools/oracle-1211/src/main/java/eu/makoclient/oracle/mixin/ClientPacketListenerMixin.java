@@ -22,6 +22,8 @@ import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
@@ -133,6 +135,16 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleSetEntityMotion", at = @At("HEAD"), require = 0)
 	private void makoOracleSetEntityMotion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("set_entity_motion", packet);
+	}
+
+	@Inject(method = "handleSoundEvent", at = @At("HEAD"), require = 0)
+	private void makoOracleSound(ClientboundSoundPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("sound", packet);
+	}
+
+	@Inject(method = "handleSoundEntityEvent", at = @At("HEAD"), require = 0)
+	private void makoOracleSoundEntity(ClientboundSoundEntityPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("sound_entity", packet);
 	}
 
 	@Inject(method = "handleTeleportEntity", at = @At("HEAD"), require = 0)
