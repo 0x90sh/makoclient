@@ -127,6 +127,33 @@ struct Ray {
     max_distance: f64,
 }
 
+/// Where the crosshair ray meets a box, as the game works it out: the ray runs from the eye to a
+/// point `range` blocks along the view, and the hit is the eye plus the share of that segment up
+/// to the face plane. A coordinate on the face plane is therefore not always exactly the plane
+/// (a west face at x = -2 gave a cursor of -4.4e-16 in `matrix_stairs_a`).
+fn pick_hit(ray: &Ray, b: &Aabb, face: Direction) -> [f64; 3] {
+    let to = [
+        ray.origin[0] + ray.direction[0] * ray.max_distance,
+        ray.origin[1] + ray.direction[1] * ray.max_distance,
+        ray.origin[2] + ray.direction[2] * ray.max_distance,
+    ];
+    let delta = [to[0] - ray.origin[0], to[1] - ray.origin[1], to[2] - ray.origin[2]];
+    let (axis, plane) = match face {
+        Direction::West => (0, b.min_x),
+        Direction::East => (0, b.max_x),
+        Direction::Down => (1, b.min_y),
+        Direction::Up => (1, b.max_y),
+        Direction::North => (2, b.min_z),
+        Direction::South => (2, b.max_z),
+    };
+    let share = (plane - ray.origin[axis]) / delta[axis];
+    [
+        ray.origin[0] + share * delta[0],
+        ray.origin[1] + share * delta[1],
+        ray.origin[2] + share * delta[2],
+    ]
+}
+
 fn probe(
     world: &impl CollisionWorld,
     ray: Ray,
@@ -155,21 +182,26 @@ fn probe(
             && ray.origin[2] >= b.min_z
             && ray.origin[2] <= b.max_z;
         if best.is_none_or(|hit| t < hit.t) {
-            let mut hit = [
-                ray.origin[0] + ray.direction[0] * t,
-                ray.origin[1] + ray.direction[1] * t,
-                ray.origin[2] + ray.direction[2] * t,
-            ];
-            // `buttons_faces` pins wall-plane cursor coordinates to exact zero; a diagonal
-            // multiply/divide round-trip can otherwise leave them one ulp nonzero.
-            match face {
-                Direction::West => hit[0] = b.min_x,
-                Direction::East => hit[0] = b.max_x,
-                Direction::Down => hit[1] = b.min_y,
-                Direction::Up => hit[1] = b.max_y,
-                Direction::North => hit[2] = b.min_z,
-                Direction::South => hit[2] = b.max_z,
-            }
+            let hit = if pick {
+                pick_hit(&ray, b, face)
+            } else {
+                let mut hit = [
+                    ray.origin[0] + ray.direction[0] * t,
+                    ray.origin[1] + ray.direction[1] * t,
+                    ray.origin[2] + ray.direction[2] * t,
+                ];
+                // `buttons_faces` pins wall-plane cursor coordinates to exact zero; a diagonal
+                // multiply/divide round-trip can otherwise leave them one ulp nonzero.
+                match face {
+                    Direction::West => hit[0] = b.min_x,
+                    Direction::East => hit[0] = b.max_x,
+                    Direction::Down => hit[1] = b.min_y,
+                    Direction::Up => hit[1] = b.max_y,
+                    Direction::North => hit[2] = b.min_z,
+                    Direction::South => hit[2] = b.max_z,
+                }
+                hit
+            };
             *best = Some(Candidate {
                 t,
                 pos,

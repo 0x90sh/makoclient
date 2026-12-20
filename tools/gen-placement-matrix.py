@@ -102,7 +102,7 @@ def build(name, item, seed, heights, face_names, door=False):
                 continue
             placed.append((cube, face, yaw, pitch, cell))
             break
-    steps = [{"ticks": 3, "keys": ""}]
+    steps = [{"ticks": 30, "keys": ""}]
     probe = []
     for cube, face, yaw, pitch, cell in placed:
         steps += [
@@ -120,6 +120,7 @@ def build(name, item, seed, heights, face_names, door=False):
         "creative": True,
         "wire": True,
         "held_state": True,
+        "predict": True,
         "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
         "settle": 20,
         "blocks": blocks,

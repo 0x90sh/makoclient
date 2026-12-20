@@ -1566,7 +1566,7 @@ fn directional_placement_probe_states_match_the_integrated_server() -> Result {
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    assert_eq!(scenarios, 67, "directional scenario count");
+    assert_eq!(scenarios, 77, "directional scenario count");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }
@@ -1588,7 +1588,7 @@ fn client_predicted_placements_match_the_real_clients_world() -> Result {
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    assert_eq!(scenarios, 67, "directional scenario count");
+    assert_eq!(scenarios, 77, "directional scenario count");
     failures.extend(predictions);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
