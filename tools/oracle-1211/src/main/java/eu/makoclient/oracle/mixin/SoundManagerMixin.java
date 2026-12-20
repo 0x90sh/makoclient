@@ -15,6 +15,12 @@ public abstract class SoundManagerMixin {
 		Capture.sound(sound);
 	}
 
+	/** Sounds of far away events are queued for later and never pass through play() here: log them when queued. */
+	@Inject(method = "playDelayed", at = @At("HEAD"), require = 0)
+	private void makoOracleSoundQueued(SoundInstance sound, int ticks, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		Capture.soundQueued(sound, ticks);
+	}
+
 	@Inject(method = "play", at = @At("RETURN"))
 	private void makoOracleSoundResolved(SoundInstance sound, CallbackInfoReturnable<?> ci) {
 		Capture.soundResolved(sound);
