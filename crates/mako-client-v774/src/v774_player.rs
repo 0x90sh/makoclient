@@ -2127,7 +2127,10 @@ impl LocalPlayer {
             || name.ends_with("_bed")
             || name.ends_with("_trapdoor")
             || name.ends_with("_button")
-            || matches!(name, "rail" | "powered_rail" | "detector_rail" | "activator_rail");
+            || matches!(
+                name,
+                "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+            );
         if !directional {
             return;
         }
@@ -2150,7 +2153,10 @@ impl LocalPlayer {
             ],
             yaw: self.player.yaw,
         };
-        let is_rail = matches!(name, "rail" | "powered_rail" | "detector_rail" | "activator_rail");
+        let is_rail = matches!(
+            name,
+            "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+        );
         // A rail shows the way the player faces on that tick; joining the rails around it is
         // the server's work (the next update turns it).
         let placement = if is_rail {
