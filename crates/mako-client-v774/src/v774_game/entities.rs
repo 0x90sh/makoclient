@@ -2643,8 +2643,8 @@ mod tests {
         client.fill(&scene(&world, &camera), &mut mesh);
         assert_eq!(
             mesh.quad_count(),
-            3,
-            "twenty items are drawn as three copies"
+            4,
+            "twenty items are drawn as three copies and a shadow"
         );
         client.prepare_items(&world, [0.0, 64.0, 0.0], 64.0, &mut sprite_for);
         assert_eq!(client.drain_item_uploads().count(), 0, "baked only once");
