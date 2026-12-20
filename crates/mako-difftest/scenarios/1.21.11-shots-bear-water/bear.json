@@ -1,0 +1,141 @@
+{
+ "name": "bear",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[135f,0f]}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:polar_bear 0.5 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[135f,0f],Age:-24000}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 15,
+   "screenshot": "adult_front"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 15,
+   "screenshot": "adult_side"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 15,
+   "screenshot": "adult_back"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 40,
+   "screenshot": "adult_top"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 20,
+   "screenshot": "baby_front"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 20,
+   "screenshot": "baby_side"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 20,
+   "screenshot": "baby_back"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 45,
+   "screenshot": "baby_top"
+  }
+ ]
+}
