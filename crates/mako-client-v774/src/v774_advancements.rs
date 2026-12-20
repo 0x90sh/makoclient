@@ -753,7 +753,9 @@ impl Advancements {
             if let Some(icon) = d.icon {
                 draw_item(ui, x + 5.0, y + 5.0, icon);
             }
-            if Rect::new(x, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
+            // The real client's pointer at 173.0 hovered a node drawn from 174 (runs 50515134089,
+            // 50516390108): its hit box starts one GUI pixel left of the frame.
+            if Rect::new(x - 1.0, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
                 self.hover_node = Some(i);
             }
         }
