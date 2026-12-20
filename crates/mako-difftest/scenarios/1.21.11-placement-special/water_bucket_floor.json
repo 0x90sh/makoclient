@@ -53,5 +53,6 @@
    "keys": ""
   }
  ],
- "name": "water_bucket_floor"
+ "name": "water_bucket_floor",
+ "wire_delay": 0
 }

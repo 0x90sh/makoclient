@@ -66,5 +66,6 @@
    "keys": ""
   }
  ],
- "name": "lava_bucket_floor"
+ "name": "lava_bucket_floor",
+ "wire_delay": 0
 }

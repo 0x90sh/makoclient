@@ -970,9 +970,10 @@ fn apply_server_block_packets(
     world: &mut World,
     packets: &[(usize, ServerBlockPacket)],
     tick: usize,
+    delay: usize,
 ) {
     for (recorded, packet) in packets {
-        if recorded + WIRE_DELAY != tick {
+        if recorded + delay != tick {
             continue;
         }
         match packet {
@@ -1058,6 +1059,11 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     } else {
         Vec::new()
     };
+    // A bucket's fluid is in the world in the tick of the click (`"wire_delay": 0`).
+    let wire_delay = scenario["wire_delay"]
+        .as_u64()
+        .and_then(|d| usize::try_from(d).ok())
+        .unwrap_or(WIRE_DELAY);
     let server_packets = if wire_server {
         server_block_packets(&trace, &scenario, &fixture.blocks, &positions)?
     } else {
@@ -1077,7 +1083,13 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                 });
             }
             let first = n == 0;
-            apply_server_block_packets(&mut local, &mut fixture.world, &server_packets, tick);
+            apply_server_block_packets(
+                &mut local,
+                &mut fixture.world,
+                &server_packets,
+                tick,
+                wire_delay,
+            );
             if first && let Some(slot) = step.slot {
                 local.select_slot(slot, &mut out);
             }
