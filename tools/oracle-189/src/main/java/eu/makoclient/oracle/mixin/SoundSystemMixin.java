@@ -13,5 +13,6 @@ public abstract class SoundSystemMixin {
 	@Inject(method = "play(Lnet/minecraft/client/sound/SoundInstance;)V", at = @At("HEAD"))
 	private void makoOraclePlay(SoundInstance sound, CallbackInfo ci) {
 		Oracle.get().soundPlayed(sound);
+		eu.makoclient.oracle.ParticleProbe.sound(sound);
 	}
 }
