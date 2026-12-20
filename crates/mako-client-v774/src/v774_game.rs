@@ -3101,7 +3101,10 @@ impl Game {
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         #[cfg(feature = "dev")]
-        let held = self.shots.as_ref().is_some_and(|shots| shots.holds_player());
+        let held = self
+            .shots
+            .as_ref()
+            .is_some_and(|shots| shots.holds_player());
         #[cfg(not(feature = "dev"))]
         let held = false;
         if !held {
