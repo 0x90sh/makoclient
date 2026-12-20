@@ -94,6 +94,8 @@ pub struct Creative {
     operator: bool,
     /// The saved hotbars tab is open: nine rows of placeholders, nothing to take.
     hotbars: bool,
+    /// The survival inventory tab is open: armour, offhand, 27 slots and the hotbar.
+    survival: bool,
     /// The game draws the item tooltip itself (set by `resolve_variants`).
     resolved: bool,
     hotbars_title: String,
@@ -292,6 +294,7 @@ impl Creative {
             search_list,
             operator: false,
             hotbars: false,
+            survival: false,
             resolved: false,
             hotbars_title,
             paper_entry,
@@ -441,7 +444,16 @@ impl Creative {
             })
     }
 
+    fn select_survival(&mut self) {
+        self.survival = true;
+        self.hotbars = false;
+        self.typing = false;
+        self.shown.clear();
+        self.scroll = 0;
+    }
+
     fn select_hotbars(&mut self) {
+        self.survival = false;
         self.hotbars = true;
         self.typing = false;
         self.refilter();
@@ -465,6 +477,7 @@ impl Creative {
 
     fn select_tab(&mut self, tab: Option<usize>) {
         self.hotbars = false;
+        self.survival = false;
         self.tab = tab;
         // The search field has the focus as soon as its tab opens.
         self.typing = tab.is_none();
@@ -583,7 +596,11 @@ impl Creative {
                 self.select_hotbars();
                 Vec::new()
             }
-            Hit::Search | Hit::Panel | Hit::Extra(_) => Vec::new(),
+            Hit::Extra(_) => {
+                self.select_survival();
+                Vec::new()
+            }
+            Hit::Search | Hit::Panel => Vec::new(),
         }
     }
 
@@ -801,7 +818,7 @@ impl Creative {
             Some(index) if index < TOP_ROW_TABS => (0, index),
             Some(index) => (2, index - TOP_ROW_TABS),
         };
-        TABS[row + usize::from(self.tab == tab && !self.hotbars)][column.min(6)]
+        TABS[row + usize::from(self.tab == tab && !self.hotbars && !self.survival)][column.min(6)]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -812,13 +829,16 @@ impl Creative {
         textures: &ContainerTextures,
         grid: &[SlotIcon],
         hotbar: &[SlotIcon],
+        menu: &[SlotIcon],
         tab_icons: &[SlotIcon],
         cursor: SlotIcon,
     ) {
         crate::v774_containers::draw_dim(ui);
         let size = ui.size();
         let (ox, oy) = origin(size.0, size.1);
-        let panel = if self.tab.is_none() {
+        let panel = if self.survival {
+            Background::CreativeInventory
+        } else if self.tab.is_none() {
             Background::CreativeSearch
         } else {
             Background::CreativeItems
@@ -840,6 +860,19 @@ impl Creative {
             }
         }
         self.draw_tabs(ui, ox, oy, tab_icons, textures);
+        if self.survival {
+            self.draw_survival(
+                ui,
+                (ox, oy),
+                mouse,
+                textures,
+                hotbar,
+                menu,
+                cursor,
+                sheet.is_some(),
+            );
+            return;
+        }
         if self.tab.is_none() {
             let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
             crate::v774_containers::label(ui, ox + 8.0, oy + 6.0, "Search Items", color, false);
@@ -968,7 +1001,11 @@ impl Creative {
             (count, top, EXTRA_TOP_X, -TAB_HEIGHT),
             (
                 count + 1,
-                Sprite::TabBottomUnselected7,
+                if self.survival {
+                    Sprite::TabBottomSelected7
+                } else {
+                    Sprite::TabBottomUnselected7
+                },
                 EXTRA_BOTTOM_X,
                 PANEL_HEIGHT,
             ),
@@ -982,6 +1019,64 @@ impl Creative {
                 draw_stack(ui, ox + x + 5.0, oy + icon_y, *icon);
             }
         }
+    }
+
+    /// The survival inventory tab: the player's armour, offhand, 27 slots and hotbar on the
+    /// `tab_inventory` sheet (positions measured on run 50561435637, frame cr12). The player
+    /// model in the black box is not drawn.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_survival(
+        &self,
+        ui: &mut Ui,
+        (ox, oy): (f32, f32),
+        mouse: (f32, f32),
+        textures: &ContainerTextures,
+        hotbar: &[SlotIcon],
+        menu: &[SlotIcon],
+        cursor: SlotIcon,
+        sheet: bool,
+    ) {
+        let slot = |ui: &mut Ui, x: f32, y: f32, icon: Option<&SlotIcon>, empty: Option<Sprite>| {
+            let (x, y) = (ox + x, oy + y);
+            if !sheet {
+                draw_cell(ui, x, y);
+            }
+            match icon {
+                Some(icon) if !icon.is_empty() => draw_stack(ui, x + 1.0, y + 1.0, *icon),
+                _ => {
+                    if let Some(src) = empty.and_then(|s| textures.sprite(s)) {
+                        ui.sprite(x + 1.0, y + 1.0, 16.0, 16.0, src, rgb(0xffffff));
+                    }
+                }
+            }
+        };
+        for (menu_slot, x, y, sprite) in [
+            (5, 54.0, 6.0, Sprite::EmptyHelmet),
+            (6, 54.0, 27.0, Sprite::EmptyChestplate),
+            (7, 126.0, 6.0, Sprite::EmptyLeggings),
+            (8, 126.0, 27.0, Sprite::EmptyBoots),
+            (45, 35.0, 20.0, Sprite::EmptyShield),
+        ] {
+            slot(ui, x, y, menu.get(menu_slot), Some(sprite));
+        }
+        for cell in 0..27 {
+            let (x, y) = (
+                GRID_X + (cell % COLUMNS) as f32 * CELL,
+                54.0 + (cell / COLUMNS) as f32 * CELL,
+            );
+            slot(ui, x, y, menu.get(9 + cell), None);
+        }
+        for (column, icon) in hotbar.iter().take(HOTBAR_SLOTS).enumerate() {
+            slot(
+                ui,
+                GRID_X + column as f32 * CELL,
+                HOTBAR_Y,
+                Some(icon),
+                None,
+            );
+        }
+        let _ = mouse;
+        draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
 
     fn draw_search(&self, ui: &mut Ui, ox: f32, oy: f32, sprite_panel: bool) {
@@ -1398,6 +1493,7 @@ mod tests {
                 &[],
                 &[SlotIcon::EMPTY; 9],
                 &[],
+                &[],
                 SlotIcon::EMPTY,
             );
             ui.vertex_count()
@@ -1410,6 +1506,7 @@ mod tests {
             &ContainerTextures::empty(),
             &grid,
             &[icon; 9],
+            &[],
             &[],
             icon,
         );
