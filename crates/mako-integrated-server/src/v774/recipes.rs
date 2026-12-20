@@ -689,6 +689,11 @@ impl RecipeBook {
         self.specials.kept(grid, width)
     }
 
+    /// The map an extended map came from.
+    pub fn map_parent(&self, id: i32) -> Option<i32> {
+        self.specials.map_parent(id)
+    }
+
     pub fn find_special(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         self.specials.craft(grid, width)
     }

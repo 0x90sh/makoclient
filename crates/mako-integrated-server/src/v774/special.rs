@@ -6,8 +6,9 @@
 //! Constants: dye colors, the 5 % repair bonus, the pot slot order and the rocket limits
 //! are the Minecraft Wiki's (Dye, Anvil mechanics / Crafting, Decorated Pot, Firework Rocket).
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use mako_protocol::v774::slot::{DataComponent, FireworkExplosion, Fireworks, Slot};
 use mako_world_v774::ItemRegistry;
@@ -84,6 +85,8 @@ pub struct Specials {
     extending_maps: bool,
     /// The next map id an extended map takes (above every id seen so far).
     next_map: Arc<AtomicI32>,
+    /// Extended map id -> the map it was made from, for the session to announce its scale.
+    map_parents: Arc<Mutex<HashMap<i32, i32>>>,
 }
 
 /// The item ids of a firework star recipe.
@@ -385,6 +388,11 @@ impl Specials {
         ))
     }
 
+    /// The map `id` was extended from, if it is an extended map.
+    pub fn map_parent(&self, id: i32) -> Option<i32> {
+        self.map_parents.lock().ok()?.get(&id).copied()
+    }
+
     /// A filled map in the middle of eight paper. The real result is a new map one scale
     /// larger under a new id; the integrated server holds no map data, so the new map is blank.
     fn map_extend(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
@@ -419,6 +427,9 @@ impl Specials {
                 .max(old.saturating_add(1));
             self.next_map
                 .store(new.saturating_add(1), Ordering::Relaxed);
+            if let Ok(mut parents) = self.map_parents.lock() {
+                parents.insert(new, old);
+            }
             for component in &mut result.added {
                 if let DataComponent::MapId(id) = component {
                     *id = new;
