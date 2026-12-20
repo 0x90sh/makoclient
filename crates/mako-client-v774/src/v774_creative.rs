@@ -466,7 +466,8 @@ impl Creative {
     fn select_tab(&mut self, tab: Option<usize>) {
         self.hotbars = false;
         self.tab = tab;
-        self.typing = false;
+        // The search field has the focus as soon as its tab opens.
+        self.typing = tab.is_none();
         self.refilter();
     }
 
