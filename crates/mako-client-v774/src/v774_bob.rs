@@ -3,7 +3,6 @@
 
 use mako_render::first_person::Bobbing;
 
-const WALK_SCALE: f64 = 0.6;
 const BOB_LIMIT: f32 = 0.1;
 const BOB_FOLLOW: f32 = 0.4;
 
