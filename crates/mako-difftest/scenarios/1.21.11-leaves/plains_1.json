@@ -1,0 +1,356 @@
+{
+ "name": "leaves_plains_1",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    9
+   ],
+   "to": [
+    -7,
+    6,
+    11
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -9,
+    7,
+    9
+   ],
+   "to": [
+    -8,
+    7,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    9
+   ],
+   "to": [
+    -6,
+    4,
+    10
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    8
+   ],
+   "to": [
+    -8,
+    5,
+    8
+   ],
+   "state": "minecraft:oak_leaves[persistent=true,waterlogged=true]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    8
+   ],
+   "to": [
+    -8,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    -7,
+    5,
+    10
+   ],
+   "to": [
+    -7,
+    5,
+    10
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    9
+   ],
+   "to": [
+    -2,
+    6,
+    11
+   ],
+   "state": "minecraft:birch_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -4,
+    7,
+    9
+   ],
+   "to": [
+    -3,
+    7,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    -1,
+    4,
+    10
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    8
+   ],
+   "to": [
+    -3,
+    5,
+    8
+   ],
+   "state": "minecraft:birch_leaves[persistent=true,waterlogged=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    10
+   ],
+   "to": [
+    -2,
+    5,
+    10
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    1,
+    4,
+    9
+   ],
+   "to": [
+    3,
+    6,
+    11
+   ],
+   "state": "minecraft:spruce_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    1,
+    7,
+    9
+   ],
+   "to": [
+    2,
+    7,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    9
+   ],
+   "to": [
+    4,
+    4,
+    10
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    2,
+    5,
+    8
+   ],
+   "to": [
+    2,
+    5,
+    8
+   ],
+   "state": "minecraft:spruce_leaves[persistent=true,waterlogged=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    3,
+    5,
+    10
+   ],
+   "to": [
+    3,
+    5,
+    10
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    6,
+    4,
+    9
+   ],
+   "to": [
+    8,
+    6,
+    11
+   ],
+   "state": "minecraft:jungle_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    6,
+    7,
+    9
+   ],
+   "to": [
+    7,
+    7,
+    10
+   ],
+   "state": "minecraft:snow[layers=3]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    9
+   ],
+   "to": [
+    9,
+    4,
+    10
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    7,
+    5,
+    8
+   ],
+   "to": [
+    7,
+    5,
+    8
+   ],
+   "state": "minecraft:jungle_leaves[persistent=true,waterlogged=true]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    8
+   ],
+   "to": [
+    7,
+    4,
+    8
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    8,
+    5,
+    10
+   ],
+   "to": [
+    8,
+    5,
+    10
+   ],
+   "state": "minecraft:powder_snow"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 0 -14 14 12 24 minecraft:plains"
+   ]
+  }
+ ],
+ "cleanup": [
+  "fillbiome -14 0 -14 14 12 24 minecraft:plains"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ],
+ "loose": true
+}

@@ -1,0 +1,79 @@
+{
+ "name": "text_symbols",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\":\"Chat • » ▪ ✔ ❤ 中 é\"}",
+    "tellraw @a {\"text\":\"Plain line after the symbols\"}",
+    "bossbar add mako:one {\"text\":\"Boss • » ▪ ✔ ❤ 中 é\",\"color\":\"red\"}",
+    "bossbar set mako:one max 100",
+    "bossbar set mako:one value 60",
+    "bossbar set mako:one players @a",
+    "scoreboard objectives add side dummy {\"text\":\"Side • » ▪ ✔ ❤ 中 é\",\"color\":\"gold\",\"bold\":true}",
+    "scoreboard objectives setdisplay sidebar side",
+    "scoreboard players set §0§1§r side 3",
+    "team add t1",
+    "team modify t1 color gold",
+    "team modify t1 prefix {\"text\":\"[A] \",\"color\":\"aqua\"}",
+    "team modify t1 suffix {\"text\":\" <❤\"}",
+    "team join t1 §0§1§r",
+    "scoreboard players set §0§2§r side 2",
+    "team add t2",
+    "team modify t2 color gold",
+    "team modify t2 prefix {\"text\":\"[A] \",\"color\":\"aqua\"}",
+    "team modify t2 suffix {\"text\":\" <\"}",
+    "team join t2 §0§2§r",
+    "scoreboard players set §0§3§r side 1",
+    "team add t3",
+    "team modify t3 color gold",
+    "team modify t3 prefix {\"text\":\"[A] \",\"color\":\"aqua\"}",
+    "team modify t3 suffix {\"text\":\" <\"}",
+    "team join t3 §0§3§r"
+   ]
+  }
+ ],
+ "cleanup": [
+  "bossbar remove mako:one",
+  "scoreboard objectives remove side",
+  "team remove t1",
+  "team remove t2",
+  "team remove t3",
+  "scoreboard players reset *"
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "text-symbols"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "text-symbols-chat"
+  }
+ ]
+}

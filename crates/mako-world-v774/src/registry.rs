@@ -656,10 +656,12 @@ impl ItemRegistry {
                 short_name: strip_minecraft_prefix(&name).to_string(),
                 name,
                 max_stack_size,
-                max_damage: 0,
+                max_damage: component_i64(&components, "minecraft:max_damage")
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0),
                 is_food: false,
                 is_equippable: components.contains_key("minecraft:equippable"),
-                is_damageable: false,
+                is_damageable: components.contains_key("minecraft:max_damage"),
                 tool: None,
                 components,
             });
@@ -1115,6 +1117,15 @@ impl RegistryLookups {
                 .collect(),
         };
         self.orders.insert(registry.to_string(), order);
+    }
+
+    /// Sets the contents of one tag (registry ids, in the tag's order). The dev shot harness
+    /// uses it to give a hosted world the tags the small integrated server does not send.
+    pub fn set_tag(&mut self, registry: &str, tag: &str, ids: &[i32]) {
+        self.tags
+            .entry(registry.to_string())
+            .or_default()
+            .insert(tag.to_string(), ids.into());
     }
 
     pub fn entries(&self, registry: &str) -> usize {

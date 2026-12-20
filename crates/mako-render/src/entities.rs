@@ -1468,9 +1468,18 @@ impl EntityMesh {
             Layer::SeeThrough
         };
         if style.background {
+            let (x0, x1, y1) = if style.modern_box {
+                (
+                    -(width + badge_width) / 2.0 - 1.0,
+                    (width + badge_width) / 2.0,
+                    9.0,
+                )
+            } else {
+                (-half - 1.0, half + 1.0, 8.0)
+            };
             self.quad(
                 background,
-                rect(-half - 1.0, -1.0, half + 1.0, 8.0),
+                rect(x0, -1.0, x1, y1),
                 [[0.0; 2]; 4],
                 LABEL_BACKGROUND,
                 [0.0, 0.0],
@@ -1519,6 +1528,78 @@ impl EntityMesh {
             self.text(Layer::Label, &rect, left, glyphs, 1.0);
             self.lines(Layer::Label, &rect, left, lines, 1.0);
         }
+    }
+
+    /// A coloured rectangle of a display entity's text plane: `m` maps text units (x right, y
+    /// down) to the render origin's space. Depth-tested unless `see_through`.
+    pub fn display_rect(
+        &mut self,
+        m: &Mat4,
+        see_through: bool,
+        [x0, y0, x1, y1]: [f32; 4],
+        color: Color,
+    ) {
+        let layer = if see_through {
+            Layer::SeeThrough
+        } else {
+            Layer::DepthOnly
+        };
+        let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
+        self.quad(
+            layer,
+            [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)],
+            [[0.0; 2]; 4],
+            color,
+            [0.0, 0.0],
+        );
+    }
+
+    /// One line of a display entity's text with its top at `y` text units and its left edge at
+    /// `left`. `shadow` draws a copy a unit down and right in a quarter of the colour.
+    pub fn display_line(
+        &mut self,
+        m: &Mat4,
+        see_through: bool,
+        (left, y): (f32, f32),
+        shadow: bool,
+        (glyphs, lines): (
+            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+            impl Iterator<Item = LabelLine> + Clone,
+        ),
+    ) {
+        let layer = if see_through {
+            Layer::SeeThrough
+        } else {
+            Layer::Label
+        };
+        let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
+        let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            [
+                at(x0, y + y0),
+                at(x1, y + y0),
+                at(x1, y + y1),
+                at(x0, y + y1),
+            ]
+        };
+        if shadow {
+            let below = |x0: f32, y0: f32, x1: f32, y1: f32| rect(x0, y0 + 1.0, x1, y1 + 1.0);
+            let dark = glyphs.clone().map(|(code, x, [r, g, b, a], italic)| {
+                (
+                    code,
+                    x,
+                    [
+                        r * LABEL_SHADOW_FACTOR,
+                        g * LABEL_SHADOW_FACTOR,
+                        b * LABEL_SHADOW_FACTOR,
+                        a,
+                    ],
+                    italic,
+                )
+            });
+            self.text(layer, &below, left + 1.0, dark, 1.0);
+        }
+        self.text(layer, &rect, left, glyphs, 1.0);
+        self.lines(layer, &rect, left, lines, 1.0);
     }
 
     /// Text lying on a surface in the world (sign text): the glyph sheet
@@ -1799,6 +1880,9 @@ pub struct LabelStyle {
     pub background: bool,
     pub shadow: bool,
     pub scale: f32,
+    /// The 1.21.11 box: one unit of padding either side of the exact text width and one unit
+    /// more below (measured on the real client), where 1.8.9 pads the halved width.
+    pub modern_box: bool,
 }
 
 impl Default for LabelStyle {
@@ -1807,6 +1891,7 @@ impl Default for LabelStyle {
             background: true,
             shadow: false,
             scale: 1.0,
+            modern_box: false,
         }
     }
 }
@@ -2651,6 +2736,7 @@ mod tests {
             frame_turned: false,
             third_person: Default::default(),
             first_person: Default::default(),
+            head: Default::default(),
         }
     }
 
@@ -3580,6 +3666,27 @@ mod tests {
             style,
         );
         mesh
+    }
+
+    #[test]
+    fn the_modern_box_pads_one_unit_either_side_of_the_exact_width_and_one_more_below() {
+        // Measured on the real 1.21.11 client (`22_tag_light`, `28_tag_riding`): the box ends one
+        // unit after the text and is one unit taller than the 1.8.9 one.
+        let old = styled(LabelStyle::default());
+        let modern = styled(LabelStyle {
+            modern_box: true,
+            ..LabelStyle::default()
+        });
+        let s = NAME_TAG_SCALE;
+        let old_bg = &old.batches[Layer::SeeThrough as usize].vertices[0..4];
+        let new_bg = &modern.batches[Layer::SeeThrough as usize].vertices[0..4];
+        // Width 8: 1.8.9 spans -5 to 5, the modern box -5 to 4; the bottom is at 8 and 9.
+        assert!((old_bg[0].pos[0] + 5.0 * s).abs() < 1e-6);
+        assert!((old_bg[1].pos[0] - 5.0 * s).abs() < 1e-6);
+        assert!((new_bg[0].pos[0] + 5.0 * s).abs() < 1e-6);
+        assert!((new_bg[1].pos[0] - 4.0 * s).abs() < 1e-6);
+        assert!((old_bg[2].pos[1] + 8.0 * s).abs() < 1e-6);
+        assert!((new_bg[2].pos[1] + 9.0 * s).abs() < 1e-6);
     }
 
     #[test]

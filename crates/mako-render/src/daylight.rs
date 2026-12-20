@@ -477,7 +477,10 @@ impl Environment {
                 (sky, weathered_fog_color(fog, weather))
             }
             Dimension::Nether => (NETHER_FOG, NETHER_FOG),
-            Dimension::End => (END_FOG, END_FOG),
+            Dimension::End => {
+                let fog = state.biome_fog.unwrap_or(END_FOG);
+                (fog, fog)
+            }
         };
         let mut shape = FogShape::Distance;
         let mut hidden = false;
@@ -1293,8 +1296,14 @@ impl Lighting {
         };
         let b = self.level(f32::from(block)) * (self.flicker * 0.1 + 1.5);
         let warm = if modern {
-            // The 1.21.11 torch tint measured on the real client (see shader.wgsl).
-            [b, b * 0.65, b * (0.41 - 0.14 * b).max(0.3)]
+            // The 1.21.11 torch tint measured on the real client (see shader.wgsl for the
+            // terrain). Entities lit by block light 10 to 15 (pigs in light blocks, `light_block`
+            // scenarios) turn whiter than that: green and blue rise with the level.
+            [
+                b,
+                b * (0.52 + 0.43 * b).max(0.65),
+                b * (0.41 - 0.14 * b).max(0.2 + 0.51 * b),
+            ]
         } else {
             [
                 b,
@@ -1319,6 +1328,23 @@ impl Lighting {
             let boosted = 1.0 - inv * inv * inv * inv;
             let c = c + (boosted - c) * self.gamma;
             *out = (c * 0.96 + 0.03).clamp(0.0, 1.0);
+        }
+        if modern {
+            // Measured on pig bodies in the real client (`light_sky_night`, `light_block_night`):
+            // at night the real colour is about 5 % lower than the curve above, and 10 to 19 %
+            // lower for sky light 13 to 15; by day it matches.
+            let night = (1.0 - self.sun).clamp(0.0, 1.0);
+            let k = 1.0 - night * (0.05 + 0.035 * (f32::from(sky) - 11.0).max(0.0));
+            // Blue by block light at night: a further 5 % lower for levels 6 to 12
+            // (`light_block_night` real / ours blue 0.91 to 0.95 there, 0.99 to 1.03 elsewhere),
+            // fading in over levels 3 to 6 and out over 12 to 14.
+            let b = f32::from(block);
+            let ramp = ((b - 3.0) / 3.0)
+                .clamp(0.0, 1.0)
+                .min(((14.0 - b) / 2.0).clamp(0.0, 1.0));
+            out[0] *= k;
+            out[1] *= k;
+            out[2] *= k * (1.0 - 0.05 * night * ramp);
         }
         out
     }
@@ -1347,6 +1373,30 @@ mod lighting_tests {
         let torch = night.light(0, 14);
         assert!(torch[0] >= torch[2]);
         assert!(torch[0] > sky[0]);
+    }
+
+    #[test]
+    fn modern_night_is_a_little_dimmer_than_the_curve_and_day_is_untouched() {
+        let day = Lighting {
+            sky_rg: 1.0,
+            sky_b: 1.0,
+            ..Lighting::FULL
+        };
+        let night = Lighting { sun: 0.0, ..day };
+        // Block light only: 5 % lower at night, as measured on the real client.
+        let (d, n) = (day.light(0, 8), night.light(0, 8));
+        assert!((n[0] / d[0] - 0.95).abs() < 0.01, "{d:?} {n:?}");
+        // High sky light drops further at night.
+        let (hd, hn) = (day.light(15, 0), night.light(15, 0));
+        assert!(hn[0] / hd[0] < 0.2, "{hd:?} {hn:?}");
+        assert_eq!(day.light(15, 0), Lighting { sun: 1.0, ..day }.light(15, 0));
+        // Blue by block light is a further 5 % lower at night in the middle levels only.
+        let ratio = |block: u8| {
+            let (d, n) = (day.light(0, block), night.light(0, block));
+            (n[2] / d[2]) / (n[0] / d[0])
+        };
+        assert!(ratio(9) < ratio(1) - 0.02, "{} {}", ratio(9), ratio(1));
+        assert!(ratio(9) < ratio(15) - 0.02, "{} {}", ratio(9), ratio(15));
     }
 
     #[test]
@@ -1393,5 +1443,28 @@ mod lighting_tests {
         }
         .light(4, 0);
         assert!(bright[0] > moody[0]);
+    }
+}
+
+#[cfg(test)]
+mod end_fog_tests {
+    use super::*;
+
+    #[test]
+    fn the_end_uses_the_given_fog_colour() {
+        let end = [21.0 / 255.0, 16.0 / 255.0, 21.0 / 255.0];
+        let env = Environment::new(
+            SkyState {
+                dimension: Dimension::End,
+                biome_fog: Some(end),
+                biome_sky: Some(end),
+                eye_y: 71.0,
+                flat: true,
+                ..SkyState::default()
+            },
+            None,
+        );
+        assert_eq!(env.fog, end);
+        assert_eq!(env.sky, end);
     }
 }

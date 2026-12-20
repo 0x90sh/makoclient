@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use mako_assets::{Image, VersionJar, decode_png};
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -86,12 +86,19 @@ const COUNT_SIZE: f32 = 10.0;
 const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
+/// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
+pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
+pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
+/// The game's default glint strength option.
+pub const ITEM_GLINT_STRENGTH: f32 = 0.75;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
     pub count: i32,
     pub slot: Option<u16>,
+    /// The item shows the enchantment glint.
+    pub glint: bool,
 }
 
 /// Looks up the icon atlas slot of an item by its full name.
@@ -102,6 +109,7 @@ impl SlotIcon {
         rgb: 0,
         count: 0,
         slot: None,
+        glint: false,
     };
 
     pub fn is_empty(&self) -> bool {
@@ -132,7 +140,12 @@ pub fn item_icon(
         Some(name) => (color_of(name.as_bytes()), resolve(name)),
         None => (color_of(&item_id.to_le_bytes()), None),
     };
-    SlotIcon { rgb, count, slot }
+    SlotIcon {
+        rgb,
+        count,
+        slot,
+        glint: false,
+    }
 }
 
 pub fn slot_icon(
@@ -144,7 +157,125 @@ pub fn slot_icon(
     if slot.is_empty() {
         return SlotIcon::EMPTY;
     }
-    item_icon(slot.item_id, slot.count, lookups, items, resolve)
+    let mut icon = banner_slot_icon(slot, lookups, resolve)
+        .or_else(|| potion_slot_icon(slot, lookups, resolve))
+        .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
+    icon.glint = glints(slot, lookups);
+    icon
+}
+
+/// Whether the stack shows the enchantment glint: it is enchanted (or holds stored enchantments),
+/// its glint override is on, or it is an item that always glints.
+pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
+    let mut glint = None;
+    for component in &slot.added {
+        match component {
+            DataComponent::EnchantmentGlintOverride(on) => return *on,
+            DataComponent::Enchantments(list) | DataComponent::StoredEnchantments(list) => {
+                glint = Some(glint.unwrap_or(false) || !list.is_empty());
+            }
+            _ => {}
+        }
+    }
+    glint.unwrap_or_else(|| {
+        matches!(
+            lookups.item_name(slot.item_id),
+            Some(
+                "minecraft:enchanted_golden_apple"
+                    | "minecraft:experience_bottle"
+                    | "minecraft:enchanted_book"
+                    | "minecraft:nether_star"
+            )
+        )
+    })
+}
+
+/// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
+/// the colour of its effects.
+fn potion_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use std::fmt::Write;
+    let name = lookups.item_name(slot.item_id)?;
+    if !matches!(
+        name,
+        "minecraft:potion"
+            | "minecraft:splash_potion"
+            | "minecraft:lingering_potion"
+            | "minecraft:tipped_arrow"
+    ) {
+        return None;
+    }
+    let contents = slot.added.iter().find_map(|c| match c {
+        DataComponent::PotionContents(contents) => Some(contents),
+        _ => None,
+    })?;
+    let color = crate::v774_tooltip::potion_color(contents, lookups);
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        let _ = write!(key, "|tint:{color:06x}");
+        resolve(&key)
+    });
+    Some(SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count: slot.count,
+        slot: found,
+        glint: false,
+    })
+}
+
+thread_local! {
+    static BANNER_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// A banner is asked for as `minecraft:red_banner|pattern:dye,...` (the
+/// layers' names and dye ids), so the icon shows its flag. The key is built in a reused buffer.
+fn banner_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use std::fmt::Write;
+    let layers: &[BannerPatternLayer] = slot
+        .added
+        .iter()
+        .find_map(|c| match c {
+            DataComponent::BannerPatterns(layers) => Some(layers.as_slice()),
+            _ => None,
+        })
+        .unwrap_or(&[]);
+    let name = lookups.item_name(slot.item_id)?;
+    if !name.ends_with("_banner") {
+        return None;
+    }
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        key.push('|');
+        for (index, layer) in layers.iter().enumerate() {
+            let pattern = match &layer.pattern {
+                RegistryHolder::Registry(id) => lookups.name("minecraft:banner_pattern", *id),
+                RegistryHolder::Direct(data) => Some(data.asset_id.as_str()),
+            }?;
+            if index > 0 {
+                key.push(',');
+            }
+            let pattern = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
+            let _ = write!(key, "{pattern}:{}", layer.color);
+        }
+        Some(resolve(&key))
+    })?;
+    Some(SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count: slot.count,
+        slot: found,
+        glint: false,
+    })
 }
 
 pub fn menu_icons(
@@ -237,7 +368,12 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         return;
     }
     match icon.slot {
-        Some(slot) => ui.icon(x, y, INV_ICON, INV_ICON, slot, rgb(WHITE)),
+        Some(slot) => {
+            ui.icon(x, y, INV_ICON, INV_ICON, slot, rgb(WHITE));
+            if icon.glint {
+                ui.glint_icon(x, y, INV_ICON, INV_ICON, slot, ITEM_GLINT_STRENGTH);
+            }
+        }
         None => ui.rect(x, y, INV_ICON, INV_ICON, rgb(icon.rgb), 0.0),
     }
     if icon.count > 1 {
@@ -376,6 +512,8 @@ pub fn draw_inventory(
         draw_panel(ui, origin);
         draw_arrow(ui, origin.0 + INV_ARROW_X, origin.1 + INV_ARROW_Y);
     }
+    // The player model is drawn by the GPU between the panel and the slots.
+    ui.split_for_models();
     let hovered = inventory_slot_at(mouse, width, height);
     for (menu, icon) in icons.iter().enumerate() {
         let Some((x, y)) = inventory_slot_rect(origin, menu) else {
@@ -873,6 +1011,14 @@ fn heart_src(kind: HeartKind, hardcore: bool, filled: Fill, blinking: bool) -> O
 /// hearts objective.
 pub fn heart_sprites() -> [[f32; 4]; 3] {
     [HEART_CONTAINER.src(), HEART_FULL.src(), HEART_HALF.src()]
+}
+
+/// The gold (absorbing) heart, full and half, for scores above 20 in the tab list.
+pub fn absorbing_heart_sprites() -> [[f32; 4]; 2] {
+    [
+        heart_src(HeartKind::Absorbing, false, Fill::Full, false).unwrap_or_default(),
+        heart_src(HeartKind::Absorbing, false, Fill::Half, false).unwrap_or_default(),
+    ]
 }
 
 pub fn effect_src(icon: u16) -> [f32; 4] {
@@ -2527,6 +2673,46 @@ mod tests {
     }
 
     #[test]
+    fn a_patterned_banner_asks_for_its_own_icon_key() {
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:item",
+            &["minecraft:air".into(), "minecraft:red_banner".into()],
+        );
+        lookups.set_names(
+            "minecraft:banner_pattern",
+            &["minecraft:base".into(), "minecraft:stripe_top".into()],
+        );
+        let items = ItemRegistry::empty();
+        let mut banner = Slot {
+            item_id: 1,
+            count: 1,
+            added: vec![DataComponent::BannerPatterns(vec![BannerPatternLayer {
+                pattern: RegistryHolder::Registry(1),
+                color: 11,
+            }])],
+            ..Slot::default()
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let mut resolve = |name: &str| {
+            asked.borrow_mut().push(name.to_string());
+            Some(3)
+        };
+        let icon = slot_icon(&banner, &lookups, &items, &mut resolve);
+        assert_eq!(icon.slot, Some(3));
+        // A plain banner asks for its bare flag.
+        banner.added.clear();
+        let _ = slot_icon(&banner, &lookups, &items, &mut resolve);
+        assert_eq!(
+            *asked.borrow(),
+            [
+                "minecraft:red_banner|stripe_top:11",
+                "minecraft:red_banner|"
+            ]
+        );
+    }
+
+    #[test]
     fn filled_hotbar_slots_draw_icons_and_counts() {
         let base = quads(&input(), 1280, 720, 3.0);
         let mut filled = input();
@@ -2534,6 +2720,7 @@ mod tests {
             rgb: 0x808080,
             count: 1,
             slot: None,
+            glint: false,
         };
         assert_eq!(
             quads(&filled, 1280, 720, 3.0) - base,
@@ -2544,6 +2731,7 @@ mod tests {
             rgb: 0x804020,
             count: 37,
             slot: None,
+            glint: false,
         };
         let delta = quads(&filled, 1280, 720, 3.0) - base;
         assert!(
@@ -2644,16 +2832,19 @@ mod tests {
             rgb: 0x808080,
             count: 64,
             slot: None,
+            glint: false,
         };
         icons[MENU_MAIN_FIRST + 11] = SlotIcon {
             rgb: 0x4080c0,
             count: 1,
             slot: None,
+            glint: false,
         };
         let cursor = SlotIcon {
             rgb: 0x909090,
             count: 3,
             slot: None,
+            glint: false,
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);

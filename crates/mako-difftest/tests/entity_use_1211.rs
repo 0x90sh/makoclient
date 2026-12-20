@@ -171,6 +171,7 @@ impl Target {
             .transpose()?
             .unwrap_or(false);
         let tamed = e.get("tamed").map(boolean).transpose()?.unwrap_or(false);
+        let owned = e.get("owned").map(boolean).transpose()?.unwrap_or(false);
         let frame_filled = e.get("item").is_some_and(|item| !item.is_null());
         let occupied = e
             .get("passenger")
@@ -216,10 +217,10 @@ impl Target {
                 value: EntityDataValue::ItemStack(Box::new(non_empty_slot())),
             });
         }
-        if tamed {
+        if tamed || owned {
             metadata.push(EntityDataEntry {
                 index: 17,
-                value: EntityDataValue::Byte(0x02),
+                value: EntityDataValue::Byte(if owned { 0x04 } else { 0x02 }),
             });
         }
         if !metadata.is_empty()
@@ -401,6 +402,7 @@ impl EntityUseReplay {
                 &target_name,
                 EntityUseState {
                     held_item: item.is_some(),
+                    item: item.as_deref().and_then(mako_physics_v774::entity_use_item),
                     ..target_state
                 },
             );

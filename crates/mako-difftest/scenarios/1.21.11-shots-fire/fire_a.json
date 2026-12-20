@@ -1,0 +1,59 @@
+{
+ "name": "fire_a",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie -3 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:husk -1 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:villager 1 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[0f,0f]}",
+    "summon minecraft:pig 3 4 5 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cow -3 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:creeper -1 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:skeleton 1 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[0f,0f]}",
+    "summon minecraft:spider 3 4 8 {NoAI:1b,Silent:1b,Fire:32000s,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}

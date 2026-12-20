@@ -1,0 +1,51 @@
+{
+ "name": "01_skeleton_bow",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -30
+   ],
+   "to": [
+    30,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "difficulty normal",
+    "time set midnight",
+    "gamerule spawn_mobs false",
+    "gamemode survival @p",
+    "kill @e[type=!minecraft:player]",
+    "effect give @p minecraft:resistance 1000 4 true",
+    "summon minecraft:skeleton 0.5 4 12.5 {Rotation:[180f,0f],Tags:[\"k\"],PersistenceRequired:1b,Silent:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "time set noon",
+  "gamemode creative @p"
+ ],
+ "steps": [
+  {
+   "ticks": 400,
+   "keys": ""
+  }
+ ]
+}

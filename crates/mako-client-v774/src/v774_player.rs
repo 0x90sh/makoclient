@@ -31,7 +31,7 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_render::first_person::Bobbing;
+use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
     AttributeInstance, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
     placed_block_name, player_inventory_slot_to_menu_index, sizes,
@@ -42,6 +42,7 @@ use serde_json::Value;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldUse};
+use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
 #[cfg(test)]
@@ -86,9 +87,21 @@ const DEFAULT_MAX_HEALTH: f32 = 20.0;
 const EFFECT_FLAG_AMBIENT: u8 = 0x01;
 const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 const EFFECT_FLAG_ICON: u8 = 0x04;
+const EFFECT_FLAG_PARTICLES: u8 = 0x02;
 const EFFECT_INFINITE: i32 = -1;
 
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
+/// A bite of food the local player takes: the pieces it throws are made by the game, which knows
+/// the item's colours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EatCrumbs {
+    pub eye: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub count: usize,
+    pub item_id: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiveEffect {
     pub amplifier: i32,
@@ -96,6 +109,8 @@ pub struct ActiveEffect {
     pub duration: i32,
     pub ambient: bool,
     pub show_icon: bool,
+    /// Flag 2: the effect swirls around the player.
+    pub show_particles: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -463,6 +478,7 @@ pub struct LocalPlayer {
     steps: StepTracker,
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
+    eat_crumbs: Vec<EatCrumbs>,
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
@@ -1028,6 +1044,7 @@ impl LocalPlayer {
             steps: StepTracker::new(),
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
+            eat_crumbs: Vec::new(),
             tick_count: 0,
             loading: false,
             placed: Cell::new(None),
@@ -1226,6 +1243,17 @@ impl LocalPlayer {
             .height
     }
 
+    /// The feet this frame, between the last two ticks.
+    pub fn feet(&self) -> [f64; 3] {
+        let alpha = f64::from(self.tick_fraction());
+        let lerp = |from: f64, to: f64| from + (to - from) * alpha;
+        [
+            lerp(self.previous[0], self.player.position[0]),
+            lerp(self.previous[1], self.player.position[1]),
+            lerp(self.previous[2], self.player.position[2]),
+        ]
+    }
+
     pub fn eye(&self) -> DVec3 {
         let alpha = f64::from(self.tick_fraction());
         let lerp = |from: f64, to: f64| from + (to - from) * alpha;
@@ -1391,6 +1419,37 @@ impl LocalPlayer {
             .main_frame(self.tick_fraction(), self.player.yaw, self.player.pitch)
     }
 
+    /// The off hand for this frame.
+    pub fn off_hand_frame(&self) -> HandFrame<'_> {
+        self.hand_motion.off_frame(self.tick_fraction())
+    }
+
+    /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
+    /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
+    /// uses (a bow, a spyglass) have no pose of their own yet.
+    pub fn hand_use(&self) -> Option<(bool, HandUse)> {
+        if !self.item_user.is_using() {
+            return None;
+        }
+        let held = self.active_use();
+        let kind = match held.action {
+            UseAction::Consume { .. } if held.consume_ticks > 0 => {
+                let total = held.consume_ticks as f32;
+                let used = self.item_user.use_ticks() as f32 + self.tick_fraction();
+                HandUse::Eat {
+                    remaining: total - used + 1.0,
+                    total,
+                }
+            }
+            UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
+            UseAction::Bow => HandUse::Bow {
+                drawn: self.item_user.use_ticks() as f32 + self.tick_fraction(),
+            },
+            _ => return None,
+        };
+        Some((self.using_offhand, kind))
+    }
+
     /// Whether the fire overlay covers the view: the server says the player burns and the
     /// player is no spectator. Fire resistance does not hide it.
     pub fn fire_overlay(&self) -> bool {
@@ -1407,6 +1466,11 @@ impl LocalPlayer {
 
     pub fn max_health(&self) -> f32 {
         self.max_health
+    }
+
+    /// Active mob effects by registry id, in id order.
+    pub fn status_effect_ids(&self) -> impl Iterator<Item = (i32, ActiveEffect)> + '_ {
+        self.status.iter().map(|(id, effect)| (*id, *effect))
     }
 
     /// Active mob effects by registry name, in id order.
@@ -1598,6 +1662,7 @@ impl LocalPlayer {
                 duration: packet.duration,
                 ambient: packet.flags & EFFECT_FLAG_AMBIENT != 0,
                 show_icon: packet.flags & EFFECT_FLAG_ICON != 0,
+                show_particles: packet.flags & EFFECT_FLAG_PARTICLES != 0,
             },
         );
         if let Some(slot) = self.effect_slot(packet.effect_id) {
@@ -1635,6 +1700,11 @@ impl LocalPlayer {
     /// The block being dug in survival and its break progress (0 to 1).
     pub fn dig_progress(&self) -> Option<(BlockPos, f32)> {
         self.interactor.dig_progress()
+    }
+
+    /// Whether a dig was started and is still going, as the real client's `isDestroying`.
+    pub fn is_destroying(&self) -> bool {
+        self.interactor.is_destroying()
     }
 
     fn eye_in_water(&self, world: &impl CollisionWorld) -> bool {
@@ -2272,6 +2342,15 @@ impl LocalPlayer {
                     self.held_use.action.starts(context) && !self.cooling_down(&self.held, world),
                 )
             };
+            let held_slot = if offhand { &self.offhand } else { &self.held };
+            let held_slot_item = if stack_empty {
+                None
+            } else {
+                world
+                    .dig_world()
+                    .and_then(|view| view.world.registries.item_name(held_slot.item_id))
+                    .and_then(mako_physics_v774::entity_use_item)
+            };
             let kind = target_state
                 .as_ref()
                 .map(|(name, state)| {
@@ -2279,6 +2358,7 @@ impl LocalPlayer {
                         name,
                         EntityUseState {
                             held_item: !stack_empty,
+                            item: held_slot_item,
                             ..*state
                         },
                     )
@@ -2391,6 +2471,40 @@ impl LocalPlayer {
             ticks += 1;
         }
         self.vehicle_boxes = boxes;
+        self.predict_breaks(world, out);
+    }
+
+    /// The real client breaks a block in its own world the moment it sends the packet that
+    /// breaks it (Stop Destroy Block, or Start Destroy Block for a creative or instant break)
+    /// and keeps that guess until the server acknowledges the sequence number; a refusal
+    /// puts the server's block back. The blocks that broke with the packets in `out` join the
+    /// predictions the owner of the world commits.
+    fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
+        if !out.iter().any(|packet| {
+            matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
+                if action.status == 0 || action.status == 2)
+        }) {
+            return;
+        }
+        let digging = self.dig_progress().is_some();
+        for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+            let replacement = world
+                .dig_world()
+                .and_then(|view| {
+                    let state = view.world.block(at[0], at[1], at[2])?;
+                    let info = view.registry.state(state)?;
+                    // A waterlogged block leaves its water behind.
+                    info.properties
+                        .iter()
+                        .any(|(name, value)| {
+                            name.as_ref() == "waterlogged" && value.as_ref() == "true"
+                        })
+                        .then(|| view.registry.default_state("water"))
+                        .flatten()
+                })
+                .unwrap_or(mako_world_v774::AIR);
+            self.predicted_placements.push((replacement, at, sequence));
+        }
     }
 
     fn tick(
@@ -2449,6 +2563,26 @@ impl LocalPlayer {
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
             {
+                if !held.drink {
+                    let eye = self.eye();
+                    let slot = if self.using_offhand {
+                        &self.offhand
+                    } else {
+                        &self.held
+                    };
+                    self.eat_crumbs.push(EatCrumbs {
+                        eye: [eye.x, eye.y, eye.z],
+                        yaw: self.player.yaw,
+                        pitch: self.player.pitch,
+                        // The tick the meal ends throws 16 pieces, every other bite 5.
+                        count: if held_ticks >= held.consume_ticks {
+                            16
+                        } else {
+                            5
+                        },
+                        item_id: slot.item_id,
+                    });
+                }
                 self.motion_sounds.push(MotionSound {
                     kind: MotionKind::Consume { drink: held.drink },
                     at: self.player.position,
@@ -2705,6 +2839,10 @@ impl LocalPlayer {
     /// server's last known state. Returns the cells that changed.
     pub fn acknowledge_block_changes(&mut self, world: &mut World, sequence: i32) -> Vec<[i32; 3]> {
         self.block_predictions.acknowledge(world, sequence)
+    }
+
+    pub fn drain_eat_crumbs(&mut self) -> std::vec::Drain<'_, EatCrumbs> {
+        self.eat_crumbs.drain(..)
     }
 
     pub fn drain_motion_sounds(&mut self) -> std::vec::Drain<'_, MotionSound> {
@@ -3243,6 +3381,36 @@ mod tests {
         );
         assert_eq!(kinds(&out), ["steer"]);
         assert_eq!(local.controlled_vehicle().map(|v| v.1[0]), Some(3.5));
+    }
+
+    #[test]
+    fn a_grounded_camels_dash_starts_the_fifty_four_tick_rest() {
+        let (mut local, _) = joined();
+        let mut camel = horse_mount(true);
+        camel.name = "minecraft:camel";
+        if let Some(drive) = &mut camel.drive {
+            drive.kind = MountKind::Camel;
+            drive.seat = MountKind::Camel.seat("minecraft:camel");
+        }
+        local.update_mount(Some(camel));
+        let mut out = Vec::new();
+        let held = Input {
+            jump: true,
+            ..Input::default()
+        };
+        for _ in 0..10 {
+            local.advance(TICK_SECONDS, held, &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
+        // Let go: the charge goes out, the camel dashes on its next tick and rests.
+        for _ in 0..3 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(true));
+        for _ in 0..60 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
     }
 
     #[test]
@@ -3953,6 +4121,8 @@ mod tests {
         assert_eq!(effects[1].0, "minecraft:poison");
         assert_eq!(effects[1].1.duration, 600);
         assert!(effects[1].1.ambient && effects[1].1.show_icon);
+        // Flag 2 is the swirl: only the first effect (flags 2) has it.
+        assert!(effects[0].1.show_particles && !effects[1].1.show_particles);
         assert!(local.has_effect("minecraft:poison"));
         assert!(local.apply_event(&PlayEvent::MobEffect(effect_packet(3, 40, 0x04)), &mut out));
         assert_eq!(local.status_effects().nth(1).unwrap().1.duration, 40);

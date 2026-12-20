@@ -9,13 +9,16 @@ use std::collections::HashMap;
 
 use mako_protocol::v774::containers::SlotDisplay;
 use mako_protocol::v774::play::serverbound::PlaceRecipe;
+use mako_protocol::v774::recipe_book::FLAG_HIGHLIGHT;
 use mako_protocol::v774::recipe_book::clientbound::{
     PlaceGhostRecipe, RecipeBookAdd, RecipeBookSettings,
 };
-use mako_protocol::v774::recipe_book::serverbound::ChangeRecipeBookSettings;
+use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
 use mako_protocol::v774::recipe_book::{
-    BOOK_CRAFTING, CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC,
-    CATEGORY_CRAFTING_REDSTONE, RecipeDisplay,
+    BOOK_BLAST_FURNACE, BOOK_CRAFTING, BOOK_FURNACE, BOOK_SMOKER, CATEGORY_BLAST_FURNACE_BLOCKS,
+    CATEGORY_BLAST_FURNACE_MISC, CATEGORY_CRAFTING_BUILDING, CATEGORY_CRAFTING_EQUIPMENT,
+    CATEGORY_CRAFTING_MISC, CATEGORY_CRAFTING_REDSTONE, CATEGORY_FURNACE_BLOCKS,
+    CATEGORY_FURNACE_FOOD, CATEGORY_FURNACE_MISC, CATEGORY_SMOKER_FOOD, RecipeDisplay,
 };
 use mako_protocol::v774::slot::HolderSet;
 use mako_render::{Ui, Weight, rgb, rgba};
@@ -34,7 +37,8 @@ const BOOK_HEIGHT: f32 = 166.0;
 const BOOK_OFFSET: i32 = 86;
 const NARROW_WIDTH: i32 = 379;
 const PANEL_HEIGHT: i32 = 166;
-const TAB_COUNT: usize = 5;
+/// The most tabs a screen's book has (the crafting books have five).
+const MAX_TABS: usize = 5;
 const TAB_X: f32 = -30.0;
 const TAB_Y: f32 = 3.0;
 const TAB_WIDTH: f32 = 35.0;
@@ -65,6 +69,7 @@ const BUTTON_WIDTH: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 18.0;
 const INVENTORY_BUTTON: (f32, f32) = (104.0, 61.0);
 const TABLE_BUTTON: (f32, f32) = (5.0, 34.0);
+const FURNACE_BUTTON: (f32, f32) = (20.0, 34.0);
 const ICON: f32 = 16.0;
 const TEXT_SIZE: f32 = 10.0;
 const WHITE: u32 = 0xffffff;
@@ -76,27 +81,106 @@ const GRID_TABLE: usize = 3;
 const FIRST_STORAGE: usize = 9;
 const PLAYER_GRID: std::ops::Range<usize> = 1..5;
 const BOOK_SHEET_ORIGIN: f32 = 1.0;
-/// Tab icons: the first item, and a second one for tabs that show two.
-const TAB_ITEMS: [(&str, Option<&str>); TAB_COUNT] = [
-    ("minecraft:compass", None),
-    ("minecraft:iron_axe", Some("minecraft:golden_sword")),
-    ("minecraft:bricks", None),
-    ("minecraft:lava_bucket", Some("minecraft:apple")),
-    ("minecraft:redstone", None),
+/// One tab of a book: its icon items and the categories it lists, in the order it lists them.
+/// The search tab lists every category of the screen one after the other (real client: the
+/// first page of the inventory book starts with the bundles and harnesses, which are
+/// equipment; run 50476090248).
+struct TabSpec {
+    first: &'static str,
+    second: Option<&'static str>,
+    categories: &'static [i32],
+}
+
+const fn tab(
+    first: &'static str,
+    second: Option<&'static str>,
+    categories: &'static [i32],
+) -> TabSpec {
+    TabSpec {
+        first,
+        second,
+        categories,
+    }
+}
+
+const CRAFTING_TABS: [TabSpec; 5] = [
+    tab(
+        "minecraft:compass",
+        None,
+        &[
+            CATEGORY_CRAFTING_EQUIPMENT,
+            CATEGORY_CRAFTING_BUILDING,
+            CATEGORY_CRAFTING_MISC,
+            CATEGORY_CRAFTING_REDSTONE,
+        ],
+    ),
+    tab(
+        "minecraft:iron_axe",
+        Some("minecraft:golden_sword"),
+        &[CATEGORY_CRAFTING_EQUIPMENT],
+    ),
+    tab("minecraft:bricks", None, &[CATEGORY_CRAFTING_BUILDING]),
+    tab(
+        "minecraft:lava_bucket",
+        Some("minecraft:apple"),
+        &[CATEGORY_CRAFTING_MISC],
+    ),
+    tab("minecraft:redstone", None, &[CATEGORY_CRAFTING_REDSTONE]),
 ];
-const TAB_CATEGORIES: [Option<i32>; TAB_COUNT] = [
-    None,
-    Some(CATEGORY_CRAFTING_EQUIPMENT),
-    Some(CATEGORY_CRAFTING_BUILDING),
-    Some(CATEGORY_CRAFTING_MISC),
-    Some(CATEGORY_CRAFTING_REDSTONE),
+/// The smelting categories on the wire after the crafting ones (`RecipeBookAdd`); the icons
+/// are what the real furnace, blast furnace and smoker books show (runs 50509935832).
+const FURNACE_TABS: [TabSpec; 4] = [
+    tab(
+        "minecraft:compass",
+        None,
+        &[
+            CATEGORY_FURNACE_FOOD,
+            CATEGORY_FURNACE_BLOCKS,
+            CATEGORY_FURNACE_MISC,
+        ],
+    ),
+    tab("minecraft:porkchop", None, &[CATEGORY_FURNACE_FOOD]),
+    tab("minecraft:stone", None, &[CATEGORY_FURNACE_BLOCKS]),
+    tab(
+        "minecraft:lava_bucket",
+        Some("minecraft:emerald"),
+        &[CATEGORY_FURNACE_MISC],
+    ),
 ];
+const BLAST_TABS: [TabSpec; 3] = [
+    tab(
+        "minecraft:compass",
+        None,
+        &[CATEGORY_BLAST_FURNACE_BLOCKS, CATEGORY_BLAST_FURNACE_MISC],
+    ),
+    tab(
+        "minecraft:redstone_ore",
+        None,
+        &[CATEGORY_BLAST_FURNACE_BLOCKS],
+    ),
+    tab(
+        "minecraft:iron_shovel",
+        Some("minecraft:golden_leggings"),
+        &[CATEGORY_BLAST_FURNACE_MISC],
+    ),
+];
+const SMOKER_TABS: [TabSpec; 2] = [
+    tab("minecraft:compass", None, &[CATEGORY_SMOKER_FOOD]),
+    tab("minecraft:porkchop", None, &[CATEGORY_SMOKER_FOOD]),
+];
+/// The recipes of a collection that is shown with several recipes change their
+/// icon every 30 ticks.
+const CYCLE_TICKS: f32 = 30.0;
+const CATEGORIES: usize = 10;
 
 /// Which crafting screen the book is attached to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Inventory,
     Table,
+    Furnace,
+    BlastFurnace,
+    Smoker,
 }
 
 impl Screen {
@@ -104,6 +188,7 @@ impl Screen {
         match self {
             Self::Inventory => INVENTORY_BUTTON,
             Self::Table => TABLE_BUTTON,
+            Self::Furnace | Self::BlastFurnace | Self::Smoker => FURNACE_BUTTON,
         }
     }
 
@@ -111,6 +196,30 @@ impl Screen {
         match self {
             Self::Inventory => GRID_PLAYER,
             Self::Table => GRID_TABLE,
+            Self::Furnace | Self::BlastFurnace | Self::Smoker => 1,
+        }
+    }
+
+    /// The book of the settings packets this screen uses.
+    fn book(self) -> usize {
+        match self {
+            Self::Inventory | Self::Table => BOOK_CRAFTING as usize,
+            Self::Furnace => BOOK_FURNACE as usize,
+            Self::BlastFurnace => BOOK_BLAST_FURNACE as usize,
+            Self::Smoker => BOOK_SMOKER as usize,
+        }
+    }
+
+    fn smelting(self) -> bool {
+        self.book() != BOOK_CRAFTING as usize
+    }
+
+    fn tabs(self) -> &'static [TabSpec] {
+        match self {
+            Self::Inventory | Self::Table => &CRAFTING_TABS,
+            Self::Furnace => &FURNACE_TABS,
+            Self::BlastFurnace => &BLAST_TABS,
+            Self::Smoker => &SMOKER_TABS,
         }
     }
 }
@@ -120,9 +229,24 @@ impl Screen {
 pub enum Press {
     /// Not on the book: the screen handles the click.
     Ignored,
+    /// The book took the click; what it sends waits in [`RecipeBookUi::drain`].
     Handled,
+}
+
+/// What the book sends to the server, in the order it wants it sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookPacket {
     Settings(ChangeRecipeBookSettings),
     Place(PlaceRecipe),
+    Seen(SeenRecipe),
+}
+
+/// What the book needs to know about the player to tell craftable recipes.
+pub struct Ctx<'a> {
+    pub inventory: &'a InventoryState,
+    pub lookups: &'a RegistryLookups,
+    pub items: &'a ItemRegistry,
+    pub language: &'a HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,17 +261,64 @@ enum Hit {
     Panel,
 }
 
+/// The grid a recipe needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    Shaped(usize, usize),
+    Shapeless(usize),
+    /// One ingredient in a furnace's input slot.
+    Smelting,
+}
+
+impl Fit {
+    fn fits(self, grid: usize) -> bool {
+        match self {
+            Self::Shaped(width, height) => width <= grid && height <= grid,
+            Self::Shapeless(count) => count <= grid * grid,
+            Self::Smelting => true,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Entry {
     display_id: i32,
     category: i32,
+    group: Option<i32>,
     result: (i32, i32),
     /// The item sets the recipe needs, the smallest set first.
     needs: Vec<Box<[i32]>>,
+    fit: Fit,
+    /// What the overlay draws: the ingredient shown in each of the 3 x 3 cells (a furnace
+    /// recipe has its one ingredient first).
+    shown: [Option<i32>; 9],
+    /// The server flagged it as new; cleared once the book told the server it was seen.
+    highlight: bool,
+}
+
+/// Recipes of one category that share a group (or one recipe without a group): one
+/// cell of the book. `recipes` are indices into `entries`, in display id order.
+#[derive(Debug)]
+struct Collection {
+    recipes: Vec<u32>,
+}
+
+/// The grouped-recipe popup: every selected recipe of one collection, with the clicked
+/// cell's corner it hangs from.
+#[derive(Debug)]
+struct Overlay {
+    /// The clicked cell's top left corner on screen.
+    corner: (f32, f32),
+    /// Entry indices, in the collection's order.
+    recipes: Vec<u32>,
+    /// The 3 x 3 pictures, filled by `prepare`.
+    icons: Vec<[SlotIcon; 9]>,
 }
 
 #[derive(Debug)]
 struct Ghost {
+    /// A furnace ghost: the ingredient, a fuel and the result, each in its own slot.
+    furnace: bool,
     width: usize,
     shapeless: bool,
     items: Vec<Option<i32>>,
@@ -157,18 +328,27 @@ struct Ghost {
 struct Cell {
     icon: SlotIcon,
     craftable: bool,
+    many: bool,
 }
 
 const EMPTY_CELL: Cell = Cell {
     icon: SlotIcon::EMPTY,
     craftable: false,
+    many: false,
 };
 
 #[derive(Debug)]
 pub struct RecipeBookUi {
     entries: Vec<Entry>,
     craftable: Vec<bool>,
+    collections: Vec<Collection>,
+    by_category: [Vec<u32>; CATEGORIES],
+    /// The grid the open screen has: 2 for the player inventory, 3 for the table.
+    grid: usize,
+    /// Collections shown for the tab, search and filter, in order.
     view: Vec<u32>,
+    time: f32,
+    outbox: Vec<BookPacket>,
     open: bool,
     filtering: bool,
     tab: usize,
@@ -180,10 +360,15 @@ pub struct RecipeBookUi {
     counts: Vec<(i32, i32)>,
     used: Vec<i32>,
     cells: [Cell; PAGE_SIZE],
-    tab_icons: [[SlotIcon; 2]; TAB_COUNT],
+    tab_icons: [[SlotIcon; 2]; MAX_TABS],
+    /// The screen the book is on and the open / filtering settings of each book.
+    screen: Screen,
+    books: [(bool, bool); 4],
     page_label: String,
     ghost: Option<Ghost>,
     ghost_icons: [SlotIcon; GRID_TABLE * GRID_TABLE],
+    /// The open recipe overlay of a collection with several recipes.
+    overlay: Option<Overlay>,
 }
 
 impl Default for RecipeBookUi {
@@ -191,6 +376,73 @@ impl Default for RecipeBookUi {
         Self::new()
     }
 }
+
+const OVERLAY_RIGHT: f32 = 144.0;
+const OVERLAY_BOTTOM: f32 = 139.0;
+
+/// The top left corner of overlay cell `index` on a plate at (`x`, `y`).
+fn overlay_cell(x: f32, y: f32, columns: usize, index: usize) -> (f32, f32) {
+    (
+        x + 4.0 + (index % columns) as f32 * 25.0,
+        y + 5.0 + (index / columns) as f32 * 25.0,
+    )
+}
+
+/// Draws a nine-slice sprite: corners and edges `border` pixels wide, the middle stretched.
+fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32), border: f32) {
+    let [u, v, sw, sh] = src;
+    let b = border;
+    let (mw, mh) = (w - 2.0 * b, h - 2.0 * b);
+    let (smw, smh) = (sw - 2.0 * b, sh - 2.0 * b);
+    let parts = [
+        (x, y, b, b, u, v, b, b),
+        (x + b, y, mw, b, u + b, v, smw, b),
+        (x + w - b, y, b, b, u + sw - b, v, b, b),
+        (x, y + b, b, mh, u, v + b, b, smh),
+        (x + b, y + b, mw, mh, u + b, v + b, smw, smh),
+        (x + w - b, y + b, b, mh, u + sw - b, v + b, b, smh),
+        (x, y + h - b, b, b, u, v + sh - b, b, b),
+        (x + b, y + h - b, mw, b, u + b, v + sh - b, smw, b),
+        (x + w - b, y + h - b, b, b, u + sw - b, v + sh - b, b, b),
+    ];
+    for (dx, dy, dw, dh, su, sv, sw2, sh2) in parts {
+        ui.sprite(dx, dy, dw, dh, [su, sv, sw2, sh2], rgb(WHITE));
+    }
+}
+
+/// The ingredient each cell of the overlay's 3 x 3 picture shows, top left first.
+fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<i32>; 9] {
+    let mut cells = [None; 9];
+    match display {
+        RecipeDisplay::Shaped {
+            width,
+            height,
+            ingredients,
+            ..
+        } => {
+            let (width, height) = (
+                usize::try_from(*width).unwrap_or(0),
+                usize::try_from(*height).unwrap_or(0),
+            );
+            if width <= 3 && height <= 3 {
+                for (index, ingredient) in ingredients.iter().enumerate().take(width * height) {
+                    cells[(index / width) * 3 + index % width] = shown_item(ingredient, lookups);
+                }
+            }
+        }
+        RecipeDisplay::Shapeless { ingredients, .. } => {
+            for (cell, ingredient) in cells.iter_mut().zip(ingredients) {
+                *cell = shown_item(ingredient, lookups);
+            }
+        }
+        RecipeDisplay::Furnace { ingredient, .. } => cells[0] = shown_item(ingredient, lookups),
+        _ => {}
+    }
+    cells
+}
+
+/// The ghost's stand-in for "any fuel".
+const FUEL_GHOST: i32 = -1;
 
 fn shown_item(display: &SlotDisplay, lookups: &RegistryLookups) -> Option<i32> {
     match display {
@@ -236,7 +488,12 @@ impl RecipeBookUi {
         Self {
             entries: Vec::new(),
             craftable: Vec::new(),
+            collections: Vec::new(),
+            by_category: Default::default(),
+            grid: GRID_PLAYER,
             view: Vec::new(),
+            time: 0.0,
+            outbox: Vec::new(),
             open: false,
             filtering: false,
             tab: 0,
@@ -248,11 +505,19 @@ impl RecipeBookUi {
             counts: Vec::new(),
             used: Vec::new(),
             cells: [EMPTY_CELL; PAGE_SIZE],
-            tab_icons: [[SlotIcon::EMPTY; 2]; TAB_COUNT],
+            tab_icons: [[SlotIcon::EMPTY; 2]; MAX_TABS],
+            screen: Screen::Inventory,
+            books: [(false, false); 4],
             page_label: String::new(),
             ghost: None,
             ghost_icons: [SlotIcon::EMPTY; GRID_TABLE * GRID_TABLE],
+            overlay: None,
         }
+    }
+
+    /// Whether the book panel of the current screen is open.
+    pub fn is_open(&self) -> bool {
+        self.open
     }
 
     /// Whether key presses go to the search box.
@@ -262,9 +527,29 @@ impl RecipeBookUi {
 
     /// A crafting screen opened: an open book starts with the search box
     /// ready for typing, like the real client.
-    pub fn screen_opened(&mut self) {
+    pub fn screen_opened(&mut self, screen: Screen) {
+        self.select(screen);
         self.focused = self.open;
         self.ghost = None;
+    }
+
+    /// Moves to the book of `screen`: each book keeps its own open and filter settings.
+    fn select(&mut self, screen: Screen) {
+        if self.screen == screen {
+            return;
+        }
+        let old = self.screen.book();
+        self.books[old] = (self.open, self.filtering);
+        self.screen = screen;
+        let (open, filtering) = self.books[screen.book()];
+        self.open = open;
+        self.filtering = filtering;
+        self.dirty = true;
+        if screen.book() != old {
+            self.tab = 0;
+            self.page = 0;
+            self.ghost = None;
+        }
     }
 
     /// The width the screen lays itself out in: wider while the book is open.
@@ -277,16 +562,31 @@ impl RecipeBookUi {
             self.entries.clear();
         }
         for entry in &packet.entries {
-            if !(CATEGORY_CRAFTING_BUILDING..=CATEGORY_CRAFTING_MISC).contains(&entry.category)
-                || !matches!(
-                    entry.display,
-                    RecipeDisplay::Shaped { .. } | RecipeDisplay::Shapeless { .. }
-                )
-            {
+            // Crafting displays sit in the crafting categories, smelting ones in the smelting
+            // categories; anything else is not a book recipe.
+            let fits_category = match entry.display {
+                RecipeDisplay::Shaped { .. } | RecipeDisplay::Shapeless { .. } => {
+                    (CATEGORY_CRAFTING_BUILDING..=CATEGORY_CRAFTING_MISC).contains(&entry.category)
+                }
+                RecipeDisplay::Furnace { .. } => {
+                    (CATEGORY_FURNACE_FOOD..=CATEGORY_SMOKER_FOOD).contains(&entry.category)
+                }
+                _ => false,
+            };
+            if !fits_category {
                 continue;
             }
             let Some(result) = entry.display.result().shown_item() else {
                 continue;
+            };
+            let fit = match &entry.display {
+                RecipeDisplay::Shaped { width, height, .. } => Fit::Shaped(
+                    usize::try_from(*width).unwrap_or(usize::MAX),
+                    usize::try_from(*height).unwrap_or(usize::MAX),
+                ),
+                RecipeDisplay::Shapeless { ingredients, .. } => Fit::Shapeless(ingredients.len()),
+                RecipeDisplay::Furnace { .. } => Fit::Smelting,
+                _ => continue,
             };
             let mut needs: Vec<Box<[i32]>> = entry
                 .requirements
@@ -309,8 +609,12 @@ impl RecipeBookUi {
             let kept = Entry {
                 display_id: entry.display_id,
                 category: entry.category,
+                group: entry.group,
                 result,
                 needs,
+                fit,
+                shown: overlay_cells(&entry.display, lookups),
+                highlight: entry.flags & FLAG_HIGHLIGHT != 0,
             };
             match self
                 .entries
@@ -330,17 +634,52 @@ impl RecipeBookUi {
         self.entries_changed();
     }
 
+    /// The entries are kept in display id order (the real client walks its
+    /// recipes in that order); collections are built from them.
     fn entries_changed(&mut self) {
+        self.entries.sort_by_key(|entry| entry.display_id);
         self.craftable.clear();
         self.craftable.resize(self.entries.len(), false);
         self.names.clear();
+        self.collections.clear();
+        for list in &mut self.by_category {
+            list.clear();
+        }
+        let mut groups: HashMap<(i32, i32), u32> = HashMap::new();
+        for (at, entry) in self.entries.iter().enumerate() {
+            let Some(list) = usize::try_from(entry.category)
+                .ok()
+                .and_then(|category| self.by_category.get_mut(category))
+            else {
+                continue;
+            };
+            let existing = entry
+                .group
+                .and_then(|group| groups.get(&(entry.category, group)).copied());
+            match existing {
+                Some(index) => self.collections[index as usize].recipes.push(at as u32),
+                None => {
+                    let index = self.collections.len() as u32;
+                    self.collections.push(Collection {
+                        recipes: vec![at as u32],
+                    });
+                    list.push(index);
+                    if let Some(group) = entry.group {
+                        groups.insert((entry.category, group), index);
+                    }
+                }
+            }
+        }
         self.dirty = true;
     }
 
     pub fn settings(&mut self, packet: &RecipeBookSettings) {
-        let book = packet.books[BOOK_CRAFTING as usize];
-        self.open = book.open;
-        self.filtering = book.filtering;
+        for (kept, book) in self.books.iter_mut().zip(packet.books) {
+            *kept = (book.open, book.filtering);
+        }
+        let (open, filtering) = self.books[self.screen.book()];
+        self.open = open;
+        self.filtering = filtering;
         self.dirty = true;
     }
 
@@ -354,9 +693,27 @@ impl RecipeBookUi {
                 ingredients,
             ),
             RecipeDisplay::Shapeless { ingredients, .. } => (1, true, ingredients),
+            RecipeDisplay::Furnace {
+                ingredient, result, ..
+            } => {
+                self.ghost = Some(Ghost {
+                    furnace: true,
+                    width: 1,
+                    shapeless: true,
+                    // Any fuel shows as a coal block (the real book cycles the fuels; the frame
+                    // caught a dark hexagon).
+                    items: vec![
+                        shown_item(ingredient, lookups),
+                        Some(FUEL_GHOST),
+                        shown_item(result, lookups),
+                    ],
+                });
+                return;
+            }
             _ => return,
         };
         self.ghost = Some(Ghost {
+            furnace: false,
             width,
             shapeless,
             items: ingredients
@@ -380,9 +737,17 @@ impl RecipeBookUi {
             .open_container
             .as_ref()
             .filter(|open| open.slots.len() >= CRAFTING_TABLE_CRAFT_SLOTS);
-        let grid: &[mako_protocol::v774::slot::Slot] = match table {
-            Some(open) => &open.slots[1..CRAFTING_TABLE_CRAFT_SLOTS],
-            None => &inventory.player_slots[PLAYER_GRID],
+        let grid: &[mako_protocol::v774::slot::Slot] = if self.screen.smelting() {
+            // The furnace's input slot counts with the inventory.
+            inventory
+                .open_container
+                .as_ref()
+                .map_or(&[], |open| &open.slots[..open.slots.len().min(1)])
+        } else {
+            match table {
+                Some(open) => &open.slots[1..CRAFTING_TABLE_CRAFT_SLOTS],
+                None => &inventory.player_slots[PLAYER_GRID],
+            }
         };
         let storage = &inventory.player_slots[FIRST_STORAGE..PLAYER_MENU_SLOTS];
         for stack in grid.iter().chain(storage) {
@@ -413,6 +778,34 @@ impl RecipeBookUi {
         })
     }
 
+    /// Whether a recipe is listed for the open screen's grid.
+    fn suitable(&self, at: u32) -> bool {
+        self.entries[at as usize].fit.fits(self.grid)
+    }
+
+    /// The recipes of a collection a cell offers: those that fit the grid, and
+    /// only the craftable ones while the filter is on.
+    fn selected(&self, collection: u32) -> impl Iterator<Item = u32> + '_ {
+        self.collections[collection as usize]
+            .recipes
+            .iter()
+            .copied()
+            .filter(move |&at| {
+                self.suitable(at) && (!self.filtering || self.craftable[at as usize])
+            })
+    }
+
+    /// The recipe a cell offers right now: the book cycles through the
+    /// selected ones every 30 ticks.
+    fn current(&self, collection: u32) -> Option<u32> {
+        let count = self.selected(collection).count();
+        if count == 0 {
+            return None;
+        }
+        let turn = (self.time / CYCLE_TICKS).floor() as usize % count;
+        self.selected(collection).nth(turn)
+    }
+
     fn rebuild_view(
         &mut self,
         lookups: &RegistryLookups,
@@ -427,84 +820,156 @@ impl RecipeBookUi {
                 .map(|entry| item_label(entry.result.0, lookups, items, language).to_lowercase())
                 .collect();
         }
-        self.view.clear();
-        let wanted = TAB_CATEGORIES[self.tab];
-        for (at, entry) in self.entries.iter().enumerate() {
-            let shown = wanted.is_none_or(|category| entry.category == category)
-                && (!self.filtering || self.craftable[at])
-                && (query.is_empty() || self.names[at].contains(&query));
-            if shown {
-                self.view.push(at as u32);
+        let mut view = std::mem::take(&mut self.view);
+        view.clear();
+        let tabs = self.screen.tabs();
+        for &category in tabs[self.tab.min(tabs.len() - 1)].categories {
+            let Some(list) = usize::try_from(category)
+                .ok()
+                .and_then(|category| self.by_category.get(category))
+            else {
+                continue;
+            };
+            for &collection in list {
+                let shown = self
+                    .selected(collection)
+                    .any(|at| query.is_empty() || self.names[at as usize].contains(&query));
+                if shown {
+                    view.push(collection);
+                }
             }
         }
+        self.view = view;
         self.page = self.page.min(self.pages() - 1);
         self.page_label.clear();
         let label = format!("{}/{}", self.page + 1, self.pages());
         self.page_label.push_str(&label);
         self.dirty = false;
+        self.mark_seen();
     }
 
-    /// Updates what the next draw shows: which recipes the player can craft
-    /// right now, the page, and the icons.
-    pub fn prepare(
-        &mut self,
-        inventory: &InventoryState,
-        lookups: &RegistryLookups,
-        items: &ItemRegistry,
-        language: &HashMap<String, String>,
-        resolve: IconResolver,
-    ) {
-        if !self.open {
-            return;
+    /// Tells the server about every new recipe the page now shows, like the
+    /// real client does whenever it lays out a page.
+    fn mark_seen(&mut self) {
+        let first = self.page * PAGE_SIZE;
+        for index in first..(first + PAGE_SIZE).min(self.view.len()) {
+            let collection = self.view[index];
+            for position in 0..self.collections[collection as usize].recipes.len() {
+                let at = self.collections[collection as usize].recipes[position];
+                let entry = &self.entries[at as usize];
+                let shown =
+                    entry.fit.fits(self.grid) && (!self.filtering || self.craftable[at as usize]);
+                if shown && entry.highlight {
+                    self.outbox.push(BookPacket::Seen(SeenRecipe {
+                        display_id: entry.display_id,
+                    }));
+                    self.entries[at as usize].highlight = false;
+                }
+            }
         }
-        self.count_items(inventory);
+    }
+
+    /// Counts what the player can craft and rebuilds the list when something changed.
+    fn refresh(&mut self, screen: Screen, ctx: &Ctx) {
+        self.select(screen);
+        if self.grid != screen.grid_width() {
+            self.grid = screen.grid_width();
+            self.dirty = true;
+        }
+        self.count_items(ctx.inventory);
         self.used.clear();
         self.used.resize(self.counts.len(), 0);
-        for (at, entry) in self.entries.iter().enumerate() {
-            let now = Self::can_craft(entry, &self.counts, &mut self.used);
+        for at in 0..self.entries.len() {
+            let now = Self::can_craft(&self.entries[at], &self.counts, &mut self.used);
             if self.craftable[at] != now {
                 self.craftable[at] = now;
                 self.dirty = true;
             }
         }
         if self.dirty {
-            self.rebuild_view(lookups, items, language);
+            self.rebuild_view(ctx.lookups, ctx.items, ctx.language);
         }
-        for (icons, (first, second)) in self.tab_icons.iter_mut().zip(TAB_ITEMS) {
-            icons[0] = icon_named(first, lookups, items, &mut *resolve);
-            icons[1] = second.map_or(SlotIcon::EMPTY, |name| {
+    }
+
+    /// Time passes while the book is on screen (`ticks` of 1/20 s).
+    pub fn advance(&mut self, ticks: f32) {
+        if self.open {
+            self.time += ticks;
+        }
+    }
+
+    /// What the book wants sent, oldest first.
+    pub fn drain(&mut self) -> std::vec::Drain<'_, BookPacket> {
+        self.outbox.drain(..)
+    }
+
+    /// Updates what the next draw shows: which recipes the player can craft
+    /// right now, the page, and the icons.
+    pub fn prepare(&mut self, screen: Screen, ctx: &Ctx, resolve: IconResolver) {
+        self.select(screen);
+        if !self.open {
+            return;
+        }
+        self.refresh(screen, ctx);
+        let (lookups, items) = (ctx.lookups, ctx.items);
+        for (icons, spec) in self.tab_icons.iter_mut().zip(screen.tabs()) {
+            icons[0] = icon_named(spec.first, lookups, items, &mut *resolve);
+            icons[1] = spec.second.map_or(SlotIcon::EMPTY, |name| {
                 icon_named(name, lookups, items, &mut *resolve)
             });
         }
         let first = self.page * PAGE_SIZE;
-        for (index, cell) in self.cells.iter_mut().enumerate() {
-            *cell = match self.view.get(first + index) {
-                Some(&at) => {
-                    let entry = &self.entries[at as usize];
-                    Cell {
-                        icon: item_icon(
-                            entry.result.0,
-                            entry.result.1,
-                            lookups,
-                            items,
-                            &mut *resolve,
-                        ),
-                        craftable: self.craftable[at as usize],
+        for index in 0..PAGE_SIZE {
+            let cell = match self.view.get(first + index).copied() {
+                Some(collection) => match self.current(collection) {
+                    Some(at) => {
+                        let entry = &self.entries[at as usize];
+                        let craftable = self.collections[collection as usize]
+                            .recipes
+                            .iter()
+                            .any(|&other| self.suitable(other) && self.craftable[other as usize]);
+                        Cell {
+                            // The real book draws the result icon without its count (real
+                            // frames b01, b02: arrows, planks and sticks show none).
+                            icon: item_icon(entry.result.0, 1, lookups, items, &mut *resolve),
+                            craftable,
+                            many: self.selected(collection).nth(1).is_some(),
+                        }
                     }
-                }
+                    None => EMPTY_CELL,
+                },
                 None => EMPTY_CELL,
             };
+            self.cells[index] = cell;
+        }
+        if let Some(overlay) = &mut self.overlay {
+            overlay.icons.clear();
+            for &at in &overlay.recipes {
+                let mut row = [SlotIcon::EMPTY; 9];
+                for (icon, item) in row.iter_mut().zip(self.entries[at as usize].shown) {
+                    if let Some(id) = item {
+                        *icon = item_icon(id, 1, lookups, items, &mut *resolve);
+                    }
+                }
+                overlay.icons.push(row);
+            }
         }
         for (index, icon) in self.ghost_icons.iter_mut().enumerate() {
             *icon = match &self.ghost {
-                Some(ghost) => ghost
-                    .items
-                    .get(index)
-                    .copied()
-                    .flatten()
-                    .map_or(SlotIcon::EMPTY, |id| {
-                        item_icon(id, 1, lookups, items, &mut *resolve)
-                    }),
+                Some(ghost) => {
+                    ghost
+                        .items
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map_or(SlotIcon::EMPTY, |id| {
+                            if id == FUEL_GHOST {
+                                icon_named("minecraft:coal_block", lookups, items, &mut *resolve)
+                            } else {
+                                item_icon(id, 1, lookups, items, &mut *resolve)
+                            }
+                        })
+                }
                 None => SlotIcon::EMPTY,
             };
         }
@@ -542,7 +1007,7 @@ impl RecipeBookUi {
             return None;
         }
         let book = book_origin(size);
-        for tab in 0..TAB_COUNT {
+        for tab in 0..screen.tabs().len() {
             let (x, y) = self.tab_rect(book, tab);
             if inside(point, x, y, TAB_WIDTH, TAB_HEIGHT) {
                 return Some(Hit::Tab(tab));
@@ -590,15 +1055,17 @@ impl RecipeBookUi {
         Some(Hit::Panel)
     }
 
-    fn settings_packet(&self) -> Press {
-        Press::Settings(ChangeRecipeBookSettings {
-            book: BOOK_CRAFTING,
-            open: self.open,
-            filtering: self.filtering,
-        })
+    fn send_settings(&mut self) {
+        self.outbox
+            .push(BookPacket::Settings(ChangeRecipeBookSettings {
+                book: self.screen.book() as i32,
+                open: self.open,
+                filtering: self.filtering,
+            }));
     }
 
-    /// A left click at `point` on a screen of `size`.
+    /// A left click at `point` on a screen of `size`. The packets it causes
+    /// wait in [`Self::drain`].
     pub fn press(
         &mut self,
         point: (f32, f32),
@@ -606,8 +1073,22 @@ impl RecipeBookUi {
         screen: Screen,
         container_id: i32,
         make_all: bool,
+        ctx: &Ctx,
     ) -> Press {
         self.ghost = None;
+        if let Some(overlay) = self.overlay.take() {
+            // A click on one of its cells places that recipe; any click closes it.
+            if let Some(index) = self.overlay_cell_at(&overlay, point, size)
+                && let Some(&at) = overlay.recipes.get(index)
+            {
+                self.outbox.push(BookPacket::Place(PlaceRecipe {
+                    container_id,
+                    recipe: self.entries[at as usize].display_id,
+                    make_all,
+                }));
+            }
+            return Press::Handled;
+        }
         let hit = self.hit(point, size, screen);
         self.focused = self.open && hit == Some(Hit::Search);
         let Some(hit) = hit else {
@@ -618,45 +1099,170 @@ impl RecipeBookUi {
                 self.open = !self.open;
                 self.focused = self.open;
                 self.dirty = true;
-                self.settings_packet()
+                // The page is laid out first (and tells the server which
+                // recipes it showed), then the setting goes out.
+                if self.open {
+                    self.refresh(screen, ctx);
+                }
+                self.send_settings();
             }
             Hit::Tab(tab) => {
                 self.tab = tab;
                 self.page = 0;
                 self.dirty = true;
-                Press::Handled
+                self.refresh(screen, ctx);
             }
             Hit::Filter => {
                 self.filtering = !self.filtering;
                 self.page = 0;
                 self.dirty = true;
-                self.settings_packet()
+                self.send_settings();
+                self.refresh(screen, ctx);
             }
             Hit::Backward => {
                 self.page = self.page.saturating_sub(1);
                 self.dirty = true;
-                Press::Handled
+                self.refresh(screen, ctx);
             }
             Hit::Forward => {
                 self.page = (self.page + 1).min(self.pages() - 1);
                 self.dirty = true;
-                Press::Handled
+                self.refresh(screen, ctx);
             }
             Hit::Recipe(index) => {
-                let entry = self
+                let at = self
                     .view
                     .get(self.page * PAGE_SIZE + index)
-                    .map(|&at| &self.entries[at as usize]);
-                match entry {
-                    Some(entry) => Press::Place(PlaceRecipe {
+                    .and_then(|&collection| self.current(collection));
+                if let Some(at) = at {
+                    self.outbox.push(BookPacket::Place(PlaceRecipe {
                         container_id,
-                        recipe: entry.display_id,
+                        recipe: self.entries[at as usize].display_id,
                         make_all,
-                    }),
-                    None => Press::Handled,
+                    }));
                 }
             }
-            Hit::Search | Hit::Panel => Press::Handled,
+            Hit::Search | Hit::Panel => {}
+        }
+        Press::Handled
+    }
+
+    /// A right click: on a cell holding several recipes it opens their overlay.
+    pub fn press_right(&mut self, point: (f32, f32), size: (f32, f32), screen: Screen) -> Press {
+        self.ghost = None;
+        if self.overlay.take().is_some() {
+            return Press::Handled;
+        }
+
+        let Some(Hit::Recipe(index)) = self.hit(point, size, screen) else {
+            return Press::Ignored;
+        };
+        let Some(&collection) = self.view.get(self.page * PAGE_SIZE + index) else {
+            return Press::Ignored;
+        };
+        let mut recipes: Vec<u32> = self.selected(collection).collect();
+        // The real overlay lists the craftable recipes first (real frames ov14 and ov22).
+        recipes.sort_by_key(|&at| !self.craftable[at as usize]);
+
+        if recipes.len() < 2 {
+            return Press::Ignored;
+        }
+        let book = book_origin(size);
+        self.overlay = Some(Overlay {
+            corner: (
+                book.0 + GRID_X + (index % COLUMNS) as f32 * CELL,
+                book.1 + GRID_Y + (index / COLUMNS) as f32 * CELL,
+            ),
+            icons: Vec::with_capacity(recipes.len()),
+            recipes,
+        });
+        self.dirty = true;
+        Press::Handled
+    }
+
+    /// The overlay's plate (x, y, width, height) and its column count. Measured on the real
+    /// frames of run 50542287596: 4 columns up to 16 recipes, 5 above; 25 pixels a cell plus an
+    /// 8 pixel frame; the plate hangs from the clicked cell and is pushed back inside the book
+    /// (right limit 144 and bottom limit 139 from the book's corner).
+    fn overlay_plate(overlay: &Overlay, size: (f32, f32)) -> ((f32, f32, f32, f32), usize) {
+        let columns = if overlay.recipes.len() <= 16 { 4 } else { 5 };
+        let rows = overlay.recipes.len().div_ceil(columns);
+        let (w, h) = (8.0 + 25.0 * columns as f32, 8.0 + 25.0 * rows as f32);
+        let book = book_origin(size);
+        let x = overlay.corner.0.min(book.0 + OVERLAY_RIGHT - w);
+        let y = overlay.corner.1.min(book.1 + OVERLAY_BOTTOM - h);
+        ((x, y, w, h), columns)
+    }
+
+    fn overlay_cell_at(
+        &self,
+        overlay: &Overlay,
+        point: (f32, f32),
+        size: (f32, f32),
+    ) -> Option<usize> {
+        let ((x, y, _, _), columns) = Self::overlay_plate(overlay, size);
+        (0..overlay.recipes.len()).find(|&index| {
+            let (cx, cy) = overlay_cell(x, y, columns, index);
+            inside(point, cx, cy, 24.0, 24.0)
+        })
+    }
+
+    /// The overlay over the book, after everything else.
+    pub fn draw_overlay(
+        &self,
+        ui: &mut Ui,
+        textures: &ContainerTextures,
+        screen: Screen,
+        mouse: (f32, f32),
+    ) {
+        let Some(overlay) = &self.overlay else {
+            return;
+        };
+        let size = ui.size();
+        let ((x, y, w, h), columns) = Self::overlay_plate(overlay, size);
+        match textures.sprite(Sprite::OverlayPlate) {
+            Some(src) => nine_slice(ui, src, (x, y, w, h), 4.0),
+            None => ui.rect(x, y, w, h, rgb(0xc6c6c6), 0.0),
+        }
+        let furnace = !matches!(screen, Screen::Inventory | Screen::Table);
+        for (index, &at) in overlay.recipes.iter().enumerate() {
+            let (cx, cy) = overlay_cell(x, y, columns, index);
+            let craftable = self.craftable[at as usize];
+            let hovered = inside(mouse, cx, cy, 24.0, 24.0);
+            let sprite = match (furnace, craftable, hovered) {
+                (false, true, false) => Sprite::CraftingOverlay,
+                (false, false, false) => Sprite::CraftingOverlayDisabled,
+                (false, true, true) => Sprite::CraftingOverlayHighlighted,
+                (false, false, true) => Sprite::CraftingOverlayDisabledHighlighted,
+                (true, true, false) => Sprite::FurnaceOverlay,
+                (true, false, false) => Sprite::FurnaceOverlayDisabled,
+                (true, true, true) => Sprite::FurnaceOverlayHighlighted,
+                (true, false, true) => Sprite::FurnaceOverlayDisabledHighlighted,
+            };
+            sprite_or_fill(ui, textures, sprite, (cx, cy), (24.0, 24.0), 0x8b8b8b);
+            let Some(icons) = overlay.icons.get(index) else {
+                continue;
+            };
+            for (cell, icon) in icons.iter().enumerate() {
+                if icon.is_empty() {
+                    continue;
+                }
+                // The crafting picture is a 3 x 3 grid of 6 pixel icons, 7 pixels apart; a
+                // furnace recipe shows its one ingredient at full size.
+                let (ix, iy, size) = if furnace {
+                    (cx + 4.0, cy + 4.0, ICON)
+                } else {
+                    (
+                        cx + 2.0 + 7.0 * (cell % 3) as f32,
+                        cy + 2.0 + 7.0 * (cell / 3) as f32,
+                        6.0,
+                    )
+                };
+                match icon.slot {
+                    Some(slot) => ui.icon(ix, iy, size, size, slot, rgb(WHITE)),
+                    None => ui.rect(ix, iy, size, size, rgb(icon.rgb), 0.0),
+                }
+            }
         }
     }
 
@@ -743,7 +1349,7 @@ impl RecipeBookUi {
             ),
             None => ui.rect(book.0, book.1, BOOK_WIDTH, BOOK_HEIGHT, rgb(0x373737), 0.0),
         }
-        for tab in 0..TAB_COUNT {
+        for tab in 0..screen.tabs().len() {
             let (x, y) = self.tab_rect(book, tab);
             let sprite = if tab == self.tab {
                 Sprite::BookTabSelected
@@ -773,11 +1379,19 @@ impl RecipeBookUi {
             }
         }
         self.draw_search(ui, book);
-        let filter = match (self.filtering, hover == Some(Hit::Filter)) {
-            (true, false) => Sprite::BookFilterOn,
-            (true, true) => Sprite::BookFilterOnHighlighted,
-            (false, false) => Sprite::BookFilterOff,
-            (false, true) => Sprite::BookFilterOffHighlighted,
+        let filter = match (
+            screen.smelting(),
+            self.filtering,
+            hover == Some(Hit::Filter),
+        ) {
+            (false, true, false) => Sprite::BookFilterOn,
+            (false, true, true) => Sprite::BookFilterOnHighlighted,
+            (false, false, false) => Sprite::BookFilterOff,
+            (false, false, true) => Sprite::BookFilterOffHighlighted,
+            (true, true, false) => Sprite::FurnaceFilterOn,
+            (true, true, true) => Sprite::FurnaceFilterOnHighlighted,
+            (true, false, false) => Sprite::FurnaceFilterOff,
+            (true, false, true) => Sprite::FurnaceFilterOffHighlighted,
         };
         sprite_or_fill(
             ui,
@@ -793,10 +1407,11 @@ impl RecipeBookUi {
             }
             let x = book.0 + GRID_X + (index % COLUMNS) as f32 * CELL;
             let y = book.1 + GRID_Y + (index / COLUMNS) as f32 * CELL;
-            let sprite = if cell.craftable {
-                Sprite::BookSlotCraftable
-            } else {
-                Sprite::BookSlotUncraftable
+            let sprite = match (cell.craftable, cell.many) {
+                (true, false) => Sprite::BookSlotCraftable,
+                (false, false) => Sprite::BookSlotUncraftable,
+                (true, true) => Sprite::BookSlotManyCraftable,
+                (false, true) => Sprite::BookSlotManyUncraftable,
             };
             sprite_or_fill(ui, textures, sprite, (x, y), (CELL, CELL), 0x8b8b8b);
             draw_item(ui, x + 4.0, y + 4.0, cell.icon);
@@ -916,6 +1531,10 @@ impl RecipeBookUi {
             return;
         };
         let panel = self.panel(ui.size());
+        if ghost.furnace {
+            self.draw_furnace_ghost(ui, panel);
+            return;
+        }
         let width = screen.grid_width();
         for (index, icon) in self.ghost_icons.iter().enumerate().take(ghost.items.len()) {
             if icon.is_empty() {
@@ -930,6 +1549,9 @@ impl RecipeBookUi {
             let at = match screen {
                 Screen::Table => table_slot_rect(panel, slot),
                 Screen::Inventory => inventory_slot_rect(panel, slot),
+                Screen::Furnace | Screen::BlastFurnace | Screen::Smoker => {
+                    Some((panel.0 + 55.0, panel.1 + 16.0))
+                }
             };
             let Some((x, y)) = at else {
                 continue;
@@ -937,6 +1559,32 @@ impl RecipeBookUi {
             match icon.slot {
                 Some(slot) => ui.icon(x + 1.0, y + 1.0, ICON, ICON, slot, rgba(WHITE, 0.5)),
                 None => ui.rect(x + 1.0, y + 1.0, ICON, ICON, rgba(icon.rgb, 0.5), 0.0),
+            }
+        }
+    }
+}
+
+impl RecipeBookUi {
+    /// The furnace's ghost: the ingredient, fuel and result slots tinted red, each with its
+    /// item at half strength (colours measured on the real fb14 frame: a grey slot (139) goes
+    /// to 179,140,140, the result slot's shaded part (113) to 161,113,113).
+    fn draw_furnace_ghost(&self, ui: &mut Ui, panel: (f32, f32)) {
+        let light = rgba(0xff8b8b, 0.345);
+        let dark = rgba(0xff7171, 0.338);
+        let slots = [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)];
+        ui.rect(panel.0 + 112.0, panel.1 + 31.0, 24.0, 4.0, dark, 0.0);
+        ui.rect(panel.0 + 112.0, panel.1 + 51.0, 24.0, 4.0, dark, 0.0);
+        ui.rect(panel.0 + 112.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
+        ui.rect(panel.0 + 132.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
+        for ((x, y), icon) in slots.into_iter().zip(&self.ghost_icons) {
+            let (x, y) = (panel.0 + x, panel.1 + y);
+            ui.rect(x, y, ICON, ICON, light, 0.0);
+            if icon.is_empty() {
+                continue;
+            }
+            match icon.slot {
+                Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgba(WHITE, 0.6)),
+                None => ui.rect(x, y, ICON, ICON, rgba(icon.rgb, 0.6), 0.0),
             }
         }
     }
@@ -973,10 +1621,13 @@ mod tests {
         }
     }
 
+    /// A 1x1 shaped recipe that is not new.
     fn entry(display_id: i32, category: i32, result: i32, needs: &[&[i32]]) -> RecipeBookEntry {
         RecipeBookEntry {
             display_id,
-            display: RecipeDisplay::Shapeless {
+            display: RecipeDisplay::Shaped {
+                width: 1,
+                height: 1,
                 ingredients: Vec::new(),
                 result: SlotDisplay::ItemStack(stack(result, 1)),
                 station: SlotDisplay::Empty,
@@ -990,6 +1641,39 @@ mod tests {
                     .collect(),
             ),
             flags: 0,
+        }
+    }
+
+    fn grouped(group: i32, entry: RecipeBookEntry) -> RecipeBookEntry {
+        RecipeBookEntry {
+            group: Some(group),
+            ..entry
+        }
+    }
+
+    fn sized(width: i32, height: i32, entry: RecipeBookEntry) -> RecipeBookEntry {
+        let RecipeDisplay::Shaped {
+            result, station, ..
+        } = entry.display.clone()
+        else {
+            return entry;
+        };
+        RecipeBookEntry {
+            display: RecipeDisplay::Shaped {
+                width,
+                height,
+                ingredients: Vec::new(),
+                result,
+                station,
+            },
+            ..entry
+        }
+    }
+
+    fn new_recipe(entry: RecipeBookEntry) -> RecipeBookEntry {
+        RecipeBookEntry {
+            flags: FLAG_HIGHLIGHT,
+            ..entry
         }
     }
 
@@ -1016,14 +1700,45 @@ mod tests {
         book
     }
 
-    fn prepare(book: &mut RecipeBookUi, inventory: &InventoryState) {
-        book.prepare(
+    fn with_ctx<R>(
+        inventory: &InventoryState,
+        items: &ItemRegistry,
+        language: &HashMap<String, String>,
+        run: impl FnOnce(&Ctx) -> R,
+    ) -> R {
+        let lookups = RegistryLookups::empty();
+        run(&Ctx {
             inventory,
-            &RegistryLookups::empty(),
-            &ItemRegistry::empty(),
-            &HashMap::new(),
-            &mut |_| None,
-        );
+            lookups: &lookups,
+            items,
+            language,
+        })
+    }
+
+    fn prepare_on(book: &mut RecipeBookUi, screen: Screen, inventory: &InventoryState) {
+        let items = ItemRegistry::empty();
+        with_ctx(inventory, &items, &HashMap::new(), |ctx| {
+            book.prepare(screen, ctx, &mut |_| None);
+        });
+    }
+
+    fn prepare(book: &mut RecipeBookUi, inventory: &InventoryState) {
+        prepare_on(book, Screen::Table, inventory);
+    }
+
+    fn press_at(
+        book: &mut RecipeBookUi,
+        point: (f32, f32),
+        screen: Screen,
+        container_id: i32,
+        make_all: bool,
+        inventory: &InventoryState,
+    ) -> (Press, Vec<BookPacket>) {
+        let items = ItemRegistry::empty();
+        let pressed = with_ctx(inventory, &items, &HashMap::new(), |ctx| {
+            book.press(point, SIZE, screen, container_id, make_all, ctx)
+        });
+        (pressed, book.drain().collect())
     }
 
     fn with_items(stacks: &[(usize, Slot)]) -> InventoryState {
@@ -1034,10 +1749,11 @@ mod tests {
         inventory
     }
 
+    /// The display id of the first recipe of every collection shown, in order.
     fn visible(book: &RecipeBookUi) -> Vec<i32> {
         book.view
             .iter()
-            .map(|&at| book.entries[at as usize].display_id)
+            .map(|&c| book.entries[book.collections[c as usize].recipes[0] as usize].display_id)
             .collect()
     }
 
@@ -1080,6 +1796,59 @@ mod tests {
         book.remove(&[1]);
         assert_eq!(book.entries.len(), 1);
         assert_eq!(book.entries[0].display_id, 4);
+    }
+
+    #[test]
+    fn recipes_of_one_group_share_a_cell_and_cells_follow_the_display_ids() {
+        let mut book = book_with(vec![
+            grouped(7, entry(30, CATEGORY_CRAFTING_BUILDING, 10, &[])),
+            entry(5, CATEGORY_CRAFTING_BUILDING, 11, &[]),
+            grouped(7, entry(10, CATEGORY_CRAFTING_BUILDING, 12, &[])),
+            grouped(7, entry(20, CATEGORY_CRAFTING_REDSTONE, 13, &[])),
+        ]);
+        prepare(&mut book, &InventoryState::default());
+        assert_eq!(visible(&book), vec![5, 10, 20], "a group is per category");
+        assert_eq!(book.collections[1].recipes.len(), 2);
+        assert_eq!(
+            book.entries[book.collections[1].recipes[1] as usize].display_id,
+            30
+        );
+    }
+
+    #[test]
+    fn the_search_tab_lists_equipment_then_building_then_misc_then_redstone() {
+        let mut book = book_with(vec![
+            entry(1, CATEGORY_CRAFTING_REDSTONE, 10, &[]),
+            entry(2, CATEGORY_CRAFTING_MISC, 11, &[]),
+            entry(3, CATEGORY_CRAFTING_BUILDING, 12, &[]),
+            entry(4, CATEGORY_CRAFTING_EQUIPMENT, 13, &[]),
+            entry(5, CATEGORY_CRAFTING_EQUIPMENT, 14, &[]),
+        ]);
+        prepare(&mut book, &InventoryState::default());
+        assert_eq!(visible(&book), vec![4, 5, 3, 2, 1]);
+    }
+
+    #[test]
+    fn the_player_screen_lists_only_recipes_that_fit_two_by_two() {
+        let shapeless = RecipeBookEntry {
+            display: RecipeDisplay::Shapeless {
+                ingredients: vec![SlotDisplay::Empty; 5],
+                result: SlotDisplay::ItemStack(stack(15, 1)),
+                station: SlotDisplay::Empty,
+            },
+            ..entry(4, CATEGORY_CRAFTING_MISC, 15, &[])
+        };
+        let mut book = book_with(vec![
+            entry(1, CATEGORY_CRAFTING_MISC, 10, &[]),
+            sized(2, 2, entry(2, CATEGORY_CRAFTING_MISC, 11, &[])),
+            sized(1, 3, entry(3, CATEGORY_CRAFTING_MISC, 12, &[])),
+            shapeless,
+        ]);
+        let inventory = InventoryState::default();
+        prepare_on(&mut book, Screen::Inventory, &inventory);
+        assert_eq!(visible(&book), vec![1, 2]);
+        prepare_on(&mut book, Screen::Table, &inventory);
+        assert_eq!(visible(&book), vec![1, 2, 3, 4]);
     }
 
     #[test]
@@ -1142,7 +1911,7 @@ mod tests {
         ]);
         let inventory = with_items(&[(36, stack(5, 1))]);
         prepare(&mut book, &inventory);
-        assert_eq!(visible(&book), vec![1, 2, 3]);
+        assert_eq!(visible(&book), vec![1, 3, 2]);
         book.tab = 2;
         book.dirty = true;
         prepare(&mut book, &inventory);
@@ -1158,7 +1927,7 @@ mod tests {
     }
 
     #[test]
-    fn pages_hold_twenty_recipes() {
+    fn pages_hold_twenty_collections() {
         let entries = (0..45)
             .map(|id| entry(id, CATEGORY_CRAFTING_MISC, 10 + id, &[]))
             .collect();
@@ -1169,7 +1938,7 @@ mod tests {
         assert_eq!(book.page_label, "1/3");
         let next = book_point(FORWARD_X + 2.0, PAGE_BUTTON_Y + 2.0);
         for _ in 0..5 {
-            book.press(next, SIZE, Screen::Inventory, 0, false);
+            press_at(&mut book, next, Screen::Inventory, 0, false, &inventory);
             prepare(&mut book, &inventory);
         }
         assert_eq!(book.page, 2);
@@ -1187,76 +1956,152 @@ mod tests {
             entry(40, CATEGORY_CRAFTING_MISC, 10, &[]),
             entry(41, CATEGORY_CRAFTING_MISC, 11, &[]),
         ]);
-        prepare(&mut book, &InventoryState::default());
+        let inventory = InventoryState::default();
+        prepare(&mut book, &inventory);
         let second = book_point(GRID_X + CELL + 3.0, GRID_Y + 3.0);
+        let (pressed, packets) = press_at(&mut book, second, Screen::Table, 5, true, &inventory);
+        assert_eq!(pressed, Press::Handled);
         assert_eq!(
-            book.press(second, SIZE, Screen::Table, 5, true),
-            Press::Place(PlaceRecipe {
+            packets,
+            vec![BookPacket::Place(PlaceRecipe {
                 container_id: 5,
                 recipe: 41,
                 make_all: true
-            })
+            })]
         );
         let empty = book_point(GRID_X + 4.0 * CELL + 3.0, GRID_Y + 3.0 * CELL + 3.0);
-        assert_eq!(
-            book.press(empty, SIZE, Screen::Table, 5, false),
-            Press::Handled
-        );
+        let (pressed, packets) = press_at(&mut book, empty, Screen::Table, 5, false, &inventory);
+        assert_eq!((pressed, packets.len()), (Press::Handled, 0));
     }
 
     #[test]
-    fn the_toggle_and_the_filter_send_the_book_settings() {
+    fn a_cell_with_several_recipes_cycles_through_them_and_places_the_shown_one() {
+        let mut book = book_with(vec![
+            grouped(1, entry(40, CATEGORY_CRAFTING_MISC, 10, &[&[5]])),
+            grouped(1, entry(41, CATEGORY_CRAFTING_MISC, 11, &[&[6]])),
+            grouped(1, entry(42, CATEGORY_CRAFTING_MISC, 12, &[&[6]])),
+        ]);
+        let inventory = InventoryState::default();
+        prepare(&mut book, &inventory);
+        assert!(book.cells[0].many && !book.cells[0].craftable);
+        let first = book_point(GRID_X + 3.0, GRID_Y + 3.0);
+        let place = |book: &mut RecipeBookUi| match press_at(
+            book,
+            first,
+            Screen::Table,
+            1,
+            false,
+            &inventory,
+        )
+        .1[..]
+        {
+            [BookPacket::Place(place)] => place.recipe,
+            _ => panic!("no place packet"),
+        };
+        assert_eq!(place(&mut book), 40);
+        book.advance(31.0);
+        assert_eq!(place(&mut book), 41);
+        book.advance(30.0);
+        assert_eq!(place(&mut book), 42);
+        book.advance(30.0);
+        assert_eq!(place(&mut book), 40, "it wraps around");
+        book.filtering = true;
+        book.dirty = true;
+        prepare(&mut book, &inventory);
+        assert_eq!(visible(&book), Vec::<i32>::new(), "nothing is craftable");
+    }
+
+    #[test]
+    fn the_book_tells_the_server_which_new_recipes_it_showed() {
+        let mut book = book_with(vec![
+            new_recipe(entry(1, CATEGORY_CRAFTING_MISC, 10, &[])),
+            entry(2, CATEGORY_CRAFTING_MISC, 11, &[]),
+            grouped(3, new_recipe(entry(3, CATEGORY_CRAFTING_MISC, 12, &[]))),
+            grouped(3, new_recipe(entry(4, CATEGORY_CRAFTING_MISC, 13, &[&[9]]))),
+        ]);
+        let inventory = InventoryState::default();
+        prepare(&mut book, &inventory);
+        let seen: Vec<i32> = book
+            .drain()
+            .map(|packet| match packet {
+                BookPacket::Seen(seen) => seen.display_id,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(seen, vec![1, 3, 4], "in cell order, each recipe once");
+        prepare(&mut book, &inventory);
+        assert_eq!(book.drain().count(), 0, "seen recipes are not sent again");
+    }
+
+    #[test]
+    fn opening_sends_the_seen_recipes_before_the_setting_and_the_filter_the_setting_first() {
         let mut book = RecipeBookUi::new();
+        book.add(
+            &RecipeBookAdd {
+                entries: vec![
+                    new_recipe(entry(1, CATEGORY_CRAFTING_MISC, 10, &[&[5]])),
+                    new_recipe(entry(2, CATEGORY_CRAFTING_MISC, 11, &[&[6]])),
+                ],
+                replace: true,
+            },
+            &RegistryLookups::empty(),
+        );
         let (bx, by) = Screen::Inventory.button();
+        let inventory = with_items(&[(36, stack(5, 1))]);
         let toggle = (CLOSED_PANEL.0 + bx + 2.0, CLOSED_PANEL.1 + by + 2.0);
         assert_eq!(book.layout(SIZE.0), 640.0);
-        let opened = book.press(toggle, SIZE, Screen::Inventory, 0, false);
+        let (pressed, packets) =
+            press_at(&mut book, toggle, Screen::Inventory, 0, false, &inventory);
+        assert_eq!(pressed, Press::Handled);
         assert_eq!(
-            opened,
-            Press::Settings(ChangeRecipeBookSettings {
-                book: BOOK_CRAFTING,
-                open: true,
-                filtering: false
-            })
+            packets,
+            vec![
+                BookPacket::Seen(SeenRecipe { display_id: 1 }),
+                BookPacket::Seen(SeenRecipe { display_id: 2 }),
+                BookPacket::Settings(ChangeRecipeBookSettings {
+                    book: BOOK_CRAFTING,
+                    open: true,
+                    filtering: false
+                }),
+            ]
         );
         assert_eq!(book.layout(SIZE.0), 2.0 * 309.0 + 176.0);
         let filter = book_point(FILTER_X + 2.0, FILTER_Y + 2.0);
+        let (_, packets) = press_at(&mut book, filter, Screen::Inventory, 0, false, &inventory);
         assert_eq!(
-            book.press(filter, SIZE, Screen::Inventory, 0, false),
-            Press::Settings(ChangeRecipeBookSettings {
+            packets,
+            vec![BookPacket::Settings(ChangeRecipeBookSettings {
                 book: BOOK_CRAFTING,
                 open: true,
                 filtering: true
-            })
+            })]
         );
         let toggle = (309.0 + bx + 2.0, 97.0 + by + 2.0);
-        let closed = book.press(toggle, SIZE, Screen::Inventory, 0, false);
-        assert!(matches!(closed, Press::Settings(s) if !s.open));
+        let (_, packets) = press_at(&mut book, toggle, Screen::Inventory, 0, false, &inventory);
+        assert!(matches!(packets[..], [BookPacket::Settings(s)] if !s.open));
         assert_eq!(book.layout(SIZE.0), 640.0);
     }
 
     #[test]
     fn clicks_outside_the_book_are_left_to_the_screen() {
         let mut book = book_with(vec![entry(1, CATEGORY_CRAFTING_MISC, 10, &[])]);
+        let inventory = InventoryState::default();
+        let outside = (309.0 + 20.0, 97.0 + 100.0);
         assert_eq!(
-            book.press(
-                (309.0 + 20.0, 97.0 + 100.0),
-                SIZE,
-                Screen::Inventory,
-                0,
-                false
-            ),
+            press_at(&mut book, outside, Screen::Inventory, 0, false, &inventory).0,
             Press::Ignored
         );
         let mut closed = RecipeBookUi::new();
         assert_eq!(
-            closed.press(
+            press_at(
+                &mut closed,
                 book_point(GRID_X + 3.0, GRID_Y + 3.0),
-                SIZE,
                 Screen::Inventory,
                 0,
-                false
-            ),
+                false,
+                &inventory
+            )
+            .0,
             Press::Ignored,
             "a closed book has no panel to click"
         );
@@ -1286,7 +2131,14 @@ mod tests {
             (ghost.width, ghost.items.clone()),
             (2, vec![Some(8), Some(9)])
         );
-        book.press((0.0, 0.0), SIZE, Screen::Inventory, 0, false);
+        press_at(
+            &mut book,
+            (0.0, 0.0),
+            Screen::Inventory,
+            0,
+            false,
+            &InventoryState::default(),
+        );
         assert!(book.ghost.is_none());
     }
 
@@ -1308,19 +2160,15 @@ mod tests {
         ]);
         let inventory = InventoryState::default();
         let run = |book: &mut RecipeBookUi| {
-            book.prepare(
-                &inventory,
-                &RegistryLookups::empty(),
-                &items,
-                &language,
-                &mut |_| None,
-            );
+            with_ctx(&inventory, &items, &language, |ctx| {
+                book.prepare(Screen::Table, ctx, &mut |_| None);
+            });
         };
         assert!(
             !book.key(KeyCode::KeyS, Some("s")),
             "an unfocused box ignores keys"
         );
-        book.screen_opened();
+        book.screen_opened(Screen::Inventory);
         assert!(book.typing());
         for (code, text) in [(KeyCode::KeyT, "T"), (KeyCode::KeyO, "o")] {
             assert!(book.key(code, Some(text)));
@@ -1332,19 +2180,64 @@ mod tests {
         run(&mut book);
         assert_eq!(visible(&book), vec![1, 2]);
         assert!(!book.key(KeyCode::Escape, None), "escape closes the screen");
-        book.press(
+        press_at(
+            &mut book,
             book_point(FILTER_X - 5.0, FILTER_Y - 6.0),
-            SIZE,
             Screen::Inventory,
             0,
             false,
+            &inventory,
         );
         assert!(!book.typing(), "a click elsewhere drops the focus");
         let search = book_point(SEARCH_X + 3.0, SEARCH_Y + 3.0);
         assert_eq!(
-            book.press(search, SIZE, Screen::Inventory, 0, false),
+            press_at(&mut book, search, Screen::Inventory, 0, false, &inventory).0,
             Press::Handled
         );
         assert!(book.typing());
+    }
+
+    /// The real smelting recipes (the oracle's packet): each book lists its own categories.
+    #[test]
+    fn each_smelting_screen_lists_its_own_recipes() {
+        let hex = include_str!("../../mako-difftest/fixtures/recipe-book-furnaces-1211.hex").trim();
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap())
+            .collect();
+        let add =
+            <RecipeBookAdd as mako_protocol::Packet>::decode_body(&mut bytes.as_slice()).unwrap();
+        assert!(
+            add.entries
+                .iter()
+                .all(|e| e.category >= CATEGORY_FURNACE_FOOD)
+        );
+        let mut book = RecipeBookUi::new();
+        book.add(&add, &RegistryLookups::empty());
+        let books = [(true, false); 4];
+        let _ = books;
+        let inventory = InventoryState::default();
+        let items = ItemRegistry::empty();
+        let language = HashMap::new();
+        let lookups = RegistryLookups::empty();
+        let ctx = Ctx {
+            inventory: &inventory,
+            lookups: &lookups,
+            items: &items,
+            language: &language,
+        };
+        let mut listed = |screen: Screen, tab: usize| {
+            book.screen_opened(screen);
+            book.open = true;
+            book.tab = tab;
+            book.dirty = true;
+            book.prepare(screen, &ctx, &mut |_| None);
+            book.view.len()
+        };
+        let smoker = listed(Screen::Smoker, 0);
+        let furnace = listed(Screen::Furnace, 0);
+        let blast = listed(Screen::BlastFurnace, 0);
+        let furnace_food = listed(Screen::Furnace, 1);
+        assert_eq!(smoker, 9, "the real smoker book lists nine recipes");
+        assert!(furnace > blast && blast > 0 && furnace_food >= smoker);
     }
 }

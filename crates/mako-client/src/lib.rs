@@ -68,6 +68,7 @@ mod modrinth;
 mod net;
 mod options;
 mod options_menu;
+mod os_info;
 mod pack_browser;
 mod pack_menu;
 mod packs;
@@ -132,6 +133,14 @@ fn test_panic(stage: &str) {
 
 /// Run the graphical client with the command-line arguments of this process.
 pub fn run() -> Result<()> {
+    let result = run_client();
+    if let Err(error) = &result {
+        telemetry::startup_failed(&format!("{error:#}"));
+    }
+    result
+}
+
+fn run_client() -> Result<()> {
     startup::begin();
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,wgpu_hal=off,wgpu_core=warn"),
@@ -223,6 +232,14 @@ pub fn run() -> Result<()> {
         Some(id) => ProtocolVersion::from_game_version(id)
             .with_context(|| format!("unknown --game-version {id}; use 1.8.9 or 1.21.11"))?,
     };
+    telemetry::set_game(game_version.game_version());
+    v774_game::set_activity_hook(|code| {
+        telemetry::heartbeat(match code {
+            1 => telemetry::Activity::Singleplayer,
+            2 => telemetry::Activity::Multiplayer,
+            _ => telemetry::Activity::Menu,
+        });
+    });
     // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts or
     // runs headless; the title screen needs the 1.8.9 font and widgets.
     let modern = game_version == ProtocolVersion::V1_21_11
@@ -369,6 +386,7 @@ pub fn run() -> Result<()> {
         log::error!(
             "The Minecraft 1.8.9 files were not found. Open Mako Launcher and press Play, and it downloads them from Mojang."
         );
+        telemetry::startup_failed("the Minecraft 1.8.9 files were not found");
         std::process::exit(mako_assets::MISSING_FILES_EXIT_CODE);
     }
 

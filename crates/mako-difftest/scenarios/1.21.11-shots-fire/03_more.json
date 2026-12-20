@@ -1,0 +1,52 @@
+{
+ "name": "03_more",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "effect clear @a",
+    "summon minecraft:spider -3 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
+    "summon minecraft:creeper 0 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
+    "summon minecraft:enderman 3 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
+    "summon minecraft:villager -1.5 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
+    "summon minecraft:sheep 1.5 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "effect clear @a"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

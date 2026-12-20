@@ -1,0 +1,41 @@
+{
+ "name": "effect_long",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "effect give @p minecraft:speed 1000 0 false",
+    "effect give @p minecraft:strength 1000 0 false"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 420,
+   "keys": ""
+  }
+ ]
+}

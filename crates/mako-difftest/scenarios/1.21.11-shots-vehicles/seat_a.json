@@ -1,0 +1,53 @@
+{
+ "name": "seat_a",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "remote_motion": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:oak_boat -4.7 4.0 7.5 {Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}],Invulnerable:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:oak_boat -2.1 4.0 7.5 {Passengers:[{id:\"minecraft:mannequin\",NoAI:1b,Silent:1b,Invulnerable:1b}],Invulnerable:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:oak_boat 0.5 4.0 7.5 {Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}],Invulnerable:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:oak_chest_boat 3.1 4.0 7.5 {Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}],Invulnerable:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:oak_chest_boat 5.7 4.0 7.5 {Passengers:[{id:\"minecraft:mannequin\",NoAI:1b,Silent:1b,Invulnerable:1b}],Invulnerable:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:oak_chest_boat 8.3 4.0 7.5 {Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}],Invulnerable:1b,Silent:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

@@ -1,0 +1,50 @@
+{
+ "name": "passive_cats2_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:cat -2.75 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],variant:\"minecraft:red\"}",
+    "summon minecraft:cat -1.4500000000000002 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],variant:\"minecraft:white\"}",
+    "summon minecraft:cat -0.15000000000000002 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],variant:\"minecraft:jellie\"}",
+    "summon minecraft:cat 1.15 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],variant:\"minecraft:persian\"}",
+    "summon minecraft:cat 2.45 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],variant:\"minecraft:all_black\"}",
+    "summon minecraft:ocelot 3.75 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

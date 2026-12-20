@@ -937,6 +937,17 @@ impl PlaySession {
                 PlayEvent::Other(play_cb::ChunkBatchStart::ID)
             }
             PlayPacket::BundleDelimiter => PlayEvent::Other(play_cb::BundleDelimiter::ID),
+            // Decoded and validated, but nothing in the client acts on them yet.
+            PlayPacket::DebugBlockValue(_) => PlayEvent::Other(0x1a),
+            PlayPacket::DebugChunkValue(_) => PlayEvent::Other(0x1b),
+            PlayPacket::DebugEntityValue(_) => PlayEvent::Other(0x1c),
+            PlayPacket::DebugEvent(_) => PlayEvent::Other(0x1d),
+            PlayPacket::DebugSample(_) => PlayEvent::Other(0x1e),
+            PlayPacket::GameTestHighlightPos(_) => PlayEvent::Other(0x27),
+            PlayPacket::TagQuery(_) => PlayEvent::Other(0x79),
+            PlayPacket::TestInstanceBlockStatus(_) => PlayEvent::Other(0x7c),
+            PlayPacket::ProjectilePower(_) => PlayEvent::Other(0x85),
+            PlayPacket::CustomReportDetails(_) => PlayEvent::Other(0x86),
             PlayPacket::Other(id) => PlayEvent::Other(id),
         })
     }

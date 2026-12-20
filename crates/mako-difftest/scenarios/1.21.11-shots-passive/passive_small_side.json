@@ -1,0 +1,50 @@
+{
+ "name": "passive_small_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:bee -2.5 4.0 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:parrot -1.2999999999999998 4.0 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Variant:0}",
+    "summon minecraft:parrot -0.09999999999999998 4.0 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Variant:3}",
+    "summon minecraft:bat 1.1 4.0 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:allay 2.3 4.0 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:tadpole 3.5 4.0 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

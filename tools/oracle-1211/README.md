@@ -67,6 +67,14 @@ Same skeleton as oracle-189, with modern block states:
   `"ench": [{"id": "minecraft:riptide", "level": 1}]` applied through
   `ItemStack.enchant`.
 - Status effects use named ids: `"effect": "minecraft:speed"`.
+- `attributes` (scenario level) adds transient modifiers to the player before the run, so the
+  recorded start state carries them: `[{"name": "block_break_speed", "uuid": "a1", "amount": 1.0,
+  "operation": "add_value"}]`. Names: `block_break_speed`, `mining_efficiency`,
+  `submerged_mining_speed` and the ones an `events[].attribute` takes. Operations: `add_value`,
+  `add_multiplied_base`, `add_multiplied_total`.
+- `events[].server_block` may carry `"silent": true`: the integrated server changes the block
+  without telling the client, so the client keeps showing the old state until its own prediction
+  is corrected (a refused break or placement; record it with `received_wire`).
 - `steps[].keys` are the same `WASDJNRLCUVM` letters as oracle-189
   (W forward, S back, A left, D right, J jump, N sneak, R sprint, L attack-held,
   C attack-click, U use-held, V use-click, M pick-block). A step may instead
@@ -228,3 +236,7 @@ It prints a per-region difference table and writes side-by-side PNGs to the giti
 `oracle-compare/`. Known gaps: our hosted world is not the oracle's stone platform (compare HUD
 regions, not the world), our hosted server fills the hotbar with its own kit, and the 1.21.11 client
 does not draw titles yet.
+
+## Data packs in the world
+
+A folder `datapack/<name>` next to the scenario files is copied into the world's `datapacks` folder after the world opens, found with `/reload` and turned on with `/datapack enable "file/<name>"` (the run waits about 10 s for both). Used by `1.21.11-shots-ui3` to give the real server its own advancement trees (the pack replaces the vanilla roots with display-less ones). The server lays the tree out itself and orders siblings by hash, so use chains.

@@ -1,0 +1,163 @@
+{
+ "name": "compass_spawn",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set noon"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "setworldspawn 0 4 20"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "setworldspawn 20 4 20"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "setworldspawn 20 4 0"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "setworldspawn 20 4 -20"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "setworldspawn 0 4 -20"
+   ]
+  },
+  {
+   "tick": 302,
+   "commands": [
+    "setworldspawn -20 4 -20"
+   ]
+  },
+  {
+   "tick": 362,
+   "commands": [
+    "setworldspawn -20 4 0"
+   ]
+  },
+  {
+   "tick": 422,
+   "commands": [
+    "setworldspawn -20 4 20"
+   ]
+  },
+  {
+   "tick": 482,
+   "commands": [
+    "setworldspawn 0 4 2"
+   ]
+  },
+  {
+   "tick": 542,
+   "commands": [
+    "setworldspawn 3 4 3"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s1"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s4"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s5"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s6"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s7"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s8"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s9"
+  }
+ ]
+}

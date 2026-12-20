@@ -4,7 +4,7 @@
 //! sounds, language and fonts are read through [`mako_assets::VersionJar`] and
 //! [`mako_assets::AssetStore`], which ask the stack first.
 
-use mako_assets::{MinecraftDir, ResourcePack};
+use mako_assets::{AssetStore, MinecraftDir, ResourcePack};
 use mako_client_base::game_options::GameOptions;
 use mako_client_base::server_packs;
 
@@ -30,18 +30,47 @@ pub fn option_entry(name: &str) -> String {
     name.to_string()
 }
 
-/// The enabled packs from the folder, bottom to top. A pack that cannot be opened is skipped.
+/// The `options.txt` ids of the packs the game carries as zips in its asset index.
+pub const BUILTIN_IDS: [&str; 2] = ["high_contrast", "programmer_art"];
+
+/// The game version whose asset index holds the built-in pack zips.
+const GAME_VERSION: &str = "1.21.11";
+
+/// A pack the game carries (`high_contrast`, `programmer_art`), read from its asset index.
+pub fn builtin_pack(store: &AssetStore, id: &str) -> Option<ResourcePack> {
+    if !BUILTIN_IDS.contains(&id) {
+        return None;
+    }
+    let bytes = store
+        .read(&format!("minecraft/resourcepacks/{id}.zip"))
+        .ok()?;
+    ResourcePack::from_zip(id.to_string(), bytes).ok()
+}
+
+/// The enabled packs, bottom to top: folder packs and the game's own optional packs. A pack
+/// that cannot be opened is skipped.
 pub fn local_stack(dir: &MinecraftDir, options: &GameOptions) -> Vec<ResourcePack> {
     let folder = dir.resource_pack_dir();
+    let mut store = None;
     options
         .resource_packs
         .iter()
         .filter_map(|entry| entry_name(entry))
-        .filter_map(|name| match ResourcePack::open(&folder.join(name)) {
-            Ok(pack) => Some(pack),
-            Err(error) => {
-                log::warn!("resource pack {name} is not used: {error}");
-                None
+        .filter_map(|name| {
+            if BUILTIN_IDS.contains(&name) && !folder.join(name).exists() {
+                let store = store.get_or_insert_with(|| {
+                    dir.asset_index_for_version(GAME_VERSION)
+                        .ok()
+                        .and_then(|index| dir.asset_store(&index).ok())
+                });
+                return store.as_ref().and_then(|store| builtin_pack(store, name));
+            }
+            match ResourcePack::open(&folder.join(name)) {
+                Ok(pack) => Some(pack),
+                Err(error) => {
+                    log::warn!("resource pack {name} is not used: {error}");
+                    None
+                }
             }
         })
         .collect()
@@ -59,7 +88,7 @@ pub fn current_stack() -> Vec<ResourcePack> {
     let Ok(dir) = MinecraftDir::locate() else {
         return server_packs::active();
     };
-    let options = GameOptions::load(crate::wheel::options_path().as_deref());
+    let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
     full_stack(&dir, &options)
 }
 

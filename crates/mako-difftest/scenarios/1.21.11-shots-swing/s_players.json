@@ -1,0 +1,144 @@
+{
+ "name": "s_players",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    12,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    8,
+    -6
+   ],
+   "to": [
+    12,
+    8,
+    12
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Sw",
+    "count": 2,
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "tp Sw01 -1.5 4 4 180 0",
+    "tp Sw02 1.5 4 4 180 0"
+   ]
+  },
+  {
+   "tick": 30,
+   "server_swing": {
+    "tag": "bot",
+    "hand": "main"
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m7"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m8"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m9"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m10"
+  }
+ ]
+}

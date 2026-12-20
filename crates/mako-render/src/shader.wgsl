@@ -199,7 +199,11 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.rel = world - frame.eye.xyz;
     out.uv0 = mix(r0.xy, r0.zw, cuv);
     out.uv1 = mix(r1.xy, r1.zw, cuv);
-    out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face));
+    // Boss bar darkening: the terrain's light is multiplied by (0.85, 0.73, 0.73) at full strength,
+    // fitted on the real client's wither frames. The amount rides in the origin's fourth lane.
+    let boss = bitcast<f32>(frame.origin.w);
+    out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face))
+        * mix(vec3<f32>(1.0), vec3<f32>(0.85, 0.73, 0.73), boss);
     out.tint = palette_tint(bitcast<u32>(section.w), tint_index);
     out.overlay = select(0.0, 1.0, overlay_tile != 0u);
     // Model quads are one-sided like the vanilla block models: the back is culled.

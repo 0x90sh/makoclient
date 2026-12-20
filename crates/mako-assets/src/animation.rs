@@ -150,7 +150,10 @@ struct Playing {
     animation: TileAnimation,
     position: usize,
     ticks: u32,
+    always: bool,
 }
+
+const ALWAYS_ANIMATED: [&str; 2] = ["fire_layer_0", "fire_layer_1"];
 
 const TICKS_PER_SECOND: f64 = 20.0;
 const MAX_BACKLOG_TICKS: f64 = 4.0;
@@ -172,6 +175,7 @@ impl Animator {
             playing: animations
                 .into_iter()
                 .map(|animation| Playing {
+                    always: ALWAYS_ANIMATED.contains(&animation.name.as_str()),
                     animation,
                     position: 0,
                     ticks: 0,
@@ -190,16 +194,19 @@ impl Animator {
         self.playing.len()
     }
 
-    pub fn advance(&mut self, seconds: f64, mut update: impl FnMut(TileUpdate<'_>)) {
+    pub fn advance(&mut self, seconds: f64, all: bool, mut update: impl FnMut(TileUpdate<'_>)) {
         self.clock = (self.clock + seconds.max(0.0) * TICKS_PER_SECOND).min(MAX_BACKLOG_TICKS);
         while self.clock >= 1.0 {
             self.clock -= 1.0;
-            self.tick(&mut update);
+            self.tick(all, &mut update);
         }
     }
 
-    fn tick(&mut self, mut update: impl FnMut(TileUpdate<'_>)) {
+    fn tick(&mut self, all: bool, mut update: impl FnMut(TileUpdate<'_>)) {
         for playing in &mut self.playing {
+            if !all && !playing.always {
+                continue;
+            }
             let animation = &playing.animation;
             let (frame, time) = animation.sequence[playing.position];
             playing.ticks += 1;
@@ -285,7 +292,7 @@ mod tests {
         (0..ticks)
             .map(|_| {
                 let mut seen = None;
-                animator.tick(|u| seen = Some(u.rgba[0]));
+                animator.tick(true, |u| seen = Some(u.rgba[0]));
                 seen
             })
             .collect()
@@ -376,7 +383,7 @@ mod tests {
         let mut animator = Animator::new(vec![animation]);
         let advance = |animator: &mut Animator, seconds: f64| {
             let mut n = 0;
-            animator.advance(seconds, |_| n += 1);
+            animator.advance(seconds, true, |_| n += 1);
             n
         };
         assert_eq!(advance(&mut animator, 0.03), 0);
@@ -391,7 +398,22 @@ mod tests {
         let animation = build(&atlas(), "t", &strip(3), json).unwrap();
         let mut animator = Animator::new(vec![animation]);
         let mut n = 0;
-        animator.advance(10.0, |_| n += 1);
+        animator.advance(10.0, true, |_| n += 1);
         assert_eq!(n, MAX_BACKLOG_TICKS as usize);
+    }
+
+    #[test]
+    fn only_fire_moves_when_the_rest_is_switched_off() {
+        let json = br#"{"animation":{}}"#;
+        let mut fire = build(&atlas(), "t", &strip(3), json).unwrap();
+        fire.name = "fire_layer_0".to_owned();
+        let water = build(&atlas(), "t", &strip(3), json).unwrap();
+        let mut animator = Animator::new(vec![fire, water]);
+        let mut names = Vec::new();
+        animator.advance(0.05, false, |u| names.push((u.x, u.y)));
+        assert_eq!(names.len(), 1);
+        let mut all = 0;
+        animator.advance(0.05, true, |_| all += 1);
+        assert_eq!(all, 2);
     }
 }

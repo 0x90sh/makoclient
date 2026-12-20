@@ -32,7 +32,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, Projectile, ProjectileKind, ServerState,
+    Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Projectile, ProjectileKind,
+    ServerState,
 };
 use serde_json::Value;
 
@@ -157,6 +158,34 @@ impl CollisionWorld for Arena {
     fn is_loaded(&self, _: i32, _: i32) -> bool {
         true
     }
+
+    /// Water the real server let spread: a source spreads over a solid floor, one level less deep
+    /// per block, up to 7 blocks (`level` 1 to 7); the recorded potion, snowball and arrow were
+    /// pushed by that flowing water where the pool meets the floor.
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        match self.at(x, y, z) {
+            Some(true) => return FluidState::SOURCE,
+            Some(false) => return FluidState::NONE,
+            None => {}
+        }
+        if self.at(x, y - 1, z) != Some(false) {
+            return FluidState::NONE;
+        }
+        let mut level = 8;
+        for (f, t, water) in &self.boxes {
+            if !water || y < f[1] || y > t[1] {
+                continue;
+            }
+            let out = |v: i32, lo: i32, hi: i32| (lo - v).max(v - hi).max(0);
+            let distance = out(x, f[0], t[0]) + out(z, f[2], t[2]);
+            level = level.min(distance);
+        }
+        if (1..=7).contains(&level) {
+            FluidState::from_level(level as u8)
+        } else {
+            FluidState::NONE
+        }
+    }
 }
 
 /// What the recording says about one projectile on one tick.
@@ -244,8 +273,6 @@ struct Flight {
     worst_return: f64,
     /// Ticks where the entity stepped 0 or 2 times instead of once.
     irregular: usize,
-    /// The tick (and error) at which the projectile first met water, for water scenarios.
-    water_entry: Option<(usize, f64)>,
     /// Ticks the server's position replaced ours.
     synced: Vec<usize>,
     /// First tick (relative to the spawn tick) we stopped or stuck on, and the real one.
@@ -267,7 +294,6 @@ const EVENTS: [&str; 2] = ["recv_damage_event", "recv_remove_entities"];
 fn fly(name: &str) -> Result<Vec<Flight>> {
     let ticks = trace(name)?;
     let arena = Arena::load(name)?;
-    let water = arena.boxes.iter().any(|b| b.2);
     let mut out = Vec::new();
     for (_, (type_name, life)) in lives(&ticks)? {
         let Some(kind) = ProjectileKind::of_entity(&type_name) else {
@@ -348,13 +374,6 @@ fn fly(name: &str) -> Result<Vec<Flight>> {
                 }
                 flight.synced.push(relative);
                 p.sync(state(now));
-            } else if error > FLIGHT && !returning && water && !flight.water_entry.is_some() {
-                // The tick the projectile first meets the water: the real entity's motion shows
-                // an extra 0.99 factor (z 1.4264 to 1.3981, 0.9802, on the tick before its
-                // first 0.8) that no formula of ours reproduces yet; we take its state here and
-                // the water ticks after it must match to 1e-8.
-                flight.water_entry = Some((relative, error));
-                p.sync(state(now));
             } else {
                 let tolerance = if returning { RETURN } else { FLIGHT };
                 if error > tolerance {
@@ -383,7 +402,7 @@ fn report(name: &str) -> Result<Vec<Flight>> {
     let flights = fly(name)?;
     for f in &flights {
         println!(
-            "{name}: {} {} ticks, free {:.2e}, sync {:.2e} (in flight {:.2e}) at {:?}, return {:.2e}, irregular {}, stuck ours {:?} real {:?}, water entry {:?}, over tolerance {:?}",
+            "{name}: {} {} ticks, free {:.2e}, sync {:.2e} (in flight {:.2e}) at {:?}, return {:.2e}, irregular {}, stuck ours {:?} real {:?}, over tolerance {:?}",
             f.kind,
             f.ticks,
             f.worst_free,
@@ -394,7 +413,6 @@ fn report(name: &str) -> Result<Vec<Flight>> {
             f.irregular,
             f.ours_stuck,
             f.real_stuck,
-            f.water_entry,
             f.failures
         );
     }

@@ -1,0 +1,217 @@
+{
+ "harness_gamma": 0.5,
+ "name": "tab_scores",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "scoreboard objectives remove kills",
+  "scoreboard objectives remove hp",
+  "gamerule showDeathMessages true"
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": "",
+   "tab": true,
+   "screenshot": "a"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "tab": true,
+   "screenshot": "b"
+  },
+  {
+   "ticks": 34,
+   "keys": "",
+   "tab": true,
+   "screenshot": "c"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "tab": true,
+   "screenshot": "d"
+  },
+  {
+   "ticks": 42,
+   "keys": "",
+   "tab": true,
+   "screenshot": "e"
+  }
+ ],
+ "tab_state": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "gamerule showDeathMessages false",
+    "scoreboard objectives add kills dummy {\"text\":\"kills\"}",
+    "scoreboard objectives setdisplay list kills"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Sc",
+    "count": 30,
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp @a[tag=bot] 0 -60 300 0 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "server_tab_list": {
+    "header": "Scores",
+    "footer": ""
+   }
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "scoreboard players set Sc01 kills 0",
+    "scoreboard players set Sc02 kills 5",
+    "scoreboard players set Sc03 kills 12",
+    "scoreboard players set Sc04 kills 99",
+    "scoreboard players set Sc05 kills 1234",
+    "scoreboard players set Sc06 kills -3",
+    "scoreboard players set Sc07 kills 7",
+    "scoreboard players set Sc08 kills 40",
+    "scoreboard players set Sc09 kills 100",
+    "scoreboard players set Sc10 kills 31",
+    "scoreboard players set Sc11 kills 2",
+    "scoreboard players set Sc12 kills 8",
+    "scoreboard players set Sc13 kills 15",
+    "scoreboard players set Sc14 kills 64",
+    "scoreboard players set Sc15 kills 500",
+    "scoreboard players set Sc16 kills 3",
+    "scoreboard players set Sc17 kills 9",
+    "scoreboard players set Sc18 kills 27",
+    "scoreboard players set Sc19 kills 81",
+    "scoreboard players set Sc20 kills 243",
+    "scoreboard players set Sc21 kills 1",
+    "scoreboard players set Sc22 kills 4",
+    "scoreboard players set Sc23 kills 6",
+    "scoreboard players set Sc24 kills 10",
+    "scoreboard players set Sc25 kills 11",
+    "scoreboard players set Sc26 kills 13",
+    "scoreboard players set Sc27 kills 14",
+    "scoreboard players set Sc28 kills 16",
+    "scoreboard players set Sc29 kills 17",
+    "scoreboard players set Sc30 kills 18"
+   ]
+  },
+  {
+   "tick": 266,
+   "commands": [
+    "scoreboard players display numberformat Sc02 kills blank",
+    "scoreboard players display numberformat Sc03 kills fixed {\"text\":\"Gold\",\"color\":\"gold\"}",
+    "scoreboard players display numberformat Sc04 kills styled {\"color\":\"red\",\"bold\":true}",
+    "scoreboard players display name Sc05 kills {\"text\":\"Fives\",\"color\":\"green\"}",
+    "scoreboard players display numberformat Sc25 kills fixed {\"text\":\"X\"}"
+   ]
+  },
+  {
+   "tick": 296,
+   "commands": [
+    "scoreboard objectives add hp dummy {\"text\":\"hp\"}",
+    "scoreboard objectives modify hp rendertype hearts",
+    "scoreboard objectives setdisplay list hp"
+   ]
+  },
+  {
+   "tick": 298,
+   "commands": [
+    "scoreboard players set Sc01 hp 0",
+    "scoreboard players set Sc02 hp 1",
+    "scoreboard players set Sc03 hp 2",
+    "scoreboard players set Sc04 hp 3",
+    "scoreboard players set Sc05 hp 5",
+    "scoreboard players set Sc06 hp 7",
+    "scoreboard players set Sc07 hp 9",
+    "scoreboard players set Sc08 hp 10",
+    "scoreboard players set Sc09 hp 11",
+    "scoreboard players set Sc10 hp 13",
+    "scoreboard players set Sc11 hp 15",
+    "scoreboard players set Sc12 hp 17",
+    "scoreboard players set Sc13 hp 19",
+    "scoreboard players set Sc14 hp 20",
+    "scoreboard players set Sc15 hp 21",
+    "scoreboard players set Sc16 hp 22",
+    "scoreboard players set Sc17 hp 25",
+    "scoreboard players set Sc18 hp 30",
+    "scoreboard players set Sc19 hp 0",
+    "scoreboard players set Sc20 hp 4",
+    "scoreboard players set Sc21 hp 6",
+    "scoreboard players set Sc22 hp 8",
+    "scoreboard players set Sc23 hp 12",
+    "scoreboard players set Sc24 hp 14",
+    "scoreboard players set Sc25 hp 16",
+    "scoreboard players set Sc26 hp 18",
+    "scoreboard players set Sc27 hp 20",
+    "scoreboard players set Sc28 hp 20",
+    "scoreboard players set Sc29 hp 1",
+    "scoreboard players set Sc30 hp 19"
+   ]
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "scoreboard players display numberformat Sc03 hp blank",
+    "scoreboard players display numberformat Sc04 hp fixed {\"text\":\"7\"}"
+   ]
+  },
+  {
+   "tick": 368,
+   "commands": [
+    "scoreboard objectives modify hp displayname {\"text\":\"Life\"}",
+    "scoreboard players set Sc01 hp 23",
+    "scoreboard players set Sc02 hp 24",
+    "scoreboard players set Sc03 hp 26",
+    "scoreboard players set Sc04 hp 27",
+    "scoreboard players set Sc05 hp 28",
+    "scoreboard players set Sc06 hp 29",
+    "scoreboard players set Sc07 hp 31",
+    "scoreboard players set Sc08 hp 32",
+    "scoreboard players set Sc09 hp 34",
+    "scoreboard players set Sc10 hp 36",
+    "scoreboard players set Sc11 hp 38",
+    "scoreboard players set Sc12 hp 40",
+    "scoreboard players set Sc13 hp 44",
+    "scoreboard players set Sc14 hp 50",
+    "scoreboard players set Sc15 hp 64",
+    "scoreboard players set Sc16 hp 100",
+    "scoreboard players set Sc17 hp -5",
+    "scoreboard players set Sc18 hp 3",
+    "scoreboard players set Sc19 hp 0",
+    "scoreboard players set Sc20 hp 12"
+   ]
+  }
+ ]
+}

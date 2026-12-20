@@ -1,0 +1,89 @@
+{
+  "harness_gamma": 0.5,
+ "name": "dinnerbone_nocape",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "tab": true,
+   "screenshot": "b"
+  }
+ ],
+ "tab_state": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dinnerbone",
+    "tag": "bot",
+    "hat": false
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Grumm",
+    "tag": "bot",
+    "hat": false
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bravo",
+    "tag": "bot",
+    "hat": false
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Dinnerbone -2 4 4.5 180 0",
+    "tp Grumm 0.5 4 4.5 180 0",
+    "tp Bravo 3 4 4.5 180 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "server_tab_list": {
+    "header": "No cape",
+    "footer": ""
+   }
+  }
+ ],
+ "entity_state": true
+}

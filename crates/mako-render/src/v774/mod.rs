@@ -1,5 +1,6 @@
 pub mod biome_tint;
 pub mod block_entities;
+pub mod dev_pose;
 pub mod entities;
 pub mod flames;
 pub mod hand;
@@ -7,20 +8,25 @@ pub mod hanging;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;
+pub mod passive_models;
+mod passive_more;
 pub mod projectiles;
+pub mod vehicles;
 
 pub use entities::{
-    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, SHEET_SIZE, SHEET_SLOTS,
-    glint_scroll, sheet_uv,
+    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, SHEET_HEIGHT,
+    SHEET_SIZE, SHEET_SLOTS, glint_scroll, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{DEFAULT_BIOME_BLEND, MesherV774, mesh_column, tint_rgb};
 pub use mob_models::{
-    ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, MAX_PARTS, MOB_MODELS, MobModel,
-    MobPart, MobPose, MobQuad, PartAnim, VILLAGER_TEX_SIZE, build_quads, mob_model,
+    ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, MAX_PARTS, MOB_MODELS,
+    MobModel, MobPart, MobPose, MobQuad, PartAnim, VILLAGER_TEX_SIZE, build_quads, mob_model,
     villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
+pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};
 pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, shake_tilt, trident_quads,
 };
+pub use vehicles::{VEHICLE_MODELS, VehiclePose, is_vehicle, pose_vehicle, vehicle_model};

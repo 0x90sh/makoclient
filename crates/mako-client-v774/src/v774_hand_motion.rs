@@ -211,6 +211,15 @@ impl HandMotion {
         }
     }
 
+    /// The off hand for a frame: how far it is lowered and the item that is drawn.
+    pub fn off_frame(&self, partial: f32) -> HandFrame<'_> {
+        HandFrame {
+            lowered: self.off.lowered(partial),
+            sway: [0.0; 2],
+            visible: &self.off.visible,
+        }
+    }
+
     /// The off hand height as raised share, for traces.
     pub fn off_height(&self, partial: f32) -> f32 {
         1.0 - self.off.lowered(partial)

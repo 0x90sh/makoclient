@@ -1,0 +1,24 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:gold_ingot"
+  },
+  "title": {
+   "text": "Iron Thing"
+  },
+  "description": {
+   "text": "Do the first thing"
+  },
+  "frame": "task",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 0,
+  "y": 0
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "mako:four/c"
+}

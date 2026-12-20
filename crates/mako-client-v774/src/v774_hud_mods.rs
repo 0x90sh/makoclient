@@ -4,29 +4,35 @@
 //! The widgets, their settings and their saved positions are the ones the
 //! 1.8.9 client uses (`hud_mods`, `mods.json`), so a layout made in one version
 //! shows the same in the other. Widgets that read 1.8.9 items or the 1.8.9
-//! server HUD (armour, potions, item counter, block info, inventory, paper
-//! doll, the server's boss bar and sidebar) stay off here until they read
-//! 1.21.11 data; 1.21.11 draws its own boss bars and sidebar.
+//! server HUD (the paper doll, the server's boss bar and sidebar) stay off
+//! here; 1.21.11 draws its own boss bars and sidebar. The armour, item
+//! counter, inventory and block info widgets read the 1.21.11 inventory
+//! slots, the jar's item registry (`max_damage`) and the stack's `damage` and
+//! `max_damage` components.
 
 use std::time::{Duration, Instant};
 
 use mako_assets::{GuiAtlas, Image, ItemModels};
 use mako_protocol::play::ClientPacket;
 use mako_protocol::v774::play::serverbound::PluginMessage;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::Ui;
 use mako_world::Inventory;
+use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups};
 
 use crate::chat::Translations;
 use crate::font::BitmapFont;
-use crate::hud_mods::{self, HudFrame, Keys, PotionLine, SprintState};
+use crate::hud_mods::{
+    self, HudFrame, Keys, ModernItems, ModernStack, PotionLine, SprintState, modern_counter_item,
+};
 use crate::items::ItemIcons;
 use crate::mods::Mods;
-use crate::v774_hud::{effect_icon, effect_src};
+use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src};
 use crate::v774_player::ActiveEffect;
 use crate::widgets::Rect;
 
 /// The widgets that work from 1.21.11 data.
-pub const SUPPORTED: [&str; 15] = [
+pub const SUPPORTED: [&str; 19] = [
     mako_mods::KEYSTROKES,
     mako_mods::CPS,
     mako_mods::FPS,
@@ -42,6 +48,10 @@ pub const SUPPORTED: [&str; 15] = [
     mako_mods::MEMORY,
     mako_mods::SPEEDOMETER,
     mako_mods::POTION_STATUS,
+    mako_mods::ARMOR_STATUS,
+    mako_mods::ITEM_COUNTER,
+    mako_mods::INVENTORY_HUD,
+    mako_mods::BLOCK_INFO,
 ];
 
 /// The effects the potion widget can name, in 1.8.9 id order (Minecraft
@@ -133,6 +143,7 @@ pub struct ModHud {
     attack_held: bool,
     use_held: bool,
     potions: Vec<PotionLine>,
+    modern: ModernItems,
 }
 
 fn empty_items() -> ItemIcons {
@@ -163,6 +174,7 @@ impl ModHud {
             attack_held: false,
             use_held: false,
             potions: Vec::new(),
+            modern: ModernItems::default(),
         }
     }
 
@@ -234,6 +246,41 @@ impl ModHud {
         }
     }
 
+    /// Refreshes what the item widgets show from the player's inventory, when one of them is
+    /// on. `icons` are the menu icons of this frame, `target` the block under the crosshair
+    /// (its registry name and translated name).
+    pub fn update_items(
+        &mut self,
+        inventory: &InventoryState,
+        lookups: &RegistryLookups,
+        registry: &ItemRegistry,
+        icons: &[SlotIcon],
+        resolve: IconResolver,
+        target: Option<(&str, &str)>,
+    ) {
+        let wanted = [
+            mako_mods::ARMOR_STATUS,
+            mako_mods::ITEM_COUNTER,
+            mako_mods::INVENTORY_HUD,
+            mako_mods::BLOCK_INFO,
+        ]
+        .into_iter()
+        .any(|id| self.mods.active(id));
+        if !wanted {
+            return;
+        }
+        fill_items(
+            &mut self.modern,
+            inventory,
+            lookups,
+            registry,
+            icons,
+            modern_counter_item(&self.mods.config),
+            resolve,
+            target,
+        );
+    }
+
     pub fn wants_ping(&self) -> bool {
         self.mods.active(mako_mods::PING)
     }
@@ -280,6 +327,7 @@ impl ModHud {
             saturation: input.saturation,
             action_bar: None,
             doll: false,
+            modern: Some(&self.modern),
             sample: false,
         };
         let mods = &self.mods;
@@ -290,6 +338,100 @@ impl ModHud {
             &frame,
             &mut self.layout,
         );
+    }
+}
+
+/// First menu slot of the armour pieces (head, chest, legs, feet), of the main inventory and
+/// of the hotbar in the player menu, and the slot after the hotbar (the off hand).
+const MENU_ARMOUR: usize = 5;
+const MENU_MAIN: usize = 9;
+const MENU_HOTBAR: usize = 36;
+const MENU_OFFHAND: usize = 45;
+
+/// A slot as a widget stack: the menu icon plus the stack's damage and its max damage (the
+/// `max_damage` component of the stack, else the item's own from the registry).
+pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> ModernStack {
+    if slot.is_empty() || icon.is_empty() {
+        return ModernStack::EMPTY;
+    }
+    let mut max = u16::try_from(slot.item_id)
+        .ok()
+        .and_then(|id| registry.item(id))
+        .map_or(0, |entry| entry.max_damage);
+    let mut damage = 0;
+    for component in &slot.added {
+        match component {
+            DataComponent::MaxDamage(value) => max = *value,
+            DataComponent::Damage(value) => damage = *value,
+            _ => {}
+        }
+    }
+    ModernStack {
+        icon: icon.slot,
+        rgb: icon.rgb,
+        count: icon.count,
+        damage: damage.clamp(0, max.max(0)),
+        max_damage: max.max(0),
+    }
+}
+
+/// Copies the widgets' view of the inventory into `out` without allocating.
+#[allow(clippy::too_many_arguments)]
+pub fn fill_items(
+    out: &mut ModernItems,
+    inventory: &InventoryState,
+    lookups: &RegistryLookups,
+    registry: &ItemRegistry,
+    icons: &[SlotIcon],
+    counted: &str,
+    resolve: IconResolver,
+    target: Option<(&str, &str)>,
+) {
+    let slots = &inventory.player_slots;
+    let stack_at = |menu: usize| match (slots.get(menu), icons.get(menu)) {
+        (Some(slot), Some(icon)) => modern_stack(slot, *icon, registry),
+        _ => ModernStack::EMPTY,
+    };
+    for (i, stack) in out.armor.iter_mut().enumerate() {
+        *stack = stack_at(MENU_ARMOUR + i);
+    }
+    for (i, stack) in out.main.iter_mut().enumerate() {
+        *stack = stack_at(MENU_MAIN + i);
+    }
+    out.held = stack_at(MENU_HOTBAR + usize::from(inventory.held_slot).min(8));
+    let mut total = 0;
+    for menu in (MENU_MAIN..=MENU_OFFHAND).chain(std::iter::once(MENU_ARMOUR)) {
+        if let Some(slot) = slots.get(menu).filter(|slot| !slot.is_empty())
+            && lookups.item_name(slot.item_id) == Some(counted)
+        {
+            total += slot.count;
+        }
+    }
+    out.counted = total;
+    let slot = resolve(counted);
+    out.counter = ModernStack {
+        icon: slot,
+        rgb: 0x808080,
+        count: 1,
+        damage: 0,
+        max_damage: 0,
+    };
+    match target {
+        Some((name, text)) => {
+            out.block.present = true;
+            out.block.stack = ModernStack {
+                icon: resolve(name),
+                rgb: 0x808080,
+                count: 1,
+                damage: 0,
+                max_damage: 0,
+            };
+            if out.block_name != text {
+                out.block_name.clear();
+                out.block_name.push_str(text);
+            }
+        }
+        None => out.block.present = false,
     }
 }
 
@@ -306,17 +448,36 @@ pub fn sprint_state(toggled: bool, sprinting: bool, sneaking: bool) -> SprintSta
     }
 }
 
+/// Whether the Zoom mod's key (or mouse button) `code` was pressed or released, with `held`
+/// telling which other codes are down for key combinations. Same rule as the 1.8.9 client.
+pub fn zoom_key_hit(
+    mods: &Mods,
+    code: Option<i32>,
+    pressed: bool,
+    held: impl Fn(i32) -> bool,
+) -> bool {
+    let bind = mods.config.key(mako_mods::ZOOM, "key");
+    match code {
+        Some(code) if pressed => bind.pressed(code, held),
+        Some(code) => !bind.is_empty() && code == bind.trigger(),
+        None => false,
+    }
+}
+
+/// Zoom with the "Hide hand" setting on hides the first-person hand while the key is held.
+pub fn zoom_hides_hand(mods: &Mods) -> bool {
+    mods.zoom.is_held() && mods.config.flag(mako_mods::ZOOM, "hide_hand")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const PLAYER_MENU_SLOTS_TEST: usize = 46;
+
     #[test]
     fn item_and_server_widgets_stay_off() {
         for id in [
-            mako_mods::ARMOR_STATUS,
-            mako_mods::ITEM_COUNTER,
-            mako_mods::BLOCK_INFO,
-            mako_mods::INVENTORY_HUD,
             mako_mods::PAPER_DOLL,
             mako_mods::BOSS_BAR,
             mako_mods::SCOREBOARD,
@@ -326,6 +487,108 @@ mod tests {
         }
         assert!(supported(mako_mods::KEYSTROKES));
         assert!(supported(mako_mods::CPS));
+    }
+
+    const REPORT: &[u8] = br#"{
+        "minecraft:diamond_pickaxe": {"components": {"minecraft:max_damage": 1561}},
+        "minecraft:iron_chestplate": {"components": {"minecraft:max_damage": 240}},
+        "minecraft:arrow": {"components": {"minecraft:max_stack_size": 64}}
+    }"#;
+
+    fn slot(item_id: i32, count: i32, added: Vec<DataComponent>) -> Slot {
+        Slot {
+            count,
+            item_id,
+            added,
+            removed: Vec::new(),
+        }
+    }
+
+    fn icon(count: i32) -> SlotIcon {
+        SlotIcon {
+            rgb: 0x123456,
+            count,
+            slot: Some(3),
+            glint: false,
+        }
+    }
+
+    #[test]
+    fn a_stack_takes_its_max_damage_from_the_item_or_its_own_component() {
+        let registry = ItemRegistry::from_items_report(REPORT).unwrap();
+        let worn = slot(1, 1, vec![DataComponent::Damage(400)]);
+        let stack = modern_stack(&worn, icon(1), &registry);
+        assert_eq!((stack.damage, stack.max_damage), (400, 1561));
+        let custom = slot(
+            1,
+            1,
+            vec![DataComponent::MaxDamage(100), DataComponent::Damage(500)],
+        );
+        let stack = modern_stack(&custom, icon(1), &registry);
+        assert_eq!((stack.damage, stack.max_damage), (100, 100));
+        let plain = modern_stack(&slot(0, 5, vec![]), icon(5), &registry);
+        assert_eq!(
+            (plain.count, plain.max_damage, plain.durable()),
+            (5, 0, false)
+        );
+        assert!(modern_stack(&Slot::empty(), SlotIcon::EMPTY, &registry).is_empty());
+    }
+
+    #[test]
+    fn the_widgets_read_armour_inventory_counter_and_the_block() {
+        let registry = ItemRegistry::from_items_report(REPORT).unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:item",
+            &[
+                "minecraft:arrow".into(),
+                "minecraft:diamond_pickaxe".into(),
+                "minecraft:iron_chestplate".into(),
+            ],
+        );
+        let mut inventory = InventoryState::default();
+        inventory
+            .player_slots
+            .resize(PLAYER_MENU_SLOTS_TEST, Slot::empty());
+        let mut icons = vec![SlotIcon::EMPTY; PLAYER_MENU_SLOTS_TEST];
+        inventory.player_slots[6] = slot(2, 1, vec![DataComponent::Damage(40)]);
+        icons[6] = icon(1);
+        inventory.player_slots[10] = slot(0, 20, vec![]);
+        icons[10] = icon(20);
+        inventory.player_slots[38] = slot(1, 1, vec![]);
+        icons[38] = icon(1);
+        inventory.held_slot = 2;
+        let mut out = ModernItems::default();
+        fill_items(
+            &mut out,
+            &inventory,
+            &lookups,
+            &registry,
+            &icons,
+            "minecraft:arrow",
+            &mut |name| (name == "minecraft:arrow").then_some(9),
+            Some(("minecraft:stone", "Stone")),
+        );
+        assert_eq!(out.armor[1].max_damage, 240);
+        assert_eq!(out.armor[1].damage, 40);
+        assert!(out.armor[0].is_empty());
+        assert_eq!(out.main[1].count, 20);
+        assert_eq!(out.held.max_damage, 1561);
+        assert_eq!(out.counter.icon, Some(9));
+        assert_eq!(out.counted, 20);
+        assert!(out.block.present);
+        assert_eq!(out.block_name, "Stone");
+        fill_items(
+            &mut out,
+            &inventory,
+            &lookups,
+            &registry,
+            &icons,
+            "minecraft:arrow",
+            &mut |_| None,
+            None,
+        );
+        assert!(!out.block.present);
     }
 
     #[test]
@@ -377,6 +640,7 @@ mod tests {
             duration,
             ambient: false,
             show_icon: true,
+            show_particles: true,
         };
         let mut lines = Vec::new();
         potion_lines(
@@ -404,5 +668,55 @@ mod tests {
         assert_eq!(sprint_state(false, true, false), SprintState::Sprinting);
         assert_eq!(sprint_state(false, false, true), SprintState::Sneaking);
         assert_eq!(sprint_state(false, false, false), SprintState::Idle);
+    }
+
+    fn zoom_mods() -> Mods {
+        let mut mods = Mods::new(mako_mods::ModConfig::default(), None);
+        mods.toggle(mako_mods::ZOOM);
+        mods
+    }
+
+    #[test]
+    fn zoom_hand_follows_the_hide_hand_setting_while_held() {
+        let mut mods = zoom_mods();
+        assert!(mods.active(mako_mods::ZOOM));
+        mods.zoom.set_held(true);
+        assert!(!zoom_hides_hand(&mods), "off by default");
+        mods.config.set_value(
+            mako_mods::ZOOM,
+            "hide_hand",
+            mako_mods::SettingValue::Bool(true),
+        );
+        assert!(zoom_hides_hand(&mods));
+        mods.zoom.set_held(false);
+        assert!(!zoom_hides_hand(&mods), "the hand comes back on release");
+    }
+
+    #[test]
+    fn zoom_key_is_c_by_default_and_matches_press_and_release() {
+        let mods = zoom_mods();
+        let c = mako_mods::keys::KEY_C;
+        assert!(zoom_key_hit(&mods, Some(c), true, |held| held == c));
+        assert!(zoom_key_hit(&mods, Some(c), false, |_| false));
+        assert!(!zoom_key_hit(&mods, Some(c + 1), true, |_| true));
+        assert!(!zoom_key_hit(&mods, None, true, |_| true));
+    }
+
+    #[test]
+    fn zoom_fov_eases_in_scrolls_and_back_out() {
+        let mut mods = zoom_mods();
+        mods.zoom.configure(&mods.config);
+        let fov = 70f32.to_radians();
+        assert_eq!(mods.zoom.apply_fov(fov, 0.1), fov);
+        mods.zoom.set_held(true);
+        let first = mods.zoom.apply_fov(fov, 0.02);
+        assert!(first < fov && first > fov * 0.35);
+        let settled = mods.zoom.apply_fov(fov, 1.0);
+        assert!((settled - fov * 0.35).abs() < 1e-5);
+        assert!(mods.zoom.scroll(1.0), "scrolling adjusts while held");
+        assert!(mods.zoom.apply_fov(fov, 1.0) < settled);
+        mods.zoom.set_held(false);
+        assert!(!mods.zoom.scroll(1.0), "the wheel goes back to the hotbar");
+        assert_eq!(mods.zoom.apply_fov(fov, 1.0), fov);
     }
 }

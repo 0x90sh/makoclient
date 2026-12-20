@@ -70,6 +70,19 @@ impl Pose {
         }
     }
 
+    /// The entity data pose id (index 6) of this pose.
+    pub const fn id(self) -> i32 {
+        match self {
+            Self::Standing => 0,
+            Self::FallFlying => 1,
+            Self::Sleeping => 2,
+            Self::Swimming => 3,
+            Self::SpinAttack => 4,
+            Self::Crouching => 5,
+            Self::Dying => 7,
+        }
+    }
+
     /// The box and eye height times the entity's scale attribute.
     pub fn scaled_dimensions(self, scale: f32) -> Dimensions {
         let dims = self.dimensions();
@@ -145,6 +158,7 @@ mod tests {
             effects: Default::default(),
             metadata: Default::default(),
             equipment: Default::default(),
+            teleports: 0,
         }
     }
 

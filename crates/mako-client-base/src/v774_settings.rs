@@ -469,6 +469,13 @@ impl ModernOptions {
         }
     }
 
+    /// Every 1.21.11-only bind is at its default.
+    pub fn binds_default(&self) -> bool {
+        ModernBind::ALL
+            .iter()
+            .all(|b| self.bind(*b) == b.default_bind())
+    }
+
     pub fn reset_binds(&mut self) {
         self.binds = std::array::from_fn(|i| ModernBind::ALL[i].default_bind());
     }
@@ -489,8 +496,8 @@ impl ModernOptions {
         let value = value.trim();
         let parsed = match setting.kind() {
             Kind::Toggle(_) => match value {
-                "true" => Some(1.0),
-                "false" => Some(0.0),
+                "true" | "1" | "1.0" => Some(1.0),
+                "false" | "0" | "0.0" => Some(0.0),
                 _ => None,
             },
             Kind::Choice { tokens, .. } => tokens

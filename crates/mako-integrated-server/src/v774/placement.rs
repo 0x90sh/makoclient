@@ -217,6 +217,70 @@ fn is_stairs(registry: &BlockRegistry, state: BlockState) -> bool {
         .is_some_and(|name| name.ends_with("_stairs"))
 }
 
+fn horizontal_named(name: &str) -> Option<Horizontal> {
+    match name {
+        "north" => Some(Horizontal::North),
+        "east" => Some(Horizontal::East),
+        "south" => Some(Horizontal::South),
+        "west" => Some(Horizontal::West),
+        _ => None,
+    }
+}
+
+/// A stairs block's facing and half, when `state` is one.
+fn stairs_facing_half(registry: &BlockRegistry, state: BlockState) -> Option<(Horizontal, &str)> {
+    if !is_stairs(registry, state) {
+        return None;
+    }
+    let facing = horizontal_named(property(registry, state, "facing")?)?;
+    Some((facing, property(registry, state, "half")?))
+}
+
+/// The shape a stair at `at` takes from its front and back neighbors. `cell` reads the
+/// world with the stair being placed already in it. Oracle matrices `stairs_front_corners`,
+/// `stairs_inner_corners` and `top_stairs_*` pin the cases; a corner is refused when the
+/// stair beside it on the same side already faces the same way.
+fn stair_shape(
+    registry: &BlockRegistry,
+    cell: &mut dyn FnMut(BlockPos) -> Option<BlockState>,
+    at: BlockPos,
+    facing: Horizontal,
+    half: &str,
+) -> &'static str {
+    let can_take = |cell: &mut dyn FnMut(BlockPos) -> Option<BlockState>, side: Horizontal| {
+        !cell(pos(at, side, 0))
+            .and_then(|state| stairs_facing_half(registry, state))
+            .is_some_and(|(f, h)| f == facing && h == half)
+    };
+    if let Some((other, other_half)) =
+        cell(pos(at, facing, 0)).and_then(|state| stairs_facing_half(registry, state))
+        && other_half == half
+        && other != facing
+        && other != facing.opposite()
+        && can_take(cell, other.opposite())
+    {
+        return if other == facing.left() {
+            "outer_left"
+        } else {
+            "outer_right"
+        };
+    }
+    if let Some((other, other_half)) =
+        cell(pos(at, facing.opposite(), 0)).and_then(|state| stairs_facing_half(registry, state))
+        && other_half == half
+        && other != facing
+        && other != facing.opposite()
+        && can_take(cell, other)
+    {
+        return if other == facing.left() {
+            "inner_left"
+        } else {
+            "inner_right"
+        };
+    }
+    "straight"
+}
+
 fn stairs(
     registry: &BlockRegistry,
     world: &mut ServerWorld,
@@ -228,41 +292,38 @@ fn stairs(
 ) -> Option<Placement> {
     let facing = player_horizontal(yaw);
     let half = vertical_half(face, cursor, "top", "bottom");
-    let mut shape = "straight";
-
-    // Oracle matrices stairs_front_corners and stairs_inner_corners pin the
-    // perpendicular-stair cases represented here.
-    let front = pos(target, facing, 0);
-    if let Some(neighbor) = world.block(front.x, front.y, front.z)
-        && is_stairs(registry, neighbor)
-        && property(registry, neighbor, "half") == Some(half)
-    {
-        match property(registry, neighbor, "facing") {
-            Some(name) if name == facing.left().name() => shape = "outer_left",
-            Some(name) if name == facing.right().name() => shape = "outer_right",
-            _ => {}
-        }
-    }
-    if shape == "straight" {
-        let back = pos(target, facing.opposite(), 0);
-        if let Some(neighbor) = world.block(back.x, back.y, back.z)
-            && is_stairs(registry, neighbor)
-            && property(registry, neighbor, "half") == Some(half)
-        {
-            match property(registry, neighbor, "facing") {
-                Some(name) if name == facing.left().name() => shape = "inner_left",
-                Some(name) if name == facing.right().name() => shape = "inner_right",
-                _ => {}
-            }
-        }
-    }
-
+    let mut read = |at: BlockPos| world.block(at.x, at.y, at.z);
+    let shape = stair_shape(registry, &mut read, target, facing, half);
     let state = state_with(
         registry,
         base,
         &[("facing", facing.name()), ("half", half), ("shape", shape)],
     )?;
-    single(registry, world, target, state)
+    let mut placement = single(registry, world, target, state)?;
+    // The stairs beside the new one take their shape again with it in place.
+    for side in HORIZONTALS {
+        let at = pos(target, side, 0);
+        let Some(neighbor) = world.block(at.x, at.y, at.z) else {
+            continue;
+        };
+        let Some((neighbor_facing, neighbor_half)) = stairs_facing_half(registry, neighbor) else {
+            continue;
+        };
+        let mut read = |cell: BlockPos| {
+            if cell == target {
+                Some(state)
+            } else {
+                world.block(cell.x, cell.y, cell.z)
+            }
+        };
+        let shape = stair_shape(registry, &mut read, at, neighbor_facing, neighbor_half);
+        if property(registry, neighbor, "shape") != Some(shape)
+            && let Some(updated) = state_with(registry, neighbor, &[("shape", shape)])
+        {
+            placement.cells.push((at, updated));
+        }
+    }
+    Some(placement)
 }
 
 // slabs_faces and slabs_merge pin the half matrix and the same-type merge
@@ -911,6 +972,29 @@ fn rail(
 /// `crates/mako-difftest/traces/1.21.11-placement` and the placement sections
 /// of the corresponding minecraft.wiki block pages.
 pub fn resolve(
+    registry: &BlockRegistry,
+    world: &mut ServerWorld,
+    base: BlockState,
+    click: PlacementClick,
+) -> Option<Placement> {
+    // A block with a `waterlogged` property placed into a water source holds the water
+    // (`waterlogged_stairs`, `waterlogged_slab`, `waterlogged_trapdoor`).
+    let target = click.target;
+    let in_source = world
+        .block(target.x, target.y, target.z)
+        .is_some_and(|old| {
+            registry.short_name(old) == Some("water")
+                && property(registry, old, "level") == Some("0")
+        });
+    let base = if in_source && property(registry, base, "waterlogged") == Some("false") {
+        state_with(registry, base, &[("waterlogged", "true")]).unwrap_or(base)
+    } else {
+        base
+    };
+    resolve_family(registry, world, base, click)
+}
+
+fn resolve_family(
     registry: &BlockRegistry,
     world: &mut ServerWorld,
     base: BlockState,

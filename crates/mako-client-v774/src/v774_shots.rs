@@ -33,10 +33,12 @@ use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientboun
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
-    DataComponent, FilterableNbt, FilterableString, Slot, WrittenBookContent,
+    ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
+    TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
 use serde_json::Value;
@@ -46,6 +48,11 @@ pub const WINDOW: (u32, u32) = (854, 480);
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
+
+/// Ends the item name of a scenario stack that lists enchantments.
+const ENCHANTED_MARK: &str = "\u{1}enchanted";
+/// Marks a stack that holds a lodestone tracker: `<item>\u{2}<dimension>|x|y|z`.
+const LODESTONE_MARK: &str = "\u{2}";
 
 const TICK: Duration = Duration::from_millis(50);
 /// Wait this long after joining so the first frames are not drawn with a half loaded world.
@@ -62,7 +69,11 @@ const EQUIPMENT_SADDLE: u8 = 7;
 /// The menu slots of the player inventory: armour head to feet, then the hotbar.
 const MENU_ARMOUR: [i16; 4] = [8, 7, 6, 5];
 const MENU_HOTBAR: i16 = 36;
+const OFFHAND_MENU: i16 = 45;
 const COLOUR_RESET: i32 = 21;
+/// The entity data index of a player's displayed skin parts.
+const PLAYER_SKIN_PARTS: u8 = 16;
+
 /// Noon, the time the oracle's world is fixed at.
 const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
@@ -72,6 +83,113 @@ const TELEPORT_ID: i32 = 9000;
 const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
 const BIOME_CELLS: usize = 64;
+
+/// The picture of the oracle's `palette` map: every colour code from 0 to 247 in 8 x 8 pixel
+/// cells, left to right and top to bottom (`createMap` in the oracle's `Oracle.java`).
+pub fn palette_colours() -> Vec<u8> {
+    (0..128 * 128)
+        .map(|i| {
+            let (x, y) = (i % 128, i / 128);
+            (((y / 8) * 16 + x / 8) % 248) as u8
+        })
+        .collect()
+}
+
+/// A map the oracle created: where it is centred, whether it tracks the player, and its markers.
+struct HarnessMap {
+    id: i32,
+    scale: i8,
+    centre: [f64; 2],
+    tracking: bool,
+    /// Not locked: the tooltip shows the scale line.
+    unlocked: bool,
+    /// (type id, world x, world z, turn in degrees)
+    markers: Vec<(i32, f64, f64, f64)>,
+}
+
+/// The id of a map marker type by the oracle's name for it (`MapDecorationTypes` constants,
+/// lower case), as in the Map Data packet.
+fn marker_type(name: &str) -> Option<i32> {
+    const COLOURS: [&str; 16] = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    if let Some(colour) = name.strip_prefix("banner_") {
+        return COLOURS
+            .iter()
+            .position(|c| *c == colour)
+            .map(|i| 10 + i as i32);
+    }
+    Some(match name {
+        "player" => 0,
+        "frame" => 1,
+        "red_marker" => 2,
+        "blue_marker" => 3,
+        "target_x" => 4,
+        "target_point" => 5,
+        "player_off_map" => 6,
+        "player_off_limits" => 7,
+        "woodland_mansion" => 8,
+        "ocean_monument" => 9,
+        "red_x" => 26,
+        _ => return None,
+    })
+}
+
+/// A marker's packet form: the half-pixel offset from the map centre and the sixteenth turn
+/// (the server's own rounding).
+fn map_icon(kind: i32, x: f64, z: f64, rotation: f64, map: &HarnessMap) -> play_cb::MapIcon {
+    let unit = f64::from(1u32 << map.scale.clamp(0, 4));
+    let half = |d: f64| ((d - 0.0) / unit * 2.0 + 0.5) as i8;
+    let turn = (rotation + if rotation < 0.0 { -8.0 } else { 8.0 }) * 16.0 / 360.0;
+    play_cb::MapIcon {
+        kind,
+        x: half(x - map.centre[0]),
+        z: half(z - map.centre[1]),
+        direction: (turn as i8 & 15) as u8,
+        name: None,
+    }
+}
+
+fn palette_map(map: &HarnessMap, player: [f64; 3], yaw: f64) -> play_cb::MapItemData {
+    let mut icons: Vec<play_cb::MapIcon> = map
+        .markers
+        .iter()
+        .map(|&(kind, x, z, rotation)| map_icon(kind, x, z, rotation, map))
+        .collect();
+    if map.tracking {
+        // The carrier's own marker comes last, so it is drawn on top.
+        icons.push(map_icon(0, player[0], player[2], yaw, map));
+    }
+    let (id, scale) = (map.id, map.scale);
+    play_cb::MapItemData {
+        map_id: id,
+        scale,
+        locked: !map.unlocked,
+        icons: Some(icons),
+        patch: Some(play_cb::MapPatch {
+            columns: 128,
+            rows: 128,
+            x: 0,
+            y: 0,
+            colors: palette_colours(),
+        }),
+    }
+}
 
 /// What the game hands the harness each frame.
 pub struct FrameContext<'a> {
@@ -89,6 +207,8 @@ pub struct Frame {
     pub tab: bool,
     /// Hold the chat input open.
     pub chat: bool,
+    /// The scenario sends whole chat packets: use the vanilla chat types in registry order.
+    pub vanilla_chat_types: bool,
     /// The hosted world is not hardcore; the oracle's hardcore run needs the hardcore hearts.
     pub hardcore: bool,
     /// Save the frame under this name once it is drawn.
@@ -96,8 +216,15 @@ pub struct Frame {
     pub done: bool,
     /// Press E, as the oracle's `ui.open = "inventory"` does.
     pub open_inventory: bool,
+    /// Press F3.
+    pub toggle_debug: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// Left clicks on the inventory or crafting screen at positions relative to its panel's
+    /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
+    pub panel_clicks: Vec<(f32, f32)>,
+    /// Clicks on an open container window, in GUI pixels of the whole screen.
+    pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -108,13 +235,43 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The camel's dash rest the real client reported for this frame (0 when it is not resting).
+    pub jump_cooldown: i64,
+    /// The real client's game time at this frame, moved to our world's height (banners wave by
+    /// block position), so the cloth is where the real one was.
+    pub game_time: Option<f64>,
+    /// The world time of the real shot, as the state file has it.
+    pub real_time: Option<f64>,
+    /// The real client's clock in milliseconds at the shot, which the item glint scrolls with.
+    pub glint_millis: Option<f64>,
+    /// The harness tick of this frame (20 a second from the first frame).
+    pub tick: u32,
+    /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
+    /// the real client does not write: a comparison puts it there).
+    pub lid_openness: Option<f32>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
+    /// The use key is held (`U`).
+    pub use_key: bool,
+    pub sneak: bool,
+    pub forward: bool,
+    /// Sprint (`R`).
+    pub sprint: bool,
+    /// Back, left and right (`S`, `A`, `D`).
+    pub strafe: [bool; 3],
+    /// F5 presses at the start of this step.
+    pub f5: u32,
 }
 
 struct Step {
     ticks: u32,
     attack: bool,
+    use_key: bool,
+    sneak: bool,
+    forward: bool,
+    sprint: bool,
+    strafe: [bool; 3],
+    f5: u32,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -125,6 +282,8 @@ struct Step {
 /// A screen the oracle opens: the player inventory, or a server side window.
 enum Screen {
     Inventory,
+    /// F3, as the oracle's `ui.open = "debug"` presses it.
+    Debug,
     Window {
         kind: i32,
         title: String,
@@ -143,6 +302,14 @@ struct Timed {
     screen: Option<Screen>,
     menu: Option<String>,
     click: Option<(f32, f32)>,
+    /// The click above is a right click.
+    click_right: bool,
+    /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
+    /// pixels (screens without a panel: advancements, books).
+    centered: bool,
+    /// `ui.mouse` `move`: the mouse goes to this spot of the open 176x166 panel (the oracle moves the
+    /// real pointer there so the frame shows the hover and tooltip).
+    hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>)>,
     commands: Vec<String>,
@@ -163,8 +330,26 @@ enum ScreenEvent {
     },
     OpenBook,
     Advancement(Value),
+    /// `harness_select_tab`: the tab the real server's last Select Advancements Tab named.
+    SelectTab(String),
+    /// `harness_slots`: `[{"slot": menu slot, "wire": hex of the real server's Set Slot packet
+    /// body}]`, the stacks the oracle's `give` commands made, byte for byte.
+    Slots(Vec<(String, String)>),
     /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
     ServerLinks(Value),
+    /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
+    /// the real client sent), decoded and shown like any other chat packet.
+    PlayerChat(String),
+    /// `harness_chat_packets`: `[{"id": n, "wire": hex}]`, whole Play packets (system chat, player
+    /// chat, disguised chat, delete chat) the real server sent, shown in order.
+    ChatPackets(Vec<(i32, String)>),
+    /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
+    PackOffer {
+        forced: bool,
+        prompt: Option<String>,
+    },
+    /// `harness_statistics`: the Award Statistics answer of a fresh player (no entries).
+    Statistics,
 }
 
 struct Start {
@@ -193,6 +378,9 @@ struct Names {
 pub struct Shots {
     /// A dimension change was replayed: the loading screen stays open.
     hold_loading: bool,
+    /// `harness_hold_player`: the player does not move before the first step (the real run
+    /// started the player only with the first step, after the world was in).
+    hold_player: bool,
     scenario: String,
     dir: PathBuf,
     state_dir: Option<PathBuf>,
@@ -213,12 +401,36 @@ pub struct Shots {
     setup: Vec<(String, u32, i32)>,
     armour: Vec<(usize, String)>,
     hotbar: Vec<(usize, String, i32)>,
+    /// The scenario's off hand item.
+    offhand: Option<String>,
     inventory: Vec<(usize, String, i32)>,
+    /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
+    maps: Vec<HarnessMap>,
+    /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
+    hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
     cursor: Option<(f32, f32)>,
+    /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
+    /// relative to the crafting screen's panel.
+    recipes: bool,
+    /// `harness_furnace_recipes`: `recipe give` unlocks the real furnace, blast furnace and
+    /// smoker recipes (the oracle's own packet, `recipe-book-furnaces-1211.hex`).
+    furnace_recipes: bool,
+    /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
+    /// keeps it after an earlier scenario opened it.
+    furnace_book_open: bool,
+    book_click_shift: bool,
+    clicks_made: usize,
+    /// The furnace recipes of the harness's fake server, to answer a place click with the real
+    /// server's ghost.
+    furnace_displays: Vec<(i32, mako_protocol::v774::recipe_book::RecipeDisplay)>,
+    /// A container window was opened by the scenario; its clicks count from the window's corner.
+    window_opened: bool,
+    /// The jar's crafting recipes, read the first time `recipe give` runs.
+    recipe_book: Option<mako_integrated_server::v774::RecipeBook>,
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
@@ -240,7 +452,13 @@ pub struct Shots {
     next_event: usize,
     step: usize,
     step_end: u32,
+    /// Frames run since the scenario started (`harness_tick_clock`: one frame is one tick).
+    frames_run: u32,
     waiting_for_shot: bool,
+    /// When the scenario clock stopped for a screenshot, and the time it stood still so far: saving a
+    /// frame can take seconds on a slow renderer, and the scenario's ticks must not run meanwhile.
+    paused_since: Option<Instant>,
+    paused: std::time::Duration,
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
@@ -253,11 +471,18 @@ pub struct Shots {
     team_text: HashMap<String, (Nbt, Nbt)>,
     /// Entities our `summon` commands made: id, UUID, type and `Tags`, for `@e[...]` selectors.
     summoned: Vec<(i32, u128, String, Vec<String>)>,
+    /// Where each summoned entity stood when it was made, for `ride`.
+    summoned_at: HashMap<i32, [f64; 3]>,
     /// The scenario's `mount`: the mob the player rides (type, feet, saddled) and, once it is
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    jump_cooldown: i64,
+    game_time: Option<f64>,
+    real_time: Option<f64>,
+    glint_millis: Option<f64>,
+    lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -289,6 +514,9 @@ struct Fake {
     skin: Option<String>,
     slim: bool,
     hat: bool,
+    /// The skin parts the real server's player has from the start (all shown with `hat`): the
+    /// cape layer decides whether Dinnerbone and Grumm are drawn upside down.
+    parts: i8,
     listed: bool,
     latency: i32,
     list_order: i32,
@@ -296,7 +524,10 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
-fn offline_uuid(name: &str) -> u128 {
+/// The uuid whose default skin (slim ari, index 1) is the oracle player's.
+pub(crate) const ORACLE_OWN_UUID: u128 = 19;
+
+pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
     digest[8] = digest[8] & 0x3f | 0x80;
@@ -391,6 +622,23 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 
 impl Shots {
     /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
+    /// The ghost the real server answers a place click with: the recipe's display, in the
+    /// open window.
+    pub fn ghost_for(
+        &self,
+        display_id: i32,
+        container_id: i32,
+    ) -> Option<recipe_cb::PlaceGhostRecipe> {
+        let (_, display) = self
+            .furnace_displays
+            .iter()
+            .find(|(id, _)| *id == display_id)?;
+        Some(recipe_cb::PlaceGhostRecipe {
+            container_id,
+            display: display.clone(),
+        })
+    }
+
     pub fn from_env() -> Result<Option<Self>> {
         let Some(file) = std::env::var_os("MAKO_SHOT_SCENARIO") else {
             return Ok(None);
@@ -416,6 +664,13 @@ impl Shots {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
                 attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
+                sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
+                forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
+                strafe: ['S', 'A', 'D']
+                    .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
+                f5: step["f5"].as_u64().unwrap_or(0) as u32,
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
@@ -435,6 +690,7 @@ impl Shots {
                 .flatten()
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect();
+            commands.extend(event["command"].as_str().map(str::to_string));
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
                 commands.push(format!(
@@ -449,7 +705,7 @@ impl Shots {
             if event["server_tab_list"].is_object() {
                 commands.push(format!("tablist {}", event["server_tab_list"]));
             }
-            let blocks: Vec<([i32; 3], String)> = event["server_block"]
+            let mut blocks: Vec<([i32; 3], String)> = event["server_block"]
                 .as_object()
                 .and_then(|b| {
                     let pos = b["pos"].as_array()?;
@@ -475,6 +731,8 @@ impl Shots {
                 .unwrap_or_default();
             let screen = if event["ui"]["open"].as_str() == Some("inventory") {
                 Some(Screen::Inventory)
+            } else if event["ui"]["open"].as_str() == Some("debug") {
+                Some(Screen::Debug)
             } else if event["trade"].as_bool() == Some(true) {
                 Some(Screen::Trade)
             } else if let Some(window) = event["open"].as_object() {
@@ -492,6 +750,9 @@ impl Shots {
                     "enchanting" => 13,
                     "hopper" => 16,
                     "smithing" => 21,
+                    "loom" => 18,
+                    "cartography" => 23,
+                    "crafting" => 12,
                     "lectern" => 17,
                     _ => window.get("rows").and_then(Value::as_i64).unwrap_or(3) as i32 - 1,
                 };
@@ -502,9 +763,23 @@ impl Shots {
                     .flatten()
                     .filter_map(|s| {
                         // A damaged tool is written `item#damage`, split again in `open_window`.
-                        let item = match s["damage"].as_i64() {
-                            Some(damage) => format!("{}#{damage}", s["item"].as_str()?),
-                            None => s["item"].as_str()?.to_string(),
+                        let item = match (s["damage"].as_i64(), s["map_id"].as_i64()) {
+                            (Some(damage), _) => format!("{}#{damage}", s["item"].as_str()?),
+                            // A filled map is written `item@id`, split again in `open_window`.
+                            (None, Some(map)) => format!("{}@{map}", s["item"].as_str()?),
+                            _ => s["item"].as_str()?.to_string(),
+                        };
+                        // A trim is written `item%pattern/material`, dyed leather `item^colour`.
+                        let item = match (
+                            s["trim_pattern"].as_str(),
+                            s["trim_material"].as_str(),
+                            s["dyed_color"].as_i64(),
+                        ) {
+                            (Some(pattern), Some(material), _) => {
+                                format!("{item}%{pattern}/{material}")
+                            }
+                            (_, _, Some(colour)) => format!("{item}^{colour}"),
+                            _ => item,
                         };
                         Some((
                             s["slot"].as_u64()? as usize,
@@ -544,10 +819,13 @@ impl Shots {
                         *name,
                         "pause"
                             | "options"
+                            | "options_online"
                             | "chat_options"
                             | "language"
                             | "controls"
                             | "keybinds"
+                            | "credits"
+                            | "packs"
                             | "advancements"
                     )
                 })
@@ -556,6 +834,11 @@ impl Shots {
                     (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
                 });
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
+                .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
+                .flatten()
+                .map(|(x, y)| (x as f32, y as f32));
+            let click_right = event["ui"]["button"].as_i64() == Some(1);
+            let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
@@ -578,6 +861,11 @@ impl Shots {
                         .and_then(Value::as_i64)
                         .unwrap_or(0) as i32
                 };
+                // `state`: the sign block under the editor (the real client placed it by use), which picks the
+                // wood and the standing or hanging layout.
+                if let Some(state) = sign.get("state").and_then(Value::as_str) {
+                    blocks.push(([at(0), at(1), at(2)], state.to_string()));
+                }
                 screens.push(ScreenEvent::Sign {
                     pos: [at(0), at(1), at(2)],
                     front: sign.get("front").and_then(Value::as_bool).unwrap_or(true),
@@ -591,10 +879,55 @@ impl Shots {
                     event["harness_server_links"].clone(),
                 ));
             }
+            if event["harness_statistics"].as_bool() == Some(true) {
+                screens.push(ScreenEvent::Statistics);
+            }
+            if let Some(offer) = event["harness_pack_offer"].as_object() {
+                screens.push(ScreenEvent::PackOffer {
+                    forced: offer
+                        .get("forced")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    prompt: offer
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                });
+            }
+            if let Some(list) = event["harness_chat_packets"].as_array() {
+                screens.push(ScreenEvent::ChatPackets(
+                    list.iter()
+                        .filter_map(|p| {
+                            Some((
+                                i32::try_from(p["id"].as_i64()?).ok()?,
+                                p["wire"].as_str()?.to_string(),
+                            ))
+                        })
+                        .collect(),
+                ));
+            }
+            if let Some(wire) = event["harness_player_chat"].as_str() {
+                screens.push(ScreenEvent::PlayerChat(wire.to_string()));
+            }
             if event["harness_advancement"].is_object() {
                 screens.push(ScreenEvent::Advancement(
                     event["harness_advancement"].clone(),
                 ));
+            }
+            if let Some(list) = event["harness_slots"].as_array() {
+                screens.push(ScreenEvent::Slots(
+                    list.iter()
+                        .filter_map(|entry| {
+                            Some((
+                                entry["wire"].as_str()?.to_string(),
+                                entry["slot"].to_string(),
+                            ))
+                        })
+                        .collect(),
+                ));
+            }
+            if let Some(tab) = event["harness_select_tab"].as_str() {
+                screens.push(ScreenEvent::SelectTab(tab.to_string()));
             }
             if !commands.is_empty()
                 || !blocks.is_empty()
@@ -603,13 +936,17 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || click.is_some()
+                || hover.is_some()
                 || key.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
+                    centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
+                    click_right,
+                    hover,
                     key,
                     commands,
                     blocks,
@@ -650,9 +987,30 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|s| {
+                    // An enchanted stack carries a marker the stack builder turns into enchantments.
+                    let enchanted = s["ench"].as_array().is_some_and(|e| !e.is_empty());
+                    // `"components": {"lodestone_tracker": {"dimension": .., "pos": [x, y, z]}}`
+                    let tracker = &s["components"]["lodestone_tracker"];
+                    let lodestone = tracker["pos"].as_array().and_then(|pos| {
+                        Some(format!(
+                            "{LODESTONE_MARK}{}|{}|{}|{}",
+                            tracker["dimension"]
+                                .as_str()
+                                .unwrap_or("minecraft:overworld"),
+                            pos.first()?.as_i64()?,
+                            pos.get(1)?.as_i64()?,
+                            pos.get(2)?.as_i64()?
+                        ))
+                    });
                     Some((
                         s["slot"].as_u64()? as usize,
-                        s["item"].as_str()?.to_string(),
+                        if enchanted {
+                            format!("{}{ENCHANTED_MARK}", s["item"].as_str()?)
+                        } else if let Some(mark) = lodestone {
+                            format!("{}{mark}", s["item"].as_str()?)
+                        } else {
+                            s["item"].as_str()?.to_string()
+                        },
                         s["count"].as_i64().unwrap_or(1) as i32,
                     ))
                 })
@@ -676,6 +1034,7 @@ impl Shots {
             .collect();
         Ok(Self {
             hold_loading: false,
+            hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
             scenario,
             dir,
             state_dir,
@@ -690,9 +1049,59 @@ impl Shots {
             setup,
             armour,
             hotbar: items("hotbar"),
+            offhand: json["offhand"]["item"].as_str().map(str::to_string),
             inventory: items("inventory"),
+            maps: json["maps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| {
+                    Some(HarnessMap {
+                        id: i32::try_from(m["id"].as_i64()?).ok()?,
+                        scale: m["scale"].as_i64().unwrap_or(0) as i8,
+                        centre: [
+                            m["x"].as_f64().unwrap_or(0.0),
+                            m["z"].as_f64().unwrap_or(0.0),
+                        ],
+                        tracking: m["tracking"].as_bool().unwrap_or(false),
+                        unlocked: m["unlocked"].as_bool().unwrap_or(false),
+                        markers: m["decorations"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|d| {
+                                Some((
+                                    marker_type(d["type"].as_str()?)?,
+                                    d["x"].as_f64()?,
+                                    d["z"].as_f64()?,
+                                    d["rotation"].as_f64().unwrap_or(0.0),
+                                ))
+                            })
+                            .collect(),
+                    })
+                })
+                .collect(),
+            hotbar_maps: json["hotbar"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| {
+                    Some((
+                        usize::try_from(e["slot"].as_u64()?).ok()?,
+                        i32::try_from(e["map_id"].as_i64()?).ok()?,
+                    ))
+                })
+                .collect(),
             creative: json["creative"].as_bool().unwrap_or(false),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
+            recipes: json["harness_recipes"].as_bool().unwrap_or(false),
+            furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
+            furnace_displays: Vec::new(),
+            book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
+            clicks_made: 0,
+            furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
+            window_opened: false,
+            recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
@@ -702,6 +1111,50 @@ impl Shots {
                     if let Some(number) = value.as_f64() {
                         text.push_str(&format!("{key}:{number}\n"));
                     }
+                }
+                if let Some(yaw) = json["harness_vex_wing_yaw"].as_f64() {
+                    mako_render::v774::mob_models::VEX_WING_YAW_PIN
+                        .store((yaw as f32).to_bits(), std::sync::atomic::Ordering::Relaxed);
+                }
+                if let Some(angle) = json["harness_vex_wing"].as_f64() {
+                    mako_render::v774::mob_models::VEX_WING_PIN.store(
+                        (angle as f32).to_bits(),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
+                // Fitting only: the smithing stand's arm angles in degrees, right then left (x, y, z).
+                if let Some(angles) = json["harness_stand_arms"].as_array() {
+                    let mut set = [0.0_f32; 6];
+                    for (slot, value) in set.iter_mut().zip(angles) {
+                        *slot = value.as_f64().unwrap_or(0.0) as f32;
+                    }
+                    if let Ok(mut arms) = crate::v774_gui_stand::ARMS.lock() {
+                        *arms = Some(set);
+                    }
+                }
+                // Entity animation follows harness ticks, not the wall clock (slow frames do not
+                // push an animation phase ahead).
+                if json["harness_tick_clock"].as_bool().unwrap_or(false) {
+                    crate::v774_game::entities::SHOT_TICK_CLOCK
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                // Fitting the bow pose: twelve numbers (start pose, drawn pose) from the scenario.
+                if let Some(pose) = json["harness_bow_pose"].as_array() {
+                    let numbers: Vec<f32> = pose
+                        .iter()
+                        .filter_map(|v| v.as_f64().map(|v| v as f32))
+                        .collect();
+                    if let Ok(numbers) = <[f32; 12]>::try_from(numbers) {
+                        let mut at = [[0.0; 6]; 2];
+                        at[0].copy_from_slice(&numbers[..6]);
+                        at[1].copy_from_slice(&numbers[6..]);
+                        mako_render::first_person::set_bow_pose(Some(at));
+                    }
+                }
+                // Only for layer pairing shots: pin one warden spots layer.
+                if let Some(force) = json["harness_spot_force"].as_u64() {
+                    crate::v774_game::entities::SPOT_FORCE
+                        .store(force as u8, std::sync::atomic::Ordering::Relaxed);
                 }
                 // The real client's default brightness is 0.5; ours starts at 0 (Moody) like 1.8.9.
                 if let Some(gamma) = json["harness_gamma"].as_f64() {
@@ -735,7 +1188,10 @@ impl Shots {
             next_event: 0,
             step: 0,
             step_end: 0,
+            frames_run: 0,
             waiting_for_shot: false,
+            paused_since: None,
+            paused: std::time::Duration::ZERO,
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
@@ -745,6 +1201,7 @@ impl Shots {
             team_visibility: HashMap::new(),
             team_text: HashMap::new(),
             summoned: Vec::new(),
+            summoned_at: HashMap::new(),
             weather: WeatherRamp::default(),
             time_pin: None,
             mount: json["mount"]["name"].as_str().map(|name| {
@@ -757,6 +1214,11 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            jump_cooldown: 0,
+            game_time: None,
+            real_time: None,
+            glint_millis: None,
+            lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -780,6 +1242,11 @@ impl Shots {
     /// Whether the loading screen must stay open (a replayed dimension change).
     pub fn holds_loading(&self) -> bool {
         self.hold_loading
+    }
+
+    /// Whether the player stays where it is until the first step starts.
+    pub fn holds_player(&self) -> bool {
+        self.hold_player && !self.started
     }
 
     /// The join happened: the countdown to the first tick starts.
@@ -832,6 +1299,12 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    /// What the debug screen adds to the player's height to show the oracle's coordinates (the
+    /// harness world sits `Y_SHIFT` blocks below the oracle's).
+    pub fn debug_y_offset(&self) -> f64 {
+        -f64::from(Y_SHIFT)
+    }
+
     fn pinned_time(&self) -> Option<PlayEvent> {
         self.time_pin.map(|time_of_day| {
             PlayEvent::Time(play_cb::UpdateTime {
@@ -861,6 +1334,11 @@ impl Shots {
             self.place_world(ctx, &mut frame.events);
             return frame;
         }
+        if self.waiting_for_shot {
+            self.paused_since.get_or_insert(now);
+        } else if let Some(since) = self.paused_since.take() {
+            self.paused += now.saturating_duration_since(since);
+        }
         if now < joined + SETTLE || self.waiting_for_shot {
             frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
@@ -874,8 +1352,25 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let tick =
-            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        let tick = (now - self.started_at.unwrap_or(now))
+            .saturating_sub(self.paused)
+            .as_millis() as u32
+            / TICK.as_millis() as u32;
+        // A slow renderer can take longer than a step for one frame: the events of the next step must
+        // not fire before the screenshot of this one is taken, and a step ends on its own tick.
+        // With the harness tick clock every frame is exactly one tick: no tick is skipped by a
+        // slow frame, so every recorded position update lands on its own tick.
+        let tick = if crate::v774_game::entities::SHOT_TICK_CLOCK
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            let own = self.frames_run;
+            self.frames_run += 1;
+            own
+        } else {
+            tick
+        };
+        let tick = tick.min(self.step_end.saturating_sub(1));
+        frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
             for (at, state) in self.events[self.next_event].blocks.clone() {
@@ -893,21 +1388,62 @@ impl Shots {
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
                 frame.menu = Some(menu);
             }
+            let centered = self.events[self.next_event - 1].centered;
+            let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
-                // The oracle's x and y are relative to the panel's corner; only the creative
-                // panel (195x136 in the 427x240 GUI) is clicked this way.
-                frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                if self.window_opened {
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
+                    // furnace book pushes it 77 to the right.
+                    // `harness_book_click_shift`: the first click opens the book, the later ones
+                    // count from the window the open book pushed to the right.
+                    let shift = if self.furnace_book_open
+                        || self.clicks_made > 0 && self.book_click_shift
+                    {
+                        77.0
+                    } else {
+                        0.0
+                    };
+                    self.clicks_made += 1;
+                    frame.container_clicks.push((
+                        125.0 + shift + click.0,
+                        37.0 + click.1,
+                        self.events[self.next_event - 1].click_right,
+                    ));
+                } else if centered {
+                    frame.clicks.push((middle + click.0, click.1));
+                } else if self.recipes {
+                    // The oracle's x and y are relative to the panel's corner; only the creative
+                    // panel (195x136 in the 427x240 GUI) is clicked this way.
+                    frame.panel_clicks.push(click);
+                } else {
+                    frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                }
+            }
+            if let Some((x, y)) = self.events[self.next_event - 1].hover {
+                // The 176x166 panel is centred in the 427x240 GUI with integer halves.
+                let at = if centered {
+                    (middle + x, y)
+                } else {
+                    (125.0 + x, 37.0 + y)
+                };
+                self.cursor = Some(at);
+                frame.cursor = Some(at);
             }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
             }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
+                frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
                 frame.events.extend(self.screen_event(event, items));
             }
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
-                Some(screen) => self.open_window(screen, items, &mut frame.events),
+                Some(Screen::Debug) => frame.toggle_debug = true,
+                Some(screen) => {
+                    self.window_opened = true;
+                    self.open_window(screen, items, &mut frame.events);
+                }
                 None => {}
             }
             for command in commands {
@@ -923,9 +1459,15 @@ impl Shots {
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
         if self.begin_pending {
             self.begin_pending = false;
+            frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.jump_cooldown = self.jump_cooldown;
+        frame.game_time = self.game_time;
+        frame.real_time = self.real_time;
+        frame.glint_millis = self.glint_millis;
+        frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -933,6 +1475,11 @@ impl Shots {
         frame.tab = step.tab;
         frame.chat = step.chat;
         frame.attack = step.attack;
+        frame.use_key = step.use_key;
+        frame.sneak = step.sneak;
+        frame.forward = step.forward;
+        frame.sprint = step.sprint;
+        frame.strafe = step.strafe;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
                 frame.shot = Some(shot);
@@ -1237,12 +1784,55 @@ impl Shots {
         }
     }
 
+    fn slot_event(slot: i16, item: Slot) -> PlayEvent {
+        PlayEvent::ContainerSetSlot(Box::new(slot_cb::ContainerSetSlot {
+            container_id: 0,
+            state_id: 0,
+            slot,
+            item,
+        }))
+    }
+
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
+        let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
+            Some(name) => (name, true),
+            None => (name, false),
+        };
+        let (name, tracker) = match name.split_once(LODESTONE_MARK) {
+            Some((name, rest)) => {
+                let mut parts = rest.split('|');
+                let dimension = parts.next()?.to_string();
+                let mut at = [0i64; 3];
+                for value in &mut at {
+                    *value = parts.next()?.parse().ok()?;
+                }
+                let position =
+                    ((at[0] & 0x3FF_FFFF) << 38) | ((at[2] & 0x3FF_FFFF) << 12) | (at[1] & 0xFFF);
+                (
+                    name,
+                    Some(DataComponent::LodestoneTracker(Box::new(
+                        mako_protocol::v774::slot::LodestoneTracker {
+                            target: Some(mako_protocol::v774::play::GlobalPos {
+                                dimension,
+                                position,
+                            }),
+                            tracked: true,
+                        },
+                    ))),
+                )
+            }
+            None => (name, None),
+        };
         let id = items.index(name)?;
         Some(Slot {
             count,
             item_id: i32::from(id),
-            added: Vec::new(),
+            // Any enchantment shows the glint; which one it is does not change the picture.
+            added: if enchanted {
+                vec![DataComponent::Enchantments(vec![(0, 1)])]
+            } else {
+                tracker.into_iter().collect()
+            },
             removed: Vec::new(),
         })
     }
@@ -1296,8 +1886,20 @@ impl Shots {
                 )));
             }
         }
+        // The maps the oracle created before the scenario: the palette picture, locked.
+        for map in self.maps.iter().filter(|map| !map.unlocked) {
+            let player = self.start.position;
+            out.push(PlayEvent::MapItemData(Box::new(palette_map(
+                map,
+                player,
+                f64::from(self.start.yaw),
+            ))));
+        }
         for (slot, item, count) in &self.hotbar {
-            if let Some(stack) = Self::item_slot(items, item, *count) {
+            if let Some(mut stack) = Self::item_slot(items, item, *count) {
+                if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
+                    stack.added.push(DataComponent::MapId(*id));
+                }
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
                     slot_cb::ContainerSetSlot {
                         container_id: 0,
@@ -1321,6 +1923,13 @@ impl Shots {
                     },
                 )));
             }
+        }
+        if let Some(stack) = self
+            .offhand
+            .as_deref()
+            .and_then(|item| Self::item_slot(items, item, 1))
+        {
+            out.push(Self::slot_event(OFFHAND_MENU, stack));
         }
         out.push(PlayEvent::HeldSlot(self.selected));
         if let Some(&id) = self.names.attributes.get("minecraft:armor") {
@@ -1444,10 +2053,18 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.real_time = state["game_time"].as_f64();
+        self.glint_millis = state["nano_millis"].as_f64();
+        self.game_time = state["game_time"]
+            .as_f64()
+            .map(|time| time - 9.0 * f64::from(Y_SHIFT));
+        self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
         self.jump_scale = state["jump_scale"]
             .as_f64()
             .filter(|_| jumps)
             .map(|scale| scale as f32);
+        self.jump_cooldown = state["jump_cooldown"].as_i64().unwrap_or(0);
         if let (Some(id), Some(health), Some(max)) = (
             self.mount_id,
             state["vehicle_health"].as_f64(),
@@ -1538,17 +2155,21 @@ impl Shots {
                 name,
                 amplifier as i32,
                 duration as i32,
-                FLAG_PARTICLES
-                    | if effect["icon"].as_bool().unwrap_or(true) {
-                        FLAG_ICON
-                    } else {
-                        0
-                    }
-                    | if effect["ambient"].as_bool().unwrap_or(false) {
-                        FLAG_AMBIENT
-                    } else {
-                        0
-                    },
+                // The oracle gives its own effects with the particles hidden and records
+                // `particles` (visible) per effect; older state files have none, so hidden.
+                if effect["particles"].as_bool().unwrap_or(false) {
+                    FLAG_PARTICLES
+                } else {
+                    0
+                } | if effect["icon"].as_bool().unwrap_or(true) {
+                    FLAG_ICON
+                } else {
+                    0
+                } | if effect["ambient"].as_bool().unwrap_or(false) {
+                    FLAG_AMBIENT
+                } else {
+                    0
+                },
             ));
         }
         for effect_id in std::mem::replace(&mut self.effects_shown, shown) {
@@ -1569,6 +2190,20 @@ impl Shots {
         use mako_protocol::v774::screens::DialogRef;
         use mako_protocol::v774::screens::clientbound as screens_cb;
         match event {
+            ScreenEvent::Slots(list) => list
+                .into_iter()
+                .filter_map(|(wire, _)| {
+                    let bytes: Vec<u8> = (0..wire.len())
+                        .step_by(2)
+                        .filter_map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
+                        .collect();
+                    let packet = <slot_cb::ContainerSetSlot as mako_protocol::Packet>::decode_body(
+                        &mut bytes.as_slice(),
+                    )
+                    .ok()?;
+                    Some(PlayEvent::ContainerSetSlot(Box::new(packet)))
+                })
+                .collect(),
             ScreenEvent::Dialog(dialog) => {
                 vec![PlayEvent::ShowDialog(Box::new(screens_cb::ShowDialog {
                     dialog: DialogRef::Inline(dialog),
@@ -1635,6 +2270,70 @@ impl Shots {
                     links,
                 }))]
             }
+            ScreenEvent::Statistics => vec![PlayEvent::Statistics(
+                mako_protocol::v774::hud::clientbound::Statistics {
+                    entries: Vec::new(),
+                },
+            )],
+            ScreenEvent::PackOffer { forced, prompt } => {
+                let prompt = prompt.map(mako_protocol::v774::nbt::Nbt::String);
+                vec![PlayEvent::ResourcePackPush(Box::new(
+                    mako_protocol::v774::play::clientbound::ResourcePackPush(
+                        mako_protocol::v774::configuration::clientbound::AddResourcePack {
+                            uuid: 1,
+                            url: "http://127.0.0.1:9/pack.zip".into(),
+                            hash: String::new(),
+                            forced,
+                            prompt,
+                        },
+                    ),
+                ))]
+            }
+            ScreenEvent::ChatPackets(list) => list
+                .into_iter()
+                .filter_map(|(id, wire)| {
+                    let mut payload = Vec::new();
+                    mako_protocol::codec::write_var_int(&mut payload, id);
+                    for i in (0..wire.len()).step_by(2) {
+                        payload.push(u8::from_str_radix(wire.get(i..i + 2)?, 16).ok()?);
+                    }
+                    match mako_protocol::v774::play::clientbound::decode(&payload).ok()? {
+                        mako_protocol::v774::play::clientbound::PlayPacket::SystemChat(chat) => {
+                            Some(PlayEvent::Chat {
+                                text: chat.content.plain_text(),
+                                content: chat.content,
+                                action_bar: chat.action_bar,
+                            })
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::PlayerChat(chat) => {
+                            Some(PlayEvent::PlayerChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DisguisedChat(chat) => {
+                            Some(PlayEvent::DisguisedChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DeleteChat(chat) => {
+                            Some(PlayEvent::DeleteChat(chat))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect(),
+            ScreenEvent::PlayerChat(wire) => {
+                let bytes: Vec<u8> = (0..wire.len())
+                    .step_by(2)
+                    .filter_map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
+                    .collect();
+                <mako_protocol::v774::hud::clientbound::PlayerChat as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                )
+                .ok()
+                .map(|packet| PlayEvent::PlayerChat(Box::new(packet)))
+                .into_iter()
+                .collect()
+            }
+            ScreenEvent::SelectTab(id) => vec![PlayEvent::SelectAdvancementsTab(
+                screens_cb::SelectAdvancementsTab { id: Some(id) },
+            )],
             ScreenEvent::Advancement(a) => {
                 let id = a["id"]
                     .as_str()
@@ -1675,7 +2374,9 @@ impl Shots {
                                 id: id.clone(),
                                 parent: a["parent"].as_str().map(str::to_string),
                                 display: Some(display),
-                                requirements: vec![vec!["c".to_string()]],
+                                requirements: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| vec![format!("c{i}")])
+                                    .collect(),
                                 sends_telemetry: false,
                             }]
                         },
@@ -1683,10 +2384,12 @@ impl Shots {
                         progress: if done {
                             vec![screens_cb::AdvancementProgress {
                                 id,
-                                criteria: vec![screens_cb::CriterionProgress {
-                                    criterion: "c".to_string(),
-                                    obtained: Some(1),
-                                }],
+                                criteria: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| screens_cb::CriterionProgress {
+                                        criterion: format!("c{i}"),
+                                        obtained: Some(1),
+                                    })
+                                    .collect(),
                             }]
                         } else {
                             vec![]
@@ -1710,28 +2413,62 @@ impl Shots {
                 data,
             } => (kind, title, items, book, data),
             Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
-            Screen::Inventory => return,
+            Screen::Inventory | Screen::Debug => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,
             6 => 9,
             8 | 10 | 14 | 19 | 22 => 3,
             11 | 16 => 5,
+            12 => 10,
             13 => 2,
-            21 => 4,
+            21 | 18 => 4,
+            23 => 3,
             _ => 1,
         };
         let mut content = vec![Slot::empty(); count];
         for (slot, item, n) in &slots {
+            let (item, trim) = match item.split_once('%') {
+                Some((name, trim)) => (name, trim.split_once('/')),
+                None => (item.as_str(), None),
+            };
+            let (item, dyed) = match item.split_once('^') {
+                Some((name, colour)) => (name, colour.parse::<i32>().ok()),
+                None => (item, None),
+            };
+            let (item, map) = match item.split_once('@') {
+                Some((name, map)) => (name, map.parse::<i32>().ok()),
+                None => (item, None),
+            };
             let (name, damage) = match item.split_once('#') {
                 Some((name, damage)) => (name, damage.parse::<i32>().ok()),
-                None => (item.as_str(), None),
+                None => (item, None),
             };
             if let (Some(cell), Some(mut stack)) =
                 (content.get_mut(*slot), Self::item_slot(items, name, *n))
             {
                 if let Some(damage) = damage {
                     stack.added.push(DataComponent::Damage(damage));
+                }
+                if let Some(map) = map {
+                    stack.added.push(DataComponent::MapId(map));
+                }
+                if let Some(colour) = dyed {
+                    stack.added.push(DataComponent::DyedColor(colour));
+                }
+                if let Some((pattern, material)) = trim {
+                    stack.added.push(DataComponent::Trim(Box::new(ArmorTrim {
+                        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
+                            asset_base: material.to_string(),
+                            override_armor_assets: Vec::new(),
+                            description: text(""),
+                        })),
+                        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
+                            asset_id: format!("minecraft:{pattern}"),
+                            description: text(""),
+                            decal: false,
+                        })),
+                    })));
                 }
                 *cell = stack;
             }
@@ -1853,7 +2590,51 @@ impl Shots {
         let words: Vec<&str> = line.split_whitespace().collect();
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let mut out = Vec::new();
+        let player_id = entity_id;
         match (word(0), word(1)) {
+            // The oracle unlocks every recipe: the jar's crafting recipes, all new.
+            ("recipe", "give") if self.recipes => {
+                let book = self
+                    .recipe_book
+                    .get_or_insert_with(|| crate::v774_host::read_recipes(items));
+                out.push(PlayEvent::RecipeBookAdd(Box::new(
+                    recipe_cb::RecipeBookAdd {
+                        entries: book.entries(0),
+                        replace: true,
+                    },
+                )));
+            }
+            ("recipe", "give") if self.furnace_recipes => {
+                let hex =
+                    include_str!("../../mako-difftest/fixtures/recipe-book-furnaces-1211.hex");
+                let bytes: Vec<u8> = (0..hex.trim().len() / 2)
+                    .filter_map(|i| u8::from_str_radix(&hex.trim()[i * 2..i * 2 + 2], 16).ok())
+                    .collect();
+                match <recipe_cb::RecipeBookAdd as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                ) {
+                    // Replace what the harness's own server sent at join (its crafting and,
+                    // since the server loads smelting recipes, smelting entries): the oracle's
+                    // book holds the real packet only.
+                    Ok(mut add) => {
+                        add.replace = true;
+                        self.furnace_displays = add
+                            .entries
+                            .iter()
+                            .map(|e| (e.display_id, e.display.clone()))
+                            .collect();
+                        out.push(PlayEvent::RecipeBookAdd(Box::new(add)));
+                    }
+                    Err(error) => log::warn!("the furnace recipes do not decode: {error}"),
+                }
+                if self.furnace_book_open {
+                    let mut books = [mako_protocol::v774::recipe_book::BookSetting::default(); 4];
+                    books[1].open = true;
+                    out.push(PlayEvent::RecipeBookSettings(
+                        recipe_cb::RecipeBookSettings { books },
+                    ));
+                }
+            }
             ("effect", "give") => {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
                 let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -1909,6 +2690,23 @@ impl Shots {
                     }
                 }
             }
+            // `move <n> x y z yaw pitch`: the n-th summoned entity goes where the real server had
+            // it (a trace of the oracle's entity, replayed tick by tick).
+            ("move", n) => {
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                if let Some(&(id, ..)) = n.parse::<usize>().ok().and_then(|n| self.summoned.get(n))
+                {
+                    out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                        entity_id: id,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        motion: [0.0; 3],
+                        yaw: number(5) as f32,
+                        pitch: number(6) as f32,
+                        relative: 0,
+                        on_ground: true,
+                    }));
+                }
+            }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
                 for (id, .., tags) in &self.summoned {
@@ -1919,16 +2717,37 @@ impl Shots {
                         }));
                     }
                 }
+                // The scenario's second players swing too (`server_fake_player` with a tag).
+                for fake in &self.fakes {
+                    if let Some(entity_id) = fake.entity
+                        && fake.tags.iter().any(|t| t == tag)
+                    {
+                        out.push(PlayEvent::Animate(hud_cb::Animate {
+                            entity_id,
+                            animation,
+                        }));
+                    }
+                }
             }
-            ("damage", _) if self.state_dir.is_some() => {}
+            // `damage @p`: a real server also tells the client the player was hurt (camera tilt,
+            // the model's red flash and the grunt).
             ("damage", _) => {
-                let amount: f32 = word(2).parse().context("damage needs an amount")?;
-                self.health = (self.health - amount).max(0.0);
-                out.push(PlayEvent::Health(play_cb::SetHealth {
-                    health: self.health,
-                    food: self.food,
-                    saturation: 5.0,
-                }));
+                if self.state_dir.is_none() {
+                    let amount: f32 = word(2).parse().context("damage needs an amount")?;
+                    self.health = (self.health - amount).max(0.0);
+                    out.push(PlayEvent::Health(play_cb::SetHealth {
+                        health: self.health,
+                        food: self.food,
+                        saturation: 5.0,
+                    }));
+                }
+                out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
+                    entity_id,
+                    source_type_id: 0,
+                    source_cause_id: None,
+                    source_direct_id: None,
+                    source_position: None,
+                })));
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
@@ -2033,7 +2852,18 @@ impl Shots {
                     .copied()
                     .context("no player entity type")?;
                 let mut next = self.next_entity_id;
+                // A real server stops tracking a player that leaves its view distance (10 chunks by
+                // default): the client then removes the entity while the tab list keeps the entry.
+                let out_of_range = position[0].hypot(position[2]) > 160.0;
                 for fake in self.fakes.iter_mut().filter(|f| fake_selected(f, target)) {
+                    if out_of_range {
+                        if let Some(entity_id) = fake.entity.take() {
+                            out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                                entity_ids: vec![entity_id],
+                            }));
+                        }
+                        continue;
+                    }
                     match fake.entity {
                         Some(entity_id) => {
                             out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
@@ -2060,15 +2890,72 @@ impl Shots {
                                 kind,
                                 position,
                                 velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
-                                pitch: angle(pitch),
-                                yaw: angle(yaw),
-                                head_yaw: angle(yaw),
+                                pitch: 0,
+                                yaw: 0,
+                                head_yaw: 0,
                                 data: 0,
                             })));
+                            // The real server adds a player facing 0 and turns it with the teleport, so the
+                            // body trails the head the way it does for a player that was already there.
+                            if yaw != 0.0 || pitch != 0.0 {
+                                out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                                    entity_id,
+                                    position,
+                                    motion: [0.0; 3],
+                                    yaw,
+                                    pitch,
+                                    relative: 0,
+                                    on_ground: true,
+                                }));
+                                out.push(PlayEvent::RotateHead(entity_cb::RotateHead {
+                                    entity_id,
+                                    head_yaw: angle(yaw),
+                                }));
+                            }
+                            if fake.parts != 0 {
+                                out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                                    entity_id,
+                                    entries: vec![EntityDataEntry {
+                                        index: PLAYER_SKIN_PARTS,
+                                        value: EntityDataValue::Byte(fake.parts),
+                                    }],
+                                }));
+                            }
                         }
                     }
                 }
                 self.next_entity_id = next;
+            }
+            // `ride <player> mount @e[tag=x,limit=1]`: the fake player sits on the summoned entity. The
+            // client puts a rider in the seat itself; the server only lists it as a passenger.
+            ("ride", target)
+                if word(2) == "mount" && self.fakes.iter().any(|f| fake_selected(f, target)) =>
+            {
+                let tag = word(3)
+                    .split("tag=")
+                    .nth(1)
+                    .and_then(|t| t.split([',', ']']).next())
+                    .unwrap_or("");
+                let vehicle = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tags.iter().any(|t| t == tag))
+                    .map(|(id, ..)| *id)
+                    .context("ride: no summoned entity with that tag")?;
+                let at = self.summoned_at.get(&vehicle).copied().unwrap_or_default();
+                let at_y = at[1] - f64::from(Y_SHIFT);
+                let spawn = format!("tp {target} {} {at_y} {} 180 0", at[0], at[2]);
+                out.extend(self.command(&spawn, entity_id, (items, blocks))?);
+                let rider = self
+                    .fakes
+                    .iter()
+                    .find(|f| fake_selected(f, target))
+                    .and_then(|f| f.entity)
+                    .context("ride: the player has no entity")?;
+                out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                    entity_id: vehicle,
+                    passengers: vec![rider],
+                }));
             }
             ("gamemode", _) => {
                 let mode = match word(1) {
@@ -2081,11 +2968,30 @@ impl Shots {
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
-                        uuid: 0,
+                        uuid: ORACLE_OWN_UUID,
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
                 }));
+            }
+            // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
+            ("item", "replace") => {
+                let slot = match word(4) {
+                    "weapon.offhand" => OFFHAND_MENU,
+                    "weapon.mainhand" => MENU_HOTBAR + self.selected as i16,
+                    "armor.head" => MENU_ARMOUR[3],
+                    "armor.chest" => MENU_ARMOUR[2],
+                    "armor.legs" => MENU_ARMOUR[1],
+                    "armor.feet" => MENU_ARMOUR[0],
+                    other => bail!("item replace slot {other} is not replayed"),
+                };
+                let item = word(6);
+                let stack = if item == "minecraft:air" {
+                    Slot::empty()
+                } else {
+                    Self::item_slot(items, item, 1).context("unknown item")?
+                };
+                out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
                 let mut parts = line.splitn(5, ' ');
@@ -2107,18 +3013,29 @@ impl Shots {
                     y: at[1] + Y_SHIFT,
                     z: at[2],
                 };
+                // Fire at the player's feet sets the player alight: the server sends the burning flag.
+                if (state.contains("fire") || state.contains("lava")) && at == [0, 4, 0] {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(1),
+                        }],
+                    }));
+                }
                 if let Some(id) = Self::state_id(blocks, state) {
                     out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
                         location,
                         block_state: id as i32,
                     }));
                 }
-                // A skull without a profile still gets a (nearly empty) block entity from the
-                // real server, and player heads are drawn from it.
+                // A skull without a profile and a banner without patterns still get a (nearly
+                // empty) block entity from the real server, and they are drawn from it.
                 let empty_skull = data.is_none()
                     && (state.ends_with("_head")
                         || state.contains("_head[")
-                        || state.contains("_skull"));
+                        || state.contains("_skull")
+                        || state.contains("_banner"));
                 if let Some(data) = data {
                     out.push(PlayEvent::BlockEntity(Box::new(play_cb::BlockEntityData {
                         location,
@@ -2142,7 +3059,22 @@ impl Shots {
                     .nth(1)
                     .and_then(|rest| rest.split_whitespace().next())
                     .context("execute needs a dimension after in")?;
-                self.hold_loading = true;
+                // An End has terrain under the player in the real client, so its loading screen
+                // closes; the other dimensions stay empty in the oracle and stay held.
+                self.hold_loading = dimension != "minecraft:the_end";
+                // The End's dragon shows its bar with the music and fog flags (the oracle's run).
+                if dimension == "minecraft:the_end" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Ender Dragon".into()),
+                            health: 1.0,
+                            color: bar_colour("pink"),
+                            dividers: 0,
+                            flags: 6,
+                        },
+                    })));
+                }
                 out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
                     spawn: mako_protocol::v774::play::SpawnInfo {
                         dimension_type: 0,
@@ -2158,12 +3090,60 @@ impl Shots {
                     },
                     copy_metadata: 0x03,
                 })));
+                // The End has chunks under the player in the real client; ours has the start
+                // column only, so the player is placed there with the command's height and look.
+                if dimension == "minecraft:the_end" {
+                    // The scenario's player flies in creative; the Respawn above reset it.
+                    out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                        reason: 3,
+                        value: 1.0,
+                    }));
+                    out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                        flags: 0x0f,
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                    }));
+                    let tail: Vec<f64> = line
+                        .split(" run tp ")
+                        .nth(1)
+                        .map(|rest| {
+                            rest.split_whitespace()
+                                .skip(1)
+                                .filter_map(|w| w.parse().ok())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // Ours has no End terrain to stand on (creative flying is not replayed), so
+                    // the player keeps the start height above the flat floor.
+                    let [x, y, z] = self.start.position;
+                    out.push(PlayEvent::Position(play_cb::SyncPosition {
+                        teleport_id: TELEPORT_ID + 100,
+                        position: [x, y + f64::from(Y_SHIFT), z],
+                        motion: [0.0; 3],
+                        yaw: tail.get(3).copied().unwrap_or(0.0) as f32,
+                        pitch: tail.get(4).copied().unwrap_or(0.0) as f32,
+                        relative: 0,
+                    }));
+                }
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
                 let raw_type = word(1);
+                // A wither shows its boss bar with the `darken` flag (the oracle's `30_boss_wither`).
+                if raw_type == "minecraft:wither" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x77_69_74_68_65_72,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Wither".into()),
+                            health: 1.0,
+                            color: bar_colour("purple"),
+                            dividers: 0,
+                            flags: 1,
+                        },
+                    })));
+                }
                 let mannequin = raw_type == "minecraft:mannequin";
                 let kind = self
                     .names
@@ -2227,6 +3207,7 @@ impl Shots {
                         2 => (0.0, -1.0),
                         4 => (-1.0, 0.0),
                         5 => (1.0, 0.0),
+                        0 | 1 => (0.0, 0.0),
                         _ => (0.0, 1.0),
                     };
                     let block = position.map(f64::floor);
@@ -2236,7 +3217,12 @@ impl Shots {
                     let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
                     position = [
                         block[0] + 0.5 - fx * 0.46875 + fz * sideways,
-                        block[1] + 0.5 + lift,
+                        // Facing up the frame lies on the floor of its cell, facing down it hangs
+                        // from the ceiling of it.
+                        block[1]
+                            + 0.5
+                            + lift
+                            + [0.46875, -0.46875, 0.0, 0.0, 0.0, 0.0][direction as usize % 6],
                         block[2] + 0.5 - fz * 0.46875 - fx * sideways,
                     ];
                 }
@@ -2250,6 +3236,19 @@ impl Shots {
                     yaw = angles.next().unwrap_or(0.0);
                     pitch = angles.next().unwrap_or(0.0);
                 }
+                let motion: [f64; 3] = line.find("Motion:[").map_or([0.0; 3], |at| {
+                    let mut v = line[at + 8..]
+                        .split(']')
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .filter_map(|a| a.trim().parse::<f64>().ok());
+                    [
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                    ]
+                });
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
@@ -2263,25 +3262,67 @@ impl Shots {
                         .map(|t| t.trim().trim_matches('"').to_string())
                         .collect()
                 });
-                let uuid = if mannequin {
+                let mut uuid = if mannequin {
                     1
                 } else {
                     0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
                 };
+                // `Tags:["phase=<radians>"]` fixes the start angle of a dropped item: the real
+                // client's is random per item, so a comparison fits one from the first frames.
+                if let Some(phase) = tags
+                    .iter()
+                    .find_map(|t| t.strip_prefix("phase=")?.parse::<f32>().ok())
+                {
+                    let units = ((phase / std::f32::consts::TAU).rem_euclid(1.0) * 65536.0) as u128;
+                    uuid |= (0xFADE << 96) | (units << 80);
+                }
                 self.summoned
                     .push((entity_id, uuid, raw_type.to_string(), tags));
+                self.summoned_at.insert(entity_id, position);
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
                     // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
                     uuid,
                     kind,
                     position,
-                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    // A shot arrow flies along its Motion: the client turns it from this.
+                    velocity: mako_protocol::v774::entities::LpVec3(
+                        if matches!(
+                            raw_type,
+                            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
+                        ) {
+                            motion
+                        } else {
+                            [0.0; 3]
+                        },
+                    ),
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
                     data: if hanging { direction } else { 0 },
                 })));
+                // attributes:[{id:"minecraft:scale",base:3.0d}] in the NBT.
+                if let Some(scale) = line
+                    .split("minecraft:scale\",base:")
+                    .nth(1)
+                    .and_then(|rest| {
+                        rest.chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == '.')
+                            .collect::<String>()
+                            .parse::<f64>()
+                            .ok()
+                    })
+                    && let Some(&id) = self.names.attributes.get("minecraft:scale")
+                {
+                    out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                        entity_id,
+                        attributes: vec![entity_cb::EntityAttribute {
+                            id,
+                            base: scale,
+                            modifiers: Vec::new(),
+                        }],
+                    }));
+                }
                 // equipment:{head:{id:"minecraft:iron_helmet"},mainhand:{...}} in the NBT.
                 let mut slots = Vec::new();
                 for (key, slot_id) in [
@@ -2291,13 +3332,64 @@ impl Shots {
                     ("legs", 3),
                     ("chest", 4),
                     ("head", 5),
+                    ("body", 6),
+                    ("saddle", 7),
                 ] {
                     let Some(at) = line.find(&format!("{key}:{{id:\"")) else {
                         continue;
                     };
                     let from = at + key.len() + 6;
                     let name = line[from..].split('"').next().unwrap_or("");
-                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                    if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        // components:{"minecraft:dyed_color":N} of this item
+                        let item_text = line[from..].split("}}").next().unwrap_or("");
+                        if let Some(dye) = item_text.split("dyed_color\":").nth(1)
+                            && let Ok(rgb) = dye
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse::<i32>()
+                        {
+                            slot.added.push(DataComponent::DyedColor(rgb));
+                        }
+                        // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
+                        // default skin; {hash:"<hex>"} (this harness only) names a skin of the
+                        // cache folder, `skins/<hex>.png`, which is read without any network.
+                        if let Some(profile) = item_text.split("minecraft:profile\":{").nth(1) {
+                            let field = |key: &str| {
+                                profile
+                                    .split(&format!("{key}:\""))
+                                    .nth(1)
+                                    .and_then(|rest| rest.split('"').next())
+                                    .map(str::to_string)
+                            };
+                            use base64::Engine as _;
+                            let properties = field("hash")
+                                .map(|hash| {
+                                    let json = format!(
+                                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
+                                    );
+                                    vec![mako_protocol::v774::login::ProfileProperty {
+                                        name: "textures".to_string(),
+                                        value: base64::engine::general_purpose::STANDARD.encode(json),
+                                        signature: None,
+                                    }]
+                                })
+                                .unwrap_or_default();
+                            slot.added.push(DataComponent::Profile(Box::new(
+                                mako_protocol::v774::slot::ResolvableProfile {
+                                    profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                        name: None,
+                                        uuid: None,
+                                        properties,
+                                    },
+                                    skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
+                                        body: field("texture"),
+                                        ..Default::default()
+                                    },
+                                },
+                            )));
+                        }
                         slots.push((slot_id, slot));
                     }
                 }
@@ -2341,6 +3433,34 @@ impl Shots {
                         });
                     }
                 }
+                // profile:{texture:"..",model:"slim",cape:"..",elytra:".."} of a mannequin.
+                if mannequin && let Some(at) = line.find("profile:{") {
+                    let body = line[at + 9..].split('}').next().unwrap_or("");
+                    let field = |key: &str| {
+                        body.find(&format!("{key}:\""))
+                            .map(|k| body[k + key.len() + 2..].split('"').next().unwrap_or(""))
+                            .map(str::to_string)
+                    };
+                    let patch = mako_protocol::v774::slot::PlayerSkinPatch {
+                        body: field("texture"),
+                        cape: field("cape"),
+                        elytra: field("elytra"),
+                        model: field("model").map(|m| i32::from(m == "slim")),
+                    };
+                    meta.push(EntityDataEntry {
+                        index: 17,
+                        value: EntityDataValue::ResolvableProfile(Box::new(
+                            mako_protocol::v774::slot::ResolvableProfile {
+                                profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                    name: None,
+                                    uuid: None,
+                                    properties: Vec::new(),
+                                },
+                                skin_patch: patch,
+                            },
+                        )),
+                    });
+                }
                 if raw_type == "minecraft:item"
                     && let Some(at) = line.find("Item:{id:\"")
                 {
@@ -2369,7 +3489,16 @@ impl Shots {
                 {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
-                    if let Some(slot) = Self::item_slot(items, name, 1) {
+                    if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        if let Some(at) = line.find("\"minecraft:map_id\":") {
+                            let id: i32 = line[at + 19..]
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse()
+                                .unwrap_or(0);
+                            slot.added.push(DataComponent::MapId(id));
+                        }
                         meta.push(EntityDataEntry {
                             index: 9,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -2449,7 +3578,9 @@ impl Shots {
                 // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
                 // bits of the shared flags byte (index 0); one entry so none overwrites another.
                 let mut flags = 0u8;
-                if line.contains("Fire:") {
+                // What a rider carries in `Passengers` is the rider's, not the vehicle's.
+                let own_line = line.split("Passengers:[").next().unwrap_or(line);
+                if own_line.contains("Fire:") {
                     flags |= 0x01;
                 }
                 if line.contains("pose:\"crouching\"") {
@@ -2572,15 +3703,133 @@ impl Shots {
                         },
                     });
                 }
+                if raw_type.ends_with("boat") || raw_type.ends_with("raft") {
+                    // The paddle flags the oracle's boats carry in entity data 11 and 12.
+                    for (key, index) in
+                        [("LeftPaddleTurning:1b", 11), ("RightPaddleTurning:1b", 12)]
+                    {
+                        if line.contains(key) {
+                            meta.push(EntityDataEntry {
+                                index,
+                                value: EntityDataValue::Boolean(true),
+                            });
+                        }
+                    }
+                }
+                if raw_type.ends_with("minecart") {
+                    // DisplayState:{Name:"minecraft:pumpkin"} and DisplayOffset:2.
+                    if let Some(at) = line.find("DisplayState:{Name:\"") {
+                        let name = line[at + 20..].split('"').next().unwrap_or("");
+                        if let Some(state) = Self::state_id(blocks, name) {
+                            meta.push(EntityDataEntry {
+                                index: 11,
+                                value: EntityDataValue::BlockState(state as i32),
+                            });
+                        }
+                    }
+                    if let Some(offset) = nbt_number(line, "DisplayOffset:") {
+                        meta.push(EntityDataEntry {
+                            index: 12,
+                            value: EntityDataValue::Int(offset),
+                        });
+                    }
+                }
+                meta.extend(passive_meta(raw_type, line));
+                meta.extend(display_meta(raw_type, line));
+                if raw_type.ends_with("block_display")
+                    && let Some(at) = line.find("block_state:{Name:\"")
+                {
+                    let name = line[at + 19..].split('"').next().unwrap_or("");
+                    if let Some(state) = Self::state_id(blocks, name) {
+                        meta.push(EntityDataEntry {
+                            index: mako_world_v774::display::META_BLOCK_STATE,
+                            value: EntityDataValue::BlockState(state as i32),
+                        });
+                    }
+                }
+                if raw_type.ends_with("item_display") {
+                    if let Some(at) = line.find("item:{id:\"") {
+                        let name = line[at + 10..].split('"').next().unwrap_or("");
+                        if let Some(slot) = Self::item_slot(items, name, 1) {
+                            meta.push(EntityDataEntry {
+                                index: mako_world_v774::display::META_ITEM,
+                                value: EntityDataValue::ItemStack(Box::new(slot)),
+                            });
+                        }
+                    }
+                    let context = match nbt_text(line, "item_display:") {
+                        Some("thirdperson_lefthand") => 1,
+                        Some("thirdperson_righthand") => 2,
+                        Some("firstperson_lefthand") => 3,
+                        Some("firstperson_righthand") => 4,
+                        Some("head") => 5,
+                        Some("gui") => 6,
+                        Some("ground") => 7,
+                        Some("fixed") => 8,
+                        _ => 0,
+                    };
+                    if context != 0 {
+                        meta.push(EntityDataEntry {
+                            index: mako_world_v774::display::META_ITEM_CONTEXT,
+                            value: EntityDataValue::Byte(context),
+                        });
+                    }
+                }
                 if !meta.is_empty() {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
                         entries: meta,
                     }));
                 }
+                // Passengers:[{id:"minecraft:villager",...},...]: each rider summoned at the same
+                // spot and all linked like the server's Set Passengers.
+                if let Some(at) = line.find("Passengers:[") {
+                    let list = line[at..].split("}]").next().unwrap_or("");
+                    let riders: Vec<(String, bool)> = list
+                        .split("id:\"")
+                        .skip(1)
+                        .map(|r| {
+                            (
+                                r.split('"').next().unwrap_or("").to_string(),
+                                r.contains("Fire:"),
+                            )
+                        })
+                        .collect();
+                    let mut ids = Vec::new();
+                    for (rider, burning) in riders {
+                        let fire = if burning { "Fire:32000s," } else { "" };
+                        let rider_line = format!(
+                            "summon {rider} {} {} {} {{{fire}NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            word(2),
+                            word(3),
+                            word(4)
+                        );
+                        let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                        out.append(&mut events);
+                        if let Some(&(rider_id, ..)) = self.summoned.last() {
+                            ids.push(rider_id);
+                        }
+                    }
+                    if !ids.is_empty() {
+                        out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                            entity_id,
+                            passengers: ids,
+                        }));
+                    }
+                }
             }
+            // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
+            // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
+            ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
+                // The dragon's bar goes with the dragon.
+                if line.contains("ender_dragon") {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Remove,
+                    })));
+                }
                 self.summoned.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
@@ -2695,7 +3944,7 @@ impl Shots {
             for name in names {
                 let skin = json["skin"].as_str().map(str::to_string);
                 let slim = flag("slim") == Some(true);
-                let fake = Fake {
+                let mut fake = Fake {
                     uuid: offline_uuid(&name),
                     name,
                     entity: None,
@@ -2707,6 +3956,11 @@ impl Shots {
                     skin,
                     slim,
                     hat: flag("hat") == Some(true),
+                    parts: match json["parts"].as_i64() {
+                        Some(bits) => bits as i8,
+                        None if flag("hat") == Some(true) => 0x7f,
+                        None => 0,
+                    },
                     listed: flag("listed") != Some(false),
                     latency: json["latency"].as_i64().unwrap_or(0) as i32,
                     list_order: json["list_order"].as_i64().unwrap_or(0) as i32,
@@ -2752,6 +4006,35 @@ impl Shots {
                     }],
                 }));
                 out.push(presence_line(&fake.name, true));
+                // The real server adds the player where the world spawns it, facing 0, and a later
+                // `tp` turns it: its body then trails the head instead of starting turned.
+                if let Some(kind) = self.names.entity_types.get("minecraft:player").copied() {
+                    let entity_id = self.next_entity_id;
+                    self.next_entity_id += 1;
+                    fake.entity = Some(entity_id);
+                    out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
+                        entity_id,
+                        uuid: fake.uuid,
+                        kind,
+                        // The oracle's server spawns its players at the world origin.
+                        position: [0.0, f64::from(Y_SHIFT), 0.0],
+                        velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                        pitch: 0,
+                        // Facing 1.4 degrees, as the oracle's players spawn.
+                        yaw: 1,
+                        head_yaw: 1,
+                        data: 0,
+                    })));
+                    if fake.parts != 0 {
+                        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                            entity_id,
+                            entries: vec![EntityDataEntry {
+                                index: PLAYER_SKIN_PARTS,
+                                value: EntityDataValue::Byte(fake.parts),
+                            }],
+                        }));
+                    }
+                }
                 self.fakes.push(fake);
             }
         }
@@ -3018,6 +4301,17 @@ impl Shots {
                         })
                         .map(|(_, uuid, _, _)| uuid_string(*uuid))
                         .collect()
+                } else if word(3).starts_with("@a[") {
+                    // The fake players that carry the tag, by name (a player's team member is its name).
+                    let tag = word(3)
+                        .trim_start_matches("@a[tag=")
+                        .trim_end_matches(']')
+                        .to_string();
+                    self.fakes
+                        .iter()
+                        .filter(|fake| fake.tags.contains(&tag))
+                        .map(|fake| fake.name.clone())
+                        .collect()
                 } else if word(3).is_empty() || word(3) == "@p" {
                     vec![self.player_name.clone()]
                 } else {
@@ -3270,7 +4564,8 @@ impl Shots {
                 | entity_cb::ACTION_UPDATE_LISTED
                 | entity_cb::ACTION_UPDATE_LATENCY,
             entries: vec![entity_cb::PlayerInfoEntry {
-                uuid: 0,
+                // The oracle's player is an offline one: its id, and so its default skin, come from the name.
+                uuid: ORACLE_OWN_UUID,
                 name: Some(self.player_name.clone()),
                 game_mode: Some(0),
                 listed: Some(true),
@@ -3293,4 +4588,358 @@ impl Shots {
             relative: 0,
         }));
     }
+}
+
+/// The integer after `key` in a summon line (`Variant:257`, `PuffState:2b`), if there is one.
+fn nbt_number(line: &str, key: &str) -> Option<i32> {
+    let at = line.find(key)? + key.len();
+    let digits: String = line[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
+    digits.parse().ok()
+}
+
+/// The text between the quotes after `key` (`Type:"snow"`, `variant:"minecraft:cold"`), if any.
+fn nbt_text<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let at = line.find(key)? + key.len();
+    let rest = line[at..].strip_prefix('"')?;
+    let name = rest.split('"').next()?;
+    Some(name.strip_prefix("minecraft:").unwrap_or(name))
+}
+
+/// The id of `name` in a variant registry the harness names in alphabetical order (the real
+/// server's order, measured with the oracle's entity data).
+fn variant_id(names: &[&str], name: &str) -> Option<i32> {
+    names.iter().position(|n| *n == name).map(|i| i as i32)
+}
+
+pub const CAT_VARIANTS: [&str; 11] = [
+    "all_black",
+    "black",
+    "british_shorthair",
+    "calico",
+    "jellie",
+    "persian",
+    "ragdoll",
+    "red",
+    "siamese",
+    "tabby",
+    "white",
+];
+pub const WOLF_VARIANTS: [&str; 9] = [
+    "ashen", "black", "chestnut", "pale", "rusty", "snowy", "spotted", "striped", "woods",
+];
+pub const FROG_VARIANTS: [&str; 3] = ["cold", "temperate", "warm"];
+
+/// The entity data the real server sends for the variant, state and colour NBT of the passive
+/// mobs (indices of the 1.21.11 entity data, read from the real client's synced data).
+/// The synched data a summoned display entity carries (`text:'{...}'`, `billboard:"center"`,
+/// `transformation:{translation:[..],scale:[..],left_rotation:[..],right_rotation:[..]}`,
+/// `background`, `alignment`, `line_width`, `text_opacity`, `shadow:1b`, `see_through:1b`,
+/// `default_background:1b`, `brightness:{block:..,sky:..}`, `view_range`), by the wiki's indices.
+fn display_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
+    use mako_world_v774::display as d;
+    let Some(kind) = d::kind_of(raw_type) else {
+        return Vec::new();
+    };
+    let entry = |index: u8, value: EntityDataValue| EntityDataEntry { index, value };
+    let list = |key: &str| -> Option<Vec<f32>> {
+        let at = line.find(key)? + key.len();
+        let inner = line[at..].strip_prefix('[')?.split(']').next()?;
+        inner
+            .split(',')
+            .map(|v| v.trim().trim_end_matches(['f', 'd']).parse().ok())
+            .collect()
+    };
+    let mut out = Vec::new();
+    // text:"plain" or text:{text:"plain",color:"red"} (SNBT, as 1.21.11 commands take it).
+    if kind == d::Kind::Text
+        && let Some(at) = line.find("text:")
+    {
+        let rest = &line[at + 5..];
+        let quoted = |s: &str| -> Option<String> {
+            let inner = s.strip_prefix('"')?;
+            let end = inner.find('"')?;
+            Some(inner[..end].replace("\\n", "\n"))
+        };
+        let value = if let Some(body) = rest.strip_prefix('{') {
+            let plain = body.strip_prefix("text:").and_then(quoted);
+            let color = body.find("color:").and_then(|c| quoted(&body[c + 6..]));
+            plain.map(|plain| {
+                let mut parts = vec![("text".to_string(), Nbt::String(plain))];
+                if let Some(color) = color {
+                    parts.push(("color".to_string(), Nbt::String(color)));
+                }
+                Nbt::Compound(parts)
+            })
+        } else {
+            quoted(rest).map(Nbt::String)
+        };
+        if let Some(value) = value {
+            out.push(entry(
+                d::META_TEXT,
+                EntityDataValue::Component(Box::new(value)),
+            ));
+        }
+    }
+    if let Some(v) = list("translation:")
+        && v.len() == 3
+    {
+        out.push(entry(
+            d::META_TRANSLATION,
+            EntityDataValue::Vector3([v[0], v[1], v[2]]),
+        ));
+    }
+    if let Some(v) = list("scale:")
+        && v.len() == 3
+    {
+        out.push(entry(
+            d::META_SCALE,
+            EntityDataValue::Vector3([v[0], v[1], v[2]]),
+        ));
+    }
+    for (key, index) in [
+        ("left_rotation:", d::META_LEFT_ROTATION),
+        ("right_rotation:", d::META_RIGHT_ROTATION),
+    ] {
+        if let Some(v) = list(key)
+            && v.len() == 4
+        {
+            out.push(entry(
+                index,
+                EntityDataValue::Quaternion([v[0], v[1], v[2], v[3]]),
+            ));
+        }
+    }
+    let billboard = match nbt_text(line, "billboard:") {
+        Some("vertical") => 1,
+        Some("horizontal") => 2,
+        Some("center") => 3,
+        _ => 0,
+    };
+    if billboard != 0 {
+        out.push(entry(d::META_BILLBOARD, EntityDataValue::Byte(billboard)));
+    }
+    if let (Some(block), Some(sky)) = (nbt_number(line, "block:"), nbt_number(line, "sky:")) {
+        out.push(entry(
+            d::META_BRIGHTNESS,
+            EntityDataValue::Int(block << 4 | sky << 20),
+        ));
+    }
+    if kind != d::Kind::Text {
+        return out;
+    }
+    if let Some(v) = nbt_number(line, "line_width:") {
+        out.push(entry(d::META_LINE_WIDTH, EntityDataValue::Int(v)));
+    }
+    // "default_background:1b" ends in the same key.
+    if let Some(v) = nbt_number(line, ",background:").or_else(|| nbt_number(line, "{background:")) {
+        out.push(entry(d::META_BACKGROUND, EntityDataValue::Int(v)));
+    }
+    if let Some(v) = nbt_number(line, "text_opacity:") {
+        out.push(entry(d::META_TEXT_OPACITY, EntityDataValue::Byte(v as i8)));
+    }
+    let mut flags = 0i8;
+    if line.contains("shadow:1b") {
+        flags |= d::TEXT_SHADOW;
+    }
+    if line.contains("see_through:1b") {
+        flags |= d::TEXT_SEE_THROUGH;
+    }
+    if line.contains("default_background:1b") {
+        flags |= d::TEXT_DEFAULT_BACKGROUND;
+    }
+    match nbt_text(line, "alignment:") {
+        Some("left") => flags |= d::TEXT_ALIGN_LEFT,
+        Some("right") => flags |= d::TEXT_ALIGN_RIGHT,
+        _ => {}
+    }
+    if flags != 0 {
+        out.push(entry(d::META_TEXT_FLAGS, EntityDataValue::Byte(flags)));
+    }
+    out
+}
+
+fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
+    let entry = |index: u8, value: EntityDataValue| EntityDataEntry { index, value };
+    let mut out = Vec::new();
+    let tamed = line.contains("Owner:");
+    let mut tame_flags = 0i8;
+    if tamed {
+        tame_flags |= 0x04;
+    }
+    if line.contains("Sitting:1b") {
+        tame_flags |= 0x01;
+    }
+    let collar = nbt_number(line, "CollarColor:");
+    match raw_type {
+        "minecraft:horse" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(18, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:llama" | "minecraft:trader_llama" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(20, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:cat" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&CAT_VARIANTS, n))
+            {
+                out.push(entry(19, EntityDataValue::CatVariant(id)));
+            }
+            if tame_flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(tame_flags)));
+                out.push(entry(22, EntityDataValue::Int(collar.unwrap_or(14))));
+            }
+            if line.contains("Lying:1b") {
+                out.push(entry(20, EntityDataValue::Boolean(true)));
+            }
+        }
+        "minecraft:wolf" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&WOLF_VARIANTS, n))
+            {
+                out.push(entry(22, EntityDataValue::WolfVariant(id)));
+            }
+            if tame_flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(tame_flags)));
+                out.push(entry(20, EntityDataValue::Int(collar.unwrap_or(14))));
+            }
+            if line.contains("AngerTime:") {
+                out.push(entry(21, EntityDataValue::Long(600)));
+            }
+        }
+        "minecraft:fox" => {
+            let snow = nbt_text(line, "Type:") == Some("snow");
+            out.push(entry(17, EntityDataValue::Int(i32::from(snow))));
+            if line.contains("Sleeping:1b") {
+                out.push(entry(18, EntityDataValue::Byte(0x20)));
+            } else if line.contains("Sitting:1b") {
+                out.push(entry(18, EntityDataValue::Byte(0x01)));
+            }
+        }
+        "minecraft:rabbit" => {
+            if let Some(v) = nbt_number(line, "RabbitType:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:parrot" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(19, EntityDataValue::Int(v)));
+            }
+            if line.contains("Sitting:1b") {
+                out.push(entry(17, EntityDataValue::Byte(1)));
+            }
+        }
+        "minecraft:bee" => {
+            let mut flags = 0i8;
+            if line.contains("HasNectar:1b") {
+                flags |= 0x08;
+            }
+            if line.contains("AngerTime:") {
+                flags |= 0x02;
+            }
+            if flags != 0 {
+                out.push(entry(17, EntityDataValue::Byte(flags)));
+            }
+        }
+        "minecraft:frog" => {
+            if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&FROG_VARIANTS, n))
+            {
+                out.push(entry(17, EntityDataValue::FrogVariant(id)));
+            }
+        }
+        "minecraft:axolotl" | "minecraft:tropical_fish" => {
+            if let Some(v) = nbt_number(line, "Variant:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:pufferfish" => {
+            if let Some(v) = nbt_number(line, "PuffState:") {
+                out.push(entry(17, EntityDataValue::Int(v)));
+            }
+        }
+        "minecraft:panda" => {
+            const GENES: [&str; 7] = [
+                "normal",
+                "lazy",
+                "worried",
+                "playful",
+                "brown",
+                "weak",
+                "aggressive",
+            ];
+            let gene = |key: &str| {
+                nbt_text(line, key)
+                    .and_then(|n| GENES.iter().position(|g| *g == n))
+                    .unwrap_or(0) as i8
+            };
+            out.push(entry(20, EntityDataValue::Byte(gene("MainGene:"))));
+            out.push(entry(21, EntityDataValue::Byte(gene("HiddenGene:"))));
+        }
+        "minecraft:mooshroom" => {
+            let brown = nbt_text(line, "Type:") == Some("brown");
+            out.push(entry(17, EntityDataValue::Int(i32::from(brown))));
+        }
+        "minecraft:donkey" | "minecraft:mule" => {
+            if line.contains("ChestedHorse:1b") {
+                out.push(entry(18, EntityDataValue::Boolean(true)));
+            }
+        }
+        "minecraft:camel" | "minecraft:camel_husk" => {
+            if let Some(v) = nbt_number(line, "LastPoseTick:") {
+                out.push(entry(19, EntityDataValue::Long(i64::from(v))));
+            }
+        }
+        "minecraft:snow_golem" => {
+            if line.contains("Pumpkin:0b") {
+                out.push(entry(16, EntityDataValue::Byte(0)));
+            }
+        }
+        "minecraft:copper_golem" => {
+            let state = match nbt_text(line, "weather_state:") {
+                Some("exposed") => 1,
+                Some("weathered") => 2,
+                Some("oxidized") => 3,
+                _ => 0,
+            };
+            if state != 0 {
+                out.push(entry(
+                    16,
+                    EntityDataValue::WeatheringCopperGolemState(state),
+                ));
+            }
+        }
+        "minecraft:goat" if line.contains("IsScreamingGoat:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:goat" if line.contains("HasLeftHorn:0b") || line.contains("HasRightHorn:0b") => {
+            out.push(entry(
+                18,
+                EntityDataValue::Boolean(!line.contains("HasLeftHorn:0b")),
+            ));
+            out.push(entry(
+                19,
+                EntityDataValue::Boolean(!line.contains("HasRightHorn:0b")),
+            ));
+        }
+        "minecraft:armadillo" if line.contains("state:") => {
+            let state = match nbt_text(line, "state:") {
+                Some("rolling") => 1,
+                Some("scared") => 2,
+                Some("unrolling") => 3,
+                _ => 0,
+            };
+            out.push(entry(17, EntityDataValue::ArmadilloState(state)));
+        }
+        "minecraft:turtle" if line.contains("HasEgg:1b") => {
+            out.push(entry(17, EntityDataValue::Boolean(true)));
+        }
+        "minecraft:bat" if line.contains("BatFlags:1b") => {
+            out.push(entry(16, EntityDataValue::Byte(1)));
+        }
+        _ => {}
+    }
+    out
 }

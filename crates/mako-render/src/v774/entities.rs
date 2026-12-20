@@ -1,4 +1,4 @@
-//! v774 entity pass: mob and player models drawn from a 2048x2048 sheet of
+//! v774 entity pass: mob and player models drawn from a 2048x3072 sheet of
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
@@ -14,9 +14,13 @@ use crate::queue_gate::GatedQueue;
 
 use super::mob_models::MobQuad;
 
+/// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
+/// Sheet height in texels: 24 rows of cells, grown from 16 when the zombie villager layers,
+/// the extra default skins and the passive mob region no longer fitted.
+pub const SHEET_HEIGHT: u32 = 3072;
 pub const CELL_SIZE: u32 = 128;
-pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_SIZE / CELL_SIZE) as u16;
+pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
 const VERTEX_SIZE: usize = std::mem::size_of::<EntityVertex>();
 
@@ -30,7 +34,7 @@ pub struct EntityVertex {
 
 fn cell_origin(slot: u16) -> [u32; 2] {
     let columns = SHEET_SIZE / CELL_SIZE;
-    let slot = u32::from(slot) % (columns * columns);
+    let slot = u32::from(slot) % u32::from(SHEET_SLOTS);
     [slot % columns * CELL_SIZE, slot / columns * CELL_SIZE]
 }
 
@@ -38,7 +42,7 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     let [ox, oy] = cell_origin(slot);
     [
         (ox as f32 + uv[0] * tex_size[0] as f32) / SHEET_SIZE as f32,
-        (oy as f32 + uv[1] * tex_size[1] as f32) / SHEET_SIZE as f32,
+        (oy as f32 + uv[1] * tex_size[1] as f32) / SHEET_HEIGHT as f32,
     ]
 }
 
@@ -80,6 +84,7 @@ pub struct EntityMeshV774 {
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
     origin: IVec3,
+    light_tint: Option<[f32; 3]>,
 }
 
 impl EntityMeshV774 {
@@ -91,6 +96,12 @@ impl EntityMeshV774 {
 
     pub fn origin(&self) -> IVec3 {
         self.origin
+    }
+
+    /// The colour of the light the next quads are lit with, on top of their brightness (the warm
+    /// tint of block light); `None` is white. Glowing layers ignore it.
+    pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
+        self.light_tint = tint;
     }
 
     pub fn clear(&mut self) {
@@ -120,7 +131,10 @@ impl EntityMeshV774 {
         scroll: [f32; 4],
     ) {
         let [ox, oy] = cell_origin(slot);
-        let origin = [ox as f32 / SHEET_SIZE as f32, oy as f32 / SHEET_SIZE as f32];
+        let origin = [
+            ox as f32 / SHEET_SIZE as f32,
+            oy as f32 / SHEET_HEIGHT as f32,
+        ];
         for layer in 0..2 {
             let (sin, cos) = GLINT_LAYER_ANGLES[layer].to_radians().sin_cos();
             let shift = [scroll[layer * 2], scroll[layer * 2 + 1]];
@@ -198,6 +212,10 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
+        let tint = match self.light_tint {
+            Some(light) => [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]],
+            None => tint,
+        };
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
@@ -242,6 +260,35 @@ impl EntityMeshV774 {
             }
             self.indices
                 .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    /// A glowing layer drawn at `alpha` (the warden's pulsing spots and heart): the model's base
+    /// quads again with `slot`, blended over what is behind them, at full brightness.
+    pub fn push_glow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        if alpha <= 0.0 {
+            return;
+        }
+        for quad in quads {
+            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = self.translucent_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.translucent_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color: [1.0, 1.0, 1.0, alpha.min(1.0)],
+                });
+            }
+            self.translucent_indices.extend_from_slice(&[
+                base,
+                base + 3,
+                base + 2,
+                base,
+                base + 2,
+                base + 1,
+            ]);
         }
     }
 
@@ -301,12 +348,14 @@ pub struct EntitiesV774 {
     sheet: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     hand_bind_group: wgpu::BindGroup,
+    gui_bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
     world: Batch,
     translucent: Batch,
     glint: Batch,
     glint_pipeline: wgpu::RenderPipeline,
     hand: Batch,
+    gui: Batch,
 }
 
 impl EntitiesV774 {
@@ -320,7 +369,7 @@ impl EntitiesV774 {
             label: Some("v774 entity sheet"),
             size: wgpu::Extent3d {
                 width: SHEET_SIZE,
-                height: SHEET_SIZE,
+                height: SHEET_HEIGHT,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -414,6 +463,7 @@ impl EntitiesV774 {
         };
         let bind_group = bind(Slot::EntitiesV774, &fog);
         let hand_bind_group = bind(Slot::HandV774, &hand_fog);
+        let gui_bind_group = bind(Slot::GuiV774, &hand_fog);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("v774 entities"),
             bind_group_layouts: &[Some(&layout)],
@@ -488,10 +538,12 @@ impl EntitiesV774 {
             sheet,
             bind_group,
             hand_bind_group,
+            gui_bind_group,
             fog,
             world: Batch::EMPTY,
             translucent: Batch::EMPTY,
             hand: Batch::EMPTY,
+            gui: Batch::EMPTY,
         }
     }
 
@@ -502,9 +554,14 @@ impl EntitiesV774 {
         tex_size: [u32; 2],
         rgba: &[u8],
     ) -> bool {
+        // A texture of up to two cells a side takes the block of cells to the right and below.
+        let columns = (SHEET_SIZE / CELL_SIZE) as u16;
+        let rows = (SHEET_HEIGHT / CELL_SIZE) as u16;
+        let wide = tex_size[0] > CELL_SIZE || tex_size[1] > CELL_SIZE;
         if slot >= SHEET_SLOTS
-            || tex_size[0] > CELL_SIZE
-            || tex_size[1] > CELL_SIZE
+            || tex_size[0] > 2 * CELL_SIZE
+            || tex_size[1] > 2 * CELL_SIZE
+            || (wide && (slot % columns + 1 >= columns || slot / columns + 1 >= rows))
             || tex_size[0] == 0
             || tex_size[1] == 0
             || rgba.len() != tex_size[0] as usize * tex_size[1] as usize * 4
@@ -580,6 +637,38 @@ impl EntitiesV774 {
         self.hand.prepare(arena, &mesh.vertices, &mesh.indices);
     }
 
+    /// Prepares a model drawn in the GUI (the inventory's player). Its vertices are in GUI
+    /// pixels around the origin; `view_proj` is the GUI projection moved to where the model
+    /// stands. The mesh is uploaded as it is each frame, so it is only rebuilt when the model
+    /// changes.
+    pub fn prepare_gui(
+        &mut self,
+        uniforms: &mut FrameUniforms,
+        arena: &mut FrameArena,
+        view_proj: &Mat4,
+        mesh: &EntityMeshV774,
+    ) {
+        self.gui = Batch::EMPTY;
+        if mesh.is_empty() {
+            return;
+        }
+        uniforms.set_view(Slot::GuiV774, view_proj, Vec3::ZERO);
+        self.gui.prepare(arena, &mesh.vertices, &mesh.indices);
+    }
+
+    pub fn has_gui(&self) -> bool {
+        self.gui.index_count > 0
+    }
+
+    pub fn draw_gui(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.gui.index_count == 0 {
+            return;
+        }
+        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_bind_group(0, &self.gui_bind_group, &[]);
+        self.gui.draw(pass);
+    }
+
     pub fn has_hand(&self) -> bool {
         self.hand.index_count > 0
     }
@@ -648,7 +737,7 @@ mod tests {
         assert!(!mesh.is_empty());
         let [ox, oy] = cell_origin(7);
         let v = mesh.glint_vertices[0];
-        assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 2048.0]);
+        assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 3072.0]);
         mesh.clear();
         assert!(mesh.is_empty());
     }
@@ -718,12 +807,12 @@ mod tests {
         let columns = (SHEET_SIZE / CELL_SIZE) as u16;
         assert_eq!(
             sheet_uv(0, [64, 64], [1.0, 1.0]),
-            [64.0 / size, 64.0 / size]
+            [64.0 / size, 64.0 / SHEET_HEIGHT as f32]
         );
         let top_right = sheet_uv(columns - 1, [128, 128], [1.0, 0.0]);
         assert_eq!(top_right, [1.0, 0.0]);
         let second_row = sheet_uv(columns, [64, 64], [0.0, 1.0]);
-        assert_eq!(second_row, [0.0, (128.0 + 64.0) / size]);
+        assert_eq!(second_row, [0.0, (128.0 + 64.0) / SHEET_HEIGHT as f32]);
     }
 
     #[test]
@@ -756,7 +845,7 @@ mod tests {
         for v in mesh.vertices() {
             assert!(v.uv[0] >= 0.0 && v.uv[0] <= 1.0 && v.uv[1] >= 0.0 && v.uv[1] <= 1.0);
             let cell_x = v.uv[0] * SHEET_SIZE as f32 / CELL_SIZE as f32;
-            let cell_y = v.uv[1] * SHEET_SIZE as f32 / CELL_SIZE as f32;
+            let cell_y = v.uv[1] * SHEET_HEIGHT as f32 / CELL_SIZE as f32;
             assert!((3.0..4.0).contains(&cell_x), "{:?}", v.uv);
             assert!((0.0..1.0).contains(&cell_y), "{:?}", v.uv);
         }

@@ -527,7 +527,7 @@ impl Row {
                     "Draws the dark spots under mobs and players. Off saves GPU time."
                 }
                 Flag::AnimatedTextures => {
-                    "Moves water, lava, fire and portals. Off freezes them and saves some GPU time."
+                    "Moves water, lava and portals. Off freezes them and saves some GPU time. Fire always moves."
                 }
             },
             Self::Cycle(cycle) => match cycle {
@@ -599,7 +599,10 @@ impl Row {
                 Flag::Vsync => ("VSync", "Match the screen refresh rate"),
                 Flag::LowLatency => ("Low latency mode", "Show clicks sooner"),
                 Flag::EntityShadows => ("Entity shadows", "Dark spots under mobs and players"),
-                Flag::AnimatedTextures => ("Animated textures", "Moving water, lava and fire"),
+                Flag::AnimatedTextures => (
+                    "Animated textures",
+                    "Moving water and lava, fire always moves",
+                ),
             },
             Self::Cycle(cycle) => match cycle {
                 Cycle::FarDistance => ("Far distance", "Low-detail land past the chunks"),
@@ -7024,6 +7027,7 @@ mod tests {
                 saturation: None,
                 action_bar: None,
                 doll: false,
+                modern: None,
                 sample: false,
             }
         }

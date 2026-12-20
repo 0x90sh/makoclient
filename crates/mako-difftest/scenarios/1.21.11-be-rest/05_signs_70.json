@@ -1,0 +1,55 @@
+{
+ "name": "signs_70",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -6
+   ],
+   "to": [
+    30,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "setblock -3 4 70 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -2 4 71 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock -1 4 72 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 0 4 73 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 1 4 74 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 2 4 75 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 3 4 76 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\",\"MMMMMMMMMM\"],color:\"black\",has_glowing_text:0b},back_text:{messages:[\"\",\"\",\"\",\"\"],color:\"black\",has_glowing_text:0b},is_waxed:0b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "setblock -3 4 70 minecraft:air",
+  "setblock -2 4 71 minecraft:air",
+  "setblock -1 4 72 minecraft:air",
+  "setblock 0 4 73 minecraft:air",
+  "setblock 1 4 74 minecraft:air",
+  "setblock 2 4 75 minecraft:air",
+  "setblock 3 4 76 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

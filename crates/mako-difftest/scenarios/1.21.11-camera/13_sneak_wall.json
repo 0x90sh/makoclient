@@ -1,0 +1,51 @@
+{
+ "name": "13_sneak_wall",
+ "camera_pos": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -3
+   ],
+   "to": [
+    4,
+    8,
+    -3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "N",
+   "f5": 1
+  },
+  {
+   "ticks": 25,
+   "keys": "N"
+  }
+ ]
+}

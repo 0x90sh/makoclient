@@ -24,6 +24,29 @@ pub const ID_TOTEM_OF_UNDYING: i32 = 66;
 pub const ID_SPLASH: i32 = 68;
 pub const ID_WITCH: i32 = 69;
 pub const ID_SMALL_FLAME: i32 = 91;
+pub const ID_COPPER_FIRE_FLAME: i32 = 5;
+pub const ID_DRAGON_BREATH: i32 = 8;
+pub const ID_ENCHANT: i32 = 19;
+pub const ID_FIREWORK: i32 = 30;
+pub const ID_ITEM_SLIME: i32 = 50;
+pub const ID_ITEM_SNOWBALL: i32 = 52;
+pub const ID_PORTAL: i32 = 58;
+pub const ID_WHITE_SMOKE: i32 = 61;
+pub const ID_SNEEZE: i32 = 62;
+pub const ID_SPIT: i32 = 63;
+pub const ID_SQUID_INK: i32 = 64;
+pub const ID_BUBBLE_POP: i32 = 70;
+pub const ID_NAUTILUS: i32 = 73;
+pub const ID_ASH: i32 = 82;
+pub const ID_REVERSE_PORTAL: i32 = 89;
+pub const ID_WHITE_ASH: i32 = 90;
+pub const ID_SNOWFLAKE: i32 = 92;
+pub const ID_GLOW_SQUID_INK: i32 = 97;
+pub const ID_GLOW: i32 = 98;
+pub const ID_WAX_ON: i32 = 99;
+pub const ID_WAX_OFF: i32 = 100;
+pub const ID_ELECTRIC_SPARK: i32 = 101;
+pub const ID_SCRAPE: i32 = 102;
 
 const NOTE_CELL: usize = 176;
 const GLINT_CELL: usize = 177;
@@ -33,6 +56,16 @@ const GLITTER_CELL: usize = 184;
 const EFFECT_CELL: usize = 192;
 const SPELL_CELL: usize = 200;
 const SOUL_CELL: usize = 208;
+/// The 26 enchanting glyphs (`sga_a` to `sga_z`).
+const SGA_CELL: usize = 96;
+const SGA_GLYPHS: usize = 26;
+const SPARK_CELL: usize = 236;
+const SPARK_FRAMES: i32 = 8;
+const BUBBLE_POP_CELL: usize = 244;
+const BUBBLE_POP_FRAMES: i32 = 5;
+const GLOW_CELL: usize = 249;
+const NAUTILUS_CELL: usize = 250;
+const COPPER_FIRE_CELL: usize = 251;
 const GENERIC_CELL: usize = 0;
 const FLAME_CELL: usize = 48;
 const GLITTER_FRAMES: i32 = 8;
@@ -46,7 +79,20 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
         (GLINT_CELL, "glint".to_string()),
         (ANGRY_CELL, "angry".to_string()),
         (SOUL_FIRE_CELL, "soul_fire_flame".to_string()),
+        (GLOW_CELL, "glow".to_string()),
+        (NAUTILUS_CELL, "nautilus".to_string()),
+        (COPPER_FIRE_CELL, "copper_fire_flame".to_string()),
     ];
+    for glyph in 0..SGA_GLYPHS {
+        let letter = char::from(b'a' + glyph as u8);
+        cells.push((SGA_CELL + glyph, format!("sga_{letter}")));
+    }
+    for frame in 0..SPARK_FRAMES as usize {
+        cells.push((SPARK_CELL + frame, format!("spark_{frame}")));
+    }
+    for frame in 0..BUBBLE_POP_FRAMES as usize {
+        cells.push((BUBBLE_POP_CELL + frame, format!("bubble_pop_{frame}")));
+    }
     for frame in 0..GLITTER_FRAMES as usize {
         cells.push((GLITTER_CELL + frame, format!("glitter_{frame}")));
         cells.push((EFFECT_CELL + frame, format!("effect_{frame}")));
@@ -55,6 +101,7 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
     for frame in 0..SOUL_FRAMES as usize {
         cells.push((SOUL_CELL + frame, format!("soul_{frame}")));
     }
+    cells.extend(crate::v774_registry_particles::sheet_cells());
     cells
 }
 
@@ -72,9 +119,34 @@ pub enum More {
     Happy,
     Angry,
     Item,
+    /// The slime ball and snowball pieces (no item data, their own random start speed).
+    ItemFixed,
     Note,
     Totem,
     Splash,
+    Glow,
+    WaxOn,
+    WaxOff,
+    Scrape,
+    ElectricSpark,
+    Snowflake,
+    Firework,
+    Spit,
+    SquidInk,
+    GlowSquidInk,
+    Ash,
+    WhiteAsh,
+    WhiteSmoke,
+    Sneeze,
+    DragonBreath,
+    BubblePop,
+    CopperFire,
+    Portal,
+    ReversePortal,
+    Enchant,
+    Nautilus,
+    /// A row of the registry table of `v774_registry_particles`.
+    Registry(u16),
 }
 
 /// The type behind a 1.21.11 particle id, `None` for the ones this module does not draw.
@@ -95,8 +167,39 @@ pub fn kind(id: i32) -> Option<More> {
         ID_NOTE => More::Note,
         ID_TOTEM_OF_UNDYING => More::Totem,
         ID_SPLASH => More::Splash,
-        _ => return None,
+        ID_ITEM_SLIME | ID_ITEM_SNOWBALL => More::ItemFixed,
+        ID_GLOW => More::Glow,
+        ID_WAX_ON => More::WaxOn,
+        ID_WAX_OFF => More::WaxOff,
+        ID_SCRAPE => More::Scrape,
+        ID_ELECTRIC_SPARK => More::ElectricSpark,
+        ID_SNOWFLAKE => More::Snowflake,
+        ID_FIREWORK => More::Firework,
+        ID_SPIT => More::Spit,
+        ID_SQUID_INK => More::SquidInk,
+        ID_GLOW_SQUID_INK => More::GlowSquidInk,
+        ID_ASH => More::Ash,
+        ID_WHITE_ASH => More::WhiteAsh,
+        ID_WHITE_SMOKE => More::WhiteSmoke,
+        ID_SNEEZE => More::Sneeze,
+        ID_DRAGON_BREATH => More::DragonBreath,
+        ID_BUBBLE_POP => More::BubblePop,
+        ID_COPPER_FIRE_FLAME => More::CopperFire,
+        ID_PORTAL => More::Portal,
+        ID_REVERSE_PORTAL => More::ReversePortal,
+        ID_ENCHANT => More::Enchant,
+        ID_NAUTILUS => More::Nautilus,
+        _ => return crate::v774_registry_particles::find(id).map(|row| More::Registry(row as u16)),
     })
+}
+
+/// The item whose pieces a particle without item data breaks into (slime and snowball), by name.
+pub fn fixed_item(id: i32) -> Option<&'static str> {
+    match id {
+        ID_ITEM_SLIME => Some("slime_ball"),
+        ID_ITEM_SNOWBALL => Some("snowball"),
+        _ => None,
+    }
 }
 
 /// What an item crack particle needs from the item: a solid tile of the block atlas and the
@@ -106,6 +209,9 @@ pub fn kind(id: i32) -> Option<More> {
 pub struct ItemTexture {
     pub solid: [f32; 4],
     pub quarters: [[f32; 3]; 4],
+    /// Sheet UV rectangles of the four quarters of the item's icon, when it has a texture cell:
+    /// the particle then shows that quarter's texels instead of its average colour.
+    pub texels: Option<[[f32; 4]; 4]>,
 }
 
 /// A random kick: each axis uniform in `-0.4 * scale ..= 0.4 * scale`.
@@ -117,18 +223,36 @@ fn kick(rng: &mut Rng, scale: f64) -> [f64; 3] {
     ]
 }
 
-fn plus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn plus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
 /// `(1..2) * 0.1` half sizes of the common particle: `scale` is the half size over 0.1.
-fn base_scale(rng: &mut Rng) -> f32 {
+pub(crate) fn base_scale(rng: &mut Rng) -> f32 {
     ((rng.unit() * 0.5 + 0.5) * 2.0) as f32
 }
 
 /// 8 over 0.2 to 1.0, the lifetime law of the smoke family.
+pub(crate) fn life_over(rng: &mut Rng, over: f64) -> i32 {
+    life(rng, over)
+}
+
 fn life(rng: &mut Rng, over: f64) -> i32 {
     (over / (rng.unit() * 0.8 + 0.2)) as i32
+}
+
+/// Uniform in `lo..hi`.
+pub(crate) fn uni(rng: &mut Rng, lo: f64, hi: f64) -> f64 {
+    lo + (hi - lo) * rng.unit()
+}
+
+/// A start velocity uniform in each axis' recorded range, added to the packet's.
+fn spread(rng: &mut Rng, vel: [f64; 3], x: [f64; 2], y: [f64; 2], z: [f64; 2]) -> [f64; 3] {
+    [
+        vel[0] + uni(rng, x[0], x[1]),
+        vel[1] + uni(rng, y[0], y[1]),
+        vel[2] + uni(rng, z[0], z[1]),
+    ]
 }
 
 fn rgb(color: i32) -> [f32; 3] {
@@ -347,7 +471,263 @@ pub fn make(
             // The splash of 1.8.9 keeps the same motion; the gravity is 0.04.
             make_old(WATER_SPLASH, pos, vel, None, rng)?
         }
-        More::Item => {
+        More::Glow | More::WaxOn | More::WaxOff | More::Scrape | More::ElectricSpark => {
+            let v = if kind == More::Glow {
+                spread(
+                    rng,
+                    vel,
+                    [-0.0143, 0.0147],
+                    [-0.0041, 0.0479],
+                    [-0.0143, 0.0151],
+                )
+            } else {
+                vel
+            };
+            let mut p = std(pos, v, 0.96, 0.0, Anim::None, GLOW_CELL);
+            p.scale = base_scale(rng) * 0.75;
+            p.max_age = match kind {
+                More::Glow => life(rng, 8.0),
+                More::ElectricSpark => 2 + rng.below(2) as i32,
+                // Recorded: 10 to 39, median 23: close to uniform.
+                _ => 10 + rng.below(30) as i32,
+            };
+            let first = rng.unit() < 0.52;
+            p.colour = match kind {
+                More::Glow if first => [0.6, 1.0, 0.8],
+                More::Glow => [0.08, 0.4, 0.4],
+                More::WaxOn => [0.91, 0.55, 0.08],
+                More::Scrape if first => [0.43, 0.77, 0.62],
+                More::Scrape => [0.29, 0.58, 0.51],
+                _ => [1.0, 0.9, 1.0],
+            };
+            p
+        }
+        More::Snowflake | More::Spit => {
+            let snow = kind == More::Snowflake;
+            let mut p = std(
+                pos,
+                plus(vel, [0.0; 3]),
+                if snow { 1.0 } else { 0.9 },
+                if snow { 0.225 } else { 0.5 },
+                generic(),
+                GENERIC_CELL + 7,
+            );
+            p.behaviour = if snow { Behaviour::Snow } else { p.behaviour };
+            p.collides = true;
+            let v = [
+                rng.signed() * 0.0497,
+                rng.signed() * 0.0497,
+                rng.signed() * 0.0497,
+            ];
+            p.vel = plus(v, vel);
+            p.scale = if snow {
+                {
+                    let u = rng.unit() as f32;
+                    1.0 + 0.88 * u * u
+                }
+            } else {
+                let u = rng.unit() as f32;
+                1.0 + 4.8 * u * u
+            };
+            p.max_age = life(rng, 18.0);
+            p.colour = if snow {
+                [0.923, 0.964, 0.999]
+            } else {
+                [(0.7 + 0.3 * rng.unit()) as f32; 3]
+            };
+            p
+        }
+        More::Firework => {
+            let mut p = std(
+                pos,
+                vel,
+                0.91,
+                0.1,
+                Anim::Reverse {
+                    first: SPARK_CELL as i32,
+                    frames: SPARK_FRAMES,
+                },
+                SPARK_CELL + 7,
+            );
+            p.behaviour = Behaviour::Std121 {
+                friction: 0.91,
+                anim: Anim::Reverse {
+                    first: SPARK_CELL as i32,
+                    frames: SPARK_FRAMES,
+                },
+                fade: true,
+            };
+            p.collides = true;
+            p.scale = base_scale(rng) * 0.75;
+            p.max_age = 48 + rng.below(12) as i32;
+            p.alpha = 0.99;
+            p
+        }
+        More::SquidInk | More::GlowSquidInk => {
+            let glow = kind == More::GlowSquidInk;
+            let mut p = std(pos, vel, 0.92, 0.20109, generic(), GENERIC_CELL + 7);
+            p.behaviour = Behaviour::Late {
+                friction: 0.92,
+                anim: generic(),
+                fade: true,
+            };
+            p.scale = 5.0;
+            // Recorded: 6 to 28, median 10, so most live a short while.
+            let u = rng.unit();
+            p.max_age = 6 + (u * u * if glow { 23.0 } else { 22.0 }) as i32;
+            p.colour = if glow { [0.2, 0.8, 0.6] } else { [0.0; 3] };
+            p
+        }
+        More::Ash | More::WhiteAsh => {
+            let white = kind == More::WhiteAsh;
+            let v = if white {
+                {
+                    // Recorded: mostly small, with a tail to -0.18 / -0.21 / -0.17.
+                    let (a, b, c) = (rng.unit(), rng.unit(), rng.unit());
+                    [
+                        vel[0] + 0.006 - 0.188 * a * a,
+                        vel[1] - 0.0044 - 0.2048 * b * b,
+                        vel[2] + 0.0113 - 0.1803 * c * c,
+                    ]
+                }
+            } else {
+                spread(
+                    rng,
+                    vel,
+                    [-0.0111, 0.0103],
+                    [-0.0208, 0.0016],
+                    [-0.0116, 0.0104],
+                )
+            };
+            let mut p = std(
+                pos,
+                v,
+                0.96,
+                if white { 0.0125 } else { 0.1 },
+                Anim::None,
+                GENERIC_CELL,
+            );
+            p.scale = base_scale(rng) * 0.75;
+            p.max_age = life(rng, 20.0);
+            p.colour = if white {
+                [0.7294, 0.6941, 0.7608]
+            } else {
+                [(0.5 * rng.unit()) as f32; 3]
+            };
+            p
+        }
+        More::WhiteSmoke => {
+            let v = spread(
+                rng,
+                vel,
+                [-0.0146, 0.012],
+                [-0.0044, 0.0248],
+                [-0.0141, 0.0169],
+            );
+            let mut p = std(pos, v, 0.96, -0.1, generic(), GENERIC_CELL + 7);
+            p.collides = true;
+            p.scale = base_scale(rng) * 0.75;
+            p.max_age = life(rng, 8.0);
+            p.colour = [0.7294, 0.6941, 0.7608];
+            p
+        }
+        More::Sneeze => {
+            let v = spread(
+                rng,
+                vel,
+                [-0.0165, 0.0133],
+                [-0.0029, 0.0239],
+                [-0.0136, 0.0126],
+            );
+            let mut p = std(pos, v, 0.96, 0.0, generic(), GENERIC_CELL + 7);
+            p.scale = base_scale(rng) * 1.85;
+            p.max_age = life(rng, 13.0) + 4;
+            p.colour = [0.22, 1.0, 0.53];
+            p.alpha = 0.4;
+            p
+        }
+        More::DragonBreath => {
+            let mut p = std(
+                pos,
+                vel,
+                0.96,
+                0.0,
+                Anim::Forward {
+                    first: (GENERIC_CELL + 5) as i32,
+                    frames: 3,
+                },
+                GENERIC_CELL + 5,
+            );
+            p.scale = base_scale(rng) * 0.75;
+            p.max_age = life(rng, 20.0);
+            let t = rng.unit() as f32;
+            p.colour = [0.718 + 0.153 * t, 0.0, 0.8236 + 0.1528 * t];
+            p
+        }
+        More::BubblePop => {
+            let mut p = std(
+                pos,
+                vel,
+                1.0,
+                0.2,
+                Anim::Forward {
+                    first: BUBBLE_POP_CELL as i32,
+                    frames: BUBBLE_POP_FRAMES,
+                },
+                BUBBLE_POP_CELL,
+            );
+            p.collides = true;
+            p.scale = base_scale(rng);
+            p.max_age = 4;
+            p
+        }
+        More::CopperFire => {
+            let v = spread(
+                rng,
+                vel,
+                [-0.0015, 0.0013],
+                [-0.0005, 0.0026],
+                [-0.0015, 0.0015],
+            );
+            let mut p = std(pos, v, 0.96, 0.0, Anim::None, COPPER_FIRE_CELL);
+            p.scale = base_scale(rng);
+            p.max_age = life(rng, 8.0) + 4;
+            p.full_bright = true;
+            p
+        }
+        More::Portal | More::ReversePortal => {
+            let reverse = kind == More::ReversePortal;
+            let mut p = std(pos, vel, 0.98, 0.0, Anim::None, GENERIC_CELL);
+            p.set_index((GENERIC_CELL + rng.below(8) as usize) as i32);
+            if !reverse {
+                p.behaviour = Behaviour::Portal121 { origin: pos };
+                p.scale = (0.5 + 0.2 * rng.unit()) as f32;
+                p.max_age = 40 + rng.below(10) as i32;
+            } else {
+                p.collides = true;
+                p.scale = (0.75 + 0.3 * rng.unit()) as f32;
+                p.max_age = 60 + rng.below(2) as i32;
+            }
+            let k = (0.4 + 0.6 * rng.unit()) as f32;
+            p.colour = [k * 0.9, k * 0.3, k];
+            p
+        }
+        More::Enchant | More::Nautilus => {
+            let mut p = std(pos, vel, 0.98, 0.0, Anim::None, NAUTILUS_CELL);
+            if kind == More::Enchant {
+                p.set_index((SGA_CELL + rng.below(SGA_GLYPHS as u32) as usize) as i32);
+            }
+            p.behaviour = Behaviour::Enchant121 { origin: pos };
+            p.scale = (0.2 + 0.5 * rng.unit()) as f32;
+            p.max_age = 30 + rng.below(10) as i32;
+            let k = (0.4 + 0.6 * rng.unit()) as f32;
+            p.colour = [k * 0.9, k * 0.9, k];
+            p
+        }
+        More::Registry(row) => {
+            crate::v774_registry_particles::make(usize::from(row), pos, vel, data, rng)?
+        }
+        More::Item | More::ItemFixed => {
             let texture = item?;
             let mut p = make_old(
                 BLOCK_DUST,
@@ -361,14 +741,70 @@ pub fn make(
             )?;
             // Item pieces fall like the old item crack: gravity 1, friction 0.98, life 4 to 39,
             // half size 0.05..0.10, born with the packet's velocity and a small kick.
-            p.vel = plus(kick(rng, 0.04), vel);
+            p.vel = if kind == More::ItemFixed {
+                // Recorded for the slime ball and snowball: x and z within +-0.14, y -0.03..0.22.
+                spread(rng, vel, [-0.14, 0.12], [-0.0285, 0.2212], [-0.13, 0.15])
+            } else {
+                plus(kick(rng, 0.04), vel)
+            };
             p.scale = base_scale(rng) * 0.5;
             p.max_age = (4.0 / (rng.unit() * 0.9 + 0.1)) as i32;
-            p.colour = texture.quarters[rng.below(4) as usize];
+            let quarter = rng.below(4) as usize;
+            p.colour = texture.quarters[quarter];
+            if let Some(texels) = texture.texels {
+                p.sprite = Sprite::Item {
+                    rect: texels[quarter],
+                };
+                p.colour = [1.0; 3];
+            }
             p.gravity = 1.0;
             p
         }
     };
     p.max_age = p.max_age.max(1);
     Some(p)
+}
+
+/// The particle colour of a mob effect by its 1.21.11 registry id (the Minecraft Wiki's table),
+/// `None` for the instant effects, which have no swirl, and for ids it does not know.
+pub fn effect_colour(id: i32) -> Option<i32> {
+    Some(match id {
+        1 => 0x33EBFF,
+        2 => 0x8BAFE0,
+        3 => 0xD9C043,
+        4 => 0x4A4217,
+        5 => 0xFFC700,
+        8 => 0xFDFF84,
+        9 => 0x551D4A,
+        10 => 0xCD5CAB,
+        11 => 0x99453A,
+        12 => 0xFF9900,
+        13 => 0x98DAC0,
+        14 => 0xF6F6F6,
+        15 => 0x1F1F23,
+        16 => 0xC2FF66,
+        17 => 0x587653,
+        18 => 0x484D48,
+        19 => 0x87A363,
+        20 => 0x352A27,
+        21 => 0xF87D23,
+        22 => 0x2552A5,
+        24 => 0x94A061,
+        25 => 0xCEFFFF,
+        26 => 0x59C106,
+        27 => 0xC0A44D,
+        28 => 0xF3CFB9,
+        29 => 0x1DC2D1,
+        30 => 0x88A3BE,
+        31 => 0x0B6138,
+        32 => 0x44FF44,
+        33 => 0x292929,
+        34 => 0x16A6A6,
+        35 => 0xDE4058,
+        36 => 0xBDC9FF,
+        37 => 0x78695A,
+        38 => 0x99FFA3,
+        39 => 0x8C9B8C,
+        _ => return None,
+    })
 }

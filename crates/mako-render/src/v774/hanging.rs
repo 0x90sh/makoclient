@@ -260,6 +260,24 @@ pub fn frame_item_matrix(center: Vec3, direction: i32, rotation: i32, scale: f32
         * Mat4::from_translation(Vec3::splat(-0.5))
 }
 
+/// Where the picture of a map in a frame sits in front of the box centre: just in front of the
+/// map frame's front face (at 1/32 of a block).
+const FRAME_MAP_LIFT: f32 = FRAME_ITEM_LIFT + 1.0 / 256.0;
+
+/// The matrix that takes a map's own space (128 x 128 pixels, x right, y up, z toward the viewer)
+/// to a frame: one block big, centred on the box, turned about the facing axis by `rotation`
+/// quarter turns (a map turns by `rotation % 4`, not in eighths).
+pub fn frame_map_matrix(center: Vec3, direction: i32, rotation: i32) -> Mat4 {
+    let turn = Mat4::from_rotation_z((rotation.rem_euclid(4) as f32) * std::f32::consts::FRAC_PI_2);
+    Mat4::from_translation(center)
+        * facing_rotation(direction)
+        * Mat4::from_translation(Vec3::new(0.0, 0.0, -FRAME_MAP_LIFT))
+        * turn
+        * Mat4::from_rotation_y(std::f32::consts::PI)
+        * Mat4::from_scale(Vec3::splat(1.0 / 128.0))
+        * Mat4::from_translation(Vec3::new(-64.0, -64.0, 0.0))
+}
+
 /// The icon of an orb by its value (public wiki table "Experience orb").
 pub fn orb_icon(value: i32) -> u32 {
     match value {
@@ -277,9 +295,10 @@ pub fn orb_icon(value: i32) -> u32 {
     }
 }
 
-/// The pulsing orb tint at `age` ticks: green to yellow.
+/// The pulsing orb tint at `age` ticks: green to yellow, one pulse in 4 pi ticks (measured: the
+/// real client's red peaks every 12 ticks in `obj_orb_t`).
 pub fn orb_tint(age: f32) -> [f32; 3] {
-    let t = age / 4.0;
+    let t = age / 2.0;
     [(t.sin() + 1.0) * 0.5, 1.0, ((t + 4.1887).sin() + 1.0) * 0.1]
 }
 

@@ -4,9 +4,11 @@
 
 use std::collections::HashMap;
 
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{
+    DataComponent, EitherHolder, PotionContents, RegistryHolder, Slot, SuspiciousStewEffect,
+};
 use mako_render::{Ui, Weight, rgb, rgba};
-use mako_world_v774::{ItemRegistry, max_stack_size};
+use mako_world_v774::{ItemRegistry, RegistryLookups, max_stack_size};
 use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
@@ -43,17 +45,27 @@ enum Hit {
     /// A tab of the strip: a category, or `None` for the search tab.
     Tab(Option<usize>),
     Bar,
+    /// The saved hotbars tab (0) or the survival inventory tab (1) of the sixth column.
+    Extra(usize),
     Panel,
     Outside,
 }
 
 struct Entry {
     id: i32,
+    /// The kind of a variant (a potion, enchanted book, painting) the real list shows beside
+    /// the plain item; drawn with the plain item's icon.
+    variant: Option<String>,
+    /// The plain item's name for a variant (`potion`).
+    kind: Option<String>,
+    /// What the variant adds to the item (potion, stored enchantment), from [`Creative::resolve_variants`].
+    components: Vec<DataComponent>,
     label: String,
     search: String,
 }
 
 /// One of the real creative tabs: its name, icon item and the items it lists.
+#[derive(Clone)]
 struct Tab {
     name: String,
     icon: i32,
@@ -67,13 +79,31 @@ const TAB_WIDTH: f32 = 26.0;
 /// The part of a tab that shows outside the panel.
 const TAB_HEIGHT: f32 = 28.0;
 const TAB_STEP: f32 = 27.0;
+const EXTRA_TOP_X: f32 = 143.0;
+const EXTRA_BOTTOM_X: f32 = 169.0;
 const TOP_ROW_TABS: usize = 5;
 const SEARCH_ICON: &str = "minecraft:compass";
+#[cfg(test)]
 const OPERATOR_TAB: &str = "Operator Utilities";
 
 pub struct Creative {
     entries: Vec<Entry>,
     tabs: Vec<Tab>,
+    /// The operator items tab, listed after the categories only for an operator.
+    operator_tab: Option<Tab>,
+    /// What the search tab lists with an empty query (the real client's own list).
+    search_list: Vec<usize>,
+    operator: bool,
+    /// The saved hotbars tab is open: nine rows of placeholders, nothing to take.
+    hotbars: bool,
+    /// The survival inventory tab is open: armour, offhand, 27 slots and the hotbar.
+    survival: bool,
+    /// The game draws the item tooltip itself (set by `resolve_variants`).
+    resolved: bool,
+    hotbars_title: String,
+    paper_entry: usize,
+    blank_entry: usize,
+    paper_icon: i32,
     search_icon: i32,
     chest_icon: i32,
     bookshelf_icon: i32,
@@ -100,6 +130,7 @@ fn tab_key(english: &str) -> Option<&'static str> {
         "Food & Drinks" => "itemGroup.foodAndDrink",
         "Ingredients" => "itemGroup.ingredients",
         "Spawn Eggs" => "itemGroup.spawnEggs",
+        "Operator Utilities" => "itemGroup.op",
         _ => return None,
     })
 }
@@ -150,48 +181,127 @@ impl Creative {
                     .unwrap_or_else(|| title_case(path));
                 Some(Entry {
                     id: i32::from(id),
+                    variant: None,
+                    kind: None,
+                    components: Vec::new(),
                     search: format!("{} {path}", label.to_lowercase()),
                     label,
                 })
             })
             .collect();
-        let mut by_name: HashMap<&str, usize> = HashMap::new();
+        let mut entries = entries;
+        let mut by_name: HashMap<String, usize> = HashMap::new();
         for (index, entry) in entries.iter().enumerate() {
             if let Some(name) = items.name(entry.id as u16) {
-                by_name.insert(name.trim_start_matches("minecraft:"), index);
+                by_name.insert(name.trim_start_matches("minecraft:").to_string(), index);
             }
         }
+        let mut variants: HashMap<String, usize> = HashMap::new();
+        // The entry of a listed item: the plain one, or a variant entry made on first use.
+        let mut entry_of = |item: &str, entries: &mut Vec<Entry>| -> Option<usize> {
+            let Some((name, variant)) = item.split_once('#') else {
+                return by_name.get(item).copied();
+            };
+            let base = *by_name.get(name)?;
+            Some(*variants.entry(item.to_string()).or_insert_with(|| {
+                let plain = &entries[base];
+                let words = variant.replace('_', " ");
+                let entry = Entry {
+                    id: plain.id,
+                    variant: Some(variant.to_string()),
+                    kind: Some(name.to_string()),
+                    components: Vec::new(),
+                    label: plain.label.clone(),
+                    search: format!("{} {words}", plain.search),
+                };
+                entries.push(entry);
+                entries.len() - 1
+            }))
+        };
         let parsed: Vec<serde_json::Value> = serde_json::from_str(TAB_DATA).unwrap_or_default();
-        let tabs: Vec<Tab> = parsed
-            .iter()
-            .filter_map(|tab| {
-                let name = tab["name"].as_str()?;
-                let icon = tab["icon"].as_str()?.trim_start_matches("minecraft:");
-                let listed: Vec<usize> = tab["items"]
-                    .as_array()?
-                    .iter()
-                    .filter_map(|item| by_name.get(item.as_str()?).copied())
-                    .collect();
-                (name != OPERATOR_TAB && !listed.is_empty()).then(|| Tab {
-                    name: tab_key(name)
-                        .and_then(|key| language.get(key))
-                        .map_or_else(|| name.to_string(), Clone::clone),
-                    icon: by_name.get(icon).map_or(0, |&index| entries[index].id),
-                    items: listed,
-                })
-            })
-            .collect();
+        let mut tabs: Vec<Tab> = Vec::new();
+        let mut operator_tab = None;
+        let mut search_list = Vec::new();
+        for tab in &parsed {
+            let (Some(name), Some(kind), Some(listed)) = (
+                tab["name"].as_str(),
+                tab["kind"].as_str(),
+                tab["items"].as_array(),
+            ) else {
+                continue;
+            };
+            let icon = tab["icon"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches("minecraft:");
+            let listed: Vec<usize> = listed
+                .iter()
+                .filter_map(|item| entry_of(item.as_str()?, &mut entries))
+                .collect();
+            let icon = by_name.get(icon).map_or(0, |&index| entries[index].id);
+            match kind {
+                "search" => search_list = listed,
+                "category" | "operator" if !listed.is_empty() => {
+                    let made = Tab {
+                        name: tab_key(name)
+                            .and_then(|key| language.get(key))
+                            .map_or_else(|| name.to_string(), Clone::clone),
+                        icon,
+                        items: listed,
+                    };
+                    if kind == "operator" {
+                        operator_tab = Some(made);
+                    } else {
+                        tabs.push(made);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let hotbars_title = language
+            .get("itemGroup.hotbar")
+            .cloned()
+            .unwrap_or_else(|| "Saved Hotbars".to_string());
+        let paper_icon = items.index("minecraft:paper").map_or(0, i32::from);
+        let blank_entry = entries.len();
+        entries.push(Entry {
+            id: 0,
+            variant: None,
+            kind: None,
+            components: Vec::new(),
+            label: String::new(),
+            search: String::new(),
+        });
+        let paper_entry = entries.len();
+        entries.push(Entry {
+            id: paper_icon,
+            variant: None,
+            kind: None,
+            components: Vec::new(),
+            label: String::new(),
+            search: String::new(),
+        });
         let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
         let bookshelf_icon = items.index("minecraft:bookshelf").map_or(0, i32::from);
         let chest_icon = items.index("minecraft:chest").map_or(0, i32::from);
         let tab = (!tabs.is_empty()).then_some(0);
         let shown = match tab {
             Some(index) => tabs[index].items.clone(),
-            None => (0..entries.len()).collect(),
+            None => Self::search_all(&search_list, blank_entry),
         };
         Self {
             entries,
             tabs,
+            operator_tab,
+            search_list,
+            operator: false,
+            hotbars: false,
+            survival: false,
+            resolved: false,
+            hotbars_title,
+            paper_entry,
+            blank_entry,
+            paper_icon,
             search_icon,
             chest_icon,
             bookshelf_icon,
@@ -253,12 +363,60 @@ impl Creative {
         self.scroll = (fraction * self.max_scroll() as f32).round() as usize;
     }
 
+    /// The search tab's list: the real one, or every plain item without it.
+    fn search_all(list: &[usize], count: usize) -> Vec<usize> {
+        if list.is_empty() {
+            (0..count).collect()
+        } else {
+            list.to_vec()
+        }
+    }
+
+    /// Tells the screen whether the player is an operator: the operator items tab shows after
+    /// the other categories only then.
+    pub fn set_operator(&mut self, operator: bool) {
+        if operator == self.operator {
+            return;
+        }
+        self.operator = operator;
+        if operator {
+            if let Some(tab) = self.operator_tab.clone() {
+                self.tabs.push(tab);
+            }
+        } else if self.operator_tab.is_some() {
+            self.tabs.pop();
+            if self.tab.is_some_and(|tab| tab >= self.tabs.len()) {
+                self.select_tab(Some(0));
+            }
+        }
+    }
+
+    /// The saved hotbars tab lists nine rows of nine; the real client's empty store shows a
+    /// paper in the slot of each row's own number (run 50561435637, frame cr10).
+    fn hotbar_rows(&self) -> Vec<usize> {
+        (0..9 * 9)
+            .map(|cell| {
+                if cell % 9 == cell / 9 {
+                    self.paper_entry
+                } else {
+                    self.blank_entry
+                }
+            })
+            .collect()
+    }
+
     fn refilter(&mut self) {
+        if self.hotbars {
+            self.shown = self.hotbar_rows();
+            self.scroll = 0;
+            return;
+        }
         self.shown = match self.tab {
             Some(tab) => self.tabs[tab].items.clone(),
             None => {
                 let query = self.query.trim().to_lowercase();
-                (0..self.entries.len())
+                Self::search_all(&self.search_list, self.blank_entry)
+                    .into_iter()
                     .filter(|&index| self.entries[index].search.contains(&query))
                     .collect()
             }
@@ -288,9 +446,43 @@ impl Creative {
             })
     }
 
-    fn select_tab(&mut self, tab: Option<usize>) {
-        self.tab = tab;
+    fn select_survival(&mut self) {
+        self.survival = true;
+        self.hotbars = false;
         self.typing = false;
+        self.shown.clear();
+        self.scroll = 0;
+    }
+
+    fn select_hotbars(&mut self) {
+        self.survival = false;
+        self.hotbars = true;
+        self.typing = false;
+        self.refilter();
+    }
+
+    /// The tab the screen shows, kept between openings as the real client keeps it:
+    /// the category (`None` is search) and whether the saved hotbars tab is open.
+    pub fn memory(&self) -> (Option<usize>, bool) {
+        (self.tab, self.hotbars)
+    }
+
+    pub fn remember(&mut self, (tab, hotbars): (Option<usize>, bool)) {
+        if tab.is_some_and(|tab| tab >= self.tabs.len()) {
+            return;
+        }
+        self.select_tab(tab);
+        if hotbars {
+            self.select_hotbars();
+        }
+    }
+
+    fn select_tab(&mut self, tab: Option<usize>) {
+        self.hotbars = false;
+        self.survival = false;
+        self.tab = tab;
+        // The search field has the focus as soon as its tab opens.
+        self.typing = tab.is_none();
         self.refilter();
     }
 
@@ -302,6 +494,7 @@ impl Creative {
             // The saved hotbars and survival inventory tabs, which only draw.
             ids.push(self.bookshelf_icon);
             ids.push(self.chest_icon);
+            ids.push(self.paper_icon);
         }
         ids
     }
@@ -333,6 +526,16 @@ impl Creative {
     fn hit(&self, point: (f32, f32), size: (f32, f32)) -> Hit {
         let (ox, oy) = origin(size.0, size.1);
         let (x, y) = (point.0 - ox, point.1 - oy);
+        if self.tab_at((x, y)).is_none() && !self.tabs.is_empty() {
+            for (extra, ex, ey) in [
+                (0, EXTRA_TOP_X, -TAB_HEIGHT),
+                (1, EXTRA_BOTTOM_X, PANEL_HEIGHT),
+            ] {
+                if inside((x, y), ex, ey, TAB_WIDTH, TAB_HEIGHT) {
+                    return Hit::Extra(extra);
+                }
+            }
+        }
         if let Some(tab) = self.tab_at((x, y)) {
             return Hit::Tab(tab);
         }
@@ -379,6 +582,7 @@ impl Creative {
                 self.select_tab(tab);
                 Vec::new()
             }
+            Hit::Grid(_) if self.hotbars => Vec::new(),
             Hit::Grid(index) => self.press_grid(index, button, shift, hotbar, items),
             Hit::Hotbar(column) => self.press_hotbar(column, button, hotbar),
             Hit::Bar => {
@@ -388,6 +592,14 @@ impl Creative {
             }
             Hit::Outside => {
                 self.cursor = Slot::empty();
+                Vec::new()
+            }
+            Hit::Extra(0) => {
+                self.select_hotbars();
+                Vec::new()
+            }
+            Hit::Extra(_) => {
+                self.select_survival();
                 Vec::new()
             }
             Hit::Search | Hit::Panel => Vec::new(),
@@ -412,22 +624,25 @@ impl Creative {
         hotbar: &[Slot],
         items: &ItemRegistry,
     ) -> Vec<(i16, Slot)> {
-        let id = self.entries[self.shown[index]].id;
+        let entry = self.shown[index];
+        let id = self.entries[entry].id;
         let max = max_stack_size(items, id);
         if shift {
             return match hotbar.iter().take(HOTBAR_SLOTS).position(Slot::is_empty) {
-                Some(column) => vec![(hotbar_menu(column), stack(id, max))],
+                Some(column) => vec![(hotbar_menu(column), self.entry_slot(entry, max))],
                 None => Vec::new(),
             };
         }
-        let held =
-            (self.cursor.item_id == id && !self.cursor.is_empty()).then_some(self.cursor.count);
+        let held = (self.cursor.item_id == id
+            && self.cursor.added == self.entries[entry].components
+            && !self.cursor.is_empty())
+        .then_some(self.cursor.count);
         let count = match (button, held) {
             (BUTTON_RIGHT, Some(count)) => (count + 1).min(max),
             (BUTTON_RIGHT, None) => 1,
             _ => max,
         };
-        self.cursor = stack(id, count);
+        self.cursor = self.entry_slot(entry, count);
         Vec::new()
     }
 
@@ -460,13 +675,134 @@ impl Creative {
     }
 
     /// The icons of the grid cells currently on screen, row by row.
-    pub fn grid_icons(&self, icon_for: &mut dyn FnMut(i32) -> SlotIcon) -> Vec<SlotIcon> {
+    pub fn grid_icons(&self, icon_for: &mut dyn FnMut(&Slot) -> SlotIcon) -> Vec<SlotIcon> {
         self.shown
             .iter()
             .skip(self.scroll * COLUMNS)
             .take(ROWS * COLUMNS)
-            .map(|&index| icon_for(self.entries[index].id))
+            .map(|&index| {
+                // The saved hotbars' empty slots hold nothing.
+                if index == self.blank_entry {
+                    SlotIcon::EMPTY
+                } else {
+                    icon_for(&self.entry_slot(index, 1))
+                }
+            })
             .collect()
+    }
+
+    /// The stack a grid entry gives: the item with its variant's components.
+    fn entry_slot(&self, index: usize, count: i32) -> Slot {
+        let entry = &self.entries[index];
+        Slot {
+            count,
+            item_id: entry.id,
+            added: entry.components.clone(),
+            removed: Vec::new(),
+        }
+    }
+
+    /// The stack under `point`, for the item tooltip.
+    pub fn hovered_slot(&self, point: (f32, f32), size: (f32, f32)) -> Option<Slot> {
+        match self.hit(point, size) {
+            Hit::Grid(index) if !self.hotbars => Some(self.entry_slot(self.shown[index], 1)),
+            _ => None,
+        }
+    }
+
+    /// The names of the tabs that list the stack under `point`: the search tab's tooltip shows
+    /// them under the item's name (run 50577188211, frames cr15 and cr16).
+    pub fn hovered_tabs(&self, point: (f32, f32), size: (f32, f32)) -> Vec<&str> {
+        let Hit::Grid(index) = self.hit(point, size) else {
+            return Vec::new();
+        };
+        if self.tab.is_some() || self.hotbars {
+            return Vec::new();
+        }
+        // A tab lists the item when it holds any variant of it (the real tooltip of a level II
+        // book names the Ingredients tab, which lists only level III).
+        let id = self.entries[self.shown[index]].id;
+        self.tabs
+            .iter()
+            .filter(|tab| tab.items.iter().any(|&entry| self.entries[entry].id == id))
+            .map(|tab| tab.name.as_str())
+            .collect()
+    }
+
+    /// Fills in what the variants of potions, tipped arrows and enchanted books hold, with the
+    /// ids of the server's registries; after this the screen leaves the tooltip to the game.
+    pub fn resolve_variants(
+        &mut self,
+        lookups: &RegistryLookups,
+        text_of: &dyn Fn(&Slot) -> String,
+    ) {
+        for entry in &mut self.entries {
+            let (Some(variant), Some(kind)) = (&entry.variant, entry.kind.as_deref()) else {
+                continue;
+            };
+            let component = match kind {
+                "potion" | "splash_potion" | "lingering_potion" | "tipped_arrow" => lookups
+                    .id("minecraft:potion", &format!("minecraft:{variant}"))
+                    .map(|id| {
+                        DataComponent::PotionContents(Box::new(PotionContents {
+                            potion_id: i32::try_from(id).ok(),
+                            custom_color: None,
+                            custom_effects: Vec::new(),
+                            custom_name: None,
+                        }))
+                    }),
+                "enchanted_book" => variant.split_once(':').and_then(|(name, level)| {
+                    let id = lookups.id("minecraft:enchantment", &format!("minecraft:{name}"))?;
+                    Some(DataComponent::StoredEnchantments(vec![(
+                        i32::try_from(id).ok()?,
+                        level.parse().ok()?,
+                    )]))
+                }),
+                "suspicious_stew" => variant.split_once(':').and_then(|(name, ticks)| {
+                    let id = lookups.id("minecraft:mob_effect", &format!("minecraft:{name}"))?;
+                    Some(DataComponent::SuspiciousStewEffects(vec![
+                        SuspiciousStewEffect {
+                            effect_id: i32::try_from(id).ok()?,
+                            duration: ticks.parse().ok()?,
+                        },
+                    ]))
+                }),
+                "ominous_bottle" => variant
+                    .parse()
+                    .ok()
+                    .map(DataComponent::OminousBottleAmplifier),
+                "goat_horn" => lookups
+                    .id("minecraft:instrument", &format!("minecraft:{variant}"))
+                    .and_then(|id| i32::try_from(id).ok())
+                    .map(|id| {
+                        DataComponent::Instrument(Box::new(EitherHolder::Holder(
+                            RegistryHolder::Registry(id),
+                        )))
+                    }),
+                "painting" => lookups
+                    .id(
+                        "minecraft:painting_variant",
+                        &format!("minecraft:{variant}"),
+                    )
+                    .and_then(|id| i32::try_from(id).ok())
+                    .map(|id| {
+                        DataComponent::PaintingVariant(Box::new(RegistryHolder::Registry(id)))
+                    }),
+                _ => None,
+            };
+            entry.components = component.into_iter().collect();
+            if !entry.components.is_empty() {
+                // The real search matches the whole tooltip text of a stack.
+                let slot = Slot {
+                    count: 1,
+                    item_id: entry.id,
+                    added: entry.components.clone(),
+                    removed: Vec::new(),
+                };
+                entry.search = text_of(&slot).to_lowercase();
+            }
+        }
+        self.resolved = true;
     }
 
     /// The tab sprite of `tab`: top or bottom row, selected or not, and its column in the row.
@@ -514,7 +850,7 @@ impl Creative {
             Some(index) if index < TOP_ROW_TABS => (0, index),
             Some(index) => (2, index - TOP_ROW_TABS),
         };
-        TABS[row + usize::from(self.tab == tab)][column.min(6)]
+        TABS[row + usize::from(self.tab == tab && !self.hotbars && !self.survival)][column.min(6)]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -525,13 +861,16 @@ impl Creative {
         textures: &ContainerTextures,
         grid: &[SlotIcon],
         hotbar: &[SlotIcon],
+        menu: &[SlotIcon],
         tab_icons: &[SlotIcon],
         cursor: SlotIcon,
     ) {
         crate::v774_containers::draw_dim(ui);
         let size = ui.size();
         let (ox, oy) = origin(size.0, size.1);
-        let panel = if self.tab.is_none() {
+        let panel = if self.survival {
+            Background::CreativeInventory
+        } else if self.tab.is_none() {
             Background::CreativeSearch
         } else {
             Background::CreativeItems
@@ -553,8 +892,33 @@ impl Creative {
             }
         }
         self.draw_tabs(ui, ox, oy, tab_icons, textures);
+        if self.survival {
+            self.draw_survival(
+                ui,
+                (ox, oy),
+                mouse,
+                textures,
+                hotbar,
+                menu,
+                cursor,
+                sheet.is_some(),
+            );
+            return;
+        }
         if self.tab.is_none() {
+            let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
+            crate::v774_containers::label(ui, ox + 8.0, oy + 6.0, "Search Items", color, false);
             self.draw_search(ui, ox, oy, sheet.is_some());
+        } else if self.hotbars {
+            let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
+            crate::v774_containers::label(
+                ui,
+                ox + 8.0,
+                oy + 6.0,
+                &self.hotbars_title,
+                color,
+                false,
+            );
         } else if let Some(tab) = self.tab {
             let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
             crate::v774_containers::label(
@@ -599,7 +963,18 @@ impl Creative {
                 oy + GRID_Y + (cell / COLUMNS) as f32 * CELL,
             );
             ui.rect(x, y, CELL, CELL, rgba(0xffffff, 0.35), 0.0);
-            self.draw_tooltip(ui, mouse, &self.entries[self.shown[index]].label);
+            if !self.hotbars && !self.resolved {
+                let entry = &self.entries[self.shown[index]];
+                // A variant shows its kind beside the item's name (the real client builds the
+                // full name from the components, which the list does not carry yet).
+                match &entry.variant {
+                    Some(kind) => {
+                        let label = format!("{} ({})", entry.label, kind.replace('_', " "));
+                        self.draw_tooltip(ui, mouse, &label);
+                    }
+                    None => self.draw_tooltip(ui, mouse, &entry.label),
+                }
+            }
         }
         draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
@@ -649,9 +1024,23 @@ impl Creative {
         // The real client also shows the saved hotbars tab (top) and the survival inventory tab
         // (bottom) in the sixth column; they are not listings yet.
         let count = self.tabs.len() + 1;
+        let top = if self.hotbars {
+            Sprite::TabTopSelected6
+        } else {
+            Sprite::TabTopUnselected6
+        };
         for (extra, sprite, x, y) in [
-            (count, Sprite::TabTopUnselected6, 143.0, -TAB_HEIGHT),
-            (count + 1, Sprite::TabBottomUnselected7, 169.0, PANEL_HEIGHT),
+            (count, top, EXTRA_TOP_X, -TAB_HEIGHT),
+            (
+                count + 1,
+                if self.survival {
+                    Sprite::TabBottomSelected7
+                } else {
+                    Sprite::TabBottomUnselected7
+                },
+                EXTRA_BOTTOM_X,
+                PANEL_HEIGHT,
+            ),
         ] {
             if let Some(src) = textures.sprite(sprite) {
                 let sprite_y = if y < 0.0 { y } else { y - 4.0 };
@@ -662,6 +1051,64 @@ impl Creative {
                 draw_stack(ui, ox + x + 5.0, oy + icon_y, *icon);
             }
         }
+    }
+
+    /// The survival inventory tab: the player's armour, offhand, 27 slots and hotbar on the
+    /// `tab_inventory` sheet (positions measured on run 50561435637, frame cr12). The player
+    /// model in the black box is not drawn.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_survival(
+        &self,
+        ui: &mut Ui,
+        (ox, oy): (f32, f32),
+        mouse: (f32, f32),
+        textures: &ContainerTextures,
+        hotbar: &[SlotIcon],
+        menu: &[SlotIcon],
+        cursor: SlotIcon,
+        sheet: bool,
+    ) {
+        let slot = |ui: &mut Ui, x: f32, y: f32, icon: Option<&SlotIcon>, empty: Option<Sprite>| {
+            let (x, y) = (ox + x, oy + y);
+            if !sheet {
+                draw_cell(ui, x, y);
+            }
+            match icon {
+                Some(icon) if !icon.is_empty() => draw_stack(ui, x + 1.0, y + 1.0, *icon),
+                _ => {
+                    if let Some(src) = empty.and_then(|s| textures.sprite(s)) {
+                        ui.sprite(x + 1.0, y + 1.0, 16.0, 16.0, src, rgb(0xffffff));
+                    }
+                }
+            }
+        };
+        for (menu_slot, x, y, sprite) in [
+            (5, 54.0, 6.0, Sprite::EmptyHelmet),
+            (6, 54.0, 27.0, Sprite::EmptyChestplate),
+            (7, 108.0, 6.0, Sprite::EmptyLeggings),
+            (8, 108.0, 27.0, Sprite::EmptyBoots),
+            (45, 35.0, 20.0, Sprite::EmptyShield),
+        ] {
+            slot(ui, x, y, menu.get(menu_slot), Some(sprite));
+        }
+        for cell in 0..27 {
+            let (x, y) = (
+                GRID_X + (cell % COLUMNS) as f32 * CELL,
+                54.0 + (cell / COLUMNS) as f32 * CELL,
+            );
+            slot(ui, x, y, menu.get(9 + cell), None);
+        }
+        for (column, icon) in hotbar.iter().take(HOTBAR_SLOTS).enumerate() {
+            slot(
+                ui,
+                GRID_X + column as f32 * CELL,
+                HOTBAR_Y,
+                Some(icon),
+                None,
+            );
+        }
+        let _ = mouse;
+        draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
 
     fn draw_search(&self, ui: &mut Ui, ox: f32, oy: f32, sprite_panel: bool) {
@@ -783,7 +1230,8 @@ mod tests {
     #[test]
     fn the_grid_lists_every_item_but_air_in_registry_order() {
         let (creative, _) = creative(100);
-        assert_eq!(creative.entries.len(), 99);
+        // The grid's items plus the two entries the saved hotbars tab draws.
+        assert_eq!(creative.entries.len(), 99 + 2);
         assert_eq!(creative.entries[0].id, 1);
         assert_eq!(creative.entries[0].label, "Item 001");
         assert_eq!(creative.total_rows(), 11);
@@ -1064,6 +1512,7 @@ mod tests {
             rgb: 0x808080,
             count: 1,
             slot: None,
+            glint: false,
         };
         let grid = creative.grid_icons(&mut |_| icon);
         assert_eq!(grid.len(), ROWS * COLUMNS);
@@ -1077,6 +1526,7 @@ mod tests {
                 &[],
                 &[SlotIcon::EMPTY; 9],
                 &[],
+                &[],
                 SlotIcon::EMPTY,
             );
             ui.vertex_count()
@@ -1089,6 +1539,7 @@ mod tests {
             &ContainerTextures::empty(),
             &grid,
             &[icon; 9],
+            &[],
             &[],
             icon,
         );
@@ -1134,9 +1585,7 @@ mod tests {
             let mut wanted: Vec<&str> = Vec::new();
             for item in real["items"].as_array().unwrap() {
                 let name = item.as_str().unwrap().split([' ', '*']).next().unwrap();
-                if !wanted.contains(&name) {
-                    wanted.push(name);
-                }
+                wanted.push(name);
             }
             let ours: Vec<String> = tab
                 .items

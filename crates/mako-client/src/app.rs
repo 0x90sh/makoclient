@@ -623,6 +623,16 @@ pub fn cloud_settings(options: &GameOptions) -> CloudSettings {
     }
 }
 
+/// The display server the window really uses, which differs from the session's when it runs through XWayland.
+fn display_server(window: &Window) -> &'static str {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().map(|handle| handle.as_raw()) {
+        Ok(RawWindowHandle::Wayland(_)) => "wayland",
+        Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) => "x11",
+        _ => "",
+    }
+}
+
 fn fullscreen_mode(window: &Window, mode: FullscreenMode) -> Fullscreen {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let wayland = window
@@ -1727,12 +1737,24 @@ impl App {
 
     pub fn finish(self) -> Result<()> {
         let (width, height) = self.gfx.as_ref().map_or((0, 0), |gfx| gfx.renderer.size());
+        let options = &self.game_options;
         crate::telemetry::clean_exit(
             &self.session_stats,
             crate::telemetry::SessionView {
-                render_distance: self.game_options.render_distance,
+                render_distance: options.render_distance,
                 width,
                 height,
+                render_scale: options.render_scale,
+                motion_blur: self.mods.visual.motion_blur.is_some(),
+                fps_limit: options.fps_limit().unwrap_or(0),
+                vsync: options.vsync,
+                low_latency: options.low_latency,
+                fullscreen: options.fullscreen,
+                fancy_graphics: options.fancy_graphics,
+                smooth_lighting: options.smooth_lighting as u8,
+                present_mode: self.gfx.as_ref().map_or("", |gfx| {
+                    crate::telemetry::present_mode_name(gfx.renderer.present_mode())
+                }),
             },
         );
         if let Some(error) = self.error {
@@ -1768,6 +1790,10 @@ impl App {
                 .context("cannot create window")?,
         );
         crate::startup::mark("window created");
+        let display = display_server(&window);
+        if !display.is_empty() {
+            crate::telemetry::set_display_server(display);
+        }
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
@@ -2243,6 +2269,18 @@ impl App {
         hud.local = self.sandbox.is_some();
         hud.hud_theme = self.mods.config.hud_theme;
         hud
+    }
+
+    /// What the player is doing now, for the statistics.
+    fn activity(&self) -> crate::telemetry::Activity {
+        use crate::telemetry::Activity;
+        if !self.in_game {
+            Activity::Menu
+        } else if self.net.is_some() {
+            Activity::Multiplayer
+        } else {
+            Activity::Singleplayer
+        }
     }
 
     fn enter_game(&mut self) {
@@ -5794,6 +5832,7 @@ impl App {
             saturation: hud_saturation,
             action_bar: None,
             doll: hud_doll,
+            modern: None,
             sample: false,
         };
         let outcome = match event {
@@ -8761,7 +8800,7 @@ impl App {
         self.peakstone_page();
         self.map_slots.begin_frame();
         let elapsed = now.duration_since(self.last_frame).as_secs_f32();
-        self.session_stats.frame(elapsed, self.in_game);
+        self.session_stats.frame(elapsed, self.activity());
         self.hud.frames.push(elapsed);
         let dt = elapsed.min(0.1);
         self.last_frame = now;
@@ -8829,9 +8868,8 @@ impl App {
         let water_view = self.water_view(&sky_state);
         let overlay_view = self.overlay_view(dt);
         if let Some(gfx) = &mut self.gfx {
-            if self.game_options.animated_textures {
-                gfx.renderer.advance_block_animations(f64::from(dt));
-            }
+            gfx.renderer
+                .advance_block_animations(f64::from(dt), self.game_options.animated_textures);
             gfx.renderer.set_sky_state(sky_state);
             gfx.renderer.set_water_view(water_view);
             gfx.renderer.set_screen_overlay(overlay_view);
@@ -8933,6 +8971,8 @@ impl App {
             self.menu.set_button_style(self.mods.config.button_style);
         }
         self.update_weather(dt);
+        // The game tick, as the frame recording counts it: everything from the start of the frame to here.
+        let tick_time = now.elapsed();
         if self.frame_stats.is_some() || self.perf.is_some() {
             let spent = t_phase.elapsed();
             if let Some(s) = &mut self.frame_stats {
@@ -9293,6 +9333,7 @@ impl App {
             saturation: hud_saturation,
             action_bar: self.hud.server_ui.moved_action_line(),
             doll: hud_doll,
+            modern: None,
             sample: false,
         };
         if self.in_game && self.waiting_for_spawn.is_none() {
@@ -9529,13 +9570,20 @@ impl App {
                 .collect();
             self.menu.set_account_faces(faces);
         }
+        let own_face = self
+            .hud
+            .server_ui
+            .tab_open()
+            .then(|| self.net.as_ref().and_then(NetSession::uuid))
+            .flatten()
+            .map(|uuid| (uuid, self.own_skin_look().skin));
         let Some(gfx) = &mut self.gfx else { return };
         *gfx.renderer.gui_entities_mut() = gui_models;
         gfx.renderer.set_sky_preview(self.mod_menu.sky_preview());
         let skins = &self.skins;
         self.hud
             .server_ui
-            .resolve_tab_faces(|url| skins.texture(Kind::Skin, url));
+            .resolve_tab_faces(|url| skins.texture(Kind::Skin, url), own_face);
         self.skins.pump(&gfx.renderer);
         crate::cosmetics::pump_hd(&mut gfx.renderer);
         crate::model_cosmetics::pump(&gfx.renderer);
@@ -9593,16 +9641,26 @@ impl App {
         let sent = timed.then(Instant::now);
         #[cfg(feature = "frame-log")]
         let mesh_pending = self.mesh_queue.len();
+        let pump_started = Instant::now();
         self.chunk_updates = self.mesh_queue.pump(
             &self.world,
             gfx.renderer.world_mut(),
             self.camera.position,
             MESH_BUDGET,
         );
+        let mesh_time = pump_started.elapsed();
         let pumped = sent.map_or(Duration::ZERO, |sent| sent.elapsed());
         if !rendered {
             return;
         }
+        let timings = gfx.renderer.last_timings();
+        self.session_stats.parts(crate::telemetry::FrameParts {
+            acquire: timings.acquire,
+            gpu_wait: timings.wait,
+            tick: tick_time,
+            mesh: mesh_time,
+            render: timings.prepare + timings.encode,
+        });
         if let Some(trace) = &mut self.turn_trace {
             let world = gfx.renderer.world();
             let stats = world.stats();
@@ -9893,6 +9951,7 @@ impl ApplicationHandler for App {
         if self.quick_setup() {
             match crate::benchmark::gate(&event) {
                 crate::benchmark::Gate::Cancel => {
+                    crate::telemetry::deliberate_exit();
                     std::process::exit(crate::benchmark::CANCEL_EXIT_CODE)
                 }
                 crate::benchmark::Gate::Drop => return,
@@ -10285,14 +10344,13 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(game) = &mut self.hosted {
-            crate::telemetry::heartbeat(true);
             game.about_to_wait(event_loop);
             self.after_hosted(event_loop);
             return;
         }
         self.poll_modern();
         // Here and not in `redraw`, which stops while a minimized window draws nothing.
-        crate::telemetry::heartbeat(self.in_game);
+        crate::telemetry::heartbeat(self.activity());
         if self.options.smoke {
             self.redraw(event_loop);
             return;

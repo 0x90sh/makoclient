@@ -101,7 +101,7 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
             .find(|(name, _)| name.as_ref() == key)
             .map(|(_, value)| value.as_ref())
     };
-    if short_name.ends_with("shulker_box") {
+    if is_shulker(short_name) {
         let (quads, boxes) = shulker(property("facing").unwrap_or("up"));
         return Some(Shape {
             texture,
@@ -423,8 +423,21 @@ fn chest_part_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Chest
     }
 }
 
-/// The chest block without its lid and latch, `None` for any other block.
+/// The chest block without its lid and latch (a sign without its board), `None` for any other
+/// block.
 pub fn lidless_shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<Shape> {
+    if is_shulker(short_name) {
+        let mut shape = shape_of(short_name, properties)?;
+        shape.quads.truncate(shulker_base().len());
+        return Some(shape);
+    }
+    if sign_of(short_name).is_some() {
+        // A sign past the draw range of block entities (64 blocks) is not drawn at all: the
+        // board has no faces, the outline stays.
+        let mut shape = shape_of(short_name, properties)?;
+        shape.quads.clear();
+        return Some(shape);
+    }
     if !is_chest(short_name) {
         return None;
     }
@@ -499,18 +512,39 @@ const SHULKER_LID: f32 = 12.0;
 /// two overlap their sides are cut in notches that interlock, so both are
 /// drawn whole.
 fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
-    let mut quads = model_box([0.0, 0.0, 0.0], 0.0, 28.0, 16.0, SHULKER_BASE, 16.0);
-    quads.extend(model_box(
+    let mut quads = shulker_base();
+    quads.extend(shulker_lid_up());
+    let turn = ShulkerTurn(facing);
+    for quad in &mut quads {
+        quad.corners = quad.corners.map(|p| turn.point(p));
+        quad.direction = turn.direction(quad.direction);
+    }
+    (quads, vec![[[0.0; 3], [16.0; 3]]])
+}
+
+fn shulker_base() -> Vec<ShapeQuad> {
+    model_box([0.0, 0.0, 0.0], 0.0, 28.0, 16.0, SHULKER_BASE, 16.0)
+}
+
+/// The lid with the box facing up; the lid sits on the base from 4 to 16.
+fn shulker_lid_up() -> Vec<ShapeQuad> {
+    model_box(
         [0.0, 16.0 - SHULKER_LID, 0.0],
         0.0,
         0.0,
         16.0,
         SHULKER_LID,
         16.0,
-    ));
-    let turn_up = |p: [f32; 3]| -> [f32; 3] {
+    )
+}
+
+/// Turns a shulker box built facing up to its `facing`.
+struct ShulkerTurn<'a>(&'a str);
+
+impl ShulkerTurn<'_> {
+    fn point(&self, p: [f32; 3]) -> [f32; 3] {
         let (x, y, z) = (p[0] - 8.0, p[1] - 8.0, p[2] - 8.0);
-        let (x, y, z) = match facing {
+        let (x, y, z) = match self.0 {
             "down" => (x, -y, -z),
             "north" => (x, z, -y),
             "south" => (x, -z, y),
@@ -519,9 +553,10 @@ fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
             _ => (x, y, z),
         };
         [x + 8.0, y + 8.0, z + 8.0]
-    };
-    let turn_dir = |d: u8| -> u8 {
-        match (facing, d) {
+    }
+
+    fn direction(&self, d: u8) -> u8 {
+        match (self.0, d) {
             ("down", UP) => DOWN,
             ("down", DOWN) => UP,
             ("down", NORTH) => SOUTH,
@@ -544,12 +579,66 @@ fn shulker(facing: &str) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
             ("west", WEST) => DOWN,
             _ => d,
         }
-    };
-    for quad in &mut quads {
-        quad.corners = quad.corners.map(turn_up);
-        quad.direction = turn_dir(quad.direction);
     }
-    (quads, vec![[[0.0; 3], [16.0; 3]]])
+}
+
+/// How far a fully open shulker lid has risen, in sixteenths of a block, and how far it has
+/// turned about the box's axis, in degrees (see the checklist row: measured on real frames).
+pub const SHULKER_RISE: f32 = 8.0;
+pub const SHULKER_SPIN: f32 = 270.0;
+
+/// The lid of a shulker box block, kept apart so the game can raise and spin it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShulkerLid {
+    /// The jar texture (a tile name without `.png`).
+    pub texture: String,
+    quads: Vec<ShapeQuad>,
+    facing: Box<str>,
+}
+
+pub fn is_shulker(short_name: &str) -> bool {
+    short_name.ends_with("shulker_box")
+}
+
+/// The lid of a shulker box block, `None` for any other block.
+pub fn shulker_lid_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option<ShulkerLid> {
+    if !is_shulker(short_name) {
+        return None;
+    }
+    let facing = properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "facing")
+        .map_or("up", |(_, value)| value.as_ref());
+    Some(ShulkerLid {
+        texture: texture_of(short_name)?,
+        quads: shulker_lid_up(),
+        facing: facing.into(),
+    })
+}
+
+/// Writes the lid's quads raised and turned by `progress` (0 shut, 1 open) into `out`.
+pub fn shulker_lid_quads_into(out: &mut Vec<ShapeQuad>, lid: &ShulkerLid, progress: f32) {
+    let angle = (SHULKER_SPIN * progress).to_radians();
+    let (sin, cos) = angle.sin_cos();
+    let rise = SHULKER_RISE * progress;
+    let turn = ShulkerTurn(&lid.facing);
+    out.clear();
+    out.extend(lid.quads.iter().map(|quad| {
+        let corners = quad.corners.map(|p| {
+            let (x, z) = (p[0] - 8.0, p[2] - 8.0);
+            let spun = [
+                8.0 + x * cos - z * sin,
+                p[1] + rise,
+                8.0 + x * sin + z * cos,
+            ];
+            turn.point(spun)
+        });
+        ShapeQuad {
+            corners,
+            uvs: quad.uvs,
+            direction: turn.direction(quad.direction),
+        }
+    }));
 }
 
 /// The woods that have a sign.
@@ -783,8 +872,8 @@ pub struct Skull {
     pub wide: bool,
 }
 
-/// The skull a block is, `None` for any other block. The dragon head is not
-/// drawn yet; a player head shows the default skin.
+/// The skull a block is, `None` for any other block. A player head shows the default skin; the
+/// dragon head is drawn by the entity pass (`dragon_head_quads`).
 pub fn skull_of(short_name: &str) -> Option<Skull> {
     let (stem, wall) = match short_name.strip_suffix("_wall_skull") {
         Some(stem) => (stem, true),
@@ -805,6 +894,7 @@ pub fn skull_of(short_name: &str) -> Option<Skull> {
         "creeper" => ("entity/creeper/creeper", false),
         "piglin" => ("entity/piglin/piglin", true),
         "player" => ("entity/player/wide/steve", false),
+        "dragon" => (DRAGON_TILE, false),
         _ => return None,
     };
     Some(Skull { tile, wall, wide })
@@ -812,7 +902,7 @@ pub fn skull_of(short_name: &str) -> Option<Skull> {
 
 fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
     let (mut quads, boxes) = skull_quads(skull, properties, false);
-    if skull.tile == PLAYER_TILE {
+    if skull.tile == PLAYER_TILE || skull.tile == DRAGON_TILE {
         // A player head's skin comes with the block entity, so the entity pass draws it
         // (`player_head_quads`); only its outline stays here.
         quads.clear();
@@ -825,6 +915,15 @@ fn skull_shape(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Shape {
     }
 }
 
+/// The tile of the dragon head, a 256 by 256 texture the entity pass draws (the jaw moves).
+pub const DRAGON_TILE: &str = "entity/enderdragon/dragon";
+/// The side of the dragon texture.
+pub const DRAGON_TEXTURE: f32 = 256.0;
+/// How big the head is drawn against the model (the skull renderer's scale).
+const DRAGON_SCALE: f32 = 0.75;
+/// The height of the model's origin above the block's floor, in block pixels.
+const DRAGON_LIFT: f32 = 7.3;
+
 /// The tile of the default player head, Steve.
 pub const PLAYER_TILE: &str = "entity/player/wide/steve";
 
@@ -835,11 +934,147 @@ pub fn player_head_quads(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> V
     skull_quads(skull, properties, true).0
 }
 
-fn skull_quads(
+/// One box of the dragon head in model pixels (y down, front at minus z): corner, texture offset
+/// and size. Islands of `entity/enderdragon/dragon.png`.
+struct DragonBox {
+    min: [f32; 3],
+    uv: [f32; 2],
+    size: [f32; 3],
+    jaw: bool,
+}
+
+const DRAGON_BOXES: [DragonBox; 7] = [
+    // upper lip, head, two scales, two nostrils
+    DragonBox {
+        min: [-6.0, -1.0, -24.0],
+        uv: [176.0, 44.0],
+        size: [12.0, 5.0, 16.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [-8.0, -8.0, -10.0],
+        uv: [112.0, 30.0],
+        size: [16.0, 16.0, 16.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [-5.0, -12.0, -4.0],
+        uv: [0.0, 0.0],
+        size: [2.0, 4.0, 6.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [3.0, -12.0, -4.0],
+        uv: [0.0, 0.0],
+        size: [2.0, 4.0, 6.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [-5.0, -3.0, -22.0],
+        uv: [112.0, 0.0],
+        size: [2.0, 2.0, 4.0],
+        jaw: false,
+    },
+    DragonBox {
+        min: [3.0, -3.0, -22.0],
+        uv: [112.0, 0.0],
+        size: [2.0, 2.0, 4.0],
+        jaw: false,
+    },
+    // jaw, hinged at (0, 4, -8)
+    DragonBox {
+        min: [-6.0, 4.0, -24.0],
+        uv: [176.0, 65.0],
+        size: [12.0, 4.0, 16.0],
+        jaw: true,
+    },
+];
+const DRAGON_JAW_PIVOT: [f32; 3] = [0.0, 4.0, -8.0];
+
+/// The faces of the dragon head in the head frame, not turned (see [`worn_skull_quads`]), with
+/// texture coordinates in pixels of the 256 by 256 texture; `jaw` is how far the jaw is open in
+/// radians.
+pub fn worn_dragon_quads(jaw: f32) -> Vec<ShapeQuad> {
+    let (sin, cos) = jaw.sin_cos();
+    let mut quads = Vec::with_capacity(DRAGON_BOXES.len() * 6);
+    for part in &DRAGON_BOXES {
+        // Model space (y down, front at minus z) to the head frame (y up, front at plus z).
+        let min = [
+            -(part.min[0] + part.size[0]),
+            -(part.min[1] + part.size[1]),
+            -(part.min[2] + part.size[2]),
+        ];
+        let mut boxed = model_box(
+            min,
+            part.uv[0],
+            part.uv[1],
+            part.size[0],
+            part.size[1],
+            part.size[2],
+        );
+        // The model's front is at minus z and ours at plus z, so the strip's top and bottom
+        // squares run the other way along the box: turned over here (the tongue patch of the
+        // jaw lies at the hinge end, as the real client shows in the open mouth).
+        for quad in boxed
+            .iter_mut()
+            .filter(|q| q.direction == UP || q.direction == DOWN)
+        {
+            let (low, high) = quad.uvs.iter().fold((f32::MAX, f32::MIN), |(l, h), uv| {
+                (l.min(uv[1]), h.max(uv[1]))
+            });
+            for uv in &mut quad.uvs {
+                uv[1] = low + high - uv[1];
+            }
+        }
+        if part.jaw && jaw != 0.0 {
+            let pivot = [
+                -DRAGON_JAW_PIVOT[0],
+                -DRAGON_JAW_PIVOT[1],
+                -DRAGON_JAW_PIVOT[2],
+            ];
+            for quad in &mut boxed {
+                quad.corners = quad.corners.map(|p| {
+                    let (dy, dz) = (p[1] - pivot[1], p[2] - pivot[2]);
+                    [
+                        p[0],
+                        pivot[1] + dy * cos - dz * sin,
+                        pivot[2] + dy * sin + dz * cos,
+                    ]
+                });
+            }
+        }
+        quads.extend(boxed);
+    }
+    place(quads, DRAGON_SCALE, [8.0, DRAGON_LIFT, 8.0])
+}
+
+/// The faces of a dragon head block in block pixels, turned like the block.
+pub fn dragon_head_quads(
     skull: Skull,
     properties: &[(Box<str>, Box<str>)],
-    hat: bool,
-) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
+    jaw: f32,
+) -> Vec<ShapeQuad> {
+    let quads = worn_dragon_quads(jaw);
+    if skull.wall {
+        let facing = properties
+            .iter()
+            .find(|(name, _)| name.as_ref() == "facing")
+            .map_or("south", |(_, value)| value.as_ref());
+        let turns = turns_of(facing);
+        place(quads, 1.0, [0.0, 4.0, -4.0])
+            .into_iter()
+            .map(|q| turn(q, turns))
+            .collect()
+    } else {
+        let angle = rotation_degrees(properties) + 180.0;
+        quads.into_iter().map(|q| rotate(q, angle)).collect()
+    }
+}
+
+/// The faces of a skull's model in the head frame (y up, front at plus z, a block's 16 pixels),
+/// not turned: the box, the piglin's parts and the hat layer. A head worn in the head slot of a
+/// mob or armor stand is drawn from these (`player_head_quads` and the block pass turn them).
+pub fn worn_skull_quads(skull: Skull, hat: bool) -> Vec<ShapeQuad> {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
     let mut quads = model_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
     if skull.wide {
@@ -858,6 +1093,15 @@ fn skull_quads(
         }
         quads.extend(layer);
     }
+    quads
+}
+
+fn skull_quads(
+    skull: Skull,
+    properties: &[(Box<str>, Box<str>)],
+    hat: bool,
+) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
+    let quads = worn_skull_quads(skull, hat);
     if skull.wall {
         let facing = properties
             .iter()
@@ -941,12 +1185,45 @@ const WALL_BANNER_Z: f32 = 1.0;
 /// from 0,0 to 42,41 of the texture). Banners are drawn by the entity pass, not baked into
 /// terrain, because their texture is made per banner.
 pub fn banner_quads(wall: bool, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
+    banner_quads_waving(wall, properties, 0.0)
+}
+
+/// How far a banner flag swings, as a fraction of a half turn, for a banner at block `at` at
+/// game time `ticks` (whole ticks plus the part of the current one): it rests at -0.0125 and
+/// swings 0.01 either side, once every 100 ticks, each banner a different part of the way
+/// through by `7x + 9y + 13z`. Fitted to real frames of four banners over 120 ticks: the
+/// flag's lean followed it to 0.1 to 0.2 px against a 3 to 6 px swing.
+pub fn banner_wave(at: [i32; 3], ticks: f64) -> f32 {
+    let skew = i64::from(at[0]) * 7 + i64::from(at[1]) * 9 + i64::from(at[2]) * 13;
+    let whole = ticks.floor();
+    let phase = (((skew + whole as i64).rem_euclid(100)) as f64 + (ticks - whole)) / 100.0;
+    (-0.0125 + 0.01 * (std::f64::consts::TAU * phase).cos()) as f32
+}
+
+/// [`banner_quads`] with the flag leaning by `wave` (see [`banner_wave`]) about its top edge,
+/// toward the banner's front when negative.
+pub fn banner_quads_waving(
+    wall: bool,
+    properties: &[(Box<str>, Box<str>)],
+    wave: f32,
+) -> Vec<ShapeQuad> {
     let mut quads = Vec::new();
     if !wall {
         quads.extend(entity_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
     }
     quads.extend(entity_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
+    let flag = quads.len();
     quads.extend(entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0));
+    if wave != 0.0 {
+        let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
+        for quad in &mut quads[flag..] {
+            for corner in &mut quad.corners {
+                let down = corner[1] - 44.0;
+                corner[1] = 44.0 + down * cos - (corner[2] - 1.0) * sin;
+                corner[2] = 1.0 + (corner[2] - 1.0) * cos + down * sin;
+            }
+        }
+    }
     if wall {
         let facing = properties
             .iter()
@@ -1346,6 +1623,22 @@ mod tests {
     }
 
     #[test]
+    fn a_sign_out_of_range_has_no_board_but_keeps_its_outline() {
+        for name in [
+            "oak_sign",
+            "birch_wall_sign",
+            "oak_hanging_sign",
+            "oak_wall_hanging_sign",
+        ] {
+            let full = shape_of(name, &[]).unwrap();
+            let bare = lidless_shape_of(name, &[]).unwrap();
+            assert!(!full.quads.is_empty(), "{name}");
+            assert!(bare.quads.is_empty(), "{name}");
+            assert_eq!(bare.boxes, full.boxes, "{name}");
+        }
+    }
+
+    #[test]
     fn every_sign_kind_of_every_wood_has_a_shape_on_its_own_texture() {
         for wood in SIGN_WOODS {
             for (suffix, hanging) in [
@@ -1427,7 +1720,7 @@ mod tests {
             bounds(&wall.quads),
             ([4.0, 4.0, 0.0], [12.0, 12.0, 8.0])
         ));
-        assert_eq!(skull_of("dragon_head"), None);
+        assert_eq!(skull_of("dragon_head").map(|s| s.tile), Some(DRAGON_TILE));
         assert_eq!(
             skull_of("player_wall_head"),
             Some(Skull {
@@ -1493,6 +1786,62 @@ mod tests {
                 assert!((0.0..=64.0).contains(&uv[0]) && (0.0..=64.0).contains(&uv[1]));
             }
         }
+    }
+
+    #[test]
+    fn a_shut_shulker_lid_is_the_lid_of_the_closed_box_and_an_open_one_rises_and_spins() {
+        let props: Vec<(Box<str>, Box<str>)> = vec![("facing".into(), "up".into())];
+        let closed = shape_of("shulker_box", &props).unwrap();
+        let lid = shulker_lid_of("shulker_box", &props).unwrap();
+        let mut quads = Vec::new();
+        shulker_lid_quads_into(&mut quads, &lid, 0.0);
+        let base = shulker_base().len();
+        assert_eq!(quads.len(), closed.quads.len() - base);
+        for (a, b) in quads.iter().zip(&closed.quads[base..]) {
+            for (p, q) in a.corners.iter().zip(&b.corners) {
+                assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-4));
+            }
+        }
+        // Fully open: 8 sixteenths higher, and turned three quarters round, so the lid's corner
+        // that began at the north west is at the south west.
+        shulker_lid_quads_into(&mut quads, &lid, 1.0);
+        let top = quads
+            .iter()
+            .flat_map(|q| q.corners)
+            .map(|c| c[1])
+            .fold(0.0, f32::max);
+        assert!((top - 24.0).abs() < 1e-3);
+        // The body without its lid is the base alone.
+        let lidless = lidless_shape_of("shulker_box", &props).unwrap();
+        assert_eq!(lidless.quads.len(), base);
+        assert!(shulker_lid_of("stone", &props).is_none());
+    }
+
+    #[test]
+    fn a_banner_flag_waves_once_every_hundred_ticks_and_differs_by_position() {
+        let at = [3, 70, -5];
+        assert!((banner_wave(at, 0.0) - banner_wave(at, 100.0)).abs() < 1e-6);
+        assert!((banner_wave(at, 10.5) - banner_wave(at, 110.5)).abs() < 1e-6);
+        let waves: Vec<f32> = (0..100).map(|t| banner_wave(at, f64::from(t))).collect();
+        let (lo, hi) = waves
+            .iter()
+            .fold((1.0f32, -1.0f32), |(lo, hi), &w| (lo.min(w), hi.max(w)));
+        assert!((hi - -0.0025).abs() < 1e-3 && (lo - -0.0225).abs() < 1e-3);
+        assert!(banner_wave([0, 0, 0], 0.0) != banner_wave([1, 0, 0], 0.0));
+        // The flag leans about its top edge: the top stays, the bottom moves.
+        let props: Vec<(Box<str>, Box<str>)> = vec![("rotation".into(), "0".into())];
+        let still = banner_quads(false, &props);
+        let leaning = banner_quads_waving(false, &props, -0.0225);
+        let n = still.len();
+        let (a, b) = (&still[n - 6..], &leaning[n - 6..]);
+        let lowest = |q: &[ShapeQuad]| {
+            q.iter()
+                .flat_map(|q| q.corners)
+                .min_by(|x, y| x[1].total_cmp(&y[1]))
+                .unwrap()
+        };
+        assert!((lowest(a)[2] - lowest(b)[2]).abs() > 0.01);
+        assert_eq!(still[..n - 6], leaning[..n - 6]);
     }
 
     #[test]

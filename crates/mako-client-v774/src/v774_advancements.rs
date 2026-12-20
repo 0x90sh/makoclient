@@ -20,11 +20,11 @@ use mako_protocol::v774::screens::clientbound::{
 };
 use mako_protocol::v774::screens::serverbound::AdvancementTab;
 use mako_protocol::v774::slot::Slot;
-use mako_render::{Ui, Weight, rgb};
+use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::{FlatSpan, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip_title, flatten, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_options::{draw_button, draw_title, shadowed};
@@ -49,16 +49,35 @@ const GRID_Y: f32 = 27.0;
 const AREA: (f32, f32, f32, f32) = (9.0, 18.0, 234.0, 113.0);
 /// Added to where the tree's origin sits in the area to get the background tile's corner
 /// (fitted: the tile pattern of the real frame repeats at (13, 10) when the origin is (64, 43)).
-const TILE_PHASE: (f32, f32) = (14.0, 13.0);
-/// The jar's tile is drawn this dark (measured: 0.694 of its colour).
-const TILE_LIGHT: u32 = 0xb1b1b1;
+const TILE_PHASE: (f32, f32) = (13.0, 16.0);
+/// The jar's tile is drawn at its own colour; hovering a node darkens the whole tree (tiles, lines, frames,
+/// icons) by up to 0.302 of black, measured on real frames (rest 125.5, fully hovered 87.8 on a tile).
+const TILE_LIGHT: u32 = 0xffffff;
+const FADE_ALPHA: f32 = 0.302;
+/// How fast that darkening rises and falls with a node under the mouse, per second (measured over the real
+/// frames after the mouse moved on and off a node: 1.16 and 2.17 to 2.4, about 1 : 2).
+const FADE_IN: f32 = 1.1;
+const FADE_OUT: f32 = 2.2;
 const DONE_W: f32 = 200.0;
 const LINE_H: f32 = 9.0;
 /// Where the hover box sits relative to its node, and the description box under the title bar.
 const HOVER_DX: f32 = -3.0;
 const HOVER_DY: f32 = 0.0;
+/// A flipped box ends 26 px right of its node's left edge, as in the real frames.
+const HOVER_FLIP_DX: f32 = 26.0;
+/// What the drawn sprite adds to the measured dark body of a box.
+const BODY_TO_BOX: f32 = 3.0;
 const DESC_DY: f32 = 18.0;
 const DESC_PAD: f32 = 12.5;
+/// Where a title and a description wrap, in GUI pixels (a title of 150 wraps before another 28;
+/// description lines of 117 stay whole and the next word does not fit, real frames of run 50515134089).
+const TITLE_WRAP: f32 = 163.0;
+const DESC_WRAP: f32 = 125.0;
+/// The narrowest hover box body, and what the box adds to its text (measured in runs
+/// 50515134089 and 50517608555).
+const BOX_MIN: f32 = 113.0;
+const TITLE_PAD: f32 = 33.0;
+const DESC_PADDING: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
 const TAB_W: f32 = 28.0;
 const TAB_H: f32 = 32.0;
@@ -115,7 +134,11 @@ struct Toast {
 
 struct Hover {
     node: usize,
-    lines: Vec<Vec<FlatSpan>>,
+    /// The title, wrapped; the description, wrapped; the `done/all` text of a node with more than
+    /// one criterion.
+    title: Vec<Vec<FlatSpan>>,
+    desc: Vec<Vec<FlatSpan>>,
+    progress: Option<String>,
 }
 
 #[derive(Default)]
@@ -133,6 +156,9 @@ pub struct Advancements {
     done_rect: Option<Rect>,
     /// The node under the mouse in the last frame drawn.
     hover_node: Option<usize>,
+    /// The tree's darkening, 0 to 1, and when it was last stepped.
+    fade: f32,
+    fade_at: Option<Instant>,
     /// Roots by node index, in the order the server listed them.
     tabs: Vec<usize>,
 }
@@ -309,6 +335,8 @@ impl Advancements {
 
     pub fn open(&mut self) -> Outcome {
         self.open = true;
+        self.fade = 0.0;
+        self.fade_at = None;
         self.scroll = (0.0, 0.0);
         self.tell_tab()
     }
@@ -524,6 +552,17 @@ impl Advancements {
         self.hover_node = None;
         if let Some(root) = root {
             self.draw_tree(ui, textures, area, root, cursor);
+            self.step_fade(Instant::now());
+            if self.fade > 0.0 {
+                ui.rect(
+                    area.x,
+                    area.y,
+                    area.w,
+                    area.h,
+                    rgba(0x000000, FADE_ALPHA * self.fade),
+                    0.0,
+                );
+            }
         } else {
             let line = tr(
                 lang,
@@ -593,15 +632,35 @@ impl Advancements {
         );
         if let Some(i) = self.hover_node {
             if self.hover.as_ref().map(|h| h.node) != Some(i) {
-                self.hover = Some(Hover {
-                    node: i,
-                    lines: self.tooltip(ui, i),
-                });
+                self.hover = Some(self.tooltip(ui, i));
             }
             self.draw_hover(ui, textures, i, area, root.unwrap_or(0));
         } else {
             self.hover = None;
+            // A tab under the mouse shows its title in a tooltip (measured on `81_adv_tabs_click-tabhover`).
+            let title = self
+                .tab_rects
+                .iter()
+                .find(|(r, _)| r.contains(cursor))
+                .and_then(|&(_, node)| self.nodes[node].display.as_ref())
+                .map(|d| &d.title);
+            if let Some(title) = title {
+                draw_tooltip_title(ui, title, cursor);
+            }
         }
+    }
+
+    /// Moves the darkening toward its target for the time since the last frame.
+    fn step_fade(&mut self, now: Instant) {
+        let dt = self.fade_at.map_or(0.0, |at| {
+            now.saturating_duration_since(at).as_secs_f32().min(0.25)
+        });
+        self.fade_at = Some(now);
+        self.fade = if self.hover_node.is_some() {
+            (self.fade + dt * FADE_IN).min(1.0)
+        } else {
+            (self.fade - dt * FADE_OUT).max(0.0)
+        };
     }
 
     fn draw_tiles(
@@ -694,7 +753,9 @@ impl Advancements {
             if let Some(icon) = d.icon {
                 draw_item(ui, x + 5.0, y + 5.0, icon);
             }
-            if Rect::new(x, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
+            // The real client's pointer at 173.0 hovered a node drawn from 174 (runs 50515134089,
+            // 50516390108): its hit box starts one GUI pixel left of the frame.
+            if Rect::new(x - 1.0, y, NODE, NODE).contains(cursor) && area.contains(cursor) {
                 self.hover_node = Some(i);
             }
         }
@@ -744,19 +805,40 @@ impl Advancements {
             (area.x + origin.0 + self.scroll.0 + d.x * GRID_X).floor(),
             (area.y + origin.1 + self.scroll.1 + d.y * GRID_Y).floor(),
         );
-        let title_w = spans_width(ui, &d.title);
-        let desc_w = hover
-            .lines
+        let title_w = hover
+            .title
             .iter()
-            .skip(1)
             .map(|l| spans_width(ui, l))
             .fold(0.0f32, f32::max);
-        let width = (title_w + 31.0 + 5.0)
-            .max(desc_w + 7.0)
-            .max(NODE + 4.0)
-            .ceil();
-        let rows = hover.lines.len().saturating_sub(1).max(1) as f32;
-        let x = (nx + HOVER_DX).min(ui.size().0 - width);
+        let desc_w = hover
+            .desc
+            .iter()
+            .map(|l| spans_width(ui, l))
+            .fold(0.0f32, f32::max);
+        let progress_w = hover
+            .progress
+            .as_ref()
+            .map_or(0.0, |text| ui.text_width(text, TEXT_SIZE, Weight::Regular));
+        // A node with a progress text is wider by twice the text less 10 (0/2: 26, 0/10: 38,
+        // measured).
+        let mut body = BOX_MIN.max(title_w + TITLE_PAD).max(desc_w + DESC_PADDING);
+        if hover.progress.is_some() {
+            body += 2.0 * progress_w - 10.0;
+        }
+        // Flipped to the left of the node with a progress text, the real box is 3 narrower, its
+        // right edge 3 farther right and its description box 1.5 taller (real frame q_e).
+        let full_width = (body + BODY_TO_BOX).ceil();
+        let flip = nx + HOVER_DX + full_width + 26.0 >= ui.size().0;
+        let flip_progress = flip && hover.progress.is_some();
+        let width = full_width - if flip_progress { 3.0 } else { 0.0 };
+        let extra = (hover.title.len().max(1) - 1) as f32 * LINE_H;
+        let up = (extra / 2.0).floor();
+        let rows = hover.desc.len().max(1) as f32;
+        // Past the right edge of the window the box opens to the left of the node.
+        let mut x = nx + HOVER_DX;
+        if flip {
+            x = nx + HOVER_FLIP_DX - width + if flip_progress { 3.0 } else { 0.0 };
+        }
         let y = ny + HOVER_DY;
         let (title_box, desc_box) = (
             if n.done() {
@@ -766,11 +848,21 @@ impl Advancements {
             },
             Sprite::AdvTitleBox,
         );
+        let desc_y = y + DESC_DY + (extra - up);
         if let Some(src) = textures.sprite(desc_box) {
-            nine_slice(ui, src, (x, y + DESC_DY, width, rows * LINE_H + DESC_PAD));
+            nine_slice(
+                ui,
+                src,
+                (
+                    x,
+                    desc_y,
+                    width,
+                    rows * LINE_H + DESC_PAD + if flip_progress { 1.5 } else { 0.0 },
+                ),
+            );
         }
         if let Some(src) = textures.sprite(title_box) {
-            nine_slice(ui, src, (x, y, width, NODE));
+            nine_slice(ui, src, (x, y - up, width, NODE + extra));
         }
         let frame = Self::frame_sprite(d.frame, n.done());
         if let Some(src) = textures.sprite(frame) {
@@ -779,28 +871,30 @@ impl Advancements {
         if let Some(icon) = d.icon {
             draw_item(ui, nx + 5.0, ny + 5.0, icon);
         }
-        for (i, line) in hover.lines.iter().enumerate() {
-            if i == 0 {
-                let mut tx = x + 32.0;
-                for span in line {
-                    tx += shadow_span(ui, tx, y + 9.0, span, 0xffffff);
-                }
+        let text_x = if flip { x + 5.0 } else { x + 32.0 };
+        for (row, line) in hover.title.iter().enumerate() {
+            let mut tx = text_x;
+            for span in line {
+                tx += shadow_span(ui, tx, y + 9.0 - up + row as f32 * LINE_H, span, 0xffffff);
+            }
+        }
+        if let Some(text) = &hover.progress {
+            let tx = if flip {
+                nx + HOVER_FLIP_DX - 5.0 - progress_w - 26.0 + 3.0
             } else {
-                let mut tx = x + 5.0;
-                for span in line {
-                    let color = if span.color == 0xffffff {
-                        Self::frame_color(d.frame)
-                    } else {
-                        span.color
-                    };
-                    tx += shadow_span(
-                        ui,
-                        tx,
-                        y + DESC_DY + 8.0 + (i - 1) as f32 * LINE_H,
-                        span,
-                        color,
-                    );
-                }
+                x + width - 5.0 - progress_w
+            };
+            shadowed(ui, tx, y + 9.0 - up, text, 0xffffff);
+        }
+        for (row, line) in hover.desc.iter().enumerate() {
+            let mut tx = x + 5.0;
+            for span in line {
+                let color = if span.color == 0xffffff {
+                    Self::frame_color(d.frame)
+                } else {
+                    span.color
+                };
+                tx += shadow_span(ui, tx, desc_y + 8.0 + row as f32 * LINE_H, span, color);
             }
         }
     }
@@ -816,24 +910,22 @@ impl Advancements {
         false
     }
 
-    fn tooltip(&self, ui: &mut Ui, i: usize) -> Vec<Vec<FlatSpan>> {
+    fn tooltip(&self, ui: &mut Ui, i: usize) -> Hover {
         let node = &self.nodes[i];
-        let Some(d) = &node.display else {
-            return Vec::new();
+        let (title, desc) = match &node.display {
+            Some(d) => (
+                wrap_spans(ui, &d.title, TITLE_WRAP),
+                wrap_spans(ui, &d.description, DESC_WRAP),
+            ),
+            None => (Vec::new(), Vec::new()),
         };
-        let mut lines = vec![d.title.clone()];
-        lines.extend(wrap_spans(ui, &d.description, 160.0));
         let (done, all) = node.counts();
-        if all > 1 {
-            lines.push(vec![FlatSpan {
-                text: format!("{done}/{all}"),
-                color: 0xaaaaaa,
-                bold: false,
-                marks: 0,
-                events: None,
-            }]);
+        Hover {
+            node: i,
+            title,
+            desc,
+            progress: (all > 1).then(|| format!("{done}/{all}")),
         }
-        lines
     }
 }
 
@@ -878,6 +970,7 @@ fn draw_spans_plain(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], color: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_protocol::Packet;
     use mako_protocol::v774::nbt::Nbt;
     use mako_protocol::v774::screens::clientbound::{
         AdvancementDisplay, AdvancementProgress, CriterionProgress, FLAG_BACKGROUND,
@@ -1036,6 +1129,51 @@ mod tests {
             &ContainerTextures::empty(),
         );
         a.draw_toasts(&mut ui, now, &ContainerTextures::empty());
+    }
+
+    /// The tree darkens while a node is under the mouse and lightens faster when it leaves (oracle scenario
+    /// `80_adv_fade`: 1.16 per second in, 2.2 to 2.4 out, full darkening 0.302 of black).
+    #[test]
+    fn hovering_a_node_darkens_the_tree_and_leaving_lightens_it() {
+        let mut a = Advancements::default();
+        let t0 = Instant::now();
+        a.hover_node = Some(0);
+        a.step_fade(t0);
+        a.step_fade(t0 + Duration::from_millis(200));
+        assert!((a.fade - 0.22).abs() < 0.001, "{}", a.fade);
+        for i in 2..10 {
+            a.step_fade(t0 + Duration::from_millis(200 * i));
+        }
+        assert_eq!(a.fade, 1.0);
+        a.hover_node = None;
+        let from = t0 + Duration::from_millis(1800);
+        a.step_fade(from);
+        a.step_fade(from + Duration::from_millis(100));
+        assert!((a.fade - 0.78).abs() < 0.001, "{}", a.fade);
+        a.step_fade(from + Duration::from_millis(300));
+        a.step_fade(from + Duration::from_millis(500));
+        assert_eq!(a.fade, 0.0);
+    }
+
+    /// The real client's Seen Advancements for the tab clicks of `81_adv_tabs_click`: open the first tab
+    /// when the screen opens, open the second when it is clicked, close.
+    #[test]
+    fn tab_packets_match_the_real_clients_bytes() {
+        let hex = |p: AdvancementTab| -> String {
+            p.encode().unwrap()[1..]
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        assert_eq!(
+            hex(AdvancementTab::Open("minecraft:story/root".into())),
+            "00146d696e6563726166743a73746f72792f726f6f74"
+        );
+        assert_eq!(
+            hex(AdvancementTab::Open("minecraft:nether/root".into())),
+            "00156d696e6563726166743a6e65746865722f726f6f74"
+        );
+        assert_eq!(hex(AdvancementTab::Close), "01");
     }
 
     #[test]

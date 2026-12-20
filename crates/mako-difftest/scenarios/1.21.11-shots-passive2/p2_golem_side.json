@@ -1,0 +1,50 @@
+{
+ "name": "p2_golem_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:copper_golem -4.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}",
+    "summon minecraft:copper_golem -2.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],weather_state:\"exposed\"}",
+    "summon minecraft:copper_golem 0.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],weather_state:\"weathered\"}",
+    "summon minecraft:copper_golem 3.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],weather_state:\"oxidized\"}",
+    "summon minecraft:snow_golem 5.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],Pumpkin:0b}",
+    "summon minecraft:snow_golem 8.3 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

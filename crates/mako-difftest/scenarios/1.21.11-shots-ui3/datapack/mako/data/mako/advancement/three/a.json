@@ -1,0 +1,24 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:ender_pearl"
+  },
+  "title": {
+   "text": "Pearl"
+  },
+  "description": {
+   "text": "Throw it"
+  },
+  "frame": "task",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 1,
+  "y": 0
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "mako:three/root"
+}

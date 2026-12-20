@@ -2001,7 +2001,7 @@ fn fluid_height(world: &impl CollisionWorld, x: i32, y: i32, z: i32) -> f32 {
 }
 
 /// The fluid in a block: the water, or the lava when `lava` is set.
-fn fluid_in(
+pub(crate) fn fluid_in(
     world: &impl CollisionWorld,
     lava: bool,
     x: i32,
@@ -2015,7 +2015,13 @@ fn fluid_in(
     }
 }
 
-fn fluid_height_of(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> f32 {
+pub(crate) fn fluid_height_of(
+    world: &impl CollisionWorld,
+    lava: bool,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> f32 {
     let fluid = fluid_in(world, lava, x, y, z);
     if fluid.is_empty() {
         0.0
@@ -2053,7 +2059,13 @@ const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
 /// The unit vector water in the block flows along: towards lower neighbours, down a drop and,
 /// for falling water against a wall, straight down.
-fn water_flow(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -> [f64; 3] {
+pub(crate) fn water_flow(
+    world: &impl CollisionWorld,
+    lava: bool,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> [f64; 3] {
     let own = fluid_in(world, lava, x, y, z);
     let (mut fx, mut fz) = (0.0f64, 0.0f64);
     for (dx, dz) in HORIZONTAL {

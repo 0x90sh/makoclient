@@ -13,6 +13,14 @@ const ALEX_CELL: u32 = 1;
 const FIRST_SLOT_CELL: u32 = 2;
 /// The first cell of the eighteen default skins' faces and hat layers (two cells each).
 const DEFAULT_SKINS_CELL: u32 = 288;
+/// The atlas rectangle (x, y, width, height) the player faces and default skin faces are pasted into; other
+/// atlas users keep out of it.
+pub const FACES_AREA: (u32, u32, u32, u32) = (
+    FACES_AT.0,
+    FACES_AT.1,
+    FACES_PER_ROW * HEAD_SIZE,
+    (DEFAULT_SKINS_CELL / FACES_PER_ROW + 2) * HEAD_SIZE,
+);
 pub const FACE_BYTES: usize = (HEAD_SIZE * HEAD_SIZE * 4) as usize;
 
 const fn cell_origin(cell: u32) -> (u32, u32) {
@@ -27,8 +35,9 @@ pub fn slot_origin(slot: u16) -> Option<(u32, u32)> {
 }
 
 pub fn face(skin: &Image) -> Option<[u8; FACE_BYTES]> {
-    if skin.width < HAT_U + HEAD_SIZE
-        || skin.height < FACE_V + HEAD_SIZE
+    let scale = (skin.width / 64).max(1);
+    if skin.width < (HAT_U + HEAD_SIZE) * scale
+        || skin.height < (FACE_V + HEAD_SIZE) * scale
         || skin.rgba.len() != (skin.width * skin.height * 4) as usize
     {
         return None;
@@ -36,7 +45,7 @@ pub fn face(skin: &Image) -> Option<[u8; FACE_BYTES]> {
     let mut out = [0u8; FACE_BYTES];
     for y in 0..HEAD_SIZE {
         for x in 0..HEAD_SIZE {
-            let at = |u: u32| (((FACE_V + y) * skin.width + u + x) * 4) as usize;
+            let at = |u: u32| (((FACE_V + y) * scale * skin.width + (u + x) * scale) * 4) as usize;
             let (base, hat) = (at(FACE_U), at(HAT_U));
             let alpha = u32::from(skin.rgba[hat + 3]);
             let dst = ((y * HEAD_SIZE + x) * 4) as usize;
@@ -185,6 +194,20 @@ mod tests {
         let face = face(&image).unwrap();
         assert_eq!(&face[0..4], &[200, 0, 0, 255]);
         assert_eq!(&face[4..8], &[100, 100, 100, 255]);
+    }
+
+    #[test]
+    fn high_resolution_skins_give_the_same_face() {
+        let mut image = Image {
+            width: 128,
+            height: 128,
+            rgba: vec![0; 128 * 128 * 4],
+        };
+        set(&mut image, 18, 18, [9, 8, 7, 255]);
+        set(&mut image, 80, 16, [0, 0, 0, 0]);
+        assert_eq!(&face(&image).unwrap()[0..4], &[0, 0, 0, 255]);
+        set(&mut image, 16, 16, [9, 8, 7, 255]);
+        assert_eq!(&face(&image).unwrap()[0..4], &[9, 8, 7, 255]);
     }
 
     #[test]

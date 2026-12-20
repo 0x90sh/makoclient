@@ -1,0 +1,194 @@
+{
+ "name": "p3_riders",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    16,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    -1
+   ],
+   "to": [
+    16,
+    12,
+    30
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "events": [
+  {
+   "tick": 40,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:horse 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:horse 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:horse 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 280,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:camel 0.5 4 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 460,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:camel 0.5 4 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 520,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:camel 0.5 4 7.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 580,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:strider 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 640,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:strider 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  },
+  {
+   "tick": 700,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:strider 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}},Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "horse_rider_front"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "horse_rider_side"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "horse_rider_back"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "pig_rider_front"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "pig_rider_side"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "pig_rider_back"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "camel_rider_front"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "camel_rider_side"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "camel_rider_back"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "strider_rider_front"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "strider_rider_side"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "strider_rider_back"
+  }
+ ]
+}

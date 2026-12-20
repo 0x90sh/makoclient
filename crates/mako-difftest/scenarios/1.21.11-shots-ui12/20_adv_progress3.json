@@ -1,0 +1,204 @@
+{
+ "name": "adv_progress3",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "r_e"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "r_f"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:six/root",
+    "title": "Zeta",
+    "description": "Sixth tab",
+    "item": "minecraft:netherrack",
+    "frame": "task",
+    "toast": false,
+    "x": 0.0,
+    "y": 0.0,
+    "criteria": 1,
+    "done": true,
+    "background": "nether"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:six/a",
+    "title": "A",
+    "description": "B",
+    "item": "minecraft:stone",
+    "frame": "task",
+    "toast": false,
+    "x": 1.0,
+    "y": 0.0,
+    "criteria": 10,
+    "done": false,
+    "parent": "mako:six/root"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:six/b",
+    "title": "A",
+    "description": "B",
+    "item": "minecraft:iron_ingot",
+    "frame": "task",
+    "toast": false,
+    "x": 2.0,
+    "y": 0.0,
+    "criteria": 1,
+    "done": true,
+    "parent": "mako:six/a"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:six/c",
+    "title": "Medium title here",
+    "description": "B",
+    "item": "minecraft:diamond",
+    "frame": "task",
+    "toast": false,
+    "x": 3.0,
+    "y": 0.0,
+    "criteria": 3,
+    "done": false,
+    "parent": "mako:six/b"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:six/d",
+    "title": "A",
+    "description": "B",
+    "item": "minecraft:gold_ingot",
+    "frame": "task",
+    "toast": false,
+    "x": 4.0,
+    "y": 0.0,
+    "criteria": 1,
+    "done": true,
+    "parent": "mako:six/c"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:six/e",
+    "title": "Another rather long advancement title that wraps",
+    "description": "This description is long enough to wrap onto a second line in the box",
+    "item": "minecraft:emerald",
+    "frame": "task",
+    "toast": false,
+    "x": 5.0,
+    "y": 0.0,
+    "criteria": 10,
+    "done": false,
+    "parent": "mako:six/d"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:six/f",
+    "title": "An extremely long advancement title that goes on and on and wraps over three lines of the title bar now for sure",
+    "description": "Short",
+    "item": "minecraft:coal",
+    "frame": "task",
+    "toast": false,
+    "x": 6.0,
+    "y": 0.0,
+    "criteria": 4,
+    "done": false,
+    "parent": "mako:six/e"
+   }
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "advancement grant @a only mako:six/root",
+    "advancement grant @a only mako:six/b",
+    "advancement grant @a only mako:six/d"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -150.0,
+    "y": 200.0
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 43.5,
+    "y": 122.5
+   }
+  },
+  {
+   "tick": 250,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 71.5,
+    "y": 122.5
+   }
+  }
+ ],
+ "received_wire": true
+}

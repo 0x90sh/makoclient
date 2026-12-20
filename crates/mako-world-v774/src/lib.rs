@@ -1,6 +1,7 @@
 pub mod block_sounds;
 mod block_sounds_data;
 pub mod component_hash;
+pub mod display;
 pub mod entities;
 pub mod inventory;
 pub mod lectern_ui;
@@ -35,7 +36,8 @@ pub use inventory::{
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
-    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, vehicle_seat, wrap_degrees,
+    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, motion_rules_aged,
+    motion_rules_for, vehicle_seat, wrap_degrees,
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
@@ -668,6 +670,19 @@ impl World {
         margin: i32,
         opaque: &dyn Fn(BlockState) -> bool,
     ) -> Vec<[i32; 3]> {
+        self.relight_sky_box_dimmed(min, max, margin, opaque, &|_| false)
+    }
+
+    /// `relight_sky_box` where `dims` marks blocks (water) that take one level off the straight
+    /// sky light that falls through them.
+    pub fn relight_sky_box_dimmed(
+        &mut self,
+        min: [i32; 3],
+        max: [i32; 3],
+        margin: i32,
+        opaque: &dyn Fn(BlockState) -> bool,
+        dims: &dyn Fn(BlockState) -> bool,
+    ) -> Vec<[i32; 3]> {
         let (x0, x1) = (min[0] - margin, max[0] + margin);
         let (z0, z1) = (min[2] - margin, max[2] + margin);
         let (y0, y1) = (min[1] - 1, max[1] + 16);
@@ -686,16 +701,23 @@ impl World {
         for z in 0..nz {
             for x in 0..nx {
                 let mut open = true;
+                let mut lost = 0u8;
                 for y in (0..ny).rev() {
                     let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
-                    let blocked = self.block(at[0], at[1], at[2]).is_some_and(opaque);
+                    let state = self.block(at[0], at[1], at[2]);
+                    let blocked = state.is_some_and(opaque);
                     let i = index(x, y, z);
                     solid[i] = blocked;
                     if blocked {
                         open = false;
                     } else if open {
-                        level[i] = 15;
-                        queue.push_back((x, y, z));
+                        if state.is_some_and(dims) {
+                            lost = lost.saturating_add(1);
+                        }
+                        level[i] = 15u8.saturating_sub(lost);
+                        if level[i] > 0 {
+                            queue.push_back((x, y, z));
+                        }
                     }
                 }
             }
@@ -739,6 +761,106 @@ impl World {
                         continue;
                     };
                     let Some(light) = column.sky_light.get_mut(section) else {
+                        continue;
+                    };
+                    let (lx, lz) = ((at[0] & 15) as usize, (at[2] & 15) as usize);
+                    let new = level[index(x, y, z)];
+                    if light.get(lx, local_y, lz) != new {
+                        light.set(lx, local_y, lz, new);
+                        let pos = [at[0] >> 4, at[1] >> 4, at[2] >> 4];
+                        if !changed.contains(&pos) {
+                            changed.push(pos);
+                        }
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    /// Recomputes the block light inside `min..=max` plus `margin` round it, from the light
+    /// `emission` gives each block: sources spread to the six neighbours and lose one level per
+    /// block, solid blocks (`opaque`) stop it. The shot harness places `light` blocks and torches
+    /// on the client alone, with no server light update. Returns the changed sections.
+    pub fn relight_block_box(
+        &mut self,
+        min: [i32; 3],
+        max: [i32; 3],
+        margin: i32,
+        opaque: &dyn Fn(BlockState) -> bool,
+        emission: &dyn Fn(BlockState) -> u8,
+    ) -> Vec<[i32; 3]> {
+        let (x0, x1) = (min[0] - margin, max[0] + margin);
+        let (y0, y1) = (min[1] - margin, max[1] + margin);
+        let (z0, z1) = (min[2] - margin, max[2] + margin);
+        let (nx, ny, nz) = (
+            (x1 - x0 + 1) as usize,
+            (y1 - y0 + 1) as usize,
+            (z1 - z0 + 1) as usize,
+        );
+        if nx * ny * nz > 8_000_000 {
+            return Vec::new();
+        }
+        let index = |x: usize, y: usize, z: usize| (y * nz + z) * nx + x;
+        let mut level = vec![0u8; nx * ny * nz];
+        let mut solid = vec![false; nx * ny * nz];
+        let mut queue = std::collections::VecDeque::new();
+        for y in 0..ny {
+            for z in 0..nz {
+                for x in 0..nx {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let Some(state) = self.block(at[0], at[1], at[2]) else {
+                        continue;
+                    };
+                    let i = index(x, y, z);
+                    solid[i] = opaque(state);
+                    let source = emission(state).min(15);
+                    if source > 0 {
+                        level[i] = source;
+                        queue.push_back((x, y, z));
+                    }
+                }
+            }
+        }
+        while let Some((x, y, z)) = queue.pop_front() {
+            let here = level[index(x, y, z)];
+            if here <= 1 {
+                continue;
+            }
+            for (dx, dy, dz) in [
+                (1i32, 0i32, 0i32),
+                (-1, 0, 0),
+                (0, 1, 0),
+                (0, -1, 0),
+                (0, 0, 1),
+                (0, 0, -1),
+            ] {
+                let (Some(ax), Some(ay), Some(az)) = (
+                    x.checked_add_signed(dx as isize).filter(|v| *v < nx),
+                    y.checked_add_signed(dy as isize).filter(|v| *v < ny),
+                    z.checked_add_signed(dz as isize).filter(|v| *v < nz),
+                ) else {
+                    continue;
+                };
+                let i = index(ax, ay, az);
+                if !solid[i] && level[i] + 1 < here {
+                    level[i] = here - 1;
+                    queue.push_back((ax, ay, az));
+                }
+            }
+        }
+        let mut changed = Vec::new();
+        for z in 0..nz {
+            for x in 0..nx {
+                for y in 0..ny {
+                    let at = [x0 + x as i32, y0 + y as i32, z0 + z as i32];
+                    let Some((section, local_y)) = self.dimension.light_section_index(at[1]) else {
+                        continue;
+                    };
+                    let Some(column) = self.columns.get_mut(&(at[0] >> 4, at[2] >> 4)) else {
+                        continue;
+                    };
+                    let Some(light) = column.block_light.get_mut(section) else {
                         continue;
                     };
                     let (lx, lz) = ((at[0] & 15) as usize, (at[2] & 15) as usize);
@@ -1036,6 +1158,29 @@ mod tests {
         );
         assert!(world.unload(-1, 2));
         assert!(world.is_empty());
+    }
+
+    #[test]
+    fn block_light_spreads_from_a_source_and_stops_at_solid_blocks() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        // State 1 stands for a light source (level 14), state 2 for a wall.
+        assert!(world.set_block(3, 100, 4, 1));
+        assert!(world.set_block(5, 100, 4, 2));
+        let changed =
+            world.relight_block_box([3, 100, 4], [3, 100, 4], 4, &|state| state == 2, &|state| {
+                if state == 1 { 14 } else { 0 }
+            });
+        assert!(!changed.is_empty());
+        assert_eq!(world.block_light(3, 100, 4), Some(14));
+        assert_eq!(world.block_light(4, 100, 4), Some(13));
+        assert_eq!(world.block_light(3, 100, 8), Some(10));
+        assert_eq!(world.block_light(5, 100, 4), Some(0), "the wall");
+        assert_eq!(
+            world.block_light(6, 100, 4),
+            Some(9),
+            "round the wall, five steps"
+        );
     }
 
     #[test]

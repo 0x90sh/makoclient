@@ -161,6 +161,9 @@ pub struct Renderer {
     entities: EntityMesh,
     entities_v774: crate::v774::EntityMeshV774,
     hand_v774: crate::v774::EntityMeshV774,
+    gui_v774: crate::v774::EntityMeshV774,
+    /// Where the GUI model in `gui_v774` stands, in GUI pixels; none draws nothing.
+    gui_v774_at: Option<(f32, f32)>,
     hd_capes: Vec<(u16, HdCape)>,
     gui_entities: EntityMesh,
     hand_entities: EntityMesh,
@@ -993,6 +996,8 @@ impl Renderer {
             entities: EntityMesh::default(),
             entities_v774: crate::v774::EntityMeshV774::default(),
             hand_v774: crate::v774::EntityMeshV774::default(),
+            gui_v774: crate::v774::EntityMeshV774::default(),
+            gui_v774_at: None,
             hd_capes: Vec::new(),
             gui_entities: EntityMesh::default(),
             hand_entities: EntityMesh::default(),
@@ -1154,6 +1159,10 @@ impl Renderer {
     pub fn settle_lod(&mut self, camera: &Camera, timeout: Duration) -> bool {
         self.lod
             .settle(&self.device, &self.queue, camera.position, timeout)
+    }
+
+    pub fn set_boss_darken(&mut self, amount: f32) {
+        self.world.set_boss_darken(amount);
     }
 
     pub fn set_brightness(&mut self, gamma: f32) {
@@ -1602,6 +1611,16 @@ impl Renderer {
         &mut self.entities_v774
     }
 
+    /// The 1.21.11 model drawn in the GUI (the inventory's player) and where it stands; `None`
+    /// hides it. The mesh keeps its quads between frames.
+    pub fn gui_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
+        &mut self.gui_v774
+    }
+
+    pub fn set_gui_v774_at(&mut self, at: Option<(f32, f32)>) {
+        self.gui_v774_at = at;
+    }
+
     pub fn hand_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
         &mut self.hand_v774
     }
@@ -1636,8 +1655,8 @@ impl Renderer {
         self.world.set_animations(animator);
     }
 
-    pub fn advance_block_animations(&mut self, seconds: f64) {
-        self.world.advance_animations(seconds);
+    pub fn advance_block_animations(&mut self, seconds: f64, all: bool) {
+        self.world.advance_animations(seconds, all);
     }
 
     pub fn set_outline(&mut self, target: Option<(Vec3, Vec3)>) {
@@ -2134,6 +2153,20 @@ impl Renderer {
             &gui_projection,
             &self.gui_entities,
         );
+        match self.gui_v774_at {
+            Some((x, y)) => self.entities_v774_renderer.prepare_gui(
+                &mut self.frame_uniforms,
+                &mut self.frame_arena,
+                &(gui_projection * Mat4::from_translation(Vec3::new(x, y, 0.0))),
+                &self.gui_v774,
+            ),
+            None => self.entities_v774_renderer.prepare_gui(
+                &mut self.frame_uniforms,
+                &mut self.frame_arena,
+                &gui_projection,
+                &crate::v774::EntityMeshV774::default(),
+            ),
+        }
         self.entity_renderer.prepare_hand(
             &self.device,
             &mut self.frame_uniforms,
@@ -2144,7 +2177,9 @@ impl Renderer {
                 * hand_bob_correction(self.view_bobbing, self.view_bob)),
             &self.hand_entities,
         );
-        let gui_layer = self.entity_renderer.has_gui() || self.sky.has_preview();
+        let gui_layer = self.entity_renderer.has_gui()
+            || self.entities_v774_renderer.has_gui()
+            || self.sky.has_preview();
         let preview_target = (self.config.width, self.config.height);
         let merge_overlay = blur.is_none()
             && motion.is_none()
@@ -2292,6 +2327,7 @@ impl Renderer {
                     self.sky.draw_preview(&mut pass, preview_target);
                     self.entity_renderer.reset_depth(&mut pass);
                     self.entity_renderer.draw_gui(&mut pass);
+                    self.entities_v774_renderer.draw_gui(&mut pass);
                     self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
                 } else {
                     self.ui_renderer.draw_in_depth_pass(&mut pass);
@@ -2440,6 +2476,7 @@ impl Renderer {
                 });
                 self.sky.draw_preview(&mut pass, preview_target);
                 self.entity_renderer.draw_gui(&mut pass);
+                self.entities_v774_renderer.draw_gui(&mut pass);
                 timer.mark(&mut pass, Section::Hud);
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

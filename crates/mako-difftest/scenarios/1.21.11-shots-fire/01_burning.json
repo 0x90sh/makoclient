@@ -1,0 +1,51 @@
+{
+ "name": "01_burning",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "effect clear @a",
+    "summon minecraft:zombie -2 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
+    "summon minecraft:pig 2 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
+    "summon minecraft:cow 5 4 6 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
+    "summon minecraft:skeleton -5 4 6 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "effect clear @a"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

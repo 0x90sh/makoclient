@@ -1,0 +1,51 @@
+{
+ "name": "packet_more_f",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "particle minecraft:block_marker{block_state:\"minecraft:stone\"} -4.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:dust_plume -2.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:trial_spawner_detection -0.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:trial_spawner_detection_ominous 1.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:dust_pillar{block_state:\"minecraft:stone\"} 3.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:ominous_spawning 5.5 7.0 2.0 0 0 0 0 100 force",
+    "particle minecraft:raid_omen -4.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:trial_omen -2.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:item_cobweb -0.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:gust_emitter_small 5.5 7.0 5.0 0 0 0 0 100 force",
+    "particle minecraft:gust_emitter_large -4.5 7.0 8.0 0 0 0 0 100 force",
+    "particle minecraft:sculk_charge{roll:1.5f} -2.5 7.0 8.0 0 0 0 0 100 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

@@ -8,7 +8,7 @@ use mako_world::scoreboard::{
     ObjectiveKind, ObjectiveMode, SLOT_LIST, SLOT_SIDEBAR, SLOT_TEAM_FIRST, Scoreboard,
 };
 use mako_world::{PlayerInfo, PlayerList, SkinModel};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use crate::chat::{self, Format, Span};
 use crate::font::{BitmapFont, LINE};
@@ -283,8 +283,11 @@ impl Sidebar {
     }
 }
 
+const HEAD_ADVANCE: f32 = 9.0;
+
 #[derive(Debug, Clone, PartialEq)]
 struct TabEntry {
+    uuid: u128,
     name: Vec<Span>,
     badge: bool,
     owner: bool,
@@ -418,11 +421,6 @@ impl TabList {
             return;
         }
         self.key = Some(key);
-        let previous_faces: FxHashMap<_, _> = self
-            .entries
-            .iter()
-            .filter_map(|entry| Some((entry.skin_url.as_ref()?.clone(), entry.face?)))
-            .collect();
         let objective = board.objective_in_slot(SLOT_LIST);
         self.hearts = objective.map(|(_, o)| o.kind == ObjectiveKind::Hearts);
         let mut sorted: Vec<&PlayerInfo> = players.iter().collect();
@@ -454,10 +452,8 @@ impl TabList {
             }
             if index < TAB_MAX_PLAYERS {
                 let skin_url = info.textures.as_ref().and_then(|t| t.skin_url.clone());
-                let face = skin_url
-                    .as_ref()
-                    .and_then(|url| previous_faces.get(url).copied());
                 self.entries.push(TabEntry {
+                    uuid: info.uuid,
                     name,
                     badge,
                     owner,
@@ -466,7 +462,7 @@ impl TabList {
                     score,
                     model: info.skin_model(),
                     skin_url,
-                    face,
+                    face: None,
                 });
             }
         }
@@ -520,15 +516,24 @@ impl TabList {
         }
     }
 
-    pub fn resolve_faces(&mut self, mut slot_of: impl FnMut(&str) -> Option<u16>) {
+    pub fn resolve_faces(
+        &mut self,
+        mut slot_of: impl FnMut(&str) -> Option<u16>,
+        own: Option<(u128, Option<u16>)>,
+    ) {
         if !self.heads {
             return;
         }
         for entry in &mut self.entries {
-            if let Some(slot) = entry.skin_url.as_deref().and_then(&mut slot_of) {
-                entry.face = Some(slot);
-            }
+            entry.face = match own {
+                Some((uuid, slot)) if uuid == entry.uuid => slot,
+                _ => entry.skin_url.as_deref().and_then(&mut slot_of),
+            };
         }
+    }
+
+    fn head_width(&self) -> f32 {
+        if self.heads { HEAD_ADVANCE } else { 0.0 }
     }
 
     pub fn draw(&self, ui: &mut Ui, font: &BitmapFont, style: TabStyle) {
@@ -563,7 +568,7 @@ impl TabList {
             Some(false) => self.max_score,
             None => 0.0,
         };
-        let head_width = if self.heads { 9.0 } else { 0.0 };
+        let head_width = self.head_width();
         let cell = ((cols as f32 * (head_width + self.max_name + value_width + 13.0 + ping_width))
             .min(w - 50.0)
             / cols as f32)
@@ -975,6 +980,59 @@ mod tests {
         tab.set_badges(std::iter::empty());
         sync(&mut tab);
         assert!(!tab.entries[0].badge);
+    }
+
+    fn tab_with_skins(heads: bool) -> TabList {
+        let mut players = PlayerList::default();
+        let own = info(1, "Me", 0, 5);
+        let mut other = info(2, "Other", 0, 5);
+        other.textures = Some(mako_world::SkinTextures {
+            skin_url: Some("http://skin/other".into()),
+            model: SkinModel::Classic,
+            cape_url: None,
+        });
+        players.apply(PlayerListUpdate::Add(vec![
+            own,
+            other,
+            info(3, "Bot", 0, 5),
+        ]));
+        let mut tab = TabList {
+            heads,
+            ..TabList::default()
+        };
+        tab.sync(
+            &players,
+            &Scoreboard::default(),
+            ("Me", None),
+            (0, &[], &[]),
+            427.0,
+            &font(),
+        );
+        tab
+    }
+
+    #[test]
+    fn heads_widen_the_rows_only_when_enabled() {
+        assert_eq!(tab_with_skins(true).head_width(), 9.0);
+        assert_eq!(tab_with_skins(false).head_width(), 0.0);
+    }
+
+    #[test]
+    fn faces_follow_the_loaded_skins_and_fall_back_to_the_default() {
+        let mut tab = tab_with_skins(true);
+        let slot_of = |url: &str| (url == "http://skin/other").then_some(4);
+        tab.resolve_faces(slot_of, Some((1, Some(7))));
+        let faces: Vec<_> = tab.entries.iter().map(|e| (e.uuid, e.face)).collect();
+        assert_eq!(faces, [(3, None), (1, Some(7)), (2, Some(4))]);
+        tab.resolve_faces(|_| None, Some((1, None)));
+        assert!(tab.entries.iter().all(|e| e.face.is_none()));
+    }
+
+    #[test]
+    fn faces_stay_unresolved_without_heads() {
+        let mut tab = tab_with_skins(false);
+        tab.resolve_faces(|_| Some(1), Some((1, Some(2))));
+        assert!(tab.entries.iter().all(|e| e.face.is_none()));
     }
 
     #[test]

@@ -1,0 +1,80 @@
+{
+ "name": "chat_fade",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\":\"Fade probe line\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "a012"
+  },
+  {
+   "ticks": 138,
+   "keys": "",
+   "screenshot": "a150"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a170"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "a180"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a184"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a188"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a192"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a196"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a200"
+  }
+ ]
+}

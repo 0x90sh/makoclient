@@ -55,6 +55,15 @@ const STONECUTTER_COLUMNS: usize = 4;
 const STONECUTTER_ROWS: usize = 3;
 const STONECUTTER_VISIBLE: usize = STONECUTTER_COLUMNS * STONECUTTER_ROWS;
 const STONECUTTER_TRACK: f32 = 41.0;
+const LOOM_COLUMNS: usize = 4;
+const LOOM_ROWS: usize = 4;
+pub const LOOM_VISIBLE: usize = LOOM_COLUMNS * LOOM_ROWS;
+/// The flags the loom shows at once: the visible patterns and the banner preview.
+pub const LOOM_FLAG_CELLS: usize = LOOM_VISIBLE + 1;
+const LOOM_TRACK: f32 = 41.0;
+const BANNER_PATTERNS: &str = "minecraft:banner_pattern";
+/// A banner takes at most this many pattern layers.
+const MAX_BANNER_LAYERS: usize = 6;
 const BUBBLES: [u32; 7] = [29, 24, 20, 16, 11, 6, 0];
 const BEACON_PAYMENT: [(&str, f32); 5] = [
     ("minecraft:netherite_ingot", 20.0),
@@ -101,6 +110,7 @@ pub enum Background {
     BookPage,
     CreativeItems,
     CreativeSearch,
+    CreativeInventory,
     SignOak,
     SignSpruce,
     SignBirch,
@@ -113,16 +123,36 @@ pub enum Background {
     SignCrimson,
     SignWarped,
     SignPaleOak,
+    HangingSignOak,
+    HangingSignSpruce,
+    HangingSignBirch,
+    HangingSignAcacia,
+    HangingSignJungle,
+    HangingSignDarkOak,
+    HangingSignMangrove,
+    HangingSignCherry,
+    HangingSignBamboo,
+    HangingSignCrimson,
+    HangingSignWarped,
+    HangingSignPaleOak,
     AdvancementsWindow,
     AdvancementsTileStone,
     AdvancementsTileAdventure,
     AdvancementsTileNether,
     AdvancementsTileEnd,
     AdvancementsTileHusbandry,
+    EnchantBook,
+    SgaFont,
+    /// The picture of a map in the cartography table, rewritten when the map changes.
+    MapPreview,
+    /// The loom's pattern thumbnails and the banner preview: 17 flags of 20 x 40 side by side.
+    LoomFlags,
+    /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
+    SmithingStand,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 42] = [
+const BACKGROUNDS: [(&str, u32, u32); 60] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -147,6 +177,7 @@ const BACKGROUNDS: [(&str, u32, u32); 42] = [
     ("book", 192, 192),
     ("container/creative_inventory/tab_items", 195, 136),
     ("container/creative_inventory/tab_item_search", 195, 136),
+    ("container/creative_inventory/tab_inventory", 195, 136),
     ("entity/signs/oak", 64, 32),
     ("entity/signs/spruce", 64, 32),
     ("entity/signs/birch", 64, 32),
@@ -159,12 +190,29 @@ const BACKGROUNDS: [(&str, u32, u32); 42] = [
     ("entity/signs/crimson", 64, 32),
     ("entity/signs/warped", 64, 32),
     ("entity/signs/pale_oak", 64, 32),
+    ("hanging_signs/oak", 16, 16),
+    ("hanging_signs/spruce", 16, 16),
+    ("hanging_signs/birch", 16, 16),
+    ("hanging_signs/acacia", 16, 16),
+    ("hanging_signs/jungle", 16, 16),
+    ("hanging_signs/dark_oak", 16, 16),
+    ("hanging_signs/mangrove", 16, 16),
+    ("hanging_signs/cherry", 16, 16),
+    ("hanging_signs/bamboo", 16, 16),
+    ("hanging_signs/crimson", 16, 16),
+    ("hanging_signs/warped", 16, 16),
+    ("hanging_signs/pale_oak", 16, 16),
     ("advancements/window", 252, 140),
     ("advancements/backgrounds/stone", 16, 16),
     ("advancements/backgrounds/adventure", 16, 16),
     ("advancements/backgrounds/nether", 16, 16),
     ("advancements/backgrounds/end", 16, 16),
     ("advancements/backgrounds/husbandry", 16, 16),
+    ("entity/enchanting_table_book", 64, 32),
+    ("font/ascii_sga", 128, 128),
+    ("dynamic/map_preview", 128, 128),
+    ("dynamic/loom_flags", 340, 40),
+    ("dynamic/smithing_stand", 224, 320),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,15 +265,24 @@ pub enum Sprite {
     BookFilterOnHighlighted,
     BookFilterOff,
     BookFilterOffHighlighted,
+    FurnaceFilterOn,
+    FurnaceFilterOnHighlighted,
+    FurnaceFilterOff,
+    FurnaceFilterOffHighlighted,
     BookForward,
     BookForwardHighlighted,
     BookBackward,
     BookBackwardHighlighted,
     BookSlotCraftable,
     BookSlotUncraftable,
+    BookSlotManyCraftable,
+    BookSlotManyUncraftable,
     VillagerScroller,
     VillagerScrollerDisabled,
     EmptyHelmet,
+    EmptyBanner,
+    EmptyDye,
+    EmptyBannerPattern,
     EmptyChestplate,
     EmptyLeggings,
     EmptyBoots,
@@ -294,9 +351,27 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    CartographyMap,
+    CartographyError,
+    LoomPattern,
+    LoomPatternSelected,
+    LoomPatternHighlighted,
+    LoomScroller,
+    LoomError,
+    OverlayPlate,
+    CraftingOverlay,
+    CraftingOverlayDisabled,
+    CraftingOverlayHighlighted,
+    CraftingOverlayDisabledHighlighted,
+    FurnaceOverlay,
+    FurnaceOverlayDisabled,
+    FurnaceOverlayHighlighted,
+    FurnaceOverlayDisabledHighlighted,
+    DialogWarningButton,
+    DialogWarningButtonHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 125] = [
+const SPRITES: [(&str, u32, u32); 152] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -353,15 +428,24 @@ const SPRITES: [(&str, u32, u32); 125] = [
     ("recipe_book/filter_enabled_highlighted", 26, 16),
     ("recipe_book/filter_disabled", 26, 16),
     ("recipe_book/filter_disabled_highlighted", 26, 16),
+    ("recipe_book/furnace_filter_enabled", 26, 16),
+    ("recipe_book/furnace_filter_enabled_highlighted", 26, 16),
+    ("recipe_book/furnace_filter_disabled", 26, 16),
+    ("recipe_book/furnace_filter_disabled_highlighted", 26, 16),
     ("recipe_book/page_forward", 12, 17),
     ("recipe_book/page_forward_highlighted", 12, 17),
     ("recipe_book/page_backward", 12, 17),
     ("recipe_book/page_backward_highlighted", 12, 17),
     ("recipe_book/slot_craftable", 25, 25),
     ("recipe_book/slot_uncraftable", 25, 25),
+    ("recipe_book/slot_many_craftable", 25, 25),
+    ("recipe_book/slot_many_uncraftable", 25, 25),
     ("container/villager/scroller", 6, 27),
     ("container/villager/scroller_disabled", 6, 27),
     ("container/slot/helmet", 16, 16),
+    ("container/slot/banner", 16, 16),
+    ("container/slot/dye", 16, 16),
+    ("container/slot/banner_pattern", 16, 16),
     ("container/slot/chestplate", 16, 16),
     ("container/slot/leggings", 16, 16),
     ("container/slot/boots", 16, 16),
@@ -458,10 +542,29 @@ const SPRITES: [(&str, u32, u32); 125] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("container/cartography_table/map", 66, 66),
+    ("container/cartography_table/error", 28, 21),
+    ("container/loom/pattern", 14, 14),
+    ("container/loom/pattern_selected", 14, 14),
+    ("container/loom/pattern_highlighted", 14, 14),
+    ("container/loom/scroller", 12, 15),
+    ("container/loom/error", 26, 26),
+    ("recipe_book/overlay_recipe", 32, 32),
+    ("recipe_book/crafting_overlay", 24, 24),
+    ("recipe_book/crafting_overlay_disabled", 24, 24),
+    ("recipe_book/crafting_overlay_highlighted", 24, 24),
+    ("recipe_book/crafting_overlay_disabled_highlighted", 24, 24),
+    ("recipe_book/furnace_overlay", 24, 24),
+    ("recipe_book/furnace_overlay_disabled", 24, 24),
+    ("recipe_book/furnace_overlay_highlighted", 24, 24),
+    ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
+    ("dialog/warning_button", 20, 20),
+    ("dialog/warning_button_highlighted", 20, 20),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
 const ENTITY_TEXTURES: &str = "assets/minecraft/textures/entity/";
+const FONT_TEXTURES: &str = "assets/minecraft/textures/font/";
 const GUI_SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 
 /// Shelf-packs every background and sprite into the atlas rows from `SHEET_TOP`
@@ -491,6 +594,16 @@ fn atlas_origins() -> (
             x = 0;
             y += shelf + 1;
             shelf = 0;
+        }
+        // Keep out of the rectangle the player faces are pasted into.
+        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
+        while x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
+            x = fx + fw + 1;
+            if x + w > ATLAS_WIDTH {
+                x = 0;
+                y += shelf + 1;
+                shelf = 0;
+            }
         }
         if y + h > SPRITE_BOTTOM {
             continue;
@@ -535,6 +648,8 @@ pub struct ContainerTextures {
     sprites: [Option<[f32; 4]>; SPRITES.len()],
     uploads: Vec<(u32, u32, Image)>,
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
+    /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
+    sga_advance: [u8; 128],
 }
 
 impl ContainerTextures {
@@ -544,6 +659,7 @@ impl ContainerTextures {
             sprites: [None; SPRITES.len()],
             uploads: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
+            sga_advance: [0; 128],
         }
     }
 
@@ -573,11 +689,20 @@ impl ContainerTextures {
             let Some((x, y)) = sheet_origins[index] else {
                 continue;
             };
-            let path = match name.strip_prefix("entity/") {
-                Some(rest) => format!("{ENTITY_TEXTURES}{rest}.png"),
-                None => format!("{GUI_TEXTURES}{name}.png"),
+            if name.starts_with("dynamic/") {
+                // Drawn by the game, not read from the jar.
+                textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
+                continue;
+            }
+            let path = match (name.strip_prefix("entity/"), name.strip_prefix("font/")) {
+                (Some(rest), _) => format!("{ENTITY_TEXTURES}{rest}.png"),
+                (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
+                _ => format!("{GUI_TEXTURES}{name}.png"),
             };
             if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
+                if index == Background::SgaFont as usize {
+                    textures.sga_advance = sga_advances(&image);
+                }
                 textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
                 textures.uploads.push((x, y, image));
             }
@@ -599,6 +724,15 @@ impl ContainerTextures {
             }
         }
         textures
+    }
+
+    /// Writes a picture the game made into the atlas region of a dynamic background.
+    pub fn write_dynamic(&self, renderer: &Renderer, background: Background, image: &Image) {
+        if let Some([x, y, ..]) = self.sheet(background)
+            && !renderer.set_gui_region(x as u32, y as u32, image)
+        {
+            log::warn!("cannot write the {background:?} region");
+        }
     }
 
     pub fn upload(&self, renderer: &Renderer) {
@@ -628,6 +762,26 @@ impl ContainerTextures {
             "warped" => Background::SignWarped,
             "pale_oak" => Background::SignPaleOak,
             _ => Background::SignOak,
+        };
+        self.sheet(background)
+    }
+
+    /// The hanging sign picture (`gui/hanging_signs/<wood>`: beam, chains and board in 16 by 16) of a
+    /// wood (`oak` for any name the jar has no sign for).
+    pub fn hanging_sign_sheet(&self, wood: &str) -> Option<[f32; 4]> {
+        let background = match wood {
+            "spruce" => Background::HangingSignSpruce,
+            "birch" => Background::HangingSignBirch,
+            "acacia" => Background::HangingSignAcacia,
+            "jungle" => Background::HangingSignJungle,
+            "dark_oak" => Background::HangingSignDarkOak,
+            "mangrove" => Background::HangingSignMangrove,
+            "cherry" => Background::HangingSignCherry,
+            "bamboo" => Background::HangingSignBamboo,
+            "crimson" => Background::HangingSignCrimson,
+            "warped" => Background::HangingSignWarped,
+            "pale_oak" => Background::HangingSignPaleOak,
+            _ => Background::HangingSignOak,
         };
         self.sheet(background)
     }
@@ -912,6 +1066,17 @@ impl NumberText {
     }
 }
 
+/// One enchanting offer under the mouse: its level cost, the clue (an enchantment id and level,
+/// negative when none), and the lapis in the slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnchantOffer {
+    pub row: usize,
+    pub cost: i32,
+    pub clue: i32,
+    pub clue_level: i32,
+    pub lapis: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerView {
     pub xp_level: i32,
@@ -938,16 +1103,27 @@ pub struct ContainerScreen {
     anvil_input: Option<Slot>,
     anvil_cost: NumberText,
     enchant_costs: [NumberText; 3],
+    enchant_names: GalacticNames,
     stonecutter: Vec<(HolderSet, Option<(i32, i32)>)>,
     stonecutter_input: Option<i32>,
     stonecutter_list: Vec<(i32, i32)>,
     stonecutter_row: usize,
+    /// The patterns the loom offers for its banner, dye and pattern item (banner pattern
+    /// registry ids), the first visible row, and what the list was made from.
+    /// The recipe book of a smelting screen is open: the window sits right of the panel.
+    book_open: bool,
+    loom_list: Vec<i32>,
+    loom_row: usize,
+    loom_key: Option<(i32, usize, i32, i32)>,
     lectern_page: Option<(usize, usize)>,
     lectern_text: String,
     trades: TradeList,
     trade_count: usize,
     villager_level: i32,
     villager_xp: i32,
+    /// The cartography table's map picture is up to date in the atlas: whether the error mark
+    /// shows, `None` while the table holds no map the client has data for.
+    map_shown: Option<bool>,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1063,16 +1239,22 @@ impl ContainerScreen {
             anvil_input: None,
             anvil_cost: NumberText::default(),
             enchant_costs: Default::default(),
+            enchant_names: Default::default(),
             stonecutter: Vec::new(),
             stonecutter_input: None,
             stonecutter_list: Vec::new(),
             stonecutter_row: 0,
+            book_open: false,
+            loom_list: Vec::new(),
+            loom_row: 0,
+            loom_key: None,
             lectern_page: None,
             lectern_text: String::new(),
             trades: TradeList::default(),
             trade_count: 0,
             villager_level: 1,
             villager_xp: 0,
+            map_shown: None,
             show_progress: false,
             trade_icons: Vec::new(),
             trade_adjusted: Vec::new(),
@@ -1243,6 +1425,9 @@ impl ContainerScreen {
         self.stonecutter_input = None;
         self.stonecutter_list.clear();
         self.stonecutter_row = 0;
+        self.loom_list.clear();
+        self.loom_row = 0;
+        self.loom_key = None;
         self.trades = TradeList::default();
         self.lectern_page = None;
         self.lectern_text.clear();
@@ -1337,6 +1522,21 @@ impl ContainerScreen {
                 }
                 None
             }
+            MenuKind::Loom => {
+                let id = |menu: usize| {
+                    inventory
+                        .menu_slot(menu)
+                        .filter(|slot| !slot.is_empty())
+                        .map_or(-1, |slot| slot.item_id)
+                };
+                let layers = banner_layers(&first);
+                let key = (id(0), layers, id(1), id(2));
+                if self.loom_key != Some(key) {
+                    self.loom_key = Some(key);
+                    self.refresh_loom(inventory, lookups);
+                }
+                None
+            }
             _ => None,
         }
     }
@@ -1370,6 +1570,113 @@ impl ContainerScreen {
                 self.stonecutter_list.push(*shown);
             }
         }
+    }
+
+    /// The patterns a banner in the first slot takes with the dye in the second: the patterns
+    /// that need no item, or the ones a pattern item in the third slot provides (the loom
+    /// menu's own rule; a banner with six layers takes none).
+    fn refresh_loom(&mut self, inventory: &InventoryState, lookups: &RegistryLookups) {
+        self.loom_list.clear();
+        self.loom_row = 0;
+        let name = |menu: usize| {
+            inventory
+                .menu_slot(menu)
+                .filter(|slot| !slot.is_empty())
+                .and_then(|slot| lookups.item_name(slot.item_id).map(|name| (slot, name)))
+        };
+        let Some((banner, banner_name)) = name(0) else {
+            return;
+        };
+        let Some((_, dye)) = name(1) else {
+            return;
+        };
+        if !banner_name.ends_with("_banner")
+            || !dye.ends_with("_dye")
+            || banner_layers(banner) >= MAX_BANNER_LAYERS
+        {
+            return;
+        }
+        let tag = match name(2) {
+            None => "minecraft:no_item_required".to_string(),
+            Some((_, item)) => match item
+                .strip_prefix("minecraft:")
+                .unwrap_or(item)
+                .strip_suffix("_banner_pattern")
+            {
+                Some(kind) => format!("minecraft:pattern_item/{kind}"),
+                None => return,
+            },
+        };
+        if let Some(ids) = lookups.tag(BANNER_PATTERNS, &tag) {
+            self.loom_list.extend_from_slice(ids);
+        }
+    }
+
+    /// The banner pattern ids of the loom's visible cells, first row first.
+    pub fn loom_visible(&self) -> impl Iterator<Item = i32> + '_ {
+        self.loom_list
+            .iter()
+            .skip(self.loom_row * LOOM_COLUMNS)
+            .take(LOOM_VISIBLE)
+            .copied()
+    }
+
+    /// The banner pattern id at `index` of the loom's list.
+    pub fn loom_pattern(&self, index: usize) -> Option<i32> {
+        self.loom_list.get(index).copied()
+    }
+
+    /// The recipe book screen of an open furnace, blast furnace or smoker.
+    pub fn book_screen(&self) -> Option<crate::v774_recipe_book::Screen> {
+        use crate::v774_recipe_book::Screen;
+        match self.open?.1 {
+            MenuKind::Furnace => Some(Screen::Furnace),
+            MenuKind::BlastFurnace => Some(Screen::BlastFurnace),
+            MenuKind::Smoker => Some(Screen::Smoker),
+            _ => None,
+        }
+    }
+
+    /// Tells the window whether the recipe book beside it is open.
+    pub fn set_book_open(&mut self, open: bool) {
+        self.book_open = open;
+    }
+
+    /// The screen size the window lays itself out in: narrower than the real one while the
+    /// recipe book is open, which pushes the window right.
+    fn layout_size(&self, size: (f32, f32)) -> (f32, f32) {
+        if self.book_open && self.book_screen().is_some() {
+            (crate::v774_hud::layout_width(size.0, true), size.1)
+        } else {
+            size
+        }
+    }
+
+    /// Whether the open menu is a smithing table.
+    pub fn is_smithing(&self) -> bool {
+        matches!(self.open, Some((_, MenuKind::Smithing)))
+    }
+
+    /// Whether the open menu is a loom.
+    pub fn is_loom(&self) -> bool {
+        matches!(self.open, Some((_, MenuKind::Loom)))
+    }
+
+    fn max_loom_row(&self) -> usize {
+        self.loom_list
+            .len()
+            .div_ceil(LOOM_COLUMNS)
+            .saturating_sub(LOOM_ROWS)
+    }
+
+    /// Whether the open menu is a cartography table.
+    pub fn is_cartography(&self) -> bool {
+        matches!(self.open, Some((_, MenuKind::CartographyTable)))
+    }
+
+    /// Sets whether the cartography table shows the map picture (and the error mark).
+    pub fn set_map_shown(&mut self, shown: Option<bool>) {
+        self.map_shown = shown;
     }
 
     fn frame(&self) -> Option<(MenuKind, Frame)> {
@@ -1480,7 +1787,7 @@ impl ContainerScreen {
         let Some((kind, frame)) = self.frame() else {
             return;
         };
-        let size = ui.size();
+        let size = self.layout_size(ui.size());
         self.mouse = mouse;
         self.size = size;
         let (left, top) = origin(&frame, size);
@@ -1664,8 +1971,8 @@ impl ContainerScreen {
                     MenuKind::Smoker => (Sprite::SmokerLit, Sprite::SmokerBurn),
                     _ => (Sprite::FurnaceLit, Sprite::FurnaceBurn),
                 };
-                // The recipe book button the real furnace screens carry; the smelting
-                // recipe book panel behind it is not drawn.
+                // The recipe book button the real furnace screens carry; the book panel is
+                // drawn by the recipe book itself.
                 sprite(ui, Sprite::BookButton, 20.0, 34.0);
                 let (flame, arrow) = furnace_progress(
                     Self::property(inventory, 0),
@@ -1686,6 +1993,18 @@ impl ContainerScreen {
                     let w = arrow as f32;
                     let cut = [src[0], src[1], w, 16.0];
                     ui.sprite(left + 79.0, top + 34.0, w, 16.0, cut, rgb(WHITE));
+                }
+            }
+            MenuKind::CartographyTable => {
+                if let Some(error) = self.map_shown {
+                    // The frame, then the 128 pixel picture at 0.45 inside it.
+                    sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
+                    if let Some(src) = textures.sheet(Background::MapPreview) {
+                        ui.sprite(left + 71.0, top + 17.0, 57.6, 57.6, src, rgb(WHITE));
+                    }
+                    if error {
+                        sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                    }
                 }
             }
             MenuKind::BrewingStand => {
@@ -1795,10 +2114,80 @@ impl ContainerScreen {
                 if has(0) && has(1) && has(2) && !has(3) {
                     sprite(ui, Sprite::SmithingError, 65.0, 46.0);
                 }
+                // The stand wearing the result, as `v774_gui_stand` draws it.
+                if let Some(src) = textures.sheet(Background::SmithingStand) {
+                    ui.sprite(
+                        left + 112.0,
+                        top + 8.0,
+                        crate::v774_gui_stand::WIDTH as f32,
+                        crate::v774_gui_stand::HEIGHT as f32,
+                        src,
+                        rgb(WHITE),
+                    );
+                }
             }
-            MenuKind::Loom => sprite(ui, Sprite::LoomScrollerDisabled, 119.0, 13.0),
+            MenuKind::Loom => {
+                // The empty slots show what goes in them.
+                for (menu, ghost, x, y) in [
+                    (0, Sprite::EmptyBanner, 13.0, 26.0),
+                    (1, Sprite::EmptyDye, 33.0, 26.0),
+                    (2, Sprite::EmptyBannerPattern, 23.0, 45.0),
+                ] {
+                    if !has(menu) {
+                        sprite(ui, ghost, x, y);
+                    }
+                }
+                // No pattern is chosen until the server says so (it sends -1 at the start).
+                let selected = inventory
+                    .open_container
+                    .as_ref()
+                    .and_then(|open| open.properties.get(&0))
+                    .map_or(-1, |&value| i32::from(value));
+                let flags = textures.sheet(Background::LoomFlags);
+                let first = self.loom_row * LOOM_COLUMNS;
+                for index in 0..LOOM_VISIBLE {
+                    let pattern = first + index;
+                    if pattern >= self.loom_list.len() {
+                        break;
+                    }
+                    let (x, y) = loom_cell(index);
+                    let cell = if selected == pattern as i32 {
+                        Sprite::LoomPatternSelected
+                    } else if inside(local, x, y, 14.0, 14.0) {
+                        Sprite::LoomPatternHighlighted
+                    } else {
+                        Sprite::LoomPattern
+                    };
+                    sprite(ui, cell, x, y);
+                    // The pattern on a gray banner, the 20 x 40 flag at a quarter size.
+                    if let Some([u, v, ..]) = flags {
+                        let src = [u + index as f32 * 20.0, v, 20.0, 40.0];
+                        ui.sprite(left + x + 4.0, top + y + 2.0, 5.0, 10.0, src, rgb(WHITE));
+                    }
+                }
+                let scrollable = self.loom_list.len() > LOOM_VISIBLE;
+                let offset = if self.max_loom_row() == 0 {
+                    0.0
+                } else {
+                    (LOOM_TRACK * self.loom_row as f32 / self.max_loom_row() as f32).floor()
+                };
+                let scroller = if scrollable {
+                    Sprite::LoomScroller
+                } else {
+                    Sprite::LoomScrollerDisabled
+                };
+                sprite(ui, scroller, 119.0, 13.0 + offset);
+                // The banner the result slot holds, front on.
+                if inventory.menu_slot(3).is_some_and(|slot| !slot.is_empty())
+                    && let Some([u, v, ..]) = flags
+                {
+                    let src = [u + LOOM_VISIBLE as f32 * 20.0, v, 20.0, 40.0];
+                    ui.sprite(left + 141.0, top + 8.0, 20.0, 40.0, src, rgb(0xf0f0f0));
+                }
+            }
             MenuKind::Enchantment => {
                 let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
+                draw_enchant_book(ui, textures, left, top);
                 for row in 0..3 {
                     let cost = Self::property(inventory, row as i16);
                     let (x, y) = (60.0, 14.0 + 19.0 * row as f32);
@@ -1831,6 +2220,24 @@ impl ContainerScreen {
                     };
                     sprite(ui, slot, x, y);
                     sprite(ui, level, x + 1.0, y + 1.0);
+                    let seed = Self::property(inventory, 3);
+                    let names = &mut self.enchant_names;
+                    if names.seed != Some(seed) {
+                        textures.galactic_phrases(seed, &mut names.text);
+                        names.seed = Some(seed);
+                    }
+                    let galactic = match (usable, hovered) {
+                        (false, _) => GALACTIC_DISABLED,
+                        (true, false) => GALACTIC_COLOR,
+                        (true, true) => GALACTIC_HOVERED,
+                    };
+                    textures.galactic_text(
+                        ui,
+                        left + x + 20.0,
+                        top + y + 2.0,
+                        &self.enchant_names.text[row],
+                        galactic,
+                    );
                     let text = self.enchant_costs[row].get(cost, "");
                     let width = ui.text_width(text, TEXT_SIZE, Weight::Regular).ceil();
                     label(
@@ -2130,6 +2537,7 @@ impl ContainerScreen {
             return out;
         };
         self.mouse = point;
+        let size = self.layout_size(size);
         self.size = size;
         let (left, top) = origin(&frame, size);
         let local = (point.0 - left, point.1 - top);
@@ -2252,6 +2660,29 @@ impl ContainerScreen {
                 }
                 false
             }
+            MenuKind::Loom => {
+                if self.loom_list.len() > LOOM_VISIBLE && inside(local, 119.0, 13.0, 12.0, 56.0) {
+                    self.scrolling = true;
+                    self.drag_scroller(local.1);
+                    return true;
+                }
+                let first = self.loom_row * LOOM_COLUMNS;
+                for index in 0..LOOM_VISIBLE {
+                    let (x, y) = loom_cell(index);
+                    let pattern = first + index;
+                    if pattern < self.loom_list.len() && inside(local, x, y, 14.0, 14.0) {
+                        if let Some(open) = &mut inventory.open_container {
+                            open.properties.insert(0, pattern as i16);
+                        }
+                        out.push(ContainerPacket::Button(ContainerButtonClick {
+                            container_id,
+                            button: pattern as i8,
+                        }));
+                        return true;
+                    }
+                }
+                false
+            }
             MenuKind::Beacon => {
                 self.sync_beacon(inventory);
                 let levels = Self::property(inventory, 0);
@@ -2292,12 +2723,18 @@ impl ContainerScreen {
     }
 
     fn drag_scroller(&mut self, y: f32) {
+        if self.is_loom() {
+            let fraction = ((y - 13.0 - 7.5) / LOOM_TRACK).clamp(0.0, 1.0);
+            self.loom_row = (fraction * self.max_loom_row() as f32).round() as usize;
+            return;
+        }
         let fraction = ((y - 14.0 - 7.5) / (54.0 - 15.0)).clamp(0.0, 1.0);
         self.stonecutter_row = (fraction * self.max_stonecutter_row() as f32).round() as usize;
     }
 
     pub fn drag(&mut self, point: (f32, f32), size: (f32, f32)) {
         self.mouse = point;
+        let size = self.layout_size(size);
         self.size = size;
         if !self.scrolling {
             return;
@@ -2353,11 +2790,37 @@ impl ContainerScreen {
             self.trades.scroll(f64::from(notches), self.trade_count);
             return;
         }
+        if self.is_loom() {
+            let row = self.loom_row as i32 - notches;
+            self.loom_row = row.clamp(0, self.max_loom_row() as i32) as usize;
+            return;
+        }
         if !matches!(self.open, Some((_, MenuKind::Stonecutter))) {
             return;
         }
         let row = self.stonecutter_row as i32 - notches;
         self.stonecutter_row = row.clamp(0, self.max_stonecutter_row() as i32) as usize;
+    }
+
+    /// The offer row of an open enchanting table the mouse is on, with what its hover tooltip
+    /// is made of; `None` for an empty row or anywhere else.
+    pub fn enchant_offer(&self, inventory: &InventoryState) -> Option<EnchantOffer> {
+        let (kind, frame) = self.frame()?;
+        if kind != MenuKind::Enchantment {
+            return None;
+        }
+        let (left, top) = origin(&frame, self.size);
+        let (x, y) = (self.mouse.0 - left, self.mouse.1 - top);
+        let row =
+            (0..3usize).find(|&row| inside((x, y), 60.0, 14.0 + 19.0 * row as f32, 108.0, 19.0))?;
+        let cost = Self::property(inventory, row as i16);
+        (cost > 0).then(|| EnchantOffer {
+            row,
+            cost,
+            clue: Self::property(inventory, 4 + row as i16),
+            clue_level: Self::property(inventory, 7 + row as i16),
+            lapis: inventory.menu_slot(1).map_or(0, |slot| slot.count),
+        })
     }
 
     pub fn hovered(&self) -> Option<i16> {
@@ -2454,6 +2917,24 @@ fn beacon_buttons() -> impl Iterator<Item = BeaconButton> {
             BeaconButton::Confirm,
             BeaconButton::Cancel,
         ])
+}
+
+fn loom_cell(index: usize) -> (f32, f32) {
+    (
+        60.0 + (index % LOOM_COLUMNS) as f32 * 14.0,
+        13.0 + (index / LOOM_COLUMNS) as f32 * 14.0,
+    )
+}
+
+/// How many pattern layers a banner stack carries.
+fn banner_layers(slot: &Slot) -> usize {
+    slot.added
+        .iter()
+        .find_map(|component| match component {
+            DataComponent::BannerPatterns(layers) => Some(layers.len()),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 fn stonecutter_cell(index: usize) -> (f32, f32) {
@@ -2632,7 +3113,12 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         return;
     }
     match icon.slot {
-        Some(slot) => ui.icon(x, y, CELL, CELL, slot, rgb(WHITE)),
+        Some(slot) => {
+            ui.icon(x, y, CELL, CELL, slot, rgb(WHITE));
+            if icon.glint {
+                ui.glint_icon(x, y, CELL, CELL, slot, crate::v774_hud::ITEM_GLINT_STRENGTH);
+            }
+        }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
     }
     draw_count(ui, x, y, icon.count);
@@ -2657,6 +3143,312 @@ fn draw_count(ui: &mut Ui, x: f32, y: f32, count: i32) {
             );
         }
     }
+}
+
+/// Width in GUI pixels the galactic name of an enchantment offer wraps at.
+const GALACTIC_WIDTH: u32 = 86;
+const GALACTIC_SPACE: u32 = 4;
+const GALACTIC_WORDS: [&str; 62] = [
+    "the",
+    "elder",
+    "scrolls",
+    "klaatu",
+    "berata",
+    "niktu",
+    "xyzzy",
+    "bless",
+    "curse",
+    "light",
+    "darkness",
+    "fire",
+    "air",
+    "earth",
+    "water",
+    "hot",
+    "dry",
+    "cold",
+    "wet",
+    "ignite",
+    "snuff",
+    "embiggen",
+    "twist",
+    "shorten",
+    "stretch",
+    "fiddle",
+    "destroy",
+    "imbue",
+    "galvanize",
+    "enchant",
+    "free",
+    "limited",
+    "range",
+    "of",
+    "towards",
+    "inside",
+    "sphere",
+    "cube",
+    "self",
+    "other",
+    "ball",
+    "mental",
+    "physical",
+    "grow",
+    "shrink",
+    "demon",
+    "elemental",
+    "spirit",
+    "animal",
+    "creature",
+    "beast",
+    "humanoid",
+    "undead",
+    "fresh",
+    "stale",
+    "phnglui",
+    "mglwnafh",
+    "cthulhu",
+    "rlyeh",
+    "wgahnagl",
+    "fhtagn",
+    "baguette",
+];
+/// Text colours of an offer's galactic name: usable and not usable (Minecraft Wiki, Enchanting
+/// table; measured in the real frame as 103,93,73 and 51,46,37).
+const GALACTIC_COLOR: u32 = 0x685e4a;
+const GALACTIC_DISABLED: u32 = 0x342f25;
+/// Under the mouse a usable row's name turns light yellow (252,252,126 in the real frame).
+const GALACTIC_HOVERED: u32 = 0xffff80;
+
+/// The galactic names of the three offers, rebuilt only when the enchantment seed changes.
+#[derive(Default)]
+struct GalacticNames {
+    seed: Option<i32>,
+    text: [String; 3],
+}
+
+/// The linear congruential generator the game's random numbers come from (public algorithm).
+struct JavaRandom(u64);
+
+impl JavaRandom {
+    const MASK: u64 = (1 << 48) - 1;
+
+    fn new(seed: i64) -> Self {
+        Self((seed as u64 ^ 0x5_DEEC_E66D) & Self::MASK)
+    }
+
+    fn next(&mut self, bits: u32) -> i32 {
+        self.0 = (self.0.wrapping_mul(0x5_DEEC_E66D).wrapping_add(0xB)) & Self::MASK;
+        (self.0 >> (48 - bits)) as i32
+    }
+
+    fn next_int(&mut self, bound: i32) -> i32 {
+        if bound & -bound == bound {
+            return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let value = bits % bound;
+            if bits.wrapping_sub(value).wrapping_add(bound - 1) >= 0 {
+                return value;
+            }
+        }
+    }
+}
+
+/// Advance of every letter of the galactic font sheet: the inked width plus one pixel.
+fn sga_advances(image: &Image) -> [u8; 128] {
+    let mut advance = [0u8; 128];
+    for code in (b'A'..=b'Z').chain(b'a'..=b'z') {
+        let (row, col) = (u32::from(code >> 4), u32::from(code & 15));
+        let mut right = 0;
+        for y in row * 8..row * 8 + 8 {
+            for x in col * 8..col * 8 + 8 {
+                let alpha = image.rgba.get(((y * image.width + x) * 4 + 3) as usize);
+                if alpha.is_some_and(|&a| a > 0) {
+                    right = right.max(x - col * 8 + 1);
+                }
+            }
+        }
+        advance[usize::from(code)] = if right == 0 { 4 } else { (right + 1) as u8 };
+    }
+    advance
+}
+
+impl ContainerTextures {
+    fn galactic_width(&self, text: &str) -> u32 {
+        text.bytes()
+            .map(|b| match b {
+                b' ' => GALACTIC_SPACE,
+                b if b < 128 => u32::from(self.sga_advance[usize::from(b)]),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Draws `text` in the galactic alphabet with its 8 pixel cell top at `y`.
+    fn galactic_text(&self, ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+        let Some([u, v, _, _]) = self.sheet(Background::SgaFont) else {
+            return;
+        };
+        let mut pen = x;
+        for b in text.bytes() {
+            if b == b' ' {
+                pen += GALACTIC_SPACE as f32;
+                continue;
+            }
+            if b >= 128 || self.sga_advance[usize::from(b)] == 0 {
+                continue;
+            }
+            let (row, col) = (f32::from(b >> 4), f32::from(b & 15));
+            ui.sprite(
+                pen,
+                y,
+                8.0,
+                8.0,
+                [u + col * 8.0, v + row * 8.0, 8.0, 8.0],
+                rgb(color),
+            );
+            pen += f32::from(self.sga_advance[usize::from(b)]);
+        }
+    }
+
+    /// The names of the three offers, drawn from the words list with one random generator
+    /// seeded with the enchantment seed (the 16 bits the server sends, sign extended): for each
+    /// row the count of words (3 or 4), then that many words. The slot shows the words that
+    /// fit on one line. Measured: the real frames of seeds 0, 1, 22136 and 12241 (run 50487250579
+    /// and the earlier 50436191965) read exactly like this.
+    fn galactic_phrases(&self, seed: i32, out: &mut [String; 3]) {
+        let mut random = JavaRandom::new(i64::from(seed));
+        for text in out.iter_mut() {
+            text.clear();
+            let count = random.next_int(2) + 3;
+            let mut width = 0;
+            let mut full = false;
+            for _ in 0..count {
+                let word = GALACTIC_WORDS[random.next_int(GALACTIC_WORDS.len() as i32) as usize];
+                let add =
+                    self.galactic_width(word) + if text.is_empty() { 0 } else { GALACTIC_SPACE };
+                if full || (!text.is_empty() && width + add > GALACTIC_WIDTH) {
+                    full = true;
+                    continue;
+                }
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(word);
+                width += add;
+            }
+        }
+    }
+}
+
+/// The open book above the enchanting table's slots, drawn as flat textured pieces of the
+/// jar's `enchanting_table_book.png` at panel offsets measured in the real frames
+/// (`screen_enchanting-enchant`, GUI scale 2: the book fills x 16.5 to 49.5 and y 17.5 to 42.5
+/// of the panel). Each cover shows two texture columns (its side and the first column of its
+/// face, found by matching the real frame against every window of the texture), the pages are
+/// five strips a side whose top and bottom edges dip towards the spine, with the page block's
+/// dark lower edge, the covers' lit lower edge below it and the spine's end.
+fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: f32) {
+    let Some([u, v, _, _]) = textures.sheet(Background::EnchantBook) else {
+        return;
+    };
+    let white = rgb(WHITE);
+    let column = |ui: &mut Ui, x: f32, y0: f32, y1: f32, col: f32| {
+        ui.quad(
+            left + x,
+            top,
+            &[[0.0, y0], [2.0, y0], [2.0, y1], [0.0, y1]],
+            &[
+                [u + col, v],
+                [u + col + 1.0, v],
+                [u + col + 1.0, v + 10.0],
+                [u + col, v + 10.0],
+            ],
+            white,
+        );
+    };
+    column(ui, 16.5, 17.5, 38.1, 0.0);
+    column(ui, 18.5, 17.9, 38.1, 1.0);
+    column(ui, 45.5, 17.9, 38.1, 20.0);
+    column(ui, 47.5, 17.5, 38.1, 21.0);
+    // Pages: five texel columns per side, edges curved towards the spine at x 33.
+    const STRIPS: usize = 5;
+    const PAGE_X: [(f32, f32); 2] = [(20.5, 33.0), (33.0, 45.5)];
+    const PAGE_U: [f32; 2] = [1.0, 13.0];
+    for (side, (x0, x1)) in PAGE_X.into_iter().enumerate() {
+        let dip = |x: f32| 1.0 - (x - 33.0).abs() / 12.5;
+        let width = (x1 - x0) / STRIPS as f32;
+        for i in 0..STRIPS {
+            let (a, b) = (x0 + width * i as f32, x0 + width * (i + 1) as f32);
+            let top_at = |x: f32| 18.75 + 0.85 * dip(x);
+            let bottom_at = |x: f32| 37.5 + 1.5 * dip(x);
+            let (ua, ub) = (
+                u + PAGE_U[side] + i as f32,
+                u + PAGE_U[side] + i as f32 + 1.0,
+            );
+            ui.quad(
+                left,
+                top,
+                &[
+                    [a, top_at(a)],
+                    [b, top_at(b)],
+                    [b, bottom_at(b)],
+                    [a, bottom_at(a)],
+                ],
+                &[
+                    [ua, v + 11.0],
+                    [ub, v + 11.0],
+                    [ub, v + 19.0],
+                    [ua, v + 19.0],
+                ],
+                white,
+            );
+            // The page block's lower edge in shadow, measured as 73,69,57 in the real frame.
+            let mid = (a + b) / 2.0;
+            ui.rect(
+                left + a,
+                top + bottom_at(mid),
+                b - a,
+                1.5,
+                rgb(0x494539),
+                0.0,
+            );
+            // The covers' lower edge: the first texture row of the cover, lit.
+            let lower = |x: f32| 40.6 + 1.9 * dip(x);
+            ui.quad(
+                left,
+                top,
+                &[
+                    [a, bottom_at(a) + 1.5],
+                    [b, bottom_at(b) + 1.5],
+                    [b, lower(b)],
+                    [a, lower(a)],
+                ],
+                &[
+                    [u + 2.25, v + 0.25],
+                    [u + 3.75, v + 0.25],
+                    [u + 3.75, v + 0.75],
+                    [u + 2.25, v + 0.75],
+                ],
+                white,
+            );
+        }
+    }
+    // The spine's upper end behind the pages and its lower end (the cover's dark brown, 118,77,34).
+    ui.rect(left + 30.5, top + 19.5, 7.0, 1.1, rgb(0x764d22), 0.0);
+    ui.quad(
+        left + 30.5,
+        top + 39.4,
+        &[[0.0, 0.0], [5.0, 0.0], [5.0, 3.1], [0.0, 3.1]],
+        &[
+            [u + 2.0, v + 3.0],
+            [u + 4.0, v + 3.0],
+            [u + 4.0, v + 6.0],
+            [u + 2.0, v + 6.0],
+        ],
+        white,
+    );
 }
 
 /// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.
@@ -2842,6 +3634,14 @@ mod tests {
                 assert!(apart, "{a:?} overlaps {b:?}");
             }
         }
+        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
+        for &(x, y, w, h) in &rects {
+            assert!(
+                x + w <= fx || fx + fw <= x || y + h <= fy || fy + fh <= y,
+                "{:?} sits on the player faces",
+                (x, y, w, h)
+            );
+        }
         // A background drawn at its panel size must lie inside what was uploaded.
         let used: usize = rects.iter().map(|r| (r.2 * r.3) as usize).sum();
         println!(
@@ -2987,6 +3787,44 @@ mod tests {
         assert_eq!((click.slot, click.mode), (1, MODE_QUICK_MOVE));
         assert!(click.changed_slots.is_empty());
         assert_eq!(inventory.cursor, stack(5, 3));
+    }
+
+    #[test]
+    fn the_random_generator_matches_the_public_sequence() {
+        // The first 31 bit draw of the seed 42 (the well known first int of that seed is
+        // -1170105035, whose top 31 bits are this).
+        assert_eq!(JavaRandom::new(42).next(31), 1_562_431_130);
+        let mut random = JavaRandom::new(42);
+        for _ in 0..100 {
+            assert!((0..62).contains(&random.next_int(62)));
+            assert!((0..8).contains(&random.next_int(8)));
+        }
+    }
+
+    #[test]
+    fn galactic_names_follow_the_real_frames() {
+        let mut textures = ContainerTextures::empty();
+        for code in (b'a'..=b'z').chain(b'A'..=b'Z') {
+            textures.sga_advance[usize::from(code)] = 5;
+        }
+        let mut names: [String; 3] = Default::default();
+        // Seed 0 and 1 and the truncated seeds 22136 (0x5678) and 12241 (77777 as 16 bits):
+        // the words read from the real client's frames, each row's first line.
+        textures.galactic_phrases(1, &mut names);
+        assert!(names[0].starts_with("the spirit"), "{names:?}");
+        assert!(names[1].starts_with("berata wet"), "{names:?}");
+        assert!(names[2].starts_with("light wgahnagl"), "{names:?}");
+        textures.galactic_phrases(22136, &mut names);
+        assert!(names[0].starts_with("demon stretch"), "{names:?}");
+        assert!(names[1].starts_with("spirit scrolls"), "{names:?}");
+        assert!(names[2].starts_with("berata berata"), "{names:?}");
+        for seed in [0, 12241, -7] {
+            textures.galactic_phrases(seed, &mut names);
+            for text in &names {
+                assert!(!text.is_empty());
+                assert!(textures.galactic_width(text) <= GALACTIC_WIDTH, "{text}");
+            }
+        }
     }
 
     #[test]

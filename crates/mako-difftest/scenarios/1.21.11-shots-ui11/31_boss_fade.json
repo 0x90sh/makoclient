@@ -1,0 +1,102 @@
+{
+ "name": "boss_fade",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "f00"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f01"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f02"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f03"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f04"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f05"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f06"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f07"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f08"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f09"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f10"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f11"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f12"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:wither 0.5 4 8 {NoAI:1b,Invulnerable:1b}"
+   ]
+  }
+ ],
+ "received_wire": true,
+ "wire": true
+}

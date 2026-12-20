@@ -11,7 +11,7 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::{RegistryHolder, Slot};
 use mako_render::v774::hanging::{
     FRAME_TEX_SIZE, FrameModel, ORB_ALPHA, ORB_LIFT, ORB_SIZE, ORB_TEX_SIZE, PAINTING_BACK_SIZE,
-    frame_item_matrix, orb_quad, orb_tint, painting_quads,
+    frame_item_matrix, frame_map_matrix, orb_quad, orb_tint, painting_quads,
 };
 use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{Entity, World};
@@ -30,6 +30,8 @@ const WOOD_PATH: &str = "assets/minecraft/textures/block/birch_planks.png";
 const FRAME_BACK_PATH: &str = "assets/minecraft/textures/block/item_frame.png";
 const GLOW_BACK_PATH: &str = "assets/minecraft/textures/block/glow_item_frame.png";
 const FRAME_MODEL_PATH: &str = "assets/minecraft/models/block/template_item_frame.json";
+/// The frame with a map in it: one flat plate and a border all around.
+const FRAME_MAP_MODEL_PATH: &str = "assets/minecraft/models/block/template_item_frame_map.json";
 const PAINTING_BACK_PATH: &str = "assets/minecraft/textures/painting/back.png";
 /// Metadata indices below this belong to the base entity (air supply, name, ...).
 const FIRST_OWN_INDEX: u8 = 8;
@@ -125,6 +127,19 @@ pub fn frame_rotation(entity: &Entity) -> i32 {
     }
 }
 
+/// The map id of a filled map stack.
+pub fn map_id_of(stack: &Slot) -> Option<i32> {
+    stack.added.iter().find_map(|component| match component {
+        mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
+        _ => None,
+    })
+}
+
+/// The matrix of a map in this frame, from the map's pixel space.
+pub fn map_matrix(entity: &Entity, position: Vec3) -> Mat4 {
+    frame_map_matrix(position, direction_of(entity), frame_rotation(entity))
+}
+
 /// A painting's picture and size in blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variant {
@@ -205,6 +220,7 @@ pub struct Hanging {
     /// The fixed assets were tried once (found or not).
     loaded: bool,
     model: FrameModel,
+    map_model: FrameModel,
     /// Variant name (the short asset id) to its size in blocks, once known.
     sizes: FxHashMap<String, Option<(i32, i32)>>,
     /// Painting picture name to its cell and the image size in texels.
@@ -253,6 +269,9 @@ impl Hanging {
         }
         if let Some(model) = read(FRAME_MODEL_PATH).and_then(|b| FrameModel::from_json(&b)) {
             self.model = model;
+        }
+        if let Some(model) = read(FRAME_MAP_MODEL_PATH).and_then(|b| FrameModel::from_json(&b)) {
+            self.map_model = model;
         }
     }
 
@@ -401,10 +420,16 @@ impl Hanging {
         glow: bool,
         position: Vec3,
         brightness: f32,
+        holds_map: bool,
         mesh: &mut EntityMeshV774,
     ) -> Mat4 {
         let direction = direction_of(entity);
-        self.model.quads(position, direction, &mut self.front);
+        let model = if holds_map && !self.map_model.is_empty() {
+            &self.map_model
+        } else {
+            &self.model
+        };
+        model.quads(position, direction, &mut self.front);
         let cell = if glow { GLOW_CELL } else { FRAME_CELL };
         mesh.push(
             &self.front,

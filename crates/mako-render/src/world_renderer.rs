@@ -301,6 +301,8 @@ pub struct WorldRenderer {
     /// The 1.21.11 lightmap's sky light level scales for red/green and blue (0.0: the 1.8.9 formula).
     sky_rg: f32,
     sky_b: f32,
+    /// How much of the 1.21.11 boss bar world darkening is applied, 0 to 1 (always 0 for 1.8.9).
+    boss_darken: f32,
     gamma: f32,
     ambient_light: f32,
     torch_flicker: f32,
@@ -786,6 +788,7 @@ impl WorldRenderer {
             sun_brightness: 1.0,
             sky_rg: 0.0,
             sky_b: 0.0,
+            boss_darken: 0.0,
             gamma: 0.0,
             ambient_light: 0.0,
             torch_flicker: 0.0,
@@ -844,7 +847,7 @@ impl WorldRenderer {
         self.animator = (!animator.is_empty()).then_some(animator);
     }
 
-    pub fn advance_animations(&mut self, seconds: f64) {
+    pub fn advance_animations(&mut self, seconds: f64, all: bool) {
         profiling::scope!("animated textures");
         let Some(animator) = &mut self.animator else {
             return;
@@ -853,7 +856,7 @@ impl WorldRenderer {
         let queue = &self.queue;
         let levels = texture.mip_level_count();
         let mips = &mut self.tile_mips;
-        animator.advance(seconds, |update| {
+        animator.advance(seconds, all, |update| {
             write_tile(
                 queue,
                 texture,
@@ -1014,6 +1017,12 @@ impl WorldRenderer {
 
     pub fn set_sun_brightness(&mut self, brightness: f32) {
         self.sun_brightness = brightness.clamp(0.0, 1.0);
+    }
+
+    /// The 1.21.11 boss bar world darkening, 0 to 1; terrain light is multiplied by the measured
+    /// factor for it (the wither's `darken` flag).
+    pub fn set_boss_darken(&mut self, amount: f32) {
+        self.boss_darken = amount.clamp(0.0, 1.0);
     }
 
     pub fn set_sky_scale(&mut self, red_green: f32, blue: f32) {
@@ -1404,7 +1413,11 @@ impl WorldRenderer {
                 self.torch_flicker,
             ],
             extra: self.light_extra(),
-            origin: relative.origin.extend(0).to_array(),
+            // The fourth lane carries the boss darkening as float bits; the terrain shader reads it.
+            origin: relative
+                .origin
+                .extend(self.boss_darken.to_bits() as i32)
+                .to_array(),
             eye: relative.eye.extend(self.sky_b).to_array(),
         };
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));

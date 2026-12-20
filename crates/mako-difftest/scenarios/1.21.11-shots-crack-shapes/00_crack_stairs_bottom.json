@@ -1,0 +1,50 @@
+{
+ "name": "00_crack_stairs_bottom",
+ "start": {
+  "x": 60.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    54,
+    3,
+    -6
+   ],
+   "to": [
+    66,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    63,
+    5,
+    0
+   ],
+   "to": [
+    63,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_stairs[facing=east,half=bottom,shape=straight]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 30,
+   "keys": "L",
+   "screenshot": "s5"
+  }
+ ]
+}

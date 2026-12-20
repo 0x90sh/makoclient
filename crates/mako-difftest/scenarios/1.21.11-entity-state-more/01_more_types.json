@@ -1,0 +1,105 @@
+{
+ "name": "more_types",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    23
+   ],
+   "to": [
+    12,
+    9,
+    23
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "summon minecraft:spruce_boat -11 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:birch_boat -9 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:jungle_boat -7 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:acacia_boat -5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cherry_boat -3 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:dark_oak_boat -1 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pale_oak_boat 1 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:mangrove_boat 3 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:spruce_chest_boat 5 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:birch_chest_boat 7 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:jungle_chest_boat 9 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:acacia_chest_boat 11 4 2 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:cherry_chest_boat -11 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:dark_oak_chest_boat -9 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pale_oak_chest_boat -7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:mangrove_chest_boat -5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:bamboo_chest_raft -3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:chest_minecart -1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:furnace_minecart 1 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:hopper_minecart 3 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:spawner_minecart 5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:tnt_minecart 7 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:elder_guardian 9 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:polar_bear 11 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:illusioner -11 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:giant -9 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:happy_ghast -7 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:parched -5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:camel_husk -3 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:lightning_bolt -1 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:leash_knot 1 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:small_fireball 3 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:fireball 5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:dragon_fireball 7 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:wither_skull 9 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:wind_charge 11 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:breeze_wind_charge -11 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:shulker_bullet -9 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:llama_spit -7 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:egg -5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:ender_pearl -3 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:experience_bottle -1 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:eye_of_ender 1 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:spectral_arrow 3 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:lingering_potion 5 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:ominous_item_spawner 7 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:wither 9 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:ender_dragon 11 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "time set noon"
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": ""
+  }
+ ]
+}

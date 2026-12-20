@@ -5,16 +5,18 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError};
-use mako_protocol::packet::Packet;
+use mako_protocol::packet::{Packet, packet_id};
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound as ent_cb;
-use mako_protocol::v774::hud::clientbound::TakeItemEntity;
+use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
+use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
+use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
 use super::save::{ItemPatch, PlayerDataV774, SaveTarget, SavedItemV774, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
@@ -34,7 +36,7 @@ const START_TIME_OF_DAY: i64 = 1000;
 const POSITION_QUANTUM: f64 = 4096.0;
 pub(super) const MAX_QUANTIZED_DELTA: i64 = 32_767;
 
-fn angle_byte(degrees: f32) -> i8 {
+pub(super) fn angle_byte(degrees: f32) -> i8 {
     // Wrap first: a float-to-int cast saturates, so 200 degrees would stick at 127.
     (degrees.rem_euclid(360.0) * (256.0 / 360.0)) as u8 as i8
 }
@@ -122,6 +124,15 @@ impl Drop for LocalConnection {
     fn drop(&mut self) {
         let _ = self.to_server.send(Inbound::Close(self.peer));
     }
+}
+
+/// The averaged time one server tick took, in microseconds, of the last integrated server that ran
+/// (the debug screen's `Integrated server @ x/50.0 ms`).
+static TICK_MICROS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How long a tick of the integrated server takes, averaged over the last 50 or so, in ms.
+pub fn tick_millis() -> f32 {
+    TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
 }
 
 pub struct LocalServer {
@@ -258,6 +269,7 @@ struct Peer {
     last_pos: [f64; 3],
     last_yaw: i8,
     last_pitch: i8,
+    last_attack: u64,
 }
 
 fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> PlayerDataV774 {
@@ -275,7 +287,9 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
         yaw: session.yaw(),
         pitch: session.pitch(),
     });
+    data.experience = session.experience_total();
     data.selected = i64::from(session.inventory().held_slot);
+    data.recipes = session.unlocked_recipe_names();
     for (menu, slot) in session.inventory().player_slots.iter().enumerate() {
         if slot.is_empty() {
             continue;
@@ -311,6 +325,8 @@ struct State {
     world_age: i64,
     time_of_day: i64,
     items: ItemEntities,
+    mobs: Mobs,
+    physics: mako_physics_v774::BlockPhysicsTable,
 }
 
 impl State {
@@ -339,6 +355,7 @@ impl State {
             own.extend(spawn_payload(&peer.session));
         }
         own.extend(self.items.announce());
+        own.extend(self.mobs.announce());
         let mut about: Vec<Vec<u8>> = Vec::new();
         if let Some(joiner) = self.peers.get_mut(&id) {
             about.extend(info_payload(&joiner.session));
@@ -531,7 +548,159 @@ impl State {
         self.broadcast(&broadcasts);
     }
 
+    /// The mobs' tick: spawning, movement, fights. Applies what comes out of it.
+    fn tick_mobs(&mut self) {
+        let mut orbs = Vec::new();
+        for peer in self.peers.values_mut() {
+            if let Some((position, points)) = peer.session.take_death_experience() {
+                orbs.extend(self.mobs.spawn_orb(position, points));
+            }
+        }
+        if !orbs.is_empty() {
+            self.broadcast(&orbs);
+        }
+        let radius = self.config.view_distance;
+        let players: Vec<PlayerRef> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| peer.session.phase() == Phase::Play)
+            .map(|(id, peer)| PlayerRef {
+                peer: *id,
+                entity_id: peer.session.entity_id(),
+                position: peer.session.position(),
+                targetable: peer.session.vulnerable(),
+                radius,
+            })
+            .collect();
+        let mut out = MobOutput::default();
+        let mut ctx = MobWorld {
+            world: &mut self.world,
+            blocks: &self.config.blocks,
+            items: &self.config.items,
+            physics: &self.physics,
+        };
+        self.mobs
+            .tick(&mut ctx, &players, self.time_of_day, &mut out);
+        self.apply_mob_output(out);
+    }
+
+    fn apply_mob_output(&mut self, out: MobOutput) {
+        if !out.broadcast.is_empty() {
+            self.broadcast(&out.broadcast);
+        }
+        self.spawn_drops(out.drops);
+        for (cell, state) in out.blocks {
+            self.set_block(
+                BlockPos {
+                    x: cell[0],
+                    y: cell[1],
+                    z: cell[2],
+                },
+                state,
+            );
+        }
+        for hit in out.hits {
+            let target = self
+                .peers
+                .iter()
+                .find(|(_, peer)| peer.session.entity_id() == hit.entity_id)
+                .map(|(id, _)| *id);
+            let Some(target) = target else { continue };
+            let Some(peer) = self.peers.get_mut(&target) else {
+                continue;
+            };
+            let position = peer.session.position();
+            let dx = position[0] - hit.from[0];
+            let dz = position[2] - hit.from[2];
+            let length = (dx * dx + dz * dz).sqrt().max(1.0e-4);
+            let knockback = (hit.knockback > 0.0).then(|| {
+                [
+                    dx / length * hit.knockback,
+                    hit.knockback.min(0.4),
+                    dz / length * hit.knockback,
+                ]
+            });
+            let event = DamageEvent {
+                entity_id: hit.entity_id,
+                source_type_id: hit.damage_type,
+                source_cause_id: hit.attacker,
+                source_direct_id: hit.attacker,
+                source_position: None,
+            };
+            let mut reply = Output::default();
+            let amount = if super::mobs::armour_applies(hit.damage_type) {
+                let (points, toughness) = peer.session.armour();
+                super::mobs::armour_reduction(hit.amount, points, toughness)
+            } else {
+                hit.amount
+            };
+            if peer
+                .session
+                .take_damage(amount, Some(event), knockback, &mut reply)
+                .is_err()
+            {
+                continue;
+            }
+            for payload in reply.own {
+                let _ = peer.tx.send(payload);
+            }
+            self.broadcast(&reply.broadcast);
+            self.spawn_drops(reply.drops);
+        }
+        for (target, points) in out.experience {
+            let Some(peer) = self.peers.get_mut(&target) else {
+                continue;
+            };
+            let mut reply = Output::default();
+            if peer.session.add_experience(points, &mut reply).is_ok() {
+                for payload in reply.own {
+                    let _ = peer.tx.send(payload);
+                }
+            }
+        }
+    }
+
+    /// A player's attack on a mob. Returns true when the packet was about a mob.
+    fn attack_mob(&mut self, id: u64, interact: &Interact) -> bool {
+        if interact.kind != InteractKind::Attack || self.mobs.get(interact.target).is_none() {
+            return false;
+        }
+        let tick = self.tick;
+        let Some(peer) = self.peers.get_mut(&id) else {
+            return true;
+        };
+        if peer.session.phase() != Phase::Play || peer.session.vitals().dead {
+            return true;
+        }
+        let held = peer.session.held_item_name();
+        let (base, speed) = weapon(held.as_deref());
+        let attacker = Attacker {
+            entity_id: peer.session.entity_id(),
+            position: peer.session.position(),
+            yaw: peer.session.yaw(),
+            sprinting: peer.session.is_sprinting(),
+            falling: peer.session.is_falling(),
+            since_last_attack: tick.saturating_sub(peer.last_attack),
+        };
+        peer.last_attack = tick;
+        let (_, out) =
+            self.mobs
+                .player_attack(interact.target, attacker, base, speed, &self.config.items);
+        self.apply_mob_output(out);
+        true
+    }
+
     fn packet(&mut self, id: u64, payload: &[u8]) {
+        if packet_id(payload).is_ok_and(|packet| packet == Interact::ID)
+            && self
+                .peers
+                .get(&id)
+                .is_some_and(|peer| peer.session.phase() == Phase::Play)
+            && let Ok(interact) = Interact::decode(payload)
+            && self.attack_mob(id, &interact)
+        {
+            return;
+        }
         let online = self
             .peers
             .values()
@@ -553,6 +722,9 @@ impl State {
                         .peers
                         .get(&id)
                         .is_some_and(|p| p.session.phase() == Phase::Play);
+                if let Some(difficulty) = out.difficulty.take() {
+                    self.mobs.set_difficulty(difficulty);
+                }
                 self.broadcast(&out.broadcast);
                 self.spawn_drops(std::mem::take(&mut out.drops));
                 if let Some(peer) = self.peers.get(&id) {
@@ -628,6 +800,9 @@ impl State {
             first_error.get_or_insert(error);
         }
         if let Err(error) = target.write_item_entities(&self.items.to_saved(&self.config.items)) {
+            first_error.get_or_insert(error);
+        }
+        if let Err(error) = target.write_mobs(&self.mobs.to_saved()) {
             first_error.get_or_insert(error);
         }
         let containers = self
@@ -715,6 +890,7 @@ impl State {
         }
         self.tick_entities();
         self.tick_items();
+        self.tick_mobs();
         if self.tick.is_multiple_of(KEEP_ALIVE_TICKS)
             && let Ok(payload) = (KeepAlive {
                 id: self.tick as i64,
@@ -767,6 +943,7 @@ impl State {
                         last_pos: [0.0; 3],
                         last_yaw: 0,
                         last_pitch: 0,
+                        last_attack: 0,
                     },
                 );
             }
@@ -803,17 +980,23 @@ fn thread_main(
             &config.items,
         )));
     }
+    let physics = mako_physics_v774::BlockPhysicsTable::new(&config.blocks);
     let mut state = State {
         config,
         world,
         peers: HashMap::new(),
         items,
+        mobs: Mobs::new(0x6d6f_6273),
+        physics,
         save,
         save_error: None,
         tick: 0,
         world_age: 0,
         time_of_day: 0,
     };
+    if let Some(target) = &state.save {
+        state.mobs.restore(&target.mobs);
+    }
     state.time_of_day = state
         .save
         .as_ref()
@@ -823,6 +1006,12 @@ fn thread_main(
         let now = Instant::now();
         if now >= next {
             state.tick();
+            let took = now.elapsed().as_micros().min(u128::from(u32::MAX)) as f32;
+            let average = TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32;
+            TICK_MICROS.store(
+                (average + (took - average) * 0.02) as u32,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             next = if now.saturating_duration_since(next) > Duration::from_millis(250) {
                 now + TICK
             } else {

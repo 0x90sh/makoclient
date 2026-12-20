@@ -1,0 +1,50 @@
+{
+ "name": "p2_saddle3_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig -4.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:strider -2.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:camel 0.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:horse 3.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{body:{id:\"minecraft:copper_horse_armor\",count:1}}}",
+    "summon minecraft:horse 5.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{body:{id:\"minecraft:netherite_horse_armor\",count:1}}}",
+    "summon minecraft:donkey 8.3 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

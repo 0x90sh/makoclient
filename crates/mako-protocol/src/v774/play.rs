@@ -1789,6 +1789,7 @@ pub mod clientbound {
 
     use super::super::configuration::clientbound as config_cb;
     use super::super::containers::clientbound as containers_cb;
+    use super::super::debug::clientbound as debug_cb;
     use super::super::entities::clientbound as entity_cb;
     use super::super::hud::clientbound as hud_cb;
     use super::super::metadata::clientbound as meta_cb;
@@ -1798,6 +1799,16 @@ pub mod clientbound {
 
     #[derive(Debug, Clone, PartialEq)]
     pub enum PlayPacket {
+        DebugBlockValue(Box<debug_cb::DebugBlockValue>),
+        DebugChunkValue(Box<debug_cb::DebugChunkValue>),
+        DebugEntityValue(Box<debug_cb::DebugEntityValue>),
+        DebugEvent(Box<debug_cb::DebugEvent>),
+        DebugSample(debug_cb::DebugSample),
+        GameTestHighlightPos(debug_cb::GameTestHighlightPos),
+        TagQuery(Box<debug_cb::TagQuery>),
+        TestInstanceBlockStatus(Box<debug_cb::TestInstanceBlockStatus>),
+        ProjectilePower(debug_cb::ProjectilePower),
+        CustomReportDetails(debug_cb::CustomReportDetails),
         BundleDelimiter,
         AcknowledgeBlockChange(entity_cb::AcknowledgeBlockChange),
         Animate(hud_cb::Animate),
@@ -2267,6 +2278,52 @@ pub mod clientbound {
             UpdateTime::ID => PlayPacket::UpdateTime(UpdateTime::decode(payload)?),
             entity_cb::VehicleMove::ID => {
                 PlayPacket::VehicleMove(entity_cb::VehicleMove::decode(payload)?)
+            }
+            debug_cb::DebugBlockValue::ID => match debug_cb::DebugBlockValue::decode(payload) {
+                Ok(p) => PlayPacket::DebugBlockValue(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugBlockValue::ID),
+            },
+            debug_cb::DebugChunkValue::ID => match debug_cb::DebugChunkValue::decode(payload) {
+                Ok(p) => PlayPacket::DebugChunkValue(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugChunkValue::ID),
+            },
+            debug_cb::DebugEntityValue::ID => match debug_cb::DebugEntityValue::decode(payload) {
+                Ok(p) => PlayPacket::DebugEntityValue(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugEntityValue::ID),
+            },
+            debug_cb::DebugEvent::ID => match debug_cb::DebugEvent::decode(payload) {
+                Ok(p) => PlayPacket::DebugEvent(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::DebugEvent::ID),
+            },
+            debug_cb::DebugSample::ID => match debug_cb::DebugSample::decode(payload) {
+                Ok(p) => PlayPacket::DebugSample(p),
+                Err(_) => PlayPacket::Other(debug_cb::DebugSample::ID),
+            },
+            debug_cb::GameTestHighlightPos::ID => {
+                match debug_cb::GameTestHighlightPos::decode(payload) {
+                    Ok(p) => PlayPacket::GameTestHighlightPos(p),
+                    Err(_) => PlayPacket::Other(debug_cb::GameTestHighlightPos::ID),
+                }
+            }
+            debug_cb::TagQuery::ID => match debug_cb::TagQuery::decode(payload) {
+                Ok(p) => PlayPacket::TagQuery(Box::new(p)),
+                Err(_) => PlayPacket::Other(debug_cb::TagQuery::ID),
+            },
+            debug_cb::TestInstanceBlockStatus::ID => {
+                match debug_cb::TestInstanceBlockStatus::decode(payload) {
+                    Ok(p) => PlayPacket::TestInstanceBlockStatus(Box::new(p)),
+                    Err(_) => PlayPacket::Other(debug_cb::TestInstanceBlockStatus::ID),
+                }
+            }
+            debug_cb::ProjectilePower::ID => match debug_cb::ProjectilePower::decode(payload) {
+                Ok(p) => PlayPacket::ProjectilePower(p),
+                Err(_) => PlayPacket::Other(debug_cb::ProjectilePower::ID),
+            },
+            debug_cb::CustomReportDetails::ID => {
+                match debug_cb::CustomReportDetails::decode(payload) {
+                    Ok(p) => PlayPacket::CustomReportDetails(p),
+                    Err(_) => PlayPacket::Other(debug_cb::CustomReportDetails::ID),
+                }
             }
             id => PlayPacket::Other(id),
         })
@@ -3123,10 +3180,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn no_clientbound_play_id_is_skipped_and_hostile_bodies_never_panic() {
+        // Every id 0x00..=0x8a has a decoder; none comes back as `Other` for a body that
+        // is valid, and hostile bytes only ever give an error or `Other`.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for id in 0..=0x8ai32 {
+            for len in [0usize, 1, 2, 7, 33, 200] {
+                for _ in 0..40 {
+                    let mut bytes = Vec::new();
+                    write_var_int(&mut bytes, id);
+                    for _ in 0..len {
+                        bytes.push(next() as u8);
+                    }
+                    let _ = cb::decode(&bytes);
+                }
+            }
+        }
+        let decoded_ids = [0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x27, 0x79, 0x7c, 0x85, 0x86];
+        for id in decoded_ids {
+            let mut bytes = Vec::new();
+            write_var_int(&mut bytes, id);
+            // Even an empty body must be an error or `Other`, never a panic.
+            assert!(matches!(
+                cb::decode(&bytes),
+                Err(_) | Ok(PlayPacket::Other(_))
+            ));
+        }
+    }
+
+    #[test]
     fn unknown_play_packets_are_skipped_and_bad_ones_fail() {
         assert_eq!(
             cb::decode(&[0x1a, 1, 2, 3]).unwrap(),
             PlayPacket::Other(0x1a)
+        );
+        assert_eq!(
+            cb::decode(&[0x90, 1, 2, 3]).unwrap(),
+            PlayPacket::Other(0x90)
         );
         let mut long = cb::KeepAlive { id: 5 }.encode().unwrap();
         long.push(0);

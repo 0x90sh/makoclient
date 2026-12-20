@@ -17,6 +17,7 @@ final class Input {
 	final Float pitch;
 	final double[] velocity;
 	final Integer slot;
+	final int f5;
 	final boolean tab;
 	final boolean chat;
 
@@ -45,6 +46,7 @@ final class Input {
 		useHeld = keys.indexOf('U') >= 0;
 		useClick = keys.indexOf('V') >= 0 || useHeld && first;
 		pick = keys.indexOf('M') >= 0 && first;
+		f5 = first ? step.f5 : 0;
 		tab = step.tab;
 		chat = step.chat;
 		yaw = step.yaw;

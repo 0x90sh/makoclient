@@ -37,7 +37,7 @@ pub use font_glyphs::{
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use items::{
     GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, ICON, ItemDisplay, ItemModel, ItemModels,
-    Layer, TINT_NONE, frame_key,
+    Layer, SpecialItem, TINT_NONE, frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
 pub use mobs::{
@@ -951,9 +951,15 @@ impl VersionJar {
     /// (`textures/particle/<name>.png`), each scaled to its cell. A missing
     /// texture leaves its cell empty.
     pub fn particle_sprite_sheet(&mut self, cells: &[(usize, String)]) -> Image {
+        self.particle_sprite_sheet_rows(cells, 16)
+    }
+
+    /// Like `particle_sprite_sheet` for a sheet `rows` cells tall (16 wide).
+    pub fn particle_sprite_sheet_rows(&mut self, cells: &[(usize, String)], rows: usize) -> Image {
         const CELL: usize = 32;
         const SIDE: usize = CELL * 16;
-        let mut rgba = vec![0u8; SIDE * SIDE * 4];
+        let height_px = CELL * rows;
+        let mut rgba = vec![0u8; SIDE * height_px * 4];
         for (cell, name) in cells {
             let Ok(bytes) = self.read(&format!("assets/minecraft/textures/particle/{name}.png"))
             else {
@@ -963,7 +969,7 @@ impl VersionJar {
                 continue;
             };
             let (width, height) = (image.width as usize, image.height as usize);
-            if *cell >= 256 || image.rgba.len() != width * height * 4 {
+            if *cell >= 16 * rows || image.rgba.len() != width * height * 4 {
                 continue;
             }
             let (left, top) = (cell % 16 * CELL, cell / 16 * CELL);
@@ -977,7 +983,7 @@ impl VersionJar {
         }
         Image {
             width: SIDE as u32,
-            height: SIDE as u32,
+            height: height_px as u32,
             rgba,
         }
     }
@@ -990,6 +996,44 @@ fn parse_frame_ticks(meta: &[u8]) -> Option<u64> {
     let meta: serde_json::Value = serde_json::from_slice(meta).ok()?;
     let ticks = meta.get("animation")?.get("frametime")?.as_u64()?;
     Some(ticks.max(1))
+}
+
+/// The `frames` list of an animation, when every entry is a frame number (or `{"index": n}`).
+fn parse_frame_order(meta: &[u8]) -> Option<Vec<usize>> {
+    let meta: serde_json::Value = serde_json::from_slice(meta).ok()?;
+    let frames = meta.get("animation")?.get("frames")?.as_array()?;
+    let order: Option<Vec<usize>> = frames
+        .iter()
+        .map(|frame| {
+            frame
+                .as_u64()
+                .or_else(|| frame.get("index").and_then(serde_json::Value::as_u64))
+                .map(|n| n as usize)
+        })
+        .collect();
+    order.filter(|order| !order.is_empty())
+}
+
+/// `image` (a stack of square frames) with its frames in `order`; `None` if one is missing.
+fn reorder_frames(image: &Image, order: &[usize]) -> Option<Image> {
+    let side = image.width as usize;
+    if side == 0 || !(image.height as usize).is_multiple_of(side) {
+        return None;
+    }
+    let frames = image.height as usize / side;
+    let bytes = side * side * 4;
+    let mut rgba = Vec::with_capacity(order.len() * bytes);
+    for &n in order {
+        if n >= frames {
+            return None;
+        }
+        rgba.extend_from_slice(image.rgba.get(n * bytes..(n + 1) * bytes)?);
+    }
+    Some(Image {
+        width: image.width,
+        height: (order.len() * side) as u32,
+        rgba,
+    })
 }
 
 impl VersionJar {
@@ -1030,6 +1074,14 @@ impl VersionJar {
             .ok()
             .and_then(|bytes| parse_frame_ticks(&bytes))
             .unwrap_or(1);
+        // `frames` lists the order the frames play in (fire_0 starts at frame 16, so its flames
+        // are half a cycle ahead of fire_1's): put them in that order.
+        let image = self
+            .read(&format!("{path}.mcmeta"))
+            .ok()
+            .and_then(|bytes| parse_frame_order(&bytes))
+            .and_then(|order| reorder_frames(&image, &order))
+            .unwrap_or(image);
         Some((image, frame_ticks))
     }
 
@@ -1191,6 +1243,23 @@ mod tests {
         );
         assert_eq!(parse_frame_ticks(br#"{"animation":{}}"#), None);
         assert_eq!(parse_frame_ticks(b"not json"), None);
+    }
+
+    #[test]
+    fn a_frame_list_reorders_the_strip() {
+        let order = parse_frame_order(br#"{"animation":{"frames":[1,{"index":0}]}}"#).unwrap();
+        assert_eq!(order, vec![1, 0]);
+        assert_eq!(parse_frame_order(br#"{"animation":{}}"#), None);
+        let mut rgba = vec![1u8; 4];
+        rgba.extend_from_slice(&[2u8; 4]);
+        let image = Image {
+            width: 1,
+            height: 2,
+            rgba,
+        };
+        let flipped = reorder_frames(&image, &order).unwrap();
+        assert_eq!(flipped.rgba, [2, 2, 2, 2, 1, 1, 1, 1]);
+        assert!(reorder_frames(&image, &[2]).is_none());
     }
 
     fn encode(

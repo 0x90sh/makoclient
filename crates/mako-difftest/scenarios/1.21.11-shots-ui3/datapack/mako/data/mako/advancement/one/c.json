@@ -1,0 +1,24 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:golden_apple"
+  },
+  "title": {
+   "text": "Feast"
+  },
+  "description": {
+   "text": "Eat well"
+  },
+  "frame": "challenge",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 3,
+  "y": 0
+ },
+ "criteria": {
+  "x": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "mako:one/b"
+}

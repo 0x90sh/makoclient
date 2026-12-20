@@ -1,0 +1,50 @@
+{
+ "name": "p2_saddle1_side",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:horse -4.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:horse -2.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{body:{id:\"minecraft:iron_horse_armor\",count:1}}}",
+    "summon minecraft:horse 0.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{body:{id:\"minecraft:golden_horse_armor\",count:1},saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:horse 3.1 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{body:{id:\"minecraft:diamond_horse_armor\",count:1}}}",
+    "summon minecraft:horse 5.7 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{body:{id:\"minecraft:leather_horse_armor\",count:1,components:{\"minecraft:dyed_color\":16711680}}}}",
+    "summon minecraft:zombie_horse 8.3 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

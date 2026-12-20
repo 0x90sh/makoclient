@@ -44,6 +44,10 @@ const MAX_SERVER_SUGGESTIONS: usize = 4096;
 const CHAT_SHOW: Duration = Duration::from_secs(10);
 const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
+/// The typed text's colour: 221 on every channel in the real 1.21.11 frames (`chat_input-typed`).
+const INPUT_TEXT: u32 = 0xdddddd;
+/// The grey bar left of a server message.
+const TAG_BAR_WIDTH: f32 = 2.0;
 /// Chat Text Size 0 would divide by zero; nothing is drawn below this anyway.
 const MIN_SCALE: f32 = 0.01;
 const BACKGROUND_EXTRA: f32 = 12.0;
@@ -52,6 +56,9 @@ const TEXT_ORIGIN: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
+/// Free space right of the line in the input strip: the real box is the window wide less 4 px and
+/// starts at 4, so its text may run to the right edge of the window (real 1.21.11 frame `chat_input-long`).
+const INPUT_RIGHT: f32 = 0.0;
 const WRAP_WIDTH: f32 = 316.0;
 /// Measured from real 1.21.11 frames: the lowest chat line ends 40 GUI px above the bottom, with
 /// 1, 5, 10 and 18 lines and with the chat open or closed.
@@ -415,6 +422,23 @@ impl ChatFormat {
         }
     }
 
+    /// The built-in chat types in the order of the real server's `minecraft:chat_type` registry
+    /// (the shot harness has no registry).
+    pub fn vanilla_list() -> Vec<Self> {
+        [
+            "minecraft:chat",
+            "minecraft:emote_command",
+            "minecraft:msg_command_incoming",
+            "minecraft:msg_command_outgoing",
+            "minecraft:say_command",
+            "minecraft:team_msg_command_incoming",
+            "minecraft:team_msg_command_outgoing",
+        ]
+        .iter()
+        .filter_map(|name| Self::vanilla(name))
+        .collect()
+    }
+
     fn vanilla(name: &str) -> Option<Self> {
         Some(match name {
             "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT], None),
@@ -584,12 +608,15 @@ struct Message {
     spans: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
+    /// A server message (System Chat, Disguised Chat): its lines carry the grey tag bar.
+    server: bool,
 }
 
 struct Line {
     pieces: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
+    server: bool,
 }
 
 struct ActionBar {
@@ -672,6 +699,8 @@ struct InputState {
     opened_at: Instant,
     completion: Option<Completion>,
     pending: Option<(i32, String)>,
+    /// The first character shown when the line is wider than the box.
+    scroll: usize,
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -819,6 +848,8 @@ pub struct ChatOverlay {
     hover: Option<Arc<SpanEvents>>,
     hover_layout: Option<HoverLayout>,
     prompt: Option<LinkPrompt>,
+    /// The line left in the box when the chat was closed with Escape.
+    draft: String,
 }
 
 impl ChatOverlay {
@@ -838,6 +869,7 @@ impl ChatOverlay {
             hover: None,
             hover_layout: None,
             prompt: None,
+            draft: String::new(),
         }
     }
 
@@ -864,6 +896,9 @@ impl ChatOverlay {
 
     fn push(&mut self, spans: Vec<FlatSpan>, now: Instant) {
         self.push_signed(spans, None, now);
+        if let Some(message) = self.messages.back_mut() {
+            message.server = true;
+        }
     }
 
     /// A message the player has already seen elsewhere (a client line): no Chat Delay.
@@ -872,6 +907,7 @@ impl ChatOverlay {
             spans,
             signature: None,
             at: now,
+            server: false,
         });
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -892,6 +928,7 @@ impl ChatOverlay {
             spans,
             signature,
             at: now + self.look.delay,
+            server: false,
         });
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -1060,6 +1097,11 @@ impl ChatOverlay {
         if open && self.input.is_none() {
             self.open("", now);
         } else if !open && self.input.is_some() {
+            self.draft = self
+                .input
+                .as_ref()
+                .map(|input| input.edit.text())
+                .unwrap_or_default();
             self.input = None;
             self.hover = None;
         }
@@ -1069,6 +1111,8 @@ impl ChatOverlay {
         let mut edit = TextEdit::new(MAX_CHAT_MESSAGE_CHARS);
         if !prefix.is_empty() {
             edit.insert(prefix);
+        } else if !self.draft.is_empty() {
+            edit.insert(&self.draft);
         }
         self.history.reset();
         self.input = Some(InputState {
@@ -1076,6 +1120,7 @@ impl ChatOverlay {
             opened_at: now,
             completion: None,
             pending: None,
+            scroll: 0,
         });
     }
 
@@ -1145,6 +1190,13 @@ impl ChatOverlay {
             }
         }
         if close {
+            // Closing with Escape keeps the line as a draft for the next time the chat opens
+            // (real 1.21.11 frames: a line left in the box came back); sending clears it.
+            self.draft = if code == KeyCode::Escape {
+                input.edit.text()
+            } else {
+                String::new()
+            };
             self.input = None;
             self.hover = None;
         }
@@ -1216,13 +1268,12 @@ impl ChatOverlay {
             let Some(message) = self.messages.remove(next) else {
                 break;
             };
-            for pieces in
-                wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0)
-            {
+            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor()) {
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
                     at: message.at,
+                    server: message.server,
                 });
             }
         }
@@ -1297,6 +1348,18 @@ impl ChatOverlay {
                 rgba(0x000000, look.background_alpha * fade),
                 0.0,
             );
+            if line.server {
+                // Real frames (oracle `chat_fade`): a 2 px bar of 0xd0d0d0 at the left edge, as high as the
+                // row, fading with the line.
+                ui.rect(
+                    0.0,
+                    y,
+                    TAG_BAR_WIDTH,
+                    look.line_height,
+                    rgba(0xd0d0d0, fade),
+                    0.0,
+                );
+            }
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
@@ -1334,18 +1397,56 @@ impl ChatOverlay {
                 pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
             }
         }
-        let Some(input) = &self.input else {
+        let Some(input) = &mut self.input else {
             return;
         };
         let strip_top = height - INPUT_STRIP_HEIGHT;
         ui.rect(2.0, strip_top, width - 4.0, 12.0, rgba(0x000000, 0.5), 0.0);
-        let text = input.edit.text();
         let y = strip_top + 2.0;
-        ui.text(INPUT_LEFT, y, &text, TEXT_SIZE, Weight::Regular, rgb(WHITE));
+        // A line wider than the box scrolls so the caret stays inside it.
+        let room = width - INPUT_LEFT - INPUT_RIGHT;
+        let count = input.edit.len();
+        let cursor_at = input.edit.cursor().min(count);
+        let mut first = input.scroll.min(cursor_at);
+        let mut last = count;
+        if ui.text_width(&input.edit.text(), TEXT_SIZE, Weight::Regular) <= room {
+            first = 0;
+        } else {
+            while first < cursor_at
+                && ui.text_width(
+                    &input.edit.slice(first, cursor_at),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                ) > room
+            {
+                first += 1;
+            }
+            last = first;
+            while last < count
+                && ui.text_width(
+                    &input.edit.slice(first, last + 1),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                ) <= room
+            {
+                last += 1;
+            }
+        }
+        input.scroll = first;
+        let shown = input.edit.slice(first, last);
+        shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT);
         if text_field::blink(input.opened_at.elapsed().as_millis()) {
-            let cursor_x =
-                INPUT_LEFT + ui.text_width(&input.edit.before_cursor(), TEXT_SIZE, Weight::Regular);
-            ui.text(cursor_x, y, "_", TEXT_SIZE, Weight::Regular, rgb(WHITE));
+            let cursor_x = INPUT_LEFT
+                + ui.text_width(
+                    &input.edit.slice(first, cursor_at),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                );
+            if cursor_at < count {
+                ui.rect(cursor_x, y - 1.0, 1.0, LINE + 1.0, rgb(INPUT_TEXT), 0.0);
+            } else {
+                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
+            }
         }
         if let Some(completion) = &input.completion {
             for (row, entry) in completion
@@ -1465,6 +1566,22 @@ impl ChatOverlay {
     }
 }
 
+/// Text with the game font's drop shadow (a quarter of the colour, one pixel down and right).
+fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+    if ui.has_mc_font() {
+        let shadow = (color & 0xfcfcfc) >> 2;
+        ui.text(
+            x + 1.0,
+            y + 1.0,
+            text,
+            TEXT_SIZE,
+            Weight::Regular,
+            rgb(shadow),
+        );
+    }
+    ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(color));
+}
+
 fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
     point.0 >= rect[0]
         && point.0 < rect[0] + rect[2]
@@ -1473,14 +1590,16 @@ fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
 }
 
 pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
+    draw_tooltip_spaced(ui, lines, cursor, LINE, 0.0);
+}
+
+/// The real client's one line widget tooltip (the advancement tab titles): the real-style frame of the
+/// enchanting offer tooltip, 8 px wider than its text and 15 px tall, at the cursor plus (8, -16) GUI px
+/// (measured on `81_adv_tabs_click-tabhover`, run 50498370824).
+pub fn draw_tooltip_title(ui: &mut Ui, line: &[FlatSpan], cursor: (f32, f32)) {
     let (screen_w, screen_h) = ui.size();
-    let widest = lines
-        .iter()
-        .map(|line| spans_width(ui, line))
-        .fold(0.0f32, f32::max);
-    let w = widest + 2.0 * TOOLTIP_PAD;
-    let h = lines.len() as f32 * LINE + 2.0 * TOOLTIP_PAD - 1.0;
-    // Vanilla puts the text at the cursor plus (12, -12); the padding sits around it.
+    let w = spans_width(ui, line) + 2.0 * TOOLTIP_PAD;
+    let h = LINE + 6.0;
     let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
     if x + w > screen_w {
         x = cursor.0 - 12.0 - w;
@@ -1489,18 +1608,72 @@ pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
     let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
         .min(screen_h - h - 2.0)
         .max(2.0);
-    ui.rect(
-        x - 1.0,
-        y - 1.0,
-        w + 2.0,
-        h + 2.0,
-        rgba(0x2a0a5e, 0.95),
-        0.0,
-    );
     ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+    let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
+    ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
+    ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
+    ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+    ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+    let mut pen = x + TOOLTIP_PAD;
+    for piece in line {
+        pen += ChatOverlay::draw_piece(ui, pen, y + TOOLTIP_PAD, piece, 1.0);
+    }
+}
+
+/// `draw_tooltip` with its own line pitch and an extra gap after the first line (the real
+/// client's enchanting offer tooltip: pitch 10 and a 2 pixel gap, boxes of 38 and 48 pixels for
+/// three and four lines, measured in run 50489123115).
+pub fn draw_tooltip_spaced(
+    ui: &mut Ui,
+    lines: &[Vec<FlatSpan>],
+    cursor: (f32, f32),
+    pitch: f32,
+    gap: f32,
+) {
+    let (screen_w, screen_h) = ui.size();
+    let widest = lines
+        .iter()
+        .map(|line| spans_width(ui, line))
+        .fold(0.0f32, f32::max);
+    let w = widest + 2.0 * TOOLTIP_PAD;
+    let gap = if lines.len() > 1 { gap } else { 0.0 };
+    let h = lines.len() as f32 * pitch + 2.0 * TOOLTIP_PAD - 1.0 + (gap - 1.0).max(0.0);
+    // Vanilla puts the text at the cursor plus (12, -12); the padding sits around it.
+    let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
+    if x + w > screen_w {
+        x = cursor.0 - 12.0 - w;
+    }
+    let x = x.max(2.0);
+    // The tooltip sits at the pointer plus (12, -12) (real hover frames of 12 hotbar and
+    // inventory slots, run 50515828661: left and top edges equal, no extra lift). A tall framed tooltip ends one
+    // pixel above the bottom edge (real frames of a tall potion tooltip, run 50515828661).
+    let bottom = if gap > 0.0 { 1.0 } else { 2.0 };
+    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
+        .min(screen_h - h - bottom)
+        .max(2.0);
+    if gap > 0.0 {
+        // The real frame: the background alone, and a one pixel purple outline fading from
+        // 80,0,255 to 40,0,127 (31 % opaque) one pixel inside its edge.
+        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+        let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
+        ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
+        ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
+        ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+        ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
+    } else {
+        ui.rect(
+            x - 1.0,
+            y - 1.0,
+            w + 2.0,
+            h + 2.0,
+            rgba(0x2a0a5e, 0.95),
+            0.0,
+        );
+        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
+    }
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;
-        let line_y = y + TOOLTIP_PAD + row as f32 * LINE;
+        let line_y = y + TOOLTIP_PAD + row as f32 * pitch + if row > 0 { gap } else { 0.0 };
         for piece in line {
             pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
         }

@@ -8,7 +8,7 @@ use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
     SMOKE_LARGE,
 };
-use mako_particles::{Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
+use mako_particles::{Anim, Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::play::clientbound::LevelParticles;
 use mako_render::ParticleBatch;
@@ -20,6 +20,7 @@ use crate::v774_particles::Texture;
 
 const ID_BLOCK: i32 = 1;
 const ID_BUBBLE: i32 = 3;
+const ID_SPLASH: i32 = 68;
 const ID_CLOUD: i32 = 4;
 const ID_CRIT: i32 = 6;
 const ID_DAMAGE_INDICATOR: i32 = 7;
@@ -66,12 +67,20 @@ const SPRINT_PUSH: f64 = 0.0711;
 const TRACKING_TICKS: i32 = 2;
 const TRACKING_ROUNDS: usize = 3;
 const TRACKING_TRIES: usize = 16;
+/// The totem burst runs 29 ticks, 30 rounds (recorded: 240 particles in ticks 11 to 39, 17 on the first).
+const TOTEM_TICKS: i32 = 29;
+const SWIRL_ONE_IN: u32 = 4;
+const SPLASH_POTION_PIECES: usize = 8;
+const SPLASH_POTION_SPELLS: usize = 100;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
 const EXPLOSION_EMITTER_CHILDREN: usize = 6;
 const EXPLOSION_EMITTER_SPREAD: f64 = 4.0;
 
 /// The cells of the particle sheet and the 1.21.11 textures that fill them.
 /// The first 128 cells keep the layout the shared particle system expects.
+/// How many rows of 16 cells the particle sheet has (the 1.8.9 sheet has 16).
+pub const SHEET_ROWS: i32 = 32;
+
 pub fn sheet_cells() -> Vec<(usize, String)> {
     let mut cells = Vec::new();
     for frame in 0..8 {
@@ -98,6 +107,20 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
     cells
 }
 
+/// The block marker lives this many ticks.
+const MARKER_LIFETIME: i32 = 80;
+const ID_BLOCK_MARKER: i32 = 2;
+const ID_DUST_PILLAR: i32 = 109;
+
+/// A vector given in the look's frame (x to the right, y up, z ahead) turned to the world: pitched
+/// by `pitch` degrees (positive looks down), then yawed by `yaw`.
+fn look_frame(v: [f64; 3], yaw: f32, pitch: f32) -> [f64; 3] {
+    let (sp, cp) = (-f64::from(pitch).to_radians()).sin_cos();
+    let (sy, cy) = (-f64::from(yaw).to_radians()).sin_cos();
+    let (y, z) = (v[1] * cp + v[2] * sp, v[2] * cp - v[1] * sp);
+    [v[0] * cy + z * sy, y, z * cy - v[0] * sy]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// The types of `v774_more_particles`.
@@ -107,6 +130,10 @@ enum Kind {
     /// A block crumbling (the Block Crumble particle): block pieces that live 1 to 10 ticks and
     /// start at rest.
     Crumble,
+    /// The dust pillar: block pieces thrown up and down for 20 to 39 ticks (measured).
+    Pillar,
+    /// The block marker: the block's whole texture, still, for 80 ticks.
+    Marker,
     Sweep,
     Explosion,
     ExplosionEmitter,
@@ -132,6 +159,8 @@ fn kind(id: i32) -> Option<Kind> {
         ID_BUBBLE => Kind::Plain(BUBBLE),
         ID_BLOCK => Kind::Block,
         ID_BLOCK_CRUMBLE => Kind::Crumble,
+        ID_BLOCK_MARKER => Kind::Marker,
+        ID_DUST_PILLAR => Kind::Pillar,
         _ => Kind::More(more::kind(id)?),
     })
 }
@@ -147,6 +176,13 @@ enum EmitterKind {
     Explosion {
         pos: [f64; 3],
     },
+    /// The totem of undying burst around an entity: the crit burst's tries with totem particles,
+    /// for 29 ticks.
+    Totem {
+        base: [f64; 3],
+        width: f64,
+        height: f64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -159,6 +195,9 @@ pub struct Effects {
     system: ParticleSystem,
     world: World,
     emitters: Vec<Emitter>,
+    /// How many particles blocks asked for through `spawn_id` (for the emitter tests).
+    block_spawns: u64,
+    requests: Vec<mako_particles::SpawnRequest>,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -180,9 +219,15 @@ fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
 impl Effects {
     pub fn new(seed: u64) -> Self {
         Self {
-            system: ParticleSystem::new(seed),
+            system: {
+                let mut system = ParticleSystem::new(seed);
+                system.sheet_rows = SHEET_ROWS;
+                system
+            },
             world: World::new(),
             emitters: Vec::new(),
+            requests: Vec::with_capacity(64),
+            block_spawns: 0,
         }
     }
 
@@ -221,6 +266,37 @@ impl Effects {
                 particle.max_age = 1 + rng.below(10) as i32;
                 particle
             }),
+            Kind::Pillar => make(BLOCK_DUST, pos, [0.0; 3], sprite, rng).map(|mut particle| {
+                // Measured: sideways +-0.1, up and down +-1.1, life 20 to 39.
+                particle.vel = [
+                    vel[0] + rng.signed() * 0.1,
+                    vel[1] + rng.signed() * 1.1,
+                    vel[2] + rng.signed() * 0.1,
+                ];
+                particle.max_age = 20 + rng.below(20) as i32;
+                particle
+            }),
+            Kind::Marker => match sprite {
+                Some(sprite @ Sprite::Block { .. }) => {
+                    let mut particle = Particle::new(
+                        pos,
+                        [0.0; 3],
+                        Behaviour::Std121 {
+                            friction: 0.98,
+                            anim: Anim::None,
+                            fade: false,
+                        },
+                    );
+                    particle.gravity = 0.0;
+                    particle.collides = false;
+                    particle.full_bright = true;
+                    particle.max_age = MARKER_LIFETIME;
+                    particle.scale = 1.0 + rng.unit() as f32;
+                    particle.sprite = sprite;
+                    Some(particle)
+                }
+                _ => None,
+            },
             Kind::Sweep => Some(sweep(pos, vel[0], rng)),
             Kind::Explosion => Some(explosion(pos, vel[0], rng)),
             Kind::Damage => {
@@ -279,7 +355,10 @@ impl Effects {
             return;
         }
         let sprite = match (&packet.particle.data, kind) {
-            (ParticleData::BlockState(state), Kind::Block | Kind::Crumble) => {
+            (
+                ParticleData::BlockState(state),
+                Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker,
+            ) => {
                 let texture = block(*state);
                 match texture {
                     Some(texture) => Some(Sprite::Block {
@@ -289,8 +368,8 @@ impl Effects {
                     None => return,
                 }
             }
-            (_, Kind::Block | Kind::Crumble) => return,
-            (_, Kind::More(More::Item)) if item.is_none() => return,
+            (_, Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker) => return,
+            (_, Kind::More(More::Item | More::ItemFixed)) if item.is_none() => return,
             _ => None,
         };
         if kind == Kind::ExplosionEmitter {
@@ -326,6 +405,42 @@ impl Effects {
         }
     }
 
+    /// The crumbs of a meal the local player eats: `count` item pieces born in front of the face,
+    /// 0.6 ahead and 0.3 to 0.9 below the eye and within 0.15 to each side, thrown up (local
+    /// `+-0.05`, `0.1..0.2`, then 0.05 more up) in the look's frame (positions, speeds and the 5
+    /// and 16 piece bursts measured on the real client: `1.21.11-use-particles`, Oracle run
+    /// 50546871048).
+    pub fn eat_crumbs(
+        &mut self,
+        eye: [f64; 3],
+        yaw: f32,
+        pitch: f32,
+        count: usize,
+        item: ItemTexture,
+    ) {
+        for _ in 0..count {
+            if !self.system.allowed() {
+                continue;
+            }
+            let rng = &mut self.system.rng;
+            let side = (rng.unit() - 0.5) * 0.3;
+            let down = -rng.unit() * 0.6 - 0.3;
+            let vx = (rng.unit() - 0.5) * 0.1;
+            let vy = rng.unit() * 0.1 + 0.1;
+            let local = look_frame([side, down, 0.6], yaw, pitch);
+            let vel = look_frame([vx, vy, 0.0], yaw, pitch);
+            let pos = [eye[0] + local[0], eye[1] + local[1], eye[2] + local[2]];
+            self.spawn_with(
+                Kind::More(More::Item),
+                pos,
+                [vel[0], vel[1] + 0.05, vel[2]],
+                None,
+                &ParticleData::None,
+                Some(&item),
+            );
+        }
+    }
+
     /// The block pieces a sprinting player kicks up: one a tick, at a random spot under the feet
     /// (`width` wide, 0.1 above the ground), thrown up and back from the player's `motion`
     /// (numbers fitted to the real client's recorded sprint, scenario `12_sprint`).
@@ -350,6 +465,67 @@ impl Effects {
                 rng.signed() * 0.032 + SPRINT_PUSH * -4.0 * motion[2],
             ];
             self.system.push(particle);
+        }
+    }
+
+    pub fn block_spawns(&self) -> u64 {
+        self.block_spawns
+    }
+
+    /// True with chance `p`, for the block emitters.
+    pub fn roll(&mut self, p: f64) -> bool {
+        self.system.rng.unit() < p
+    }
+
+    pub fn unit(&mut self) -> f64 {
+        self.system.rng.unit()
+    }
+
+    pub fn signed(&mut self) -> f64 {
+        self.system.rng.signed()
+    }
+
+    /// One particle of registry type `id` at `pos` with the velocity `vel` (a block made it).
+    pub fn spawn_id(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3]) {
+        self.spawn_id_with(id, pos, vel, &ParticleData::None);
+    }
+
+    /// Like `spawn_id`, with the particle's own data (the colour of a tinted leaf).
+    pub fn spawn_id_with(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3], data: &ParticleData) {
+        if !self.system.allowed() {
+            return;
+        }
+        self.block_spawns += 1;
+        if let Some(kind) = kind(id) {
+            self.spawn_with(kind, pos, vel, None, data, None);
+        }
+    }
+
+    /// A player splashing into water: `1 + floor(20 * width)` bubbles and as many splash drops
+    /// at the surface (the block row above the feet), each within `width` of the middle on x and
+    /// z. The bubbles take the player's `motion` (they fall at a fifth of its speed), the drops
+    /// start still and fly up by themselves (counts, spread and speeds from the recorded landing,
+    /// `1.21.11-particles-world/24_water_land`: 13 and 13 for a 0.6 wide player at -1.08).
+    pub fn water_entry(&mut self, feet: [f64; 3], width: f64, motion: [f64; 3]) {
+        let count = 1 + (width * 20.0) as usize;
+        let surface = feet[1].floor() + 1.0;
+        for id in [ID_BUBBLE, ID_SPLASH] {
+            let Some(kind) = kind(id) else {
+                continue;
+            };
+            for _ in 0..count {
+                if !self.system.allowed() {
+                    continue;
+                }
+                let rng = &mut self.system.rng;
+                let pos = [
+                    feet[0] + rng.signed() * width,
+                    surface,
+                    feet[2] + rng.signed() * width,
+                ];
+                let vel = if id == ID_BUBBLE { motion } else { [0.0; 3] };
+                self.spawn_with(kind, pos, vel, None, &ParticleData::None, None);
+            }
         }
     }
 
@@ -422,6 +598,184 @@ impl Effects {
         });
     }
 
+    /// The totem of undying burst (Entity Event 35) around an entity at `feet` with a box of
+    /// `width` x `height`.
+    pub fn totem_burst(&mut self, feet: [f64; 3], width: f64, height: f64) {
+        self.add_emitter(EmitterKind::Totem {
+            base: feet,
+            width,
+            height,
+        });
+    }
+
+    /// The burst of a splash potion breaking (Level Event 2002, or 2007 with `instant`) in the
+    /// block at `block`, with the potion's `colour`: eight pieces of the potion item at the
+    /// block's feet and a hundred effect particles inside 0.4 blocks of the block's middle, 0.3
+    /// up. Their start speed and the colour shade (0.75 to 1.0) are fitted to the real client
+    /// (`1.21.11-particles/14_splash_potion`: the sideways speed is about the distance from the
+    /// middle, the upward speed 0.1 minus 0.73 of it).
+    pub fn splash_potion(
+        &mut self,
+        block: [f64; 3],
+        colour: i32,
+        instant: bool,
+        item: Option<ItemTexture>,
+    ) {
+        let middle = [block[0] + 0.5, block[1], block[2] + 0.5];
+        if let Some(texture) = item {
+            for _ in 0..SPLASH_POTION_PIECES {
+                let rng = &mut self.system.rng;
+                // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
+                let vel = [
+                    rng.gaussian() * 0.16,
+                    rng.unit() * 0.2,
+                    rng.gaussian() * 0.16,
+                ];
+                if let Some(mut piece) = more::make(
+                    More::ItemFixed,
+                    middle,
+                    [0.0; 3],
+                    &ParticleData::None,
+                    Some(&texture),
+                    rng,
+                ) {
+                    piece.vel = vel;
+                    self.system.push(piece);
+                }
+            }
+        }
+        let kind = if instant {
+            More::InstantEffect
+        } else {
+            More::Effect
+        };
+        for _ in 0..SPLASH_POTION_SPELLS {
+            if !self.system.allowed() {
+                continue;
+            }
+            let rng = &mut self.system.rng;
+            let (reach, angle, push) = (
+                0.4 * rng.unit(),
+                std::f64::consts::TAU * rng.unit(),
+                std::f64::consts::TAU * rng.unit(),
+            );
+            let pos = [
+                middle[0] + angle.cos() * reach,
+                middle[1] + 0.3,
+                middle[2] + angle.sin() * reach,
+            ];
+            // The sideways speed is the distance from the middle plus a gaussian of 0.07.
+            let sideways = (reach * 0.97 + rng.gaussian() * 0.07).max(0.0);
+            let vel = [
+                push.cos() * sideways,
+                0.1 - 0.73 * reach + rng.signed() * 0.03,
+                push.sin() * sideways,
+            ];
+            let shade = (0.75 + 0.25 * rng.unit()) as f32;
+            let data = ParticleData::Spell {
+                color: colour,
+                power: 1.0,
+            };
+            if let Some(mut particle) = more::make(kind, pos, [0.0; 3], &data, None, rng) {
+                particle.vel = vel;
+                particle.colour = particle.colour.map(|c| c * shade);
+                self.system.push(particle);
+            }
+        }
+    }
+
+    /// One tick of the potion swirl around an entity with active effects: a quarter of the ticks
+    /// one effect particle, in the colour of one of the visible effects (picked at random, not
+    /// blended), at a random point of the entity's box. Recorded on a player with speed and
+    /// strength: 95 particles in 414 ticks (0.23 a tick), colours exactly the effects' own.
+    pub fn entity_effect_swirl(
+        &mut self,
+        feet: [f64; 3],
+        width: f64,
+        height: f64,
+        colours: &[i32],
+    ) {
+        if colours.is_empty() || !self.system.allowed() {
+            return;
+        }
+        let rng = &mut self.system.rng;
+        if rng.below(SWIRL_ONE_IN) != 0 {
+            return;
+        }
+        let colour = colours[rng.below(colours.len() as u32) as usize];
+        let pos = [
+            feet[0] + (rng.unit() - 0.5) * width,
+            feet[1] + rng.unit() * height,
+            feet[2] + (rng.unit() - 0.5) * width,
+        ];
+        let data = ParticleData::Spell {
+            color: colour,
+            power: 1.0,
+        };
+        if let Some(particle) = more::make(More::Effect, pos, [0.0; 3], &data, None, rng) {
+            self.system.push(particle);
+        }
+    }
+
+    /// A critical arrow's four crit particles of one tick: from `from` a quarter of its `motion`
+    /// apart, thrown back against it and a little up.
+    pub fn arrow_crit_trail(&mut self, from: [f64; 3], motion: [f64; 3]) {
+        for i in 0..4 {
+            let f = f64::from(i) / 4.0;
+            self.spawn_id(
+                ID_CRIT,
+                [
+                    from[0] + motion[0] * f,
+                    from[1] + motion[1] * f,
+                    from[2] + motion[2] * f,
+                ],
+                [-motion[0], -motion[1] + 0.2, -motion[2]],
+            );
+        }
+    }
+
+    /// The effect particles of a tipped arrow: `count` of them in its colour at random points of
+    /// its 0.5 by 0.5 box (`1.21.11-arrow-particles`: within 0.25 of the middle and from its feet
+    /// up to 0.5, nearly still).
+    pub fn tipped_arrow_trail(&mut self, feet: [f64; 3], colour: i32, count: u8) {
+        if !self.system.allowed() {
+            return;
+        }
+        let data = ParticleData::Spell {
+            color: colour,
+            power: 1.0,
+        };
+        for _ in 0..count {
+            let rng = &mut self.system.rng;
+            let pos = [
+                feet[0] + (rng.unit() - 0.5) * 0.5,
+                feet[1] + rng.unit() * 0.5,
+                feet[2] + (rng.unit() - 0.5) * 0.5,
+            ];
+            if let Some(particle) = more::make(More::Effect, pos, [0.0; 3], &data, None, rng) {
+                self.system.push(particle);
+            }
+        }
+    }
+
+    /// One white effect ring at a flying spectral arrow, every tick (the real frames show a
+    /// hollow ring, which is the swirl sprite, not the instant-effect cross).
+    pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
+        if !self.system.allowed() {
+            return;
+        }
+        let data = ParticleData::Spell {
+            color: 0x00FF_FFFF,
+            power: 1.0,
+        };
+        let rng = &mut self.system.rng;
+        if let Some(mut particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
+            // The real frames show one ring at the head, not a trail: a short life (not fitted).
+            particle.max_age = particle.max_age.min(3);
+            self.system.push(particle);
+        }
+    }
+
     fn tick_emitters(&mut self) {
         let mut emitters = std::mem::take(&mut self.emitters);
         for emitter in &mut emitters {
@@ -455,6 +809,30 @@ impl Effects {
                         self.spawn(Kind::Plain(id), pos, [d[0], d[1] + 0.2, d[2]], None);
                     }
                 }
+                EmitterKind::Totem {
+                    base,
+                    width,
+                    height,
+                } => {
+                    let rounds = if emitter.age == 0 {
+                        TRACKING_ROUNDS - 1
+                    } else {
+                        1
+                    };
+                    for _ in 0..TRACKING_TRIES * rounds {
+                        let rng = &mut self.system.rng;
+                        let d = [rng.signed(), rng.signed(), rng.signed()];
+                        if d.iter().map(|v| v * v).sum::<f64>() > 1.0 || !self.system.allowed() {
+                            continue;
+                        }
+                        let pos = [
+                            base[0] + width * d[0] / 4.0,
+                            base[1] + height * (0.5 + d[1] / 4.0),
+                            base[2] + width * d[2] / 4.0,
+                        ];
+                        self.spawn(Kind::More(More::Totem), pos, [d[0], d[1] + 0.2, d[2]], None);
+                    }
+                }
                 EmitterKind::Explosion { pos } => {
                     let scale = f64::from(emitter.age as f32 / EXPLOSION_EMITTER_TICKS as f32);
                     for _ in 0..EXPLOSION_EMITTER_CHILDREN {
@@ -472,6 +850,7 @@ impl Effects {
             let life = match emitter.kind {
                 EmitterKind::Tracking { .. } => TRACKING_TICKS,
                 EmitterKind::Explosion { .. } => EXPLOSION_EMITTER_TICKS,
+                EmitterKind::Totem { .. } => TOTEM_TICKS,
             };
             emitter.age < life
         });
@@ -483,6 +862,26 @@ impl Effects {
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
         self.tick_emitters();
         self.system.tick_with_light(&self.world, light);
+        self.system.take_requests(&mut self.requests);
+        while let Some(request) = self.requests.pop() {
+            if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
+                self.spawn(Kind::Plain(SMOKE), request.pos, request.vel, None);
+            } else if let Some(&id) = request
+                .kind
+                .checked_sub(mako_particles::DRIP_LAND)
+                .and_then(|n| crate::v774_registry_particles::LANDS.get(usize::from(n)))
+                && let Some(kind) = more::kind(id)
+            {
+                self.spawn(Kind::More(kind), request.pos, request.vel, None);
+            } else if let Some(&id) = request
+                .kind
+                .checked_sub(mako_particles::DRIP_FALL)
+                .and_then(|n| crate::v774_registry_particles::FALLS.get(usize::from(n)))
+                && let Some(kind) = more::kind(id)
+            {
+                self.spawn(Kind::More(kind), request.pos, request.vel, None);
+            }
+        }
     }
 
     /// Adds the particles to the batch. It clears the batch first, so call it
@@ -601,6 +1000,70 @@ mod tests {
                 id,
                 data: ParticleData::None,
             },
+        }
+    }
+
+    /// An item with a texture cell shows the texels of one quarter of its icon, not a flat colour.
+    #[test]
+    fn crumbs_of_an_item_with_a_cell_show_its_texels() {
+        let rects = [
+            [0.1, 0.1, 0.2, 0.2],
+            [0.2, 0.1, 0.3, 0.2],
+            [0.1, 0.2, 0.2, 0.3],
+            [0.2, 0.2, 0.3, 0.3],
+        ];
+        let texture = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+            texels: Some(rects),
+        };
+        let mut effects = Effects::new(7);
+        effects.eat_crumbs([0.5, 5.62, 0.5], 0.0, 0.0, 100, texture);
+        let mut seen = [false; 4];
+        for p in effects.particles() {
+            let mako_particles::Sprite::Item { rect } = p.sprite else {
+                panic!("a crumb without texels");
+            };
+            assert_eq!(p.colour, [1.0; 3]);
+            seen[rects.iter().position(|r| *r == rect).expect("a quarter")] = true;
+        }
+        assert!(seen.iter().all(|s| *s), "every quarter shows up");
+    }
+
+    /// The meal's crumbs on the real client's numbers (`1.21.11-use-particles`, Oracle run
+    /// 50546871048): born 0.6 ahead of the eye in the look's frame, 0.3 to 0.9 below it and within
+    /// 0.15 to each side, thrown up and a little ahead; looking down 20 degrees and up 30 degrees
+    /// with a quarter turn.
+    #[test]
+    fn eat_crumbs_are_born_where_the_real_ones_were() {
+        let texture = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+            texels: None,
+        };
+        for (yaw, pitch) in [(0.0f32, 20.0f32), (90.0, -30.0)] {
+            let mut effects = Effects::new(7);
+            let eye = [0.5, 5.62, 0.5];
+            effects.eat_crumbs(eye, yaw, pitch, 200, texture);
+            assert_eq!(effects.particles().len(), 200);
+            let (sp, cp) = (
+                f64::from(pitch).to_radians().sin(),
+                f64::from(pitch).to_radians().cos(),
+            );
+            let (sy, cy) = (
+                f64::from(yaw).to_radians().sin(),
+                f64::from(yaw).to_radians().cos(),
+            );
+            for p in effects.particles() {
+                let d = [p.pos[0] - eye[0], p.pos[1] - eye[1], p.pos[2] - eye[2]];
+                // Back into the look's frame: yaw first, then pitch.
+                let (x, z) = (d[0] * cy + d[2] * sy, d[2] * cy - d[0] * sy);
+                let (y, z) = (d[1] * cp + z * sp, z * cp - d[1] * sp);
+                assert!(x.abs() <= 0.15 + 1e-9, "side {x}");
+                assert!((-0.9 - 1e-9..=-0.3 + 1e-9).contains(&y), "down {y}");
+                assert!((z - 0.6).abs() < 1e-9, "ahead {z}");
+                assert!(p.vel[1] > 0.1 && p.vel[1] < 0.28, "rise {}", p.vel[1]);
+            }
         }
     }
 
@@ -729,9 +1192,50 @@ mod tests {
     }
 
     #[test]
+    fn a_player_landing_in_water_makes_thirteen_bubbles_and_drops() {
+        let mut effects = Effects::new(3);
+        effects.water_entry([0.5, 9.2, 9.5], 0.6, [0.0, -1.08, 0.0]);
+        let live = effects.system.particles();
+        assert_eq!(live.len(), 26);
+        for p in live {
+            assert_eq!(p.pos[1], 10.0);
+            assert!((p.pos[0] - 0.5).abs() <= 0.6 && (p.pos[2] - 9.5).abs() <= 0.6);
+        }
+        let falling = live.iter().filter(|p| p.vel[1] < 0.0).count();
+        assert_eq!(falling, 13);
+        for p in live.iter().filter(|p| p.vel[1] < 0.0) {
+            assert!((-0.26..=-0.17).contains(&p.vel[1]), "bubble {}", p.vel[1]);
+        }
+        for p in live.iter().filter(|p| p.vel[1] > 0.0) {
+            assert!((0.09..=0.31).contains(&p.vel[1]), "drop {}", p.vel[1]);
+        }
+    }
+
+    #[test]
+    fn a_firefly_fades_in_stays_and_fades_out() {
+        let mut effects = Effects::new(1);
+        effects.on_packet(&packet(114, 1, [0.5, 64.0, 0.5]), EYE, no_block);
+        let life = effects.system.particles()[0].max_age;
+        assert!((200..=300).contains(&life));
+        let mut seen = Vec::new();
+        for tick in 1..life {
+            effects.tick(lit);
+            let Some(p) = effects.system.particles().first() else {
+                break;
+            };
+            seen.push((tick, p.alpha));
+        }
+        let at = |t: i32| seen.iter().find(|(n, _)| *n == t).map(|(_, a)| *a).unwrap();
+        let l = life as f32;
+        assert!((at(1) - 2.0 / l).abs() < 1e-4);
+        assert!((at(life / 2 + 5) - 1.0).abs() < 1e-4);
+        assert!((at(life - 8) - 80.0 / (3.0 * l)).abs() < 1e-3);
+    }
+
+    #[test]
     fn unknown_particle_types_are_skipped() {
         let mut effects = Effects::new(1);
-        for id in [5, 103, 114, 500, -1] {
+        for id in [115, 116, 500, -1] {
             effects.on_packet(&packet(id, 4, [0.0; 3]), [0.0; 3], no_block);
         }
         assert_eq!(effects.system.len(), 0);
@@ -905,6 +1409,21 @@ mod tests {
     }
 
     #[test]
+    fn a_tipped_arrow_sheds_effect_particles_inside_its_box() {
+        // `1.21.11-arrow-particles`: within 0.25 of the middle, from its feet up to 0.5.
+        let mut effects = Effects::new(7);
+        let feet = [0.5, 5.5, 1.2];
+        effects.tipped_arrow_trail(feet, 0x0033_EBFF, 2);
+        effects.arrow_crit_trail(feet, [0.0, 0.0, 2.979]);
+        assert_eq!(effects.particles().len(), 6);
+        for p in effects.particles().iter().take(2) {
+            assert!((p.pos[0] - feet[0]).abs() <= 0.25);
+            assert!((0.0..=0.5).contains(&(p.pos[1] - feet[1])));
+            assert!((p.pos[2] - feet[2]).abs() <= 0.25);
+        }
+    }
+
+    #[test]
     fn the_sheet_has_a_cell_for_every_sprite_the_effects_use() {
         let cells = sheet_cells();
         for cell in [
@@ -918,6 +1437,6 @@ mod tests {
         ] {
             assert!(cells.iter().any(|(c, _)| *c == cell), "{cell}");
         }
-        assert!(cells.iter().all(|(c, _)| *c < 256));
+        assert!(cells.iter().all(|(c, _)| *c < 16 * SHEET_ROWS as usize));
     }
 }

@@ -1,0 +1,48 @@
+{
+ "name": "passive_big_top",
+ "start": {
+  "x": 0.5,
+  "y": 10.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:panda -4.0 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:polar_bear -1.0 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:camel 2.0 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:sniffer 5.0 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

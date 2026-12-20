@@ -186,8 +186,14 @@ public final class Oracle {
 	private Vec3 motionHead;
 	private int interactionSequence;
 	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
-	private String pendingShot;
-	private Set<String> shotsBefore;
+	/**
+	 * Shots asked for whose file has not been collected yet, by name. Each one is grabbed into its own
+	 * game directory: the game names files after the millisecond and an asynchronous save does not see
+	 * a file of the same name that is still being written, so shots of 1 tick steps (a few ms apart)
+	 * overwrote each other and only a handful of 24 survived.
+	 */
+	private final LinkedHashMap<String, File> pendingShots = new LinkedHashMap<>();
+	private int shotCounter;
 	private int shotWait;
 
 	public static Oracle get() {
@@ -211,6 +217,62 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * A folder {@code datapack/<name>} next to the scenario files is copied into the world's datapacks folder, found
+	 * with /reload and turned on with /datapack enable, so the real server sends that pack's advancement tree (or
+	 * whatever else the pack holds). Returns true once the pack is active (at once when there is none).
+	 */
+	private boolean datapackReady(Minecraft mc) {
+		if (datapackStage == 3) {
+			return true;
+		}
+		java.nio.file.Path src = java.nio.file.Path.of(System.getProperty("mako.oracle.scenarios", "."), "datapack");
+		if (!Files.isDirectory(src)) {
+			datapackStage = 3;
+			return true;
+		}
+		IntegratedServer server = mc.getSingleplayerServer();
+		datapackTicks++;
+		try {
+			if (datapackStage == 0) {
+				java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
+				try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
+					for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
+						java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
+						if (Files.isDirectory(from)) {
+							Files.createDirectories(to);
+						} else {
+							Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+						}
+					}
+				}
+				server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "reload"));
+				datapackStage = 1;
+				datapackTicks = 0;
+			} else if (datapackStage == 1 && datapackTicks > 100) {
+				try (java.util.stream.Stream<java.nio.file.Path> list = Files.list(src)) {
+					for (java.nio.file.Path pack : (Iterable<java.nio.file.Path>) list::iterator) {
+						String name = pack.getFileName().toString();
+						server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+								"datapack enable \"file/" + name + "\""));
+					}
+				}
+				datapackStage = 2;
+				datapackTicks = 0;
+			} else if (datapackStage == 2 && datapackTicks > 100) {
+				log("datapack installed");
+				datapackStage = 3;
+				return true;
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("datapack install failed", e);
+		}
+		return false;
+	}
+
+	private int datapackStage;
+	private int datapackTicks;
+
 	public void beforeTick(Minecraft mc) {
 		if (PackSession.active()) {
 			PackSession.tick(mc);
@@ -224,7 +286,7 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.level != null && serverPlayer(mc) != null) {
+				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)) {
 					IntegratedServer server = mc.getSingleplayerServer();
 					server.execute(() -> {
 						ServerLevel overworld = server.overworld();
@@ -351,10 +413,10 @@ public final class Oracle {
 			case RUN:
 				if (tick >= scenario.totalTicks()) {
 					// Every tick is recorded; the last screenshot may still be on its way to disk.
-					if (pendingShot == null) {
+					if (pendingShots.isEmpty()) {
 						finishScenario(mc);
 					} else if (++shotWait > 200) {
-						fail(mc, "screenshot " + pendingShot + " was not saved");
+						fail(mc, "screenshot " + pendingShots.keySet().iterator().next() + " was not saved");
 					}
 					break;
 				}
@@ -414,7 +476,7 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
 							flying.add(riddenState(e));
 						}
 					}
@@ -456,7 +518,7 @@ public final class Oracle {
 						takeShot(mc, scenario.name + "-" + shot);
 					}
 				}
-				if (tick >= scenario.totalTicks() && pendingShot == null) {
+				if (tick >= scenario.totalTicks() && pendingShots.isEmpty()) {
 					finishScenario(mc);
 				} else if (tick >= scenario.totalTicks()) {
 					shotWait = 0;
@@ -503,11 +565,33 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
+		if (!target.options.isEmpty() && target.options.containsKey("chatVisibility")) {
+			// The chat, hand, particle and listing options tell the server through Client Information only when
+			// the options screen is done: do what its Done button does.
+			try {
+				Options.class.getMethod("broadcastOptions").invoke(mc.options);
+				log("client information sent for the options");
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot broadcast the options: " + e);
+			}
+		}
 		if (target.language != null) {
 			savedLanguage = mc.getLanguageManager().getSelected();
 			mc.getLanguageManager().setSelected(target.language);
 			mc.reloadResourcePacks();
 			log("language " + target.language + " (was " + savedLanguage + ")");
+			setLanguageCode(mc, target.language);
+		}
+	}
+
+	/** What the options screen's Done does after a language change: store the code and tell the server (Client Information). */
+	private void setLanguageCode(Minecraft mc, String code) {
+		try {
+			Options.class.getField("languageCode").set(mc.options, code);
+			Options.class.getMethod("broadcastOptions").invoke(mc.options);
+			log("client information sent for language " + code);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			log("cannot broadcast the language: " + e);
 		}
 	}
 
@@ -525,12 +609,14 @@ public final class Oracle {
 		if (savedLanguage != null) {
 			mc.getLanguageManager().setSelected(savedLanguage);
 			mc.reloadResourcePacks();
+			setLanguageCode(mc, savedLanguage);
 			savedLanguage = null;
 		}
 	}
 
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
+		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -564,10 +650,10 @@ public final class Oracle {
 
 	/** Asks the game to save its current frame with its normal screenshot function. */
 	private void takeShot(Minecraft mc, String name) {
-		File dir = new File(mc.gameDirectory, "screenshots");
-		shotsBefore = pngNames(dir);
-		pendingShot = name;
-		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
+		File own = new File(mc.gameDirectory, "oracle-shots/" + (shotCounter++));
+		pendingShots.put(name, own);
+		new File(own, "screenshots").mkdirs();
+		Screenshot.grab(own, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
 		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
 	}
@@ -681,6 +767,12 @@ public final class Oracle {
 			} catch (ReflectiveOperationException e) {
 				log("no jump bar value: " + e);
 			}
+			try {
+				// A camel resting from its dash draws the cooldown bar while this is above 0.
+				state.put("jump_cooldown", vehicle.getClass().getMethod("getJumpCooldown").invoke(vehicle));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no dash rest
+			}
 		}
 		List<Map<String, Object>> effects = effectsState(p);
 		int i = 0;
@@ -689,6 +781,7 @@ public final class Oracle {
 			entry.put("color", effect.getEffect().value().getColor());
 			entry.put("icon", effect.showIcon());
 			entry.put("ambient", effect.isAmbient());
+			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
 		try {
@@ -696,6 +789,9 @@ public final class Oracle {
 			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("thunder_level", (Float) findMethod(mc.level.getClass(), "getThunderLevel", float.class).invoke(mc.level, 1.0F));
 			state.put("day_time", (Long) findMethod(mc.level.getClass(), "getDayTime").invoke(mc.level));
+			// The world age the banner wave and the block animations run on.
+			Object levelData = findMethod(mc.level.getClass(), "getLevelData").invoke(mc.level);
+			state.put("game_time", (Long) findMethod(levelData.getClass(), "getGameTime").invoke(levelData));
 		} catch (ReflectiveOperationException e) {
 			log("no weather levels: " + e);
 		}
@@ -710,24 +806,21 @@ public final class Oracle {
 
 	/** Moves the file the game wrote (it saves on another thread, under a timestamp name) into the output folder. */
 	private void collectShot(Minecraft mc) {
-		if (pendingShot == null) {
-			return;
-		}
-		File dir = new File(mc.gameDirectory, "screenshots");
-		for (String name : pngNames(dir)) {
-			if (shotsBefore.contains(name)) {
-				continue;
+		java.util.Iterator<Map.Entry<String, File>> it = pendingShots.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<String, File> shot = it.next();
+			File dir = new File(shot.getValue(), "screenshots");
+			for (String name : pngNames(dir)) {
+				File to = new File(new File(outDir, "screenshots"), shot.getKey() + ".png");
+				to.getParentFile().mkdirs();
+				try {
+					Files.move(new File(dir, name).toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				} catch (IOException e) {
+					continue;
+				}
+				it.remove();
+				break;
 			}
-			File from = new File(dir, name);
-			File to = new File(new File(outDir, "screenshots"), pendingShot + ".png");
-			to.getParentFile().mkdirs();
-			try {
-				Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			} catch (IOException e) {
-				continue;
-			}
-			pendingShot = null;
-			return;
 		}
 	}
 
@@ -991,8 +1084,18 @@ public final class Oracle {
 				player.addEffect(new MobEffectInstance(effectHolder(effect.effect), effect.duration,
 						effect.amplifier, false, false));
 			}
+			for (Scenario.Attribute spec : target.attributes) {
+				Holder<Attribute> attribute = attributeHolder(spec.name);
+				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
+						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
+				player.getAttribute(attribute).addTransientModifier(modifier);
+				modifiersAdded.add(new Object[] {attribute, modifier.id()});
+			}
 			if (player.containerMenu != player.inventoryMenu) {
 				player.closeContainer();
+			}
+			for (Scenario.MapSpec spec : target.maps) {
+				createMap(world, spec);
 			}
 			player.getInventory().clearContent();
 			player.containerMenu.setCarried(ItemStack.EMPTY);
@@ -1191,16 +1294,7 @@ public final class Oracle {
 			}
 			if (event.attribute != null) {
 				Scenario.Attribute spec = event.attribute;
-				Holder<Attribute> attribute = switch (spec.name == null ? "" : spec.name) {
-					case "health" -> Attributes.MAX_HEALTH;
-					case "gravity" -> Attributes.GRAVITY;
-					case "jump_strength" -> Attributes.JUMP_STRENGTH;
-					case "step_height" -> Attributes.STEP_HEIGHT;
-					case "scale" -> Attributes.SCALE;
-					case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
-					case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
-					default -> Attributes.MOVEMENT_SPEED;
-				};
+				Holder<Attribute> attribute = attributeHolder(spec.name);
 				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
 						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
 				server.execute(() -> {
@@ -1247,7 +1341,7 @@ public final class Oracle {
 			if (event.serverBlock != null) {
 				Scenario.ServerBlock block = event.serverBlock;
 				server.execute(() -> server.overworld().setBlock(new BlockPos(block.pos[0], block.pos[1], block.pos[2]),
-						parseState(block.state), Block.UPDATE_ALL));
+						parseState(block.state), block.silent ? 0 : Block.UPDATE_ALL));
 			}
 			if (event.ui != null) {
 				ui(mc, event.ui);
@@ -1300,6 +1394,22 @@ public final class Oracle {
 		}
 	}
 
+	private static Holder<Attribute> attributeHolder(String name) {
+		return switch (name == null ? "" : name) {
+			case "health" -> Attributes.MAX_HEALTH;
+			case "gravity" -> Attributes.GRAVITY;
+			case "jump_strength" -> Attributes.JUMP_STRENGTH;
+			case "step_height" -> Attributes.STEP_HEIGHT;
+			case "scale" -> Attributes.SCALE;
+			case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
+			case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
+			case "block_break_speed" -> Attributes.BLOCK_BREAK_SPEED;
+			case "mining_efficiency" -> Attributes.MINING_EFFICIENCY;
+			case "submerged_mining_speed" -> Attributes.SUBMERGED_MINING_SPEED;
+			default -> Attributes.MOVEMENT_SPEED;
+		};
+	}
+
 	private static AttributeModifier.Operation operation(String name) {
 		return switch (name) {
 			case "add_value", "addition" -> AttributeModifier.Operation.ADD_VALUE;
@@ -1325,6 +1435,17 @@ public final class Oracle {
 		if (spec.damage != null) {
 			stack.setDamageValue(spec.damage);
 		}
+		if (spec.mapId != null) {
+			try {
+				Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
+				Object id = idClass.getConstructor(int.class).newInstance(spec.mapId);
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				net.minecraft.core.component.DataComponentType type = DataComponents.MAP_ID;
+				stack.set(type, id);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot set the map id", e);
+			}
+		}
 		if (spec.customName != null) {
 			stack.set(DataComponents.CUSTOM_NAME, Component.literal(spec.customName));
 		}
@@ -1332,6 +1453,82 @@ public final class Oracle {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		}
 		return stack;
+	}
+
+	/** Creates map data with a known picture under the scenario's fixed id (by reflection, no mapping lookups). */
+	private static void createMap(ServerLevel world, Scenario.MapSpec spec) {
+		try {
+			Class<?> dataClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapItemSavedData");
+			Method create = null;
+			for (Method m : dataClass.getMethods()) {
+				if (m.getName().equals("createFresh") && m.getParameterCount() == 6) {
+					create = m;
+				}
+			}
+			if (create == null) {
+				throw new NoSuchMethodException("MapItemSavedData.createFresh");
+			}
+			Object data = create.invoke(null, (double) spec.x, (double) spec.z, (byte) spec.scale,
+					spec.tracking, false, world.dimension());
+			// Locked, so the server does not repaint the map from the world while it is held.
+			if (!spec.unlocked) {
+				data = dataClass.getMethod("locked").invoke(data);
+			}
+			byte[] colors = (byte[]) dataClass.getField("colors").get(data);
+			for (int y = 0; y < 128; y++) {
+				for (int x = 0; x < 128; x++) {
+					colors[y * 128 + x] = (byte) (((y / 8) * 16 + x / 8) % 248);
+				}
+			}
+			if (!spec.decorations.isEmpty()) {
+				Class<?> typesClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapDecorationTypes");
+				Method add = null;
+				StringBuilder seen = new StringBuilder();
+				for (Method m : dataClass.getDeclaredMethods()) {
+					if (m.getName().toLowerCase(java.util.Locale.ROOT).contains("decoration")) {
+						seen.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+					}
+					if (m.getName().equals("addDecoration") && m.getParameterCount() == 7) {
+						add = m;
+						add.setAccessible(true);
+					}
+				}
+				if (add == null) {
+					throw new NoSuchMethodException("MapItemSavedData.addDecoration; have " + seen);
+				}
+				int n = 0;
+				for (Scenario.DecorationSpec deco : spec.decorations) {
+					Object holder = null;
+					String want = deco.type.toUpperCase(java.util.Locale.ROOT);
+					String flipped = want.startsWith("BANNER_") ? want.substring(7) + "_BANNER" : want;
+					StringBuilder names = new StringBuilder();
+					for (Field f : typesClass.getFields()) {
+						names.append(f.getName()).append(' ');
+						if (holder == null && (f.getName().equals(want) || f.getName().equals(flipped))) {
+							holder = f.get(null);
+						}
+					}
+					if (holder == null) {
+						throw new NoSuchFieldException(want + "; have " + names);
+					}
+					add.invoke(data, holder, world, "oracle_marker_" + (n++), deco.x, deco.z, deco.rotation, null);
+				}
+			}
+			Class<?> idClass = Class.forName("net.minecraft.world.level.saveddata.maps.MapId");
+			Object id = idClass.getConstructor(int.class).newInstance(spec.id);
+			Method set = null;
+			for (Method m : world.getClass().getMethods()) {
+				if (m.getName().equals("setMapData") && m.getParameterCount() == 2) {
+					set = m;
+				}
+			}
+			if (set == null) {
+				throw new NoSuchMethodException("Level.setMapData");
+			}
+			set.invoke(world, id, data);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot create map " + spec.id, e);
+		}
 	}
 
 	private static Item item(String name) {
@@ -1410,6 +1607,12 @@ public final class Oracle {
 		for (Scenario.Effect effect : scenario.effects) {
 			if (!mc.player.hasEffect(effectHolder(effect.effect))) {
 				return false;
+			}
+		}
+		for (Scenario.Attribute spec : scenario.attributes) {
+			AttributeInstance seen = mc.player.getAttribute(attributeHolder(spec.name));
+			if (seen == null || !seen.hasModifier(Identifier.fromNamespaceAndPath("mako", "oracle-" + spec.uuid))) {
+				return stuck("attribute " + spec.name + " has not arrived");
 			}
 		}
 		for (Scenario.Box box : scenario.blocks) {
@@ -1516,6 +1719,9 @@ public final class Oracle {
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
+		for (int i = 0; i < input.f5; i++) {
+			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());
+		}
 		if (input.slot != null) {
 			mc.player.getInventory().setSelectedSlot(input.slot);
 		}
@@ -1601,6 +1807,21 @@ public final class Oracle {
 		}
 		if (t.tamed) {
 			invokeBoolean(entity, "setTamed", true, t.name + " cannot be tamed");
+		}
+		if (t.owned) {
+			try {
+				findMethod(entity.getClass(), "setTame", boolean.class, boolean.class).invoke(entity, true, false);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(t.name + " cannot be tamed (setTame)", e);
+			}
+			try {
+				findMethod(entity.getClass(), "setOwner", LivingEntity.class).invoke(entity, Minecraft.getInstance().player);
+			} catch (ReflectiveOperationException e) {
+				System.out.println("[mako-oracle] owned " + t.name + ": no setOwner(LivingEntity): " + e);
+			}
+			if (entity instanceof LivingEntity living) {
+				living.refreshDimensions();
+			}
 		}
 		if (t.facing >= 0) {
 			setFacing(entity, t.facing, t.name);
@@ -1979,6 +2200,27 @@ public final class Oracle {
 		} else if (packet instanceof ServerboundSwingPacket) {
 			p.put("type", "swing");
 			p.put("hand", ((ServerboundSwingPacket) packet).getHand().name());
+		} else if (packet.getClass().getSimpleName().equals("ServerboundPlaceRecipePacket")) {
+			p.put("type", "place_recipe");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
+		} else if (packet.getClass().getSimpleName().equals("ServerboundRecipeBookChangeSettingsPacket")) {
+			p.put("type", "recipe_settings");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
+		} else if (packet.getClass().getSimpleName().equals("ServerboundRecipeBookSeenRecipePacket")) {
+			p.put("type", "recipe_seen");
+			try {
+				p.put("wire", packetWire(packet));
+			} catch (RuntimeException e) {
+				p.put("wire_error", String.valueOf(e.getMessage()));
+			}
 		} else if ((scenario.combat || scenario.allPackets) && packet.getClass().getName().contains(".Serverbound")) {
 			p.put("type", "other");
 			p.put("class", packet.getClass().getSimpleName());
@@ -2124,6 +2366,18 @@ public final class Oracle {
 		}
 	}
 
+	/** The camera's position as raw double bits: x, y, z. */
+	private static List<String> cameraPosition(Camera camera) {
+		try {
+			Field field = Camera.class.getDeclaredField("position");
+			field.setAccessible(true);
+			Vec3 at = (Vec3) field.get(camera);
+			return Arrays.asList(bits(at.x), bits(at.y), bits(at.z));
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("camera has no position field", e);
+		}
+	}
+
 	private Map<String, Object> snapshot(LocalPlayer p, int tick) {
 		Map<String, Object> s = new LinkedHashMap<>();
 		Vec3 motion = p.getDeltaMovement();
@@ -2255,6 +2509,13 @@ public final class Oracle {
 			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
 			s.put("camera_eye_height", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeight"))));
 			s.put("camera_eye_height_old", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "eyeHeightOld"))));
+		}
+		if (scenario.cameraPos) {
+			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+			s.put("camera_pos", cameraPosition(camera));
+			s.put("camera_yaw", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "yRot"))));
+			s.put("camera_pitch", Integer.toHexString(Float.floatToRawIntBits(cameraFloat(camera, "xRot"))));
+			s.put("camera_type", Minecraft.getInstance().options.getCameraType().name());
 		}
 		if (scenario.fall) {
 			s.put("fall_distance", Long.toHexString(Double.doubleToRawLongBits(p.fallDistance)));
@@ -2396,6 +2657,9 @@ public final class Oracle {
 			m.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
 			m.put("pose", e.getPose().name());
 			m.put("meta", entityData(mc, e));
+			m.put("pos", Arrays.asList(e.getX(), e.getY(), e.getZ()));
+			m.put("size", Arrays.asList((double) e.getBbWidth(), (double) e.getBbHeight(), (double) e.getEyeHeight()));
+			m.put("vehicle", e.getVehicle() == null ? null : e.getVehicle().getId());
 			Map<String, Object> t = new LinkedHashMap<>();
 			t.put("on_fire", e.isOnFire());
 			t.put("crouching", e.isCrouching());
@@ -2432,6 +2696,12 @@ public final class Oracle {
 				}
 				t.put("equipment", worn);
 				t.put("equipment_ids", wornIds);
+				Map<String, Object> extra = new LinkedHashMap<>();
+				for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.BODY, EquipmentSlot.SADDLE}) {
+					ItemStack stack = living.getItemBySlot(slot);
+					extra.put(slot.getName(), stack.isEmpty() ? null : itemId(stack.getItem()) + "*" + stack.getCount());
+				}
+				t.put("equipment_extra", extra);
 				Map<String, Object> swing = new LinkedHashMap<>();
 				swing.put("swinging", living.swinging);
 				swing.put("swing_time", living.swingTime);
@@ -2562,6 +2832,17 @@ public final class Oracle {
 		out.put("scenario", scenario.name);
 		out.put("version", "1.21.11");
 		out.put("ticks", trace);
+		if (!scenario.dumpResources.isEmpty()) {
+			Map<String, String> resources = new LinkedHashMap<>();
+			for (String path : scenario.dumpResources) {
+				try (java.io.InputStream in = Minecraft.class.getClassLoader().getResourceAsStream(path)) {
+					resources.put(path, in == null ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8));
+				} catch (IOException e) {
+					resources.put(path, null);
+				}
+			}
+			out.put("resources", resources);
+		}
 		List<Map<String, Object>> traffic = Capture.drainTraffic();
 		if (scenario.receivedWire) {
 			out.put("traffic", traffic);
@@ -2570,6 +2851,7 @@ public final class Oracle {
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
+		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
@@ -2623,11 +2905,53 @@ public final class Oracle {
 			names[registry.getId(value)] = registry.getKey(value).toString();
 		}
 		writeCreativeTabs();
+		writeBannerPatterns(outDir);
 		File enchantments = new File(outDir, "enchantments.json");
 		try (Writer writer = Files.newBufferedWriter(enchantments.toPath(), StandardCharsets.UTF_8)) {
 			gson.toJson(names, writer);
 		} catch (IOException e) {
 			throw new IllegalStateException("cannot write " + enchantments, e);
+		}
+	}
+
+	/** The banner pattern registry in network id order with every tag's contents in the tag's order (the loom's lists). */
+	private void writeBannerPatterns(File outDir) {
+		try {
+			var registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN);
+			Map<String, Object> out = new LinkedHashMap<>();
+			String[] names = new String[registry.size()];
+			for (var value : registry) {
+				names[registry.getId(value)] = registry.getKey(value).toString();
+			}
+			out.put("names", names);
+			Map<String, List<Integer>> tags = new LinkedHashMap<>();
+			Method listTags = null;
+			for (Method m : registry.getClass().getMethods()) {
+				if ((m.getName().equals("listTags") || m.getName().equals("getTags")) && m.getParameterCount() == 0) {
+					listTags = m;
+				}
+			}
+			if (listTags != null) {
+				@SuppressWarnings("unchecked")
+				java.util.stream.Stream<Object> stream = (java.util.stream.Stream<Object>) listTags.invoke(registry);
+				for (Object named : (Iterable<Object>) stream::iterator) {
+					Object key = named.getClass().getMethod("key").invoke(named);
+					String tag = String.valueOf(key.getClass().getMethod("location").invoke(key));
+					List<Integer> ids = new ArrayList<>();
+					@SuppressWarnings("unchecked")
+					java.util.stream.Stream<Object> holders = (java.util.stream.Stream<Object>) named.getClass().getMethod("stream").invoke(named);
+					for (Object holder : (Iterable<Object>) holders::iterator) {
+						ids.add(registry.getId((net.minecraft.world.level.block.entity.BannerPattern) holder.getClass().getMethod("value").invoke(holder)));
+					}
+					tags.put(tag, ids);
+				}
+			}
+			out.put("tags", tags);
+			try (Writer writer = Files.newBufferedWriter(new File(outDir, "banner_patterns.json").toPath(), StandardCharsets.UTF_8)) {
+				gson.toJson(out, writer);
+			}
+		} catch (ReflectiveOperationException | IOException e) {
+			throw new IllegalStateException("cannot write the banner patterns", e);
 		}
 	}
 
@@ -2744,11 +3068,38 @@ public final class Oracle {
 			}
 			return;
 		}
+		if ("debug".equals(action.open)) {
+			// F3 through the real keyboard handler: take its GLFW key callback, call it, put it back.
+			try {
+				Object window = mc.getWindow();
+				long handle;
+				try {
+					handle = (Long) window.getClass().getMethod("handle").invoke(window);
+				} catch (NoSuchMethodException e) {
+					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+				}
+				org.lwjgl.glfw.GLFWKeyCallback previous = org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, null);
+				if (previous == null) {
+					throw new IllegalStateException("no key callback");
+				}
+				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_PRESS, 0);
+				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
+				org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, previous);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException("cannot press F3", e);
+			}
+			return;
+		}
 		if (action.open != null) {
 			openOptionsScreen(mc, action.open);
 			return;
 		}
 		Screen current = mc.screen;
+		log("ui action on " + (current == null ? "no screen" : current.getClass().getName()));
+		if (current == null && (action.text != null || action.key != null || action.mouse != null)) {
+			log("ui action skipped: no screen is open");
+			return;
+		}
 		if (action.text != null && current != null) {
 			log("ui text " + action.text.length() + " chars on " + current.getClass().getName());
 			try {
@@ -2805,6 +3156,7 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
 			return;
@@ -2832,6 +3184,10 @@ public final class Oracle {
 					x = left + target.x + 8;
 					y = top + target.y + 8;
 				}
+				if (action.mouse.equals("move")) {
+					moveCursor(mc, x, y);
+					return;
+				}
 				MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, modifiers));
 				switch (action.mouse) {
 					case "press" -> screen.mouseClicked(event, action.doubleClick);
@@ -2852,6 +3208,39 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
+	 * The window handle accessor is looked up by name so a rename does not stop the other scenarios.
+	 */
+	static void moveCursor(Minecraft mc, double guiX, double guiY) {
+		try {
+			Object window = mc.getWindow();
+			double scale = mc.getWindow().getGuiScale();
+			// The pointer position the game reads each frame lives in its mouse handler (the headless
+			// pointer ignores glfwSetCursorPos), so set both.
+			Object handler = Minecraft.class.getField("mouseHandler").get(mc);
+			Field xpos = handler.getClass().getDeclaredField("xpos");
+			Field ypos = handler.getClass().getDeclaredField("ypos");
+			xpos.setAccessible(true);
+			ypos.setAccessible(true);
+			xpos.setDouble(handler, guiX * scale);
+			ypos.setDouble(handler, guiY * scale);
+			try {
+				long handle;
+				try {
+					handle = (Long) window.getClass().getMethod("handle").invoke(window);
+				} catch (NoSuchMethodException e) {
+					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+				}
+				org.lwjgl.glfw.GLFW.glfwSetCursorPos(handle, guiX * scale, guiY * scale);
+			} catch (ReflectiveOperationException ignored) {
+				// the handler fields are what counts
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot move the mouse", e);
+		}
+	}
+
 	private void openWindow(Minecraft mc, Scenario.Window window) {
 		ServerPlayer player = serverPlayer(mc);
 		player.openMenu(new SimpleMenuProvider((id, inventory, ignored) -> {
@@ -2868,8 +3257,11 @@ public final class Oracle {
 				case "enchanting" -> new EnchantmentMenu(id, inventory);
 				case "brewing" -> new BrewingStandMenu(id, inventory);
 				case "smithing" -> new SmithingMenu(id, inventory);
-				case "crafting" -> new CraftingMenu(id, inventory);
+				case "crafting" -> window.pos == null ? new CraftingMenu(id, inventory)
+						: new CraftingMenu(id, inventory, net.minecraft.world.inventory.ContainerLevelAccess.create(
+								player.level(), new BlockPos(window.pos[0], window.pos[1], window.pos[2])));
 				case "loom" -> new LoomMenu(id, inventory);
+				case "cartography" -> new net.minecraft.world.inventory.CartographyTableMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);
 			};
@@ -2878,6 +3270,9 @@ public final class Oracle {
 			}
 			if (window.heldItem) {
 				menu.getSlot(0).set(player.getMainHandItem().copy());
+			}
+			if (window.heldSlot != null) {
+				menu.getSlot(window.heldSlot).set(player.getMainHandItem().copy());
 			}
 			if (!window.data.isEmpty()) {
 				applyData(menu, window.kind, window.data);

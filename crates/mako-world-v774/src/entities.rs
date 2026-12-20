@@ -92,6 +92,8 @@ pub struct Entity {
     pub effects: FxHashMap<i32, MobEffect>,
     pub metadata: FxHashMap<u8, EntityDataValue>,
     pub equipment: FxHashMap<u8, Slot>,
+    /// How many teleports this entity has had: a teleport moves it without making it walk.
+    pub teleports: u32,
 }
 
 impl Entity {
@@ -129,6 +131,7 @@ impl EntityStore {
                 effects: FxHashMap::default(),
                 metadata: FxHashMap::default(),
                 equipment: FxHashMap::default(),
+                teleports: 0,
             },
         );
     }
@@ -225,6 +228,7 @@ impl EntityStore {
             p.pitch
         };
         e.on_ground = p.on_ground;
+        e.teleports = e.teleports.wrapping_add(1);
         true
     }
 
@@ -336,6 +340,10 @@ impl EntityStore {
             e.equipment.insert(*slot, item.clone());
         }
         true
+    }
+
+    pub fn get_mut(&mut self, id: i32) -> Option<&mut Entity> {
+        self.entities.get_mut(&id)
     }
 
     pub fn get(&self, id: i32) -> Option<&Entity> {

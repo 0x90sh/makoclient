@@ -1,0 +1,52 @@
+{
+ "name": "chat_say",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "events": [
+  {
+   "tick": 5,
+   "ui": {
+    "text": "/say hello"
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "key": 257
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "sent"
+  }
+ ]
+}

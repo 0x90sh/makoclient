@@ -1,0 +1,141 @@
+{
+  "harness_gamma": 0.5,
+ "name": "dinnerbone",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0",
+  "team remove blue",
+  "gamerule showDeathMessages true"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "tab": true,
+   "screenshot": "c"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "tab": true,
+   "screenshot": "d"
+  }
+ ],
+ "tab_state": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "gamerule showDeathMessages false",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk 3 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Dinnerbone\",CustomNameVisible:1b}",
+    "summon minecraft:pig 0.5 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Grumm\",CustomNameVisible:1b}",
+    "summon minecraft:armor_stand -2 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Dinnerbone\",CustomNameVisible:1b}",
+    "summon minecraft:cow 5.5 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],CustomName:\"Moo\",CustomNameVisible:1b}"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dinnerbone",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Grumm",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bravo",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Charlie",
+    "tag": "bot",
+    "hat": false
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Dinnerbone -3 4 4.5 180 0",
+    "tp Grumm -1 4 4.5 180 0",
+    "tp Bravo 1 4 4.5 180 0",
+    "tp Charlie 3 4 4.5 180 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "server_tab_list": {
+    "header": "Flipped",
+    "footer": ""
+   }
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "team add blue",
+    "team modify blue color aqua",
+    "team join blue Grumm"
+   ]
+  },
+  {
+   "tick": 36,
+   "server_fake_player": {
+    "name": "Dinnerbone",
+    "update": true,
+    "hat": false
+   }
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @a[tag=bot] 0 -60 300 0 0"
+   ]
+  }
+ ],
+ "entity_state": true
+}

@@ -1,0 +1,74 @@
+{
+ "name": "light_sky_day",
+ "start": {
+  "x": 8.5,
+  "y": 4.0,
+  "z": 9.0,
+  "yaw": 90.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -6
+   ],
+   "to": [
+    30,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -40,
+    8,
+    2
+   ],
+   "to": [
+    40,
+    8,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:pig 0.5 4 1.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 2.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 3.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 5.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 7.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 8.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 9.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 10.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 11.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 12.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 13.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 14.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 15.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}",
+    "summon minecraft:pig 0.5 4 16.5 {NoAI:1b,Silent:1b,Rotation:[270f,0f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "pigs"
+  }
+ ],
+ "harness_gamma": 0.5
+}

@@ -1,0 +1,238 @@
+{
+ "name": "01_swirl_level",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:speed 600 0 false"
+   ]
+  }
+ ],
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s00"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s02"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s03"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s04"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s05"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s06"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s07"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s08"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s09"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s10"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s11"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s12"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s13"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s14"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s15"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s16"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s17"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s18"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s19"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s20"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s21"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s22"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s23"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s24"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s25"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s26"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s27"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s28"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s29"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s30"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s31"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s32"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s33"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s34"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s35"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s36"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s37"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s38"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s39"
+  }
+ ]
+}

@@ -1,0 +1,436 @@
+{
+ "name": "top_stairs_sides_a",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    5,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    6,
+    3
+   ],
+   "to": [
+    0,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    3
+   ],
+   "to": [
+    -1,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    3
+   ],
+   "to": [
+    -1,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_stairs[facing=west,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    1,
+    6,
+    3
+   ],
+   "to": [
+    1,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    5,
+    3
+   ],
+   "to": [
+    1,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    0
+   ],
+   "to": [
+    -3,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    -1
+   ],
+   "to": [
+    -3,
+    6,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    -1
+   ],
+   "to": [
+    -3,
+    5,
+    -1
+   ],
+   "state": "minecraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    1
+   ],
+   "to": [
+    -3,
+    6,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    1
+   ],
+   "to": [
+    -3,
+    5,
+    1
+   ],
+   "state": "minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    0,
+    6,
+    -3
+   ],
+   "to": [
+    0,
+    6,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    6,
+    -3
+   ],
+   "to": [
+    1,
+    6,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    5,
+    -3
+   ],
+   "to": [
+    1,
+    5,
+    -3
+   ],
+   "state": "minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    -3
+   ],
+   "to": [
+    -1,
+    6,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    -3
+   ],
+   "to": [
+    -1,
+    5,
+    -3
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    6,
+    0
+   ],
+   "to": [
+    3,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    6,
+    1
+   ],
+   "to": [
+    3,
+    6,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    1
+   ],
+   "to": [
+    3,
+    5,
+    1
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    6,
+    -1
+   ],
+   "to": [
+    3,
+    6,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    -1
+   ],
+   "to": [
+    3,
+    5,
+    -1
+   ],
+   "state": "minecraft:oak_stairs[facing=west,half=top,shape=straight,waterlogged=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_stairs",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ],
+  [
+   -1,
+   5,
+   3
+  ],
+  [
+   1,
+   5,
+   3
+  ],
+  [
+   -3,
+   5,
+   0
+  ],
+  [
+   -3,
+   5,
+   -1
+  ],
+  [
+   -3,
+   5,
+   1
+  ],
+  [
+   0,
+   5,
+   -3
+  ],
+  [
+   1,
+   5,
+   -3
+  ],
+  [
+   -1,
+   5,
+   -3
+  ],
+  [
+   3,
+   5,
+   0
+  ],
+  [
+   3,
+   5,
+   1
+  ],
+  [
+   3,
+   5,
+   -1
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 90.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -180.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -180.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -180.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -90.0,
+   "pitch": -7.219
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -7.219
+  }
+ ]
+}
