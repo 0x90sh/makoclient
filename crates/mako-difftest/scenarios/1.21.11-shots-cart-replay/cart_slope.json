@@ -1,5 +1,5 @@
 {
- "name": "cart_slope_replay",
+ "name": "cart_slope",
  "harness_gamma": 0.5,
  "start": {
   "x": -1.5,
