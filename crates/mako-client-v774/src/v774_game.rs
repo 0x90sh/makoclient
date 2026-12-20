@@ -133,6 +133,8 @@ const ENTITY_EVENT_TOTEM: i8 = 35;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
+/// The "Operator Items Tab" option of the real client, off by default.
+const OPERATOR_ITEMS_TAB: bool = false;
 const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
@@ -613,6 +615,9 @@ pub struct Game {
     camera: Camera,
     /// Where the picture is taken from: the player's camera, or the F5 views behind or in front.
     view_cam: Camera,
+    /// Whether the camera the picture is taken from is in water (it is not the player's eye in
+    /// the F5 views).
+    view_in_water: bool,
     perspective: Perspective,
     view_boxes: Vec<mako_physics_v774::Aabb>,
     empty_slot: Slot,
@@ -701,6 +706,8 @@ pub struct Game {
     stand_shown: i64,
     /// The permission level the server sent for the player.
     op_level: i8,
+    /// The creative screen's tab, kept between openings (the real client keeps it too).
+    creative_memory: (Option<usize>, bool),
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -870,6 +877,7 @@ impl Game {
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_cam: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
+            view_in_water: false,
             perspective: Perspective::First,
             view_boxes: Vec::new(),
             empty_slot: Slot::empty(),
@@ -947,6 +955,7 @@ impl Game {
             loom_flags: u64::MAX,
             stand_shown: -2,
             op_level: 0,
+            creative_memory: (Some(0), false),
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -3111,7 +3120,16 @@ impl Game {
         self.local.set_in_rain(raining);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
-        self.local.advance(dt, input, &collider, &mut self.outgoing);
+        #[cfg(feature = "dev")]
+        let held = self
+            .shots
+            .as_ref()
+            .is_some_and(|shots| shots.holds_player());
+        #[cfg(not(feature = "dev"))]
+        let held = false;
+        if !held {
+            self.local.advance(dt, input, &collider, &mut self.outgoing);
+        }
         self.open_book_editor_if_used();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at[0], at[1], at[2]);
@@ -3258,6 +3276,7 @@ impl Game {
     /// view for the F5 views. The player's camera, movement and packets do not change.
     fn update_view(&mut self) {
         self.view_cam = self.camera;
+        self.view_in_water = self.local.eyes_in_water();
         if self.perspective.is_first() || !self.in_world_view() {
             return;
         }
@@ -3274,6 +3293,7 @@ impl Game {
             &mut self.view_boxes,
         );
         self.view_cam.set_eye(DVec3::from_array(view.eye));
+        self.view_in_water = crate::v774_view::point_in_water(&collider.0, view.eye);
         self.view_cam.yaw = (180.0 - view.yaw).to_radians();
         self.view_cam.pitch = (-view.pitch)
             .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
@@ -3332,7 +3352,7 @@ impl Game {
         let hand_visible =
             self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
-        let eyes_in_water = self.in_world_view() && self.local.eyes_in_water();
+        let eyes_in_water = self.in_world_view() && self.view_in_water;
         let water_view = eyes_in_water.then(|| {
             let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
             let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
@@ -3834,7 +3854,14 @@ impl Game {
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 match name.split_once('|') {
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        banner_item_icon(banner_cache, item, layers, read)
+                        match layers.strip_prefix("tint:") {
+                            Some(hex) => crate::v774_icons::build_icon_tinted(
+                                read,
+                                item,
+                                u32::from_str_radix(hex, 16).ok(),
+                            ),
+                            None => banner_item_icon(banner_cache, item, layers, read),
+                        }
                     }),
                     None => icon_cache.slot(name, &mut upload),
                 }
@@ -3861,7 +3888,7 @@ impl Game {
                     let items = &self.assets.items;
                     let carried = slot_icon(creative.cursor(), lookups, items, &mut resolve);
                     let grid = creative
-                        .grid_icons(&mut |id| item_icon(id, 1, lookups, items, &mut resolve));
+                        .grid_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
                     tab_icons = creative
                         .tab_icon_ids()
                         .into_iter()
@@ -4056,6 +4083,9 @@ impl Game {
                     self.debug.draw(ui, snapshot);
                 }
             }
+            if let Some(creative) = &self.creative {
+                self.creative_memory = creative.memory();
+            }
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
@@ -4130,6 +4160,41 @@ impl Game {
                             );
                         }
                     }
+                }
+            }
+            if self.inventory_open
+                && let Some(creative) = &self.creative
+                && let Some(stack) =
+                    creative.hovered_slot((self.cursor.0 / scale, self.cursor.1 / scale), ui.size())
+                && carried.is_empty()
+            {
+                let lines = crate::v774_tooltip::lines(
+                    &stack,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                );
+                let mut lines = lines;
+                if !lines.is_empty() {
+                    let tabs = creative
+                        .hovered_tabs((self.cursor.0 / scale, self.cursor.1 / scale), ui.size());
+                    for (at, name) in tabs.into_iter().enumerate() {
+                        lines.insert(
+                            (1 + at).min(lines.len()),
+                            crate::v774_tooltip::TooltipLine {
+                                text: name.to_string(),
+                                color: 0x5555ff,
+                                italic: false,
+                            },
+                        );
+                    }
+                    crate::v774_chat::draw_tooltip_spaced(
+                        ui,
+                        &crate::v774_tooltip::spans(lines),
+                        (self.cursor.0 / scale, self.cursor.1 / scale),
+                        10.0,
+                        2.0,
+                    );
                 }
             }
             if self.inventory_open && self.creative.is_none() {
@@ -4959,7 +5024,22 @@ impl Game {
         self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
-            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            // The real client lists the operator items tab only when its option (off by default)
+            // is on, even for operators (oracle run 50577188211, player with `op`).
+            creative.set_operator(OPERATOR_ITEMS_TAB && self.op_level >= OPERATOR_LEVEL);
+            creative.resolve_variants(&self.world.registries, &|slot| {
+                crate::v774_tooltip::lines(
+                    slot,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                )
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+            });
+            creative.remember(self.creative_memory);
             creative
         });
         self.set_grab(false);
@@ -5078,6 +5158,11 @@ impl Game {
             self.cursor = (x * scale, y * scale);
         }
         for (code, text) in frame.keys {
+            if self.inventory_open
+                && let Some(creative) = self.creative.as_mut().filter(|c| c.typing())
+            {
+                creative.key(code, text.as_deref());
+            }
             if self.server_screens.is_open() {
                 let out = self.server_screens.key(
                     code,
@@ -5166,6 +5251,15 @@ impl Game {
     #[cfg(feature = "dev")]
     fn save_harness_shot(&mut self, name: &str) {
         log::info!("shot {name}: dig progress {:?}", self.local.dig_progress());
+        log::info!(
+            "shot {name}: feet {:?} camera {:?} view {:?} yaw {:.1} pitch {:.1} eye {:.3}",
+            self.local.position(),
+            self.camera.eye().to_array(),
+            self.view_cam.eye().to_array(),
+            self.local.yaw(),
+            self.local.pitch(),
+            self.local.camera_eye().y - self.local.position()[1],
+        );
         log::info!(
             "shot {name}: {} entities in the world, {} named",
             self.world.entities.len(),
