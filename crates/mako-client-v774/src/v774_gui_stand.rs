@@ -115,7 +115,7 @@ pub fn render_with(
         return canvas.into_image();
     };
     let mut poses = mako_render::v774::mob_models::DEFAULT_STAND_POSES;
-    if let Some(a) = *ARMS.lock().unwrap() {
+    if let Some(a) = ARMS.lock().ok().and_then(|arms| *arms) {
         poses[3] = [a[0], a[1], a[2]];
         poses[2] = [a[3], a[4], a[5]];
     }

@@ -360,7 +360,7 @@ pub fn potion_color(
     contents: &mako_protocol::v774::slot::PotionContents,
     lookups: &RegistryLookups,
 ) -> u32 {
-    const WATER: u32 = 0x385d_c6;
+    const WATER: u32 = 0x385dc6;
     if let Some(color) = contents.custom_color {
         return color as u32 & 0xff_ffff;
     }

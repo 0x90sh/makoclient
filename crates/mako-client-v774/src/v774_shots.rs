@@ -1066,7 +1066,9 @@ impl Shots {
                     for (slot, value) in set.iter_mut().zip(angles) {
                         *slot = value.as_f64().unwrap_or(0.0) as f32;
                     }
-                    *crate::v774_gui_stand::ARMS.lock().unwrap() = Some(set);
+                    if let Ok(mut arms) = crate::v774_gui_stand::ARMS.lock() {
+                        *arms = Some(set);
+                    }
                 }
                 // Entity animation follows harness ticks, not the wall clock (slow frames do not
                 // push an animation phase ahead).
