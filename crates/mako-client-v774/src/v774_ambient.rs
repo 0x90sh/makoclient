@@ -31,6 +31,19 @@ const PALE_OAK: u8 = 12;
 const OAK: u8 = 13;
 const END_ROD: u8 = 14;
 const LAVA: u8 = 15;
+/// Wall torches by the way they face (north, south, west, east).
+const WALL_N: u8 = 16;
+const WALL_S: u8 = 17;
+const WALL_W: u8 = 18;
+const WALL_E: u8 = 19;
+const REDSTONE: u8 = 20;
+/// The tip of a stalactite.
+const TIP: u8 = 21;
+const ID_DUST: i32 = 14;
+const ID_DRIP_WATER: i32 = 95;
+const ID_DRIP_LAVA: i32 = 93;
+const WATER: u8 = 1;
+const LAVA_SOURCE: u8 = 2;
 
 const ID_BUBBLE_UP: i32 = 72;
 const ID_CURRENT_DOWN: i32 = 71;
@@ -57,6 +70,8 @@ const BUSH_RATE: f64 = 0.053;
 const CAMPFIRE_RATE: f64 = 0.31;
 /// A torch's flame and smoke a tick close by; it falls off with the distance (`falloff`).
 const TORCH_RATE: f64 = 0.15;
+const REDSTONE_RATE: f64 = 0.22;
+const TIP_RATE: f64 = 0.0021;
 const PORTAL_RATE: f64 = 0.152;
 /// Sections scanned a tick, and the reach of the scan in sections sideways and up and down.
 const PER_TICK: usize = 2;
@@ -71,6 +86,7 @@ const RANGE_SQUARED: f64 = 32.0 * 32.0;
 #[derive(Default)]
 pub struct Ambient {
     classes: Vec<u8>,
+    fluids: Vec<u8>,
     ready: bool,
     list: Vec<([i32; 3], u8)>,
     cursor: usize,
@@ -84,6 +100,13 @@ impl Ambient {
 
     fn classify(&mut self, registry: &BlockRegistry) {
         self.ready = true;
+        self.fluids = (0..registry.state_count())
+            .map(|id| match registry.short_name(id as u32) {
+                Some("water") if registry.property(id as u32, "level") == Some("0") => WATER,
+                Some("lava") if registry.property(id as u32, "level") == Some("0") => LAVA_SOURCE,
+                _ => NONE,
+            })
+            .collect();
         self.classes = (0..registry.state_count())
             .map(|id| {
                 let id = id as u32;
@@ -102,6 +125,22 @@ impl Ambient {
                         CAMPFIRE
                     }
                     Some("torch") => TORCH,
+                    Some("wall_torch") => match registry.property(id, "facing") {
+                        Some("north") => WALL_N,
+                        Some("south") => WALL_S,
+                        Some("west") => WALL_W,
+                        Some("east") => WALL_E,
+                        _ => NONE,
+                    },
+                    Some("redstone_torch") if registry.property(id, "lit") == Some("true") => {
+                        REDSTONE
+                    }
+                    Some("pointed_dripstone")
+                        if registry.property(id, "vertical_direction") == Some("down")
+                            && registry.property(id, "thickness") == Some("tip") =>
+                    {
+                        TIP
+                    }
                     Some("soul_torch") => SOUL_TORCH,
                     Some(name)
                         if (name == "candle" || name.ends_with("_candle"))
@@ -126,6 +165,10 @@ impl Ambient {
                 }
             })
             .collect();
+    }
+
+    fn fluid(&self, state: u32) -> u8 {
+        self.fluids.get(state as usize).copied().unwrap_or(NONE)
     }
 
     fn air(&self, state: u32) -> bool {
@@ -241,18 +284,72 @@ impl Ambient {
                         effects.spawn_id(ID_LAVA, [x + 0.5, y + 0.5, z + 0.5], [0.0; 3]);
                     }
                 }
-                TORCH | SOUL_TORCH => {
+                TORCH | SOUL_TORCH | WALL_N | WALL_S | WALL_W | WALL_E => {
                     let rate = TORCH_RATE * falloff(d[0], d[1], d[2]);
-                    let flame = if class == TORCH {
-                        ID_FLAME
-                    } else {
+                    let flame = if class == SOUL_TORCH {
                         ID_SOUL_FIRE_FLAME
+                    } else {
+                        ID_FLAME
                     };
+                    // A wall torch burns 0.27 toward its wall and a little higher.
+                    let (dx, dy, dz) = match class {
+                        WALL_N => (0.0, 0.92, 0.27),
+                        WALL_S => (0.0, 0.92, -0.27),
+                        WALL_W => (0.27, 0.92, 0.0),
+                        WALL_E => (-0.27, 0.92, 0.0),
+                        _ => (0.0, 0.7, 0.0),
+                    };
+                    let pos = [x + 0.5 + dx, y + dy, z + 0.5 + dz];
                     if effects.roll(rate) {
-                        effects.spawn_id(flame, [x + 0.5, y + 0.7, z + 0.5], [0.0; 3]);
+                        effects.spawn_id(flame, pos, [0.0; 3]);
                     }
                     if effects.roll(rate) {
-                        effects.spawn_id(ID_SMOKE, [x + 0.5, y + 0.7, z + 0.5], [0.0; 3]);
+                        effects.spawn_id(ID_SMOKE, pos, [0.0; 3]);
+                    }
+                }
+                REDSTONE => {
+                    if effects.roll(REDSTONE_RATE * falloff(d[0], d[1], d[2])) {
+                        let (a, b, c) = (effects.signed(), effects.unit(), effects.signed());
+                        effects.spawn_id_with(
+                            ID_DUST,
+                            [x + 0.5 + a * 0.1, y + 0.6 + b * 0.36, z + 0.5 + c * 0.1],
+                            [0.0; 3],
+                            &ParticleData::Dust {
+                                color: 0xFF0000,
+                                scale: 1.0,
+                            },
+                        );
+                    }
+                }
+                TIP => {
+                    // The stalactite drips when a source of water or lava sits above the block
+                    // it hangs from (the drip's place on the tip is the same every time).
+                    let mut top = at[1] + 1;
+                    let mut guard = 0;
+                    while guard < 8
+                        && world
+                            .block(at[0], top, at[2])
+                            .is_some_and(|state| self.class(state) == TIP)
+                    {
+                        top += 1;
+                        guard += 1;
+                    }
+                    let fluid = world
+                        .block(at[0], top + 1, at[2])
+                        .map_or(NONE, |state| self.fluid(state));
+                    if fluid != NONE && effects.roll(TIP_RATE) {
+                        let hx = hash01(at[0], at[1], at[2]);
+                        let hz = hash01(at[2], at[1], at[0]);
+                        let id = if fluid == WATER {
+                            ID_DRIP_WATER
+                        } else {
+                            ID_DRIP_LAVA
+                        };
+                        effects.spawn_id(
+                            id,
+                            [x + 0.38 + 0.24 * hx, y + 0.25, z + 0.38 + 0.24 * hz],
+                            [0.0; 3],
+                        );
                     }
                 }
                 CANDLE => {
@@ -353,6 +450,17 @@ fn falloff(dx: f64, dy: f64, dz: f64) -> f64 {
     (-d / 9.0).exp() * ((24.0 - d) / 6.0).clamp(0.0, 1.0)
 }
 
+/// A fixed number in 0..1 from a block position.
+fn hash01(a: i32, b: i32, c: i32) -> f64 {
+    let mut h = (a as u32).wrapping_mul(0x9E37_79B1)
+        ^ (b as u32).wrapping_mul(0x85EB_CA77)
+        ^ (c as u32).wrapping_mul(0xC2B2_AE3D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    f64::from(h & 0xFFFF) / 65536.0
+}
+
 /// Whether `time` of day (ticks) is night for the firefly bush.
 pub fn is_night(time: f64) -> bool {
     let t = time.rem_euclid(24000.0);
@@ -391,7 +499,9 @@ mod tests {
             {"id": 11, "properties": {"lit": "false"}}]},
         "minecraft:spore_blossom": {"states": [{"id": 12, "default": true}]},
         "minecraft:cherry_leaves": {"states": [{"id": 13, "default": true}]},
-        "minecraft:end_rod": {"states": [{"id": 14, "default": true}]}
+        "minecraft:end_rod": {"states": [{"id": 14, "default": true}]},
+        "minecraft:wall_torch": {"states": [{"id": 15, "default": true, "properties": {"facing": "north"}}]},
+        "minecraft:redstone_torch": {"states": [{"id": 16, "default": true, "properties": {"lit": "true"}}]}
     }"#;
 
     /// Particles a single block of `state` asks for per tick over `ticks` ticks, at night.
@@ -440,6 +550,8 @@ mod tests {
             (10, 0.048, 0.012),
             (13, 0.002, 0.001),
             (14, 0.0013, 0.001),
+            (15, 2.0 * 0.15 * (-5.66f64 / 9.0).exp(), 0.03),
+            (16, 0.22 * (-5.66f64 / 9.0).exp(), 0.03),
         ];
         for (state, want, tolerance) in cases {
             let got = rate(state, 20000);
