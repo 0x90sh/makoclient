@@ -991,13 +991,10 @@ const DRAGON_BOXES: [DragonBox; 7] = [
 ];
 const DRAGON_JAW_PIVOT: [f32; 3] = [0.0, 4.0, -8.0];
 
-/// The faces of a dragon head block in block pixels with texture coordinates in pixels of the
-/// 256 by 256 texture; `jaw` is how far the jaw is open in radians.
-pub fn dragon_head_quads(
-    skull: Skull,
-    properties: &[(Box<str>, Box<str>)],
-    jaw: f32,
-) -> Vec<ShapeQuad> {
+/// The faces of the dragon head in the head frame, not turned (see [`worn_skull_quads`]), with
+/// texture coordinates in pixels of the 256 by 256 texture; `jaw` is how far the jaw is open in
+/// radians.
+pub fn worn_dragon_quads(jaw: f32) -> Vec<ShapeQuad> {
     let (sin, cos) = jaw.sin_cos();
     let mut quads = Vec::with_capacity(DRAGON_BOXES.len() * 6);
     for part in &DRAGON_BOXES {
@@ -1034,7 +1031,16 @@ pub fn dragon_head_quads(
         }
         quads.extend(boxed);
     }
-    let quads = place(quads, DRAGON_SCALE, [8.0, DRAGON_LIFT, 8.0]);
+    place(quads, DRAGON_SCALE, [8.0, DRAGON_LIFT, 8.0])
+}
+
+/// The faces of a dragon head block in block pixels, turned like the block.
+pub fn dragon_head_quads(
+    skull: Skull,
+    properties: &[(Box<str>, Box<str>)],
+    jaw: f32,
+) -> Vec<ShapeQuad> {
+    let quads = worn_dragon_quads(jaw);
     if skull.wall {
         let facing = properties
             .iter()
@@ -1051,11 +1057,10 @@ pub fn dragon_head_quads(
     }
 }
 
-fn skull_quads(
-    skull: Skull,
-    properties: &[(Box<str>, Box<str>)],
-    hat: bool,
-) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
+/// The faces of a skull's model in the head frame (y up, front at plus z, a block's 16 pixels),
+/// not turned: the box, the piglin's parts and the hat layer. A head worn in the head slot of a
+/// mob or armor stand is drawn from these (`player_head_quads` and the block pass turn them).
+pub fn worn_skull_quads(skull: Skull, hat: bool) -> Vec<ShapeQuad> {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
     let mut quads = model_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
     if skull.wide {
@@ -1074,6 +1079,15 @@ fn skull_quads(
         }
         quads.extend(layer);
     }
+    quads
+}
+
+fn skull_quads(
+    skull: Skull,
+    properties: &[(Box<str>, Box<str>)],
+    hat: bool,
+) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
+    let quads = worn_skull_quads(skull, hat);
     if skull.wall {
         let facing = properties
             .iter()

@@ -1,0 +1,249 @@
+{
+ "name": "block_emitters",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    4
+   ],
+   "to": [
+    -12,
+    4,
+    4
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    4
+   ],
+   "to": [
+    -6,
+    4,
+    4
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    6,
+    4,
+    4
+   ],
+   "to": [
+    6,
+    4,
+    4
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    12,
+    4,
+    4
+   ],
+   "to": [
+    12,
+    4,
+    4
+   ],
+   "state": "minecraft:candle[lit=true]"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    10
+   ],
+   "to": [
+    -12,
+    4,
+    10
+   ],
+   "state": "minecraft:redstone_torch"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    10
+   ],
+   "to": [
+    -6,
+    4,
+    10
+   ],
+   "state": "minecraft:end_rod"
+  },
+  {
+   "from": [
+    0,
+    3,
+    10
+   ],
+   "to": [
+    0,
+    3,
+    10
+   ],
+   "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    6,
+    4,
+    10
+   ],
+   "to": [
+    6,
+    4,
+    10
+   ],
+   "state": "minecraft:nether_portal[axis=x]"
+  },
+  {
+   "from": [
+    12,
+    4,
+    10
+   ],
+   "to": [
+    12,
+    4,
+    10
+   ],
+   "state": "minecraft:magma_block"
+  },
+  {
+   "from": [
+    -12,
+    8,
+    16
+   ],
+   "to": [
+    -12,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    7,
+    16
+   ],
+   "to": [
+    -12,
+    7,
+    16
+   ],
+   "state": "minecraft:spore_blossom"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    16
+   ],
+   "to": [
+    -6,
+    8,
+    16
+   ],
+   "state": "minecraft:cherry_leaves"
+  },
+  {
+   "from": [
+    0,
+    8,
+    16
+   ],
+   "to": [
+    0,
+    8,
+    16
+   ],
+   "state": "minecraft:pale_oak_leaves"
+  },
+  {
+   "from": [
+    6,
+    8,
+    16
+   ],
+   "to": [
+    6,
+    8,
+    16
+   ],
+   "state": "minecraft:oak_leaves"
+  },
+  {
+   "from": [
+    12,
+    4,
+    16
+   ],
+   "to": [
+    12,
+    4,
+    16
+   ],
+   "state": "minecraft:furnace[lit=true]"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set midnight"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 500,
+   "keys": ""
+  }
+ ]
+}

@@ -180,6 +180,7 @@ impl Pause {
             "language" => OptionsPage::Language,
             "controls" => OptionsPage::Controls,
             "keybinds" => OptionsPage::KeyBinds,
+            "credits" => OptionsPage::Credits,
             _ => return,
         };
         self.page = Page::Options;
@@ -497,7 +498,7 @@ impl Pause {
                     events: None,
                 };
                 // The real tooltip sits under the tab bar, not beside the cursor (frame `83_stats_a`).
-                crate::v774_chat::draw_tooltip(ui, &[vec![span]], (cursor.0 - 5.0, 36.0));
+                crate::v774_chat::draw_tooltip(ui, &[vec![span]], (cursor.0, 40.0));
             }
         }
     }
