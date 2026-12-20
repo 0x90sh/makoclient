@@ -3843,6 +3843,14 @@ impl Game {
             }
             self.assets.icons.begin_frame();
             let renderer = &gfx.renderer;
+            if self.pause.is_open() {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                self.pause.resolve_roll_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             if let Some(screen) = &mut self.pack_screen {
                 let icons = &mut self.assets.icons;
                 let mut upload =

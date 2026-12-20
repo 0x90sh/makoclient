@@ -799,20 +799,21 @@ impl Shots {
             let menu = event["ui"]["open"]
                 .as_str()
                 .filter(|name| {
-                    matches!(
-                        *name,
-                        "pause"
-                            | "options"
-                            | "options_online"
-                            | "chat_options"
-                            | "language"
-                            | "controls"
-                            | "keybinds"
-                            | "credits"
-                            | "packs"
-                            | "packs_prog"
-                            | "advancements"
-                    )
+                    name.starts_with("credits_roll_")
+                        || matches!(
+                            *name,
+                            "pause"
+                                | "options"
+                                | "options_online"
+                                | "chat_options"
+                                | "language"
+                                | "controls"
+                                | "keybinds"
+                                | "credits"
+                                | "packs"
+                                | "packs_prog"
+                                | "advancements"
+                        )
                 })
                 .map(str::to_string)
                 .or_else(|| {

@@ -81,6 +81,8 @@ pub enum Page {
     Accessibility,
     /// Credits & Attribution: three buttons (real frame `credits_screen`).
     Credits,
+    /// The credits roll behind the Credits button (no widgets; Esc goes back).
+    Roll,
 }
 
 impl Page {
@@ -98,7 +100,7 @@ impl Page {
             Self::Font => ("options.font.title", "Font Settings"),
             Self::Chat => ("options.chat.title", "Chat Settings"),
             Self::Accessibility => ("options.accessibility.title", "Accessibility Settings"),
-            Self::Credits => (
+            Self::Credits | Self::Roll => (
                 "credits_and_attribution.screen.title",
                 "Credits and Attribution",
             ),
@@ -120,7 +122,7 @@ impl Page {
             Self::Font => ("options.font", "Font Settings..."),
             Self::Chat => ("options.chat", "Chat Settings..."),
             Self::Accessibility => ("options.accessibility", "Accessibility Settings..."),
-            Self::Credits => (
+            Self::Credits | Self::Roll => (
                 "options.credits_and_attribution",
                 "Credits & Attribution...",
             ),
@@ -132,6 +134,7 @@ impl Page {
             Self::Options => None,
             Self::Mouse | Self::KeyBinds => Some(Self::Controls),
             Self::Font => Some(Self::Language),
+            Self::Roll => Some(Self::Credits),
             _ => Some(Self::Options),
         }
     }
@@ -149,7 +152,7 @@ impl Page {
             Self::Chat => CHAT,
             Self::Accessibility => ACCESSIBILITY,
             Self::Credits => CREDITS,
-            Self::KeyBinds | Self::Language => &[],
+            Self::KeyBinds | Self::Language | Self::Roll => &[],
         }
     }
 }
@@ -1271,6 +1274,8 @@ pub struct OptionsScreen {
     center_language: bool,
     /// 0 peaceful to 3 hard, from the server's Change Difficulty.
     difficulty: u8,
+    /// The credits roll while the Roll page is open.
+    roll: Option<crate::v774_credits::CreditsRoll>,
 }
 
 impl Default for OptionsScreen {
@@ -1288,6 +1293,7 @@ impl Default for OptionsScreen {
             singleplayer: false,
             center_language: false,
             difficulty: 2,
+            roll: None,
         }
     }
 }
@@ -1396,7 +1402,30 @@ impl OptionsScreen {
                     .position(|(code, _)| code.eq_ignore_ascii_case(&current));
                 self.center_language = true;
             }
-            _ => {}
+            Page::Roll => self.roll = Some(crate::v774_credits::CreditsRoll::open()),
+            _ => self.roll = None,
+        }
+    }
+
+    /// The roll's logo pieces get their icon slots (called once a frame while the roll is open).
+    pub fn resolve_roll_icons(
+        &mut self,
+        resolve: &mut dyn FnMut(&str, &mako_assets::Image) -> Option<u16>,
+    ) {
+        if let Some(roll) = &mut self.roll {
+            roll.resolve_icons(resolve);
+        }
+    }
+
+    /// The credits roll is the open page.
+    pub fn rolling(&self) -> bool {
+        self.page == Page::Roll
+    }
+
+    /// The shot harness: where the roll is, in GUI pixels.
+    pub fn set_roll_scroll(&mut self, scroll: f32) {
+        if let Some(roll) = &mut self.roll {
+            roll.set_scroll(scroll);
         }
     }
 
@@ -1477,6 +1506,7 @@ impl OptionsScreen {
         let left = Rect::new(x - 154.0, y, HALF_W, BUTTON_H);
         let right = Rect::new(x + 4.0, y, HALF_W, BUTTON_H);
         match self.page {
+            Page::Roll => [None, None],
             Page::KeyBinds => [Some((Hit::ResetKeys, left)), Some((Hit::Done, right))],
             Page::Language => [Some((Hit::FontSettings, left)), Some((Hit::Done, right))],
             _ => [
@@ -1593,6 +1623,10 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
+            Hit::Item(Item::Plain(key, _), _) if key.ends_with(".credits") => {
+                self.open(Page::Roll, options);
+                Outcome::None
+            }
             Hit::Item(Item::Plain(key, _), _) if key.ends_with(".attribution") => {
                 Outcome::OpenUrl(ATTRIBUTION_URL)
             }
@@ -1700,6 +1734,12 @@ impl OptionsScreen {
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
         let (w, h) = ui.size();
+        if self.page == Page::Roll {
+            if let Some(roll) = &mut self.roll {
+                roll.draw(ui, std::time::Instant::now());
+            }
+            return;
+        }
         let x = (w / 2.0).floor();
         let (top, bottom) = list_bounds(self.page, h);
         let max = self.max_scroll(h);

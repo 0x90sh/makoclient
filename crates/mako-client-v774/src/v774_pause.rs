@@ -181,6 +181,14 @@ impl Pause {
     /// `controls`, `keybinds`) straight from the pause menu; `pause` stays on the main page.
     #[cfg(feature = "dev")]
     pub fn open_page_for_shot(&mut self, name: &str, options: &GameOptions) {
+        if let Some(scroll) = name.strip_prefix("credits_roll_") {
+            // The credits roll rolled `scroll` GUI pixels (the real frames are taken at known ticks).
+            self.page = Page::Options;
+            self.options.open(OptionsPage::Roll, options);
+            self.options
+                .set_roll_scroll(scroll.parse::<f32>().unwrap_or(0.0));
+            return;
+        }
         let page = match name {
             "options" => OptionsPage::Options,
             "chat_options" => OptionsPage::Chat,
@@ -192,6 +200,16 @@ impl Pause {
         };
         self.page = Page::Options;
         self.options.open(page, options);
+    }
+
+    /// The credits roll's logo pieces get their icon slots (once a frame while it is open).
+    pub fn resolve_roll_icons(
+        &mut self,
+        resolve: &mut dyn FnMut(&str, &mako_assets::Image) -> Option<u16>,
+    ) {
+        if self.options.rolling() {
+            self.options.resolve_roll_icons(resolve);
+        }
     }
 
     pub fn close(&mut self) {
