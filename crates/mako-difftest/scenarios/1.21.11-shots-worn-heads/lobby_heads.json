@@ -1,0 +1,72 @@
+{
+ "name": "lobby_heads",
+ "start": {
+  "x": 3.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -8.0,
+  "pitch": 6.0
+ },
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    16,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set day",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:armor_stand -3 4 10 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:player_head\",components:{\"minecraft:profile\":{texture:\"minecraft:entity/player/wide/kai\"}}}},attributes:[{id:\"minecraft:scale\",base:3.0d}]}",
+    "summon minecraft:armor_stand 1.5 4 10 {NoAI:1b,Silent:1b,Rotation:[160f,0f],NoBasePlate:1b,equipment:{head:{id:\"minecraft:player_head\",components:{\"minecraft:profile\":{texture:\"minecraft:entity/player/wide/kai\"}}}},attributes:[{id:\"minecraft:scale\",base:4.0d}]}",
+    "summon minecraft:item_display 6.5 6 8 {item:{id:\"minecraft:player_head\"},item_display:\"head\",transformation:{translation:[0f,0f,0f],scale:[3f,3f,3f],left_rotation:[0f,1f,0f,0f],right_rotation:[0f,0f,0f,1f]}}",
+    "setblock 10 4 6 minecraft:player_head[rotation=8]{profile:{texture:\"minecraft:entity/player/wide/kai\"}}",
+    "setblock 11 4 6 minecraft:player_head[rotation=8]",
+    "setblock 9 4 6 minecraft:zombie_head[rotation=8]"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "time set midnight"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "time set day"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ]
+}
