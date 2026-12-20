@@ -46,6 +46,7 @@ kb-tnt 19
 kb-wind-charge 19
 ladder 19
 lava 16
+lava-shaft 20
 look-around 14
 packed-ice 15
 pillar 13
@@ -55,6 +56,7 @@ place-slab-side 15
 place-sneak-chest 11
 powder-snow 20
 respawn-death 25
+ride-boat 20
 ride-horse 25
 ride-horse-gallop 20
 ride-horse-jump 29
