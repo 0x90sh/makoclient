@@ -186,9 +186,14 @@ public final class Oracle {
 	private Vec3 motionHead;
 	private int interactionSequence;
 	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
-	/** Shots asked for whose file has not been collected yet, oldest first (1 tick steps ask faster than the game writes). */
-	private final java.util.ArrayDeque<String> pendingShots = new java.util.ArrayDeque<>();
-	private Set<String> shotsBefore;
+	/**
+	 * Shots asked for whose file has not been collected yet, by name. Each one is grabbed into its own
+	 * game directory: the game names files after the millisecond and an asynchronous save does not see
+	 * a file of the same name that is still being written, so shots of 1 tick steps (a few ms apart)
+	 * overwrote each other and only a handful of 24 survived.
+	 */
+	private final LinkedHashMap<String, File> pendingShots = new LinkedHashMap<>();
+	private int shotCounter;
 	private int shotWait;
 
 	public static Oracle get() {
@@ -411,7 +416,7 @@ public final class Oracle {
 					if (pendingShots.isEmpty()) {
 						finishScenario(mc);
 					} else if (++shotWait > 200) {
-						fail(mc, "screenshot " + pendingShots.peek() + " was not saved");
+						fail(mc, "screenshot " + pendingShots.keySet().iterator().next() + " was not saved");
 					}
 					break;
 				}
@@ -645,13 +650,9 @@ public final class Oracle {
 
 	/** Asks the game to save its current frame with its normal screenshot function. */
 	private void takeShot(Minecraft mc, String name) {
-		File dir = new File(mc.gameDirectory, "screenshots");
-		if (pendingShots.isEmpty()) {
-			// Files of shots still in flight must stay new, so the list is only taken when none is.
-			shotsBefore = pngNames(dir);
-		}
-		pendingShots.add(name);
-		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
+		File own = new File(mc.gameDirectory, "oracle-shots/" + (shotCounter++));
+		pendingShots.put(name, own);
+		Screenshot.grab(own, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
 		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
 	}
@@ -798,43 +799,22 @@ public final class Oracle {
 
 	/** Moves the file the game wrote (it saves on another thread, under a timestamp name) into the output folder. */
 	private void collectShot(Minecraft mc) {
-		if (pendingShots.isEmpty()) {
-			return;
-		}
-		File dir = new File(mc.gameDirectory, "screenshots");
-		// The game names files after the second and numbers repeats, so name order is request order.
-		java.util.List<String> fresh = new ArrayList<>();
-		for (String name : pngNames(dir)) {
-			if (!shotsBefore.contains(name)) {
-				fresh.add(name);
+		java.util.Iterator<Map.Entry<String, File>> it = pendingShots.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<String, File> shot = it.next();
+			File dir = new File(shot.getValue(), "screenshots");
+			for (String name : pngNames(dir)) {
+				File to = new File(new File(outDir, "screenshots"), shot.getKey() + ".png");
+				to.getParentFile().mkdirs();
+				try {
+					Files.move(new File(dir, name).toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				} catch (IOException e) {
+					continue;
+				}
+				it.remove();
+				break;
 			}
 		}
-		fresh.sort((a, b) -> {
-			String baseA = a.replaceAll("(_\\d+)?\\.png$", "");
-			String baseB = b.replaceAll("(_\\d+)?\\.png$", "");
-			int byBase = baseA.compareTo(baseB);
-			return byBase != 0 ? byBase : Integer.compare(repeatOf(a), repeatOf(b));
-		});
-		for (String name : fresh) {
-			if (pendingShots.isEmpty()) {
-				return;
-			}
-			File from = new File(dir, name);
-			File to = new File(new File(outDir, "screenshots"), pendingShots.peek() + ".png");
-			to.getParentFile().mkdirs();
-			try {
-				Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			} catch (IOException e) {
-				continue;
-			}
-			pendingShots.poll();
-		}
-	}
-
-	/** The number the game adds to a screenshot name taken in the same second (0 for the first). */
-	private static int repeatOf(String name) {
-		java.util.regex.Matcher m = java.util.regex.Pattern.compile("_(\\d+)\\.png$").matcher(name);
-		return m.find() ? Integer.parseInt(m.group(1)) : 0;
 	}
 
 	private static Set<String> pngNames(File dir) {
