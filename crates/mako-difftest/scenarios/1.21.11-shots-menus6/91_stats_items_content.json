@@ -1,0 +1,116 @@
+{
+ "name": "91_stats_items_content",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  },
+  {
+   "tick": 20,
+   "harness_statistics": [
+    [
+     "broken",
+     "minecraft:wooden_pickaxe",
+     2
+    ],
+    [
+     "used",
+     "minecraft:wooden_pickaxe",
+     40
+    ],
+    [
+     "crafted",
+     "minecraft:stick",
+     8
+    ],
+    [
+     "picked_up",
+     "minecraft:cobblestone",
+     24
+    ],
+    [
+     "mined",
+     "minecraft:stone",
+     24
+    ],
+    [
+     "crafted",
+     "minecraft:crafting_table",
+     2
+    ],
+    [
+     "mined",
+     "minecraft:dirt",
+     14
+    ],
+    [
+     "dropped",
+     "minecraft:dirt",
+     4
+    ]
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 1,
+    "y": 12
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "general"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "tab"
+  }
+ ]
+}

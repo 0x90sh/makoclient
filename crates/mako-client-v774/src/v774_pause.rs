@@ -5,7 +5,7 @@
 //
 // Layout follows the vanilla game menu: 200 x 20 buttons in a centred column.
 
-use mako_render::{Ui, Weight, rgba};
+use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
@@ -99,6 +99,58 @@ pub struct Pause {
     /// The statistics of the last Award Statistics: `None` while they are still on the way.
     stats: Option<Vec<(String, String)>>,
     stats_scroll: f32,
+    /// The Statistics tab shown: 0 General, 1 Items, 2 Mobs.
+    stats_tab: usize,
+    /// Items with any statistic, in registry order; the Items tab is on when there are some.
+    stat_items: Vec<ItemView>,
+    /// Mobs killed or killed by, in registry order; the Mobs tab is on when there are some.
+    stat_mobs: Vec<MobView>,
+}
+
+/// An item row of the Items tab as drawn.
+#[derive(Debug)]
+struct ItemView {
+    /// `minecraft:stone`, to find its icon.
+    full_name: String,
+    /// Mined, broken, crafted, used, picked up, dropped: "-" for a mined count of a non-block.
+    cells: [String; 6],
+    slot: Option<u16>,
+    resolved: bool,
+}
+
+/// A mob entry of the Mobs tab as drawn: the name and the two sentences.
+#[derive(Debug)]
+struct MobView {
+    title: String,
+    killed: String,
+    killed_by: String,
+}
+
+/// One item's statistics from an Award Statistics packet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemStat {
+    /// The item or block name without `minecraft:`.
+    pub name: String,
+    /// The item is a block (its mined count shows a number, not "-").
+    pub is_block: bool,
+    /// Mined, broken, crafted, used, picked up, dropped.
+    pub values: [i32; 6],
+}
+
+/// One entity type's statistics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MobStat {
+    pub name: String,
+    pub killed: i32,
+    pub killed_by: i32,
+}
+
+/// Everything an Award Statistics packet fills the three tabs with.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct StatsData {
+    pub general: Vec<StatRow>,
+    pub items: Vec<ItemStat>,
+    pub mobs: Vec<MobStat>,
 }
 
 /// One line of the General statistics: the `minecraft:custom_stat` name and its value.
@@ -147,8 +199,9 @@ impl Pause {
     }
 
     /// The numbers of an Award Statistics packet for the Statistics screen.
-    pub fn set_statistics(&mut self, rows: &[StatRow]) {
-        let mut lines: Vec<(String, String)> = rows
+    pub fn set_statistics(&mut self, data: &StatsData) {
+        let mut lines: Vec<(String, String)> = data
+            .general
             .iter()
             .map(|row| {
                 let key = format!("stat.minecraft.{}", row.name);
@@ -160,6 +213,86 @@ impl Pause {
         lines.sort();
         self.stats = Some(lines);
         self.stats_scroll = 0.0;
+        self.stat_items = data
+            .items
+            .iter()
+            .map(|item| ItemView {
+                full_name: format!("minecraft:{}", item.name),
+                cells: std::array::from_fn(|column| {
+                    if column == 0 && !item.is_block {
+                        "-".to_string()
+                    } else {
+                        format_stat("", item.values[column])
+                    }
+                }),
+                slot: None,
+                resolved: false,
+            })
+            .collect();
+        self.stat_mobs = data
+            .mobs
+            .iter()
+            .map(|mob| {
+                let key = format!("entity.minecraft.{}", mob.name);
+                let fallback = mob.name.replace('_', " ");
+                let title = self.options.tr(&key, &fallback).to_string();
+                MobView {
+                    killed: self.mob_line("killed", mob.killed, &title),
+                    killed_by: self.mob_line("killed_by", mob.killed_by, &title),
+                    title,
+                }
+            })
+            .collect();
+        if !self.stats_tab_enabled(self.stats_tab) {
+            self.stats_tab = 0;
+        }
+    }
+
+    /// "You killed 6 Pig" or the none variant: `stat_type.minecraft.killed` takes the count and the
+    /// name, `killed_by` the name and the count.
+    fn mob_line(&self, kind: &str, count: i32, title: &str) -> String {
+        let (key, fallback) = match (kind, count > 0) {
+            ("killed", true) => ("stat_type.minecraft.killed", "You killed %s %s"),
+            ("killed", false) => (
+                "stat_type.minecraft.killed.none",
+                "You have never killed %s",
+            ),
+            (_, true) => ("stat_type.minecraft.killed_by", "%s killed you %s time(s)"),
+            (_, false) => (
+                "stat_type.minecraft.killed_by.none",
+                "You have never been killed by %s",
+            ),
+        };
+        let pattern = self.options.tr(key, fallback);
+        let number = count.to_string();
+        let mut out = String::new();
+        let args: &[&str] = match (kind == "killed", count > 0) {
+            (true, true) => &[&number, title],
+            (false, true) => &[title, &number],
+            (_, false) => &[title],
+        };
+        crate::v774_options::compose(&mut out, pattern, args);
+        out
+    }
+
+    /// Items and Mobs are on only while the player has statistics of that kind (real client).
+    fn stats_tab_enabled(&self, tab: usize) -> bool {
+        match tab {
+            1 => !self.stat_items.is_empty(),
+            2 => !self.stat_mobs.is_empty(),
+            _ => true,
+        }
+    }
+
+    /// The Items tab's icons get their atlas slots (once a frame while the tab is shown).
+    pub fn resolve_stat_icons(&mut self, resolve: &mut dyn FnMut(&str) -> Option<u16>) {
+        if self.page != Page::Statistics || self.stats_tab != 1 {
+            return;
+        }
+        for item in self.stat_items.iter_mut().filter(|item| !item.resolved) {
+            item.slot = resolve(&item.full_name);
+            item.resolved = true;
+        }
     }
 
     pub fn set_links(&mut self, has_links: bool) {
@@ -313,6 +446,13 @@ impl Pause {
             Page::Statistics => {
                 if button == MouseButton::Left && done_button(size).contains(cursor) {
                     self.page = Page::Main;
+                } else if button == MouseButton::Left
+                    && self.stats.is_some()
+                    && let Some(tab) = stats_tab_at(cursor, size)
+                    && self.stats_tab_enabled(tab)
+                {
+                    self.stats_tab = tab;
+                    self.stats_scroll = 0.0;
                 }
                 PauseAction::None
             }
@@ -349,6 +489,9 @@ impl Pause {
                     Widget::Statistics => {
                         self.page = Page::Statistics;
                         self.stats = None;
+                        self.stats_tab = 0;
+                        self.stat_items.clear();
+                        self.stat_mobs.clear();
                         PauseAction::Statistics
                     }
                     Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
@@ -382,8 +525,12 @@ impl Pause {
             Page::Options => self.options.scroll(notches, size),
             Page::Statistics => {
                 let (top, bottom) = stats_bounds(size.1);
-                let rows = self.stats.as_ref().map_or(0, Vec::len);
-                let max = (rows as f32 * STAT_ROW - (bottom - top)).max(0.0);
+                let content = match self.stats_tab {
+                    1 => ITEM_FIRST_ROW - top + self.stat_items.len() as f32 * ITEM_ROW,
+                    2 => 5.0 + self.stat_mobs.len() as f32 * MOB_ROW,
+                    _ => self.stats.as_ref().map_or(0, Vec::len) as f32 * STAT_ROW,
+                };
+                let max = (content - (bottom - top)).max(0.0);
                 self.stats_scroll = (self.stats_scroll - notches as f32 * STAT_ROW).clamp(0.0, max);
             }
             _ => {}
@@ -462,7 +609,7 @@ impl Pause {
             self.options.tr("stat.itemsButton", "Items").to_string(),
             self.options.tr("stat.mobsButton", "Mobs").to_string(),
         ];
-        draw_stats_tabs(ui, x, &tabs);
+        draw_stats_tabs(ui, x, &tabs, self.stats_tab);
         match &self.stats {
             None => {
                 let text = self
@@ -477,6 +624,8 @@ impl Pause {
                     WHITE,
                 );
             }
+            Some(_) if self.stats_tab == 1 => self.draw_stat_items(ui, (w, h)),
+            Some(_) if self.stats_tab == 2 => self.draw_stat_mobs(ui, (w, h)),
             Some(rows) => {
                 ui.set_clip(Some((0.0, top, w, bottom - top)));
                 for (index, (label, value)) in rows.iter().enumerate() {
@@ -512,8 +661,8 @@ impl Pause {
         // 50570953493, scenario `83_stats_a`: hovering Items shows this tooltip and a click does
         // nothing). Ours never lists item or mob rows, so the tabs are always in that state.
         if self.stats.is_some() && (2.0..23.0).contains(&cursor.1) {
-            let over_items = (x - 60.0..x + 62.0).contains(&cursor.0);
-            let over_mobs = (x + 64.0..x + 186.0).contains(&cursor.0);
+            let over_items = (x - 60.0..x + 62.0).contains(&cursor.0) && !self.stats_tab_enabled(1);
+            let over_mobs = (x + 64.0..x + 186.0).contains(&cursor.0) && !self.stats_tab_enabled(2);
             if over_items || over_mobs {
                 let span = crate::v774_chat::FlatSpan {
                     text: "No statistics found.".to_owned(),
@@ -534,11 +683,23 @@ fn stats_bounds(height: f32) -> (f32, f32) {
     (24.0, height - 33.0)
 }
 
-/// The tab bar: General selected (122 wide, 29 from the left of the 244 wide strip), Items and Mobs
-/// dark. Drawn from rectangles; the jar's tab sprites are not in the atlas yet.
-fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3]) {
-    let tabs = [(x - 184.0, true), (x - 60.0, false), (x + 64.0, false)];
-    for ((left, selected), label) in tabs.into_iter().zip(labels.iter()) {
+/// Which tab of the bar is under the cursor (122 wide, 29 left of centre, 2 apart).
+fn stats_tab_at(cursor: (f32, f32), (w, _): (f32, f32)) -> Option<usize> {
+    let x = (w / 2.0).floor();
+    if !(0.0..23.0).contains(&cursor.1) {
+        return None;
+    }
+    [x - 184.0, x - 60.0, x + 64.0]
+        .iter()
+        .position(|left| (*left..*left + 122.0).contains(&cursor.0))
+}
+
+/// The tab bar: the chosen tab is the taller one with a light top edge (122 wide, 29 from the left of the
+/// 244 wide strip), the others dark. Drawn from rectangles; the jar's tab sprites are not in the atlas yet.
+fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize) {
+    let tabs = [x - 184.0, x - 60.0, x + 64.0];
+    for (index, (left, label)) in tabs.into_iter().zip(labels.iter()).enumerate() {
+        let selected = index == chosen;
         let width = 122.0;
         if selected {
             ui.rect(left, 0.0, width, 23.0, rgba(0x000000, 0.1), 0.0);
@@ -565,6 +726,67 @@ fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3]) {
 }
 
 const STAT_ROW: f32 = 14.0;
+/// The Items tab (real frame `91_stats_items_content`, oracle run 50609183577, GUI scale 2): column
+/// headers 18 square at y 29, 40 apart from centre-81; rows 22 apart from y 50, the item in an
+/// 18 square frame at centre-138 and the numbers right-aligned at the header's right edge.
+const ITEM_HEADER_Y: f32 = 29.0;
+const ITEM_FIRST_ROW: f32 = 50.0;
+const ITEM_ROW: f32 = 22.0;
+const ITEM_COLUMN: f32 = 40.0;
+/// The Mobs tab: a name at centre-137, y 29, then two sentences 11 right, 9 apart, 36 per mob.
+const MOB_ROW: f32 = 36.0;
+
+impl Pause {
+    fn draw_stat_items(&self, ui: &mut Ui, (w, h): (f32, f32)) {
+        let x = (w / 2.0).floor();
+        let (top, bottom) = stats_bounds(h);
+        let sprites = crate::v774_options::stat_sprites();
+        for column in 0..6 {
+            let left = x - 81.0 + column as f32 * ITEM_COLUMN;
+            if let Some(sprites) = sprites {
+                for sprite in [sprites[0], sprites[1 + column]] {
+                    ui.sprite(left, ITEM_HEADER_Y, 18.0, 18.0, sprite, rgb(WHITE));
+                }
+            }
+        }
+        ui.set_clip(Some((0.0, top + 24.0, w, bottom - top - 24.0)));
+        for (index, item) in self.stat_items.iter().enumerate() {
+            let y = ITEM_FIRST_ROW + index as f32 * ITEM_ROW - self.stats_scroll;
+            if y + 18.0 < top || y > bottom {
+                continue;
+            }
+            if let Some(sprites) = sprites {
+                ui.sprite(x - 138.0, y, 18.0, 18.0, sprites[7], rgb(WHITE));
+            }
+            if let Some(slot) = item.slot {
+                ui.icon(x - 137.0, y + 1.0, 16.0, 16.0, slot, rgb(WHITE));
+            }
+            for (column, cell) in item.cells.iter().enumerate() {
+                let right = x - 81.0 + column as f32 * ITEM_COLUMN + 18.0;
+                let width = ui.text_width(cell, TITLE_SIZE, Weight::Regular);
+                let color = if cell == "0" { 0xa0a0a0 } else { WHITE };
+                crate::v774_options::shadowed(ui, right - width, y + 5.0, cell, color);
+            }
+        }
+        ui.set_clip(None);
+    }
+
+    fn draw_stat_mobs(&self, ui: &mut Ui, (w, h): (f32, f32)) {
+        let x = (w / 2.0).floor();
+        let (top, bottom) = stats_bounds(h);
+        ui.set_clip(Some((0.0, top, w, bottom - top)));
+        for (index, mob) in self.stat_mobs.iter().enumerate() {
+            let y = top + 5.0 + index as f32 * MOB_ROW - self.stats_scroll;
+            if y + MOB_ROW < top || y > bottom {
+                continue;
+            }
+            crate::v774_options::shadowed(ui, x - 137.0, y, &mob.title, WHITE);
+            crate::v774_options::shadowed(ui, x - 126.0, y + 9.0, &mob.killed, 0xa0a0a0);
+            crate::v774_options::shadowed(ui, x - 126.0, y + 18.0, &mob.killed_by, 0xa0a0a0);
+        }
+        ui.set_clip(None);
+    }
+}
 
 /// The Done button below a list page.
 fn done_button((w, h): (f32, f32)) -> Rect {

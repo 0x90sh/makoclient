@@ -711,7 +711,7 @@ fn tr<'a>(lang: &'a Lang, key: &str, fallback: &'a str) -> &'a str {
 
 /// Fills a vanilla format string: `%s` and `%1$s` take the arguments,
 /// `%%` is a percent sign.
-fn compose(out: &mut String, pattern: &str, args: &[&str]) {
+pub(crate) fn compose(out: &mut String, pattern: &str, args: &[&str]) {
     let mut next = 0;
     let mut chars = pattern.char_indices().peekable();
     while let Some((_, c)) = chars.next() {
@@ -2068,6 +2068,16 @@ pub struct ButtonSprites {
     pub handle: [[f32; 4]; 2],
     /// `dialog/warning_button`, `warning_button_highlighted`.
     pub warning: Option<[[f32; 4]; 2]>,
+    /// The Statistics screen's `statistics/header`, `block_mined`, `item_broken`, `item_crafted`,
+    /// `item_used`, `item_picked_up`, `item_dropped` and the item frame `container/slot`.
+    pub stats: Option<[[f32; 4]; 8]>,
+}
+
+/// The Statistics sprites, when the jar has them.
+pub fn stat_sprites() -> Option<[[f32; 4]; 8]> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .and_then(|sprites| sprites.stats)
 }
 
 /// Tells the menu drawing where the real widget sprites are.

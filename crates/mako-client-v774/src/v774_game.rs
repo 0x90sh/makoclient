@@ -1276,52 +1276,136 @@ fn load_language(
     }
 }
 
-/// The General statistics of an Award Statistics packet: the entries of the `minecraft:custom`
-/// type, named from the registries report. Anything the report cannot name is left out.
-fn general_statistics(
+/// The three tabs of the Statistics screen from an Award Statistics packet: the entries of the
+/// `minecraft:custom` type for General, the item and block types for Items and the entity types
+/// for Mobs, named from the registries report. Anything the report cannot name is left out.
+fn statistics_data(
     packet: &mako_protocol::v774::hud::clientbound::Statistics,
-) -> Vec<crate::v774_pause::StatRow> {
-    const REGISTRIES: [&str; 2] = ["minecraft:stat_type", "minecraft:custom_stat"];
+) -> crate::v774_pause::StatsData {
+    use crate::v774_pause::{ItemStat, MobStat, StatRow, StatsData};
+    const REGISTRIES: [&str; 5] = [
+        "minecraft:stat_type",
+        "minecraft:custom_stat",
+        "minecraft:block",
+        "minecraft:item",
+        "minecraft:entity_type",
+    ];
     let Some(path) = mako_assets::MinecraftDir::locate()
         .ok()
         .and_then(|dir| dir.registries_report_path(VERSION_ID))
     else {
         log::warn!("no registries report: the statistics stay unnamed");
-        return Vec::new();
+        return StatsData::default();
     };
     let names = match mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) {
         Ok(names) => names,
         Err(error) => {
             log::warn!("cannot read the statistic names: {error}");
-            return Vec::new();
+            return StatsData::default();
         }
     };
-    let [types, custom] = names.as_slice() else {
-        return Vec::new();
+    let [types, custom, blocks, items, entities] = names.as_slice() else {
+        return StatsData::default();
     };
+    let strip = |name: &str| name.strip_prefix("minecraft:").unwrap_or(name).to_string();
     // The real screen lists every statistic of the type, zero when the server sent none.
-    let mut rows = Vec::new();
+    let mut general = Vec::new();
     let mut id = 0;
     while let Some(name) = custom.name(id) {
-        rows.push(crate::v774_pause::StatRow {
-            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+        general.push(StatRow {
+            name: strip(name),
             value: 0,
         });
         id += 1;
     }
-    for entry in packet
-        .entries
-        .iter()
-        .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
-    {
-        if let Some(row) = usize::try_from(entry.statistic_id)
-            .ok()
-            .and_then(|index| rows.get_mut(index))
-        {
-            row.value = entry.value;
-        }
+    // Item rows by item name, mob rows by entity type name, in the order the packet first names them (the
+    // real client lists them in the order of an identity hash set, which differs from run to run).
+    let mut item_rows: Vec<(i32, ItemStat)> = Vec::new();
+    let mut mob_rows: Vec<(i32, MobStat)> = Vec::new();
+    for entry in &packet.entries {
+        let Some(kind) = types.name(entry.category_id) else {
+            continue;
+        };
+        // Which of mined, broken, crafted, used, picked up, dropped the entry counts.
+        let column = match kind {
+            "minecraft:custom" => {
+                if let Some(row) = usize::try_from(entry.statistic_id)
+                    .ok()
+                    .and_then(|index| general.get_mut(index))
+                {
+                    row.value = entry.value;
+                }
+                continue;
+            }
+            "minecraft:mined" => 0,
+            "minecraft:broken" => 1,
+            "minecraft:crafted" => 2,
+            "minecraft:used" => 3,
+            "minecraft:picked_up" => 4,
+            "minecraft:dropped" => 5,
+            "minecraft:killed" | "minecraft:killed_by" => {
+                if let Some(name) = entities.name(entry.statistic_id) {
+                    let at = match mob_rows
+                        .iter()
+                        .position(|(id, _)| *id == entry.statistic_id)
+                    {
+                        Some(at) => at,
+                        None => {
+                            mob_rows.push((
+                                entry.statistic_id,
+                                MobStat {
+                                    name: strip(name),
+                                    killed: 0,
+                                    killed_by: 0,
+                                },
+                            ));
+                            mob_rows.len() - 1
+                        }
+                    };
+                    let row = &mut mob_rows[at].1;
+                    if kind == "minecraft:killed" {
+                        row.killed = entry.value;
+                    } else {
+                        row.killed_by = entry.value;
+                    }
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        // A mined statistic names a block, the others an item; both rows are the item of that name.
+        let name = if column == 0 {
+            blocks.name(entry.statistic_id)
+        } else {
+            items.name(entry.statistic_id)
+        };
+        let Some(name) = name else {
+            continue;
+        };
+        let Some(item_id) = (0..).take(4096).find(|id| items.name(*id) == Some(name)) else {
+            continue;
+        };
+        let at = match item_rows.iter().position(|(id, _)| *id == item_id) {
+            Some(at) => at,
+            None => {
+                item_rows.push((
+                    item_id,
+                    ItemStat {
+                        name: strip(name),
+                        is_block: (0..).take(4096).any(|id| blocks.name(id) == Some(name)),
+                        values: [0; 6],
+                    },
+                ));
+                item_rows.len() - 1
+            }
+        };
+        item_rows[at].1.values[column] = entry.value;
     }
-    rows
+    StatsData {
+        general,
+        items: item_rows.into_iter().map(|(_, row)| row).collect(),
+        mobs: mob_rows.into_iter().map(|(_, row)| row).collect(),
+    }
 }
 
 /// The entity type names in id order from the game's registries report: a vanilla server does
@@ -2651,8 +2735,8 @@ impl Game {
                 }
             }
             PlayEvent::Statistics(packet) => {
-                let rows = general_statistics(&packet);
-                self.pause.set_statistics(&rows);
+                let data = statistics_data(&packet);
+                self.pause.set_statistics(&data);
             }
             PlayEvent::ChangeDifficulty(packet) => {
                 self.pause
@@ -3878,6 +3962,7 @@ impl Game {
                     None => icon_cache.slot(name, &mut upload),
                 }
             };
+            self.pause.resolve_stat_icons(&mut resolve);
             let icons = menu_icons(
                 &self.world.inventory,
                 &self.world.registries,
@@ -5691,6 +5776,18 @@ impl Game {
             warning: at(S::DialogWarningButton)
                 .zip(at(S::DialogWarningButtonHighlighted))
                 .map(|(plain, lit)| [plain, lit]),
+            stats: (|| {
+                Some([
+                    at(S::StatHeader)?,
+                    at(S::StatBlockMined)?,
+                    at(S::StatItemBroken)?,
+                    at(S::StatItemCrafted)?,
+                    at(S::StatItemUsed)?,
+                    at(S::StatItemPickedUp)?,
+                    at(S::StatItemDropped)?,
+                    at(S::ContainerSlot)?,
+                ])
+            })(),
         })
     }
 
