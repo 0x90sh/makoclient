@@ -3338,6 +3338,7 @@ impl Game {
         let button_sprites = self.button_sprites();
         self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
+        let zoom_playing = self.playing();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -4210,7 +4211,7 @@ impl Game {
             let effects = self.options.modern.get(Setting::FovEffectScale);
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
             let zoom = &mut self.mod_hud.mods.zoom;
-            if zoom.is_held() && !(self.grabbed && self.playing()) {
+            if zoom.is_held() && !zoom_playing {
                 zoom.cancel();
             }
             let fov = (self.options.fov * scale).to_radians();
