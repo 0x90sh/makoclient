@@ -1,0 +1,110 @@
+{
+ "name": "worn_close",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -0.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:husk 1.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:zombie_head\"}}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -0.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:husk 1.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:carved_pumpkin\"}}}"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -0.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:husk 1.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],equipment:{head:{id:\"minecraft:dragon_head\"}}}"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -0.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:1b}",
+    "summon minecraft:husk 1.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:zombie_head\"}},IsBaby:1b}"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -0.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:1b}",
+    "summon minecraft:husk 1.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:carved_pumpkin\"}},IsBaby:1b}"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -0.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],IsBaby:1b}",
+    "summon minecraft:husk 1.9 4 3.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],equipment:{head:{id:\"minecraft:dragon_head\"}},IsBaby:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "f"
+  }
+ ]
+}
