@@ -479,7 +479,7 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
 							flying.add(riddenState(e));
 						}
 					}
@@ -774,6 +774,12 @@ public final class Oracle {
 				state.put("jump_scale", (Float) findMethod(LocalPlayer.class, "getJumpRidingScale").invoke(p));
 			} catch (ReflectiveOperationException e) {
 				log("no jump bar value: " + e);
+			}
+			try {
+				// A camel resting from its dash draws the cooldown bar while this is above 0.
+				state.put("jump_cooldown", vehicle.getClass().getMethod("getJumpCooldown").invoke(vehicle));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no dash rest
 			}
 		}
 		List<Map<String, Object>> effects = effectsState(p);
@@ -1086,6 +1092,13 @@ public final class Oracle {
 				player.addEffect(new MobEffectInstance(effectHolder(effect.effect), effect.duration,
 						effect.amplifier, false, false));
 			}
+			for (Scenario.Attribute spec : target.attributes) {
+				Holder<Attribute> attribute = attributeHolder(spec.name);
+				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
+						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
+				player.getAttribute(attribute).addTransientModifier(modifier);
+				modifiersAdded.add(new Object[] {attribute, modifier.id()});
+			}
 			if (player.containerMenu != player.inventoryMenu) {
 				player.closeContainer();
 			}
@@ -1289,16 +1302,7 @@ public final class Oracle {
 			}
 			if (event.attribute != null) {
 				Scenario.Attribute spec = event.attribute;
-				Holder<Attribute> attribute = switch (spec.name == null ? "" : spec.name) {
-					case "health" -> Attributes.MAX_HEALTH;
-					case "gravity" -> Attributes.GRAVITY;
-					case "jump_strength" -> Attributes.JUMP_STRENGTH;
-					case "step_height" -> Attributes.STEP_HEIGHT;
-					case "scale" -> Attributes.SCALE;
-					case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
-					case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
-					default -> Attributes.MOVEMENT_SPEED;
-				};
+				Holder<Attribute> attribute = attributeHolder(spec.name);
 				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
 						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
 				server.execute(() -> {
@@ -1345,7 +1349,7 @@ public final class Oracle {
 			if (event.serverBlock != null) {
 				Scenario.ServerBlock block = event.serverBlock;
 				server.execute(() -> server.overworld().setBlock(new BlockPos(block.pos[0], block.pos[1], block.pos[2]),
-						parseState(block.state), Block.UPDATE_ALL));
+						parseState(block.state), block.silent ? 0 : Block.UPDATE_ALL));
 			}
 			if (event.ui != null) {
 				ui(mc, event.ui);
@@ -1396,6 +1400,22 @@ public final class Oracle {
 				});
 			}
 		}
+	}
+
+	private static Holder<Attribute> attributeHolder(String name) {
+		return switch (name == null ? "" : name) {
+			case "health" -> Attributes.MAX_HEALTH;
+			case "gravity" -> Attributes.GRAVITY;
+			case "jump_strength" -> Attributes.JUMP_STRENGTH;
+			case "step_height" -> Attributes.STEP_HEIGHT;
+			case "scale" -> Attributes.SCALE;
+			case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
+			case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
+			case "block_break_speed" -> Attributes.BLOCK_BREAK_SPEED;
+			case "mining_efficiency" -> Attributes.MINING_EFFICIENCY;
+			case "submerged_mining_speed" -> Attributes.SUBMERGED_MINING_SPEED;
+			default -> Attributes.MOVEMENT_SPEED;
+		};
 	}
 
 	private static AttributeModifier.Operation operation(String name) {
@@ -1595,6 +1615,12 @@ public final class Oracle {
 		for (Scenario.Effect effect : scenario.effects) {
 			if (!mc.player.hasEffect(effectHolder(effect.effect))) {
 				return false;
+			}
+		}
+		for (Scenario.Attribute spec : scenario.attributes) {
+			AttributeInstance seen = mc.player.getAttribute(attributeHolder(spec.name));
+			if (seen == null || !seen.hasModifier(Identifier.fromNamespaceAndPath("mako", "oracle-" + spec.uuid))) {
+				return stuck("attribute " + spec.name + " has not arrived");
 			}
 		}
 		for (Scenario.Box box : scenario.blocks) {

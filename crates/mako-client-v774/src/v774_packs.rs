@@ -88,7 +88,7 @@ pub fn current_stack() -> Vec<ResourcePack> {
     let Ok(dir) = MinecraftDir::locate() else {
         return server_packs::active();
     };
-    let options = GameOptions::load(crate::wheel::options_path().as_deref());
+    let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
     full_stack(&dir, &options)
 }
 

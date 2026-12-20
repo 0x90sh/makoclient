@@ -348,12 +348,14 @@ pub struct EntitiesV774 {
     sheet: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     hand_bind_group: wgpu::BindGroup,
+    gui_bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
     world: Batch,
     translucent: Batch,
     glint: Batch,
     glint_pipeline: wgpu::RenderPipeline,
     hand: Batch,
+    gui: Batch,
 }
 
 impl EntitiesV774 {
@@ -461,6 +463,7 @@ impl EntitiesV774 {
         };
         let bind_group = bind(Slot::EntitiesV774, &fog);
         let hand_bind_group = bind(Slot::HandV774, &hand_fog);
+        let gui_bind_group = bind(Slot::GuiV774, &hand_fog);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("v774 entities"),
             bind_group_layouts: &[Some(&layout)],
@@ -535,10 +538,12 @@ impl EntitiesV774 {
             sheet,
             bind_group,
             hand_bind_group,
+            gui_bind_group,
             fog,
             world: Batch::EMPTY,
             translucent: Batch::EMPTY,
             hand: Batch::EMPTY,
+            gui: Batch::EMPTY,
         }
     }
 
@@ -630,6 +635,38 @@ impl EntitiesV774 {
         }
         uniforms.set_view(Slot::HandV774, projection, Vec3::ZERO);
         self.hand.prepare(arena, &mesh.vertices, &mesh.indices);
+    }
+
+    /// Prepares a model drawn in the GUI (the inventory's player). Its vertices are in GUI
+    /// pixels around the origin; `view_proj` is the GUI projection moved to where the model
+    /// stands. The mesh is uploaded as it is each frame, so it is only rebuilt when the model
+    /// changes.
+    pub fn prepare_gui(
+        &mut self,
+        uniforms: &mut FrameUniforms,
+        arena: &mut FrameArena,
+        view_proj: &Mat4,
+        mesh: &EntityMeshV774,
+    ) {
+        self.gui = Batch::EMPTY;
+        if mesh.is_empty() {
+            return;
+        }
+        uniforms.set_view(Slot::GuiV774, view_proj, Vec3::ZERO);
+        self.gui.prepare(arena, &mesh.vertices, &mesh.indices);
+    }
+
+    pub fn has_gui(&self) -> bool {
+        self.gui.index_count > 0
+    }
+
+    pub fn draw_gui(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.gui.index_count == 0 {
+            return;
+        }
+        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_bind_group(0, &self.gui_bind_group, &[]);
+        self.gui.draw(pass);
     }
 
     pub fn has_hand(&self) -> bool {
