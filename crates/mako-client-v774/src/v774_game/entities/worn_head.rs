@@ -179,7 +179,17 @@ impl WornHeads {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        let to_item = |p: [f32; 3]| matrix.transform_point3(Vec3::from(p) / 16.0);
+        // The dragon head's front is on the other side of its model than the other skulls' (the
+        // real client's dropped and framed heads, `skull_items`, show it turned the other way).
+        let turn = kind == HeadKind::Dragon;
+        let to_item = |p: [f32; 3]| {
+            let p = if turn {
+                [16.0 - p[0], p[1], 16.0 - p[2]]
+            } else {
+                p
+            };
+            matrix.transform_point3(Vec3::from(p) / 16.0)
+        };
         let centre = matrix.transform_point3(Vec3::new(0.5, 0.25, 0.5));
         self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
     }
