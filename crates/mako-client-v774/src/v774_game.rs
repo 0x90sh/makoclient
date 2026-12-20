@@ -726,6 +726,8 @@ pub struct Game {
     server_packs: PlayPacks,
     consent: Option<Consent>,
     pack_screen: Option<PackScreen>,
+    /// The open link prompt came from the Credits page: its end leads back there.
+    credits_link: bool,
     pack_disconnect: Option<String>,
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
@@ -966,6 +968,7 @@ impl Game {
             server_packs: PlayPacks::new(pack_flow),
             consent: None,
             pack_screen: None,
+            credits_link: false,
             pack_disconnect: None,
             frame_stats: FrameStats::from_env(),
             #[cfg(feature = "dev")]
@@ -5519,7 +5522,11 @@ impl Game {
             self.chat.open(&text, Instant::now());
         }
         if self.server_screens.take_reopen_pause() {
-            self.pause.open();
+            if std::mem::take(&mut self.credits_link) {
+                self.pause.open_credits(&self.options);
+            } else {
+                self.pause.open();
+            }
         }
         if out.closed {
             self.set_grab(true);
@@ -5701,6 +5708,7 @@ impl Game {
                 ));
             }
             PauseAction::OpenUrl(url) => {
+                self.credits_link = url.contains("MinecraftJava");
                 if self.server_screens.open_link_prompt(url) {
                     self.screen_opened();
                 }

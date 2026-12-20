@@ -170,6 +170,12 @@ impl Pause {
         self.options.release();
     }
 
+    /// Back on the Credits and Attribution page (a link prompt from it ended).
+    pub fn open_credits(&mut self, options: &GameOptions) {
+        self.page = Page::Options;
+        self.options.open(OptionsPage::Credits, options);
+    }
+
     /// The screenshot harness: shows an options page (`options`, `chat_options`, `language`,
     /// `controls`, `keybinds`) straight from the pause menu; `pause` stays on the main page.
     #[cfg(feature = "dev")]

@@ -19,6 +19,7 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -203,6 +204,7 @@ final class PackSession {
 			switch (action) {
 				case "open" -> openScreen(mc, (String) step.get("screen"));
 				case "press" -> pressText(mc.screen, (String) step.get("text"));
+				case "type" -> typeText(mc.screen, (String) step.get("text"));
 				case "hover" -> hoverText(mc, (String) step.get("text"));
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
@@ -292,6 +294,18 @@ final class PackSession {
 			}
 		}
 		throw new IllegalStateException("no button with text " + text);
+	}
+
+	/** Types into the first text box of the screen (the pack search box). */
+	private static void typeText(Screen screen, String text) throws Exception {
+		for (AbstractWidget widget : widgets(screen)) {
+			if (widget instanceof EditBox box) {
+				box.setFocused(true);
+				box.insertText(text);
+				return;
+			}
+		}
+		throw new IllegalStateException("no text box on the screen");
 	}
 
 	/** Logs and stores the screen's class, title, Component fields and widgets with their text and rectangle. */
