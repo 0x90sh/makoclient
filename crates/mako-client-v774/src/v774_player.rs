@@ -483,6 +483,10 @@ pub struct LocalPlayer {
     loading: bool,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
+    /// The cells the last placement check works out for a block whose state depends on the
+    /// click (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails), as the real client
+    /// shows them at once.
+    placed_plan: RefCell<Vec<(mako_world_v774::BlockState, [i32; 3])>>,
     /// Blocks this client placed itself and shows at once, before the server answers.
     predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3], i32)>,
     block_predictions: BlockPredictions,
@@ -1047,6 +1051,7 @@ impl LocalPlayer {
             tick_count: 0,
             loading: false,
             placed: Cell::new(None),
+            placed_plan: RefCell::new(Vec::new()),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
             predicted_cells: Default::default(),
@@ -2094,6 +2099,89 @@ impl LocalPlayer {
         }
     }
 
+    /// Works out the state a directional block gets from this click with the server's own
+    /// rules (`mako_integrated_server::v774::resolve_placement`) and keeps the cells the real
+    /// client shows at once. The real client's world holds, on the tick of the click, the placed
+    /// block with the state its own placement code chose: for a rail the default shape (the
+    /// server turns it a tick later) and for a bed only the foot (the head follows with the
+    /// server's update); a door shows both halves.
+    fn plan_placement(
+        &self,
+        view: &WorldCollider<'_>,
+        hit: &BlockHit,
+        state: mako_world_v774::BlockState,
+        target: [i32; 3],
+    ) {
+        let mut plan = self.placed_plan.borrow_mut();
+        plan.clear();
+        let Some(name) = view.registry.short_name(state) else {
+            return;
+        };
+        let directional = name.ends_with("_stairs")
+            || name.ends_with("_slab")
+            || name.ends_with("_log")
+            || name.ends_with("_wood")
+            || name.ends_with("_stem")
+            || name.ends_with("_hyphae")
+            || name.ends_with("_door")
+            || name.ends_with("_bed")
+            || name.ends_with("_trapdoor")
+            || name.ends_with("_button")
+            || matches!(name, "rail" | "powered_rail" | "detector_rail" | "activator_rail");
+        if !directional {
+            return;
+        }
+        let click = mako_integrated_server::v774::PlacementClick {
+            clicked: BlockPos {
+                x: hit.pos[0],
+                y: hit.pos[1],
+                z: hit.pos[2],
+            },
+            target: BlockPos {
+                x: target[0],
+                y: target[1],
+                z: target[2],
+            },
+            face: hit.face.id(),
+            cursor: [
+                hit.hit[0] - f64::from(hit.pos[0]),
+                hit.hit[1] - f64::from(hit.pos[1]),
+                hit.hit[2] - f64::from(hit.pos[2]),
+            ],
+            yaw: self.player.yaw,
+        };
+        let is_rail = matches!(name, "rail" | "powered_rail" | "detector_rail" | "activator_rail");
+        // A rail shows the way the player faces on that tick; joining the rails around it is
+        // the server's work (the next update turns it).
+        let placement = if is_rail {
+            mako_integrated_server::v774::resolve_placement(
+                view.registry,
+                &mut EmptyPlacementWorld,
+                state,
+                click,
+            )
+        } else {
+            mako_integrated_server::v774::resolve_placement(
+                view.registry,
+                &mut ClientPlacementWorld(view.world),
+                state,
+                click,
+            )
+        };
+        let Some(placement) = placement else {
+            return;
+        };
+        for (at, cell) in placement.cells {
+            let at = [at.x, at.y, at.z];
+            // A bed's head follows with the server's update; stairs that change shape next to a
+            // new one change at once.
+            if at != target && (name.ends_with("_bed") || is_rail) {
+                continue;
+            }
+            plan.push((cell, at));
+        }
+    }
+
     /// Whether the client predicts that placing `state` against `hit` succeeds. This is
     /// intentionally limited to facts the client itself can know: a replaceable target
     /// cell and the inside-player collision check. Directional block properties are
@@ -2155,6 +2243,7 @@ impl LocalPlayer {
                 }));
         if fits {
             self.placed.set(Some((state, [x, y, z])));
+            self.plan_placement(view, hit, state, [x, y, z]);
         }
         fits
     }
@@ -2216,10 +2305,18 @@ impl LocalPlayer {
                                     && classify_block(view.registry, state).kind
                                         == mako_physics_v774::BlockKind::Solid
                             });
+                            let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
                             if plain {
                                 self.predicted_placements.push((state, at, sequence));
                                 if let Ok(mut cells) = self.predicted_cells.lock() {
                                     cells.push(at);
+                                }
+                            } else {
+                                for (cell, at) in plan {
+                                    self.predicted_placements.push((cell, at, sequence));
+                                    if let Ok(mut cells) = self.predicted_cells.lock() {
+                                        cells.push(at);
+                                    }
                                 }
                             }
                             self.motion_sounds.push(MotionSound {
@@ -4651,5 +4748,23 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+}
+
+/// The world the client has drawn, seen by the placement rules.
+struct ClientPlacementWorld<'a>(&'a World);
+
+impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_> {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
+        self.0.block(x, y, z)
+    }
+}
+
+/// A world of air, for the rules that only look at the click.
+struct EmptyPlacementWorld;
+
+impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
+    fn block(&mut self, _x: i32, _y: i32, _z: i32) -> Option<mako_world_v774::BlockState> {
+        Some(mako_world_v774::AIR)
     }
 }

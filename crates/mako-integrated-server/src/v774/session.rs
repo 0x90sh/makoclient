@@ -2066,7 +2066,7 @@ impl Session {
                     clicked: action.location,
                     target,
                     face: action.direction,
-                    cursor: action.cursor,
+                    cursor: action.cursor.map(f64::from),
                     yaw: self.yaw,
                 },
             )
