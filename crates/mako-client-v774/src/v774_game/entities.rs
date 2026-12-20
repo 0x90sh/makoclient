@@ -2879,7 +2879,6 @@ mod tests {
     #[test]
     fn a_failed_texture_is_requested_again_after_a_while() {
         let mut textures = EntityTextures::default();
-        textures.jobs = None;
         let hash = "aa11";
         textures
             .states
