@@ -1523,7 +1523,7 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
         match input {
             InputState::Text { rect, label, .. } => {
                 *label = wrap(ui, label, 300.0);
-                y += label.len() as f32 * LINE + 5.0;
+                y += label.len() as f32 * LINE + 4.0;
                 *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
                 y += BUTTON_H + 10.0;
             }
@@ -1743,7 +1743,7 @@ fn draw_dialog(
                 for (row, line) in label.iter().enumerate() {
                     draw_spans(
                         ui,
-                        (rect.x, rect.y - (label.len() - row) as f32 * LINE),
+                        (rect.x, rect.y - 4.0 - (label.len() - row) as f32 * LINE),
                         line,
                         1.0,
                         true,
@@ -1956,7 +1956,9 @@ fn draw_prompt(
         let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         ui.set_clip(Some((8.0, y, w - 16.0, LINE)));
         ui.text(
-            ((w - tw) / 2.0).max(8.0).floor(),
+            // The trusted prompt's heading starts 1 px left of the centre (real widget at x 64,
+            // oracle run 50610935430, frame diff 0 after the shift).
+            ((w - tw) / 2.0).max(8.0).floor() - if prompt.trusted && y == top { 1.0 } else { 0.0 },
             y,
             text,
             TEXT_SIZE,

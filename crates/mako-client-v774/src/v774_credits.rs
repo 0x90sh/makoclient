@@ -62,6 +62,8 @@ pub struct CreditsRoll {
     /// GUI pixels rolled so far.
     scroll: f32,
     last: Option<Instant>,
+    /// A fixed scroll (shots, tests): the clock does not move it.
+    fixed: bool,
 }
 
 impl std::fmt::Debug for CreditsRoll {
@@ -97,6 +99,7 @@ impl CreditsRoll {
             edition,
             scroll: 0.0,
             last: None,
+            fixed: false,
         }
     }
 
@@ -110,6 +113,7 @@ impl CreditsRoll {
     /// How far the roll has gone, in GUI pixels (the shot harness and tests set it).
     pub fn set_scroll(&mut self, scroll: f32) {
         self.scroll = scroll;
+        self.fixed = true;
     }
 
     pub fn scroll(&self) -> f32 {
@@ -123,7 +127,8 @@ impl CreditsRoll {
 
     /// Draws the roll over the blurred world.
     pub fn draw(&mut self, ui: &mut Ui, now: Instant) {
-        if let Some(last) = self.last.replace(now) {
+        let last = self.last.replace(now);
+        if let (Some(last), false) = (last, self.fixed) {
             let seconds = now.saturating_duration_since(last).as_secs_f32().min(0.25);
             self.scroll += seconds * SPEED;
         }

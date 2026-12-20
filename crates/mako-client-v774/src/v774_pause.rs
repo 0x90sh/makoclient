@@ -714,14 +714,25 @@ fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize) {
             if selected { 0.0 } else { 2.0 },
             width,
             1.0,
-            rgba(0x6f86b8, 1.0),
+            rgba(0xffffff, 1.0),
             0.0,
         );
-        ui.rect(left, 22.0, width, 1.0, rgba(0x13171f, 1.0), 0.0);
+        // The jar's tab sprite has white side edges (`widget/tab`, `tab_selected`).
+        let from = if selected { 1.0 } else { 3.0 };
+        ui.rect(left + 1.0, from, 1.0, 22.0 - from, rgba(0xffffff, 1.0), 0.0);
+        ui.rect(
+            left + width - 2.0,
+            from,
+            1.0,
+            22.0 - from,
+            rgba(0xffffff, 1.0),
+            0.0,
+        );
+        ui.rect(left, 22.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
         let text_width = ui.text_width(label, TITLE_SIZE, Weight::Regular);
         let at = (left + (width - text_width) / 2.0).floor();
         let y = if selected { 7.0 } else { 9.0 };
-        crate::v774_options::shadowed(ui, at, y, label, if selected { WHITE } else { 0xa0a0a0 });
+        crate::v774_options::shadowed(ui, at, y, label, WHITE);
         if selected {
             ui.rect(at, y + 11.0, text_width, 1.0, rgba(0xffffff, 1.0), 0.0);
         }
@@ -767,7 +778,7 @@ impl Pause {
             for (column, cell) in item.cells.iter().enumerate() {
                 let right = x - 81.0 + column as f32 * ITEM_COLUMN + 18.0;
                 let width = ui.text_width(cell, TITLE_SIZE, Weight::Regular);
-                let color = if cell == "0" { 0xa0a0a0 } else { WHITE };
+                let color = WHITE;
                 crate::v774_options::shadowed(ui, right - width, y + 5.0, cell, color);
             }
         }
