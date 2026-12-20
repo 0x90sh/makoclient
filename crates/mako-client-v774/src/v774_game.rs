@@ -665,6 +665,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    ambient: crate::v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
     /// The server's game time in ticks, kept running between its updates (banners wave by it).
@@ -913,6 +914,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             game_ticks: 0.0,
@@ -3082,6 +3084,13 @@ impl Game {
             input.left |= self.shot_strafe[1];
             input.right |= self.shot_strafe[2];
         }
+        // A step with `R` also walks or swims the local player on foot, which a scenario
+        // needs for the swimming pose (sprint with the head under water).
+        #[cfg(feature = "dev")]
+        if self.shot_sprint && self.shot_forward {
+            input.forward = true;
+            input.sprint = true;
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -4626,6 +4635,23 @@ impl Game {
         }
     }
 
+    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    fn tick_ambient(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.effects.set_setting(self.effect_setting());
+        let night = crate::v774_ambient::is_night(self.day.time());
+        self.ambient.tick(
+            &self.world,
+            &self.assets.registry,
+            &mut self.effects,
+            [eye.x, eye.y, eye.z],
+            night,
+        );
+    }
+
     /// The potion swirl around every entity that has visible mob effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
@@ -4721,6 +4747,7 @@ impl Game {
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
+            self.tick_ambient();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -5439,9 +5466,12 @@ impl Game {
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
         // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        // `options_online`: the Options page while joined to a server (real frame `options_online`).
+        let connected = menu == "options_online";
         self.pause
-            .set_singleplayer(!self.server_screens.has_links());
-        self.pause.open_page_for_shot(menu, &self.options);
+            .set_singleplayer(!connected && !self.server_screens.has_links());
+        self.pause
+            .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }

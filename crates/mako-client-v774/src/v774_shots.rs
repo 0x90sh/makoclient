@@ -798,6 +798,7 @@ impl Shots {
                         *name,
                         "pause"
                             | "options"
+                            | "options_online"
                             | "chat_options"
                             | "language"
                             | "controls"
@@ -2545,6 +2546,17 @@ impl Shots {
                     if tags.iter().any(|t| t == tag) {
                         out.push(PlayEvent::Animate(hud_cb::Animate {
                             entity_id: *id,
+                            animation,
+                        }));
+                    }
+                }
+                // The scenario's second players swing too (`server_fake_player` with a tag).
+                for fake in &self.fakes {
+                    if let Some(entity_id) = fake.entity
+                        && fake.tags.iter().any(|t| t == tag)
+                    {
+                        out.push(PlayEvent::Animate(hud_cb::Animate {
+                            entity_id,
                             animation,
                         }));
                     }
