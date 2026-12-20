@@ -211,11 +211,12 @@ fn replay(name: &str) -> Result<usize> {
         }
         // A plain stack joins one already there, as the real `give` does.
         if added.is_empty()
-            && let Some(held) = (36..45)
-                .map(|slot| &mut session.inventory.player_slots[slot])
-                .find(|held| held.item_id == ids[item] && held.added.is_empty())
+            && let Some(at) = (36..45).find(|&slot| {
+                let held = &session.inventory.player_slots[slot];
+                held.item_id == ids[item] && held.added.is_empty()
+            })
         {
-            held.count += count;
+            session.inventory.player_slots[at].count += count;
             continue;
         }
         let at = (36..45)

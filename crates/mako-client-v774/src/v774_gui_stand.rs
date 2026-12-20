@@ -35,7 +35,7 @@ pub const LEATHER_DEFAULT: i32 = 0xa06540;
 pub fn tint(texture: &Image, rgb: i32) -> Image {
     let [r, g, b] = [(rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff];
     let mut out = texture.clone();
-    for pixel in out.rgba.chunks_exact_mut(4) {
+    for pixel in out.rgba.as_chunks_mut::<4>().0 {
         pixel[0] = (u32::from(pixel[0]) * r as u32 / 255) as u8;
         pixel[1] = (u32::from(pixel[1]) * g as u32 / 255) as u8;
         pixel[2] = (u32::from(pixel[2]) * b as u32 / 255) as u8;
@@ -48,7 +48,7 @@ pub fn tint(texture: &Image, rgb: i32) -> Image {
 pub fn recolour(grey: &Image, key: &Image, colours: &Image) -> Image {
     let width = key.width.min(colours.width) as usize;
     let mut out = grey.clone();
-    for pixel in out.rgba.chunks_exact_mut(4) {
+    for pixel in out.rgba.as_chunks_mut::<4>().0 {
         if pixel[3] == 0 {
             continue;
         }
