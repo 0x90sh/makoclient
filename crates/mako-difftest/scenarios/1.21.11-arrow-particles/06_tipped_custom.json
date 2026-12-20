@@ -1,0 +1,60 @@
+{
+ "name": "06_tipped_custom",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "record_particles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 0
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": 0
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "pitch": 0
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "give @p minecraft:tipped_arrow[potion_contents={custom_color:65408}] 64"
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ]
+}

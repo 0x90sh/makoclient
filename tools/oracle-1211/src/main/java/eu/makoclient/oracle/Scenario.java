@@ -125,6 +125,8 @@ final class Scenario {
 	List<Stack> inventory = new ArrayList<>();
 	Stack offhand;
 	List<Effect> effects = new ArrayList<>();
+	/** Transient attribute modifiers added to the player during setup (digging speed attributes, for example). */
+	List<Attribute> attributes = new ArrayList<>();
 	List<Event> events = new ArrayList<>();
 	List<Box> blocks = new ArrayList<>();
 	List<Step> steps = new ArrayList<>();
@@ -346,6 +348,8 @@ final class Scenario {
 	static final class ServerBlock {
 		int[] pos;
 		String state = "minecraft:air";
+		/** Changes only the server's block (no update flag), so the client keeps showing the old state until the server corrects it. */
+		boolean silent;
 	}
 
 	static final class Abilities {
