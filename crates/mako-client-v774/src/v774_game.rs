@@ -3917,6 +3917,28 @@ impl Game {
                 );
             }
             self.assets.icons.begin_frame();
+            let (width, height) = gfx.renderer.size();
+            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            let preview_shown = self.inventory_open
+                && self.creative.is_none()
+                && !self.containers.is_open(&self.world.inventory)
+                && !table_open(&self.world.inventory);
+            let preview_origin = crate::v774_hud::inventory_origin(
+                self.recipe_book.layout(width as f32 / scale),
+                height as f32 / scale,
+            );
+            refresh_player_preview(
+                PreviewInput {
+                    shown: preview_shown,
+                    origin: preview_origin,
+                    mouse: (self.cursor.0 / scale, self.cursor.1 / scale),
+                    uuid: own_uuid,
+                },
+                &self.world,
+                &mut self.entities,
+                &mut self.preview_shown,
+                &mut gfx.renderer,
+            );
             let renderer = &gfx.renderer;
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
@@ -4117,26 +4139,6 @@ impl Game {
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
-            let preview_shown = self.inventory_open
-                && self.creative.is_none()
-                && !self.containers.is_open(&self.world.inventory)
-                && !table_open(&self.world.inventory);
-            let preview_origin = crate::v774_hud::inventory_origin(
-                self.recipe_book.layout(width as f32 / scale),
-                height as f32 / scale,
-            );
-            refresh_player_preview(
-                PreviewInput {
-                    shown: preview_shown,
-                    origin: preview_origin,
-                    mouse: (self.cursor.0 / scale, self.cursor.1 / scale),
-                    uuid: own_uuid,
-                },
-                &self.world,
-                &mut self.entities,
-                &mut self.preview_shown,
-                &mut gfx.renderer,
-            );
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
