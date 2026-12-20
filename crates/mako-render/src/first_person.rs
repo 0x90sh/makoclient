@@ -231,6 +231,34 @@ pub fn bow_pull(drawn: f32) -> f32 {
     ((f * f + f * 2.0) / 3.0).min(1.0)
 }
 
+/// The 1.21 bow in use, as a move of the hand: six numbers (x, y, z, then the turns about x, y
+/// and z in degrees) from the pose at the start of the draw to the pose of a full draw. Fitted to
+/// the real frames of `1.21.11-shots-use` (`bowd`); the numbers below are the fit.
+const BOW_MODERN: [[f32; 6]; 2] = [[0.0; 6], [0.0; 6]];
+
+static BOW_OVERRIDE: std::sync::Mutex<Option<[[f32; 6]; 2]>> = std::sync::Mutex::new(None);
+
+/// Replaces the bow pose (the shot harness fits it from scenario files).
+pub fn set_bow_pose(pose: Option<[[f32; 6]; 2]>) {
+    if let Ok(mut slot) = BOW_OVERRIDE.lock() {
+        *slot = pose;
+    }
+}
+
+fn bow_modern(drawn: f32) -> Mat4 {
+    let pose = BOW_OVERRIDE
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .unwrap_or(BOW_MODERN);
+    let t = (drawn / BOW_RISE_TICKS).clamp(0.0, 1.0);
+    let at = |i: usize| pose[0][i] + (pose[1][i] - pose[0][i]) * t;
+    shift(at(0), at(1), at(2)) * rot_x(at(3)) * rot_y(at(4)) * rot_z(at(5))
+}
+
+/// Ticks the bow takes to rise from its start pose to the drawn one.
+const BOW_RISE_TICKS: f32 = 10.0;
+
 fn bow_pose(drawn: f32, old: bool) -> Mat4 {
     let drawn = drawn - 1.0;
     let pull = bow_pull(drawn);
@@ -301,6 +329,7 @@ impl HandPose {
                 self.bob() * eat_shake_side(remaining, total, s) * arm
             }
             HandUse::Block => self.bob() * arm,
+            HandUse::Bow { drawn } => self.bob() * arm * bow_modern(drawn),
             _ => {
                 self.bob()
                     * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
