@@ -21,7 +21,8 @@ use mako_protocol::v774::entities::clientbound::{
     AcknowledgeBlockChange, HurtAnimation, OpenScreen, SetEntityMotion,
 };
 use mako_protocol::v774::entities::serverbound::{
-    CloseContainer, ContainerClick, PlayerAction, UseItemOn,
+    COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
+    PlayerCommand, UseItemOn,
 };
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
@@ -56,6 +57,7 @@ use super::vitals::{Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::GameMode;
 
+const MAX_EXPERIENCE: i32 = 100_000_000;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
 const FEATURE_VANILLA: &str = "minecraft:vanilla";
@@ -205,6 +207,25 @@ impl Output {
     }
 }
 
+/// The level and the progress to the next one for a total of experience points: the next level
+/// costs 2L+7 points up to level 15, 5L-38 up to level 30 and 9L-158 beyond (Wiki: Experience).
+pub fn experience_level(total: i32) -> (i32, f32) {
+    let mut level = 0;
+    let mut left = total.max(0);
+    loop {
+        let need = match level {
+            0..=14 => 2 * level + 7,
+            15..=29 => 5 * level - 38,
+            _ => 9 * level - 158,
+        };
+        if left < need {
+            return (level, left as f32 / need as f32);
+        }
+        left -= need;
+        level += 1;
+    }
+}
+
 #[derive(Debug)]
 pub struct Session {
     config: ServerConfig,
@@ -236,6 +257,9 @@ pub struct Session {
     chest: Option<(i32, BlockKey)>,
     last_chest_id: i32,
     vitals: Vitals,
+    sprinting: bool,
+    xp_total: i32,
+    pending_orb: Option<([f64; 3], i32)>,
     last_move: Option<[f64; 3]>,
     online: usize,
     world_age: i64,
@@ -273,6 +297,9 @@ impl Session {
             chest: None,
             last_chest_id: 0,
             vitals: Vitals::new(),
+            sprinting: false,
+            xp_total: 0,
+            pending_orb: None,
             last_move: None,
             online: 0,
             world_age: 0,
@@ -341,6 +368,106 @@ impl Session {
 
     pub fn vitals(&self) -> Vitals {
         self.vitals
+    }
+
+    /// Whether this player can be hurt: survival and alive.
+    pub fn vulnerable(&self) -> bool {
+        self.phase == Phase::Play
+            && self.config.game_mode == GameMode::Survival
+            && !self.vitals.dead
+    }
+
+    /// The name of the item in the main hand.
+    pub fn held_item_name(&self) -> Option<String> {
+        let held = self.inventory.held_item();
+        if held.is_empty() {
+            return None;
+        }
+        let index = u16::try_from(held.item_id).ok()?;
+        self.config.items.name(index).map(str::to_owned)
+    }
+
+    pub fn is_sprinting(&self) -> bool {
+        self.sprinting
+    }
+
+    /// Whether the player is in the air with a fall under way (for critical hits).
+    pub fn is_falling(&self) -> bool {
+        !self.on_ground && self.vitals.fall_distance > 0.0
+    }
+
+    pub fn experience_total(&self) -> i32 {
+        self.xp_total
+    }
+
+    /// Hurts the player. `event` is the damage event for everyone, `knockback` the motion the
+    /// player receives.
+    pub fn take_damage(
+        &mut self,
+        amount: f32,
+        event: Option<hud_cb::DamageEvent>,
+        knockback: Option<[f64; 3]>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if !self.vulnerable() {
+            return Ok(());
+        }
+        let change = self.vitals.damage(amount);
+        if !change.damaged {
+            return Ok(());
+        }
+        if let Some(event) = event {
+            out.send_all(&event)?;
+        }
+        if let Some(velocity) = knockback {
+            out.send(&SetEntityMotion {
+                entity_id: self.entity_id,
+                velocity: LpVec3(velocity),
+            })?;
+        }
+        if change.vitals_changed {
+            self.send_health(out)?;
+        }
+        if change.died {
+            self.drop_inventory(out)?;
+        }
+        Ok(())
+    }
+
+    /// Armour points and toughness of what the player wears (menu slots 5 to 8).
+    pub fn armour(&self) -> (f32, f32) {
+        let mut total = (0.0, 0.0);
+        for slot in &self.inventory.player_slots[5..9] {
+            let Some(name) = u16::try_from(slot.item_id)
+                .ok()
+                .filter(|_| !slot.is_empty())
+                .and_then(|id| self.config.items.name(id))
+            else {
+                continue;
+            };
+            let (points, toughness) = super::mobs::armour_piece(name);
+            total.0 += points;
+            total.1 += toughness;
+        }
+        total
+    }
+
+    /// Gives experience points and sends the new bar.
+    pub fn add_experience(&mut self, points: i32, out: &mut Output) -> Result<(), SessionError> {
+        self.xp_total = self
+            .xp_total
+            .saturating_add(points.max(0))
+            .min(i32::MAX / 2);
+        self.send_experience(out)
+    }
+
+    fn send_experience(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let (level, progress) = experience_level(self.xp_total);
+        out.send(&play_cb::SetExperience {
+            progress,
+            level,
+            total: self.xp_total,
+        })
     }
 
     pub fn inventory(&self) -> &InventoryState {
@@ -546,6 +673,9 @@ impl Session {
             && let Some(vitals) = &data.vitals
         {
             self.vitals = Vitals::from_saved(vitals, data.dead);
+        }
+        if self.config.game_mode == GameMode::Survival {
+            self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
         }
         for slot in &data.inventory {
             let Ok(slot_index) = i32::try_from(slot.slot) else {
@@ -771,6 +901,7 @@ impl Session {
         })?;
         if self.config.game_mode == GameMode::Survival {
             self.send_health(out)?;
+            self.send_experience(out)?;
         }
         self.send_inventory(out)?;
         out.send(&play_cb::SetDefaultSpawnPosition {
@@ -876,6 +1007,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
+        self.xp_total = 0;
         self.position = world.spawn_point();
         self.yaw = 0.0;
         self.pitch = 0.0;
@@ -1135,6 +1267,15 @@ impl Session {
                     return Ok(());
                 }
                 self.place_block(&action, world, out)
+            }
+            PlayerCommand::ID => {
+                let command = PlayerCommand::decode(payload)?;
+                match command.action {
+                    COMMAND_START_SPRINTING => self.sprinting = true,
+                    COMMAND_STOP_SPRINTING => self.sprinting = false,
+                    _ => {}
+                }
+                Ok(())
             }
             play_sb::ConfirmTeleport::ID => {
                 play_sb::ConfirmTeleport::decode(payload)?;
@@ -1675,8 +1816,27 @@ impl Session {
         self.send_slot_updates(&[menu], out)
     }
 
+    /// Experience a dead player leaves behind: seven points per level, at most 100.
+    pub fn death_experience(total: i32) -> i32 {
+        (experience_level(total).0 * 7).min(100)
+    }
+
+    /// The orb a death left to spawn: where and how many points.
+    pub fn take_death_experience(&mut self) -> Option<([f64; 3], i32)> {
+        self.pending_orb.take()
+    }
+
     /// Death in survival scatters everything the player carries.
     fn drop_inventory(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let points = Self::death_experience(self.xp_total);
+        if points > 0 {
+            self.pending_orb = Some((
+                [self.position[0], self.position[1] + 0.5, self.position[2]],
+                points,
+            ));
+        }
+        self.xp_total = 0;
+        self.send_experience(out)?;
         let mut stacks = self.crafting.close(&mut self.inventory, &self.config.items);
         for slot in &mut self.inventory.player_slots[FIRST_DROPPED_MENU_SLOT..] {
             if !slot.is_empty() {
@@ -4437,4 +4597,35 @@ mod tests {
     }
 
     mod oracle_crafting;
+}
+
+#[cfg(test)]
+mod experience_tests {
+    use super::experience_level;
+
+    #[test]
+    fn levels_follow_the_wiki_point_table() {
+        assert_eq!(experience_level(0), (0, 0.0));
+        assert_eq!(experience_level(7), (1, 0.0));
+        assert_eq!(experience_level(16), (2, 0.0));
+        // Totals at level 15, 16 and 30 from the Wiki's Experience page.
+        assert_eq!(experience_level(315), (15, 0.0));
+        assert_eq!(experience_level(352), (16, 0.0));
+        assert_eq!(experience_level(1395), (30, 0.0));
+        let (level, progress) = experience_level(5);
+        assert_eq!(level, 0);
+        assert!((progress - 5.0 / 7.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_dead_player_leaves_seven_points_per_level_up_to_a_hundred() {
+        use super::Session;
+        assert_eq!(Session::death_experience(0), 0);
+        assert_eq!(Session::death_experience(55), 5 * 7, "level 5");
+        assert_eq!(
+            Session::death_experience(1395),
+            100,
+            "level 30 would be 210"
+        );
+    }
 }
