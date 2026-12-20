@@ -673,6 +673,8 @@ pub struct Game {
     ambient: crate::v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
+    /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
+    shot_particle_ticks: u32,
     /// The server's game time in ticks, kept running between its updates (banners wave by it).
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
@@ -933,6 +935,7 @@ impl Game {
             ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
+            shot_particle_ticks: 0,
             game_ticks: 0.0,
             shot_game_time: None,
             #[cfg(feature = "dev")]
@@ -4830,9 +4833,15 @@ impl Game {
         self.particle_clock += dt;
         self.fire_clock += dt / PARTICLE_TICK;
         let mut ticks = 0;
-        while self.particle_clock >= PARTICLE_TICK {
-            self.particle_clock -= PARTICLE_TICK;
-            ticks = (ticks + 1).min(MAX_PARTICLE_TICKS);
+        if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            // The shot harness runs one particle tick per scenario tick, whatever the frames take.
+            self.particle_clock = 0.0;
+            ticks = std::mem::take(&mut self.shot_particle_ticks);
+        } else {
+            while self.particle_clock >= PARTICLE_TICK {
+                self.particle_clock -= PARTICLE_TICK;
+                ticks = (ticks + 1).min(MAX_PARTICLE_TICKS);
+            }
         }
         let digging = self
             .local
@@ -5061,6 +5070,7 @@ impl Game {
                 self.shot_last_tick = frame.tick;
             }
             self.shot_hurt_seconds += behind as f32 * 0.05;
+            self.shot_particle_ticks += behind.min(400);
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
