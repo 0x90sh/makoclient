@@ -180,6 +180,67 @@ mod tests {
         assert!(!is_item_head("minecraft:zombie_head"));
     }
 
+    /// A zombie head on a head part at the origin, facing the way a zombie's front does.
+    fn drawn(kind: HeadKind) -> Vec<MobQuad> {
+        let mut heads = WornHeads::default();
+        let mut mesh = EntityMeshV774::default();
+        heads.draw(kind, Mat4::IDENTITY, 0, [64, 64], 1.0, false, &mut mesh);
+        assert_eq!(mesh.quad_count(), heads.quads.len());
+        heads.quads
+    }
+
+    #[test]
+    fn a_worn_skull_sits_on_the_neck_a_hair_wider_than_the_head() {
+        let quads = drawn(HeadKind::Zombie);
+        assert_eq!(quads.len(), 6);
+        let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+        for q in &quads {
+            for c in q.corners {
+                low = low.min(c);
+                high = high.max(c);
+            }
+        }
+        // 8 pixels of model, 1.1875 times larger, y down in the part frame: from the neck up.
+        let side = 8.0 * SKULL_SCALE / 16.0;
+        assert!((high.x - low.x - side).abs() < 1e-4, "{low} {high}");
+        assert!((high.z - low.z - side).abs() < 1e-4);
+        assert!(high.y.abs() < 1e-4, "{low} {high}");
+        assert!((low.y + side).abs() < 1e-4, "top {}", low.y);
+        // The front (the 8 by 8 face at u 8 to 16, v 8 to 16) looks along minus z, like a mob's.
+        let front = quads
+            .iter()
+            .find(|q| {
+                q.uvs
+                    .iter()
+                    .all(|uv| (0.125..=0.25).contains(&uv[0]) && (0.125..=0.25).contains(&uv[1]))
+            })
+            .expect("a front face");
+        assert!(
+            (front.normal - Vec3::NEG_Z).length() < 1e-4,
+            "{:?}",
+            front.normal
+        );
+        // Every face looks away from the middle of the head.
+        for q in &quads {
+            let middle = (q.corners[0] + q.corners[2]) * 0.5;
+            assert!(q.normal.dot(middle - Vec3::new(0.0, -side / 2.0, 0.0)) > 0.0);
+        }
+    }
+
+    #[test]
+    fn a_worn_player_head_has_its_hat_layer_outside_the_head() {
+        let quads = drawn(HeadKind::Player);
+        assert_eq!(quads.len(), 12);
+        let width = |quads: &[MobQuad]| {
+            let xs = quads.iter().flat_map(|q| q.corners.map(|c| c.x));
+            xs.clone().fold(f32::MIN, f32::max) - xs.fold(f32::MAX, f32::min)
+        };
+        let (head, hat) = quads.split_at(6);
+        // A quarter pixel on each side, scaled: the hat layer of a skull is 0.25 pixels out.
+        let grow = 0.5 * SKULL_SCALE / 16.0;
+        assert!((width(hat) - width(head) - grow).abs() < 1e-4);
+    }
+
     #[test]
     fn every_skull_has_a_model() {
         let heads = WornHeads::default();
