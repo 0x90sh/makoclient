@@ -1,0 +1,87 @@
+{
+ "name": "item_stacks",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "entity_state": true,
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "remote_motion": true,
+ "harness_tick_clock": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set noon",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:item -2.4 4 3.5 {Item:{id:\"minecraft:oak_log\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -1.2 4 3.5 {Item:{id:\"minecraft:oak_log\",count:2},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.0 4 3.5 {Item:{id:\"minecraft:oak_log\",count:16},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 1.1999999999999997 4 3.5 {Item:{id:\"minecraft:oak_log\",count:17},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 2.4 4 3.5 {Item:{id:\"minecraft:oak_log\",count:32},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -1.8 4 6 {Item:{id:\"minecraft:oak_log\",count:33},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -0.6000000000000001 4 6 {Item:{id:\"minecraft:oak_log\",count:48},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.5999999999999999 4 6 {Item:{id:\"minecraft:oak_log\",count:49},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 1.7999999999999996 4 6 {Item:{id:\"minecraft:oak_log\",count:64},PickupDelay:32767,Motion:[0.0,0.0,0.0]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "s"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f0"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f1"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f2"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f3"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f4"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f5"
+  }
+ ]
+}
