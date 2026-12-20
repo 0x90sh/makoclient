@@ -42,6 +42,7 @@ use serde_json::Value;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldUse};
+use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
 #[cfg(test)]
@@ -532,12 +533,13 @@ impl MountRide {
             drive.stats,
         );
         mount.on_ground = drive.on_ground;
+        mount.set_cold(drive.cold.unwrap_or(false));
         Self {
             mount,
             charge: JumpCharge::default(),
             seat: drive.seat,
-            last_boost: None,
-            last_cold: None,
+            last_boost: drive.boost,
+            last_cold: drive.cold,
         }
     }
 
@@ -859,10 +861,7 @@ impl LocalPlayer {
             let kind = if steered {
                 RideKind::Boat(Box::new(Boat::new(mount.position, mount.yaw)))
             } else if let Some(drive) = drive {
-                let mut ride = MountRide::new(&mount, &drive);
-                ride.last_boost = drive.boost;
-                ride.last_cold = drive.cold;
-                RideKind::Mount(Box::new(ride))
+                RideKind::Mount(Box::new(MountRide::new(&mount, &drive)))
             } else {
                 RideKind::Passive { seat }
             };
@@ -1701,6 +1700,11 @@ impl LocalPlayer {
         self.interactor.dig_progress()
     }
 
+    /// Whether a dig was started and is still going, as the real client's `isDestroying`.
+    pub fn is_destroying(&self) -> bool {
+        self.interactor.is_destroying()
+    }
+
     fn eye_in_water(&self, world: &impl CollisionWorld) -> bool {
         let [x, y, z] = self.player.position;
         let eye = y + f64::from(self.player.eye_height());
@@ -2465,6 +2469,40 @@ impl LocalPlayer {
             ticks += 1;
         }
         self.vehicle_boxes = boxes;
+        self.predict_breaks(world, out);
+    }
+
+    /// The real client breaks a block in its own world the moment it sends the packet that
+    /// breaks it (Stop Destroy Block, or Start Destroy Block for a creative or instant break)
+    /// and keeps that guess until the server acknowledges the sequence number; a refusal
+    /// puts the server's block back. The blocks that broke with the packets in `out` join the
+    /// predictions the owner of the world commits.
+    fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
+        if !out.iter().any(|packet| {
+            matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
+                if action.status == 0 || action.status == 2)
+        }) {
+            return;
+        }
+        let digging = self.dig_progress().is_some();
+        for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+            let replacement = world
+                .dig_world()
+                .and_then(|view| {
+                    let state = view.world.block(at[0], at[1], at[2])?;
+                    let info = view.registry.state(state)?;
+                    // A waterlogged block leaves its water behind.
+                    info.properties
+                        .iter()
+                        .any(|(name, value)| {
+                            name.as_ref() == "waterlogged" && value.as_ref() == "true"
+                        })
+                        .then(|| view.registry.default_state("water"))
+                        .flatten()
+                })
+                .unwrap_or(mako_world_v774::AIR);
+            self.predicted_placements.push((replacement, at, sequence));
+        }
     }
 
     fn tick(
@@ -3341,6 +3379,105 @@ mod tests {
         );
         assert_eq!(kinds(&out), ["steer"]);
         assert_eq!(local.controlled_vehicle().map(|v| v.1[0]), Some(3.5));
+    }
+
+    #[test]
+    fn a_strider_mounted_while_cold_moves_at_cold_speed_from_its_first_tick() {
+        let strider = |cold: bool| {
+            let (up, forward) = MountKind::Strider.seat("minecraft:strider");
+            Mount {
+                id: 12,
+                name: "minecraft:strider",
+                position: [0.5, 64.0, 0.5],
+                yaw: 0.0,
+                steers: true,
+                drive: Some(Drive {
+                    kind: MountKind::Strider,
+                    stats: MountStats {
+                        speed: 0.175,
+                        jump_strength: 0.0,
+                        step_height: 1.0,
+                    },
+                    size: (0.9, 1.7),
+                    seat: (up, forward),
+                    velocity: [0.0; 3],
+                    on_ground: true,
+                    boost: Some(0),
+                    cold: Some(cold),
+                }),
+            }
+        };
+        let (mut cold_local, _) = joined();
+        let (mut warm_local, _) = joined();
+        cold_local.update_mount(Some(strider(true)));
+        warm_local.update_mount(Some(strider(false)));
+        let moved = |local: &LocalPlayer| {
+            let pos = local.controlled_vehicle().expect("strider").1;
+            (pos[0] - 0.5).hypot(pos[2] - 0.5)
+        };
+        let mut prev_cold = moved(&cold_local);
+        let mut last_cold_step = 0.0;
+        let mut out = Vec::new();
+        for _ in 0..10 {
+            out.clear();
+            cold_local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+            let now = moved(&cold_local);
+            last_cold_step = now - prev_cold;
+            prev_cold = now;
+            out.clear();
+            warm_local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        let cold_dist = moved(&cold_local);
+        let warm_dist = moved(&warm_local);
+        assert!(cold_dist.is_finite() && warm_dist.is_finite());
+        assert!(
+            cold_dist > 0.0 && warm_dist > cold_dist,
+            "cold={cold_dist} warm={warm_dist}"
+        );
+        // Once the server reports the strider is warm, following it switches off cold speed.
+        cold_local.update_mount(Some(strider(false)));
+        let RideKind::Mount(ride) = &cold_local.riding.as_ref().expect("riding").kind else {
+            panic!("expected mount ride");
+        };
+        assert_eq!(ride.last_cold, Some(false));
+        let before = moved(&cold_local);
+        out.clear();
+        cold_local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        let warm_step = moved(&cold_local) - before;
+        assert!(
+            warm_step.is_finite() && warm_step > last_cold_step,
+            "cold_step={last_cold_step} warm_step={warm_step}"
+        );
+    }
+
+    #[test]
+    fn a_grounded_camels_dash_starts_the_fifty_four_tick_rest() {
+        let (mut local, _) = joined();
+        let mut camel = horse_mount(true);
+        camel.name = "minecraft:camel";
+        if let Some(drive) = &mut camel.drive {
+            drive.kind = MountKind::Camel;
+            drive.seat = MountKind::Camel.seat("minecraft:camel");
+        }
+        local.update_mount(Some(camel));
+        let mut out = Vec::new();
+        let held = Input {
+            jump: true,
+            ..Input::default()
+        };
+        for _ in 0..10 {
+            local.advance(TICK_SECONDS, held, &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
+        // Let go: the charge goes out, the camel dashes on its next tick and rests.
+        for _ in 0..3 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(true));
+        for _ in 0..60 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
     }
 
     #[test]

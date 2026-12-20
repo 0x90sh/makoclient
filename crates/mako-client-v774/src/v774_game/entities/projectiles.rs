@@ -21,6 +21,13 @@ use super::dropped::stack_of;
 /// metadata"): index 8 flags (0x02 no-clip), index 10 in ground.
 const ARROW_FLAGS_INDEX: u8 = 8;
 const ARROW_NO_CLIP: i8 = 0x02;
+/// Flags bit 1: a critical arrow.
+const ARROW_CRIT: i8 = 0x01;
+/// A stuck tipped arrow sheds one effect particle on every fifth tick, on the ticks of age 3 (the
+/// recordings' first particles come 8 and 13 ticks after the arrow appears).
+const STUCK_TRAIL_EVERY: u32 = 5;
+/// A flying tipped arrow sheds two effect particles each tick.
+const FLYING_TRAIL_COUNT: u8 = 2;
 const ARROW_IN_GROUND_INDEX: u8 = 10;
 /// Entity metadata index 5: no gravity.
 const NO_GRAVITY_INDEX: u8 = 5;
@@ -125,6 +132,47 @@ fn server_state(entity: &Entity) -> ServerState {
     }
 }
 
+/// The particles one tick of this arrow leaves: crit particles while a critical arrow flies (from
+/// where the tick began, along its motion), and for a tipped arrow two effect particles a tick in
+/// the air or one on every fifth tick it sits stuck, from the first. A spectral arrow has its own trail.
+fn arrow_trails(
+    entity: &Entity,
+    projectile: &Projectile,
+    stuck_ticks: u32,
+    before: ([f64; 3], [f64; 3]),
+    out: &mut Vec<Trail>,
+) {
+    let stuck = projectile.is_stuck();
+    let flags = match entity.metadata.get(&ARROW_FLAGS_INDEX) {
+        Some(EntityDataValue::Byte(flags)) => *flags,
+        _ => 0,
+    };
+    if flags & ARROW_CRIT != 0 && !stuck {
+        out.push(Trail::Crit {
+            from: before.0,
+            motion: before.1,
+        });
+    }
+    if let Some(EntityDataValue::Int(colour)) = entity.metadata.get(&ARROW_COLOR_INDEX)
+        && *colour != -1
+    {
+        let count = if !stuck {
+            FLYING_TRAIL_COUNT
+        } else if stuck_ticks.is_multiple_of(STUCK_TRAIL_EVERY) {
+            1
+        } else {
+            0
+        };
+        if count > 0 {
+            out.push(Trail::Tipped {
+                feet: projectile.position(),
+                colour: *colour,
+                count,
+            });
+        }
+    }
+}
+
 /// The texture cell offset of an arrow: plain, spectral, or tipped (a potion
 /// colour in its metadata).
 fn arrow_cell(name: &str, entity: &Entity) -> u16 {
@@ -140,6 +188,21 @@ fn arrow_cell(name: &str, entity: &Entity) -> u16 {
 struct Flight {
     uuid: u128,
     projectile: Projectile,
+    /// Ticks the arrow has sat in the ground (0 on the first), which a stuck arrow's trail runs on.
+    stuck_ticks: u32,
+}
+
+/// What a flying arrow leaves behind in one tick (`1.21.11-arrow-particles`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Trail {
+    /// A critical arrow's four crit particles, from where it was along the way it went.
+    Crit { from: [f64; 3], motion: [f64; 3] },
+    /// A tipped arrow's potion-coloured swirl: `count` effect particles inside its box.
+    Tipped {
+        feet: [f64; 3],
+        colour: i32,
+        count: u8,
+    },
 }
 
 #[derive(Default)]
@@ -150,6 +213,8 @@ pub struct Projectiles {
     quads: Vec<MobQuad>,
     /// Where loyalty tridents started back since the game last took the list.
     return_sounds: Vec<[f64; 3]>,
+    /// The particles arrows left since the game last took the list.
+    trails: Vec<Trail>,
     /// Seconds the glint of enchanted tridents has scrolled.
     glint_seconds: f32,
 }
@@ -184,6 +249,7 @@ impl Projectiles {
                 Flight {
                     uuid: entity.uuid,
                     projectile,
+                    stuck_ticks: 0,
                 },
             );
         }
@@ -223,12 +289,32 @@ impl Projectiles {
                         [x, y + PLAYER_EYE, z]
                     })
                 };
+                let before = (flight.projectile.position(), flight.projectile.velocity());
                 flight.projectile.tick(blocks, owner_eye, &mut self.scratch);
+                if flight.projectile.kind() == ProjectileKind::Arrow && self.trails.len() < 64 {
+                    arrow_trails(
+                        entity,
+                        &flight.projectile,
+                        flight.stuck_ticks,
+                        before,
+                        &mut self.trails,
+                    );
+                }
+                flight.stuck_ticks = if flight.projectile.is_stuck() {
+                    flight.stuck_ticks + 1
+                } else {
+                    0
+                };
                 if flight.projectile.take_return_sound() && self.return_sounds.len() < 16 {
                     self.return_sounds.push(flight.projectile.position());
                 }
             }
         }
+    }
+
+    /// The particles arrows left since the last call.
+    pub fn drain_trails(&mut self) -> std::vec::Drain<'_, Trail> {
+        self.trails.drain(..)
     }
 
     /// The places loyalty tridents started back since the last call.

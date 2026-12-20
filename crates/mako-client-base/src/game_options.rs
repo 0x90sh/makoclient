@@ -389,6 +389,9 @@ impl PerformancePreset {
 
 pub const MAX_VANILLA_RENDER_DISTANCE: u8 = 32;
 
+/// The 1.21.11 client's default brightness.
+pub const MODERN_DEFAULT_GAMMA: f32 = 0.5;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameOptions {
     pub fov: f32,
@@ -1405,6 +1408,20 @@ impl GameOptions {
         }
     }
 
+    /// Like [`Self::load`] for the 1.21.11 client, whose default brightness is 50 % (the real
+    /// client's `options.txt` starts at `gamma:0.5`; 1.8.9's is 0): a file that has no `gamma`
+    /// line, or no file, gets 0.5. A saved value is kept.
+    pub fn load_modern(path: Option<&Path>) -> Self {
+        let mut options = Self::load(path);
+        let has_gamma = path
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .is_some_and(|text| text.lines().any(|l| l.starts_with("gamma:")));
+        if !has_gamma {
+            options.gamma = MODERN_DEFAULT_GAMMA;
+        }
+        options
+    }
+
     pub fn save(&self, path: Option<&Path>) -> std::io::Result<()> {
         let Some(path) = path else {
             return Ok(());
@@ -1498,6 +1515,13 @@ mod tests {
         assert!(text.contains("key_key.hotbar.9:10\n"));
         assert_eq!(GameOptions::load(Some(&path)), options);
         assert_eq!(GameOptions::load(None), GameOptions::default());
+        assert_eq!(GameOptions::load_modern(None).gamma, MODERN_DEFAULT_GAMMA);
+        let saved = std::env::temp_dir().join(format!("mako-gamma-{}.txt", std::process::id()));
+        std::fs::write(&saved, "gamma:0.0\n").unwrap();
+        assert_eq!(GameOptions::load_modern(Some(&saved)).gamma, 0.0);
+        std::fs::write(&saved, "fov:70\n").unwrap();
+        assert_eq!(GameOptions::load_modern(Some(&saved)).gamma, 0.5);
+        let _ = std::fs::remove_file(&saved);
         let _ = std::fs::remove_dir_all(dir);
     }
 

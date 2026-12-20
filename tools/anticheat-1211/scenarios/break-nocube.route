@@ -1,0 +1,23 @@
+# Break a fence, a slab and a stair with an axe: shapes that are not full cubes.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /setblock 203 67 -108 oak_fence
+3
+chat /setblock 203 68 -108 oak_slab[type=bottom]
+3
+chat /setblock 203 67 -107 oak_stairs[facing=east]
+3
+chat /give Bot diamond_axe 1
+10
+chat /tp Bot 201.5 67 -107.5 -90 0
+40
+1 slot=0 pitch=0
+40 lhold
+1 pitch=20
+40 lhold
+chat /tp Bot 201.5 67 -108.5 -90 0
+20
+1 slot=0 pitch=20
+40 lhold
