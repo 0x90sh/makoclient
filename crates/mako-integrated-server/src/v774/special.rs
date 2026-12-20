@@ -412,12 +412,13 @@ impl Specials {
             ..grid[4].clone()
         };
         if let Some(old) = old {
+            // One crafting thread asks, so a plain load and store is enough.
             let new = self
                 .next_map
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
-                    Some(next.max(old.saturating_add(1)).saturating_add(1))
-                })
-                .map_or(old, |next| next.max(old.saturating_add(1)));
+                .load(Ordering::Relaxed)
+                .max(old.saturating_add(1));
+            self.next_map
+                .store(new.saturating_add(1), Ordering::Relaxed);
             for component in &mut result.added {
                 if let DataComponent::MapId(id) = component {
                     *id = new;
