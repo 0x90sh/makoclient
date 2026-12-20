@@ -2624,6 +2624,21 @@ mod tests {
     }
 
     #[test]
+    fn a_swing_lowers_held_out_zombie_arms() {
+        let model = mob_model("minecraft:drowned").unwrap();
+        let arm_x = |swing: f32| {
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            let pose = MobPose { swing, ..pose() };
+            animate(&mut joints, model.parts, &pose);
+            joints[model.part_index("right_arm").unwrap()].angles.x
+        };
+        assert!(arm_x(0.5) > arm_x(0.0) + 0.7);
+    }
+
+    #[test]
     fn slim_player_arms_are_three_wide_and_accessories_follow_their_bits() {
         assert_eq!(PLAYER_ARM_R[0].size[0], 4.0);
         assert_eq!(PLAYER_SLIM_ARM_R[0].size[0], 3.0);
