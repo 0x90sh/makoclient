@@ -343,7 +343,7 @@ impl PModel {
         animate(&mut joints, self.parts, pose, look);
         self.state_pose(&mut joints, look);
         self.apply_fit(&mut joints, look);
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "dev"))]
         {
             let state = if look.sitting {
                 "sit"

@@ -49,6 +49,11 @@ pub const WINDOW: (u32, u32) = (854, 480);
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
 
+/// Ends the item name of a scenario stack that lists enchantments.
+const ENCHANTED_MARK: &str = "\u{1}enchanted";
+/// Marks a stack that holds a lodestone tracker: `<item>\u{2}<dimension>|x|y|z`.
+const LODESTONE_MARK: &str = "\u{2}";
+
 const TICK: Duration = Duration::from_millis(50);
 /// Wait this long after joining so the first frames are not drawn with a half loaded world.
 const SETTLE: Duration = Duration::from_secs(3);
@@ -202,6 +207,8 @@ pub struct Frame {
     pub tab: bool,
     /// Hold the chat input open.
     pub chat: bool,
+    /// The scenario sends whole chat packets: use the vanilla chat types in registry order.
+    pub vanilla_chat_types: bool,
     /// The hosted world is not hardcore; the oracle's hardcore run needs the hardcore hearts.
     pub hardcore: bool,
     /// Save the frame under this name once it is drawn.
@@ -228,11 +235,15 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The camel's dash rest the real client reported for this frame (0 when it is not resting).
+    pub jump_cooldown: i64,
     /// The real client's game time at this frame, moved to our world's height (banners wave by
     /// block position), so the cloth is where the real one was.
     pub game_time: Option<f64>,
     /// The world time of the real shot, as the state file has it.
     pub real_time: Option<f64>,
+    /// The real client's clock in milliseconds at the shot, which the item glint scrolls with.
+    pub glint_millis: Option<f64>,
     /// The harness tick of this frame (20 a second from the first frame).
     pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
@@ -329,6 +340,9 @@ enum ScreenEvent {
     /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
     /// the real client sent), decoded and shown like any other chat packet.
     PlayerChat(String),
+    /// `harness_chat_packets`: `[{"id": n, "wire": hex}]`, whole Play packets (system chat, player
+    /// chat, disguised chat, delete chat) the real server sent, shown in order.
+    ChatPackets(Vec<(i32, String)>),
     /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
     PackOffer {
         forced: bool,
@@ -464,8 +478,10 @@ pub struct Shots {
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
+    glint_millis: Option<f64>,
     lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
@@ -878,6 +894,18 @@ impl Shots {
                         .map(str::to_owned),
                 });
             }
+            if let Some(list) = event["harness_chat_packets"].as_array() {
+                screens.push(ScreenEvent::ChatPackets(
+                    list.iter()
+                        .filter_map(|p| {
+                            Some((
+                                i32::try_from(p["id"].as_i64()?).ok()?,
+                                p["wire"].as_str()?.to_string(),
+                            ))
+                        })
+                        .collect(),
+                ));
+            }
             if let Some(wire) = event["harness_player_chat"].as_str() {
                 screens.push(ScreenEvent::PlayerChat(wire.to_string()));
             }
@@ -959,9 +987,30 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|s| {
+                    // An enchanted stack carries a marker the stack builder turns into enchantments.
+                    let enchanted = s["ench"].as_array().is_some_and(|e| !e.is_empty());
+                    // `"components": {"lodestone_tracker": {"dimension": .., "pos": [x, y, z]}}`
+                    let tracker = &s["components"]["lodestone_tracker"];
+                    let lodestone = tracker["pos"].as_array().and_then(|pos| {
+                        Some(format!(
+                            "{LODESTONE_MARK}{}|{}|{}|{}",
+                            tracker["dimension"]
+                                .as_str()
+                                .unwrap_or("minecraft:overworld"),
+                            pos.first()?.as_i64()?,
+                            pos.get(1)?.as_i64()?,
+                            pos.get(2)?.as_i64()?
+                        ))
+                    });
                     Some((
                         s["slot"].as_u64()? as usize,
-                        s["item"].as_str()?.to_string(),
+                        if enchanted {
+                            format!("{}{ENCHANTED_MARK}", s["item"].as_str()?)
+                        } else if let Some(mark) = lodestone {
+                            format!("{}{mark}", s["item"].as_str()?)
+                        } else {
+                            s["item"].as_str()?.to_string()
+                        },
                         s["count"].as_i64().unwrap_or(1) as i32,
                     ))
                 })
@@ -1165,8 +1214,10 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            jump_cooldown: 0,
             game_time: None,
             real_time: None,
+            glint_millis: None,
             lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
@@ -1383,6 +1434,7 @@ impl Shots {
             }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
+                frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
                 frame.events.extend(self.screen_event(event, items));
             }
             match screen {
@@ -1411,8 +1463,10 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.jump_cooldown = self.jump_cooldown;
         frame.game_time = self.game_time;
         frame.real_time = self.real_time;
+        frame.glint_millis = self.glint_millis;
         frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
@@ -1740,11 +1794,45 @@ impl Shots {
     }
 
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
+        let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
+            Some(name) => (name, true),
+            None => (name, false),
+        };
+        let (name, tracker) = match name.split_once(LODESTONE_MARK) {
+            Some((name, rest)) => {
+                let mut parts = rest.split('|');
+                let dimension = parts.next()?.to_string();
+                let mut at = [0i64; 3];
+                for value in &mut at {
+                    *value = parts.next()?.parse().ok()?;
+                }
+                let position =
+                    ((at[0] & 0x3FF_FFFF) << 38) | ((at[2] & 0x3FF_FFFF) << 12) | (at[1] & 0xFFF);
+                (
+                    name,
+                    Some(DataComponent::LodestoneTracker(Box::new(
+                        mako_protocol::v774::slot::LodestoneTracker {
+                            target: Some(mako_protocol::v774::play::GlobalPos {
+                                dimension,
+                                position,
+                            }),
+                            tracked: true,
+                        },
+                    ))),
+                )
+            }
+            None => (name, None),
+        };
         let id = items.index(name)?;
         Some(Slot {
             count,
             item_id: i32::from(id),
-            added: Vec::new(),
+            // Any enchantment shows the glint; which one it is does not change the picture.
+            added: if enchanted {
+                vec![DataComponent::Enchantments(vec![(0, 1)])]
+            } else {
+                tracker.into_iter().collect()
+            },
             removed: Vec::new(),
         })
     }
@@ -1967,6 +2055,7 @@ impl Shots {
             .is_some_and(mako_physics_v774::MountKind::jumps);
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
+        self.glint_millis = state["nano_millis"].as_f64();
         self.game_time = state["game_time"]
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
@@ -1975,6 +2064,7 @@ impl Shots {
             .as_f64()
             .filter(|_| jumps)
             .map(|scale| scale as f32);
+        self.jump_cooldown = state["jump_cooldown"].as_i64().unwrap_or(0);
         if let (Some(id), Some(health), Some(max)) = (
             self.mount_id,
             state["vehicle_health"].as_f64(),
@@ -2199,6 +2289,35 @@ impl Shots {
                     ),
                 ))]
             }
+            ScreenEvent::ChatPackets(list) => list
+                .into_iter()
+                .filter_map(|(id, wire)| {
+                    let mut payload = Vec::new();
+                    mako_protocol::codec::write_var_int(&mut payload, id);
+                    for i in (0..wire.len()).step_by(2) {
+                        payload.push(u8::from_str_radix(wire.get(i..i + 2)?, 16).ok()?);
+                    }
+                    match mako_protocol::v774::play::clientbound::decode(&payload).ok()? {
+                        mako_protocol::v774::play::clientbound::PlayPacket::SystemChat(chat) => {
+                            Some(PlayEvent::Chat {
+                                text: chat.content.plain_text(),
+                                content: chat.content,
+                                action_bar: chat.action_bar,
+                            })
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::PlayerChat(chat) => {
+                            Some(PlayEvent::PlayerChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DisguisedChat(chat) => {
+                            Some(PlayEvent::DisguisedChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DeleteChat(chat) => {
+                            Some(PlayEvent::DeleteChat(chat))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect(),
             ScreenEvent::PlayerChat(wire) => {
                 let bytes: Vec<u8> = (0..wire.len())
                     .step_by(2)
@@ -2940,7 +3059,22 @@ impl Shots {
                     .nth(1)
                     .and_then(|rest| rest.split_whitespace().next())
                     .context("execute needs a dimension after in")?;
-                self.hold_loading = true;
+                // An End has terrain under the player in the real client, so its loading screen
+                // closes; the other dimensions stay empty in the oracle and stay held.
+                self.hold_loading = dimension != "minecraft:the_end";
+                // The End's dragon shows its bar with the music and fog flags (the oracle's run).
+                if dimension == "minecraft:the_end" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Ender Dragon".into()),
+                            health: 1.0,
+                            color: bar_colour("pink"),
+                            dividers: 0,
+                            flags: 6,
+                        },
+                    })));
+                }
                 out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
                     spawn: mako_protocol::v774::play::SpawnInfo {
                         dimension_type: 0,
@@ -2956,6 +3090,41 @@ impl Shots {
                     },
                     copy_metadata: 0x03,
                 })));
+                // The End has chunks under the player in the real client; ours has the start
+                // column only, so the player is placed there with the command's height and look.
+                if dimension == "minecraft:the_end" {
+                    // The scenario's player flies in creative; the Respawn above reset it.
+                    out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                        reason: 3,
+                        value: 1.0,
+                    }));
+                    out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                        flags: 0x0f,
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                    }));
+                    let tail: Vec<f64> = line
+                        .split(" run tp ")
+                        .nth(1)
+                        .map(|rest| {
+                            rest.split_whitespace()
+                                .skip(1)
+                                .filter_map(|w| w.parse().ok())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // Ours has no End terrain to stand on (creative flying is not replayed), so
+                    // the player keeps the start height above the flat floor.
+                    let [x, y, z] = self.start.position;
+                    out.push(PlayEvent::Position(play_cb::SyncPosition {
+                        teleport_id: TELEPORT_ID + 100,
+                        position: [x, y + f64::from(Y_SHIFT), z],
+                        motion: [0.0; 3],
+                        yaw: tail.get(3).copied().unwrap_or(0.0) as f32,
+                        pitch: tail.get(4).copied().unwrap_or(0.0) as f32,
+                        relative: 0,
+                    }));
+                }
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
@@ -3654,6 +3823,13 @@ impl Shots {
             ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
+                // The dragon's bar goes with the dragon.
+                if line.contains("ender_dragon") {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Remove,
+                    })));
+                }
                 self.summoned.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
