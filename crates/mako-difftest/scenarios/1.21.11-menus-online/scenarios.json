@@ -136,7 +136,7 @@
   "end_ticks": 260
  },
  {
-  "name": "warmup5",
+  "name": "warmup7",
   "stage": "play",
   "config": [],
   "script": [],
@@ -145,7 +145,7 @@
   "end_ticks": 170
  },
  {
-  "name": "credits_screen",
+  "name": "credits_attr",
   "stage": "play",
   "config": [],
   "script": [],
@@ -164,83 +164,132 @@
     "tick": 175,
     "do": "press",
     "text": "Credits"
-   },
-   {
-    "tick": 215,
-    "do": "probe",
-    "name": "credits"
-   },
-   {
-    "tick": 217,
-    "do": "shot",
-    "name": "credits_screen"
-   },
-   {
-    "tick": 225,
-    "do": "press",
-    "text": "Credits"
-   },
-   {
-    "tick": 265,
-    "do": "probe",
-    "name": "credits2"
-   },
-   {
-    "tick": 267,
-    "do": "shot",
-    "name": "credits_text"
-   }
-  ],
-  "end": 20000,
-  "end_ticks": 300
- },
- {
-  "name": "warmup6",
-  "stage": "play",
-  "config": [],
-  "script": [],
-  "steps": [],
-  "end": 20000,
-  "end_ticks": 170
- },
- {
-  "name": "packs_hover",
-  "stage": "play",
-  "config": [],
-  "script": [],
-  "steps": [
-   {
-    "tick": 120,
-    "do": "open",
-    "screen": "pause"
-   },
-   {
-    "tick": 145,
-    "do": "press",
-    "text": "Options"
-   },
-   {
-    "tick": 175,
-    "do": "press",
-    "text": "Resource Packs"
    },
    {
     "tick": 205,
     "do": "press",
-    "text": "Programmer Art"
+    "text": "Attribution"
    },
    {
-    "tick": 235,
+    "tick": 240,
     "do": "probe",
-    "name": "packs2"
+    "name": "attr"
    },
    {
-    "tick": 237,
+    "tick": 242,
     "do": "shot",
-    "name": "packs_moved"
+    "name": "attr_prompt"
    }
   ],
   "end": 20000,
-  "end_ticks": 280
+  "end_ticks": 400
+ },
+ {
+  "name": "warmup8",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_lic",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 205,
+    "do": "press",
+    "text": "Licenses"
+   },
+   {
+    "tick": 240,
+    "do": "probe",
+    "name": "lic"
+   },
+   {
+    "tick": 242,
+    "do": "shot",
+    "name": "lic_prompt"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 400
+ },
+ {
+  "name": "warmup9",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_roll",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 205,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 230,
+    "do": "probe",
+    "name": "roll1"
+   },
+   {
+    "tick": 232,
+    "do": "shot",
+    "name": "roll_a"
+   },
+   {
+    "tick": 330,
+    "do": "shot",
+    "name": "roll_b"
+   },
+   {
+    "tick": 450,
+    "do": "shot",
+    "name": "roll_c"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 520
  }
 ]

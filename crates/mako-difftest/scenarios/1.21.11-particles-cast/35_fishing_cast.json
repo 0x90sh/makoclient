@@ -50,7 +50,11 @@
    "pitch": 20
   },
   {
+<<<<<<< HEAD
    "ticks": 1,
+=======
+   "ticks": 2,
+>>>>>>> origin/main
    "keys": "V",
    "pitch": 20
   },
