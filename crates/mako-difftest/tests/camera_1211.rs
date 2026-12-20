@@ -517,6 +517,12 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
                     best = best.min(err);
                 }
             }
+            if best > 0.5 && checked < 2 {
+                let mut boxes = Vec::new();
+                let eye = [pos(i)?[0], pos(i)?[1] + f64::from(height), pos(i)?[2]];
+                let view = view_for(perspective, &collider, eye, yaw, pitch, &mut boxes);
+                eprintln!("{name} tick {i}: eye {eye:?} ours {:?} real {want:?}", view.eye);
+            }
             worst = worst.max(best);
             checked += 1;
         }
