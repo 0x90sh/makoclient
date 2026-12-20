@@ -335,6 +335,9 @@ public final class Oracle {
 			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
 			mc.getToastManager().clear();
 		}
+		if (shots) {
+			mc.options.bobView().set(scenario != null && scenario.bobView);
+		}
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -750,6 +753,11 @@ public final class Oracle {
 		state.put("armor", p.getArmorValue());
 		state.put("frozen", p.getTicksFrozen());
 		state.put("selected", p.getInventory().getSelectedSlot());
+		// The walk phase and bob amount the hand and camera sway with (view bobbing on).
+		state.put("walk_dist_o", floatField(p, "walkDistO"));
+		state.put("walk_dist", floatField(p, "walkDist"));
+		state.put("bob_o", floatField(p, "bobO"));
+		state.put("bob", floatField(p, "bob"));
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {

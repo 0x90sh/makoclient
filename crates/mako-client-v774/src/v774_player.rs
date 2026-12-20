@@ -1412,6 +1412,11 @@ impl LocalPlayer {
         self.view_bob.sample(self.tick_fraction())
     }
 
+    /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
+    pub fn set_view_bob(&mut self, walked_o: f32, walked: f32, amount_o: f32, amount: f32) {
+        self.view_bob = ViewBob::from_ticks(walked_o, walked, amount_o, amount);
+    }
+
     /// The first-person hand for this frame: equip height, sway and the item that is drawn.
     pub fn hand_frame(&self) -> HandFrame<'_> {
         self.hand_motion

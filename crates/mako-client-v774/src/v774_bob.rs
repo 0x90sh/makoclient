@@ -40,6 +40,16 @@ impl ViewBob {
         }
     }
 
+    /// The state after two ticks of a recording: phase and amount of the tick before and the last.
+    pub fn from_ticks(prev_walked: f32, walked: f32, prev_amount: f32, amount: f32) -> Self {
+        Self {
+            walked,
+            prev_walked,
+            amount,
+            prev_amount,
+        }
+    }
+
     pub fn tick(&mut self, tick: BobTick) {
         self.prev_walked = self.walked;
         self.prev_amount = self.amount;

@@ -41,6 +41,10 @@ final class Scenario {
 	boolean receivedWire;
 	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
 	boolean toasts;
+
+	/** Keeps the View Bobbing option on for the shot runs (they switch it off otherwise). */
+	@SerializedName("bob_view")
+	boolean bobView;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
