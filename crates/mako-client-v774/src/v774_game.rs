@@ -167,6 +167,8 @@ pub struct Assets {
     particle_sheet: mako_assets::Image,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     underwater: Option<mako_assets::Image>,
+    /// The darkness vignette (`textures/misc/vignette.png`).
+    vignette: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -633,6 +635,8 @@ pub struct Game {
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
     ultrawarm: bool,
     hud_hidden: bool,
+    /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
+    vignette: f32,
     fov_scale: f32,
     screenshot_pending: bool,
     day: DayClock,
@@ -887,6 +891,7 @@ impl Game {
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
+            vignette: 1.0,
             fov_scale: 1.0,
             screenshot_pending: false,
             day: DayClock::default(),
@@ -994,6 +999,15 @@ impl Game {
         game.sounds.set_volumes(&game.options);
         Ok(game)
     }
+}
+
+/// The vignette strength one frame on: it follows the darkness at the eyes (1 minus the light brightness) a
+/// hundredth per tick, so it fades in and out over a few seconds. Measured on the real client in dark rooms:
+/// full strength there, none under an open sky.
+fn vignette_next(current: f32, eye_light: u8, dt: f32) -> f32 {
+    let target = 1.0 - mako_render::daylight::light_brightness(eye_light, 0.0);
+    let follow = 1.0 - 0.99f32.powf(dt * 20.0);
+    current + (target - current) * follow
 }
 
 /// The mesher settings of the Smooth Lighting, Mipmap Levels and See-Through
@@ -1161,6 +1175,11 @@ pub fn load_assets_with(
             None
         }
     };
+    let vignette = jar
+        .read("assets/minecraft/textures/misc/vignette.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
+        .ok();
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1190,6 +1209,7 @@ pub fn load_assets_with(
         particle_sheet,
         weather_textures,
         underwater,
+        vignette,
         label_font,
         text_font,
         fire,
@@ -1630,13 +1650,16 @@ impl Game {
         }
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
-            renderer.set_screen_overlay_textures(&[
-                Some(fire.overlay_strip().clone()),
-                None,
-                None,
-                None,
-            ]);
         }
+        renderer.set_screen_overlay_textures(&[
+            self.assets
+                .fire
+                .as_ref()
+                .map(|fire| fire.overlay_strip().clone()),
+            None,
+            None,
+            self.assets.vignette.clone(),
+        ]);
         self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
@@ -3341,6 +3364,7 @@ impl Game {
         let hand_visible =
             self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
+        let vignette_shown = self.in_world_view() && !self.hud_hidden;
         let eyes_in_water = self.in_world_view() && self.view_in_water;
         let water_view = eyes_in_water.then(|| {
             let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
@@ -3474,12 +3498,19 @@ impl Game {
                 self.options.modern.get(Setting::DamageTilt)
             };
             gfx.renderer.set_view_warp(self.hurt_view.eye(tilt));
+            let eye_light = {
+                let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
+                let sky = self.world.sky_light(x, y, z).unwrap_or(15);
+                sky.max(self.world.block_light(x, y, z).unwrap_or(0))
+            };
+            self.vignette = vignette_next(self.vignette, eye_light, dt);
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
                     drop: 0.0,
                     alpha: FIRE_ALPHA,
                 }),
+                vignette: vignette_shown.then_some(self.vignette),
                 ..OverlayView::default()
             });
             self.map_draw.begin_frame();
@@ -6345,6 +6376,25 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod vignette_tests {
+    use super::vignette_next;
+
+    #[test]
+    fn the_vignette_fills_in_the_dark_and_clears_under_the_sky() {
+        let mut dark = 0.0;
+        let mut lit = 1.0;
+        for _ in 0..600 {
+            dark = vignette_next(dark, 0, 0.05);
+            lit = vignette_next(lit, 15, 0.05);
+        }
+        assert!(dark > 0.99, "{dark}");
+        assert!(lit < 0.01, "{lit}");
+        let step = vignette_next(1.0, 15, 0.05);
+        assert!((step - 0.99).abs() < 1e-4, "{step}");
+    }
 }
 
 #[cfg(test)]
