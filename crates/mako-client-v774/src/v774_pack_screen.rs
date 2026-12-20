@@ -6,7 +6,7 @@ use mako_assets::{MinecraftDir, ResourcePack};
 use mako_client_base::server_packs::Offer;
 use mako_render::{Ui, Weight, rgb, rgba};
 
-use crate::v774_options::{draw_button, draw_frame};
+use crate::v774_options::draw_button;
 use crate::v774_packs;
 use crate::widgets::Rect;
 use mako_client_base::game_options::GameOptions;
@@ -275,6 +275,26 @@ struct Shown<'a> {
     index: Option<usize>,
 }
 
+impl<'a> Shown<'a> {
+    fn builtin(pack: &'a Builtin) -> Self {
+        Self {
+            name: pack.name,
+            description: pack.description,
+            icon: pack.icon,
+            index: None,
+        }
+    }
+
+    fn folder(entry: &'a Entry, index: usize) -> Self {
+        Self {
+            name: &entry.name,
+            description: &entry.description,
+            icon: USER_ICON,
+            index: Some(index),
+        }
+    }
+}
+
 /// `text` cut at the last space that fits `width`, and the rest (cut with `...` when it does not
 /// fit a second line).
 fn two_lines<'a>(ui: &mut Ui, text: &'a str, width: f32) -> (&'a str, &'a str) {
@@ -383,30 +403,18 @@ impl PackScreen {
     }
 
     fn shown(&self, column: usize, row: usize) -> Shown<'_> {
-        let builtin = |pack: &'static Builtin| Shown {
-            name: pack.name,
-            description: pack.description,
-            icon: pack.icon,
-            index: None,
-        };
-        let folder = |entry: &'_ Entry, index| Shown {
-            name: &entry.name,
-            description: &entry.description,
-            icon: USER_ICON,
-            index: Some(index),
-        };
         if column == 0 {
             match AVAILABLE_BUILTIN.get(row) {
-                Some(pack) => builtin(pack),
+                Some(pack) => Shown::builtin(pack),
                 None => {
                     let index = row - AVAILABLE_BUILTIN.len();
-                    folder(&self.available[index], index)
+                    Shown::folder(&self.available[index], index)
                 }
             }
         } else {
             match self.selected.get(row) {
-                Some(entry) => folder(entry, row),
-                None => builtin(&DEFAULT_PACK),
+                Some(entry) => Shown::folder(entry, row),
+                None => Shown::builtin(&DEFAULT_PACK),
             }
         }
     }
@@ -604,10 +612,10 @@ mod tests {
     fn clicking_moves_a_pack_between_the_columns_and_orders_them() {
         let mut screen = screen(&["a.zip", "b"], &[]);
         assert!(!screen.changed());
-        let left = PackScreen::row_rect(SIZE, 0, 0);
+        let left = PackScreen::row_rect(SIZE, 0, 2);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip"]);
-        let left = PackScreen::row_rect(SIZE, 0, 0);
+        let left = PackScreen::row_rect(SIZE, 0, 2);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip", "b"]);
         assert!(screen.changed());
@@ -620,6 +628,25 @@ mod tests {
         let row = PackScreen::row_rect(SIZE, 1, 0);
         screen.press((row.x + 5.0, row.y + 20.0), SIZE);
         assert_eq!(screen.entries(), ["a.zip"]);
+    }
+
+    #[test]
+    fn built_in_packs_are_listed_but_cannot_be_moved() {
+        let mut screen = screen(&["a.zip"], &[]);
+        assert_eq!(
+            screen.display_len(0),
+            3,
+            "High Contrast, Programmer Art, a.zip"
+        );
+        assert_eq!(screen.display_len(1), 1, "the Default pack");
+        assert_eq!(screen.shown(0, 0).name, "High Contrast");
+        assert_eq!(screen.shown(1, 0).name, "Default");
+        let row = PackScreen::row_rect(SIZE, 0, 0);
+        screen.press((row.x + 5.0, row.y + 5.0), SIZE);
+        let row = PackScreen::row_rect(SIZE, 1, 0);
+        screen.press((row.x + 5.0, row.y + 5.0), SIZE);
+        assert!(screen.entries().is_empty());
+        assert_eq!(screen.available.len(), 1);
     }
 
     #[test]
