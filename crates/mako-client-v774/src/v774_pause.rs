@@ -87,6 +87,7 @@ impl From<Outcome> for PauseAction {
             Outcome::Saved | Outcome::Exit => Self::Options { save: true },
             Outcome::Packs => Self::Packs,
             Outcome::Difficulty(level) => Self::Difficulty(level),
+            Outcome::OpenUrl(url) => Self::OpenUrl(url),
         }
     }
 }

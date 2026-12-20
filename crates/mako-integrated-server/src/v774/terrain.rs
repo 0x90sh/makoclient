@@ -227,8 +227,11 @@ pub struct TerrainWorld {
     lakes: Mutex<HashMap<(i32, i32), Option<Lake>>>,
     /// The nine lake cells around the last column asked about (generation walks column by
     /// column, so this answers nearly every call without a hash lookup).
-    lakes_near: Mutex<Option<((i32, i32), [Option<Lake>; 9])>>,
+    lakes_near: Mutex<Option<NearLakes>>,
 }
+
+/// The lake cell a lookup was for and the lakes in the nine cells around it.
+type NearLakes = ((i32, i32), [Option<Lake>; 9]);
 
 /// A round pond: the water stands at `level`, the floor is up to `LAKE_DEPTH` below it.
 #[derive(Debug, Clone, Copy)]

@@ -239,6 +239,10 @@ const MAIN: &[Row] = &[
     ),
 ];
 
+/// What the real client's Attribution and Licenses buttons ask to open (oracle run 50590948443).
+const ATTRIBUTION_URL: &str = "https://aka.ms/MinecraftJavaAttribution";
+const LICENSES_URL: &str = "https://aka.ms/MinecraftJavaLicenses";
+
 const CREDITS: &[Row] = &[
     Row::Wide(Item::Plain(
         "credits_and_attribution.button.credits",
@@ -1236,6 +1240,8 @@ pub enum Outcome {
     Packs,
     /// The Difficulty button was pressed in a world: the next difficulty.
     Difficulty(u8),
+    /// A button that asks to open this link (Attribution, Licenses).
+    OpenUrl(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1592,6 +1598,12 @@ impl OptionsScreen {
             Hit::Item(Item::Difficulty, _) if self.singleplayer => {
                 // The real client cycles peaceful, easy, normal, hard and asks the server.
                 Outcome::Difficulty((self.difficulty + 1) % 4)
+            }
+            Hit::Item(Item::Plain(key, _), _) if key.ends_with(".attribution") => {
+                Outcome::OpenUrl(ATTRIBUTION_URL)
+            }
+            Hit::Item(Item::Plain(key, _), _) if key.ends_with(".licenses") => {
+                Outcome::OpenUrl(LICENSES_URL)
             }
             Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Device | Item::Difficulty, _) => {
                 Outcome::None

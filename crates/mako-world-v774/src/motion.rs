@@ -19,6 +19,8 @@ const MAX_CATCH_UP_TICKS: u32 = 10;
 pub const HEAD_LIMIT: f32 = 75.0;
 /// The head limit of players and mannequins.
 pub const AVATAR_HEAD_LIMIT: f32 = 50.0;
+/// How far from a boat's heading its rider may look.
+const BOAT_LOOK_LIMIT: f32 = 105.0;
 const HEAD_STABLE_TURN: f32 = 15.0;
 const HEAD_STABLE_TICKS: u32 = 10;
 /// The squared horizontal step from which the body counts the entity as moving (single precision).
@@ -179,6 +181,15 @@ pub struct MotionRules {
     /// How far below a living vehicle's attachment point this entity hangs as a rider
     /// (`rider_drop`), scaled for a baby.
     pub rider_drop: f64,
+    /// An animal: a chest boat turns its body and head a quarter (`ride_chest_riders`).
+    pub animal: bool,
+    /// A boat does not turn this one at all (an armor stand, a breeze).
+    pub unturned: bool,
+    /// Yaw, head and body all take the boat's yaw (an endermite, a silverfish: `ride_chest_riders`).
+    pub follows_boat: bool,
+    /// How far an animal's head may sit from its body in a chest boat: 15 for a goat, a quarter
+    /// turn for the rest (`ride_chest_riders`: the goat's head stands at 165 of a body at 180).
+    pub chest_head_limit: f32,
     /// The body never turns and stays at yaw 0 (a shulker, `ride_vehicles`).
     pub body_locked: bool,
     /// The entity's own position and angles are exact each tick, not steps toward network
@@ -193,6 +204,10 @@ impl MotionRules {
         seat: None,
         rider: 0,
         rider_drop: 0.0,
+        animal: false,
+        unturned: false,
+        follows_boat: false,
+        chest_head_limit: 90.0,
         body_locked: false,
         exact: false,
     };
@@ -207,6 +222,8 @@ pub enum RiderTurn {
     Body,
     /// The rider's yaw and body take the vehicle's yaw (horses, camels, llamas).
     Yaw,
+    /// Like `Body`, and an animal rider's body and head sit a quarter turn off (chest boats).
+    BodyQuarter,
 }
 
 /// A rider's seat in a vehicle: the vehicle's attachment height above its feet, and the offset
@@ -282,12 +299,7 @@ const MOB_SEATS: &[(&str, f64, f64, RiderTurn)] = &[
     ("minecraft:camel_husk", 2.0, 0.5, RiderTurn::Yaw),
     ("minecraft:cat", 0.512499988079071, 0.0, RiderTurn::Own),
     ("minecraft:cave_spider", 0.5, 0.0, RiderTurn::Own),
-    (
-        "minecraft:chicken",
-        0.7,
-        -0.09999999999999964,
-        RiderTurn::Body,
-    ),
+    ("minecraft:chicken", 0.7, -0.1, RiderTurn::Body),
     ("minecraft:cod", 0.300000011920929, 0.0, RiderTurn::Own),
     (
         "minecraft:copper_golem",
@@ -327,12 +339,7 @@ const MOB_SEATS: &[(&str, f64, f64, RiderTurn)] = &[
     ),
     ("minecraft:goat", 1.112499952316284, 0.0, RiderTurn::Own),
     ("minecraft:guardian", 0.975000023841858, 0.0, RiderTurn::Own),
-    (
-        "minecraft:happy_ghast",
-        4.0,
-        1.6999999999999993,
-        RiderTurn::Own,
-    ),
+    ("minecraft:happy_ghast", 4.0, 1.7, RiderTurn::Own),
     ("minecraft:hoglin", 1.493749976158142, 0.0, RiderTurn::Own),
     ("minecraft:horse", 1.443750023841858, 0.0, RiderTurn::Yaw),
     ("minecraft:husk", 2.075000047683716, 0.0, RiderTurn::Own),
@@ -343,7 +350,7 @@ const MOB_SEATS: &[(&str, f64, f64, RiderTurn)] = &[
         0.0,
         RiderTurn::Own,
     ),
-    ("minecraft:llama", 1.37, -0.2999999999999998, RiderTurn::Yaw),
+    ("minecraft:llama", 1.37, -0.3, RiderTurn::Yaw),
     (
         "minecraft:magma_cube",
         0.504374980926514,
@@ -421,12 +428,7 @@ const MOB_SEATS: &[(&str, f64, f64, RiderTurn)] = &[
     ("minecraft:stray", 1.990000009536743, 0.0, RiderTurn::Own),
     ("minecraft:strider", 1.700000047683716, 0.0, RiderTurn::Own),
     ("minecraft:tadpole", 0.300000011920929, 0.0, RiderTurn::Own),
-    (
-        "minecraft:trader_llama",
-        1.37,
-        -0.3000000000000007,
-        RiderTurn::Yaw,
-    ),
+    ("minecraft:trader_llama", 1.37, -0.3, RiderTurn::Yaw),
     (
         "minecraft:tropical_fish",
         0.4000000059604645,
@@ -486,7 +488,7 @@ const BABY_SEATS: &[(&str, f64, f64)] = &[
         0.22499999403953552,
     ),
     ("minecraft:cat", 0.2562499940395355, 0.0),
-    ("minecraft:chicken", 0.35, -0.04999999999999982),
+    ("minecraft:chicken", 0.35, -0.05),
     ("minecraft:cow", 0.684374988079071, 0.0),
     ("minecraft:donkey", 0.671875, 0.0),
     ("minecraft:drowned", 1.006250023841858, 0.0),
@@ -563,7 +565,10 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
         // the bamboo rafts, which sit higher (measured in `1.21.11-shots-vehicles/seat_*`).
         "minecraft:bamboo_raft" => boat_seat(0.5, 0.0),
         "minecraft:bamboo_chest_raft" => boat_seat(0.5, f64::from(0.15f32)),
-        _ if name.ends_with("_chest_boat") => boat_seat(0.1875, f64::from(0.15f32)),
+        _ if name.ends_with("_chest_boat") => boat_seat(0.1875, f64::from(0.15f32)).map(|s| Seat {
+            turn: RiderTurn::BodyQuarter,
+            ..s
+        }),
         _ if name.ends_with("_boat") => boat_seat(0.1875, 0.0),
         "minecraft:minecart" => cart_seat(),
         // The other minecarts seat like the plain one (measured with all six variants).
@@ -596,6 +601,47 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
 
 /// Which of the three measured riders a type sits like: a zombie (also any type not measured),
 /// a mannequin or a villager.
+/// Animals (`ride_chest_riders`: the types a chest boat turns a quarter, measured with every mob).
+fn is_animal(name: &str) -> bool {
+    matches!(
+        name.strip_prefix("minecraft:").unwrap_or(name),
+        "pig"
+            | "zombie_horse"
+            | "skeleton_horse"
+            | "armadillo"
+            | "axolotl"
+            | "bee"
+            | "chicken"
+            | "cow"
+            | "mooshroom"
+            | "fox"
+            | "frog"
+            | "llama"
+            | "trader_llama"
+            | "polar_bear"
+            | "sniffer"
+            | "turtle"
+            | "zombie_nautilus"
+            | "nautilus"
+            | "camel"
+            | "camel_husk"
+            | "donkey"
+            | "mule"
+            | "horse"
+            | "goat"
+            | "happy_ghast"
+            | "hoglin"
+            | "ocelot"
+            | "cat"
+            | "panda"
+            | "rabbit"
+            | "sheep"
+            | "strider"
+            | "wolf"
+            | "parrot"
+    )
+}
+
 fn rider_class(name: &str) -> u8 {
     match name {
         "minecraft:mannequin" | "minecraft:player" => 1,
@@ -664,6 +710,9 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
     MotionRules {
         head_limit: if matches!(name, "minecraft:player" | "minecraft:mannequin") {
             AVATAR_HEAD_LIMIT
+        } else if name == "minecraft:happy_ghast" {
+            // The body is always where it looks (`ride_gaps`: turned 30, 60, 90 by packets).
+            0.0
         } else {
             HEAD_LIMIT
         },
@@ -675,6 +724,10 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         },
         rider: rider_class(name),
         rider_drop: rider_drop(name) * f64::from(scale),
+        animal: is_animal(name),
+        unturned: matches!(name, "minecraft:armor_stand" | "minecraft:breeze"),
+        follows_boat: matches!(name, "minecraft:endermite" | "minecraft:silverfish"),
+        chest_head_limit: if name == "minecraft:goat" { 15.0 } else { 90.0 },
         body_locked: name == "minecraft:shulker",
         exact: false,
     }
@@ -722,6 +775,8 @@ pub struct Motion {
     seen_head: f32,
     target_head: f32,
     head_steps: u32,
+    /// Steps left of the yaw and pitch lerp (a rider's position lerp stops, its turning does not).
+    turn_steps: u32,
     last_stable_head: f32,
     head_stable: u32,
     head_limit: f32,
@@ -752,11 +807,21 @@ pub struct Motion {
     seat: Option<Seat>,
     rider: u8,
     rider_drop: f64,
+    animal: bool,
+    unturned: bool,
+    follows_boat: bool,
+    chest_head_limit: f32,
+    /// The quarter turn of a chest boat was applied to this rider.
+    quartered: bool,
+    /// Head and body angles of the last tick it was not riding.
+    free_look: [f32; 2],
     body_locked: bool,
     exact: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
+    /// Something rides this entity (set by its rider each tick): its body stays where it was.
+    carrying: bool,
     seat_offset: bool,
 }
 
@@ -774,6 +839,7 @@ impl Motion {
             seen_head: entity.head_yaw,
             target_head: entity.head_yaw,
             head_steps: 0,
+            turn_steps: 0,
             last_stable_head: entity.head_yaw,
             head_stable: 0,
             head_limit: HEAD_LIMIT,
@@ -806,10 +872,17 @@ impl Motion {
             seat: None,
             rider: 0,
             rider_drop: 0.0,
+            animal: false,
+            unturned: false,
+            follows_boat: false,
+            chest_head_limit: 90.0,
+            quartered: false,
+            free_look: [0.0; 2],
             body_locked: false,
             exact: false,
             riding: false,
             was_riding: false,
+            carrying: false,
             seat_offset: false,
         }
     }
@@ -820,6 +893,10 @@ impl Motion {
         self.seat = rules.seat;
         self.rider = rules.rider;
         self.rider_drop = rules.rider_drop;
+        self.animal = rules.animal;
+        self.unturned = rules.unturned;
+        self.follows_boat = rules.follows_boat;
+        self.chest_head_limit = rules.chest_head_limit;
         self.body_locked = rules.body_locked;
         if rules.body_locked {
             self.body_yaw = 0.0;
@@ -855,11 +932,45 @@ impl Motion {
         self.seat_offset = seat.x != 0.0 || seat.z != 0.0;
         match seat.turn {
             RiderTurn::Own => {}
-            RiderTurn::Body => self.body_yaw = vehicle.yaw,
+            // An armor stand and a breeze are never turned by a boat (`ride_chest_riders`).
+            RiderTurn::Body | RiderTurn::BodyQuarter if self.unturned => {}
+            RiderTurn::Body | RiderTurn::BodyQuarter => {
+                if seat.turn == RiderTurn::BodyQuarter && self.animal {
+                    // The quarter turn comes as it mounts (the head a quarter off the look, the
+                    // body off the boat's); the previous angles are those before the mount.
+                    if !self.quartered {
+                        [self.prev_head_yaw, self.prev_body_yaw] = self.free_look;
+                        self.quartered = true;
+                    }
+                    self.body_yaw = vehicle.yaw + 90.0;
+                    self.head_yaw =
+                        rotate_if_necessary(self.yaw + 90.0, self.body_yaw, self.chest_head_limit);
+                } else if seat.turn == RiderTurn::BodyQuarter && self.follows_boat {
+                    self.yaw = vehicle.yaw;
+                    self.head_yaw = vehicle.yaw;
+                    self.body_yaw = vehicle.yaw;
+                } else {
+                    self.body_yaw = vehicle.yaw;
+                    // The rider may look at most 105 degrees away from the boat: a look further
+                    // off is pulled back, moving the previous look and the head's look with it
+                    // (`ride_gaps`).
+                    let off = wrap_degrees(vehicle.yaw - self.yaw);
+                    let over = off - off.clamp(-BOAT_LOOK_LIMIT, BOAT_LOOK_LIMIT);
+                    if over != 0.0 {
+                        self.yaw += over;
+                        self.prev_yaw += over;
+                        self.head_yaw += over;
+                    }
+                }
+            }
+            // The rider takes the vehicle's look as it mounts and keeps it after (`ride_gaps`: a
+            // donkey turned 30, 60 and 90 degrees under its rider leaves the rider at 0).
             RiderTurn::Yaw => {
-                self.yaw = vehicle.yaw;
-                self.prev_yaw = vehicle.yaw;
-                self.body_yaw = vehicle.yaw;
+                if !self.was_riding {
+                    self.yaw = vehicle.yaw;
+                    self.prev_yaw = vehicle.yaw;
+                    self.body_yaw = vehicle.yaw;
+                }
             }
         }
         self.riding = true;
@@ -893,6 +1004,7 @@ impl Motion {
             self.target_yaw = entity.yaw;
             self.target_pitch = entity.pitch;
             self.steps = LERP_STEPS;
+            self.turn_steps = LERP_STEPS;
         }
 
         if entity.head_yaw != self.seen_head {
@@ -902,6 +1014,10 @@ impl Motion {
         }
 
         self.was_riding = self.riding;
+        if !self.riding {
+            self.quartered = false;
+            self.free_look = [self.head_yaw, self.body_yaw];
+        }
         self.riding = false;
         self.prev_pos = self.pos;
         self.prev_yaw = self.yaw;
@@ -928,6 +1044,7 @@ impl Motion {
             self.pitch = entity.pitch;
             self.head_yaw = entity.head_yaw;
             self.steps = 0;
+            self.turn_steps = 0;
             self.head_steps = 0;
         }
         if self.steps > 0 {
@@ -935,12 +1052,16 @@ impl Motion {
             for (p, t) in self.pos.iter_mut().zip(self.target) {
                 *p += (t - *p) * delta;
             }
-            self.yaw = step_angle(self.yaw, self.target_yaw, self.steps) % 360.0;
+            self.steps -= 1;
+        }
+        if self.turn_steps > 0 {
+            let delta = 1.0 / f64::from(self.turn_steps);
+            self.yaw = step_angle(self.yaw, self.target_yaw, self.turn_steps) % 360.0;
             self.pitch = (f64::from(self.pitch)
                 + delta * (f64::from(self.target_pitch) - f64::from(self.pitch)))
                 as f32;
             self.pitch %= 360.0;
-            self.steps -= 1;
+            self.turn_steps -= 1;
         }
         if self.head_steps > 0 {
             self.head_yaw = step_angle(self.head_yaw, self.target_head, self.head_steps);
@@ -970,13 +1091,14 @@ impl Motion {
             true
         };
 
-        if !self.was_riding {
+        if !self.was_riding && !(self.carrying && self.head_limit != 0.0) {
             if walking || self.head_limit != AVATAR_HEAD_LIMIT {
                 self.turn_body(moved_sq, dx, dz);
             } else {
                 self.turn_body(0.0, 0.0, 0.0);
             }
         }
+        self.carrying = false;
         // The previous angles are moved by whole turns to sit within half a turn of the
         // new ones, so a blend between them never spins the long way round.
         self.prev_yaw = nearest_turn(self.prev_yaw, self.yaw);
@@ -1007,6 +1129,10 @@ impl Motion {
     /// another ten.
     fn turn_body(&mut self, moved_sq: f64, dx: f64, dz: f64) {
         if self.body_locked {
+            return;
+        }
+        if self.head_limit == 0.0 {
+            self.body_yaw = self.head_yaw;
             return;
         }
         if self.head_limit == AVATAR_HEAD_LIMIT {
@@ -1215,6 +1341,9 @@ impl Motions {
             }
             if let Some(rider) = self.motions.get_mut(&passenger) {
                 rider.ride(&driver, seat);
+            }
+            if let Some(carrier) = self.motions.get_mut(&vehicle) {
+                carrier.carrying = true;
             }
         }
     }

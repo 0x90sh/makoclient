@@ -34,5 +34,9 @@ wgpu = { workspace = true, features = ["noop"] }
 name = "mesher"
 harness = false
 
+[features]
+# Fit hooks for debug and CI shot builds (`v774::dev_pose`); never in release builds.
+dev = []
+
 [lints]
 workspace = true
