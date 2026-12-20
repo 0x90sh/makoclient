@@ -10,19 +10,29 @@
  "blocks": [],
  "steps": [
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "before"
-  },
-  {
-   "ticks": 200,
+   "ticks": 100,
    "keys": "",
    "screenshot": "a"
   },
   {
-   "ticks": 200,
+   "ticks": 100,
    "keys": "",
    "screenshot": "b"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "k0"
+  },
+  {
+   "ticks": 150,
+   "keys": "",
+   "screenshot": "k1"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "k2"
   }
  ],
  "events": [
@@ -37,6 +47,12 @@
    "tick": 5,
    "commands": [
     "execute as @a in minecraft:the_end run tp @s 0.5 70 40 180 0"
+   ]
+  },
+  {
+   "tick": 205,
+   "commands": [
+    "kill @e[type=minecraft:ender_dragon]"
    ]
   }
  ],
