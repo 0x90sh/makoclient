@@ -50,6 +50,7 @@ use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
+use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{Hand, HandItem, HandScene};
 use crate::v774_hud::{
@@ -129,6 +130,10 @@ const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
 const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
 /// Entity Event 35: the totem of undying pops.
 const ENTITY_EVENT_TOTEM: i8 = 35;
+const ENTITY_EVENT_OP_FIRST: i8 = 24;
+const ENTITY_EVENT_OP_LAST: i8 = 28;
+/// The permission level that lets a player use game master blocks (Wiki: Permission level).
+const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -316,18 +321,63 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
 fn refresh_smithing_stand(
     world: &World,
     textures: &ContainerTextures,
-    shown: &mut i32,
+    shown: &mut i64,
     renderer: &Renderer,
 ) {
-    let result = world
+    use mako_protocol::v774::slot::{DataComponent, RegistryHolder};
+    let stack = world
         .inventory
         .menu_slot(3)
-        .filter(|stack| !stack.is_empty())
-        .map_or(-1, |stack| stack.item_id);
-    if *shown == result {
+        .filter(|stack| !stack.is_empty());
+    let result = stack.map_or(-1, |stack| stack.item_id);
+    let dye = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::DyedColor(rgb) => Some(*rgb),
+            _ => None,
+        })
+    });
+    // The trim's pattern and material names: a registry id or a direct entry.
+    let trim = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::Trim(trim) => {
+                let pattern = match &trim.pattern {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_pattern", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_id.clone(),
+                };
+                let material = match &trim.material {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_material", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_base.clone(),
+                };
+                Some((
+                    pattern
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&pattern)
+                        .to_string(),
+                    material
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&material)
+                        .to_string(),
+                ))
+            }
+            _ => None,
+        })
+    });
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (dye, &trim).hash(&mut hasher);
+        i64::from(result) ^ ((hasher.finish() >> 24) as i64) << 24
+    };
+    if *shown == key {
         return;
     }
-    *shown = result;
+    *shown = key;
     let Ok(dir) = MinecraftDir::locate() else {
         return;
     };
@@ -342,12 +392,60 @@ fn refresh_smithing_stand(
     let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
         return;
     };
-    let armour = (result >= 0)
-        .then(|| world.item_name(result))
-        .flatten()
-        .and_then(crate::v774_gui_stand::armour_of)
-        .and_then(|(piece, _, path)| load(&path).map(|texture| (piece, texture)));
-    let worn: Vec<_> = armour
+    let item_name = (result >= 0).then(|| world.item_name(result)).flatten();
+    let armour = item_name.and_then(crate::v774_gui_stand::armour_of);
+    let mut layers: Vec<(
+        mako_render::v774::mob_models::ArmourPiece,
+        mako_assets::Image,
+    )> = Vec::new();
+    if let Some((piece, kind, path)) = &armour {
+        let leather = path.ends_with("/leather.png");
+        if let Some(base) = load(path) {
+            if leather {
+                // Leather is tinted by its dye (the default brown when undyed) and has an
+                // untinted overlay layer.
+                let colour = dye.unwrap_or(crate::v774_gui_stand::LEATHER_DEFAULT);
+                layers.push((*piece, crate::v774_gui_stand::tint(&base, colour)));
+                let overlay = path.replace("/leather.png", "/leather_overlay.png");
+                if let Some(overlay) = load(&overlay) {
+                    layers.push((*piece, overlay));
+                }
+            } else {
+                layers.push((*piece, base));
+            }
+        }
+        if let Some((pattern, material)) = &trim {
+            let worn_material = path
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.strip_suffix(".png"))
+                .unwrap_or("");
+            // The same material as the armour uses its darker palette.
+            let palette =
+                if worn_material == material || (worn_material == "gold" && material == "gold") {
+                    format!("{material}_darker")
+                } else {
+                    material.clone()
+                };
+            let folder = if *kind == "humanoid_leggings" {
+                "humanoid_leggings"
+            } else {
+                "humanoid"
+            };
+            let base = "assets/minecraft/textures/trims/";
+            if let (Some(grey), Some(key), Some(colours)) = (
+                load(&format!("{base}entity/{folder}/{pattern}.png")),
+                load(&format!("{base}color_palettes/trim_palette.png")),
+                load(&format!("{base}color_palettes/{palette}.png")),
+            ) {
+                layers.push((
+                    *piece,
+                    crate::v774_gui_stand::recolour(&grey, &key, &colours),
+                ));
+            }
+        }
+    }
+    let worn: Vec<_> = layers
         .iter()
         .map(|(piece, texture)| crate::v774_gui_stand::Worn {
             piece: *piece,
@@ -493,6 +591,13 @@ struct Gfx {
     renderer: Renderer,
 }
 
+/// How fast the boss bar world darkening eases in and out, per second.
+/// How fast the boss darkening rises (per second): the real wither frames reach the full effect
+/// about 14 ticks after the bar arrives (runs 50563124007, 12 frames 10 ticks apart); the way
+/// back is slower (estimated from the first frames of the next scenario of run 50532798736).
+const BOSS_DARKEN_RATE: f32 = 1.5;
+const BOSS_LIGHTEN_RATE: f32 = 0.5;
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -518,6 +623,8 @@ pub struct Game {
     loading: LoadingScreen,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
+    boss_darken: f32,
     /// The processor line of the debug screen, read once.
     cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
@@ -579,6 +686,7 @@ pub struct Game {
     mod_hud: ModHud,
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
+    displays: Displays,
     banners: banners::Banners,
     /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
     icon_banners: banners::Banners,
@@ -589,7 +697,9 @@ pub struct Game {
     /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
-    stand_shown: i32,
+    stand_shown: i64,
+    /// The permission level the server sent for the player.
+    op_level: i8,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -635,6 +745,8 @@ pub struct Game {
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
+    #[cfg(feature = "dev")]
+    shot_sprint: bool,
     #[cfg(feature = "dev")]
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
@@ -758,6 +870,7 @@ impl Game {
             pause,
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
+            boss_darken: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
@@ -815,6 +928,7 @@ impl Game {
             mod_hud,
             tag_style,
             sign_text: SignTexts::default(),
+            displays: Displays::default(),
             banners: banners::Banners::default(),
             icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
@@ -822,6 +936,7 @@ impl Game {
             map_preview: None,
             loom_flags: u64::MAX,
             stand_shown: -2,
+            op_level: 0,
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -852,6 +967,8 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_sprint: false,
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
@@ -1065,6 +1182,13 @@ pub fn load_assets_with(
     })
 }
 
+/// The jar ships `font/include/unifont.json` as an empty stub: the real list of unifont providers
+/// (the fallback for symbols, CJK and the rest) is in the asset index, so font files read from
+/// there first. Without it every character outside the bitmap pages drew as a box.
+fn font_file_comes_from_assets(path: &str) -> bool {
+    path.starts_with("assets/minecraft/font/")
+}
+
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
 fn load_text_font(
@@ -1079,11 +1203,17 @@ fn load_text_font(
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
     let mut read = |path: &str| -> Option<Vec<u8>> {
+        let name = path.strip_prefix("assets/");
+        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if font_file_comes_from_assets(path)
+            && let Some(bytes) = from_store(name)
+        {
+            return Some(bytes);
+        }
         if let Ok(bytes) = jar.read(path) {
             return Some(bytes);
         }
-        let name = path.strip_prefix("assets/")?;
-        store.as_ref()?.read(name).ok()
+        from_store(name)
     };
     let font = mako_render::McFont::load(&mut read);
     match &font {
@@ -1147,18 +1277,29 @@ fn general_statistics(
     let [types, custom] = names.as_slice() else {
         return Vec::new();
     };
-    packet
+    // The real screen lists every statistic of the type, zero when the server sent none.
+    let mut rows = Vec::new();
+    let mut id = 0;
+    while let Some(name) = custom.name(id) {
+        rows.push(crate::v774_pause::StatRow {
+            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+            value: 0,
+        });
+        id += 1;
+    }
+    for entry in packet
         .entries
         .iter()
         .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
-        .filter_map(|entry| {
-            let name = custom.name(entry.statistic_id)?;
-            Some(crate::v774_pause::StatRow {
-                name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
-                value: entry.value,
-            })
-        })
-        .collect()
+    {
+        if let Some(row) = usize::try_from(entry.statistic_id)
+            .ok()
+            .and_then(|index| rows.get_mut(index))
+        {
+            row.value = entry.value;
+        }
+    }
+    rows
 }
 
 /// The entity type names in id order from the game's registries report: a vanilla server does
@@ -1486,6 +1627,7 @@ impl Game {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
+                self.displays.set_font(font);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -1539,6 +1681,12 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            if button == 1
+                && let Some(screen) = self.containers.book_screen()
+                && self.recipe_book.press_right(logical, size, screen) == Press::Handled
+            {
+                return;
+            }
             if button == 0
                 && let Some(screen) = self.containers.book_screen()
             {
@@ -1579,6 +1727,16 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
+        if button == 1 {
+            let screen = if table {
+                Screen::Table
+            } else {
+                Screen::Inventory
+            };
+            if self.recipe_book.press_right(logical, size, screen) == Press::Handled {
+                return;
+            }
+        }
         if button == 0 {
             let container_id = self
                 .world
@@ -1818,6 +1976,7 @@ impl Game {
             };
             match net.rx.try_recv() {
                 Ok(NetMessage::Event(event)) => {
+                    self.debug.frames.count_rx();
                     // The shot harness builds the oracle's world on the client only; our hosted
                     // server has air there and would take the dug block away at the first click.
                     #[cfg(feature = "dev")]
@@ -1895,7 +2054,11 @@ impl Game {
                     }
                     #[cfg(feature = "dev")]
                     if self.shots.is_some()
-                        && self.world.registries.entries("minecraft:banner_pattern") == 0
+                        && self
+                            .world
+                            .registries
+                            .tag("minecraft:banner_pattern", "minecraft:no_item_required")
+                            .is_none()
                     {
                         // The oracle's banner pattern registry and tags stand in for what the
                         // hosted world does not send, so the loom lists its patterns.
@@ -1911,7 +2074,9 @@ impl Game {
                                 .flatten()
                                 .filter_map(|n| n.as_str().map(str::to_string))
                                 .collect();
-                            registry.set_names("minecraft:banner_pattern", &names);
+                            if registry.entries("minecraft:banner_pattern") == 0 {
+                                registry.set_names("minecraft:banner_pattern", &names);
+                            }
                             for (tag, ids) in patterns["tags"].as_object().into_iter().flatten() {
                                 let ids: Vec<i32> = ids
                                     .as_array()
@@ -2307,6 +2472,17 @@ impl Game {
             PlayEvent::Animate(p) if MotionEvent::from_animation(p.animation).is_some() => {
                 if let Some(event) = MotionEvent::from_animation(p.animation) {
                     self.entities.event(p.entity_id, event);
+                }
+            }
+            PlayEvent::EntityEvent(p)
+                if (ENTITY_EVENT_OP_FIRST..=ENTITY_EVENT_OP_LAST).contains(&p.status)
+                    && p.entity_id == self.local.entity_id() =>
+            {
+                // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
+                // creative screen's operator tab.
+                self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                if let Some(creative) = &mut self.creative {
+                    creative.set_operator(self.op_level >= OPERATOR_LEVEL);
                 }
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
@@ -2871,6 +3047,16 @@ impl Game {
         }
     }
 
+    /// The uuid of the player without a session: the dev one, and in the shot harness the one
+    /// the oracle's player has (measured: its skin is the default "ari" in every oracle run).
+    fn dev_own_uuid(&self) -> u128 {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return crate::v774_shots::ORACLE_OWN_UUID;
+        }
+        DEV_PLAYER_UUID
+    }
+
     fn step_player(&mut self, dt: f32) {
         // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
         // entity animations do (the frames of a shot run fast and carry no wall time).
@@ -3066,7 +3252,8 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last_frame).as_secs_f32().min(0.1);
+        let raw_dt = (now - self.last_frame).as_secs_f32();
+        let dt = raw_dt.min(0.1);
         self.last_frame = now;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -3148,9 +3335,37 @@ impl Game {
         };
         let button_sprites = self.button_sprites();
         self.send_book_packets();
+        let own_default_uuid = self.dev_own_uuid();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
+            // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
+            // about half a unit a second (estimated from the real client's fade frames).
+            let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
+            // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
+            let boss_dt = raw_dt.min(1.0);
+            self.boss_darken = if darkening {
+                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
+            } else {
+                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
+            };
+            let darken = self.boss_darken;
+            // Sky and fog colours at full darkening, fitted on the same frames.
+            let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
+                color.map(|c| [0, 1, 2].map(|i| c[i] * (1.0 + (factor[i] - 1.0) * darken)))
+            };
+            let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
+            let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            // The fog flag (the ender dragon's bar sends music and fog, flags 6) tints the fog:
+            // the real End frame with the bar against the same view after the dragon died went from
+            // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
+            let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
+            let biome_fog = if fogging {
+                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
+            } else {
+                biome_fog
+            };
+            gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
                 eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
@@ -3232,7 +3447,7 @@ impl Game {
                     .session
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
-                    .unwrap_or(DEV_PLAYER_UUID);
+                    .unwrap_or(own_default_uuid);
                 let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
@@ -3344,19 +3559,7 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or({
-                    #[cfg(feature = "dev")]
-                    {
-                        // The oracle's player wears the default skin of its offline uuid.
-                        if self.shots.is_some() {
-                            crate::v774_shots::offline_uuid(&self.player.name)
-                        } else {
-                            DEV_PLAYER_UUID
-                        }
-                    }
-                    #[cfg(not(feature = "dev"))]
-                    DEV_PLAYER_UUID
-                });
+                .unwrap_or(own_default_uuid);
             let boat_yaw = self
                 .local
                 .controlled_vehicle()
@@ -3550,6 +3753,15 @@ impl Game {
                     lang: self.chat.lang(),
                 };
                 self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                let lighting = gfx.renderer.world().lighting();
+                let displays = DisplayScene {
+                    world: &self.world,
+                    camera: &self.view_cam,
+                    lang: self.chat.lang(),
+                    dt,
+                    light: &|sky, block| lighting.light(sky, block),
+                };
+                self.displays.fill(&displays, gfx.renderer.entities_mut());
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =
@@ -3826,6 +4038,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                     None => {
@@ -3855,6 +4073,12 @@ impl Game {
                                 mouse,
                             );
                             self.recipe_book.draw_ghost(ui, screen);
+                            self.recipe_book.draw_overlay(
+                                ui,
+                                &self.assets.containers,
+                                screen,
+                                mouse,
+                            );
                         }
                     }
                 }
@@ -4547,8 +4771,21 @@ impl Game {
         (outline, crack)
     }
 
+    /// The oracle screenshot harness drives this game (dev builds only).
+    fn in_harness(&self) -> bool {
+        #[cfg(feature = "dev")]
+        return self.shots.is_some();
+        #[cfg(not(feature = "dev"))]
+        false
+    }
+
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
-        let position = self.local.position();
+        #[allow(unused_mut)]
+        let mut position = self.local.position();
+        #[cfg(feature = "dev")]
+        if let Some(shots) = &self.shots {
+            position[1] += shots.debug_y_offset();
+        }
         let target = target.and_then(|[tx, ty, tz]| {
             let state = self.world.block(tx, ty, tz)?;
             Some(v774_debug::Target {
@@ -4569,6 +4806,12 @@ impl Game {
             biome_blend: self.biome_blend,
             memory: self.debug.frames.memory(),
             cpu: self.cpu_line.clone(),
+            server: (self.hosted.is_some() || self.in_harness()).then(|| {
+                (
+                    mako_integrated_server::v774::tick_millis(),
+                    self.debug.frames.packets(),
+                )
+            }),
             gui_scale: self.gfx.as_ref().map_or(2.0, |gfx| {
                 let (w, h) = gfx.renderer.size();
                 crate::hud::scale_for(w, h, self.options.gui_scale)
@@ -4626,8 +4869,11 @@ impl Game {
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
         self.recipe_book.screen_opened(Screen::Inventory);
-        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
-            .then(|| Creative::new(&self.assets.items, self.chat.lang()));
+        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
+            let mut creative = Creative::new(&self.assets.items, self.chat.lang());
+            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            creative
+        });
         self.set_grab(false);
     }
 
@@ -4670,6 +4916,18 @@ impl Game {
             self.fire_clock = time as f32;
         }
         self.lids.force_openness(frame.lid_openness);
+        // The oracle's typed text and keys reach the open chat before the step that closes it.
+        for (code, text) in &frame.keys {
+            if self.chat.is_open() {
+                let outcome = self.chat.key(*code, text.as_deref(), false, false, false);
+                if let Some(send) = outcome.send
+                    && let Some(net) = &self.net
+                    && let Err(error) = send.deliver(&net.sender)
+                {
+                    log::warn!("cannot send a chat packet: {error}");
+                }
+            }
+        }
         self.chat.hold_open(frame.chat, now);
         if frame.hardcore {
             self.local.set_hardcore(true);
@@ -4704,6 +4962,10 @@ impl Game {
         if frame.forward != self.shot_forward {
             self.shot_forward = frame.forward;
             self.action(Action::Forward, frame.forward);
+        }
+        if frame.sprint != self.shot_sprint {
+            self.shot_sprint = frame.sprint;
+            self.action(Action::Sprint, frame.sprint);
         }
         self.shot_strafe = frame.strafe;
         if frame.use_key != self.shot_use {
@@ -4757,10 +5019,14 @@ impl Game {
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
-        for (x, y) in frame.container_clicks {
+        for (x, y, right) in frame.container_clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
-            self.inventory_click(MouseButton::Left);
+            self.inventory_click(if right {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            });
             self.containers.release();
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -4886,6 +5152,7 @@ impl Game {
     }
 
     fn send<P: Packet>(&self, packet: &P, what: &str) {
+        self.debug.frames.count_tx();
         if let Some(net) = &self.net
             && let Err(error) = net.sender.send(packet)
         {
@@ -5117,6 +5384,9 @@ impl Game {
         if let Some(text) = out.suggest {
             self.chat.open(&text, Instant::now());
         }
+        if self.server_screens.take_reopen_pause() {
+            self.pause.open();
+        }
         if out.closed {
             self.set_grab(true);
         }
@@ -5147,8 +5417,10 @@ impl Game {
             return;
         }
         self.open_pause();
-        // The oracle's world is singleplayer; ours is hosted over a socket.
-        self.pause.set_singleplayer(true);
+        // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
+        // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        self.pause
+            .set_singleplayer(!self.server_screens.has_links());
         self.pause.open_page_for_shot(menu, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -5169,6 +5441,9 @@ impl Game {
                 at(S::WidgetSliderHandle)?,
                 at(S::WidgetSliderHandleHighlighted)?,
             ],
+            warning: at(S::DialogWarningButton)
+                .zip(at(S::DialogWarningButtonHighlighted))
+                .map(|(plain, lit)| [plain, lit]),
         })
     }
 
@@ -5279,8 +5554,8 @@ impl Game {
                 ));
             }
             PauseAction::OpenUrl(url) => {
-                if let Err(error) = crate::links::open(url) {
-                    log::warn!("cannot open {url}: {error}");
+                if self.server_screens.open_link_prompt(url) {
+                    self.screen_opened();
                 }
             }
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
@@ -5593,6 +5868,9 @@ impl ApplicationHandler for Game {
                             Instant::now(),
                         );
                         self.screens_outcome(out);
+                        if self.server_screens.take_disconnect() {
+                            self.pause_action(PauseAction::Quit, event_loop);
+                        }
                     } else if button == MouseButton::Left {
                         self.server_screens.release();
                     }
@@ -5892,4 +6170,22 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::font_file_comes_from_assets;
+
+    #[test]
+    fn font_json_prefers_the_asset_index_over_the_jar_stub() {
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/include/unifont.json"
+        ));
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/unifont.zip"
+        ));
+        assert!(!font_file_comes_from_assets(
+            "assets/minecraft/textures/font/ascii.png"
+        ));
+    }
 }

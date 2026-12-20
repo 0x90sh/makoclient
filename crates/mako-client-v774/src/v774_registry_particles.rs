@@ -51,6 +51,7 @@ pub const INFESTED: usize = 374;
 pub const RAID_OMEN: usize = 375;
 pub const TRIAL_OMEN: usize = 376;
 pub const SHRIEK: usize = 377;
+const FLASH: usize = 378;
 const GENERIC: usize = 0;
 const GLINT: usize = 177;
 const SPLASH: usize = 19;
@@ -79,8 +80,60 @@ enum Life {
     Wide(f64),
 }
 
+/// Tables of a `Behaviour::Track`: alpha by age, the first pictures and the repeating ones.
+#[derive(Debug, PartialEq)]
+struct Tracks {
+    alphas: &'static [f32],
+    head: &'static [u8],
+    cycle: &'static [u8],
+}
+
+/// The shriek fades in steps (measured: 31 values for its 30 ticks).
+static SHRIEK_TRACK: Tracks = Tracks {
+    alphas: &[
+        1.0, 0.996, 0.996, 0.914, 0.914, 0.914, 0.8233, 0.8233, 0.7453, 0.7453, 0.7453, 0.7453,
+        0.6253, 0.6253, 0.6253, 0.6253, 0.492, 0.492, 0.492, 0.492, 0.366, 0.366, 0.2667, 0.2667,
+        0.21, 0.1747, 0.1527, 0.108, 0.0853, 0.0407, 0.0187,
+    ],
+    head: &[],
+    cycle: &[],
+};
+/// The flash dims in two steps.
+static FLASH_TRACK: Tracks = Tracks {
+    alphas: &[1.0, 0.71, 0.71, 0.4025, 0.4025],
+    head: &[],
+    cycle: &[],
+};
+/// The fishing splash repeats 0, 0, 1, 2 from a random phase (real tracks: `00012001...` and
+/// `012001...`).
+static FISHING_TRACKS: [Tracks; 4] = [
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[0, 0, 1, 2],
+    },
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[0, 1, 2, 0],
+    },
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[1, 2, 0, 0],
+    },
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[2, 0, 0, 1],
+    },
+];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Law {
+    Track(&'static Tracks),
+    /// One of several tables, picked at random at birth.
+    TrackOf(&'static [Tracks]),
     Std,
     Town,
     Campfire,
@@ -291,6 +344,20 @@ const SPECS: &[Spec] = &[
         friction: 0.96,
         ..still(39, SCULK_POP, 4, Life::Range(6, 9), Size::Base(1.0))
     },
+    // shriek, flash and the fishing splash
+    Spec {
+        law: Law::Track(&SHRIEK_TRACK),
+        vel: [[0.0; 2], [0.1, 0.1], [0.0; 2]],
+        ..still(103, SHRIEK, 1, Life::Range(30, 30), Size::Fixed(8.5))
+    },
+    Spec {
+        law: Law::Track(&FLASH_TRACK),
+        ..still(42, FLASH, 1, Life::Range(4, 4), Size::Base(1.0))
+    },
+    Spec {
+        law: Law::TrackOf(&FISHING_TRACKS),
+        ..still(31, SPLASH, 1, Life::Over(8.0, 0), Size::Base(1.0))
+    },
     // gusts: a still picture of 12 and 7 frames
     still(24, GUST, 12, Life::Range(12, 15), Size::Fixed(10.0)),
     still(25, SMALL_GUST, 7, Life::Range(12, 15), Size::Fixed(1.5)),
@@ -481,6 +548,23 @@ pub fn make(
             anim: s.anim,
             fade: s.fade,
         },
+        Law::Track(t) => Behaviour::Track {
+            friction: s.friction,
+            first: s.first as i32,
+            alphas: t.alphas,
+            head: t.head,
+            cycle: t.cycle,
+        },
+        Law::TrackOf(tables) => {
+            let t = &tables[rng.below(tables.len() as u32) as usize];
+            Behaviour::Track {
+                friction: s.friction,
+                first: s.first as i32,
+                alphas: t.alphas,
+                head: t.head,
+                cycle: t.cycle,
+            }
+        }
         Law::Town => Behaviour::Town,
         Law::Campfire => Behaviour::Campfire,
         Law::Lava => Behaviour::LavaSmoke,

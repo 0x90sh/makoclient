@@ -61,6 +61,54 @@
  ],
  "events": [
   {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:five/root",
+    "title": "Epsilon",
+    "description": "Fifth tab",
+    "item": "minecraft:netherrack",
+    "frame": "task",
+    "toast": false,
+    "x": 0.0,
+    "y": 0.0,
+    "criteria": 1,
+    "done": true,
+    "background": "nether"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:five/a",
+    "title": "Two steps",
+    "description": "Needs two criteria",
+    "item": "minecraft:stone",
+    "frame": "task",
+    "toast": false,
+    "x": 1.0,
+    "y": 0.0,
+    "criteria": 2,
+    "done": false,
+    "parent": "mako:five/root"
+   }
+  },
+  {
+   "tick": 1,
+   "harness_advancement": {
+    "id": "mako:five/b",
+    "title": "A",
+    "description": "B",
+    "item": "minecraft:iron_ingot",
+    "frame": "task",
+    "toast": false,
+    "x": 2.0,
+    "y": 0.0,
+    "criteria": 2,
+    "done": false,
+    "parent": "mako:five/a"
+   }
+  },
+  {
    "tick": 0,
    "commands": [
     "advancement revoke @a everything"

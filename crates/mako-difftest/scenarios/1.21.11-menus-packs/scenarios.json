@@ -1,0 +1,277 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "links_info",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     },
+     {
+      "known": 1,
+      "url": "https://example.com/community-guidelines"
+     },
+     {
+      "known": 2,
+      "url": "https://example.com/support"
+     },
+     {
+      "known": 3,
+      "url": "https://example.com/status"
+     },
+     {
+      "known": 4,
+      "url": "https://example.com/feedback"
+     },
+     {
+      "known": 5,
+      "url": "https://example.com/community"
+     },
+     {
+      "known": 6,
+      "url": "https://example.com/website"
+     },
+     {
+      "known": 7,
+      "url": "https://example.com/forums"
+     },
+     {
+      "known": 8,
+      "url": "https://example.com/news"
+     },
+     {
+      "known": 9,
+      "url": "https://example.com/announcements"
+     },
+     {
+      "label": "Our Discord",
+      "url": "https://example.com/discord"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 175,
+    "do": "hover",
+    "text": "custom screen"
+   },
+   {
+    "tick": 185,
+    "do": "probe",
+    "name": "tooltip"
+   },
+   {
+    "tick": 186,
+    "do": "shot",
+    "name": "links_tooltip"
+   },
+   {
+    "tick": 200,
+    "do": "press",
+    "text": "custom screen"
+   },
+   {
+    "tick": 220,
+    "do": "probe",
+    "name": "info"
+   },
+   {
+    "tick": 222,
+    "do": "shot",
+    "name": "links_info"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 260
+ },
+ {
+  "name": "warmup2",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "links_copy",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "links",
+    "links": [
+     {
+      "known": 0,
+      "url": "https://example.com/bug-report"
+     },
+     {
+      "known": 1,
+      "url": "https://example.com/community-guidelines"
+     },
+     {
+      "known": 2,
+      "url": "https://example.com/support"
+     },
+     {
+      "known": 3,
+      "url": "https://example.com/status"
+     },
+     {
+      "known": 4,
+      "url": "https://example.com/feedback"
+     },
+     {
+      "known": 5,
+      "url": "https://example.com/community"
+     },
+     {
+      "known": 6,
+      "url": "https://example.com/website"
+     },
+     {
+      "known": 7,
+      "url": "https://example.com/forums"
+     },
+     {
+      "known": 8,
+      "url": "https://example.com/news"
+     },
+     {
+      "known": 9,
+      "url": "https://example.com/announcements"
+     },
+     {
+      "label": "Our Discord",
+      "url": "https://example.com/discord"
+     }
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Server Links"
+   },
+   {
+    "tick": 185,
+    "do": "press",
+    "text": "Support"
+   },
+   {
+    "tick": 200,
+    "do": "probe",
+    "name": "confirm"
+   },
+   {
+    "tick": 205,
+    "do": "press",
+    "text": "Copy to Clipboard"
+   },
+   {
+    "tick": 220,
+    "do": "probe",
+    "name": "after_copy"
+   },
+   {
+    "tick": 222,
+    "do": "shot",
+    "name": "links_copied"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 260
+ },
+ {
+  "name": "feedback_play",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Give Feedback"
+   },
+   {
+    "tick": 160,
+    "do": "probe",
+    "name": "confirm"
+   },
+   {
+    "tick": 162,
+    "do": "shot",
+    "name": "feedback_confirm"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 200
+ },
+ {
+  "name": "play_two_packs",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Pack one"
+   },
+   {
+    "at": 1500,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Pack two"
+   },
+   {
+    "at": 9000,
+    "kind": "pop",
+    "id": 1
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "end": 30000,
+  "end_ticks": 600
+ }
+]

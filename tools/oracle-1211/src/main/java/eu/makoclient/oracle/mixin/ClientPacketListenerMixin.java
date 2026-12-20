@@ -3,6 +3,7 @@ package eu.makoclient.oracle.mixin;
 import eu.makoclient.oracle.Oracle;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
@@ -185,5 +186,10 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleSetEntityPassengersPacket", at = @At("HEAD"), require = 0)
 	private void makoOracleEntityPassengers(ClientboundSetPassengersPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("set_passengers", packet);
+	}
+
+	@Inject(method = "handleBossUpdate", at = @At("HEAD"), require = 0)
+	private void makoOracleBossUpdate(ClientboundBossEventPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("boss_event", packet);
 	}
 }

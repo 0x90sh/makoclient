@@ -162,9 +162,14 @@ fn potion_name(slot: &Slot, item: &str, lookups: &RegistryLookups, lang: &Lang) 
         Some(contents) => match &contents.custom_name {
             Some(name) => name.clone(),
             None => {
-                let id = contents.potion_id?;
-                let name = lookups.name(POTION_REGISTRY, id)?;
-                base_potion(name.trim_start_matches("minecraft:")).to_string()
+                // No base potion, only custom effects: "Uncraftable Potion" (real 1.21.11 client).
+                match contents.potion_id {
+                    Some(id) => {
+                        let name = lookups.name(POTION_REGISTRY, id)?;
+                        base_potion(name.trim_start_matches("minecraft:")).to_string()
+                    }
+                    None => "empty".to_string(),
+                }
             }
         },
         None => "empty".to_string(),

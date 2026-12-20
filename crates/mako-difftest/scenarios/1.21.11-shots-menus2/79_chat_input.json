@@ -1,0 +1,59 @@
+{
+ "name": "chat_input",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 9,
+   "ui": {
+    "text": "Hello, chat input"
+   }
+  },
+  {
+   "tick": 29,
+   "ui": {
+    "text": " and a much longer tail that has to scroll the box past its right edge to show where the caret goes"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "",
+   "chat": true,
+   "screenshot": "empty"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "chat": true,
+   "screenshot": "typed"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "chat": true,
+   "screenshot": "long"
+  }
+ ]
+}

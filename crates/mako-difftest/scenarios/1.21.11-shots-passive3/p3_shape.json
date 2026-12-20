@@ -11,27 +11,27 @@
  "blocks": [
   {
    "from": [
-    -8,
+    -16,
     3,
     -6
    ],
    "to": [
-    8,
+    16,
     3,
-    20
+    30
    ],
    "state": "minecraft:stone"
   },
   {
    "from": [
-    -8,
+    -16,
     4,
     -1
    ],
    "to": [
-    8,
-    8,
-    13
+    16,
+    12,
+    30
    ],
    "state": "minecraft:air"
   }
@@ -44,84 +44,156 @@
    "tick": 40,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
    ]
   },
   {
    "tick": 140,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
    ]
   },
   {
    "tick": 240,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 243,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
    ]
   },
   {
    "tick": 340,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],HasLeftHorn:0b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],HasLeftHorn:0b}"
+   ]
+  },
+  {
+   "tick": 343,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
    ]
   },
   {
    "tick": 440,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],HasLeftHorn:0b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],HasLeftHorn:0b}"
+   ]
+  },
+  {
+   "tick": 443,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
    ]
   },
   {
    "tick": 540,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],HasLeftHorn:0b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],HasLeftHorn:0b}"
+   ]
+  },
+  {
+   "tick": 543,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
    ]
   },
   {
    "tick": 640,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],HasRightHorn:0b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],HasRightHorn:0b}"
+   ]
+  },
+  {
+   "tick": 643,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
    ]
   },
   {
    "tick": 740,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],HasRightHorn:0b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],HasRightHorn:0b}"
+   ]
+  },
+  {
+   "tick": 743,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
    ]
   },
   {
    "tick": 840,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],HasRightHorn:0b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],HasRightHorn:0b}"
+   ]
+  },
+  {
+   "tick": 843,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
    ]
   },
   {
    "tick": 940,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],IsScreamingGoat:1b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],IsScreamingGoat:1b}"
+   ]
+  },
+  {
+   "tick": 943,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 180 0"
    ]
   },
   {
    "tick": 1040,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],IsScreamingGoat:1b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],IsScreamingGoat:1b}"
+   ]
+  },
+  {
+   "tick": 1043,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 90 0"
    ]
   },
   {
    "tick": 1140,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:goat 0.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],IsScreamingGoat:1b}"
+    "summon minecraft:goat 0.5 4 5.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],IsScreamingGoat:1b}"
+   ]
+  },
+  {
+   "tick": 1143,
+   "commands": [
+    "tp @e[type=minecraft:goat,x=0.5,y=4,z=5.0,distance=..2] 0.5 4 5.0 0 0"
    ]
   },
   {
@@ -132,6 +204,12 @@
    ]
   },
   {
+   "tick": 1243,
+   "commands": [
+    "tp @e[type=minecraft:sniffer,x=0.5,y=4,z=6.0,distance=..2] 0.5 4 6.0 180 0"
+   ]
+  },
+  {
    "tick": 1340,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
@@ -139,10 +217,22 @@
    ]
   },
   {
+   "tick": 1343,
+   "commands": [
+    "tp @e[type=minecraft:sniffer,x=0.5,y=4,z=6.0,distance=..2] 0.5 4 6.0 90 0"
+   ]
+  },
+  {
    "tick": 1440,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:sniffer 0.5 4 6.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 1443,
+   "commands": [
+    "tp @e[type=minecraft:sniffer,x=0.5,y=4,z=6.0,distance=..2] 0.5 4 6.0 0 0"
    ]
   },
   {
@@ -191,42 +281,78 @@
    "tick": 2140,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armadillo 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 2143,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 180 0"
    ]
   },
   {
    "tick": 2240,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armadillo 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 2243,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 90 0"
    ]
   },
   {
    "tick": 2340,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armadillo 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 2343,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 0 0"
    ]
   },
   {
    "tick": 2440,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armadillo 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],state:\"scared\"}"
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],state:\"scared\"}"
+   ]
+  },
+  {
+   "tick": 2443,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 180 0"
    ]
   },
   {
    "tick": 2540,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armadillo 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],state:\"scared\"}"
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],state:\"scared\"}"
+   ]
+  },
+  {
+   "tick": 2543,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 90 0"
    ]
   },
   {
    "tick": 2640,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armadillo 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],state:\"scared\"}"
+    "summon minecraft:armadillo 0.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],state:\"scared\"}"
+   ]
+  },
+  {
+   "tick": 2643,
+   "commands": [
+    "tp @e[type=minecraft:armadillo,x=0.5,y=4,z=4.5,distance=..2] 0.5 4 4.5 0 0"
    ]
   },
   {
@@ -237,10 +363,22 @@
    ]
   },
   {
+   "tick": 2743,
+   "commands": [
+    "tp @e[type=minecraft:frog,x=0.5,y=4,z=2.5,distance=..2] 0.5 4 2.5 180 0"
+   ]
+  },
+  {
    "tick": 2840,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:frog 0.5 4 2.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 2843,
+   "commands": [
+    "tp @e[type=minecraft:frog,x=0.5,y=4,z=2.5,distance=..2] 0.5 4 2.5 90 0"
    ]
   },
   {
@@ -251,10 +389,22 @@
    ]
   },
   {
+   "tick": 2943,
+   "commands": [
+    "tp @e[type=minecraft:frog,x=0.5,y=4,z=2.5,distance=..2] 0.5 4 2.5 0 0"
+   ]
+  },
+  {
    "tick": 3040,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:allay 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 3043,
+   "commands": [
+    "tp @e[type=minecraft:allay,x=0.5,y=4,z=3.0,distance=..2] 0.5 4 3.0 180 0"
    ]
   },
   {
@@ -265,10 +415,22 @@
    ]
   },
   {
+   "tick": 3143,
+   "commands": [
+    "tp @e[type=minecraft:allay,x=0.5,y=4,z=3.0,distance=..2] 0.5 4 3.0 90 0"
+   ]
+  },
+  {
    "tick": 3240,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "summon minecraft:allay 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 3243,
+   "commands": [
+    "tp @e[type=minecraft:allay,x=0.5,y=4,z=3.0,distance=..2] 0.5 4 3.0 0 0"
    ]
   },
   {

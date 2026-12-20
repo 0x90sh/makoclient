@@ -559,11 +559,33 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
+		if (!target.options.isEmpty() && target.options.containsKey("chatVisibility")) {
+			// The chat, hand, particle and listing options tell the server through Client Information only when
+			// the options screen is done: do what its Done button does.
+			try {
+				Options.class.getMethod("broadcastOptions").invoke(mc.options);
+				log("client information sent for the options");
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot broadcast the options: " + e);
+			}
+		}
 		if (target.language != null) {
 			savedLanguage = mc.getLanguageManager().getSelected();
 			mc.getLanguageManager().setSelected(target.language);
 			mc.reloadResourcePacks();
 			log("language " + target.language + " (was " + savedLanguage + ")");
+			setLanguageCode(mc, target.language);
+		}
+	}
+
+	/** What the options screen's Done does after a language change: store the code and tell the server (Client Information). */
+	private void setLanguageCode(Minecraft mc, String code) {
+		try {
+			Options.class.getField("languageCode").set(mc.options, code);
+			Options.class.getMethod("broadcastOptions").invoke(mc.options);
+			log("client information sent for language " + code);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			log("cannot broadcast the language: " + e);
 		}
 	}
 
@@ -581,6 +603,7 @@ public final class Oracle {
 		if (savedLanguage != null) {
 			mc.getLanguageManager().setSelected(savedLanguage);
 			mc.reloadResourcePacks();
+			setLanguageCode(mc, savedLanguage);
 			savedLanguage = null;
 		}
 	}
@@ -3159,7 +3182,7 @@ public final class Oracle {
 	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
 	 * The window handle accessor is looked up by name so a rename does not stop the other scenarios.
 	 */
-	private static void moveCursor(Minecraft mc, double guiX, double guiY) {
+	static void moveCursor(Minecraft mc, double guiX, double guiY) {
 		try {
 			Object window = mc.getWindow();
 			double scale = mc.getWindow().getGuiScale();
@@ -3217,6 +3240,9 @@ public final class Oracle {
 			}
 			if (window.heldItem) {
 				menu.getSlot(0).set(player.getMainHandItem().copy());
+			}
+			if (window.heldSlot != null) {
+				menu.getSlot(window.heldSlot).set(player.getMainHandItem().copy());
 			}
 			if (!window.data.isEmpty()) {
 				applyData(menu, window.kind, window.data);
