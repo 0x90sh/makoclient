@@ -578,7 +578,7 @@ const SPECS: &[Spec] = &[
         gravity: 0.0,
         collides: false,
         alpha: 0.0,
-        vel: [[-0.08, 0.08]; 3],
+        vel: [[-0.13, 0.13], [-0.035, 0.198], [-0.13, 0.13]],
         ..still(
             114,
             FIREFLY,
