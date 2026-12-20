@@ -227,6 +227,22 @@ final class PackSession {
 	}
 
 	private static void openScreen(Minecraft mc, String which) throws Exception {
+		if ("chat".equals(which)) {
+			Class<?> chat = Class.forName("net.minecraft.client.gui.screens.ChatScreen");
+			for (java.lang.reflect.Constructor<?> constructor : chat.getConstructors()) {
+				Class<?>[] types = constructor.getParameterTypes();
+				if (types.length >= 1 && types[0] == String.class) {
+					Object[] args = new Object[types.length];
+					args[0] = "";
+					for (int i = 1; i < types.length; i++) {
+						args[i] = types[i] == boolean.class ? Boolean.FALSE : null;
+					}
+					mc.setScreen((Screen) constructor.newInstance(args));
+					return;
+				}
+			}
+			throw new IllegalStateException("no ChatScreen(String, ...)");
+		}
 		if (!"pause".equals(which)) {
 			throw new IllegalStateException("unknown screen " + which);
 		}

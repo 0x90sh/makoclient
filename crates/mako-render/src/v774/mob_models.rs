@@ -1765,9 +1765,18 @@ impl MobModel {
             joint.pivot = Vec3::from(part.pivot);
             joint.angles = Vec3::from(part.angles);
         }
-        animate(&mut joints, self.parts, pose);
+        // A villager and a witch sit with their legs hanging: the model has no riding leg pose (real
+        // frames of villager riders on 2026-12-20: legs straight down 6.78 against 8.13 mean region
+        // diff with the legs forward).
+        let hanging_legs =
+            pose.riding && matches!(self.name, "minecraft:villager" | "minecraft:witch");
+        let walk_pose = MobPose {
+            riding: pose.riding && !hanging_legs,
+            ..*pose
+        };
+        animate(&mut joints, self.parts, &walk_pose);
         attack_swing(&mut joints, self.parts, pose);
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "dev"))]
         {
             let names = self.parts.iter().map(|p| p.name);
             let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
