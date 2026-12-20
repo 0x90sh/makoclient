@@ -803,6 +803,8 @@ impl Shots {
                             | "language"
                             | "controls"
                             | "keybinds"
+                            | "credits"
+                            | "packs"
                             | "advancements"
                     )
                 })
@@ -3084,6 +3086,28 @@ impl Shots {
                     head_yaw: angle(yaw),
                     data: if hanging { direction } else { 0 },
                 })));
+                // attributes:[{id:"minecraft:scale",base:3.0d}] in the NBT.
+                if let Some(scale) = line
+                    .split("minecraft:scale\",base:")
+                    .nth(1)
+                    .and_then(|rest| {
+                        rest.chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == '.')
+                            .collect::<String>()
+                            .parse::<f64>()
+                            .ok()
+                    })
+                    && let Some(&id) = self.names.attributes.get("minecraft:scale")
+                {
+                    out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                        entity_id,
+                        attributes: vec![entity_cb::EntityAttribute {
+                            id,
+                            base: scale,
+                            modifiers: Vec::new(),
+                        }],
+                    }));
+                }
                 // equipment:{head:{id:"minecraft:iron_helmet"},mainhand:{...}} in the NBT.
                 let mut slots = Vec::new();
                 for (key, slot_id) in [
@@ -3112,6 +3136,44 @@ impl Shots {
                                 .parse::<i32>()
                         {
                             slot.added.push(DataComponent::DyedColor(rgb));
+                        }
+                        // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
+                        // default skin; {hash:"<hex>"} (this harness only) names a skin of the
+                        // cache folder, `skins/<hex>.png`, which is read without any network.
+                        if let Some(profile) = item_text.split("minecraft:profile\":{").nth(1) {
+                            let field = |key: &str| {
+                                profile
+                                    .split(&format!("{key}:\""))
+                                    .nth(1)
+                                    .and_then(|rest| rest.split('"').next())
+                                    .map(str::to_string)
+                            };
+                            use base64::Engine as _;
+                            let properties = field("hash")
+                                .map(|hash| {
+                                    let json = format!(
+                                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
+                                    );
+                                    vec![mako_protocol::v774::login::ProfileProperty {
+                                        name: "textures".to_string(),
+                                        value: base64::engine::general_purpose::STANDARD.encode(json),
+                                        signature: None,
+                                    }]
+                                })
+                                .unwrap_or_default();
+                            slot.added.push(DataComponent::Profile(Box::new(
+                                mako_protocol::v774::slot::ResolvableProfile {
+                                    profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                        name: None,
+                                        uuid: None,
+                                        properties,
+                                    },
+                                    skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
+                                        body: field("texture"),
+                                        ..Default::default()
+                                    },
+                                },
+                            )));
                         }
                         slots.push((slot_id, slot));
                     }
