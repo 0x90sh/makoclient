@@ -139,6 +139,8 @@ fn parse(command: &str) -> Option<Command> {
         "trial_omen" => (112, ParticleData::None),
         "sculk_soul" => (37, ParticleData::None),
         "dust_plume" => (105, ParticleData::None),
+        "bubble_column_up" => (72, ParticleData::None),
+        "current_down" => (71, ParticleData::None),
         "shriek" => (103, ParticleData::Shriek(0)),
         "flash" => (42, ParticleData::Color(-1)),
         "fishing" => (31, ParticleData::None),
@@ -261,7 +263,7 @@ fn born_stats(born: &Value) -> [Vec<f64>; 6] {
     out
 }
 
-const SPAWN_KINDS: [&str; 81] = [
+const SPAWN_KINDS: [&str; 83] = [
     "dust",
     "dust_color_transition",
     "note",
@@ -334,6 +336,8 @@ const SPAWN_KINDS: [&str; 81] = [
     "falling_nectar",
     "falling_spore_blossom",
     "dust_plume",
+    "bubble_column_up",
+    "current_down",
     "shriek",
     "flash",
     "fishing",
@@ -393,6 +397,32 @@ fn is_ours(label: &str) -> bool {
     let name = short(label);
     let base = name.split('{').next().unwrap();
     SPAWN_KINDS.contains(&base) || base.starts_with("item")
+}
+
+/// The recorded world: a stone floor at y 3, and for the water grid a pool above it.
+fn world_of(label: &str) -> World {
+    use mako_world::{BlockState, Column, ColumnPos};
+    let mut world = World::new();
+    for cx in -1..=2 {
+        for cz in -1..=3 {
+            world.insert_column(ColumnPos { x: cx, z: cz }, Column::empty());
+        }
+    }
+    for x in -8..=8 {
+        for z in -6..=40 {
+            world.set_block(x, 3, z, BlockState::new(1, 0));
+        }
+    }
+    if label.starts_with("packet_water") {
+        for x in -8..=8 {
+            for z in 0..=12 {
+                for y in 4..=9 {
+                    world.set_block(x, y, z, BlockState::new(9, 0));
+                }
+            }
+        }
+    }
+    world
 }
 
 #[test]
@@ -502,7 +532,6 @@ fn born_state_matches_the_real_particles() {
 fn motion_matches_the_real_particles_tick_by_tick() {
     let data = fixture();
     let sheet = sheet_cells();
-    let world = World::new();
     let mut failures = Vec::new();
     let mut compared = 0;
     for (label, entry) in data["types"].as_object().unwrap() {
@@ -517,6 +546,7 @@ fn motion_matches_the_real_particles_tick_by_tick() {
         let Some(kind) = more::kind(c.id) else {
             continue;
         };
+        let world = world_of(label);
         let flame = matches!(
             base,
             "soul_fire_flame" | "small_flame" | "soul" | "copper_fire_flame" | "sculk_soul"

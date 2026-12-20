@@ -55,6 +55,7 @@ const FLASH: usize = 378;
 const GENERIC: usize = 0;
 const GLINT: usize = 177;
 const SPLASH: usize = 19;
+const BUBBLE: usize = 32;
 pub const LAVA: usize = 380;
 pub const SONIC_BOOM: usize = 323;
 
@@ -141,6 +142,9 @@ enum Law {
     Still,
     /// The dust plume: gravity and friction that shrink with the age.
     Plume,
+    /// A bubble in water (`Wet`) and the current going down.
+    Wet,
+    Current,
     /// A hanging drip: the falling kind it becomes (an index into `FALLS`) and whether it cools.
     Hang(u8, bool),
 }
@@ -150,6 +154,8 @@ enum Size {
     /// `(1 + u) * mult` times the base size.
     Base(f32),
     Fixed(f32),
+    /// The common size times `lo + (hi - lo) * u` (the bubbles).
+    Scaled(f32, f32),
     /// `lo + (hi - lo) * u^pow`.
     Skew(f32, f32, f32),
 }
@@ -493,6 +499,25 @@ const SPECS: &[Spec] = &[
         vel: [[-0.105, 0.105], [0.115, 0.299], [-0.105, 0.105]],
         ..still(105, GENERIC, 1, Life::Over(7.0, 0), Size::Base(0.75))
     },
+    // the bubble column going up and the current going down
+    Spec {
+        law: Law::Wet,
+        anim: Anim::None,
+        gravity: -0.125,
+        friction: 0.85,
+        collides: true,
+        vel: [[-0.02, 0.02]; 3],
+        ..still(72, BUBBLE, 1, Life::Over(40.0, 0), Size::Scaled(0.2, 0.8))
+    },
+    Spec {
+        law: Law::Current,
+        anim: Anim::None,
+        gravity: 0.002,
+        friction: 0.98,
+        collides: false,
+        vel: [[0.0, 0.0], [-0.05, -0.05], [0.0, 0.0]],
+        ..still(71, BUBBLE, 1, Life::Range(30, 90), Size::Scaled(0.2, 0.8))
+    },
     // the hanging drips
     hang(12, WATER, 0, false, 40, 0.03),
     hang(9, [1.0; 3], 1, true, 40, 0.03),
@@ -590,6 +615,10 @@ pub fn make(
         Law::Lava => Behaviour::LavaSmoke,
         Law::Still => Behaviour::Still { anim: s.anim },
         Law::Plume => Behaviour::Plume { anim: s.anim },
+        Law::Wet => Behaviour::Wet {
+            friction: s.friction,
+        },
+        Law::Current => Behaviour::Current,
         Law::Hang(fall, cooling) => Behaviour::Hang {
             cooling,
             fall: mako_particles::DRIP_FALL + fall,
@@ -614,6 +643,7 @@ pub fn make(
     p.scale = match s.size {
         Size::Base(m) => base_scale(rng) * m,
         Size::Fixed(v) => v,
+        Size::Scaled(lo, hi) => base_scale(rng) * (lo + (hi - lo) * rng.unit() as f32),
         Size::Skew(lo, hi, pow) => lo + (hi - lo) * (rng.unit() as f32).powf(pow),
     };
     p.max_age = match s.life {

@@ -99,6 +99,14 @@ pub enum Behaviour {
         head: &'static [u8],
         cycle: &'static [u8],
     },
+    /// A bubble in water (1.21.11, measured): the age, the gravity (negative lifts), the move, the
+    /// friction; it ends where the water ends (bubble column up).
+    Wet {
+        friction: f32,
+    },
+    /// The current going down (1.21.11, measured): it sinks 0.05 a tick and its sideways speed is
+    /// `0.07 * old + 0.042 * (cos, sin)(0.08 * (age - 1))`, a swirl; it ends where the water ends.
+    Current,
     /// A picture that stays where it is while its frames run (sonic boom).
     Still {
         anim: Anim,
@@ -389,6 +397,22 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             scale_velocity(p, f64::from(friction));
             ground_friction(p);
             !dead
+        }
+        Behaviour::Wet { friction } => {
+            let dead = aged_out(p);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(friction));
+            !dead && water_at(world, p.pos)
+        }
+        Behaviour::Current => {
+            let dead = aged_out(p);
+            let angle = 0.08f32 * (p.age - 1) as f32;
+            p.vel[0] = 0.07 * p.vel[0] + 0.042 * f64::from(mako_physics::cos(angle));
+            p.vel[2] = 0.07 * p.vel[2] + 0.042 * f64::from(mako_physics::sin(angle));
+            p.vel[1] = -0.05;
+            move_by(p, world, boxes);
+            !dead && water_at(world, p.pos)
         }
         Behaviour::Still { anim } => {
             let dead = aged_out(p);
