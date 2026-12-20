@@ -488,7 +488,7 @@ impl PackScreen {
             ui,
             17.0,
             "Drag and drop files into this window to add packs",
-            0xa0a0a0,
+            GRAY,
         );
         let box_x = (w / 2.0 - 100.0).floor();
         ui.rect(box_x, 30.0, 200.0, 15.0, rgba(0xffffff, 1.0), 0.0);
