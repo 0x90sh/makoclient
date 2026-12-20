@@ -3298,7 +3298,9 @@ impl Game {
         self.hand.advance(dt);
         let first_person = self.perspective.is_first();
         let third_person = !first_person && self.in_world_view();
-        let hand_visible = self.in_world_view() && !self.hud_hidden && first_person;
+        let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
+        let hand_visible =
+            self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
         let eyes_in_water = self.in_world_view() && self.local.eyes_in_water();
         let water_view = eyes_in_water.then(|| {
@@ -4207,7 +4209,12 @@ impl Game {
             }
             let effects = self.options.modern.get(Setting::FovEffectScale);
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
-            self.camera.fov_y = (self.options.fov * scale).to_radians();
+            let zoom = &mut self.mod_hud.mods.zoom;
+            if zoom.is_held() && !(self.grabbed && self.playing()) {
+                zoom.cancel();
+            }
+            let fov = (self.options.fov * scale).to_radians();
+            self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
@@ -5307,6 +5314,35 @@ impl Game {
     }
 
     /// The player is in the world: no screen, chat or menu owns the input.
+    /// The Zoom mod's key or mouse button: holding it zooms (when the server allows the mod),
+    /// releasing it always ends the zoom. Returns whether the input was the zoom key.
+    fn zoom_input(&mut self, code: Option<i32>, pressed: bool, repeat: bool) -> bool {
+        let mods = &mut self.mod_hud.mods;
+        if !mods.active(mako_mods::ZOOM) && !(mods.zoom.is_held() && !pressed) {
+            return false;
+        }
+        let held_keys = &self.held_keys;
+        let hit = v774_hud_mods::zoom_key_hit(mods, code, pressed, |held| {
+            held_keys
+                .iter()
+                .any(|key| crate::keybinds::input_code(Some(*key), None) == Some(held))
+        });
+        if !hit {
+            return false;
+        }
+        if !pressed {
+            mods.zoom.set_held(false);
+            return false;
+        }
+        if !(self.grabbed && self.playing()) {
+            return false;
+        }
+        if !repeat {
+            self.mod_hud.mods.zoom.set_held(true);
+        }
+        true
+    }
+
     fn playing(&self) -> bool {
         self.grabbed
             && !self.chat.is_open()
@@ -5810,11 +5846,28 @@ impl ApplicationHandler for Game {
                     }
                     self.containers.scroll(notches);
                 } else if self.playing() {
-                    self.scroll_hotbar(notches);
+                    if !self
+                        .mod_hud
+                        .mods
+                        .zoom
+                        .scroll(crate::smooth_scroll::wheel_lines(delta))
+                    {
+                        self.scroll_hotbar(notches);
+                    }
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
+                if !pressed
+                    && self.mod_hud.mods.zoom.is_held()
+                    && self.zoom_input(
+                        crate::keybinds::input_code(None, Some(button)),
+                        false,
+                        false,
+                    )
+                {
+                    return;
+                }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -5918,6 +5971,13 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.zoom_input(
+                    crate::keybinds::input_code(None, Some(button)),
+                    pressed,
+                    false,
+                ) {
+                    return;
+                }
                 let Some(bind) = Bind::mouse(button) else {
                     return;
                 };
@@ -5937,6 +5997,10 @@ impl ApplicationHandler for Game {
                     self.held_keys.retain(|k| *k != code);
                 } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
                     self.held_keys.push(code);
+                }
+                let zoom_code = crate::keybinds::input_code(Some(code), None);
+                if self.zoom_input(zoom_code, pressed, event.repeat) {
+                    return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && code == KeyCode::Escape {
