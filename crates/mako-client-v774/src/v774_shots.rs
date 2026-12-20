@@ -484,6 +484,9 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
+/// The uuid whose default skin (slim ari, index 1) is the oracle player's.
+pub(crate) const ORACLE_OWN_UUID: u128 = 19;
+
 pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
@@ -2645,7 +2648,7 @@ impl Shots {
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
-                        uuid: offline_uuid(&self.player_name),
+                        uuid: ORACLE_OWN_UUID,
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
@@ -2834,6 +2837,7 @@ impl Shots {
                         2 => (0.0, -1.0),
                         4 => (-1.0, 0.0),
                         5 => (1.0, 0.0),
+                        0 | 1 => (0.0, 0.0),
                         _ => (0.0, 1.0),
                     };
                     let block = position.map(f64::floor);
@@ -2843,7 +2847,12 @@ impl Shots {
                     let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
                     position = [
                         block[0] + 0.5 - fx * 0.46875 + fz * sideways,
-                        block[1] + 0.5 + lift,
+                        // Facing up the frame lies on the floor of its cell, facing down it hangs
+                        // from the ceiling of it.
+                        block[1]
+                            + 0.5
+                            + lift
+                            + [0.46875, -0.46875, 0.0, 0.0, 0.0, 0.0][direction as usize % 6],
                         block[2] + 0.5 - fz * 0.46875 - fx * sideways,
                     ];
                 }
@@ -2857,6 +2866,19 @@ impl Shots {
                     yaw = angles.next().unwrap_or(0.0);
                     pitch = angles.next().unwrap_or(0.0);
                 }
+                let motion: [f64; 3] = line.find("Motion:[").map_or([0.0; 3], |at| {
+                    let mut v = line[at + 8..]
+                        .split(']')
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .filter_map(|a| a.trim().parse::<f64>().ok());
+                    [
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                    ]
+                });
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
@@ -2870,11 +2892,20 @@ impl Shots {
                         .map(|t| t.trim().trim_matches('"').to_string())
                         .collect()
                 });
-                let uuid = if mannequin {
+                let mut uuid = if mannequin {
                     1
                 } else {
                     0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
                 };
+                // `Tags:["phase=<radians>"]` fixes the start angle of a dropped item: the real
+                // client's is random per item, so a comparison fits one from the first frames.
+                if let Some(phase) = tags
+                    .iter()
+                    .find_map(|t| t.strip_prefix("phase=")?.parse::<f32>().ok())
+                {
+                    let units = ((phase / std::f32::consts::TAU).rem_euclid(1.0) * 65536.0) as u128;
+                    uuid |= (0xFADE << 96) | (units << 80);
+                }
                 self.summoned
                     .push((entity_id, uuid, raw_type.to_string(), tags));
                 self.summoned_at.insert(entity_id, position);
@@ -2884,7 +2915,17 @@ impl Shots {
                     uuid,
                     kind,
                     position,
-                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    // A shot arrow flies along its Motion: the client turns it from this.
+                    velocity: mako_protocol::v774::entities::LpVec3(
+                        if matches!(
+                            raw_type,
+                            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
+                        ) {
+                            motion
+                        } else {
+                            [0.0; 3]
+                        },
+                    ),
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
@@ -4044,7 +4085,7 @@ impl Shots {
                 | entity_cb::ACTION_UPDATE_LATENCY,
             entries: vec![entity_cb::PlayerInfoEntry {
                 // The oracle's player is an offline one: its id, and so its default skin, come from the name.
-                uuid: offline_uuid(&self.player_name),
+                uuid: ORACLE_OWN_UUID,
                 name: Some(self.player_name.clone()),
                 game_mode: Some(0),
                 listed: Some(true),

@@ -295,9 +295,10 @@ pub fn orb_icon(value: i32) -> u32 {
     }
 }
 
-/// The pulsing orb tint at `age` ticks: green to yellow.
+/// The pulsing orb tint at `age` ticks: green to yellow, one pulse in 4 pi ticks (measured: the
+/// real client's red peaks every 12 ticks in `obj_orb_t`).
 pub fn orb_tint(age: f32) -> [f32; 3] {
-    let t = age / 4.0;
+    let t = age / 2.0;
     [(t.sin() + 1.0) * 0.5, 1.0, ((t + 4.1887).sin() + 1.0) * 0.1]
 }
 
