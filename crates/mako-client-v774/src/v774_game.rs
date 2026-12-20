@@ -4840,6 +4840,18 @@ impl Game {
             return;
         }
         self.effects.set_setting(self.effect_setting());
+        for trail in self.entities.drain_arrow_trails() {
+            match trail {
+                entities::projectiles::Trail::Crit { from, motion } => {
+                    self.effects.arrow_crit_trail(from, motion);
+                }
+                entities::projectiles::Trail::Tipped {
+                    feet,
+                    colour,
+                    count,
+                } => self.effects.tipped_arrow_trail(feet, colour, count),
+            }
+        }
         for entity in self.world.entities.iter() {
             if self
                 .world
