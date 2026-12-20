@@ -1656,9 +1656,6 @@ impl EntitiesV774Client {
             }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
-            if name.ends_with("minecart") {
-                log::info!("DBGCART {absolute:?} rel {position:?} eye {eye:?} stored {:?} tp {} fr {}", entity.position, entity.teleports, frustum.intersects_aabb(position - margin - Vec3::Y * CULL_BELOW, position + margin + Vec3::Y * CULL_ABOVE));
-            }
             if position.distance_squared(eye) > max_distance * max_distance {
                 continue;
             }

@@ -2530,7 +2530,7 @@ impl Shots {
                 {
                     out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
                         entity_id: id,
-                        position: [number(2), number(3), number(4)],
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
                         motion: [0.0; 3],
                         yaw: number(5) as f32,
                         pitch: number(6) as f32,
