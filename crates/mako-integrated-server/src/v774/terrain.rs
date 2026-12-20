@@ -7,6 +7,8 @@ use super::world::{LightOpacity, encode_chunk, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
+/// Peaks from here are covered in snow (a snow block on top of the stone).
+const SNOW_LINE: i32 = 92;
 const BEACH_LINE: i32 = SEA_LEVEL + 2;
 const BASE_HEIGHT: f64 = 66.0;
 const CONTINENT_SCALE: f64 = 160.0;
@@ -130,6 +132,7 @@ pub struct TerrainBlocks {
     pub short_grass: Option<BlockState>,
     pub dandelion: Option<BlockState>,
     pub poppy: Option<BlockState>,
+    pub snow_block: Option<BlockState>,
 }
 
 impl Default for TerrainBlocks {
@@ -149,6 +152,7 @@ impl Default for TerrainBlocks {
             short_grass: None,
             dandelion: None,
             poppy: None,
+            snow_block: None,
         }
     }
 }
@@ -185,6 +189,7 @@ impl TerrainBlocks {
             short_grass: optional("minecraft:short_grass"),
             dandelion: optional("minecraft:dandelion"),
             poppy: optional("minecraft:poppy"),
+            snow_block: optional("minecraft:snow_block"),
         }
     }
 }
@@ -195,6 +200,7 @@ enum Cap {
     Sand,
     Gravel,
     Stone,
+    Snow,
 }
 
 pub struct TerrainWorld {
@@ -255,7 +261,9 @@ impl TerrainWorld {
     }
 
     fn cap(&self, x: i32, z: i32, height: i32) -> Cap {
-        if height >= STONE_LINE {
+        if height >= SNOW_LINE && self.blocks.snow_block.is_some() {
+            Cap::Snow
+        } else if height >= STONE_LINE {
             if self.gravel_patch(x, z) {
                 Cap::Gravel
             } else {
@@ -302,6 +310,7 @@ impl TerrainWorld {
                 Cap::Sand => self.blocks.sand,
                 Cap::Gravel => self.blocks.gravel.unwrap_or(self.blocks.sand),
                 Cap::Stone => self.blocks.stone,
+                Cap::Snow => self.blocks.snow_block.unwrap_or(self.blocks.stone),
             };
         }
         if y > height - 4 {
@@ -309,7 +318,7 @@ impl TerrainWorld {
                 Cap::Grass => self.blocks.dirt,
                 Cap::Sand => self.blocks.sand,
                 Cap::Gravel => self.blocks.gravel.unwrap_or(self.blocks.sand),
-                Cap::Stone => self.blocks.stone,
+                Cap::Stone | Cap::Snow => self.blocks.stone,
             }
         } else {
             self.blocks.stone
@@ -673,7 +682,8 @@ mod tests {
         "minecraft:iron_ore": {"states": [{"id": 111, "default": true}]},
         "minecraft:short_grass": {"states": [{"id": 120, "default": true}]},
         "minecraft:dandelion": {"states": [{"id": 121, "default": true}]},
-        "minecraft:poppy": {"states": [{"id": 122, "default": true}]}
+        "minecraft:poppy": {"states": [{"id": 122, "default": true}]},
+        "minecraft:snow_block": {"states": [{"id": 130, "default": true}]}
     }"#;
 
     fn registry() -> BlockRegistry {
@@ -937,6 +947,24 @@ mod tests {
         let share = f64::from(grass) / f64::from(columns);
         assert!((0.05..0.2).contains(&share), "grass share {share}");
         assert!(flowers > 0 && flowers < grass, "flowers {flowers}");
+    }
+
+    #[test]
+    fn peaks_above_the_snow_line_wear_snow() {
+        let mut world = world(29);
+        let snow = world.blocks.snow_block.expect("the test registry has snow");
+        // Peaks are rare in the generated land, so ask the cap rules directly.
+        assert_eq!(
+            world.underground_state(0, SNOW_LINE + 3, 0, SNOW_LINE + 3),
+            snow
+        );
+        assert_eq!(
+            world.underground_state(0, SNOW_LINE + 2, 0, SNOW_LINE + 3),
+            world.blocks.stone,
+            "stone below the snow"
+        );
+        assert_ne!(world.underground_state(0, STONE_LINE, 0, STONE_LINE), snow);
+        let _ = world.chunk_packet(0, 0);
     }
 
     #[test]
