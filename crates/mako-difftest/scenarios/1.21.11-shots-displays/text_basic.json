@@ -1,0 +1,50 @@
+{
+ "name": "text_basic",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:text_display -2.5 5.0 5.5 {Rotation:[180f,0f],text:\"Hello world\"}",
+    "summon minecraft:text_display 0.5 5.0 5.5 {Rotation:[180f,0f],text:{text:\"Red text\",color:\"red\"},background:-1610547456}",
+    "summon minecraft:text_display 3.5 5.0 5.5 {Rotation:[180f,0f],text:\"Shadow\",shadow:1b}",
+    "summon minecraft:text_display -2.5 6.5 5.5 {Rotation:[180f,0f],text:\"Line one\\nLine two longer\",alignment:\"left\"}",
+    "summon minecraft:text_display 0.5 6.5 5.5 {Rotation:[180f,0f],text:\"Line one\\nLine two longer\",alignment:\"right\"}",
+    "summon minecraft:text_display 3.5 6.5 5.5 {Rotation:[180f,0f],text:\"Opaque bg\",background:-16776961,text_opacity:120}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

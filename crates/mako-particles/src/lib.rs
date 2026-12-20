@@ -75,6 +75,9 @@ pub const LAVA_SMOKE: u8 = 1;
 /// The first request kind of the falling drips a hanging drip lets go: `DRIP_FALL + n` is the
 /// n-th entry of the owner's list.
 pub const DRIP_FALL: u8 = 2;
+/// The first request kind of what a falling drip becomes when it lands: `DRIP_LAND + n` is the
+/// n-th entry of the owner's list.
+pub const DRIP_LAND: u8 = 16;
 
 /// A request for a new particle: `kind` is the owner's own code.
 #[derive(Debug, Clone, Copy, PartialEq)]

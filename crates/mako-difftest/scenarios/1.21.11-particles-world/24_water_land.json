@@ -1,0 +1,53 @@
+{
+ "name": "water_land",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    9,
+    12
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "record_particles": true,
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "tp @p 0.5 18.0 9.5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}
