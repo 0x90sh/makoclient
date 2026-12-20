@@ -3082,6 +3082,13 @@ impl Game {
             input.left |= self.shot_strafe[1];
             input.right |= self.shot_strafe[2];
         }
+        // A step with `R` also walks or swims the local player on foot, which a scenario
+        // needs for the swimming pose (sprint with the head under water).
+        #[cfg(feature = "dev")]
+        if self.shot_sprint && self.shot_forward {
+            input.forward = true;
+            input.sprint = true;
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
