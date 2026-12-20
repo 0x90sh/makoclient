@@ -287,6 +287,7 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
         yaw: session.yaw(),
         pitch: session.pitch(),
     });
+    data.experience = session.experience_total();
     data.selected = i64::from(session.inventory().held_slot);
     for (menu, slot) in session.inventory().player_slots.iter().enumerate() {
         if slot.is_empty() {
@@ -547,6 +548,15 @@ impl State {
 
     /// The mobs' tick: spawning, movement, fights. Applies what comes out of it.
     fn tick_mobs(&mut self) {
+        let mut orbs = Vec::new();
+        for peer in self.peers.values_mut() {
+            if let Some((position, points)) = peer.session.take_death_experience() {
+                orbs.extend(self.mobs.spawn_orb(position, points));
+            }
+        }
+        if !orbs.is_empty() {
+            self.broadcast(&orbs);
+        }
         let radius = self.config.view_distance;
         let players: Vec<PlayerRef> = self
             .peers
@@ -780,6 +790,9 @@ impl State {
         if let Err(error) = target.write_item_entities(&self.items.to_saved(&self.config.items)) {
             first_error.get_or_insert(error);
         }
+        if let Err(error) = target.write_mobs(&self.mobs.to_saved()) {
+            first_error.get_or_insert(error);
+        }
         let containers = self
             .config
             .chests
@@ -967,6 +980,9 @@ fn thread_main(
         world_age: 0,
         time_of_day: 0,
     };
+    if let Some(target) = &state.save {
+        state.mobs.restore(&target.mobs);
+    }
     state.time_of_day = state
         .save
         .as_ref()

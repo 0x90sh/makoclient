@@ -57,6 +57,7 @@ use super::vitals::{Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::GameMode;
 
+const MAX_EXPERIENCE: i32 = 100_000_000;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
 const FEATURE_VANILLA: &str = "minecraft:vanilla";
@@ -250,6 +251,7 @@ pub struct Session {
     vitals: Vitals,
     sprinting: bool,
     xp_total: i32,
+    pending_orb: Option<([f64; 3], i32)>,
     last_move: Option<[f64; 3]>,
     online: usize,
     world_age: i64,
@@ -285,6 +287,7 @@ impl Session {
             vitals: Vitals::new(),
             sprinting: false,
             xp_total: 0,
+            pending_orb: None,
             last_move: None,
             online: 0,
             world_age: 0,
@@ -635,6 +638,9 @@ impl Session {
             && let Some(vitals) = &data.vitals
         {
             self.vitals = Vitals::from_saved(vitals, data.dead);
+        }
+        if self.config.game_mode == GameMode::Survival {
+            self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
         }
         for slot in &data.inventory {
             let Ok(slot_index) = i32::try_from(slot.slot) else {
@@ -1662,8 +1668,27 @@ impl Session {
         self.send_slot_updates(&[menu], out)
     }
 
+    /// Experience a dead player leaves behind: seven points per level, at most 100.
+    pub fn death_experience(total: i32) -> i32 {
+        (experience_level(total).0 * 7).min(100)
+    }
+
+    /// The orb a death left to spawn: where and how many points.
+    pub fn take_death_experience(&mut self) -> Option<([f64; 3], i32)> {
+        self.pending_orb.take()
+    }
+
     /// Death in survival scatters everything the player carries.
     fn drop_inventory(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let points = Self::death_experience(self.xp_total);
+        if points > 0 {
+            self.pending_orb = Some((
+                [self.position[0], self.position[1] + 0.5, self.position[2]],
+                points,
+            ));
+        }
+        self.xp_total = 0;
+        self.send_experience(out)?;
         let mut stacks = self.crafting.close(&mut self.inventory, &self.config.items);
         for slot in &mut self.inventory.player_slots[FIRST_DROPPED_MENU_SLOT..] {
             if !slot.is_empty() {
@@ -4376,5 +4401,17 @@ mod experience_tests {
         let (level, progress) = experience_level(5);
         assert_eq!(level, 0);
         assert!((progress - 5.0 / 7.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_dead_player_leaves_seven_points_per_level_up_to_a_hundred() {
+        use super::Session;
+        assert_eq!(Session::death_experience(0), 0);
+        assert_eq!(Session::death_experience(55), 5 * 7, "level 5");
+        assert_eq!(
+            Session::death_experience(1395),
+            100,
+            "level 30 would be 210"
+        );
     }
 }

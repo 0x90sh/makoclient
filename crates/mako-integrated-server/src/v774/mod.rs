@@ -25,9 +25,10 @@ pub use registries::{BIOME_NAMES, OVERWORLD, item_blocks, overworld_dimension_ty
 pub use save::{
     ChunkStoreV774, FORMAT_VERSION as SAVE_FORMAT_VERSION, ItemPatch, PlayerDataV774, SaveLock,
     SaveTarget, SavedChunkV774, SavedContainerV774, SavedItemEntityV774, SavedItemV774,
-    SavedSlotV774, SavedVitalsV774, SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774,
-    read_chunks, read_containers, read_item_entities, read_meta, read_player, write_chunks,
-    write_containers, write_item_entities, write_meta, write_player,
+    SavedMobV774, SavedMobsV774, SavedSlotV774, SavedVitalsV774, SavesV774, WorldEntryV774,
+    WorldMetaV774, WorldTypeV774, read_chunks, read_containers, read_item_entities, read_meta,
+    read_mobs, read_player, write_chunks, write_containers, write_item_entities, write_meta,
+    write_mobs, write_player,
 };
 pub use server::{LocalConnection, LocalServer, tick_millis};
 pub use session::{Output, Phase, ServerConfig, Session, SessionError};

@@ -21,6 +21,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 use super::items::{ItemDrop, Rng};
 use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
+use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
 
@@ -977,6 +978,68 @@ impl Mobs {
         let payloads = mob.spawn_payloads();
         self.list.push(mob);
         (id, payloads)
+    }
+
+    /// Drops experience as one orb (a dead player's points) and returns its packets.
+    pub fn spawn_orb(&mut self, position: [f64; 3], value: i32) -> Vec<Vec<u8>> {
+        if value <= 0 || self.orbs.len() >= MAX_ORBS {
+            return Vec::new();
+        }
+        let orb = Orb {
+            id: self.allocate(),
+            position,
+            velocity: [0.0, 0.1, 0.0],
+            value,
+            age: 0,
+            sent: position,
+        };
+        let payloads = orb.spawn_payloads();
+        self.orbs.push(orb);
+        payloads
+    }
+
+    /// The mobs that stay with the world (the ones dying or about to vanish are left out).
+    pub fn to_saved(&self) -> SavedMobsV774 {
+        let mut populated: Vec<[i32; 2]> = self.populated.iter().map(|&(x, z)| [x, z]).collect();
+        populated.sort_unstable();
+        SavedMobsV774 {
+            mobs: self
+                .list
+                .iter()
+                .filter(|mob| {
+                    !mob.is_dead()
+                        && !mob.discard
+                        && mob.health.is_finite()
+                        && mob.position.iter().all(|v| v.is_finite())
+                })
+                .map(|mob| SavedMobV774 {
+                    kind: mob.kind.name().to_string(),
+                    position: mob.position,
+                    yaw: mob.yaw,
+                    health: mob.health,
+                    age: mob.age,
+                    persistent: mob.persistent,
+                })
+                .collect(),
+            populated,
+        }
+    }
+
+    /// Puts saved mobs back; unknown kinds are skipped.
+    pub fn restore(&mut self, saved: &SavedMobsV774) {
+        self.populated
+            .extend(saved.populated.iter().map(|c| (c[0], c[1])));
+        for entry in &saved.mobs {
+            let Some(kind) = MobKind::from_name(&entry.kind) else {
+                continue;
+            };
+            let (id, _) = self.spawn(kind, entry.position, entry.yaw);
+            if let Some(mob) = self.list.iter_mut().find(|mob| mob.id == id) {
+                mob.health = entry.health.clamp(0.5, kind.max_health());
+                mob.age = entry.age;
+                mob.persistent = entry.persistent;
+            }
+        }
     }
 
     /// The packets that show everything to a player who just joined.
@@ -2968,6 +3031,34 @@ mod tests {
             mobs.iter().all(|m| !m.kind.hostile()),
             "light level above 7 everywhere"
         );
+    }
+
+    #[test]
+    fn mobs_survive_a_save_and_do_not_repopulate_their_chunks() {
+        let mut mobs = quiet();
+        mobs.mark_populated([(1, 2), (-3, 4)]);
+        let (id, _) = mobs.spawn(MobKind::Cow, [3.5, 64.0, 9.5], 90.0);
+        mobs.list.iter_mut().find(|m| m.id == id).unwrap().health = 4.0;
+        mobs.spawn(MobKind::Zombie, [5.5, 64.0, 9.5], 0.0);
+        let saved = mobs.to_saved();
+        assert_eq!(saved.mobs.len(), 2);
+        assert!(saved.populated.contains(&[-3, 4]) && saved.populated.contains(&[1, 2]));
+        let mut back = quiet();
+        back.restore(&saved);
+        assert_eq!(back.len(), 2);
+        let cow = back.iter().find(|m| m.kind == MobKind::Cow).unwrap();
+        assert_eq!(cow.position, [3.5, 64.0, 9.5]);
+        assert!((cow.health - 4.0).abs() < 1e-6);
+        assert_eq!(back.to_saved(), saved);
+    }
+
+    #[test]
+    fn a_death_orb_carries_the_points() {
+        let mut mobs = quiet();
+        let packets = mobs.spawn_orb([0.5, 64.0, 0.5], 42);
+        assert_eq!(packets.len(), 2, "spawn and value data");
+        assert_eq!(mobs.orb_count(), 1);
+        assert!(mobs.spawn_orb([0.5, 64.0, 0.5], 0).is_empty());
     }
 
     #[test]
