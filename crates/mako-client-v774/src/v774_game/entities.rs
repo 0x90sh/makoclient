@@ -1467,11 +1467,12 @@ impl EntitiesV774Client {
         owner: u128,
         stack: Option<&Slot>,
         brightness: f32,
+        framed: bool,
         mesh: &mut EntityMeshV774,
     ) {
         if let Some((slot, tex)) = self.skull_cell(kind, owner, stack) {
             self.worn_heads
-                .draw_item(kind, matrix, slot, tex, brightness, mesh);
+                .draw_item(kind, matrix, slot, tex, brightness, framed, mesh);
         }
     }
 
@@ -1769,6 +1770,7 @@ impl EntitiesV774Client {
                                         entity.uuid,
                                         stack,
                                         brightness,
+                                        true,
                                         mesh,
                                     );
                                 }
@@ -1897,6 +1899,7 @@ impl EntitiesV774Client {
                                 entity.uuid,
                                 Some(stack),
                                 brightness,
+                                context == 8,
                                 mesh,
                             );
                         }
@@ -2007,6 +2010,7 @@ impl EntitiesV774Client {
                             entity.uuid,
                             Some(stack),
                             brightness,
+                            false,
                             mesh,
                         );
                     }
@@ -2392,7 +2396,15 @@ impl EntitiesV774Client {
                             dropped::MAIN_HAND
                         };
                         let stack = entity.equipment.get(&hand);
-                        self.draw_skull_item(kind, placed, entity.uuid, stack, brightness, mesh);
+                        self.draw_skull_item(
+                            kind,
+                            placed,
+                            entity.uuid,
+                            stack,
+                            brightness,
+                            false,
+                            mesh,
+                        );
                     }
                 } else {
                     self.dropped.draw_held(item, matrix, left, brightness, mesh);

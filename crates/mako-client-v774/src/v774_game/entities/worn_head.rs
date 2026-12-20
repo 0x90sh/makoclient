@@ -177,12 +177,13 @@ impl WornHeads {
         slot: u16,
         tex: [u32; 2],
         brightness: f32,
+        framed: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        // The dragon head is drawn upside down against the other skulls (its model is an entity
-        // model, y down): in the real client's frames (`skull_items`) its horns point to the
-        // bottom where a zombie head's top is, so it turns a half turn about the front axis.
-        let turn = kind == HeadKind::Dragon;
+        // In an item frame the real client (`skull_items`) shows the dragon head with its horns
+        // to the bottom where a zombie head's top is, a half turn about the front axis; in a
+        // hand it stands upright like the others.
+        let turn = kind == HeadKind::Dragon && framed;
         let to_item = |p: [f32; 3]| {
             let p = if turn {
                 [16.0 - p[0], 16.0 - p[1], p[2]]
