@@ -1214,7 +1214,13 @@ impl Shots {
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
         // With the harness tick clock a slow frame never skips ticks: a step ends on its own
         // tick and the next one starts there, so one-tick steps show one tick each.
-        if crate::v774_game::entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+        // A scenario that clicks keeps the step clock too: with the wall clock one slow frame ran
+        // the clicks of several steps before the first screenshot (ov10_building).
+        let clicking = self.events.iter().any(|e| e.click.is_some());
+        if clicking
+            || crate::v774_game::entities::SHOT_TICK_CLOCK
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
             tick = tick.min(self.step_end.saturating_sub(1));
         }
         frame.tick = tick;
