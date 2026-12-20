@@ -484,15 +484,13 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
                 if len < 1.0 {
                     continue;
                 }
-                // The capsule caps add one radius at each end: pull the tips back so the colour
-                // ends at the reach and the outline never shows past it.
-                let (width, back, c) = if pass == 0 {
-                    (4.0, 2.0, 0x000000)
+                // Flat ends: the outline is wider than the line along its sides only.
+                let (width, c) = if pass == 0 {
+                    (4.0, 0x000000)
                 } else {
-                    (2.0, 1.0, color)
+                    (2.0, color)
                 };
-                let k = ((len - back).max(0.0) / len) * px;
-                ui.line((cx, cy), (cx + dx * k, cy + dy * k), width * px, rgb(c));
+                ui.flat_line((cx, cy), (cx + dx * px, cy + dy * px), width * px, rgb(c));
             }
         }
         start = end;
