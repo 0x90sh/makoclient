@@ -289,6 +289,7 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
     });
     data.experience = session.experience_total();
     data.selected = i64::from(session.inventory().held_slot);
+    data.recipes = session.unlocked_recipe_names();
     for (menu, slot) in session.inventory().player_slots.iter().enumerate() {
         if slot.is_empty() {
             continue;
