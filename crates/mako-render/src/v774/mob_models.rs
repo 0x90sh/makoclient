@@ -648,10 +648,10 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
@@ -659,8 +659,8 @@ static PLAYER_PARTS: [MobPart; 9] = [
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
 const CAPE_REST: f32 = 0.1;
-const WING_REST_X: f32 = 0.2618;
-const WING_REST_Z: f32 = 0.2618;
+const WING_REST_X: f32 = 0.0873;
+const WING_REST_Z: f32 = 0.1;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
 const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
@@ -691,10 +691,10 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
