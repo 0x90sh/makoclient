@@ -4416,6 +4416,20 @@ impl Game {
         }
         self.effects.set_setting(self.effect_setting());
         for entity in self.world.entities.iter() {
+            if self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .is_some_and(|name| name.ends_with("spectral_arrow"))
+                && !matches!(
+                    entity.metadata.get(&10),
+                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                        true
+                    ))
+                )
+            {
+                self.effects.spectral_arrow_trail(entity.position);
+            }
             if entity.effects.is_empty() {
                 continue;
             }
