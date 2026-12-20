@@ -418,6 +418,21 @@ fn the_camera_clips_like_the_real_client_with_the_clients_own_shapes() -> Result
     Ok(())
 }
 
+/// Every chunk counts as loaded (the glide scenarios fly far past the built world).
+struct Loaded<W>(W);
+
+impl<W: CollisionWorld> CollisionWorld for Loaded<W> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        self.0.block_physics(x, y, z)
+    }
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.0.block_boxes(x, y, z, out);
+    }
+    fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+        true
+    }
+}
+
 const POSES: &str = "1.21.11-camera-poses";
 
 fn hex_f32(v: &Value) -> Option<f32> {
@@ -465,12 +480,17 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
             continue;
         }
         let built = build_world(&scenario, &name)?;
-        let collider =
-            CameraWorld(WorldCollider::new(&built.world, &built.blocks).with_table(&built.physics));
+        let collider = Loaded(CameraWorld(
+            WorldCollider::new(&built.world, &built.blocks).with_table(&built.physics),
+        ));
         let mut worst: f64 = 0.0;
         let mut checked = 0;
-        for i in 1..ticks.len().saturating_sub(1) {
+        for i in 4..ticks.len().saturating_sub(1) {
             let t = &ticks[i];
+            // The real camera catches up with an F5 press one frame later.
+            if (1..=3).any(|k| ticks[i - k]["camera_type"] != t["camera_type"]) {
+                continue;
+            }
             let Some(perspective) = (match t["camera_type"].as_str() {
                 Some("THIRD_PERSON_BACK") => Some(Perspective::Back),
                 Some("THIRD_PERSON_FRONT") => Some(Perspective::Front),
@@ -484,12 +504,6 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
                 .iter()
                 .map(double)
                 .collect::<Result<_>>()?;
-            let (Some(height), Some(old)) = (
-                hex_f32(&t["camera_eye_height"]),
-                hex_f32(&t["camera_eye_height_old"]),
-            ) else {
-                continue;
-            };
             let pos = |k: usize| -> Result<[f64; 3]> {
                 Ok([
                     double(&ticks[k]["x"])?,
@@ -497,10 +511,15 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
                     double(&ticks[k]["z"])?,
                 ])
             };
-            let (yaw, pitch) = (float(&t["yaw"])?, float(&t["pitch"])?);
             let mut best = f64::MAX;
-            for (a, b) in [(i - 1, i), (i, i + 1)] {
+            for (a, b) in (i - 4..=i).map(|k| (k, k + 1)) {
                 let (pa, pb) = (pos(a)?, pos(b)?);
+                let (Some(height), Some(old)) = (
+                    hex_f32(&ticks[b]["camera_eye_height"]),
+                    hex_f32(&ticks[b]["camera_eye_height_old"]),
+                ) else {
+                    continue;
+                };
                 for step in 0..=1000 {
                     let f = f64::from(step) / 1000.0;
                     let eye_h = f64::from(old) + (f64::from(height) - f64::from(old)) * f;
@@ -510,18 +529,16 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
                         pa[2] + (pb[2] - pa[2]) * f,
                     ];
                     let mut boxes = Vec::new();
-                    let view = view_for(perspective, &collider, eye, yaw, pitch, &mut boxes);
+                    let (ya, yb) = (float(&ticks[a]["yaw"])?, float(&ticks[b]["yaw"])?);
+                    let (pa_, pb_) = (float(&ticks[a]["pitch"])?, float(&ticks[b]["pitch"])?);
+                    let yaw_f = ya + (yb - ya) * f as f32;
+                    let pitch_f = pa_ + (pb_ - pa_) * f as f32;
+                    let view = view_for(perspective, &collider, eye, yaw_f, pitch_f, &mut boxes);
                     let err = (0..3)
                         .map(|k| (view.eye[k] - want[k]).abs())
                         .fold(0.0, f64::max);
                     best = best.min(err);
                 }
-            }
-            if best > 0.5 && checked < 2 {
-                let mut boxes = Vec::new();
-                let eye = [pos(i)?[0], pos(i)?[1] + f64::from(height), pos(i)?[2]];
-                let view = view_for(perspective, &collider, eye, yaw, pitch, &mut boxes);
-                eprintln!("{name} tick {i}: eye {eye:?} ours {:?} real {want:?}", view.eye);
             }
             worst = worst.max(best);
             checked += 1;
@@ -529,6 +546,10 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
         report.push(format!(
             "{name}: {checked} ticks, worst best-fit error {worst:.4}"
         ));
+        assert!(
+            checked > 10 && worst < 0.03,
+            "{name}: {checked} ticks, worst error {worst}"
+        );
     }
     eprintln!("{}", report.join("\n"));
     Ok(())
