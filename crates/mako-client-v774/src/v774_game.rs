@@ -675,6 +675,8 @@ pub struct Game {
     particle_clock: f32,
     /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
     shot_particle_ticks: u32,
+    /// Seconds the local player has still to advance (`harness_tick_clock` scenarios).
+    shot_local_seconds: f32,
     /// The server's game time in ticks, kept running between its updates (banners wave by it).
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
@@ -936,6 +938,7 @@ impl Game {
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             shot_particle_ticks: 0,
+            shot_local_seconds: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
             #[cfg(feature = "dev")]
@@ -3124,7 +3127,14 @@ impl Game {
         #[cfg(not(feature = "dev"))]
         let held = false;
         if !held {
-            self.local.advance(dt, input, &collider, &mut self.outgoing);
+            // On the harness tick clock the player lives in scenario ticks, as the entities do.
+            let local_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+                std::mem::take(&mut self.shot_local_seconds)
+            } else {
+                dt
+            };
+            self.local
+                .advance(local_dt, input, &collider, &mut self.outgoing);
         }
         self.open_book_editor_if_used();
         for at in self.local.commit_predicted_placements(&mut self.world) {
@@ -5071,6 +5081,7 @@ impl Game {
             }
             self.shot_hurt_seconds += behind as f32 * 0.05;
             self.shot_particle_ticks += behind.min(400);
+            self.shot_local_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
