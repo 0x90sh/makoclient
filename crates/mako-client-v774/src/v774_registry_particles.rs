@@ -600,10 +600,10 @@ const SPECS: &[Spec] = &[
     fall(10, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
     drip(11, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
     fall(94, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
-    fall(78, DRIP_LAND, HONEY, 128.0, 1.5, 2),
+    fall(78, DRIP_LAND, HONEY, 128.0, 0.25, 2),
     drip(79, DRIP_LAND, HONEY, 128.0, 1.5),
     drip(110, DRIP_LAND, HONEY, 128.0, 1.5),
-    fall(87, DRIP_LAND, OBSIDIAN, 28.0, 1.5, 3),
+    fall(87, DRIP_LAND, OBSIDIAN, 28.0, 0.25, 3),
     drip(88, DRIP_LAND, OBSIDIAN, 28.0, 1.5),
     drip(80, DRIP_FALL, NECTAR, 16.0, 0.175),
     Spec {

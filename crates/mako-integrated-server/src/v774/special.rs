@@ -6,9 +6,7 @@
 //! Constants: dye colors, the 5 % repair bonus, the pot slot order and the rocket limits
 //! are the Minecraft Wiki's (Dye, Anvil mechanics / Crafting, Decorated Pot, Firework Rocket).
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use mako_protocol::v774::slot::{DataComponent, FireworkExplosion, Fireworks, Slot};
 use mako_world_v774::ItemRegistry;
@@ -75,6 +73,8 @@ pub struct Specials {
     /// Shield, then the banner item ids with the dye index of each.
     shield: Option<(i32, Pairs)>,
     star: Option<StarIds>,
+    /// The data pack has the fade recipe (a star and dyes).
+    fade: bool,
     /// The banner item ids.
     banners: Option<Arc<[i32]>>,
     /// Written book, writable book.
@@ -83,11 +83,11 @@ pub struct Specials {
     maps: Option<[i32; 3]>,
     cloning_maps: bool,
     extending_maps: bool,
-    /// The next map id an extended map takes (above every id seen so far).
-    next_map: Arc<AtomicI32>,
-    /// Extended map id -> the map it was made from, for the session to announce its scale.
-    map_parents: Arc<Mutex<HashMap<i32, i32>>>,
 }
+
+/// Registry ids of the curses (binding, vanishing) in the real client's enchantment list
+/// (oracle `enchantments.json`: 2 and 41).
+const CURSES: [i32; 2] = [2, 41];
 
 /// The item ids of a firework star recipe.
 #[derive(Debug, Clone)]
@@ -108,6 +108,7 @@ pub const POT: &str = "minecraft:crafting_decorated_pot";
 pub const TIPPED_ARROW: &str = "minecraft:crafting_special_tippedarrow";
 pub const SHIELD_DECORATION: &str = "minecraft:crafting_special_shielddecoration";
 pub const FIREWORK_STAR: &str = "minecraft:crafting_special_firework_star";
+pub const FIREWORK_STAR_FADE: &str = "minecraft:crafting_special_firework_star_fade";
 pub const BANNER_DUPLICATE: &str = "minecraft:crafting_special_bannerduplicate";
 pub const BOOK_CLONING: &str = "minecraft:crafting_special_bookcloning";
 pub const MAP_CLONING: &str = "minecraft:crafting_special_mapcloning";
@@ -122,6 +123,7 @@ pub fn is_special(kind: &str) -> bool {
         TIPPED_ARROW,
         SHIELD_DECORATION,
         FIREWORK_STAR,
+        FIREWORK_STAR_FADE,
         BANNER_DUPLICATE,
         BOOK_CLONING,
         MAP_CLONING,
@@ -197,7 +199,7 @@ impl Specials {
                 .collect();
             specials.shield = Some((shield, banners));
         }
-        if has(FIREWORK_STAR)
+        if (has(FIREWORK_STAR) || has(FIREWORK_STAR_FADE))
             && let (Some(star), Some(powder), Some(trail), Some(twinkle)) = (
                 id("minecraft:firework_star"),
                 id("minecraft:gunpowder"),
@@ -229,6 +231,7 @@ impl Specials {
                 trail,
                 twinkle,
             });
+            specials.fade = has(FIREWORK_STAR_FADE);
         }
         if has(BANNER_DUPLICATE) {
             let ids: Vec<i32> = DYES
@@ -283,6 +286,7 @@ impl Specials {
             .or_else(|| self.tipped_arrow(grid, width))
             .or_else(|| self.shield_decoration(&present))
             .or_else(|| self.firework_star(&present))
+            .or_else(|| self.firework_star_fade(&present))
             .or_else(|| self.banner_duplicate(&present).map(|(_, made)| made))
             .or_else(|| self.book_clone(&present).map(|(_, made)| made))
             .or_else(|| self.map_clone(&present).map(|(_, made)| made))
@@ -388,13 +392,8 @@ impl Specials {
         ))
     }
 
-    /// The map `id` was extended from, if it is an extended map.
-    pub fn map_parent(&self, id: i32) -> Option<i32> {
-        self.map_parents.lock().ok()?.get(&id).copied()
-    }
-
     /// A filled map in the middle of eight paper. The real result is a new map one scale
-    /// larger under a new id; the integrated server holds no map data, so the new map is blank.
+    /// larger; the integrated server does not hold map data, so it keeps the map id.
     fn map_extend(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         if !self.extending_maps {
             return None;
@@ -407,36 +406,18 @@ impl Specials {
             .iter()
             .enumerate()
             .all(|(cell, s)| cell == 4 || (!s.is_empty() && s.item_id == paper));
-        if !ring {
-            return None;
-        }
-        // The real game copies the map at one scale larger under a new id.
-        let old = grid[4].added.iter().find_map(|c| match c {
-            DataComponent::MapId(id) => Some(*id),
-            _ => None,
-        });
-        let mut result = Slot {
-            count: 1,
-            ..grid[4].clone()
-        };
-        if let Some(old) = old {
-            // One crafting thread asks, so a plain load and store is enough.
-            let new = self
-                .next_map
-                .load(Ordering::Relaxed)
-                .max(old.saturating_add(1));
-            self.next_map
-                .store(new.saturating_add(1), Ordering::Relaxed);
-            if let Ok(mut parents) = self.map_parents.lock() {
-                parents.insert(new, old);
-            }
-            for component in &mut result.added {
-                if let DataComponent::MapId(id) = component {
-                    *id = new;
-                }
-            }
-        }
-        Some(result)
+        // The real server's preview carries `map_post_processing` 1 (scale), oracle c15.
+        ring.then(|| {
+            let mut result = Slot {
+                count: 1,
+                ..grid[4].clone()
+            };
+            result
+                .added
+                .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
+            result.added.push(DataComponent::MapPostProcessing(1));
+            result
+        })
     }
 
     /// Eight arrows around a lingering potion give eight tipped arrows with its effects.
@@ -557,6 +538,55 @@ impl Specials {
         })
     }
 
+    /// A firework star and dyes make a copy of the star whose fade colours are the dyes in grid
+    /// order (real server, oracle scenario c20: one star, two dyes, fade list of two).
+    fn firework_star_fade(&self, present: &[&Slot]) -> Option<Slot> {
+        let ids = self.star.as_ref().filter(|_| self.fade)?;
+        let mut star = None;
+        let mut fades = Vec::new();
+        for stack in present {
+            if stack.count != 1 {
+                return None;
+            }
+            if stack.item_id == ids.star {
+                if star.replace(*stack).is_some() {
+                    return None;
+                }
+            } else if let Some((_, rgb)) = ids.dyes.iter().find(|(d, _)| *d == stack.item_id) {
+                fades.push(*rgb);
+            } else {
+                return None;
+            }
+        }
+        let star = star?;
+        if fades.is_empty() {
+            return None;
+        }
+        let mut made = Slot {
+            count: 1,
+            ..(*star).clone()
+        };
+        let mut explosion = None;
+        for component in &mut made.added {
+            if let DataComponent::FireworkExplosion(e) = component {
+                e.fade_colors = fades.clone();
+                explosion = Some(());
+            }
+        }
+        if explosion.is_none() {
+            made.added.push(DataComponent::FireworkExplosion(Box::new(
+                FireworkExplosion {
+                    shape: 0,
+                    colors: Vec::new(),
+                    fade_colors: fades,
+                    has_trail: false,
+                    has_twinkle: false,
+                },
+            )));
+        }
+        Some(made)
+    }
+
     fn pot(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         let (ingredients, pot) = self.pot.as_ref()?;
         if width != POT_GRID_WIDTH || grid.len() != POT_GRID_WIDTH * POT_GRID_WIDTH {
@@ -595,14 +625,33 @@ impl Specials {
         let left = |s: &Slot| max - damage_of(s).min(max);
         let bonus = max * REPAIR_BONUS_PERCENT / 100;
         let damage = (max - (left(a) + left(b) + bonus)).max(0);
+        let mut added = Vec::new();
+        if damage > 0 {
+            added.push(DataComponent::Damage(damage));
+        }
+        // Real server (oracle c24): joining two tools in the grid drops every enchantment but
+        // the curses.
+        let mut curses: Vec<(i32, i32)> = Vec::new();
+        for stack in [a, b] {
+            for component in &stack.added {
+                let DataComponent::Enchantments(list) = component else {
+                    continue;
+                };
+                for &(id, level) in list.iter().filter(|(id, _)| CURSES.contains(id)) {
+                    match curses.iter_mut().find(|(known, _)| *known == id) {
+                        Some(entry) => entry.1 = entry.1.max(level),
+                        None => curses.push((id, level)),
+                    }
+                }
+            }
+        }
+        if !curses.is_empty() {
+            added.push(DataComponent::Enchantments(curses));
+        }
         Some(Slot {
             count: 1,
             item_id: a.item_id,
-            added: if damage > 0 {
-                vec![DataComponent::Damage(damage)]
-            } else {
-                Vec::new()
-            },
+            added,
             removed: Vec::new(),
         })
     }
@@ -723,6 +772,7 @@ mod tests {
             ("minecraft:leather_helmet", 1, None),
             ("minecraft:red_dye", 64, None),
             ("minecraft:blue_dye", 64, None),
+            ("minecraft:green_dye", 64, None),
             ("minecraft:white_dye", 64, None),
             ("minecraft:paper", 64, None),
             ("minecraft:gunpowder", 64, None),
@@ -778,6 +828,7 @@ mod tests {
                 TIPPED_ARROW,
                 SHIELD_DECORATION,
                 FIREWORK_STAR,
+                FIREWORK_STAR_FADE,
             ],
             sorted(&["leather_helmet"]),
             sorted(&["brick", "heart_pottery_sherd"]),
@@ -880,6 +931,39 @@ mod tests {
             (3, stack(&items, "fire_charge", vec![])),
         ];
         assert!(craft(&s, &grid(two, 9), 3).is_none());
+    }
+
+    #[test]
+    fn dyes_added_to_a_firework_star_become_its_fade_colours() {
+        let items = items();
+        let s = specials(&items);
+        let star = stack(
+            &items,
+            "firework_star",
+            vec![DataComponent::FireworkExplosion(Box::new(
+                FireworkExplosion {
+                    shape: 0,
+                    colors: vec![0xb3312c],
+                    fade_colors: Vec::new(),
+                    has_trail: false,
+                    has_twinkle: false,
+                },
+            ))],
+        );
+        let cells = vec![
+            (0, star),
+            (1, stack(&items, "blue_dye", vec![])),
+            (2, stack(&items, "green_dye", vec![])),
+        ];
+        let made = craft(&s, &grid(cells, 9), 3).unwrap();
+        let Some(DataComponent::FireworkExplosion(e)) = made.added.first() else {
+            panic!("no explosion component");
+        };
+        assert_eq!(e.colors, vec![0xb3312c]);
+        assert_eq!(e.fade_colors, vec![0x253192, 0x3b511a]);
+        // A star alone, or with a non-dye, makes nothing new.
+        let alone = vec![(0, stack(&items, "firework_star", vec![]))];
+        assert!(craft(&s, &grid(alone, 9), 3).is_none());
     }
 
     #[test]
@@ -1014,46 +1098,5 @@ mod tests {
         );
         assert!(craft(&s, &corner, 3).is_none());
         assert!(craft(&s, &grid(vec![], 9), 3).is_none());
-    }
-
-    #[test]
-    fn an_extended_map_takes_a_new_id_above_the_old_one() {
-        let (map, empty, paper) = (10, 11, 12);
-        let specials = Specials {
-            maps: Some([map, empty, paper]),
-            extending_maps: true,
-            ..Specials::default()
-        };
-        let centre = Slot {
-            count: 1,
-            item_id: map,
-            added: vec![DataComponent::MapId(7)],
-            removed: Vec::new(),
-        };
-        let sheet = Slot {
-            count: 1,
-            item_id: paper,
-            ..Slot::empty()
-        };
-        let cells: Vec<Slot> = (0..9)
-            .map(|cell| {
-                if cell == 4 {
-                    centre.clone()
-                } else {
-                    sheet.clone()
-                }
-            })
-            .collect();
-        let grid: Vec<&Slot> = cells.iter().collect();
-        let first = specials.craft(&grid, 3).unwrap();
-        let second = specials.craft(&grid, 3).unwrap();
-        let id = |slot: &Slot| {
-            slot.added.iter().find_map(|c| match c {
-                DataComponent::MapId(id) => Some(*id),
-                _ => None,
-            })
-        };
-        assert!(id(&first).unwrap() > 7);
-        assert!(id(&second).unwrap() > id(&first).unwrap());
     }
 }

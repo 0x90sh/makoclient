@@ -193,6 +193,8 @@ pub struct Output {
     pub broadcast: Vec<Vec<u8>>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
+    /// A `/difficulty` the player ran; the server applies it.
+    pub difficulty: Option<super::mobs::Difficulty>,
 }
 
 impl Output {
@@ -246,8 +248,6 @@ pub struct Session {
     inventory: InventoryState,
     crafting: Crafting,
     book: [BookSetting; 4],
-    /// Maps the client has been told about, with their scale.
-    maps_sent: HashMap<i32, i8>,
     /// Which recipes of the book the player has unlocked (book index).
     unlocked: Vec<bool>,
     /// The recipe names the player data holds; `None` for a world saved before unlocks
@@ -292,7 +292,6 @@ impl Session {
             inventory: InventoryState::default(),
             crafting: Crafting::default(),
             book: [BookSetting::default(); 4],
-            maps_sent: HashMap::new(),
             unlocked: Vec::new(),
             saved_recipes: None,
             had_save: false,
@@ -435,6 +434,73 @@ impl Session {
             self.drop_inventory(out)?;
         }
         Ok(())
+    }
+
+    /// Runs a typed command (without the slash). Only `difficulty <level>` exists.
+    fn run_command(&mut self, text: &str, out: &mut Output) -> Result<(), SessionError> {
+        let mut words = text.split_whitespace();
+        let content = match (words.next(), words.next(), words.next()) {
+            (Some("difficulty"), Some(level), None)
+                if let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
+            {
+                out.difficulty = Some(difficulty);
+                Nbt::Compound(vec![
+                    (
+                        "translate".into(),
+                        Nbt::String("commands.difficulty.success".into()),
+                    ),
+                    (
+                        "with".into(),
+                        Nbt::List(vec![Nbt::Compound(vec![(
+                            "translate".into(),
+                            Nbt::String(format!("options.difficulty.{}", difficulty.name())),
+                        )])]),
+                    ),
+                ])
+            }
+            _ => Nbt::Compound(vec![
+                (
+                    "translate".into(),
+                    Nbt::String("command.unknown.command".into()),
+                ),
+                ("color".into(), Nbt::String("red".into())),
+            ]),
+        };
+        out.send(&play_cb::SystemChat {
+            content,
+            action_bar: false,
+        })
+    }
+
+    /// The command tree the client completes against: `difficulty` and its four levels.
+    fn command_tree() -> play_cb::Commands {
+        use mako_protocol::v774::play::{
+            COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
+        };
+        let node = |kind, executable, children: Vec<i32>, name: Option<&str>| CommandNode {
+            kind,
+            executable,
+            restricted: false,
+            children,
+            redirect: None,
+            name: name.map(str::to_string),
+            parser: None,
+            properties: CommandProperties::None,
+            suggestion: None,
+        };
+        let mut nodes = vec![
+            node(COMMAND_NODE_ROOT, false, vec![1], None),
+            node(
+                COMMAND_NODE_LITERAL,
+                false,
+                vec![2, 3, 4, 5],
+                Some("difficulty"),
+            ),
+        ];
+        for level in ["peaceful", "easy", "normal", "hard"] {
+            nodes.push(node(COMMAND_NODE_LITERAL, true, Vec::new(), Some(level)));
+        }
+        play_cb::Commands { nodes, root: 0 }
     }
 
     /// Armour points and toughness of what the player wears (menu slots 5 to 8).
@@ -894,6 +960,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let spawn = world.spawn_point();
+        out.send(&Self::command_tree())?;
         out.send(&play_cb::PlayerAbilities {
             flags: match self.config.game_mode {
                 GameMode::Creative => ABILITIES_CREATIVE,
@@ -1195,6 +1262,15 @@ impl Session {
                 self.on_ground = m.flags & 1 != 0;
                 Ok(())
             }
+            play_sb::ChatCommand::ID => {
+                let command = play_sb::ChatCommand::decode(payload)?;
+                self.run_command(&command.command, out)
+            }
+            mako_protocol::v774::hud::serverbound::ChatCommandSigned::ID => {
+                let command =
+                    mako_protocol::v774::hud::serverbound::ChatCommandSigned::decode(payload)?;
+                self.run_command(&command.command, out)
+            }
             play_sb::ClientCommand::ID => {
                 let command = play_sb::ClientCommand::decode(payload)?;
                 if command.action == ACTION_PERFORM_RESPAWN && self.vitals.dead {
@@ -1327,47 +1403,10 @@ impl Session {
             return Ok(());
         }
         self.send_menu_changes(changed, out)?;
-        let cursor = self.inventory.cursor.clone();
-        self.announce_maps(std::slice::from_ref(&cursor), out)?;
         out.send(&SetCursorItem {
             item: self.inventory.cursor.clone(),
         })?;
         self.send_unlocked(awarded, out)
-    }
-
-    /// Tells the client about each map in `stacks` it has not seen: an extended map is one scale
-    /// larger than its parent, and holds no colours yet (the server keeps no map data).
-    fn announce_maps(&mut self, stacks: &[Slot], out: &mut Output) -> Result<(), SessionError> {
-        for stack in stacks {
-            let Some(id) = stack.added.iter().find_map(|c| match c {
-                mako_protocol::v774::slot::DataComponent::MapId(id) => Some(*id),
-                _ => None,
-            }) else {
-                continue;
-            };
-            if self.maps_sent.contains_key(&id) {
-                continue;
-            }
-            let scale = match self.config.recipes.map_parent(id) {
-                Some(parent) => self
-                    .maps_sent
-                    .get(&parent)
-                    .copied()
-                    .unwrap_or(0)
-                    .saturating_add(1)
-                    .min(4),
-                None => 0,
-            };
-            self.maps_sent.insert(id, scale);
-            out.send(&play_cb::MapItemData {
-                map_id: id,
-                scale,
-                locked: false,
-                icons: Some(Vec::new()),
-                patch: None,
-            })?;
-        }
-        Ok(())
     }
 
     fn send_menu_changes(
@@ -1376,11 +1415,6 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let state_id = self.crafting.bump_state_id(&mut self.inventory);
-        let shown: Vec<Slot> = changed
-            .iter()
-            .map(|&slot| self.crafting.slot(&self.inventory, slot))
-            .collect();
-        self.announce_maps(&shown, out)?;
         for slot in changed {
             out.send(&ContainerSetSlot {
                 container_id: self.crafting.container_id(),
@@ -2164,6 +2198,35 @@ mod tests {
         feed(session, world, &cfg_sb::ClientInformation::default());
         feed(session, world, &cfg_sb::KnownPacks { packs: Vec::new() });
         feed(session, world, &cfg_sb::AcknowledgeFinishConfiguration)
+    }
+
+    #[test]
+    fn the_difficulty_command_reaches_the_server_and_other_text_is_refused() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        let joined = join(&mut session, &mut world);
+        assert!(
+            ids(&joined).contains(&play_cb::Commands::ID),
+            "the tree is sent"
+        );
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::ChatCommand {
+                command: "difficulty hard".into(),
+            },
+        );
+        assert_eq!(out.difficulty, Some(super::super::mobs::Difficulty::Hard));
+        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::ChatCommand {
+                command: "difficulty impossible".into(),
+            },
+        );
+        assert_eq!(out.difficulty, None);
+        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
     }
 
     #[test]
