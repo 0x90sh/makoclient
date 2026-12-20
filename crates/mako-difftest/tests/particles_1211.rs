@@ -217,6 +217,7 @@ fn item() -> ItemTexture {
     ItemTexture {
         solid: [0.0, 0.0, 0.1, 0.1],
         quarters: [[1.0, 0.0, 0.0]; 4],
+        texels: None,
     }
 }
 
