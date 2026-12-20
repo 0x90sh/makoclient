@@ -482,6 +482,24 @@ impl Pause {
         let done = done_button((w, h));
         let label = self.options.tr("gui.done", "Done");
         draw_button(ui, done, label, true, done.contains(cursor), TEXT);
+        // Items and Mobs are disabled while the player has no such statistics (oracle run
+        // 50570953493, scenario `83_stats_a`: hovering Items shows this tooltip and a click does
+        // nothing). Ours never lists item or mob rows, so the tabs are always in that state.
+        if self.stats.is_some() && (2.0..23.0).contains(&cursor.1) {
+            let over_items = (x - 60.0..x + 62.0).contains(&cursor.0);
+            let over_mobs = (x + 64.0..x + 186.0).contains(&cursor.0);
+            if over_items || over_mobs {
+                let span = crate::v774_chat::FlatSpan {
+                    text: "No statistics found.".to_owned(),
+                    color: WHITE,
+                    bold: false,
+                    marks: 0,
+                    events: None,
+                };
+                // The real tooltip sits under the tab bar, not beside the cursor (frame `83_stats_a`).
+                crate::v774_chat::draw_tooltip(ui, &[vec![span]], (cursor.0 - 5.0, 36.0));
+            }
+        }
     }
 }
 
