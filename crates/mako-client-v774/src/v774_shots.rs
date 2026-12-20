@@ -1073,6 +1073,16 @@ impl Shots {
                         std::sync::atomic::Ordering::Relaxed,
                     );
                 }
+                // Fitting only: the smithing stand's arm angles in degrees, right then left (x, y, z).
+                if let Some(angles) = json["harness_stand_arms"].as_array() {
+                    let mut set = [0.0_f32; 6];
+                    for (slot, value) in set.iter_mut().zip(angles) {
+                        *slot = value.as_f64().unwrap_or(0.0) as f32;
+                    }
+                    if let Ok(mut arms) = crate::v774_gui_stand::ARMS.lock() {
+                        *arms = Some(set);
+                    }
+                }
                 // Entity animation follows harness ticks, not the wall clock (slow frames do not
                 // push an animation phase ahead).
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
