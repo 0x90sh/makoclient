@@ -20,6 +20,7 @@ use crate::v774_particles::Texture;
 
 const ID_BLOCK: i32 = 1;
 const ID_BUBBLE: i32 = 3;
+const ID_SPLASH: i32 = 68;
 const ID_CLOUD: i32 = 4;
 const ID_CRIT: i32 = 6;
 const ID_DAMAGE_INDICATOR: i32 = 7;
@@ -461,6 +462,34 @@ impl Effects {
                 rng.signed() * 0.032 + SPRINT_PUSH * -4.0 * motion[2],
             ];
             self.system.push(particle);
+        }
+    }
+
+    /// A player splashing into water: `1 + floor(20 * width)` bubbles and as many splash drops
+    /// at the surface (the block row above the feet), each within `width` of the middle on x and
+    /// z. The bubbles take the player's `motion` (they fall at a fifth of its speed), the drops
+    /// start still and fly up by themselves (counts, spread and speeds from the recorded landing,
+    /// `1.21.11-particles-world/24_water_land`: 13 and 13 for a 0.6 wide player at -1.08).
+    pub fn water_entry(&mut self, feet: [f64; 3], width: f64, motion: [f64; 3]) {
+        let count = 1 + (width * 20.0) as usize;
+        let surface = feet[1].floor() + 1.0;
+        for id in [ID_BUBBLE, ID_SPLASH] {
+            let Some(kind) = kind(id) else {
+                continue;
+            };
+            for _ in 0..count {
+                if !self.system.allowed() {
+                    continue;
+                }
+                let rng = &mut self.system.rng;
+                let pos = [
+                    feet[0] + rng.signed() * width,
+                    surface,
+                    feet[2] + rng.signed() * width,
+                ];
+                let vel = if id == ID_BUBBLE { motion } else { [0.0; 3] };
+                self.spawn_with(kind, pos, vel, None, &ParticleData::None, None);
+            }
         }
     }
 
@@ -1037,6 +1066,26 @@ mod tests {
         assert_eq!(kind(53), Some(Kind::Plain(SMOKE_LARGE)));
         assert_eq!(kind(1), Some(Kind::Block));
         assert_eq!(kind(113), Some(Kind::Crumble));
+    }
+
+    #[test]
+    fn a_player_landing_in_water_makes_thirteen_bubbles_and_drops() {
+        let mut effects = Effects::new(3);
+        effects.water_entry([0.5, 9.2, 9.5], 0.6, [0.0, -1.08, 0.0]);
+        let live = effects.system.particles();
+        assert_eq!(live.len(), 26);
+        for p in live {
+            assert_eq!(p.pos[1], 10.0);
+            assert!((p.pos[0] - 0.5).abs() <= 0.6 && (p.pos[2] - 9.5).abs() <= 0.6);
+        }
+        let falling = live.iter().filter(|p| p.vel[1] < 0.0).count();
+        assert_eq!(falling, 13);
+        for p in live.iter().filter(|p| p.vel[1] < 0.0) {
+            assert!((-0.26..=-0.17).contains(&p.vel[1]), "bubble {}", p.vel[1]);
+        }
+        for p in live.iter().filter(|p| p.vel[1] > 0.0) {
+            assert!((0.09..=0.31).contains(&p.vel[1]), "drop {}", p.vel[1]);
+        }
     }
 
     #[test]

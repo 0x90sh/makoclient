@@ -2980,7 +2980,13 @@ impl Game {
                     .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
             }
         }
+        let setting = self.effect_setting();
+        let motion = self.local.velocity();
         for sound in self.local.drain_motion_sounds() {
+            if matches!(sound.kind, v774_motion_sounds::MotionKind::Splash { .. }) {
+                self.effects.set_setting(setting);
+                self.effects.water_entry(sound.at, 0.6, motion);
+            }
             v774_motion_sounds::play(
                 &sound,
                 &self.world,
