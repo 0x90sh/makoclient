@@ -3175,6 +3175,17 @@ impl Game {
             .is_some_and(|shots| shots.holds_player());
         #[cfg(not(feature = "dev"))]
         let held = false;
+        // The harness tick clock runs the player in scenario ticks too: one frame is one physics
+        // tick, whatever the speed of the renderer (a fast frame carried so little wall time that
+        // 30 frames of swimming moved the player 0.26 blocks).
+        #[cfg(feature = "dev")]
+        let dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            dt
+        };
         if !held {
             self.local.advance(dt, input, &collider, &mut self.outgoing);
         }
