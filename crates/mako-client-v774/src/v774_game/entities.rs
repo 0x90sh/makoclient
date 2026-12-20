@@ -94,6 +94,24 @@ const SPOT_IDLE: f32 = 0.02;
 /// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
 /// `HEART_FADE` ticks (measured on the real client).
 const HEART_BEAT_AGE: f32 = 4.15;
+/// How far a rider's body may turn from its mount, in degrees (fitted to the rider frames).
+const RIDER_YAW_LIMIT: f32 = 105.0;
+
+/// The turn limit; dev builds read `MAKO_RIDER_YAW` once to fit it to real frames.
+fn rider_yaw_limit() -> f32 {
+    #[cfg(feature = "dev")]
+    {
+        static LIMIT: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+        return *LIMIT.get_or_init(|| {
+            std::env::var("MAKO_RIDER_YAW")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(RIDER_YAW_LIMIT)
+        });
+    }
+    #[allow(unreachable_code)]
+    RIDER_YAW_LIMIT
+}
 const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
@@ -1636,8 +1654,13 @@ impl EntitiesV774Client {
                     mount_pose.position[1] + height - passive::rider_drop(name),
                     mount_pose.position[2] + yaw.cos() * forward,
                 ];
-                // The body of a rider follows the body of its mount; the head keeps its own look.
-                pose.body_yaw = mount_pose.body_yaw;
+                // A rider keeps its own body yaw but cannot turn further than `RIDER_YAW_LIMIT` from
+                // its mount: real 1.21.11 frames show a NoAI villager (yaw 0) on a mount facing the
+                // camera (yaw 180) seen from the side, and on a mount at 90 degrees still at yaw 0.
+                let mut turn =
+                    (pose.body_yaw - mount_pose.body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+                turn = turn.clamp(-rider_yaw_limit(), rider_yaw_limit());
+                pose.body_yaw = mount_pose.body_yaw + turn;
             }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
