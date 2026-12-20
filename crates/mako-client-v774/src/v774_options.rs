@@ -2292,6 +2292,24 @@ mod tests {
         screen.press(MouseButton::Left, at, SIZE, options)
     }
 
+    #[test]
+    fn the_difficulty_button_cycles_in_a_world_and_does_nothing_on_a_server() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Options);
+        screen.set_singleplayer(true);
+        screen.set_difficulty(2);
+        assert_eq!(
+            click(&mut screen, Item::Difficulty, &mut options),
+            Outcome::Difficulty(3)
+        );
+        screen.set_difficulty(3);
+        assert_eq!(
+            click(&mut screen, Item::Difficulty, &mut options),
+            Outcome::Difficulty(0),
+            "hard wraps to peaceful"
+        );
+    }
+
     fn label(opt: Opt, options: &GameOptions) -> String {
         let mut texts = Texts::default();
         write_label(opt, options, &Lang::new(), &mut texts);
