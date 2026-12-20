@@ -1085,8 +1085,8 @@ impl Creative {
         for (menu_slot, x, y, sprite) in [
             (5, 54.0, 6.0, Sprite::EmptyHelmet),
             (6, 54.0, 27.0, Sprite::EmptyChestplate),
-            (7, 126.0, 6.0, Sprite::EmptyLeggings),
-            (8, 126.0, 27.0, Sprite::EmptyBoots),
+            (7, 108.0, 6.0, Sprite::EmptyLeggings),
+            (8, 108.0, 27.0, Sprite::EmptyBoots),
             (45, 35.0, 20.0, Sprite::EmptyShield),
         ] {
             slot(ui, x, y, menu.get(menu_slot), Some(sprite));
