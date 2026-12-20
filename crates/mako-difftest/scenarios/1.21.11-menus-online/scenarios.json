@@ -1,0 +1,50 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "options_online",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 180,
+    "do": "probe",
+    "name": "options"
+   },
+   {
+    "tick": 182,
+    "do": "shot",
+    "name": "options_online"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 220
+ },
+ {
+  "name": "warmup2",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ }
+]
