@@ -186,8 +186,14 @@ public final class Oracle {
 	private Vec3 motionHead;
 	private int interactionSequence;
 	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
-	private String pendingShot;
-	private Set<String> shotsBefore;
+	/**
+	 * Shots asked for whose file has not been collected yet, by name. Each one is grabbed into its own
+	 * game directory: the game names files after the millisecond and an asynchronous save does not see
+	 * a file of the same name that is still being written, so shots of 1 tick steps (a few ms apart)
+	 * overwrote each other and only a handful of 24 survived.
+	 */
+	private final LinkedHashMap<String, File> pendingShots = new LinkedHashMap<>();
+	private int shotCounter;
 	private int shotWait;
 
 	public static Oracle get() {
@@ -407,10 +413,10 @@ public final class Oracle {
 			case RUN:
 				if (tick >= scenario.totalTicks()) {
 					// Every tick is recorded; the last screenshot may still be on its way to disk.
-					if (pendingShot == null) {
+					if (pendingShots.isEmpty()) {
 						finishScenario(mc);
 					} else if (++shotWait > 200) {
-						fail(mc, "screenshot " + pendingShot + " was not saved");
+						fail(mc, "screenshot " + pendingShots.keySet().iterator().next() + " was not saved");
 					}
 					break;
 				}
@@ -512,7 +518,7 @@ public final class Oracle {
 						takeShot(mc, scenario.name + "-" + shot);
 					}
 				}
-				if (tick >= scenario.totalTicks() && pendingShot == null) {
+				if (tick >= scenario.totalTicks() && pendingShots.isEmpty()) {
 					finishScenario(mc);
 				} else if (tick >= scenario.totalTicks()) {
 					shotWait = 0;
@@ -644,10 +650,10 @@ public final class Oracle {
 
 	/** Asks the game to save its current frame with its normal screenshot function. */
 	private void takeShot(Minecraft mc, String name) {
-		File dir = new File(mc.gameDirectory, "screenshots");
-		shotsBefore = pngNames(dir);
-		pendingShot = name;
-		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
+		File own = new File(mc.gameDirectory, "oracle-shots/" + (shotCounter++));
+		pendingShots.put(name, own);
+		new File(own, "screenshots").mkdirs();
+		Screenshot.grab(own, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
 		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
 	}
@@ -794,24 +800,21 @@ public final class Oracle {
 
 	/** Moves the file the game wrote (it saves on another thread, under a timestamp name) into the output folder. */
 	private void collectShot(Minecraft mc) {
-		if (pendingShot == null) {
-			return;
-		}
-		File dir = new File(mc.gameDirectory, "screenshots");
-		for (String name : pngNames(dir)) {
-			if (shotsBefore.contains(name)) {
-				continue;
+		java.util.Iterator<Map.Entry<String, File>> it = pendingShots.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<String, File> shot = it.next();
+			File dir = new File(shot.getValue(), "screenshots");
+			for (String name : pngNames(dir)) {
+				File to = new File(new File(outDir, "screenshots"), shot.getKey() + ".png");
+				to.getParentFile().mkdirs();
+				try {
+					Files.move(new File(dir, name).toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				} catch (IOException e) {
+					continue;
+				}
+				it.remove();
+				break;
 			}
-			File from = new File(dir, name);
-			File to = new File(new File(outDir, "screenshots"), pendingShot + ".png");
-			to.getParentFile().mkdirs();
-			try {
-				Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			} catch (IOException e) {
-				continue;
-			}
-			pendingShot = null;
-			return;
 		}
 	}
 
