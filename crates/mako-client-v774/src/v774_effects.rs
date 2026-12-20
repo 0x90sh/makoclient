@@ -715,7 +715,9 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        if let Some(particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
+        if let Some(mut particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
+            // The real frames show one ring at the head, not a trail: a short life (not fitted).
+            particle.max_age = particle.max_age.min(3);
             self.system.push(particle);
         }
     }
