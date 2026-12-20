@@ -1,0 +1,470 @@
+{
+ "name": "the_nether_dials",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_nether run forceload add -32 -32 32 32"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute in minecraft:the_nether run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_nether run fill -4 100 -4 4 104 4 minecraft:air",
+    "gamerule doDaylightCycle false"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5 0 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d36"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d37"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d38"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d39"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d40"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d41"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d42"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d43"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d44"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d45"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d46"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d47"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d48"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d49"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d50"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d51"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d52"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d53"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d54"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d55"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d56"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d57"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d58"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d59"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d60"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d61"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d62"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d63"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d64"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d65"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d66"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d67"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d68"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d69"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d70"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d71"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d72"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d73"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d74"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d75"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d76"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d77"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d78"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d79"
+  }
+ ]
+}

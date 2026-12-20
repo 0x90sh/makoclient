@@ -165,6 +165,17 @@ pub fn supported(id: &str) -> bool {
 /// The paper doll turns this far (as mouse pixels) towards its side.
 const DOLL_TURN: f32 = 30.0;
 
+/// Where the paper doll's model stands this frame (from the last drawn layout).
+#[derive(Debug, Clone, Copy)]
+pub struct DollView {
+    /// The feet, in logical GUI pixels.
+    pub at: (f32, f32),
+    /// The mouse offset that turns the model.
+    pub look: (f32, f32),
+    /// Pixels per model block.
+    pub scale: f32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ModInput<'a> {
     pub fps: u32,
@@ -340,7 +351,7 @@ impl ModHud {
     /// Where the paper doll's model stands this frame (from the last drawn layout): the feet in
     /// logical GUI pixels, the mouse offset that turns it, and its pixels per block. `None` when
     /// the doll is off or hidden.
-    pub fn doll_view(&self, pitch_degrees: f32) -> Option<((f32, f32), (f32, f32), f32)> {
+    pub fn doll_view(&self, pitch_degrees: f32) -> Option<DollView> {
         if !self.mods.active(mako_mods::PAPER_DOLL) || !self.doll {
             return None;
         }
@@ -352,17 +363,17 @@ impl ModHud {
         let left = self.mods.config.choice(mako_mods::PAPER_DOLL, "side") == 1;
         let pitch = pitch_degrees.clamp(-75.0, 75.0).to_radians();
         let side = rect.w - hud_mods::DOLL_SIZE.0 * scale;
-        Some((
-            (
+        Some(DollView {
+            at: (
                 rect.x + side / 2.0 + x * scale,
                 rect.y + side / 2.0 + y * scale,
             ),
-            (
+            look: (
                 if left { DOLL_TURN } else { -DOLL_TURN },
                 (-pitch.tan() * 40.0).round(),
             ),
-            mako_render::player_model::INVENTORY_MODEL_SCALE * scale,
-        ))
+            scale: mako_render::player_model::INVENTORY_MODEL_SCALE * scale,
+        })
     }
 
     pub fn draw(&mut self, ui: &mut Ui, input: &ModInput<'_>, now: Instant) {

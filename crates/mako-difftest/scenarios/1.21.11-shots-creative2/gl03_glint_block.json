@@ -1,0 +1,412 @@
+{
+ "name": "gl03_glint_block",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "creative": false,
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 11,
+   "item": "minecraft:oak_planks",
+   "count": 7
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:apple",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 3,
+   "ui": {
+    "open": "inventory"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "gl03_00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_36"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_37"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_38"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_39"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_40"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_41"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_42"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_43"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_44"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_45"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_46"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_47"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_48"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_49"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_50"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_51"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_52"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_53"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_54"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_55"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_56"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_57"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_58"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_59"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_60"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_61"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_62"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gl03_63"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:white_concrete",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:protection",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:white_concrete",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:white_wool",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:protection",
+     "level": 1
+    }
+   ]
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:white_wool",
+   "count": 1
+  }
+ ]
+}
