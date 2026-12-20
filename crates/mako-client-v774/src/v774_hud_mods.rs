@@ -553,6 +553,7 @@ mod tests {
             rgb: 0x123456,
             count,
             slot: Some(3),
+            glint: false,
         }
     }
 
