@@ -326,6 +326,7 @@ struct State {
     time_of_day: i64,
     items: ItemEntities,
     mobs: Mobs,
+    physics: mako_physics_v774::BlockPhysicsTable,
 }
 
 impl State {
@@ -576,6 +577,7 @@ impl State {
             world: &mut self.world,
             blocks: &self.config.blocks,
             items: &self.config.items,
+            physics: &self.physics,
         };
         self.mobs
             .tick(&mut ctx, &players, self.time_of_day, &mut out);
@@ -978,12 +980,14 @@ fn thread_main(
             &config.items,
         )));
     }
+    let physics = mako_physics_v774::BlockPhysicsTable::new(&config.blocks);
     let mut state = State {
         config,
         world,
         peers: HashMap::new(),
         items,
         mobs: Mobs::new(0x6d6f_6273),
+        physics,
         save,
         save_error: None,
         tick: 0,

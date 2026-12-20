@@ -24,6 +24,8 @@ use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
 use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
+use mako_physics_v774::collision::push_block_boxes;
+use mako_physics_v774::{Aabb, BlockPhysicsTable};
 
 const GRAVITY: f64 = 0.08;
 const AIR_DRAG: f64 = 0.98;
@@ -385,11 +387,25 @@ fn slipperiness(blocks: &BlockRegistry, state: u32) -> f64 {
     }
 }
 
+thread_local! {
+    /// Boxes of one block while a move is clipped; kept so the move allocates nothing.
+    static BOXES: std::cell::RefCell<Vec<Aabb>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn box_range(b: &Aabb, axis: usize) -> (f64, f64) {
+    match axis {
+        0 => (b.min_x, b.max_x),
+        1 => (b.min_y, b.max_y),
+        _ => (b.min_z, b.max_z),
+    }
+}
+
 /// How far the box at `position` (bottom centre, `width` by `height`) may move along `axis` by
-/// `delta` before a solid block stops it.
+/// `delta` before a block shape (slab, stair, fence, wall, full block) stops it.
 fn clip(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
     position: [f64; 3],
     size: (f64, f64),
     axis: usize,
@@ -398,44 +414,56 @@ fn clip(
     let half = size.0 / 2.0;
     let low = [position[0] - half, position[1], position[2] - half];
     let high = [position[0] + half, position[1] + size.1, position[2] + half];
-    let cells = |from: f64, to: f64| -> (i32, i32) {
-        (
-            (from + EPSILON).floor() as i32,
-            (to - EPSILON).floor() as i32,
-        )
-    };
+    let mut first = [0; 3];
+    let mut last = [0; 3];
+    for a in 0..3 {
+        let (from, to) = if a == axis {
+            (low[a].min(low[a] + delta), high[a].max(high[a] + delta))
+        } else {
+            (low[a] + EPSILON, high[a] - EPSILON)
+        };
+        first[a] = from.floor() as i32;
+        last[a] = to.floor() as i32;
+    }
+    // A fence or wall reaches half a block above its cell.
+    first[1] -= 1;
     let other = match axis {
         0 => [1, 2],
         1 => [0, 2],
         _ => [0, 1],
     };
-    let (a0, a1) = cells(low[other[0]], high[other[0]]);
-    let (b0, b1) = cells(low[other[1]], high[other[1]]);
-    let (s0, s1) = (
-        low[axis].min(low[axis] + delta).floor() as i32,
-        high[axis].max(high[axis] + delta).floor() as i32,
-    );
     let mut allowed = delta;
-    for a in a0..=a1 {
-        for b in b0..=b1 {
-            for s in s0..=s1 {
-                let mut cell = [0; 3];
-                cell[axis] = s;
-                cell[other[0]] = a;
-                cell[other[1]] = b;
-                if !solid_at(world, blocks, cell[0], cell[1], cell[2]) {
-                    continue;
-                }
-                let near = f64::from(s);
-                let far = near + 1.0;
-                if delta > 0.0 && near >= high[axis] - EPSILON {
-                    allowed = allowed.min(near - high[axis]);
-                } else if delta < 0.0 && far <= low[axis] + EPSILON {
-                    allowed = allowed.max(far - low[axis]);
+    BOXES.with_borrow_mut(|boxes| {
+        for x in first[0]..=last[0] {
+            for y in first[1]..=last[1] {
+                for z in first[2]..=last[2] {
+                    let Some(state) = world.block(x, y, z) else {
+                        continue;
+                    };
+                    if state == AIR {
+                        continue;
+                    }
+                    boxes.clear();
+                    push_block_boxes(table.get(blocks, state), x, y, z, boxes);
+                    for b in boxes.iter() {
+                        let overlaps = other.iter().all(|&o| {
+                            let (lo, hi) = box_range(b, o);
+                            lo < high[o] - EPSILON && hi > low[o] + EPSILON
+                        });
+                        if !overlaps {
+                            continue;
+                        }
+                        let (near, far) = box_range(b, axis);
+                        if delta > 0.0 && near >= high[axis] - EPSILON {
+                            allowed = allowed.min(near - high[axis]);
+                        } else if delta < 0.0 && far <= low[axis] + EPSILON {
+                            allowed = allowed.max(far - low[axis]);
+                        }
+                    }
                 }
             }
         }
-    }
+    });
     allowed
 }
 
@@ -449,6 +477,7 @@ struct Moved {
 fn slide(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
     mut position: [f64; 3],
     size: (f64, f64),
     delta: [f64; 3],
@@ -464,7 +493,7 @@ fn slide(
         if wanted == 0.0 {
             continue;
         }
-        let allowed = clip(world, blocks, position, size, axis, wanted);
+        let allowed = clip(world, blocks, table, position, size, axis, wanted);
         hit[axis] = (allowed - wanted).abs() > EPSILON;
         position[axis] += allowed;
     }
@@ -475,27 +504,35 @@ fn slide(
 fn walk(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
     position: [f64; 3],
     size: (f64, f64),
     delta: [f64; 3],
     can_step: bool,
 ) -> Moved {
-    let plain = slide(world, blocks, position, size, delta);
+    let plain = slide(world, blocks, table, position, size, delta);
     if !can_step || !(plain.hit[0] || plain.hit[2]) {
         return plain;
     }
     // Try again from one step higher, then settle back down.
-    let up = clip(world, blocks, position, size, 1, STEP_HEIGHT);
+    let up = clip(world, blocks, table, position, size, 1, STEP_HEIGHT);
     if up <= EPSILON {
         return plain;
     }
     let raised = [position[0], position[1] + up, position[2]];
-    let forward = slide(world, blocks, raised, size, [delta[0], 0.0, delta[2]]);
+    let forward = slide(
+        world,
+        blocks,
+        table,
+        raised,
+        size,
+        [delta[0], 0.0, delta[2]],
+    );
     let walked = |p: [f64; 3]| (p[0] - position[0]).powi(2) + (p[2] - position[2]).powi(2);
     if walked(forward.position) <= walked(plain.position) + EPSILON {
         return plain;
     }
-    let down = clip(world, blocks, forward.position, size, 1, -up);
+    let down = clip(world, blocks, table, forward.position, size, 1, -up);
     let mut end = forward.position;
     end[1] += down;
     Moved {
@@ -1005,6 +1042,7 @@ pub struct World<'a> {
     pub world: &'a mut ServerWorld,
     pub blocks: &'a BlockRegistry,
     pub items: &'a ItemRegistry,
+    pub physics: &'a BlockPhysicsTable,
 }
 
 #[derive(Debug, Default)]
@@ -1412,6 +1450,7 @@ impl Mobs {
         let moved = walk(
             ctx.world,
             ctx.blocks,
+            ctx.physics,
             mob.position,
             size,
             delta,
@@ -2134,7 +2173,14 @@ impl Mobs {
                 }
             }
             orb.velocity[1] -= 0.03;
-            let moved = slide(ctx.world, ctx.blocks, orb.position, ORB_SIZE, orb.velocity);
+            let moved = slide(
+                ctx.world,
+                ctx.blocks,
+                ctx.physics,
+                orb.position,
+                ORB_SIZE,
+                orb.velocity,
+            );
             orb.position = moved.position;
             for axis in 0..3 {
                 if moved.hit[axis] {
@@ -2458,7 +2504,16 @@ impl Mobs {
             return false;
         };
         let (width, height) = kind.size();
-        if clip(ctx.world, ctx.blocks, at, (width, height), 1, 0.01) < 0.01 - EPSILON {
+        if clip(
+            ctx.world,
+            ctx.blocks,
+            ctx.physics,
+            at,
+            (width, height),
+            1,
+            0.01,
+        ) < 0.01 - EPSILON
+        {
             return false;
         }
         let exposed = Self::sky_exposed(ctx, x, y + 1, z);
@@ -2644,7 +2699,13 @@ mod tests {
         "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
         "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
         "minecraft:torch": {"states": [{"id": 11, "default": true}]},
-        "minecraft:bedrock": {"states": [{"id": 85, "default": true}]}
+        "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
+        "minecraft:stone_slab": {"definition": {"type": "minecraft:slab", "properties": {}},
+            "properties": {"type": ["top", "bottom", "double"], "waterlogged": ["true", "false"]},
+            "states": [{"id": 20, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}}]},
+        "minecraft:oak_fence": {"definition": {"type": "minecraft:fence", "properties": {}},
+            "properties": {"east": ["true", "false"], "north": ["true", "false"], "south": ["true", "false"], "waterlogged": ["true", "false"], "west": ["true", "false"]},
+            "states": [{"id": 30, "default": true, "properties": {"east": "true", "north": "false", "south": "false", "waterlogged": "false", "west": "true"}}]}
     }"#;
     const ITEMS: &[u8] = br#"{
         "minecraft:porkchop": {}, "minecraft:rotten_flesh": {}, "minecraft:bone": {},
@@ -2658,6 +2719,7 @@ mod tests {
         world: ServerWorld,
         blocks: BlockRegistry,
         items: ItemRegistry,
+        physics: BlockPhysicsTable,
     }
 
     impl Fixture {
@@ -2666,6 +2728,7 @@ mod tests {
             let flat = FlatBlocks::from_registry(&blocks);
             Self {
                 world: ServerWorld::flat(Dimension::OVERWORLD, flat),
+                physics: BlockPhysicsTable::new(&blocks),
                 blocks,
                 items: ItemRegistry::from_items_report(ITEMS).unwrap(),
             }
@@ -2680,6 +2743,7 @@ mod tests {
                 world: &mut self.world,
                 blocks: &self.blocks,
                 items: &self.items,
+                physics: &self.physics,
             };
             mobs.tick(&mut ctx, players, time, out);
         }
@@ -3515,6 +3579,47 @@ mod tests {
         fx.tick(&mut mobs, &players, 18_000, &mut out);
         assert_eq!(mobs.len(), 1, "the zombie is gone");
         assert!(mobs.get(cow).is_some(), "animals stay");
+    }
+
+    #[test]
+    fn a_mob_walks_up_a_slab_and_a_fence_stops_it() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        // A slab strip across the way at z = 3, a fence line at z = 8.
+        for x in -10..=10 {
+            fx.world.set_block(x, ground, 3, 20);
+            fx.world.set_block(x, ground, 8, 30);
+        }
+        let mut mobs = quiet();
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        mobs.list[0].age = TARGET_DELAY;
+        let players = [player([0.5, f64::from(ground), 6.5])];
+        let mut out = MobOutput::default();
+        let mut top = f64::MIN;
+        for _ in 0..100 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            top = top.max(mobs.get(zombie).unwrap().position[1]);
+        }
+        let z = mobs.get(zombie).unwrap();
+        assert!(
+            z.position[2] > 5.5,
+            "it crossed the slab strip: z {}",
+            z.position[2]
+        );
+        assert!(
+            top < f64::from(ground) + 0.55,
+            "it stepped, it did not jump: {top}"
+        );
+        // The fence is 1.5 high for collisions: a zombie after a player behind it stays in front.
+        let players = [player([0.5, f64::from(ground), 12.5])];
+        for _ in 0..300 {
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+        }
+        assert!(
+            mobs.get(zombie).unwrap().position[2] < 8.1,
+            "the fence held: {:?}",
+            mobs.get(zombie).unwrap().position
+        );
     }
 
     #[test]
