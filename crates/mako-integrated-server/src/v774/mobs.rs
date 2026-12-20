@@ -464,6 +464,22 @@ fn sound_payload(
     .ok()
 }
 
+/// The motion packet a melee hit sends the player (recorded: `traces/1.21.11-mobs-ai3`, a zombie
+/// beside a standing player sends (0, 0.27516, -0.2184) for strength 0.4): the old motion halved
+/// plus the push, then the tick's friction (0.6 * 0.91 on the ground, 0.91 in the air) and
+/// gravity, because the real server sends the player's motion after its tick. The player is taken
+/// as standing still: sideways 0, falling at one tick of gravity on the ground.
+pub fn hit_knockback(direction: [f64; 2], strength: f64, on_ground: bool) -> [f64; 3] {
+    let rest_y = if on_ground { -0.0784 } else { 0.0 };
+    let push_y = (rest_y / 2.0 + strength).min(0.4);
+    let friction = if on_ground { 0.546 } else { 0.91 };
+    [
+        direction[0] * strength * friction,
+        (push_y - 0.08) * 0.98,
+        direction[1] * strength * friction,
+    ]
+}
+
 /// Knockback of a blast on a player: from the blast to the eyes, scaled by the impact.
 pub fn blast_knockback(eye: [f64; 3], center: [f64; 3], impact: f64) -> [f64; 3] {
     let d = [eye[0] - center[0], eye[1] - center[1], eye[2] - center[2]];
@@ -767,6 +783,7 @@ const CREEPER_TRIGGER: f64 = 3.0;
 const CREEPER_CANCEL: f64 = 7.0;
 const CREEPER_POWER: f64 = 3.0;
 const MELEE_COOLDOWN: u32 = 20;
+const MELEE_STOP_DISTANCE: f64 = 1.3;
 /// Ticks between shots; the real skeleton shot at 23, 83, 143, 203 and 263.
 const SKELETON_COOLDOWN: u32 = 60;
 const SKELETON_RANGE: f64 = 15.0;
@@ -1901,6 +1918,14 @@ impl Mobs {
                     intent.walk_to = Some(([player.position[0], player.position[2]], 1.0));
                     let (width, _) = mob.kind.size();
                     let reach = width * 2.0 + PLAYER_WIDTH;
+                    // The real zombie stops about 1.3 blocks from the player (recording
+                    // `1.21.11-mobs-ai3`: 1.26 and 1.31 at the stops) and its walk dies down.
+                    let flat = (player.position[0] - mob.position[0])
+                        .hypot(player.position[2] - mob.position[2]);
+                    if flat <= MELEE_STOP_DISTANCE {
+                        intent.walk_to = None;
+                        intent.hold = true;
+                    }
                     if distance * distance <= reach * reach
                         && dy.abs() < 1.5
                         && mob.attack_cooldown == 0
@@ -3710,6 +3735,103 @@ mod tests {
         (track, moves, motions)
     }
 
+    /// A zombie beside a player who stands until hit, then flies and slides as the recording
+    /// shows (air friction 0.91 for the first 7 ticks, ground friction 0.546 after). Returns the
+    /// ticks of the hits, the number of move ticks with a motion packet and the number of move
+    /// ticks.
+    fn sim_knocked_player(ticks: usize) -> (Vec<i64>, usize, usize, Vec<f64>) {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.set_difficulty(Difficulty::Normal);
+        let (id, _) = mobs.spawn(MobKind::Zombie, [0.5, ground, 3.5], 180.0);
+        let mut player_z = 0.5;
+        let mut velocity = 0.0;
+        let mut air = 0u32;
+        let (mut hits, mut motions, mut moves, mut zombie) = (Vec::new(), 0, 0, Vec::new());
+        for tick in 0..ticks {
+            let players = [player([0.5, ground, player_z])];
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            for hit in &out.hits {
+                hits.push(tick as i64);
+                let dz = player_z - hit.from[2];
+                let kb = hit_knockback([0.0, dz.signum()], hit.knockback, air == 0);
+                velocity = kb[2];
+                air = 7;
+            }
+            player_z += velocity;
+            velocity *= if air > 0 { 0.91 } else { 0.546 };
+            air = air.saturating_sub(1);
+            if velocity.abs() < 0.003 {
+                velocity = 0.0;
+            }
+            let moved = out.broadcast.iter().any(|p| {
+                matches!(
+                    mako_protocol::packet::packet_id(p),
+                    Ok(MoveEntityPos::ID | MoveEntityPosRot::ID)
+                )
+            });
+            if moved {
+                moves += 1;
+                if out
+                    .broadcast
+                    .iter()
+                    .any(|p| mako_protocol::packet::packet_id(p).ok() == Some(SetEntityMotion::ID))
+                {
+                    motions += 1;
+                }
+            }
+            zombie.push(mobs.get(id).map_or(0.0, |m| m.position[2]));
+        }
+        (hits, motions, moves, zombie)
+    }
+
+    #[test]
+    fn a_zombie_beside_a_knocked_back_player_cycles_like_the_recording() {
+        let real = trace3("01_zombie_beside_still_player.json");
+        let mut real_hits = Vec::new();
+        let (mut real_moves, mut real_motions) = (0, 0);
+        for tick in real["ticks"].as_array().unwrap() {
+            let packets = tick["packets"].as_array().cloned().unwrap_or_default();
+            let t = tick["tick"].as_i64().unwrap();
+            if packets.iter().any(|p| p["type"] == "recv_damage_event") {
+                real_hits.push(t);
+            }
+            if packets.iter().any(|p| p["type"] == "recv_move_entity") && t > 20 {
+                real_moves += 1;
+                if packets.iter().any(|p| {
+                    p["type"] == "recv_set_entity_motion"
+                        && !p["wire"].as_str().unwrap().starts_with("01")
+                }) {
+                    real_motions += 1;
+                }
+            }
+        }
+        let (hits, motions, moves, _) = sim_knocked_player(200);
+        eprintln!("hits: real {real_hits:?}\n      ours {hits:?}");
+        eprintln!(
+            "motion packets per move: real {:.2}, ours {:.2}",
+            f64::from(real_motions) / f64::from(real_moves),
+            motions as f64 / moves as f64
+        );
+        // The hits come every 20 to 25 ticks in both.
+        let gap = |h: &[i64]| (h[3] - h[0]) as f64 / 3.0;
+        assert!(
+            (gap(&real_hits) - gap(&hits)).abs() < 5.0,
+            "{real_hits:?} {hits:?}"
+        );
+        let real_share = f64::from(real_motions) / f64::from(real_moves);
+        assert!((real_share - motions as f64 / moves as f64).abs() < 0.15);
+    }
+
+    fn trace3(name: &str) -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.21.11-mobs-ai3")
+            .join(name);
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
     fn mean_gap(ticks: &[i64]) -> f64 {
         let gaps: Vec<i64> = ticks
             .windows(2)
@@ -4173,6 +4295,15 @@ mod tests {
         assert!(sim.windows(2).all(|w| (58..=62).contains(&(w[1] - w[0]))));
         assert!((sim[0] - real[0]).abs() <= 3);
         assert_eq!(sim.len(), real.len());
+    }
+
+    #[test]
+    fn a_melee_hit_pushes_the_player_as_the_zombie_recording_shows() {
+        // Recorded: zombie at z 2.09, player at 0.5 on the ground, strength 0.4.
+        let kb = hit_knockback([0.0, -1.0], 0.4, true);
+        assert!(kb[0].abs() < 1e-9);
+        assert!((kb[1] - 0.275_16).abs() < 2e-4, "{kb:?}");
+        assert!((kb[2] + 0.2184).abs() < 1e-4, "{kb:?}");
     }
 
     #[test]

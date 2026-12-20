@@ -626,11 +626,11 @@ impl State {
             let knockback = (hit.knockback > 0.0
                 && hit.damage_type != super::mobs::DAMAGE_EXPLOSION)
                 .then(|| {
-                    [
-                        dx / length * hit.knockback,
-                        hit.knockback.min(0.4),
-                        dz / length * hit.knockback,
-                    ]
+                    super::mobs::hit_knockback(
+                        [dx / length, dz / length],
+                        hit.knockback,
+                        peer.session.on_ground(),
+                    )
                 });
             let event = DamageEvent {
                 entity_id: hit.entity_id,
