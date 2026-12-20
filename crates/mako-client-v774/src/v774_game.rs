@@ -1071,6 +1071,13 @@ pub fn load_assets_with(
     })
 }
 
+/// The jar ships `font/include/unifont.json` as an empty stub: the real list of unifont providers
+/// (the fallback for symbols, CJK and the rest) is in the asset index, so font files read from
+/// there first. Without it every character outside the bitmap pages drew as a box.
+fn font_file_comes_from_assets(path: &str) -> bool {
+    path.starts_with("assets/minecraft/font/")
+}
+
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
 fn load_text_font(
@@ -1085,11 +1092,17 @@ fn load_text_font(
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
     let mut read = |path: &str| -> Option<Vec<u8>> {
+        let name = path.strip_prefix("assets/");
+        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if font_file_comes_from_assets(path)
+            && let Some(bytes) = from_store(name)
+        {
+            return Some(bytes);
+        }
         if let Ok(bytes) = jar.read(path) {
             return Some(bytes);
         }
-        let name = path.strip_prefix("assets/")?;
-        store.as_ref()?.read(name).ok()
+        from_store(name)
     };
     let font = mako_render::McFont::load(&mut read);
     match &font {
@@ -6007,4 +6020,22 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::font_file_comes_from_assets;
+
+    #[test]
+    fn font_json_prefers_the_asset_index_over_the_jar_stub() {
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/include/unifont.json"
+        ));
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/unifont.zip"
+        ));
+        assert!(!font_file_comes_from_assets(
+            "assets/minecraft/textures/font/ascii.png"
+        ));
+    }
 }
