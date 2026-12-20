@@ -804,7 +804,7 @@ impl Ui {
     /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
     /// game's glint strength option, 0.75 by default) scales the glint picture.
     pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, strength: f32) {
-        if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || !(strength > 0.0) {
+        if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
             return;
         }
         let s = self.scale;
