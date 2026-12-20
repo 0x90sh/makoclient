@@ -42,7 +42,7 @@
    "tick": 10,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie 0.5 4.0 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\\\"minecraft:fire_resistance\\\",amplifier:0b,duration:999999,show_particles:0b}],Fire:32000s,Invulnerable:1b}"
+    "summon minecraft:zombie 0.5 4.0 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}],Fire:32000s,Invulnerable:1b}"
    ]
   }
  ],

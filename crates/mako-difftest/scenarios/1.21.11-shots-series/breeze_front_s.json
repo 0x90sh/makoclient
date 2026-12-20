@@ -42,7 +42,7 @@
    "tick": 10,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:breeze 0.5 3.6 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\\\"minecraft:fire_resistance\\\",amplifier:0b,duration:999999,show_particles:0b}]}"
+    "summon minecraft:breeze 0.5 3.6 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
    ]
   }
  ],
