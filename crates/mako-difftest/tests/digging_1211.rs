@@ -45,6 +45,9 @@ const ATTR_BLOCK_INTERACTION_RANGE: i32 = 3;
 const ATTR_ENTITY_INTERACTION_RANGE: i32 = 4;
 const EFFECT_HASTE: i32 = 0;
 const EFFECT_MINING_FATIGUE: i32 = 1;
+const EFFECT_CONDUIT_POWER: i32 = 2;
+// A packet the real client received at recorded tick `t` shows in its world at tick `t + WIRE_DELAY`.
+const WIRE_DELAY: usize = 1;
 const ENCH_EFFICIENCY: i32 = 0;
 
 fn dir(kind: &str) -> PathBuf {
@@ -78,6 +81,11 @@ fn block_registry() -> Result<BlockRegistry> {
         "minecraft:slime_block": {"states": [{"id": 6, "default": true}]},
         "minecraft:stone": {"states": [{"id": 7, "default": true}]},
         "minecraft:water": {"states": [{"id": 8, "default": true, "properties": {"level": "0"}}]},
+        "minecraft:bedrock": {"states": [{"id": 9, "default": true}]},
+        "minecraft:oak_trapdoor": {"states": [{"id": 10, "default": true}]},
+        "minecraft:oak_door": {"states": [{"id": 11, "default": true}]},
+        "minecraft:oak_fence": {"states": [{"id": 12, "default": true}]},
+        "minecraft:iron_trapdoor": {"states": [{"id": 13, "default": true}]},
     });
     Ok(BlockRegistry::from_blocks_report(
         report.to_string().as_bytes(),
@@ -366,7 +374,11 @@ fn install_report_data(local: &mut LocalPlayer, items: &ItemRegistry) {
         "minecraft:block_interaction_range",
         "minecraft:entity_interaction_range",
     ]);
-    let effects = ReportNames::from_names(["minecraft:haste", "minecraft:mining_fatigue"]);
+    let effects = ReportNames::from_names([
+        "minecraft:haste",
+        "minecraft:mining_fatigue",
+        "minecraft:conduit_power",
+    ]);
     local.set_report_data(items, attributes, effects);
 }
 
@@ -475,7 +487,9 @@ fn apply_scenario_events(
             );
             local.apply_abilities(abilities, 0.05, 0.1);
         }
-        if let Some(block) = event.get("server_block") {
+        if let Some(block) = event.get("server_block")
+            && !block["silent"].as_bool().unwrap_or(false)
+        {
             let pos = block["pos"].as_array().ok_or("server_block pos")?;
             let pos = BlockPos {
                 x: int(&pos[0])?,
@@ -500,7 +514,10 @@ fn apply_scenario_events(
 
 fn in_server_block_arrival_window(scenario: &Value, tick: usize) -> Result<bool> {
     for event in scenario["events"].as_array().into_iter().flatten() {
-        if event.get("server_block").is_none() {
+        if event
+            .get("server_block")
+            .is_none_or(|block| block["silent"].as_bool().unwrap_or(false))
+        {
             continue;
         }
         let event_tick = usize::try_from(int(&event["tick"])?)?;
@@ -521,6 +538,7 @@ fn apply_scenario_effects(local: &mut LocalPlayer, scenario: &Value) -> Result<(
         let effect_id = match effect["effect"].as_str() {
             Some("minecraft:haste") => EFFECT_HASTE,
             Some("minecraft:mining_fatigue") => EFFECT_MINING_FATIGUE,
+            Some("minecraft:conduit_power") => EFFECT_CONDUIT_POWER,
             Some(other) => return Err(format!("unsupported test effect {other}").into()),
             None => return Err("effect id missing".into()),
         };
@@ -809,10 +827,10 @@ fn compare_tick(
 
     let active = expected["destroying"].as_bool().ok_or("destroying")?;
     let progress = local.dig_progress();
-    if active != progress.is_some() {
+    if active != local.is_destroying() {
         diffs.push(format!(
             "dig active: ours {} vs vanilla {active}",
-            progress.is_some()
+            local.is_destroying()
         ));
     }
     let delay = u8::try_from(int(&expected["destroy_delay"])?)?;
@@ -867,6 +885,182 @@ fn compare_tick(
     Ok(diffs)
 }
 
+/// The cells a Block Update or Section Blocks Update packet sets, with the state ids it carries.
+fn decode_block_updates(name: &str, bytes: &[u8]) -> Result<Vec<([i32; 3], i32)>> {
+    let packed = i64::from_be_bytes(bytes.get(..8).ok_or("short block update")?.try_into()?);
+    let mut cursor = 8;
+    if name.ends_with(":block_update") {
+        let at = [
+            (packed >> 38) as i32,
+            (packed << 52 >> 52) as i32,
+            (packed << 26 >> 38) as i32,
+        ];
+        return Ok(vec![(at, read_var_int(bytes, &mut cursor)?)]);
+    }
+    let section = [
+        (packed >> 42) as i32,
+        (packed << 44 >> 44) as i32,
+        (packed << 22 >> 42) as i32,
+    ];
+    let count = read_var_int(bytes, &mut cursor)?;
+    let mut cells = Vec::new();
+    for _ in 0..count {
+        let mut value = 0u64;
+        for shift in (0..70).step_by(7) {
+            let byte = *bytes.get(cursor).ok_or("short section update")?;
+            cursor += 1;
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        let local = (value & 0xfff) as i32;
+        cells.push((
+            [
+                section[0] * 16 + (local >> 8),
+                section[1] * 16 + (local & 15),
+                section[2] * 16 + ((local >> 4) & 15),
+            ],
+            (value >> 12) as i32,
+        ));
+    }
+    Ok(cells)
+}
+
+/// What the real client received from the server about blocks, by recorded tick.
+enum ServerBlockPacket {
+    Ack(i32),
+    Update {
+        at: [i32; 3],
+        state: mako_world_v774::BlockState,
+    },
+}
+
+fn read_var_int(bytes: &[u8], at: &mut usize) -> Result<i32> {
+    let mut value = 0u32;
+    for shift in (0..35).step_by(7) {
+        let byte = *bytes.get(*at).ok_or("short var int")?;
+        *at += 1;
+        value |= u32::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Ok(value as i32);
+        }
+    }
+    Err("var int too long".into())
+}
+
+fn hex_to_bytes(text: &str) -> Result<Vec<u8>> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| {
+            Ok(u8::from_str_radix(
+                text.get(i..i + 2).ok_or("odd hex")?,
+                16,
+            )?)
+        })
+        .collect()
+}
+
+/// The block packets of a recording made with `received_wire`: acknowledgements (sequence
+/// moved to the harness's numbering) and block updates (the state as its name in the test
+/// registry: air by its id, any other id is the scenario's silent server state for that cell).
+fn server_block_packets(
+    trace: &Value,
+    scenario: &Value,
+    registry: &BlockRegistry,
+    probes: &[[i32; 3]],
+    sequence_base: i32,
+) -> Result<Vec<(usize, ServerBlockPacket)>> {
+    let mut list = Vec::new();
+    // The list starts with what the setup of the scenario sent; the run's own ticks start at
+    // the client tick end numbered 0.
+    let mut running = false;
+    for packet in trace["traffic"].as_array().ok_or("traffic")? {
+        let name = packet["name"].as_str().unwrap_or("");
+        let Some(tick) = packet["tick"]
+            .as_i64()
+            .and_then(|t| usize::try_from(t).ok())
+        else {
+            continue;
+        };
+        if !running {
+            running = name.ends_with("client_tick_end") && tick == 0;
+        }
+        if !running || packet["dir"].as_str() != Some("clientbound") {
+            continue;
+        }
+        let bytes = match packet["wire"].as_str() {
+            Some(wire) => hex_to_bytes(wire)?,
+            None => continue,
+        };
+        if name.ends_with("block_changed_ack") {
+            let mut at = 0;
+            list.push((
+                tick,
+                ServerBlockPacket::Ack(read_var_int(&bytes, &mut at)? - sequence_base),
+            ));
+        } else if name.ends_with(":block_update") || name.ends_with(":section_blocks_update") {
+            for (at, id) in decode_block_updates(name, &bytes)? {
+                if !probes.contains(&at) {
+                    continue;
+                }
+                let silent = scenario["events"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|event| event.get("server_block"))
+                    .find(|block| {
+                        block["pos"].as_array().is_some_and(|p| {
+                            (0..3).all(|i| p[i].as_i64() == Some(i64::from(at[i])))
+                        })
+                    })
+                    .and_then(|block| block["state"].as_str());
+                let last_probe = probes
+                    .iter()
+                    .position(|probe| *probe == at)
+                    .and_then(|index| trace["ticks"].as_array()?.last()?["probe"].get(index))
+                    .and_then(Value::as_str);
+                let state_name = if id == 0 {
+                    "minecraft:air".to_string()
+                } else if let Some(name) = silent.or(last_probe) {
+                    name.split('[').next().unwrap_or(name).to_string()
+                } else {
+                    // A cell the scenario does not watch.
+                    continue;
+                };
+                let state = registry
+                    .state_by_name(&state_name)
+                    .ok_or_else(|| format!("unknown server state {state_name}"))?;
+                list.push((tick, ServerBlockPacket::Update { at, state }));
+            }
+        }
+    }
+    Ok(list)
+}
+
+fn apply_server_block_packets(
+    local: &mut LocalPlayer,
+    world: &mut OracleWorld,
+    packets: &[(usize, ServerBlockPacket)],
+    tick: usize,
+) {
+    for (recorded, packet) in packets {
+        if recorded + WIRE_DELAY != tick {
+            continue;
+        }
+        match packet {
+            ServerBlockPacket::Ack(sequence) => {
+                local.acknowledge_block_changes(&mut world.world, *sequence);
+            }
+            ServerBlockPacket::Update { at, state } => {
+                if !local.hold_block_update(*at, *state) {
+                    world.world.set_block(at[0], at[1], at[2], *state);
+                }
+            }
+        }
+    }
+}
+
 fn apply_server_breaks(out: &[Outgoing], immediate: Option<BlockPos>, world: &mut OracleWorld) {
     for action in out.iter().filter_map(|packet| match packet {
         Outgoing::Interact(InteractionPacket::Action(action)) => Some(action),
@@ -916,6 +1110,18 @@ fn replay(path: &Path) -> Result<Vec<String>> {
         probe_positions.push([int(&pos[0])?, int(&pos[1])?, int(&pos[2])?]);
     }
     let sequence_base = sequence_base(&trace)?;
+    let wire_server = scenario["received_wire"].as_bool().unwrap_or(false);
+    let server_packets = if wire_server {
+        server_block_packets(
+            &trace,
+            &scenario,
+            &world.registry,
+            &probe_positions,
+            sequence_base,
+        )?
+    } else {
+        Vec::new()
+    };
     let mut expected = recorded.iter();
     let mut tick = 0usize;
     for step in steps(&scenario)? {
@@ -935,6 +1141,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
             let click = step.attack_click && first;
             let mut out = Vec::new();
             apply_scenario_events(&mut local, &mut world, &scenario, tick, &mut out)?;
+            apply_server_block_packets(&mut local, &mut world, &server_packets, tick);
             let compare_probes = !in_server_block_arrival_window(&scenario, tick)?;
             let immediate = {
                 let collider = world.collider();
@@ -953,7 +1160,12 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                 let collider = world.collider();
                 local.advance(TICK_SECONDS, step.input, &collider, &mut out);
             }
-            apply_server_breaks(&out, immediate, &mut world);
+            if wire_server {
+                local.commit_predicted_placements(&mut world.world);
+            } else {
+                local.take_predicted_placement_count();
+                apply_server_breaks(&out, immediate, &mut world);
+            }
 
             let diffs = compare_tick(
                 TickObservation {

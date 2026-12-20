@@ -1,0 +1,64 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:dirt"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": "L"
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   3
+  ]
+ ],
+ "attributes": [
+  {
+   "name": "mining_efficiency",
+   "uuid": "mkminingefficiency785",
+   "amount": 5.0,
+   "operation": "add_value"
+  }
+ ],
+ "name": "mining_efficiency_attr_hand"
+}
