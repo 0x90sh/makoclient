@@ -43,6 +43,8 @@ enum Hit {
     /// A tab of the strip: a category, or `None` for the search tab.
     Tab(Option<usize>),
     Bar,
+    /// The saved hotbars tab (0) or the survival inventory tab (1) of the sixth column.
+    Extra(usize),
     Panel,
     Outside,
 }
@@ -71,6 +73,8 @@ const TAB_WIDTH: f32 = 26.0;
 /// The part of a tab that shows outside the panel.
 const TAB_HEIGHT: f32 = 28.0;
 const TAB_STEP: f32 = 27.0;
+const EXTRA_TOP_X: f32 = 143.0;
+const EXTRA_BOTTOM_X: f32 = 169.0;
 const TOP_ROW_TABS: usize = 5;
 const SEARCH_ICON: &str = "minecraft:compass";
 #[cfg(test)]
@@ -84,6 +88,12 @@ pub struct Creative {
     /// What the search tab lists with an empty query (the real client's own list).
     search_list: Vec<usize>,
     operator: bool,
+    /// The saved hotbars tab is open: nine rows of placeholders, nothing to take.
+    hotbars: bool,
+    hotbars_title: String,
+    paper_entry: usize,
+    blank_entry: usize,
+    paper_icon: i32,
     search_icon: i32,
     chest_icon: i32,
     bookshelf_icon: i32,
@@ -110,6 +120,7 @@ fn tab_key(english: &str) -> Option<&'static str> {
         "Food & Drinks" => "itemGroup.foodAndDrink",
         "Ingredients" => "itemGroup.ingredients",
         "Spawn Eggs" => "itemGroup.spawnEggs",
+        "Operator Utilities" => "itemGroup.op",
         _ => return None,
     })
 }
@@ -233,6 +244,25 @@ impl Creative {
                 _ => {}
             }
         }
+        let hotbars_title = language
+            .get("itemGroup.hotbar")
+            .cloned()
+            .unwrap_or_else(|| "Saved Hotbars".to_string());
+        let paper_icon = items.index("minecraft:paper").map_or(0, i32::from);
+        let blank_entry = entries.len();
+        entries.push(Entry {
+            id: 0,
+            variant: None,
+            label: String::new(),
+            search: String::new(),
+        });
+        let paper_entry = entries.len();
+        entries.push(Entry {
+            id: paper_icon,
+            variant: None,
+            label: String::new(),
+            search: String::new(),
+        });
         let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
         let bookshelf_icon = items.index("minecraft:bookshelf").map_or(0, i32::from);
         let chest_icon = items.index("minecraft:chest").map_or(0, i32::from);
@@ -247,6 +277,11 @@ impl Creative {
             operator_tab,
             search_list,
             operator: false,
+            hotbars: false,
+            hotbars_title,
+            paper_entry,
+            blank_entry,
+            paper_icon,
             search_icon,
             chest_icon,
             bookshelf_icon,
@@ -336,7 +371,26 @@ impl Creative {
         }
     }
 
+    /// The saved hotbars tab lists nine rows of nine; the real client's empty store shows a
+    /// paper in the slot of each row's own number (run 50561435637, frame cr10).
+    fn hotbar_rows(&self) -> Vec<usize> {
+        (0..9 * 9)
+            .map(|cell| {
+                if cell % 9 == cell / 9 {
+                    self.paper_entry
+                } else {
+                    self.blank_entry
+                }
+            })
+            .collect()
+    }
+
     fn refilter(&mut self) {
+        if self.hotbars {
+            self.shown = self.hotbar_rows();
+            self.scroll = 0;
+            return;
+        }
         self.shown = match self.tab {
             Some(tab) => self.tabs[tab].items.clone(),
             None => {
@@ -372,7 +426,14 @@ impl Creative {
             })
     }
 
+    fn select_hotbars(&mut self) {
+        self.hotbars = true;
+        self.typing = false;
+        self.refilter();
+    }
+
     fn select_tab(&mut self, tab: Option<usize>) {
+        self.hotbars = false;
         self.tab = tab;
         self.typing = false;
         self.refilter();
@@ -386,6 +447,7 @@ impl Creative {
             // The saved hotbars and survival inventory tabs, which only draw.
             ids.push(self.bookshelf_icon);
             ids.push(self.chest_icon);
+            ids.push(self.paper_icon);
         }
         ids
     }
@@ -417,6 +479,16 @@ impl Creative {
     fn hit(&self, point: (f32, f32), size: (f32, f32)) -> Hit {
         let (ox, oy) = origin(size.0, size.1);
         let (x, y) = (point.0 - ox, point.1 - oy);
+        if self.tab_at((x, y)).is_none() && !self.tabs.is_empty() {
+            for (extra, ex, ey) in [
+                (0, EXTRA_TOP_X, -TAB_HEIGHT),
+                (1, EXTRA_BOTTOM_X, PANEL_HEIGHT),
+            ] {
+                if inside((x, y), ex, ey, TAB_WIDTH, TAB_HEIGHT) {
+                    return Hit::Extra(extra);
+                }
+            }
+        }
         if let Some(tab) = self.tab_at((x, y)) {
             return Hit::Tab(tab);
         }
@@ -463,6 +535,7 @@ impl Creative {
                 self.select_tab(tab);
                 Vec::new()
             }
+            Hit::Grid(_) if self.hotbars => Vec::new(),
             Hit::Grid(index) => self.press_grid(index, button, shift, hotbar, items),
             Hit::Hotbar(column) => self.press_hotbar(column, button, hotbar),
             Hit::Bar => {
@@ -474,7 +547,11 @@ impl Creative {
                 self.cursor = Slot::empty();
                 Vec::new()
             }
-            Hit::Search | Hit::Panel => Vec::new(),
+            Hit::Extra(0) => {
+                self.select_hotbars();
+                Vec::new()
+            }
+            Hit::Search | Hit::Panel | Hit::Extra(_) => Vec::new(),
         }
     }
 
@@ -549,7 +626,14 @@ impl Creative {
             .iter()
             .skip(self.scroll * COLUMNS)
             .take(ROWS * COLUMNS)
-            .map(|&index| icon_for(self.entries[index].id))
+            .map(|&index| {
+                // The saved hotbars' empty slots hold nothing.
+                if index == self.blank_entry {
+                    SlotIcon::EMPTY
+                } else {
+                    icon_for(self.entries[index].id)
+                }
+            })
             .collect()
     }
 
@@ -598,7 +682,7 @@ impl Creative {
             Some(index) if index < TOP_ROW_TABS => (0, index),
             Some(index) => (2, index - TOP_ROW_TABS),
         };
-        TABS[row + usize::from(self.tab == tab)][column.min(6)]
+        TABS[row + usize::from(self.tab == tab && !self.hotbars)][column.min(6)]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -639,6 +723,16 @@ impl Creative {
         self.draw_tabs(ui, ox, oy, tab_icons, textures);
         if self.tab.is_none() {
             self.draw_search(ui, ox, oy, sheet.is_some());
+        } else if self.hotbars {
+            let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
+            crate::v774_containers::label(
+                ui,
+                ox + 8.0,
+                oy + 6.0,
+                &self.hotbars_title,
+                color,
+                false,
+            );
         } else if let Some(tab) = self.tab {
             let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
             crate::v774_containers::label(
@@ -683,7 +777,18 @@ impl Creative {
                 oy + GRID_Y + (cell / COLUMNS) as f32 * CELL,
             );
             ui.rect(x, y, CELL, CELL, rgba(0xffffff, 0.35), 0.0);
-            self.draw_tooltip(ui, mouse, &self.entries[self.shown[index]].label);
+            if !self.hotbars {
+                let entry = &self.entries[self.shown[index]];
+                // A variant shows its kind beside the item's name (the real client builds the
+                // full name from the components, which the list does not carry yet).
+                match &entry.variant {
+                    Some(kind) => {
+                        let label = format!("{} ({})", entry.label, kind.replace('_', " "));
+                        self.draw_tooltip(ui, mouse, &label);
+                    }
+                    None => self.draw_tooltip(ui, mouse, &entry.label),
+                }
+            }
         }
         draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
@@ -733,9 +838,19 @@ impl Creative {
         // The real client also shows the saved hotbars tab (top) and the survival inventory tab
         // (bottom) in the sixth column; they are not listings yet.
         let count = self.tabs.len() + 1;
+        let top = if self.hotbars {
+            Sprite::TabTopSelected6
+        } else {
+            Sprite::TabTopUnselected6
+        };
         for (extra, sprite, x, y) in [
-            (count, Sprite::TabTopUnselected6, 143.0, -TAB_HEIGHT),
-            (count + 1, Sprite::TabBottomUnselected7, 169.0, PANEL_HEIGHT),
+            (count, top, EXTRA_TOP_X, -TAB_HEIGHT),
+            (
+                count + 1,
+                Sprite::TabBottomUnselected7,
+                EXTRA_BOTTOM_X,
+                PANEL_HEIGHT,
+            ),
         ] {
             if let Some(src) = textures.sprite(sprite) {
                 let sprite_y = if y < 0.0 { y } else { y - 4.0 };

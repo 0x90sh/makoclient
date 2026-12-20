@@ -2216,7 +2216,7 @@ impl Shots {
             };
             let (item, map) = match item.split_once('@') {
                 Some((name, map)) => (name, map.parse::<i32>().ok()),
-                None => (item.as_str(), None),
+                None => (item, None),
             };
             let (name, damage) = match item.split_once('#') {
                 Some((name, damage)) => (name, damage.parse::<i32>().ok()),
