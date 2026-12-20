@@ -747,13 +747,69 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             ])
         }
         "bed" => Some(bed_elements(&named("entity/bed")?)),
+        "head" | "player_head" => {
+            // A mob head: the model's 8 x 8 x 8 head box centred on the block (the skull renderer
+            // scales the entity model by (-1, -1, 1), which turns it upright). Piglin and dragon
+            // heads have more parts and are not drawn.
+            let kind = if kind == "player_head" {
+                "player"
+            } else {
+                strip_namespace(node.get("kind")?.as_str()?)
+            };
+            let (texture, height, hat) = match kind {
+                "skeleton" => ("entity/skeleton/skeleton", 32.0, false),
+                "wither_skeleton" => ("entity/skeleton/wither_skeleton", 32.0, false),
+                "zombie" => ("entity/zombie/zombie", 64.0, false),
+                "creeper" => ("entity/creeper/creeper", 32.0, false),
+                "player" => ("entity/player/wide/steve", 64.0, true),
+                _ => return None,
+            };
+            let mut boxes = vec![net_box_in(
+                [4.0, 0.0, 4.0],
+                [12.0, 8.0, 12.0],
+                [0.0, 0.0],
+                texture,
+                height,
+                false,
+            )];
+            if hat {
+                boxes.push(net_box_in(
+                    [3.75, -0.25, 3.75],
+                    [12.25, 8.25, 12.25],
+                    [32.0, 0.0],
+                    texture,
+                    height,
+                    false,
+                ));
+            }
+            // The face looks towards the viewer's side of the block (+z): turn the boxes half a
+            // turn about y.
+            for element in &mut boxes {
+                if let Some(faces) = element.get_mut("faces").and_then(Value::as_object_mut) {
+                    for (a, b) in [("north", "south"), ("east", "west")] {
+                        if let (Some(fa), Some(fb)) = (faces.remove(a), faces.remove(b)) {
+                            faces.insert(a.to_string(), fb);
+                            faces.insert(b.to_string(), fa);
+                        }
+                    }
+                }
+            }
+            Some(boxes)
+        }
         "shield" => {
             // The shield model's plate (12 x 22 x 1) and handle (2 x 6 x 6), drawn turned about
             // x and centred on the block like the item renderer does; the boxes were checked
             // against the net of `shield_base_nopattern` (every opaque texel lies in them).
             let t = "entity/shield_base_nopattern";
             Some(vec![
-                net_box_in([-3.7, -6.2, 9.0], [8.3, 15.8, 10.0], [0.0, 0.0], t, 64.0, true),
+                net_box_in(
+                    [-3.7, -6.2, 9.0],
+                    [8.3, 15.8, 10.0],
+                    [0.0, 0.0],
+                    t,
+                    64.0,
+                    true,
+                ),
                 net_box_in([1.3, 1.8, 3.0], [3.3, 7.8, 9.0], [26.0, 0.0], t, 64.0, true),
             ])
         }
@@ -1168,6 +1224,21 @@ mod tests {
             let name = item.replace(':', "_");
             std::fs::write(format!("/tmp/icon-{name}.rgba"), &icon.rgba).unwrap();
         }
+    }
+
+    #[test]
+    fn shields_and_heads_have_boxes_and_unknown_heads_none() {
+        let shield = special_elements("shield", &serde_json::json!({})).unwrap();
+        assert_eq!(shield.len(), 2);
+        for kind in ["skeleton", "wither_skeleton", "zombie", "creeper"] {
+            let node = serde_json::json!({"type": "minecraft:head", "kind": kind});
+            assert_eq!(special_elements("head", &node).unwrap().len(), 1, "{kind}");
+        }
+        // The player head also has its hat layer.
+        let player = serde_json::json!({"type": "minecraft:player_head"});
+        assert_eq!(special_elements("player_head", &player).unwrap().len(), 2);
+        let piglin = serde_json::json!({"type": "minecraft:head", "kind": "piglin"});
+        assert!(special_elements("head", &piglin).is_none());
     }
 
     #[test]
