@@ -3100,7 +3100,13 @@ impl Game {
         self.local.set_in_rain(raining);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
-        self.local.advance(dt, input, &collider, &mut self.outgoing);
+        #[cfg(feature = "dev")]
+        let held = self.shots.as_ref().is_some_and(|shots| shots.holds_player());
+        #[cfg(not(feature = "dev"))]
+        let held = false;
+        if !held {
+            self.local.advance(dt, input, &collider, &mut self.outgoing);
+        }
         self.open_book_editor_if_used();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at[0], at[1], at[2]);
