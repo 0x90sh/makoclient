@@ -111,7 +111,9 @@ const SOURCES: [&str; 11] = [
     "voice", "ui",
 ];
 
-const WORLD: [&str; 29] = [
+const WORLD: [&str; 31] = [
+    "shrieker",
+    "trial_spawner",
     "crafter",
     "dispense_items",
     "brewing",
@@ -370,7 +372,8 @@ fn level_event_sounds_match_vanilla_1_21_11() -> Result<()> {
     }
     for id in [
         1000, 1001, 1002, 1009, 1015, 1016, 1018, 1024, 1025, 1027, 1031, 1033, 1034, 1035, 1039,
-        1040, 1041, 1045, 1046, 1047, 1049, 1050, 1051, 1004, 1500, 1501, 1503, 1505, 2002,
+        1040, 1041, 1045, 1046, 1047, 1049, 1050, 1051, 1004, 3007, 3015, 1500, 1501, 1503, 1505,
+        2002,
     ] {
         assert!(
             with_sound.contains(&id),
