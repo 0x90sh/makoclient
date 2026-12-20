@@ -234,10 +234,12 @@ fn java_packets(expected: &Value) -> Result<Vec<String>> {
             }
             "action" => list.push(format!("action {}", p["action"].as_str().ok_or("action")?)),
             "other" => match p["class"].as_str().ok_or("class")? {
-                "ServerboundClientTickEndPacket" => {}
+                "ServerboundClientTickEndPacket" | "ServerboundChunkBatchReceivedPacket" => {}
                 "ServerboundAcceptTeleportationPacket" => list.push("accept_teleport".into()),
                 other => list.push(other.to_string()),
             },
+            // What the client received is recorded too; only what it sent is compared.
+            other if other.starts_with("recv_") => {}
             other => list.push(other.to_string()),
         }
     }
