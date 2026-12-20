@@ -43,7 +43,7 @@
    "harness_statistics": true
   },
   {
-   "tick": 30,
+   "tick": 50,
    "ui": {
     "centered": true,
     "mouse": "press",
@@ -62,7 +62,12 @@
    "keys": ""
   },
   {
-   "ticks": 50,
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 40,
    "keys": "",
    "screenshot": "tab"
   }
