@@ -179,18 +179,19 @@ impl WornHeads {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        // The dragon head's front is on the other side of its model than the other skulls' (the
-        // real client's dropped and framed heads, `skull_items`, show it turned the other way).
+        // The dragon head is drawn upside down against the other skulls (its model is an entity
+        // model, y down): in the real client's frames (`skull_items`) its horns point to the
+        // bottom where a zombie head's top is, so it turns a half turn about the front axis.
         let turn = kind == HeadKind::Dragon;
         let to_item = |p: [f32; 3]| {
             let p = if turn {
-                [16.0 - p[0], p[1], 16.0 - p[2]]
+                [16.0 - p[0], 16.0 - p[1], p[2]]
             } else {
                 p
             };
             matrix.transform_point3(Vec3::from(p) / 16.0)
         };
-        let centre = matrix.transform_point3(Vec3::new(0.5, 0.25, 0.5));
+        let centre = to_item([8.0, 4.0, 8.0]);
         self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
     }
 
