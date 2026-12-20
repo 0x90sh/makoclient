@@ -38,7 +38,7 @@ jobs:
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config libxkbcommon-x11-0 xvfb mesa-vulkan-drivers libvulkan1
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config xvfb mesa-vulkan-drivers libvulkan1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p mako-client --features mako-client/dev
@@ -48,18 +48,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Mojang data reports (block states), built with the official data generator
+      - name: Block and item reports from Mojang's data generator (the client reads block states from them)
         run: |
           set -euo pipefail
-          ver=1.21.11; reports="$HOME/.minecraft/versions/$ver/reports"; work="$RUNNER_TEMP/report-work"
+          work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
           mkdir -p "$work" "$reports"
-          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg id "$ver" '.versions[] | select(.id == $id) | .url' | tr -d '\r')"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
           curl -fsSL "$meta" -o "$work/version.json"
-          read -r jar_url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json" | tr -d '\r')
-          curl -fsSL "$jar_url" -o "$work/server.jar"
+          read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json")
+          curl -fsSL "$url" -o "$work/server.jar"
           echo "$sha  $work/server.jar" | sha1sum -c -
-          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1)
-          cp "$work/out/reports/blocks.json" "$work/out/reports/items.json" "$work/out/reports/registries.json" "$reports/"
+          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
+          cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
       - name: Player name from the real run
         env:
           GH_TOKEN: ${{ github.token }}

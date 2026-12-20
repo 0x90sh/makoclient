@@ -46,6 +46,7 @@ REGIONS = {
     "loom inputs": (262, 100, 100, 110),
     "banner slot icon": (276, 126, 32, 32),
     "banner result icon": (536, 188, 32, 32),
+    "creative panel": (210, 30, 430, 400),
     "overlay plate a": (130, 136, 216, 166),
     "overlay plate b": (180, 136, 216, 166),
     "hearts+armour": (245, 372, 200, 50),
@@ -172,6 +173,22 @@ ENTITY_BOXES = {
     "mobs-c": {"slime": (0, 190, 170, 100), "baby husk": (210, 190, 90, 90), "witch": (320, 110, 100, 170),
                "villager": (490, 140, 110, 140), "armour stand": (600, 150, 100, 140)},
 }
+
+# Display entities (scenarios/1.21.11-shots-displays): boxes around each display; the sky baseline is a bare sky box.
+ENTITY_BOXES.update({
+    "text_basic-a": {"Hello world": (575, 262, 115, 22), "Red text, green bg": (380, 262, 95, 22),
+                     "Shadow": (180, 262, 85, 22), "Opaque bg, opacity 120": (170, 160, 105, 24),
+                     "left aligned 2 lines": (560, 144, 145, 40), "right aligned 2 lines": (355, 144, 145, 40),
+                     "sky baseline": (10, 20, 300, 100)},
+    "text_scale-a": {"scale 2": (495, 245, 150, 32), "tilted 45deg": (285, 222, 50, 40),
+                     "wrapped at 90": (365, 76, 125, 60), "sky baseline": (10, 20, 300, 100)},
+    "text_billboard-a": {"fixed (yaw 40)": (440, 255, 40, 18), "vertical": (275, 262, 80, 20),
+                         "horizontal": (0, 274, 100, 34), "sky baseline": (10, 20, 300, 100)},
+    "block_basic-a": {"oak log, rotated": (125, 278, 115, 110), "gold, scale .5": (310, 314, 52, 50),
+                      "diamond": (385, 276, 85, 90), "planks": (485, 276, 98, 90), "stone": (580, 276, 100, 70),
+                      "sky baseline": (10, 20, 300, 100)},
+    "item_basic-a": {"all items": (180, 90, 600, 250), "sky baseline": (10, 20, 150, 60)},
+})
 
 # Name tag lines of the nametags scenario (14): the tag boxes in the middle row, a, b and c share them.
 TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (545, 114, 60, 24),
@@ -624,7 +641,14 @@ FOCUS.update({
     "map_tooltip_unlocked-tip": ["chest panel", "map tooltip", "chest baseline"],
     "map_tooltip_unlocked_scale2-tip": ["chest panel", "map tooltip", "chest baseline"],
     "sm10_netherite_chest-sm10_netherite_chest": ["smithing stand", "furnace panel", "chest baseline"],
+    "cr10_saved_hotbars-cr10_saved_hotbars": ["creative panel", "chest baseline"],
+    "cr11_operator-cr11_operator": ["creative panel", "chest baseline"],
+    "cr12_survival-cr12_survival": ["creative panel", "chest baseline"],
+    "cr13_tools-cr13_tools": ["creative panel", "chest baseline"],
     "sm11_trim-sm11_trim": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm12_trim_coast_copper-sm12_trim_coast_copper": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm13_dyed_leather-sm13_dyed_leather": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm14_trim_diamond_on_diamond-sm14_trim_diamond_on_diamond": ["smithing stand", "furnace panel", "chest baseline"],
     "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
