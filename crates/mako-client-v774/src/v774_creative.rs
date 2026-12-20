@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
-use mako_protocol::v774::slot::{DataComponent, PotionContents, Slot};
+use mako_protocol::v774::slot::{
+    DataComponent, EitherHolder, PotionContents, RegistryHolder, Slot, SuspiciousStewEffect,
+};
 use mako_render::{Ui, Weight, rgb, rgba};
 use mako_world_v774::{ItemRegistry, RegistryLookups, max_stack_size};
 use winit::keyboard::KeyCode;
@@ -756,6 +758,36 @@ impl Creative {
                         level.parse().ok()?,
                     )]))
                 }),
+                "suspicious_stew" => variant.split_once(':').and_then(|(name, ticks)| {
+                    let id = lookups.id("minecraft:mob_effect", &format!("minecraft:{name}"))?;
+                    Some(DataComponent::SuspiciousStewEffects(vec![
+                        SuspiciousStewEffect {
+                            effect_id: i32::try_from(id).ok()?,
+                            duration: ticks.parse().ok()?,
+                        },
+                    ]))
+                }),
+                "ominous_bottle" => variant
+                    .parse()
+                    .ok()
+                    .map(DataComponent::OminousBottleAmplifier),
+                "goat_horn" => lookups
+                    .id("minecraft:instrument", &format!("minecraft:{variant}"))
+                    .and_then(|id| i32::try_from(id).ok())
+                    .map(|id| {
+                        DataComponent::Instrument(Box::new(EitherHolder::Holder(
+                            RegistryHolder::Registry(id),
+                        )))
+                    }),
+                "painting" => lookups
+                    .id(
+                        "minecraft:painting_variant",
+                        &format!("minecraft:{variant}"),
+                    )
+                    .and_then(|id| i32::try_from(id).ok())
+                    .map(|id| {
+                        DataComponent::PaintingVariant(Box::new(RegistryHolder::Registry(id)))
+                    }),
                 _ => None,
             };
             entry.components = component.into_iter().collect();
