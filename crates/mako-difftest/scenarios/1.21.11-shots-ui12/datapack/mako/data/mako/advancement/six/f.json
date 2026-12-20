@@ -1,0 +1,33 @@
+{
+ "display": {
+  "icon": {
+   "id": "minecraft:coal"
+  },
+  "title": {
+   "text": "An extremely long advancement title that goes on and on and wraps over three lines of the title bar now for sure"
+  },
+  "description": {
+   "text": "Short"
+  },
+  "frame": "task",
+  "show_toast": false,
+  "announce_to_chat": false,
+  "x": 0,
+  "y": 0
+ },
+ "criteria": {
+  "x0": {
+   "trigger": "minecraft:impossible"
+  },
+  "x1": {
+   "trigger": "minecraft:impossible"
+  },
+  "x2": {
+   "trigger": "minecraft:impossible"
+  },
+  "x3": {
+   "trigger": "minecraft:impossible"
+  }
+ },
+ "parent": "mako:six/e"
+}

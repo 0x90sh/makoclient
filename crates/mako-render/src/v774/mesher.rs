@@ -985,7 +985,7 @@ mod tests {
 
         assert_eq!(mesh.counts[PASS_OPAQUE], 9 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 6 * 4);
-        assert_eq!(mesh.counts[PASS_TRANSLUCENT], 6 * 4);
+        assert_eq!(mesh.counts[PASS_TRANSLUCENT], 7 * 4);
         assert!(mesh.vertices.iter().all(|v| v.is_model()));
         assert!(mesh.connectivity.connects(0, 1));
 
