@@ -31,6 +31,7 @@ use mako_render::v774::{
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
+use mako_world_v774::display;
 use mako_world_v774::sizes::entity_size;
 use mako_world_v774::{EntityStore, MotionEvent, MotionRules, Motions, World, motion_rules};
 use rustc_hash::FxHashMap;
@@ -1134,6 +1135,7 @@ pub struct EntitiesV774Client {
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
     lighting: LightingState,
+    display_motion: crate::v774_displays::Interpolator,
 }
 
 struct LightingState(mako_render::Lighting);
@@ -1370,6 +1372,11 @@ impl EntitiesV774Client {
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
+        self.light_levels(sky, block)
+    }
+
+    /// Brightness and tint for the given sky and block light levels (see [`Self::light_at`]).
+    fn light_levels(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
         let lighting = self.lighting.0;
         let mut day = lighting;
         day.sun = 1.0;
@@ -1452,6 +1459,7 @@ impl EntitiesV774Client {
         let camera = scene.camera;
         mesh.clear();
         self.frame_maps.clear();
+        self.display_motion.advance(scene.dt);
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
@@ -1528,6 +1536,13 @@ impl EntitiesV774Client {
                         brightness,
                         mesh,
                     );
+                }
+                continue;
+            }
+            if let Some(kind) = display::kind_of(name) {
+                // Text displays are drawn with the labels (`v774_displays`).
+                if kind != display::Kind::Text {
+                    self.draw_display(scene, entity, kind, origin, max_distance, mesh);
                 }
                 continue;
             }
@@ -1649,6 +1664,60 @@ impl EntitiesV774Client {
                 scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
             );
             mesh.set_light_tint(None);
+        }
+    }
+
+    /// Draws a block or item display: its model under the entity's position, billboard,
+    /// interpolated transformation and (items) display context.
+    fn draw_display(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::Entity,
+        kind: display::Kind,
+        origin: DVec3,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let world = scene.world;
+        let camera = scene.camera;
+        let base = display::base(entity);
+        let absolute = DVec3::from_array(entity.position);
+        let position = (absolute - origin).as_vec3();
+        let reach = (64.0 * base.view_range.clamp(0.0, 64.0)).min(max_distance);
+        if position.distance_squared(camera.eye_offset()) > reach * reach {
+            return;
+        }
+        let current = self.display_motion.current(entity.id, &base);
+        let brightness = match base.brightness {
+            Some((block, sky)) => self.light_levels(sky, block).0,
+            None => self.brightness(world, absolute.as_vec3()),
+        };
+        let pose = Mat4::from_translation(position)
+            * crate::v774_displays::billboard_rotation(
+                base.billboard,
+                entity.yaw,
+                entity.pitch,
+                camera.forward(),
+            )
+            * crate::v774_displays::transform_matrix(&current);
+        match kind {
+            display::Kind::Block => {
+                if let Some(state) = display::block_state(entity) {
+                    self.dropped.draw_state(state, pose, brightness, mesh);
+                }
+            }
+            display::Kind::Item => {
+                if let Some((stack, context)) = display::item(entity)
+                    && let Some(name) = world.item_name(stack.item_id)
+                {
+                    // An item model's front is its -Z side, which a display turns to its +Z
+                    // (measured: swords and apples came out mirrored without this turn).
+                    let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
+                    self.dropped
+                        .draw_display_item(name, context, pose, brightness, mesh);
+                }
+            }
+            display::Kind::Text => {}
         }
     }
 

@@ -44,6 +44,22 @@ jobs:
       - run: cargo build --release -p mako-client --features mako-client/dev
       - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
         run: MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Block and item reports from Mojang's data generator (the client reads block states from them)
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
+          mkdir -p "$work" "$reports"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+          curl -fsSL "$meta" -o "$work/version.json"
+          read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json")
+          curl -fsSL "$url" -o "$work/server.jar"
+          echo "$sha  $work/server.jar" | sha1sum -c -
+          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
+          cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
       - name: Player name from the real run
         env:
           GH_TOKEN: ${{ github.token }}

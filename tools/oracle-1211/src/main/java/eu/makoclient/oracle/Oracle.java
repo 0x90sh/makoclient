@@ -3241,6 +3241,9 @@ public final class Oracle {
 			if (window.heldItem) {
 				menu.getSlot(0).set(player.getMainHandItem().copy());
 			}
+			if (window.heldSlot != null) {
+				menu.getSlot(window.heldSlot).set(player.getMainHandItem().copy());
+			}
 			if (!window.data.isEmpty()) {
 				applyData(menu, window.kind, window.data);
 			}
