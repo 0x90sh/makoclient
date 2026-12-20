@@ -717,7 +717,8 @@ impl Effects {
         }
     }
 
-    /// One white instant-effect sparkle at a flying spectral arrow, every tick.
+    /// One white effect ring at a flying spectral arrow, every tick (the real frames show a
+    /// hollow ring, which is the swirl sprite, not the instant-effect cross).
     pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
             return;
@@ -727,7 +728,9 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        if let Some(particle) = more::make(More::InstantEffect, at, [0.0; 3], &data, None, rng) {
+        if let Some(mut particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
+            // The real frames show one ring at the head, not a trail: a short life (not fitted).
+            particle.max_age = particle.max_age.min(3);
             self.system.push(particle);
         }
     }
@@ -959,6 +962,33 @@ mod tests {
         }
     }
 
+    /// An item with a texture cell shows the texels of one quarter of its icon, not a flat colour.
+    #[test]
+    fn crumbs_of_an_item_with_a_cell_show_its_texels() {
+        let rects = [
+            [0.1, 0.1, 0.2, 0.2],
+            [0.2, 0.1, 0.3, 0.2],
+            [0.1, 0.2, 0.2, 0.3],
+            [0.2, 0.2, 0.3, 0.3],
+        ];
+        let texture = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+            texels: Some(rects),
+        };
+        let mut effects = Effects::new(7);
+        effects.eat_crumbs([0.5, 5.62, 0.5], 0.0, 0.0, 100, texture);
+        let mut seen = [false; 4];
+        for p in effects.particles() {
+            let mako_particles::Sprite::Item { rect } = p.sprite else {
+                panic!("a crumb without texels");
+            };
+            assert_eq!(p.colour, [1.0; 3]);
+            seen[rects.iter().position(|r| *r == rect).expect("a quarter")] = true;
+        }
+        assert!(seen.iter().all(|s| *s), "every quarter shows up");
+    }
+
     /// The meal's crumbs on the real client's numbers (`1.21.11-use-particles`, Oracle run
     /// 50546871048): born 0.6 ahead of the eye in the look's frame, 0.3 to 0.9 below it and within
     /// 0.15 to each side, thrown up and a little ahead; looking down 20 degrees and up 30 degrees
@@ -968,6 +998,7 @@ mod tests {
         let texture = ItemTexture {
             solid: [0.0, 0.0, 1.0, 1.0],
             quarters: [[0.5; 3]; 4],
+            texels: None,
         };
         for (yaw, pitch) in [(0.0f32, 20.0f32), (90.0, -30.0)] {
             let mut effects = Effects::new(7);

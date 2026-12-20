@@ -60,6 +60,9 @@ const SETS: &[&str] = &[
     "1.21.11-freeze",
     "1.21.11-lava",
     "1.21.11-dimension-lava",
+    "1.21.11-lava-more",
+    "1.21.11-freeze-more",
+    "1.21.11-dimension-lava-more",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).

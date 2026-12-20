@@ -904,6 +904,34 @@ impl Session {
         self.send_unlocked(fresh, out)
     }
 
+    /// Boats unlock when the player enters water (`minecraft:enter_block` with water, the real
+    /// advancement files).
+    fn check_water_unlocks(
+        &mut self,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if self.unlocked.iter().all(|&known| known) {
+            return Ok(());
+        }
+        let state = world.block(
+            self.position[0].floor() as i32,
+            self.position[1].floor() as i32,
+            self.position[2].floor() as i32,
+        );
+        let in_water = state
+            .and_then(|state| self.config.blocks.short_name(state))
+            .is_some_and(|name| name == "water");
+        if !in_water {
+            return Ok(());
+        }
+        let fresh = self
+            .config
+            .recipes
+            .unlocked_by(&self.unlocked, UnlockEvent::Water);
+        self.send_unlocked(fresh, out)
+    }
+
     /// Unlocks recipes and tells the client (flags 3: notification and highlight, as the real
     /// server's `recipe_book_add`).
     fn send_unlocked(&mut self, fresh: Vec<usize>, out: &mut Output) -> Result<(), SessionError> {
@@ -1211,6 +1239,7 @@ impl Session {
         }
         self.position = position;
         self.on_ground = on_ground;
+        self.check_water_unlocks(world, out)?;
         let center = (
             (position[0].floor() as i32) >> 4,
             (position[2].floor() as i32) >> 4,

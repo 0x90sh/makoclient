@@ -47,6 +47,7 @@ kb-tnt 19
 kb-wind-charge 19
 ladder 19
 lava 16
+lava-shaft 20
 look-around 14
 packed-ice 15
 pillar 13
