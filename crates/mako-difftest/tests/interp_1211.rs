@@ -16,6 +16,7 @@ use mako_protocol::v774::entities::clientbound::{
     MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetPassengers, SpawnEntity,
     SyncEntityPosition, TeleportEntity,
 };
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_world_v774::{EntityStore, Motions, TICK_SECONDS, motion_rules_for};
 use serde_json::Value;
 
@@ -118,6 +119,9 @@ fn replay(file: &str) -> Result<Option<String>> {
                 }
                 ("recv_entity_position_sync", _) => {
                     store.sync_position(&SyncEntityPosition::decode_body(&mut r)?);
+                }
+                ("recv_set_entity_data", _) => {
+                    store.apply_metadata(&SetEntityData::decode_body(&mut r)?);
                 }
                 ("recv_set_passengers", _) => {
                     store.set_passengers(&SetPassengers::decode_body(&mut r)?);
