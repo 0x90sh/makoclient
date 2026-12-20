@@ -1361,7 +1361,7 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// A rider's thigh pitch and spread, and the arm pitch added, fitted against the real frames of
 /// `1.21.11-shots-passive2/p2_rider*`.
 const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
-const RIDING_ARM: f32 = -0.6283;
+const RIDING_ARM: f32 = -0.343;
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;

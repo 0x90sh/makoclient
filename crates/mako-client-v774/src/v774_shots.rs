@@ -425,6 +425,10 @@ pub struct Shots {
     step: usize,
     step_end: u32,
     waiting_for_shot: bool,
+    /// When the scenario clock stopped for a screenshot, and the time it stood still so far: saving a
+    /// frame can take seconds on a slow renderer, and the scenario's ticks must not run meanwhile.
+    paused_since: Option<Instant>,
+    paused: std::time::Duration,
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
@@ -1065,6 +1069,8 @@ impl Shots {
             step: 0,
             step_end: 0,
             waiting_for_shot: false,
+            paused_since: None,
+            paused: std::time::Duration::ZERO,
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
@@ -1200,6 +1206,11 @@ impl Shots {
             self.place_world(ctx, &mut frame.events);
             return frame;
         }
+        if self.waiting_for_shot {
+            self.paused_since.get_or_insert(now);
+        } else if let Some(since) = self.paused_since.take() {
+            self.paused += now.saturating_duration_since(since);
+        }
         if now < joined + SETTLE || self.waiting_for_shot {
             frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
@@ -1213,13 +1224,13 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let mut tick =
-            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
-        // With the harness tick clock a slow frame never skips ticks: a step ends on its own
-        // tick and the next one starts there, so one-tick steps show one tick each.
-        if crate::v774_game::entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
-            tick = tick.min(self.step_end.saturating_sub(1));
-        }
+        let tick = (now - self.started_at.unwrap_or(now))
+            .saturating_sub(self.paused)
+            .as_millis() as u32
+            / TICK.as_millis() as u32;
+        // A slow renderer can take longer than a step for one frame: the events of the next step must
+        // not fire before the screenshot of this one is taken, and a step ends on its own tick.
+        let tick = tick.min(self.step_end.saturating_sub(1));
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
@@ -3367,6 +3378,9 @@ impl Shots {
                     }
                 }
             }
+            // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
+            // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
+            ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 self.summoned.clear();
