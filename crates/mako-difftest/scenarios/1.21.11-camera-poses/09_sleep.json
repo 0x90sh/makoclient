@@ -59,8 +59,9 @@
  ],
  "steps": [
   {
-   "ticks": 15,
-   "keys": ""
+   "ticks": 10,
+   "keys": "",
+   "f5": 1
   },
   {
    "ticks": 4,
@@ -68,8 +69,7 @@
   },
   {
    "ticks": 50,
-   "keys": "",
-   "f5": 1
+   "keys": ""
   }
  ],
  "name": "09_sleep",
