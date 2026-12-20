@@ -2948,7 +2948,14 @@ impl Game {
             Some("glowstone" | "sea_lantern" | "shroomlight" | "lantern") => 15,
             _ => 0,
         };
-        let mut changed = self.world.relight_sky_box(lo, hi, 16, &opaque);
+        let dims = |state: mako_world_v774::BlockState| {
+            registry
+                .short_name(state)
+                .is_some_and(|name| name == "water")
+        };
+        let mut changed = self
+            .world
+            .relight_sky_box_dimmed(lo, hi, 16, &opaque, &dims);
         changed.extend(self.world.relight_block_box(lo, hi, 16, &opaque, &emission));
         for [x, y, z] in changed {
             self.mark_section_with_neighbours(SectionPos { x, y, z });
