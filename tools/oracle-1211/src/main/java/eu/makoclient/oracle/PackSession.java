@@ -203,6 +203,7 @@ final class PackSession {
 			switch (action) {
 				case "open" -> openScreen(mc, (String) step.get("screen"));
 				case "press" -> pressText(mc.screen, (String) step.get("text"));
+				case "hover" -> hoverText(mc, (String) step.get("text"));
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
@@ -223,6 +224,22 @@ final class PackSession {
 	}
 
 	private static void openScreen(Minecraft mc, String which) throws Exception {
+		if ("chat".equals(which)) {
+			Class<?> chat = Class.forName("net.minecraft.client.gui.screens.ChatScreen");
+			for (java.lang.reflect.Constructor<?> constructor : chat.getConstructors()) {
+				Class<?>[] types = constructor.getParameterTypes();
+				if (types.length >= 1 && types[0] == String.class) {
+					Object[] args = new Object[types.length];
+					args[0] = "";
+					for (int i = 1; i < types.length; i++) {
+						args[i] = types[i] == boolean.class ? Boolean.FALSE : null;
+					}
+					mc.setScreen((Screen) constructor.newInstance(args));
+					return;
+				}
+			}
+			throw new IllegalStateException("no ChatScreen(String, ...)");
+		}
 		if (!"pause".equals(which)) {
 			throw new IllegalStateException("unknown screen " + which);
 		}
@@ -263,6 +280,18 @@ final class PackSession {
 		} catch (ReflectiveOperationException | RuntimeException e) {
 			// not a container
 		}
+	}
+
+	/** Moves the pointer to the middle of the first widget whose text contains `text`, so the next frames show its tooltip. */
+	private static void hoverText(Minecraft mc, String text) {
+		for (AbstractWidget widget : widgets(mc.screen)) {
+			if (widget.getMessage().getString().toLowerCase().contains(text.toLowerCase())) {
+				log("hover [" + widget.getMessage().getString() + "]");
+				Oracle.moveCursor(mc, widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0);
+				return;
+			}
+		}
+		throw new IllegalStateException("no widget with text " + text);
 	}
 
 	private static void pressText(Screen screen, String text) throws Exception {

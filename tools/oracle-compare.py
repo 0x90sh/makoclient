@@ -46,6 +46,9 @@ REGIONS = {
     "loom inputs": (262, 100, 100, 110),
     "banner slot icon": (276, 126, 32, 32),
     "banner result icon": (536, 188, 32, 32),
+    "creative panel": (210, 30, 430, 400),
+    "overlay plate a": (130, 136, 216, 166),
+    "overlay plate b": (180, 136, 216, 166),
     "hearts+armour": (245, 372, 200, 50),
     "food+air": (445, 372, 164, 50),
     "mount hearts": (520, 358, 89, 58),
@@ -119,6 +122,8 @@ REGIONS = {
     "links header": (300, 0, 260, 66),
     "links list": (110, 62, 650, 350),
     "links back": (220, 420, 420, 50),
+    "links note text": (40, 125, 770, 175),
+    "links note buttons": (110, 335, 630, 55),
     "pause title": (360, 70, 140, 36),
     # Text-free boxes of the same size in the same frame, the noise baseline of the title boxes
     # (blurred world and darkening only).
@@ -128,6 +133,11 @@ REGIONS = {
     "menu list": (0, 40, 854, 380),
     "menu footer": (0, 420, 854, 60),
     "chat rows": (0, 230, 700, 190),
+    # The open chat's input strip (scenarios/1.21.11-shots-menus2) and the world beside it as the baseline.
+    "chat input": (0, 450, 244, 30),
+    "chat input wide": (0, 450, 854, 30),
+    "chat input baseline": (620, 300, 234, 30),
+    "chat sent rows": (0, 330, 700, 80),
     # The "Loading terrain..." line of a dimension change (scenarios 1.21.11-dimension*).
     "loading text": (330, 135, 190, 30),
     # 1.8.9 world frames (854x480, GUI scale 2): the crosshair area, the world without the HUD
@@ -163,6 +173,22 @@ ENTITY_BOXES = {
     "mobs-c": {"slime": (0, 190, 170, 100), "baby husk": (210, 190, 90, 90), "witch": (320, 110, 100, 170),
                "villager": (490, 140, 110, 140), "armour stand": (600, 150, 100, 140)},
 }
+
+# Display entities (scenarios/1.21.11-shots-displays): boxes around each display; the sky baseline is a bare sky box.
+ENTITY_BOXES.update({
+    "text_basic-a": {"Hello world": (575, 262, 115, 22), "Red text, green bg": (380, 262, 95, 22),
+                     "Shadow": (180, 262, 85, 22), "Opaque bg, opacity 120": (170, 160, 105, 24),
+                     "left aligned 2 lines": (560, 144, 145, 40), "right aligned 2 lines": (355, 144, 145, 40),
+                     "sky baseline": (10, 20, 300, 100)},
+    "text_scale-a": {"scale 2": (495, 245, 150, 32), "tilted 45deg": (285, 222, 50, 40),
+                     "wrapped at 90": (365, 76, 125, 60), "sky baseline": (10, 20, 300, 100)},
+    "text_billboard-a": {"fixed (yaw 40)": (440, 255, 40, 18), "vertical": (275, 262, 80, 20),
+                         "horizontal": (0, 274, 100, 34), "sky baseline": (10, 20, 300, 100)},
+    "block_basic-a": {"oak log, rotated": (125, 278, 115, 110), "gold, scale .5": (310, 314, 52, 50),
+                      "diamond": (385, 276, 85, 90), "planks": (485, 276, 98, 90), "stone": (580, 276, 100, 70),
+                      "sky baseline": (10, 20, 300, 100)},
+    "item_basic-a": {"all items": (180, 90, 600, 250), "sky baseline": (10, 20, 150, 60)},
+})
 
 # Name tag lines of the nametags scenario (14): the tag boxes in the middle row, a, b and c share them.
 TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (545, 114, 60, 24),
@@ -605,6 +631,8 @@ FOCUS.update({
     "lm12_empty-lm12_empty": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
     "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
     "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
+    "ov21_one-ov21_cell0": ["overlay plate a"],
+    "ov22_one-ov22_cell2": ["overlay plate b"],
     "fb10_furnace_closed-fb10_furnace_closed": ["furnace panel", "chest baseline"],
     "fb11_furnace_open-fb11_furnace_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb12_blast_open-fb12_blast_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
@@ -613,7 +641,32 @@ FOCUS.update({
     "map_tooltip_unlocked-tip": ["chest panel", "map tooltip", "chest baseline"],
     "map_tooltip_unlocked_scale2-tip": ["chest panel", "map tooltip", "chest baseline"],
     "sm10_netherite_chest-sm10_netherite_chest": ["smithing stand", "furnace panel", "chest baseline"],
+    "cr10_saved_hotbars-cr10_saved_hotbars": ["creative panel", "chest baseline"],
+    "cr11_operator-cr11_operator": ["creative panel", "chest baseline"],
+    "cr15_search_potion-cr15_search_potion": ["creative panel", "chest baseline"],
+    "cr16_search_book-cr16_search_book": ["creative panel", "chest baseline"],
+    "cr17_search_arrow-cr17_search_arrow": ["creative panel", "chest baseline"],
+    "cr12_survival-cr12_survival": ["creative panel", "chest baseline"],
+    "cr13_tools-cr13_tools": ["creative panel", "chest baseline"],
+    "fb15_overlay_0-fb15_overlay_0": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb15_overlay_1-fb15_overlay_1": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb15_overlay_2-fb15_overlay_2": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb15_overlay_3-fb15_overlay_3": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb15_overlay_4-fb15_overlay_4": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb15_overlay_5-fb15_overlay_5": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb15_overlay_6-fb15_overlay_6": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "sm21_arms_a-sm21_arms_a": ["smithing stand"],
+    "sm21_arms_b-sm21_arms_b": ["smithing stand"],
+    "sm21_arms_c-sm21_arms_c": ["smithing stand"],
+    "sm21_arms_d-sm21_arms_d": ["smithing stand"],
+    "sm21_arms_e-sm21_arms_e": ["smithing stand"],
+    "sm21_arms_f-sm21_arms_f": ["smithing stand"],
+    "sm21_arms_g-sm21_arms_g": ["smithing stand"],
+    "sm21_arms_h-sm21_arms_h": ["smithing stand"],
     "sm11_trim-sm11_trim": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm12_trim_coast_copper-sm12_trim_coast_copper": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm13_dyed_leather-sm13_dyed_leather": ["smithing stand", "furnace panel", "chest baseline"],
+    "sm14_trim_diamond_on_diamond-sm14_trim_diamond_on_diamond": ["smithing stand", "furnace panel", "chest baseline"],
     "map_tooltip-tip": ["chest panel", "map tooltip", "chest baseline"],
     "t01_tip_ok-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
     "t02_tip_xp-shot": ["enchant tooltip", "enchant offers", "enchant tooltip baseline"],
@@ -667,11 +720,19 @@ for _shot in ("open", "ghost", "tab_equipment", "craftable", "placed", "page2"):
 FOCUS["server_links-pause"] = ["pause buttons"]
 FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
 FOCUS["server_links-confirm"] = ["dialog"]
+FOCUS["server_links_info-info"] = ["links note text", "links note buttons"]
 for _m in ("base", "early", "late"):
     FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
 for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
     for _m in ("closed", "open"):
         FOCUS[f"{_s}-{_m}"] = ["chat rows"]
+for _m in ("empty", "typed", "long"):
+    FOCUS[f"chat_input-{_m}"] = ["chat input wide", "chat input baseline"]
+for _m in ("a012", "a150", "a170", "a180", "a184", "a188", "a192", "a196", "a200"):
+    FOCUS[f"chat_fade-{_m}"] = ["chat rows"]
+FOCUS["chat_send-typed"] = ["chat input wide", "chat input baseline"]
+FOCUS["chat_send-sent"] = ["chat sent rows", "chat rows"]
+FOCUS["chat_command-sent"] = ["chat rows"]
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
 # 1.21.11 off hand, use poses and the F5 views (scenarios/1.21.11-shots-view).

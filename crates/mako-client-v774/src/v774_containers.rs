@@ -110,6 +110,7 @@ pub enum Background {
     BookPage,
     CreativeItems,
     CreativeSearch,
+    CreativeInventory,
     SignOak,
     SignSpruce,
     SignBirch,
@@ -151,7 +152,7 @@ pub enum Background {
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 59] = [
+const BACKGROUNDS: [(&str, u32, u32); 60] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -176,6 +177,7 @@ const BACKGROUNDS: [(&str, u32, u32); 59] = [
     ("book", 192, 192),
     ("container/creative_inventory/tab_items", 195, 136),
     ("container/creative_inventory/tab_item_search", 195, 136),
+    ("container/creative_inventory/tab_inventory", 195, 136),
     ("entity/signs/oak", 64, 32),
     ("entity/signs/spruce", 64, 32),
     ("entity/signs/birch", 64, 32),
@@ -356,9 +358,20 @@ pub enum Sprite {
     LoomPatternHighlighted,
     LoomScroller,
     LoomError,
+    OverlayPlate,
+    CraftingOverlay,
+    CraftingOverlayDisabled,
+    CraftingOverlayHighlighted,
+    CraftingOverlayDisabledHighlighted,
+    FurnaceOverlay,
+    FurnaceOverlayDisabled,
+    FurnaceOverlayHighlighted,
+    FurnaceOverlayDisabledHighlighted,
+    DialogWarningButton,
+    DialogWarningButtonHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 141] = [
+const SPRITES: [(&str, u32, u32); 152] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -536,6 +549,17 @@ const SPRITES: [(&str, u32, u32); 141] = [
     ("container/loom/pattern_highlighted", 14, 14),
     ("container/loom/scroller", 12, 15),
     ("container/loom/error", 26, 26),
+    ("recipe_book/overlay_recipe", 32, 32),
+    ("recipe_book/crafting_overlay", 24, 24),
+    ("recipe_book/crafting_overlay_disabled", 24, 24),
+    ("recipe_book/crafting_overlay_highlighted", 24, 24),
+    ("recipe_book/crafting_overlay_disabled_highlighted", 24, 24),
+    ("recipe_book/furnace_overlay", 24, 24),
+    ("recipe_book/furnace_overlay_disabled", 24, 24),
+    ("recipe_book/furnace_overlay_highlighted", 24, 24),
+    ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
+    ("dialog/warning_button", 20, 20),
+    ("dialog/warning_button_highlighted", 20, 20),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
@@ -3089,7 +3113,12 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         return;
     }
     match icon.slot {
-        Some(slot) => ui.icon(x, y, CELL, CELL, slot, rgb(WHITE)),
+        Some(slot) => {
+            ui.icon(x, y, CELL, CELL, slot, rgb(WHITE));
+            if icon.glint {
+                ui.glint_icon(x, y, CELL, CELL, slot, crate::v774_hud::ITEM_GLINT_STRENGTH);
+            }
+        }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
     }
     draw_count(ui, x, y, icon.count);

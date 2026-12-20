@@ -84,6 +84,7 @@ impl From<Outcome> for PauseAction {
             Outcome::Changed => Self::Options { save: false },
             Outcome::Saved | Outcome::Exit => Self::Options { save: true },
             Outcome::Packs => Self::Packs,
+            Outcome::OpenUrl(url) => Self::OpenUrl(url),
         }
     }
 }
@@ -180,6 +181,7 @@ impl Pause {
             "language" => OptionsPage::Language,
             "controls" => OptionsPage::Controls,
             "keybinds" => OptionsPage::KeyBinds,
+            "credits" => OptionsPage::Credits,
             _ => return,
         };
         self.page = Page::Options;
@@ -355,9 +357,9 @@ impl Pause {
         match self.page {
             Page::Options => self.options.scroll(notches, size),
             Page::Statistics => {
-                let (top, bottom) = crate::v774_options::plain_list_bounds(size.1);
+                let (top, bottom) = stats_bounds(size.1);
                 let rows = self.stats.as_ref().map_or(0, Vec::len);
-                let max = (rows as f32 * STAT_ROW + 8.0 - (bottom - top)).max(0.0);
+                let max = (rows as f32 * STAT_ROW - (bottom - top)).max(0.0);
                 self.stats_scroll = (self.stats_scroll - notches as f32 * STAT_ROW).clamp(0.0, max);
             }
             _ => {}
@@ -422,14 +424,21 @@ impl Pause {
 }
 
 impl Pause {
-    /// The General statistics: name left, value right, a row 18 high, a Done button below.
+    /// The Statistics screen as the real client draws it (oracle run 50525856597, frames `pause_stats-*`): a
+    /// 22 high tab bar (General, Items, Mobs; General selected with a white underline under its
+    /// label), every statistic of the General tab in a 14 high row, name at centre-137 and value
+    /// right-aligned at centre+133, odd rows in 0xb8b8b8, a black scroll track at centre+148 and a
+    /// darker footer holding Done.
     fn draw_statistics(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
         let (w, h) = ui.size();
         let x = (w / 2.0).floor();
-        let (top, bottom) = crate::v774_options::plain_list_bounds(h);
-        crate::v774_options::draw_list_chrome(ui, w, top, bottom);
-        let title = self.options.tr("gui.stats", "Statistics");
-        crate::v774_options::draw_title(ui, title);
+        let (top, bottom) = stats_bounds(h);
+        let tabs = [
+            self.options.tr("stat.generalButton", "General").to_string(),
+            self.options.tr("stat.itemsButton", "Items").to_string(),
+            self.options.tr("stat.mobsButton", "Mobs").to_string(),
+        ];
+        draw_stats_tabs(ui, x, &tabs);
         match &self.stats {
             None => {
                 let text = self
@@ -447,28 +456,91 @@ impl Pause {
             Some(rows) => {
                 ui.set_clip(Some((0.0, top, w, bottom - top)));
                 for (index, (label, value)) in rows.iter().enumerate() {
-                    let y = top + 4.0 + index as f32 * STAT_ROW - self.stats_scroll;
+                    let y = top + 5.0 + index as f32 * STAT_ROW - self.stats_scroll;
                     if y + STAT_ROW < top || y > bottom {
                         continue;
                     }
-                    if index % 2 == 0 {
-                        ui.rect(x - 155.0, y, 310.0, STAT_ROW, rgba(0xffffff, 0.06), 0.0);
-                    }
-                    crate::v774_options::shadowed(ui, x - 152.0, y + 5.0, label, WHITE);
+                    let color = if index % 2 == 0 { WHITE } else { 0xb8b8b8 };
+                    crate::v774_options::shadowed(ui, x - 137.0, y, label, color);
                     let width = ui.text_width(value, TITLE_SIZE, Weight::Regular);
-                    crate::v774_options::shadowed(ui, x + 152.0 - width, y + 5.0, value, WHITE);
+                    crate::v774_options::shadowed(ui, x + 133.0 - width, y, value, color);
                 }
                 ui.set_clip(None);
+                let content = rows.len() as f32 * STAT_ROW;
+                let track = bottom - top;
+                ui.rect(x + 148.0, top, 6.0, track, rgba(0x000000, 1.0), 0.0);
+                if content > track {
+                    let thumb = (track * track / content).clamp(32.0, track);
+                    let max = content - track;
+                    let at = top + (track - thumb) * (self.stats_scroll / max).clamp(0.0, 1.0);
+                    ui.rect(x + 148.0, at, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
+                    ui.rect(x + 148.0, at, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+                }
             }
         }
+        ui.rect(0.0, bottom, w, h - bottom, rgba(0x363737, 1.0), 0.0);
+        ui.rect(0.0, bottom, w, 1.0, rgba(0x000000, 0.9), 0.0);
+        ui.rect(0.0, bottom + 1.0, w, 1.0, rgba(0x5d5d5e, 1.0), 0.0);
         let done = done_button((w, h));
         let label = self.options.tr("gui.done", "Done");
         draw_button(ui, done, label, true, done.contains(cursor), TEXT);
+        // Items and Mobs are disabled while the player has no such statistics (oracle run
+        // 50570953493, scenario `83_stats_a`: hovering Items shows this tooltip and a click does
+        // nothing). Ours never lists item or mob rows, so the tabs are always in that state.
+        if self.stats.is_some() && (2.0..23.0).contains(&cursor.1) {
+            let over_items = (x - 60.0..x + 62.0).contains(&cursor.0);
+            let over_mobs = (x + 64.0..x + 186.0).contains(&cursor.0);
+            if over_items || over_mobs {
+                let span = crate::v774_chat::FlatSpan {
+                    text: "No statistics found.".to_owned(),
+                    color: WHITE,
+                    bold: false,
+                    marks: 0,
+                    events: None,
+                };
+                // The real tooltip sits under the tab bar, not beside the cursor (frame `83_stats_a`).
+                crate::v774_chat::draw_tooltip(ui, &[vec![span]], (cursor.0, 40.0));
+            }
+        }
     }
 }
 
-/// A row of the statistics list.
-const STAT_ROW: f32 = 18.0;
+/// The list area of the Statistics screen: under the tab bar, above the footer.
+fn stats_bounds(height: f32) -> (f32, f32) {
+    (24.0, height - 33.0)
+}
+
+/// The tab bar: General selected (122 wide, 29 from the left of the 244 wide strip), Items and Mobs
+/// dark. Drawn from rectangles; the jar's tab sprites are not in the atlas yet.
+fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3]) {
+    let tabs = [(x - 184.0, true), (x - 60.0, false), (x + 64.0, false)];
+    for ((left, selected), label) in tabs.into_iter().zip(labels.iter()) {
+        let width = 122.0;
+        if selected {
+            ui.rect(left, 0.0, width, 23.0, rgba(0x000000, 0.1), 0.0);
+        } else {
+            ui.rect(left, 2.0, width, 21.0, rgba(0x10131b, 0.95), 0.0);
+        }
+        ui.rect(
+            left,
+            if selected { 0.0 } else { 2.0 },
+            width,
+            1.0,
+            rgba(0x6f86b8, 1.0),
+            0.0,
+        );
+        ui.rect(left, 22.0, width, 1.0, rgba(0x13171f, 1.0), 0.0);
+        let text_width = ui.text_width(label, TITLE_SIZE, Weight::Regular);
+        let at = (left + (width - text_width) / 2.0).floor();
+        let y = if selected { 7.0 } else { 9.0 };
+        crate::v774_options::shadowed(ui, at, y, label, if selected { WHITE } else { 0xa0a0a0 });
+        if selected {
+            ui.rect(at, y + 11.0, text_width, 1.0, rgba(0xffffff, 1.0), 0.0);
+        }
+    }
+}
+
+const STAT_ROW: f32 = 14.0;
 
 /// The Done button below a list page.
 fn done_button((w, h): (f32, f32)) -> Rect {
@@ -480,6 +552,9 @@ fn done_button((w, h): (f32, f32)) -> Rect {
 /// seconds, minutes, hours or days, everything else a plain number with thousands separators.
 fn format_stat(name: &str, value: i32) -> String {
     let value = f64::from(value);
+    if name.starts_with("damage_") {
+        return format!("{:.2}", value / 10.0);
+    }
     if name.ends_with("_one_cm") {
         return if value < 100.0 {
             format!("{value} cm")

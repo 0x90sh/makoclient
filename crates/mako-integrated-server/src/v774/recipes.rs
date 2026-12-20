@@ -11,7 +11,7 @@ use mako_protocol::v774::recipe_book::{
     CATEGORY_BLAST_FURNACE_BLOCKS, CATEGORY_BLAST_FURNACE_MISC, CATEGORY_CRAFTING_BUILDING,
     CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC, CATEGORY_CRAFTING_REDSTONE,
     CATEGORY_FURNACE_BLOCKS, CATEGORY_FURNACE_FOOD, CATEGORY_FURNACE_MISC, CATEGORY_SMOKER_FOOD,
-    RecipeBookEntry, RecipeDisplay,
+    CATEGORY_STONECUTTER, RecipeBookEntry, RecipeDisplay,
 };
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot, SuspiciousStewEffect};
 use mako_world_v774::ItemRegistry;
@@ -25,6 +25,7 @@ const RECIPE_TRANSMUTE: &str = "minecraft:crafting_transmute";
 const RECIPE_SMELTING: &str = "minecraft:smelting";
 const RECIPE_BLASTING: &str = "minecraft:blasting";
 const RECIPE_SMOKING: &str = "minecraft:smoking";
+const RECIPE_STONECUTTING: &str = "minecraft:stonecutting";
 const MAX_TAG_DEPTH: u32 = 8;
 const MAX_PATTERN: usize = 3;
 const MAX_INGREDIENTS: usize = 9;
@@ -112,6 +113,10 @@ enum Shape {
 
 #[derive(Debug, Clone)]
 struct Recipe {
+    /// `minecraft:stick`; empty when the book was loaded without names.
+    name: String,
+    /// What unlocks it (its advancement); empty without advancement data.
+    triggers: Vec<Trigger>,
     shape: Shape,
     item_id: i32,
     count: i32,
@@ -162,6 +167,74 @@ pub struct Crafted {
     pub added: Vec<DataComponent>,
     /// Grid cell (row-major) whose item components the result keeps.
     pub components_from: Option<usize>,
+    /// The book index of the recipe, for awarding it when the result is taken.
+    pub recipe: usize,
+}
+
+/// One way to unlock a recipe, from the criteria of its advancement
+/// (`data/minecraft/advancement/recipes/..`; real files, oracle run 50585581486).
+#[derive(Debug, Clone)]
+enum Trigger {
+    /// `minecraft:tick`: right away (the crafting table).
+    Tick,
+    /// `minecraft:enter_block` water (boats).
+    Water,
+    /// `minecraft:inventory_changed` with an item or tag.
+    Items(Arc<[i32]>),
+    /// `inventory_changed` with `slots.occupied.min` (the chest: ten slots in use).
+    Occupied(usize),
+}
+
+/// What happened that can unlock recipes.
+#[derive(Debug, Clone, Copy)]
+pub enum UnlockEvent<'a> {
+    Tick,
+    Water,
+    /// The item id of every occupied slot of the player's inventory.
+    Inventory(&'a [i32]),
+}
+
+#[derive(Deserialize)]
+struct RawAdvancement {
+    #[serde(default)]
+    criteria: HashMap<String, RawCriterion>,
+    #[serde(default)]
+    requirements: Vec<Vec<String>>,
+    rewards: Option<RawRewards>,
+}
+
+#[derive(Deserialize)]
+struct RawRewards {
+    #[serde(default)]
+    recipes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct RawCriterion {
+    trigger: String,
+    conditions: Option<RawConditions>,
+}
+
+#[derive(Deserialize)]
+struct RawConditions {
+    #[serde(default)]
+    items: Vec<RawItemPredicate>,
+    slots: Option<RawSlots>,
+}
+
+#[derive(Deserialize)]
+struct RawSlots {
+    occupied: Option<RawRange>,
+}
+
+#[derive(Deserialize)]
+struct RawRange {
+    min: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct RawItemPredicate {
+    items: Option<RawIngredient>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -269,7 +342,7 @@ impl Resolver<'_> {
                 input: self.ingredient(raw.input.as_ref()?)?,
                 material: self.ingredient(raw.material.as_ref()?)?,
             },
-            RECIPE_SMELTING | RECIPE_BLASTING | RECIPE_SMOKING => {
+            RECIPE_SMELTING | RECIPE_BLASTING | RECIPE_SMOKING | RECIPE_STONECUTTING => {
                 Shape::Cooking(self.ingredient(raw.ingredient.as_ref()?)?)
             }
             _ => return None,
@@ -305,6 +378,20 @@ impl Resolver<'_> {
                 result: result_display,
                 station: self.station.clone(),
             },
+            Shape::Cooking(ingredient) if raw.kind == RECIPE_STONECUTTING => {
+                RecipeDisplay::Stonecutter {
+                    // A composite of one, as in the real packets (cobblestone slab).
+                    ingredient: match &ingredient.1 {
+                        SlotDisplay::Composite(_) => ingredient.1.clone(),
+                        single => SlotDisplay::Composite(vec![single.clone()]),
+                    },
+                    result: result_display,
+                    station: self
+                        .items
+                        .index("minecraft:stonecutter")
+                        .map_or(SlotDisplay::Empty, |id| SlotDisplay::Item(i32::from(id))),
+                }
+            }
             Shape::Cooking(ingredient) => {
                 let (station, default_time) = match raw.kind.as_str() {
                     RECIPE_BLASTING => ("minecraft:blast_furnace", 100),
@@ -340,6 +427,8 @@ impl Resolver<'_> {
             *self.groups.entry(group).or_insert(next)
         });
         Some(Recipe {
+            name: String::new(),
+            triggers: Vec::new(),
             shape,
             item_id,
             count: result.count,
@@ -359,6 +448,7 @@ impl Resolver<'_> {
                         _ => CATEGORY_BLAST_FURNACE_MISC,
                     },
                     RECIPE_SMOKING => CATEGORY_SMOKER_FOOD,
+                    RECIPE_STONECUTTING => CATEGORY_STONECUTTER,
                     _ => category_of(raw.category.as_deref()),
                 },
                 requirements: Some(requirements),
@@ -613,6 +703,21 @@ impl RecipeBook {
         recipe_files: &[Vec<u8>],
         read_tag: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Self {
+        let named: Vec<(String, Vec<u8>)> = recipe_files
+            .iter()
+            .map(|bytes| (String::new(), bytes.clone()))
+            .collect();
+        Self::load_with_unlocks(items, &named, &[], read_tag)
+    }
+
+    /// Like `load`, with the recipe names (`minecraft:stick`) and the recipe advancement
+    /// files, which say when each recipe unlocks.
+    pub fn load_with_unlocks(
+        items: &ItemRegistry,
+        recipe_files: &[(String, Vec<u8>)],
+        advancements: &[Vec<u8>],
+        read_tag: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Self {
         let station = items
             .index("minecraft:crafting_table")
             .map_or(SlotDisplay::Empty, |id| SlotDisplay::Item(i32::from(id)));
@@ -625,7 +730,7 @@ impl RecipeBook {
         };
         let kinds: Vec<String> = recipe_files
             .iter()
-            .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
+            .filter_map(|(_, bytes)| serde_json::from_slice::<RawRecipe>(bytes).ok())
             .map(|raw| raw.kind)
             .filter(|kind| special::is_special(kind))
             .collect();
@@ -635,8 +740,12 @@ impl RecipeBook {
         let specials = Specials::new(items, &kinds, dyeable, pot_items);
         let mut recipes: Vec<Recipe> = recipe_files
             .iter()
-            .filter_map(|bytes| serde_json::from_slice::<RawRecipe>(bytes).ok())
-            .filter(|raw| {
+            .filter_map(|(name, bytes)| {
+                serde_json::from_slice::<RawRecipe>(bytes)
+                    .ok()
+                    .map(|raw| (name, raw))
+            })
+            .filter(|(_, raw)| {
                 [
                     RECIPE_SHAPED,
                     RECIPE_SHAPELESS,
@@ -644,15 +753,145 @@ impl RecipeBook {
                     RECIPE_SMELTING,
                     RECIPE_BLASTING,
                     RECIPE_SMOKING,
+                    RECIPE_STONECUTTING,
                 ]
                 .contains(&raw.kind.as_str())
             })
-            .filter_map(|raw| resolver.recipe(raw))
+            .filter_map(|(name, raw)| {
+                let mut recipe = resolver.recipe(raw)?;
+                recipe.name = name.clone();
+                Some(recipe)
+            })
             .collect();
+        for bytes in advancements {
+            let Ok(advancement) = serde_json::from_slice::<RawAdvancement>(bytes) else {
+                continue;
+            };
+            let Some(name) = advancement
+                .rewards
+                .and_then(|rewards| rewards.recipes.into_iter().next())
+            else {
+                continue;
+            };
+            let mut triggers = Vec::new();
+            for group in &advancement.requirements {
+                for key in group {
+                    let Some(criterion) = advancement.criteria.get(key) else {
+                        continue;
+                    };
+                    match criterion.trigger.as_str() {
+                        "minecraft:tick" => triggers.push(Trigger::Tick),
+                        "minecraft:enter_block" => triggers.push(Trigger::Water),
+                        "minecraft:inventory_changed" => {
+                            if let Some(min) = criterion
+                                .conditions
+                                .as_ref()
+                                .and_then(|c| c.slots.as_ref())
+                                .and_then(|s| s.occupied.as_ref())
+                                .and_then(|r| r.min)
+                            {
+                                triggers.push(Trigger::Occupied(min));
+                                continue;
+                            }
+                            let predicate = criterion
+                                .conditions
+                                .as_ref()
+                                .and_then(|c| c.items.first())
+                                .and_then(|p| p.items.as_ref());
+                            let names: Vec<&String> = match predicate {
+                                Some(RawIngredient::One(one)) => vec![one],
+                                Some(RawIngredient::Many(many)) => many.iter().collect(),
+                                None => continue,
+                            };
+                            let mut ids: Vec<i32> = Vec::new();
+                            for entry in names {
+                                if let Some(tag) = entry.strip_prefix('#') {
+                                    ids.extend(resolver.tag(tag, 0).iter());
+                                } else if let Some(id) = items.index(entry) {
+                                    ids.push(i32::from(id));
+                                }
+                            }
+                            ids.sort_unstable();
+                            ids.dedup();
+                            if !ids.is_empty() {
+                                triggers.push(Trigger::Items(ids.into()));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if let Some(recipe) = recipes.iter_mut().find(|r| r.name == name) {
+                recipe.triggers = triggers;
+            }
+        }
         for (index, recipe) in recipes.iter_mut().enumerate() {
             recipe.entry.display_id = index as i32;
         }
         Self { recipes, specials }
+    }
+
+    /// Whether the book knows when recipes unlock; without it every recipe starts unlocked.
+    pub fn has_unlock_rules(&self) -> bool {
+        self.recipes.iter().any(|r| !r.triggers.is_empty())
+    }
+
+    /// The book index of a recipe by name (`minecraft:stick`).
+    pub fn index_of(&self, name: &str) -> Option<usize> {
+        self.recipes.iter().position(|r| r.name == name)
+    }
+
+    /// The name of the recipe at `index`.
+    pub fn name_of(&self, index: usize) -> Option<&str> {
+        self.recipes.get(index).map(|r| r.name.as_str())
+    }
+
+    /// The still locked recipes (`unlocked[i]` false) that `event` unlocks, in book order.
+    pub fn unlocked_by(&self, unlocked: &[bool], event: UnlockEvent<'_>) -> Vec<usize> {
+        let mut out = Vec::new();
+        for (index, recipe) in self.recipes.iter().enumerate() {
+            if unlocked.get(index).copied().unwrap_or(true) {
+                continue;
+            }
+            let hit = recipe
+                .triggers
+                .iter()
+                .any(|trigger| match (trigger, event) {
+                    (Trigger::Tick, UnlockEvent::Tick) | (Trigger::Water, UnlockEvent::Water) => {
+                        true
+                    }
+                    (Trigger::Occupied(min), UnlockEvent::Inventory(have)) => have.len() >= *min,
+                    (Trigger::Items(ids), UnlockEvent::Inventory(have)) => {
+                        have.iter().any(|id| ids.binary_search(id).is_ok())
+                    }
+                    _ => false,
+                });
+            if hit {
+                out.push(index);
+            }
+        }
+        out
+    }
+
+    /// The entries of the unlocked recipes (`unlocked[i]`), with `flags` on each.
+    pub fn entries_of(&self, unlocked: &[bool], flags: u8) -> Vec<RecipeBookEntry> {
+        self.recipes
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| unlocked.get(*index).copied().unwrap_or(true))
+            .map(|(_, recipe)| RecipeBookEntry {
+                flags,
+                ..recipe.entry.clone()
+            })
+            .collect()
+    }
+
+    /// One recipe as a book entry with `flags`.
+    pub fn entry(&self, index: usize, flags: u8) -> Option<RecipeBookEntry> {
+        self.recipes.get(index).map(|recipe| RecipeBookEntry {
+            flags,
+            ..recipe.entry.clone()
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -684,6 +923,11 @@ impl RecipeBook {
     }
 
     /// The result of a special recipe (pot, repair, dye, rocket) for these grid stacks.
+    /// The grid cell a copy recipe gives back (index in the grid, not the menu).
+    pub fn special_kept(&self, grid: &[&Slot], width: usize) -> Option<usize> {
+        self.specials.kept(grid, width)
+    }
+
     pub fn find_special(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
         self.specials.craft(grid, width)
     }
@@ -693,6 +937,7 @@ impl RecipeBook {
     pub fn find(&self, cells: &[Option<i32>], width: usize) -> Option<Crafted> {
         self.recipes.iter().find_map(|recipe| {
             recipe.fit(cells, width).map(|components_from| Crafted {
+                recipe: recipe.entry.display_id as usize,
                 item_id: recipe.item_id,
                 count: recipe.count,
                 added: recipe.added.clone(),
@@ -775,6 +1020,24 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_boat_unlocks_when_the_player_enters_water() {
+        let items = items();
+        let named = vec![(
+            "minecraft:torch".to_string(),
+            br###"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:coal"],"result":{"id":"minecraft:torch"}}"###.to_vec(),
+        )];
+        let advancement = br#"{"criteria":{"in_water":{"trigger":"minecraft:enter_block","conditions":{"block":"minecraft:water"}},"has_the_recipe":{"trigger":"minecraft:recipe_unlocked","conditions":{"recipe":"minecraft:torch"}}},"requirements":[["has_the_recipe","in_water"]],"rewards":{"recipes":["minecraft:torch"]}}"#.to_vec();
+        let book = RecipeBook::load_with_unlocks(&items, &named, &[advancement], &mut |_| None);
+        assert!(book.unlocked_by(&[false], UnlockEvent::Tick).is_empty());
+        assert!(
+            book.unlocked_by(&[false], UnlockEvent::Inventory(&[1, 2]))
+                .is_empty()
+        );
+        assert_eq!(book.unlocked_by(&[false], UnlockEvent::Water), vec![0]);
+        assert!(book.unlocked_by(&[true], UnlockEvent::Water).is_empty());
     }
 
     #[test]
@@ -938,7 +1201,7 @@ mod tests {
     #[test]
     fn special_and_broken_recipes_are_skipped() {
         let special = r#"{"type":"minecraft:crafting_special_firework_rocket","category":"misc"}"#;
-        let smelting = r#"{"type":"minecraft:stonecutting","ingredient":"minecraft:oak_log","result":{"id":"minecraft:charcoal"}}"#;
+        let smelting = r#"{"type":"minecraft:smithing_transform","ingredient":"minecraft:oak_log","result":{"id":"minecraft:charcoal"}}"#;
         let unknown_item = r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_log"],"result":{"id":"minecraft:bedrock_sword"}}"#;
         let missing_key = r###"{"type":"minecraft:crafting_shaped","key":{},"pattern":["#"],"result":{"id":"minecraft:torch"}}"###;
         let ragged = r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:coal"},"pattern":["##","#"],"result":{"id":"minecraft:torch"}}"###;

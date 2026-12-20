@@ -1,0 +1,48 @@
+{
+ "name": "text_billboard",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 40.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:text_display -4.5 5.0 5.5 {Rotation:[180f,0f],text:\"fixed\",billboard:\"fixed\"}",
+    "summon minecraft:text_display -1.5 5.0 5.5 {Rotation:[180f,0f],text:\"vertical\",billboard:\"vertical\"}",
+    "summon minecraft:text_display 1.5 5.0 5.5 {Rotation:[180f,0f],text:\"horizontal\",billboard:\"horizontal\"}",
+    "summon minecraft:text_display 4.5 5.0 5.5 {Rotation:[180f,0f],text:\"center\",billboard:\"center\"}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

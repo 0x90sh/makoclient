@@ -21,7 +21,8 @@ use mako_protocol::v774::entities::clientbound::{
     AcknowledgeBlockChange, HurtAnimation, OpenScreen, SetEntityMotion,
 };
 use mako_protocol::v774::entities::serverbound::{
-    CloseContainer, ContainerClick, PlayerAction, UseItemOn,
+    COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
+    PlayerCommand, UseItemOn,
 };
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
@@ -49,13 +50,14 @@ use thiserror::Error;
 use super::chests::{BlockKey, CHEST_SLOTS, ChestStore, MENU_CHEST, storage_title};
 use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
 use super::placement;
-use super::recipes::RecipeBook;
+use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
 use super::save::SaveTarget;
 use super::vitals::{Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::GameMode;
 
+const MAX_EXPERIENCE: i32 = 100_000_000;
 const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_BRAND_CHARS: usize = 256;
 const FEATURE_VANILLA: &str = "minecraft:vanilla";
@@ -191,6 +193,8 @@ pub struct Output {
     pub broadcast: Vec<Vec<u8>>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
+    /// A `/difficulty` the player ran; the server applies it.
+    pub difficulty: Option<super::mobs::Difficulty>,
 }
 
 impl Output {
@@ -202,6 +206,25 @@ impl Output {
     pub fn send_all<P: Packet>(&mut self, packet: &P) -> Result<(), SessionError> {
         self.broadcast.push(packet.encode()?);
         Ok(())
+    }
+}
+
+/// The level and the progress to the next one for a total of experience points: the next level
+/// costs 2L+7 points up to level 15, 5L-38 up to level 30 and 9L-158 beyond (Wiki: Experience).
+pub fn experience_level(total: i32) -> (i32, f32) {
+    let mut level = 0;
+    let mut left = total.max(0);
+    loop {
+        let need = match level {
+            0..=14 => 2 * level + 7,
+            15..=29 => 5 * level - 38,
+            _ => 9 * level - 158,
+        };
+        if left < need {
+            return (level, left as f32 / need as f32);
+        }
+        left -= need;
+        level += 1;
     }
 }
 
@@ -225,9 +248,20 @@ pub struct Session {
     inventory: InventoryState,
     crafting: Crafting,
     book: [BookSetting; 4],
+    /// Which recipes of the book the player has unlocked (book index).
+    unlocked: Vec<bool>,
+    /// The recipe names the player data holds; `None` for a world saved before unlocks
+    /// existed (every recipe stays unlocked there).
+    saved_recipes: Option<Vec<String>>,
+    had_save: bool,
+    /// Hash of the item ids in the inventory, to notice a change.
+    inventory_signature: u64,
     chest: Option<(i32, BlockKey)>,
     last_chest_id: i32,
     vitals: Vitals,
+    sprinting: bool,
+    xp_total: i32,
+    pending_orb: Option<([f64; 3], i32)>,
     last_move: Option<[f64; 3]>,
     online: usize,
     world_age: i64,
@@ -258,9 +292,16 @@ impl Session {
             inventory: InventoryState::default(),
             crafting: Crafting::default(),
             book: [BookSetting::default(); 4],
+            unlocked: Vec::new(),
+            saved_recipes: None,
+            had_save: false,
+            inventory_signature: 0,
             chest: None,
             last_chest_id: 0,
             vitals: Vitals::new(),
+            sprinting: false,
+            xp_total: 0,
+            pending_orb: None,
             last_move: None,
             online: 0,
             world_age: 0,
@@ -331,6 +372,173 @@ impl Session {
         self.vitals
     }
 
+    /// Whether this player can be hurt: survival and alive.
+    pub fn vulnerable(&self) -> bool {
+        self.phase == Phase::Play
+            && self.config.game_mode == GameMode::Survival
+            && !self.vitals.dead
+    }
+
+    /// The name of the item in the main hand.
+    pub fn held_item_name(&self) -> Option<String> {
+        let held = self.inventory.held_item();
+        if held.is_empty() {
+            return None;
+        }
+        let index = u16::try_from(held.item_id).ok()?;
+        self.config.items.name(index).map(str::to_owned)
+    }
+
+    pub fn is_sprinting(&self) -> bool {
+        self.sprinting
+    }
+
+    /// Whether the player is in the air with a fall under way (for critical hits).
+    pub fn is_falling(&self) -> bool {
+        !self.on_ground && self.vitals.fall_distance > 0.0
+    }
+
+    pub fn experience_total(&self) -> i32 {
+        self.xp_total
+    }
+
+    /// Hurts the player. `event` is the damage event for everyone, `knockback` the motion the
+    /// player receives.
+    pub fn take_damage(
+        &mut self,
+        amount: f32,
+        event: Option<hud_cb::DamageEvent>,
+        knockback: Option<[f64; 3]>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if !self.vulnerable() {
+            return Ok(());
+        }
+        let change = self.vitals.damage(amount);
+        if !change.damaged {
+            return Ok(());
+        }
+        if let Some(event) = event {
+            out.send_all(&event)?;
+        }
+        if let Some(velocity) = knockback {
+            out.send(&SetEntityMotion {
+                entity_id: self.entity_id,
+                velocity: LpVec3(velocity),
+            })?;
+        }
+        if change.vitals_changed {
+            self.send_health(out)?;
+        }
+        if change.died {
+            self.drop_inventory(out)?;
+        }
+        Ok(())
+    }
+
+    /// Runs a typed command (without the slash). Only `difficulty <level>` exists.
+    fn run_command(&mut self, text: &str, out: &mut Output) -> Result<(), SessionError> {
+        let mut words = text.split_whitespace();
+        let content = match (words.next(), words.next(), words.next()) {
+            (Some("difficulty"), Some(level), None)
+                if let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
+            {
+                out.difficulty = Some(difficulty);
+                Nbt::Compound(vec![
+                    (
+                        "translate".into(),
+                        Nbt::String("commands.difficulty.success".into()),
+                    ),
+                    (
+                        "with".into(),
+                        Nbt::List(vec![Nbt::Compound(vec![(
+                            "translate".into(),
+                            Nbt::String(format!("options.difficulty.{}", difficulty.name())),
+                        )])]),
+                    ),
+                ])
+            }
+            _ => Nbt::Compound(vec![
+                (
+                    "translate".into(),
+                    Nbt::String("command.unknown.command".into()),
+                ),
+                ("color".into(), Nbt::String("red".into())),
+            ]),
+        };
+        out.send(&play_cb::SystemChat {
+            content,
+            action_bar: false,
+        })
+    }
+
+    /// The command tree the client completes against: `difficulty` and its four levels.
+    fn command_tree() -> play_cb::Commands {
+        use mako_protocol::v774::play::{
+            COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
+        };
+        let node = |kind, executable, children: Vec<i32>, name: Option<&str>| CommandNode {
+            kind,
+            executable,
+            restricted: false,
+            children,
+            redirect: None,
+            name: name.map(str::to_string),
+            parser: None,
+            properties: CommandProperties::None,
+            suggestion: None,
+        };
+        let mut nodes = vec![
+            node(COMMAND_NODE_ROOT, false, vec![1], None),
+            node(
+                COMMAND_NODE_LITERAL,
+                false,
+                vec![2, 3, 4, 5],
+                Some("difficulty"),
+            ),
+        ];
+        for level in ["peaceful", "easy", "normal", "hard"] {
+            nodes.push(node(COMMAND_NODE_LITERAL, true, Vec::new(), Some(level)));
+        }
+        play_cb::Commands { nodes, root: 0 }
+    }
+
+    /// Armour points and toughness of what the player wears (menu slots 5 to 8).
+    pub fn armour(&self) -> (f32, f32) {
+        let mut total = (0.0, 0.0);
+        for slot in &self.inventory.player_slots[5..9] {
+            let Some(name) = u16::try_from(slot.item_id)
+                .ok()
+                .filter(|_| !slot.is_empty())
+                .and_then(|id| self.config.items.name(id))
+            else {
+                continue;
+            };
+            let (points, toughness) = super::mobs::armour_piece(name);
+            total.0 += points;
+            total.1 += toughness;
+        }
+        total
+    }
+
+    /// Gives experience points and sends the new bar.
+    pub fn add_experience(&mut self, points: i32, out: &mut Output) -> Result<(), SessionError> {
+        self.xp_total = self
+            .xp_total
+            .saturating_add(points.max(0))
+            .min(i32::MAX / 2);
+        self.send_experience(out)
+    }
+
+    fn send_experience(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let (level, progress) = experience_level(self.xp_total);
+        out.send(&play_cb::SetExperience {
+            progress,
+            level,
+            total: self.xp_total,
+        })
+    }
+
     pub fn inventory(&self) -> &InventoryState {
         &self.inventory
     }
@@ -341,6 +549,9 @@ impl Session {
 
     pub fn tick(&mut self, out: &mut Output) -> Result<(), SessionError> {
         self.ticks += 1;
+        if self.phase == Phase::Play {
+            self.check_recipe_unlocks(out)?;
+        }
         if self.phase != Phase::Play || self.config.game_mode != GameMode::Survival {
             return Ok(());
         }
@@ -520,6 +731,8 @@ impl Session {
         let Some(data) = save.load_player(self.uuid) else {
             return;
         };
+        self.had_save = true;
+        self.saved_recipes = data.recipes.clone();
         if let Some(position) = &data.position {
             self.position = [position.x, position.y, position.z];
             self.yaw = position.yaw;
@@ -529,6 +742,9 @@ impl Session {
             && let Some(vitals) = &data.vitals
         {
             self.vitals = Vitals::from_saved(vitals, data.dead);
+        }
+        if self.config.game_mode == GameMode::Survival {
+            self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
         }
         for slot in &data.inventory {
             let Ok(slot_index) = i32::try_from(slot.slot) else {
@@ -622,15 +838,146 @@ impl Session {
         self.spawn_tail(world, out)
     }
 
-    /// Every crafting recipe is known from the start, like after
-    /// `/recipe give @s *`.
+    /// What the player knows at join: the saved list, or what the rules unlock for the items
+    /// in the inventory. Without rules (no advancement data) and in worlds saved before
+    /// unlocks existed, every recipe is known, like after `/recipe give @s *`.
+    fn start_unlocks(&mut self) {
+        let book = self.config.recipes.clone();
+        let all = !book.has_unlock_rules() || (self.had_save && self.saved_recipes.is_none());
+        self.unlocked = vec![all; book.len()];
+        if all {
+            return;
+        }
+        if let Some(names) = &self.saved_recipes {
+            for name in names {
+                if let Some(index) = book.index_of(name) {
+                    self.unlocked[index] = true;
+                }
+            }
+        } else {
+            for index in book.unlocked_by(&self.unlocked, UnlockEvent::Tick) {
+                self.unlocked[index] = true;
+            }
+        }
+        let have = self.inventory_items();
+        for index in book.unlocked_by(&self.unlocked, UnlockEvent::Inventory(&have)) {
+            self.unlocked[index] = true;
+        }
+        self.inventory_signature = self.signature();
+    }
+
+    /// The item id of every occupied slot of the player's own inventory (main, hotbar, armor,
+    /// off hand; not the crafting grid or the cursor).
+    fn inventory_items(&self) -> Vec<i32> {
+        self.inventory
+            .player_slots
+            .iter()
+            .skip(5)
+            .filter(|slot| !slot.is_empty())
+            .map(|slot| slot.item_id)
+            .collect()
+    }
+
+    fn signature(&self) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for slot in self.inventory.player_slots.iter().skip(5) {
+            let id = if slot.is_empty() { -1 } else { slot.item_id };
+            hash = (hash ^ (id as u32 as u64)).wrapping_mul(0x0100_0000_01b3);
+        }
+        hash
+    }
+
+    fn check_recipe_unlocks(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        if self.unlocked.iter().all(|&known| known) {
+            return Ok(());
+        }
+        let signature = self.signature();
+        if signature == self.inventory_signature {
+            return Ok(());
+        }
+        self.inventory_signature = signature;
+        let have = self.inventory_items();
+        let fresh = self
+            .config
+            .recipes
+            .unlocked_by(&self.unlocked, UnlockEvent::Inventory(&have));
+        self.send_unlocked(fresh, out)
+    }
+
+    /// Boats unlock when the player enters water (`minecraft:enter_block` with water, the real
+    /// advancement files).
+    fn check_water_unlocks(
+        &mut self,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if self.unlocked.iter().all(|&known| known) {
+            return Ok(());
+        }
+        let state = world.block(
+            self.position[0].floor() as i32,
+            self.position[1].floor() as i32,
+            self.position[2].floor() as i32,
+        );
+        let in_water = state
+            .and_then(|state| self.config.blocks.short_name(state))
+            .is_some_and(|name| name == "water");
+        if !in_water {
+            return Ok(());
+        }
+        let fresh = self
+            .config
+            .recipes
+            .unlocked_by(&self.unlocked, UnlockEvent::Water);
+        self.send_unlocked(fresh, out)
+    }
+
+    /// Unlocks recipes and tells the client (flags 3: notification and highlight, as the real
+    /// server's `recipe_book_add`).
+    fn send_unlocked(&mut self, fresh: Vec<usize>, out: &mut Output) -> Result<(), SessionError> {
+        let mut entries = Vec::new();
+        for index in fresh {
+            if let Some(known) = self.unlocked.get_mut(index)
+                && !*known
+                && let Some(entry) = self.config.recipes.entry(index, 3)
+            {
+                *known = true;
+                entries.push(entry);
+            }
+        }
+        if entries.is_empty() {
+            return Ok(());
+        }
+        out.send(&RecipeBookAdd {
+            entries,
+            replace: false,
+        })
+    }
+
+    /// The names of the unlocked recipes for the player data; `None` while everything is known.
+    pub fn unlocked_recipe_names(&self) -> Option<Vec<String>> {
+        if self.unlocked.iter().all(|&known| known) {
+            return None;
+        }
+        Some(
+            self.unlocked
+                .iter()
+                .enumerate()
+                .filter(|(_, known)| **known)
+                .filter_map(|(index, _)| self.config.recipes.name_of(index))
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+
     fn send_recipe_book(&mut self, out: &mut Output) -> Result<(), SessionError> {
         if self.config.recipes.is_empty() {
             return Ok(());
         }
+        self.start_unlocks();
         out.send(&RecipeBookSettings { books: self.book })?;
         out.send(&RecipeBookAdd {
-            entries: self.config.recipes.entries(0),
+            entries: self.config.recipes.entries_of(&self.unlocked, 0),
             replace: true,
         })
     }
@@ -641,6 +988,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let spawn = world.spawn_point();
+        out.send(&Self::command_tree())?;
         out.send(&play_cb::PlayerAbilities {
             flags: match self.config.game_mode {
                 GameMode::Creative => ABILITIES_CREATIVE,
@@ -651,6 +999,7 @@ impl Session {
         })?;
         if self.config.game_mode == GameMode::Survival {
             self.send_health(out)?;
+            self.send_experience(out)?;
         }
         self.send_inventory(out)?;
         out.send(&play_cb::SetDefaultSpawnPosition {
@@ -756,6 +1105,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
+        self.xp_total = 0;
         self.position = world.spawn_point();
         self.yaw = 0.0;
         self.pitch = 0.0;
@@ -889,6 +1239,7 @@ impl Session {
         }
         self.position = position;
         self.on_ground = on_ground;
+        self.check_water_unlocks(world, out)?;
         let center = (
             (position[0].floor() as i32) >> 4,
             (position[2].floor() as i32) >> 4,
@@ -939,6 +1290,15 @@ impl Session {
                 let m = play_sb::MovePlayerStatusOnly::decode(payload)?;
                 self.on_ground = m.flags & 1 != 0;
                 Ok(())
+            }
+            play_sb::ChatCommand::ID => {
+                let command = play_sb::ChatCommand::decode(payload)?;
+                self.run_command(&command.command, out)
+            }
+            mako_protocol::v774::hud::serverbound::ChatCommandSigned::ID => {
+                let command =
+                    mako_protocol::v774::hud::serverbound::ChatCommandSigned::decode(payload)?;
+                self.run_command(&command.command, out)
             }
             play_sb::ClientCommand::ID => {
                 let command = play_sb::ClientCommand::decode(payload)?;
@@ -1016,6 +1376,15 @@ impl Session {
                 }
                 self.place_block(&action, world, out)
             }
+            PlayerCommand::ID => {
+                let command = PlayerCommand::decode(payload)?;
+                match command.action {
+                    COMMAND_START_SPRINTING => self.sprinting = true,
+                    COMMAND_STOP_SPRINTING => self.sprinting = false,
+                    _ => {}
+                }
+                Ok(())
+            }
             play_sb::ConfirmTeleport::ID => {
                 play_sb::ConfirmTeleport::decode(payload)?;
                 self.last_move = None;
@@ -1058,13 +1427,15 @@ impl Session {
             click.button,
             click.mode,
         );
+        let awarded = self.crafting.take_awarded();
         if changed.is_empty() {
             return Ok(());
         }
         self.send_menu_changes(changed, out)?;
         out.send(&SetCursorItem {
             item: self.inventory.cursor.clone(),
-        })
+        })?;
+        self.send_unlocked(awarded, out)
     }
 
     fn send_menu_changes(
@@ -1090,6 +1461,14 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         if self.chest.is_some() || place.container_id != self.crafting.container_id() {
+            return Ok(());
+        }
+        if !usize::try_from(place.recipe)
+            .ok()
+            .and_then(|index| self.unlocked.get(index))
+            .copied()
+            .unwrap_or(true)
+        {
             return Ok(());
         }
         let Some(outcome) = self.crafting.place_recipe(
@@ -1545,8 +1924,27 @@ impl Session {
         self.send_slot_updates(&[menu], out)
     }
 
+    /// Experience a dead player leaves behind: seven points per level, at most 100.
+    pub fn death_experience(total: i32) -> i32 {
+        (experience_level(total).0 * 7).min(100)
+    }
+
+    /// The orb a death left to spawn: where and how many points.
+    pub fn take_death_experience(&mut self) -> Option<([f64; 3], i32)> {
+        self.pending_orb.take()
+    }
+
     /// Death in survival scatters everything the player carries.
     fn drop_inventory(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let points = Self::death_experience(self.xp_total);
+        if points > 0 {
+            self.pending_orb = Some((
+                [self.position[0], self.position[1] + 0.5, self.position[2]],
+                points,
+            ));
+        }
+        self.xp_total = 0;
+        self.send_experience(out)?;
         let mut stacks = self.crafting.close(&mut self.inventory, &self.config.items);
         for slot in &mut self.inventory.player_slots[FIRST_DROPPED_MENU_SLOT..] {
             if !slot.is_empty() {
@@ -1697,7 +2095,7 @@ impl Session {
                     clicked: action.location,
                     target,
                     face: action.direction,
-                    cursor: action.cursor,
+                    cursor: action.cursor.map(f64::from),
                     yaw: self.yaw,
                 },
             )
@@ -1829,6 +2227,35 @@ mod tests {
         feed(session, world, &cfg_sb::ClientInformation::default());
         feed(session, world, &cfg_sb::KnownPacks { packs: Vec::new() });
         feed(session, world, &cfg_sb::AcknowledgeFinishConfiguration)
+    }
+
+    #[test]
+    fn the_difficulty_command_reaches_the_server_and_other_text_is_refused() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        let joined = join(&mut session, &mut world);
+        assert!(
+            ids(&joined).contains(&play_cb::Commands::ID),
+            "the tree is sent"
+        );
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::ChatCommand {
+                command: "difficulty hard".into(),
+            },
+        );
+        assert_eq!(out.difficulty, Some(super::super::mobs::Difficulty::Hard));
+        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::ChatCommand {
+                command: "difficulty impossible".into(),
+            },
+        );
+        assert_eq!(out.difficulty, None);
+        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
     }
 
     #[test]
@@ -3841,6 +4268,72 @@ mod tests {
     }
 
     #[test]
+    fn recipes_unlock_with_items_and_survive_in_the_names() {
+        let items = ItemRegistry::from_items_report(CRAFT_ITEMS).unwrap();
+        let named: Vec<(String, Vec<u8>)> = ["planks", "crafting_table", "stick"]
+            .iter()
+            .zip(CRAFT_RECIPES)
+            .map(|(name, text)| (format!("minecraft:{name}"), text.as_bytes().to_vec()))
+            .collect();
+        let advancement = |recipe: &str, item: &str| {
+            format!(
+                r#"{{"criteria":{{"has":{{"trigger":"minecraft:inventory_changed","conditions":{{"items":[{{"items":"minecraft:{item}"}}]}}}},"has_the_recipe":{{"trigger":"minecraft:recipe_unlocked","conditions":{{"recipe":"minecraft:{recipe}"}}}}}},"requirements":[["has_the_recipe","has"]],"rewards":{{"recipes":["minecraft:{recipe}"]}}}}"#
+            )
+            .into_bytes()
+        };
+        let advancements = vec![
+            advancement("planks", "oak_log"),
+            advancement("crafting_table", "oak_planks"),
+            advancement("stick", "oak_planks"),
+        ];
+        let book = RecipeBook::load_with_unlocks(&items, &named, &advancements, &mut |_| None);
+        let config = ServerConfig {
+            items: Arc::new(items),
+            recipes: Arc::new(book),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let add = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == RecipeBookAdd::ID)
+            .map(|p| RecipeBookAdd::decode(p).unwrap())
+            .unwrap();
+        assert!(
+            add.entries.is_empty(),
+            "nothing unlocked by an empty inventory"
+        );
+        session.inventory.player_slots = vec![Slot::empty(); PLAYER_MENU_SLOTS];
+        let planks = item(&session, "minecraft:oak_planks");
+        let log = item(&session, "minecraft:oak_log");
+        session.inventory.player_slots[36] = stack(log, 1);
+        let mut out = Output::default();
+        session.tick(&mut out).unwrap();
+        let first = RecipeBookAdd::decode(&out.own[0]).unwrap();
+        assert_eq!(first.entries.len(), 1);
+        assert_eq!(first.entries[0].flags, 3);
+        assert_eq!(
+            session.unlocked_recipe_names().unwrap(),
+            ["minecraft:planks"]
+        );
+        session.inventory.player_slots[37] = stack(planks, 1);
+        let mut out = Output::default();
+        session.tick(&mut out).unwrap();
+        assert_eq!(RecipeBookAdd::decode(&out.own[0]).unwrap().entries.len(), 2);
+        // No change, no packet.
+        let mut out = Output::default();
+        session.tick(&mut out).unwrap();
+        assert!(out.own.is_empty());
+        assert_eq!(
+            session.unlocked_recipe_names(),
+            None,
+            "everything known is saved as none"
+        );
+    }
+
+    #[test]
     fn joining_sends_the_recipe_book_and_the_empty_settings() {
         let items = ItemRegistry::from_items_report(CRAFT_ITEMS).unwrap();
         let files: Vec<Vec<u8>> = CRAFT_RECIPES
@@ -4241,4 +4734,35 @@ mod tests {
     }
 
     mod oracle_crafting;
+}
+
+#[cfg(test)]
+mod experience_tests {
+    use super::experience_level;
+
+    #[test]
+    fn levels_follow_the_wiki_point_table() {
+        assert_eq!(experience_level(0), (0, 0.0));
+        assert_eq!(experience_level(7), (1, 0.0));
+        assert_eq!(experience_level(16), (2, 0.0));
+        // Totals at level 15, 16 and 30 from the Wiki's Experience page.
+        assert_eq!(experience_level(315), (15, 0.0));
+        assert_eq!(experience_level(352), (16, 0.0));
+        assert_eq!(experience_level(1395), (30, 0.0));
+        let (level, progress) = experience_level(5);
+        assert_eq!(level, 0);
+        assert!((progress - 5.0 / 7.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_dead_player_leaves_seven_points_per_level_up_to_a_hundred() {
+        use super::Session;
+        assert_eq!(Session::death_experience(0), 0);
+        assert_eq!(Session::death_experience(55), 5 * 7, "level 5");
+        assert_eq!(
+            Session::death_experience(1395),
+            100,
+            "level 30 would be 210"
+        );
+    }
 }

@@ -208,5 +208,6 @@
    "screenshot": "t31"
   }
  ],
- "remote_motion": true
+ "remote_motion": true,
+ "harness_tick_clock": true
 }

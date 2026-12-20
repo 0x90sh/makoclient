@@ -1,0 +1,95 @@
+{
+ "name": "clock_settle",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "setworldspawn 0 4 20",
+    "time set 0"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "time set 12000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "settled0"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "after002"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "after007"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "after017"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "after037"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "after077"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "after157"
+  }
+ ]
+}

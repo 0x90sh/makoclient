@@ -1,0 +1,159 @@
+{
+ "name": "firewall",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -8
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    11
+   ],
+   "to": [
+    9,
+    10,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    8
+   ],
+   "to": [
+    -6,
+    3,
+    8
+   ],
+   "state": "minecraft:netherrack"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    8
+   ],
+   "to": [
+    -6,
+    4,
+    8
+   ],
+   "state": "minecraft:fire[age=0]"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    8
+   ],
+   "to": [
+    -2,
+    3,
+    8
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    -2,
+    4,
+    8
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:soul_campfire"
+  },
+  {
+   "from": [
+    6,
+    4,
+    8
+   ],
+   "to": [
+    6,
+    4,
+    8
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "f"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "g"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "h"
+  }
+ ]
+}

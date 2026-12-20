@@ -91,6 +91,8 @@ pub struct PotionLine {
     pub ticks: i32,
     /// An 18x18 icon in the UI atlas that replaces the 1.8.9 one (1.21.11).
     pub sprite: Option<[f32; 4]>,
+    /// An effect newer than 1.8.9 (`id` 0): its language key and its English name.
+    pub name: Option<(&'static str, &'static str)>,
 }
 
 #[derive(Clone, Copy)]
@@ -126,7 +128,107 @@ pub struct HudFrame<'a> {
     pub saturation: Option<f32>,
     pub action_bar: Option<ActionLine<'a>>,
     pub doll: bool,
+    /// 1.21.11 items for the widgets that show stacks; `None` reads `inventory` (1.8.9).
+    pub modern: Option<&'a ModernItems>,
     pub sample: bool,
+}
+
+/// One 1.21.11 stack as the item widgets show it: the icon in the UI atlas (or a colour
+/// square when it has none), the count and the durability.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModernStack {
+    pub icon: Option<u16>,
+    pub rgb: u32,
+    pub count: i32,
+    pub damage: i32,
+    pub max_damage: i32,
+}
+
+impl ModernStack {
+    pub const EMPTY: Self = Self {
+        icon: None,
+        rgb: 0,
+        count: 0,
+        damage: 0,
+        max_damage: 0,
+    };
+
+    pub fn is_empty(&self) -> bool {
+        self.count <= 0
+    }
+
+    /// Whether it wears out (shows a bar and a durability line).
+    pub fn durable(&self) -> bool {
+        self.max_damage > 0
+    }
+}
+
+/// The block under the crosshair, in 1.21.11 terms.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModernBlock {
+    pub stack: ModernStack,
+    /// Index into `ModernItems::block_name` text, kept by the caller.
+    pub present: bool,
+}
+
+/// Everything the 1.21.11 item widgets read, copied into fixed arrays so a frame allocates
+/// nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModernItems {
+    /// Head, chest, legs, feet.
+    pub armor: [ModernStack; 4],
+    pub held: ModernStack,
+    /// The 27 inventory rows above the hotbar, left to right, top to bottom.
+    pub main: [ModernStack; 27],
+    /// What the item counter counts: its icon stack and how many the player carries.
+    pub counter: ModernStack,
+    pub counted: i32,
+    pub block: ModernBlock,
+    pub block_name: String,
+    /// The tool the looked-at block wants, as an item name (`minecraft:stone_pickaxe`); empty
+    /// when no tool class mines it faster.
+    pub tool_item: String,
+    /// The language key of `tool_item`.
+    pub tool_key: String,
+    /// The block needs a tool of that tier to drop anything.
+    pub tool_required: bool,
+    /// The held item is that class of tool and of enough tier.
+    pub tool_works: bool,
+}
+
+impl Default for ModernItems {
+    fn default() -> Self {
+        Self {
+            armor: [ModernStack::EMPTY; 4],
+            held: ModernStack::EMPTY,
+            main: [ModernStack::EMPTY; 27],
+            counter: ModernStack::EMPTY,
+            counted: 0,
+            block: ModernBlock::default(),
+            block_name: String::new(),
+            tool_item: String::new(),
+            tool_key: String::new(),
+            tool_required: false,
+            tool_works: false,
+        }
+    }
+}
+
+/// The 1.21.11 item names the item counter can count, in the order of `COUNTER_ITEMS`
+/// (arrows, golden apples, ender pearls, splash potions, snowballs).
+pub const MODERN_COUNTER_ITEMS: [&str; 5] = [
+    "minecraft:arrow",
+    "minecraft:golden_apple",
+    "minecraft:ender_pearl",
+    "minecraft:splash_potion",
+    "minecraft:snowball",
+];
+
+/// The 1.21.11 item the counter widget is set to count.
+pub fn modern_counter_item(config: &ModConfig) -> &'static str {
+    MODERN_COUNTER_ITEMS[config
+        .choice(ITEM_COUNTER, "item")
+        .min(MODERN_COUNTER_ITEMS.len() - 1)]
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -193,12 +295,14 @@ const SAMPLE_POTIONS: [PotionLine; 2] = [
         amplifier: 1,
         ticks: 1800,
         sprite: None,
+        name: None,
     },
     PotionLine {
         id: 12,
         amplifier: 0,
         ticks: 3600,
         sprite: None,
+        name: None,
     },
 ];
 
@@ -299,6 +403,44 @@ impl Painter<'_, '_> {
         if let Some(ui) = self.ui.as_deref_mut() {
             self.items
                 .draw(ui, self.origin.0 + x, self.origin.1 + y, stack);
+        }
+    }
+
+    fn modern_item(&mut self, x: f32, y: f32, stack: &ModernStack) {
+        self.grow(x + 16.0, y + 16.0);
+        if let Some(ui) = self.ui.as_deref_mut() {
+            let (x, y) = (self.origin.0 + x, self.origin.1 + y);
+            match stack.icon {
+                Some(slot) => ui.icon(x, y, 16.0, 16.0, slot, rgb(WHITE)),
+                None => ui.rect(x, y, 16.0, 16.0, rgb(stack.rgb), 0.0),
+            }
+        }
+    }
+
+    /// A stack as the inventory draws it: icon, count and the durability bar of a worn item.
+    fn modern_stack(&mut self, x: f32, y: f32, stack: &ModernStack) {
+        self.modern_item(x, y, stack);
+        if let Some(ui) = self.ui.as_deref_mut() {
+            let (x, y) = (self.origin.0 + x, self.origin.1 + y);
+            if stack.count > 1 {
+                let mut buf = itoa::Buffer::new();
+                let text = buf.format(stack.count);
+                self.font.draw(
+                    ui,
+                    x + 17.0 - self.font.width(text),
+                    y + 9.0,
+                    text,
+                    rgb(WHITE),
+                );
+            }
+            if stack.durable() && stack.damage > 0 {
+                draw_durability_bar(
+                    ui,
+                    x,
+                    y,
+                    f64::from(stack.damage) / f64::from(stack.max_damage),
+                );
+            }
         }
     }
 
@@ -622,6 +764,11 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 }
             }
         }
+        ITEM_COUNTER if !frame.sample && frame.modern.is_some() => {
+            let items = frame.modern?;
+            p.modern_item(0.0, 0.0, &items.counter);
+            p.text(19.0, 4.0, itoa::Buffer::new().format(items.counted), p.ink);
+        }
         ITEM_COUNTER => {
             let count = frame.item_count.or(frame.sample.then_some(16))?;
             let (item, damage) = counter_item(config);
@@ -705,6 +852,31 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 config.flag(id, "seconds"),
             )?;
             p.text(0.0, 0.0, time, p.ink);
+        }
+        mako_mods::BLOCK_INFO if !frame.sample && frame.modern.is_some() => {
+            let items = frame.modern?;
+            if !items.block.present {
+                return None;
+            }
+            let icon = config.flag(id, "icon");
+            if icon {
+                p.modern_item(0.0, 0.0, &items.block.stack);
+            }
+            let x = if icon { 19.0 } else { 0.0 };
+            if config.flag(id, "tool") && !items.tool_item.is_empty() {
+                let tool_y = if icon { 9.0 } else { 10.0 };
+                p.text(x, 0.0, &items.block_name, p.ink);
+                let color = match (items.tool_required, items.tool_works) {
+                    (true, true) => HARVEST_OK,
+                    (true, false) => HARVEST_NO,
+                    (false, _) => p.ink,
+                };
+                let name = frame.lang.get(&items.tool_key).unwrap_or(&items.tool_item);
+                let left = p.text(x, tool_y, "Tool:", p.label);
+                p.text(x + left + 4.0, tool_y, name, color);
+            } else {
+                p.text(x, if icon { 4.0 } else { 0.0 }, &items.block_name, p.ink);
+            }
         }
         mako_mods::BLOCK_INFO => {
             let sample_stack = ItemStack::new(1, 1, 0);
@@ -973,6 +1145,25 @@ fn compass(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
 fn inventory_grid(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
     const STEP: f32 = 18.0;
     let id = mako_mods::INVENTORY_HUD;
+    if !frame.sample
+        && let Some(items) = frame.modern
+    {
+        if config.flag(id, "hide_empty") && items.main.iter().all(ModernStack::is_empty) {
+            return None;
+        }
+        let boxes = config.flag(id, "slots");
+        p.grow(9.0 * STEP - 2.0, 3.0 * STEP - 2.0);
+        for (slot, stack) in items.main.iter().enumerate() {
+            let (x, y) = ((slot % 9) as f32 * STEP, (slot / 9) as f32 * STEP);
+            if boxes {
+                p.rect(Rect::new(x, y, 16.0, 16.0), rgba(p.ink, 0.1), 1.0);
+            }
+            if !stack.is_empty() {
+                p.modern_stack(x, y, stack);
+            }
+        }
+        return Some(());
+    }
     let sample = [
         (2usize, ItemStack::new(373, 1, 8229)),
         (3, ItemStack::new(373, 1, 8229)),
@@ -1094,7 +1285,77 @@ fn held_shows(config: &ModConfig, stack: &ItemStack) -> bool {
     !config.flag(mako_mods::ARMOR_STATUS, "held_tools_only") || max_damage(stack.item) > 0
 }
 
+/// The armour widget on 1.21.11 stacks: the worn pieces from head to feet, then the held
+/// item when the setting asks for it, each with its durability line.
+fn modern_armor(config: &ModConfig, items: &ModernItems, p: &mut Painter) -> Option<()> {
+    let held_on = config.flag(mako_mods::ARMOR_STATUS, "held")
+        && (!config.flag(mako_mods::ARMOR_STATUS, "held_tools_only") || items.held.durable());
+    let mut row = 0.0f32;
+    let worn = items.armor.iter().chain(held_on.then_some(&items.held));
+    for stack in worn.filter(|stack| !stack.is_empty()) {
+        let y = row * 17.0;
+        row += 1.0;
+        p.modern_item(0.0, y, stack);
+        let max = stack.max_damage;
+        let durability = config.choice(mako_mods::ARMOR_STATUS, "durability");
+        if max > 0 && durability != 4 {
+            let left = (max - stack.damage).max(0);
+            let fraction = (f64::from(left) / f64::from(max)).clamp(0.0, 1.0);
+            if durability == 3 {
+                if stack.damage > 0 {
+                    p.durability_bar(0.0, y, f64::from(stack.damage) / f64::from(max));
+                }
+                continue;
+            }
+            let mut left_buf = itoa::Buffer::new();
+            let mut max_buf = itoa::Buffer::new();
+            let mut percent_buf = itoa::Buffer::new();
+            let mut bytes = [0u8; 24];
+            let mut put = |parts: &[&str]| {
+                let mut len = 0;
+                for part in parts {
+                    bytes[len..len + part.len()].copy_from_slice(part.as_bytes());
+                    len += part.len();
+                }
+                len
+            };
+            let len = match durability {
+                1 => put(&[left_buf.format(left), "/", max_buf.format(max)]),
+                2 => {
+                    let percent = if left > 0 {
+                        (left * 100 + max - 1) / max
+                    } else {
+                        0
+                    };
+                    put(&[percent_buf.format(percent), "%"])
+                }
+                _ => put(&[left_buf.format(left)]),
+            };
+            let text = std::str::from_utf8(&bytes[..len]).unwrap_or("");
+            let color = if config.flag(mako_mods::ARMOR_STATUS, "durability_color") {
+                durability_color(fraction)
+            } else {
+                p.ink
+            };
+            p.text(19.0, y + 4.0, text, color);
+        } else if stack.count > 1 {
+            p.text(
+                19.0,
+                y + 4.0,
+                itoa::Buffer::new().format(stack.count),
+                p.ink,
+            );
+        }
+    }
+    (row > 0.0).then_some(())
+}
+
 fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
+    if !frame.sample
+        && let Some(items) = frame.modern
+    {
+        return modern_armor(config, items, p);
+    }
     let sample = sample_armor();
     let mut stacks: Vec<&ItemStack> = Vec::with_capacity(5);
     if frame.sample {
@@ -1191,17 +1452,17 @@ fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
     let icons = config.flag(mako_mods::POTION_STATUS, "icons");
     let mut y = 0.0;
     for line in list {
-        let Some(kind) = usize::from(line.id)
+        let kind = usize::from(line.id)
             .checked_sub(1)
             .and_then(|idx| POTIONS.get(idx))
-            .filter(|k| k.id == line.id)
-        else {
+            .filter(|k| k.id == line.id);
+        if kind.is_none() && line.name.is_none() {
             continue;
-        };
+        }
         let x = if icons { 21.0 } else { 0.0 };
         if icons && let Some(src) = line.sprite {
             p.sprite(0.0, y, 18.0, src);
-        } else if icons && let Some(icon) = kind.icon {
+        } else if icons && let Some(icon) = kind.and_then(|k| k.icon) {
             let src = [
                 (GUI_INVENTORY.x + u32::from(icon % 8) * 18) as f32,
                 (GUI_INVENTORY.y + 198 + u32::from(icon / 8) * 18) as f32,
@@ -1210,7 +1471,11 @@ fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
             ];
             p.sprite(0.0, y, 18.0, src);
         }
-        let name = frame.lang.get(kind.key).unwrap_or(kind.name);
+        let name = match (kind, line.name) {
+            (Some(kind), _) => frame.lang.get(kind.key).unwrap_or(kind.name),
+            (None, Some((key, english))) => frame.lang.get(key).unwrap_or(english),
+            (None, None) => continue,
+        };
         let title = format!("{name}{}", level(frame.lang, line.amplifier));
         p.text(x, y, &title, p.ink);
         p.text(x, y + 10.0, &duration_text(line.ticks), DIM);
@@ -1716,6 +1981,7 @@ mod tests {
             saturation: None,
             action_bar: None,
             doll: false,
+            modern: None,
             sample,
         }
     }
@@ -1752,6 +2018,60 @@ mod tests {
             ["Faithful", "Low fire"]
         );
         assert_eq!(pack_lines(&[], None, 0).collect::<Vec<_>>(), ["Default"]);
+    }
+
+    #[test]
+    fn modern_item_widgets_size_from_the_1_21_11_stacks() {
+        let font = BitmapFont::from_atlas(&[]);
+        let items = ItemIcons::default();
+        let inventory = Inventory::default();
+        let lang = Translations::default();
+        let config = ModConfig::default();
+        let stack = |count, damage, max_damage| ModernStack {
+            icon: Some(1),
+            rgb: 0xffffff,
+            count,
+            damage,
+            max_damage,
+        };
+        let mut modern = ModernItems::default();
+        let mut live = frame(&font, &items, &inventory, &lang, false);
+        // Nothing carried: the widgets that hide when empty draw nothing.
+        let empty = ModernItems::default();
+        live.modern = Some(&empty);
+        assert!(element_size(mako_mods::ARMOR_STATUS, &config, &live).is_none());
+        assert!(element_size(mako_mods::BLOCK_INFO, &config, &live).is_none());
+        modern.armor[0] = stack(1, 10, 363);
+        modern.armor[2] = stack(1, 0, 225);
+        modern.held = stack(1, 5, 1561);
+        modern.main[4] = stack(16, 0, 0);
+        modern.counter = stack(1, 0, 0);
+        modern.counted = 42;
+        modern.block.present = true;
+        modern.block.stack = stack(1, 0, 0);
+        modern.block_name = "Stone".into();
+        live.modern = Some(&modern);
+        let held = element_size(mako_mods::ARMOR_STATUS, &config, &live).unwrap();
+        let armour = {
+            let mut no_held = config.clone();
+            assert!(no_held.set_value(
+                mako_mods::ARMOR_STATUS,
+                "held",
+                mako_mods::SettingValue::Bool(false)
+            ));
+            element_size(mako_mods::ARMOR_STATUS, &no_held, &live).unwrap()
+        };
+        assert!(held.1 > armour.1, "the held item adds a row");
+        assert!(armour.1 >= 17.0 + 16.0, "two worn pieces make two rows");
+        let grid = element_size(mako_mods::INVENTORY_HUD, &config, &live).unwrap();
+        assert!(grid.0 >= 9.0 * 18.0 - 2.0 && grid.1 >= 3.0 * 18.0 - 2.0);
+        assert!(element_size(ITEM_COUNTER, &config, &live).unwrap().0 > 19.0);
+        assert!(
+            element_size(mako_mods::BLOCK_INFO, &config, &live)
+                .unwrap()
+                .0
+                > 19.0
+        );
     }
 
     #[test]

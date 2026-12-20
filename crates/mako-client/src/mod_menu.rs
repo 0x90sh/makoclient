@@ -7027,6 +7027,7 @@ mod tests {
                 saturation: None,
                 action_bar: None,
                 doll: false,
+                modern: None,
                 sample: false,
             }
         }

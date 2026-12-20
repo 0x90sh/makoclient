@@ -270,6 +270,40 @@ struct Rowing {
 /// The rowing time gained a tick while a paddle is in the water.
 const ROW_STEP: f32 = std::f32::consts::PI / 8.0;
 
+/// How far a minecart leans (degrees, nose up positive) on the rail under it: the real client
+/// tilts a cart with the rail's slope (the entity's own pitch stays 0), 45 degrees on an
+/// ascending rail, toward the way the cart faces.
+fn rail_lean(view: Option<&mako_physics_v774::WorldCollider<'_>>, at: [f64; 3], yaw: f32) -> f32 {
+    let Some(view) = view else {
+        return 0.0;
+    };
+    let (x, z) = (at[0].floor() as i32, at[2].floor() as i32);
+    let y = at[1].floor() as i32;
+    for y in [y, y - 1] {
+        let Some(state) = view.world.block(x, y, z) else {
+            continue;
+        };
+        if !view
+            .registry
+            .short_name(state)
+            .is_some_and(|name| name.ends_with("rail"))
+        {
+            continue;
+        }
+        let uphill = match view.registry.property(state, "shape") {
+            Some("ascending_east") => [1.0, 0.0],
+            Some("ascending_west") => [-1.0, 0.0],
+            Some("ascending_north") => [0.0, -1.0],
+            Some("ascending_south") => [0.0, 1.0],
+            _ => return 0.0,
+        };
+        let (sin, cos) = yaw.to_radians().sin_cos();
+        let facing = -sin * uphill[0] + cos * uphill[1];
+        return if facing >= 0.0 { 45.0 } else { -45.0 };
+    }
+    0.0
+}
+
 #[derive(Default)]
 pub struct Passive {
     rowing: FxHashMap<i32, Rowing>,
@@ -654,6 +688,11 @@ impl EntitiesV774Client {
                     .motions
                     .sample_yaw(entity.id)
                     .unwrap_or(motion.body_yaw),
+                pitch: if model.name.ends_with("minecart") {
+                    rail_lean(scene.water.as_ref(), motion.position, motion.body_yaw)
+                } else {
+                    motion.pitch
+                },
                 rowing: rowing.time,
                 offset: super::vehicles::display_offset(name, entity),
             }
@@ -715,7 +754,8 @@ impl EntitiesV774Client {
             let matrix = mako_render::v774::vehicles::content_matrix(vehicle);
             self.dropped.draw_sprite(&block, matrix, brightness, mesh);
         }
-        if model.shadow > 0.0 {
+        // A leaning cart would show its flat shadow in mid-air.
+        if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
             let radius = if baby {
                 model.shadow * 0.5
             } else {

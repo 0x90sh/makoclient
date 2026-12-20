@@ -36,6 +36,9 @@ const SINGLES: &[(usize, &str)] = &[
 ];
 
 pub const CHERRY: usize = 256;
+const PALE_OAK: usize = 268;
+const FIREFLY: usize = 379;
+const LEAF: usize = 280;
 pub const BIG_SMOKE: usize = 292;
 pub const GUST: usize = 304;
 pub const SMALL_GUST: usize = 316;
@@ -51,9 +54,11 @@ pub const INFESTED: usize = 374;
 pub const RAID_OMEN: usize = 375;
 pub const TRIAL_OMEN: usize = 376;
 pub const SHRIEK: usize = 377;
+const FLASH: usize = 378;
 const GENERIC: usize = 0;
 const GLINT: usize = 177;
 const SPLASH: usize = 19;
+const BUBBLE: usize = 32;
 pub const LAVA: usize = 380;
 pub const SONIC_BOOM: usize = 323;
 
@@ -79,13 +84,75 @@ enum Life {
     Wide(f64),
 }
 
+/// Tables of a `Behaviour::Track`: alpha by age, the first pictures and the repeating ones.
+#[derive(Debug, PartialEq)]
+struct Tracks {
+    alphas: &'static [f32],
+    head: &'static [u8],
+    cycle: &'static [u8],
+}
+
+/// The shriek fades in steps (measured: 31 values for its 30 ticks).
+static SHRIEK_TRACK: Tracks = Tracks {
+    alphas: &[
+        1.0, 0.996, 0.996, 0.914, 0.914, 0.914, 0.8233, 0.8233, 0.7453, 0.7453, 0.7453, 0.7453,
+        0.6253, 0.6253, 0.6253, 0.6253, 0.492, 0.492, 0.492, 0.492, 0.366, 0.366, 0.2667, 0.2667,
+        0.21, 0.1747, 0.1527, 0.108, 0.0853, 0.0407, 0.0187,
+    ],
+    head: &[],
+    cycle: &[],
+};
+/// The flash dims in two steps.
+static FLASH_TRACK: Tracks = Tracks {
+    alphas: &[1.0, 0.71, 0.71, 0.4025, 0.4025],
+    head: &[],
+    cycle: &[],
+};
+/// The fishing splash repeats 0, 0, 1, 2 from a random phase (real tracks: `00012001...` and
+/// `012001...`).
+static FISHING_TRACKS: [Tracks; 4] = [
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[0, 0, 1, 2],
+    },
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[0, 1, 2, 0],
+    },
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[1, 2, 0, 0],
+    },
+    Tracks {
+        alphas: &[],
+        head: &[],
+        cycle: &[2, 0, 0, 1],
+    },
+];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Law {
+    Track(&'static Tracks),
+    /// One of several tables, picked at random at birth.
+    TrackOf(&'static [Tracks]),
     Std,
     Town,
     Campfire,
     Lava,
     Still,
+    /// The dust plume: gravity and friction that shrink with the age.
+    Plume,
+    /// A falling leaf: the wind it takes, the power of its growth and whether it turns.
+    Leaf(f32, f32, bool),
+    /// A falling drip and the index of what it becomes when it lands (`LANDS`).
+    Fall(u8),
+    /// A bubble in water (`Wet`) and the current going down.
+    Wet,
+    Current,
+    Firefly,
     /// A hanging drip: the falling kind it becomes (an index into `FALLS`) and whether it cools.
     Hang(u8, bool),
 }
@@ -95,6 +162,12 @@ enum Size {
     /// `(1 + u) * mult` times the base size.
     Base(f32),
     Fixed(f32),
+    /// The common size times `lo + (hi - lo) * u` (the bubbles).
+    Scaled(f32, f32),
+    /// One of two sizes by a coin toss (the leaves).
+    Coin(f32, f32),
+    /// Uniform in the range.
+    Range(f32, f32),
     /// `lo + (hi - lo) * u^pow`.
     Skew(f32, f32, f32),
 }
@@ -105,6 +178,8 @@ enum Colour {
     Fixed([f32; 3]),
     /// One random grey in the range.
     Grey(f32, f32),
+    /// One random grey in the range plus a fixed shift per channel (the dust plume).
+    Shade(f32, f32, [f32; 3]),
     /// The colour of the packet's colour data.
     Data,
 }
@@ -184,6 +259,10 @@ const fn still(id: i32, first: usize, frames: i32, life: Life, size: Size) -> Sp
 /// The falling drip each hanging drip becomes, by particle id (`DRIP_FALL + index`).
 pub const FALLS: [i32; 6] = [13, 10, 78, 87, 96, 94];
 
+/// What a falling drip becomes where it lands, by particle id (`DRIP_LAND + index`): the splash,
+/// the landing lava, honey and obsidian tear.
+pub const LANDS: [i32; 4] = [68, 11, 79, 88];
+
 const fn hang(id: i32, colour: [f32; 3], fall: u8, cooling: bool, life: i32, gravity: f32) -> Spec {
     Spec {
         law: Law::Hang(fall, cooling),
@@ -216,6 +295,13 @@ const fn drip(id: i32, first: usize, colour: [f32; 3], over: f64, gravity: f32) 
         colour: Colour::Fixed(colour),
         anim: Anim::None,
         ..still(id, first, 1, Life::Over(over, 0), Size::Skew(1.0, 2.0, 1.0))
+    }
+}
+
+const fn fall(id: i32, first: usize, colour: [f32; 3], over: f64, gravity: f32, land: u8) -> Spec {
+    Spec {
+        law: Law::Fall(land),
+        ..drip(id, first, colour, over, gravity)
     }
 }
 
@@ -290,6 +376,20 @@ const SPECS: &[Spec] = &[
     Spec {
         friction: 0.96,
         ..still(39, SCULK_POP, 4, Life::Range(6, 9), Size::Base(1.0))
+    },
+    // shriek, flash and the fishing splash
+    Spec {
+        law: Law::Track(&SHRIEK_TRACK),
+        vel: [[0.0; 2], [0.1, 0.1], [0.0; 2]],
+        ..still(103, SHRIEK, 1, Life::Range(30, 30), Size::Fixed(8.5))
+    },
+    Spec {
+        law: Law::Track(&FLASH_TRACK),
+        ..still(42, FLASH, 1, Life::Range(4, 4), Size::Base(1.0))
+    },
+    Spec {
+        law: Law::TrackOf(&FISHING_TRACKS),
+        ..still(31, SPLASH, 1, Life::Over(8.0, 0), Size::Base(1.0))
     },
     // gusts: a still picture of 12 and 7 frames
     still(24, GUST, 12, Life::Range(12, 15), Size::Fixed(10.0)),
@@ -406,6 +506,87 @@ const SPECS: &[Spec] = &[
         vel: [[-0.04, 0.04], [0.1, 0.3], [-0.04, 0.04]],
         ..still(59, SPLASH, 1, Life::Over(8.0, 0), Size::Skew(1.0, 2.0, 1.0))
     },
+    // the falling leaves: 300 ticks, a gust that grows with the age
+    Spec {
+        law: Law::Leaf(0.005, 1.25, false),
+        pick: 12,
+        anim: Anim::None,
+        gravity: 0.00075,
+        collides: true,
+        vel: ZERO,
+        ..still(34, CHERRY, 1, Life::Range(300, 300), Size::Coin(0.5, 0.75))
+    },
+    Spec {
+        law: Law::Leaf(0.025, 1.0, true),
+        pick: 12,
+        anim: Anim::None,
+        gravity: 0.00021,
+        collides: true,
+        vel: [[0.0, 0.0], [-0.021, -0.021], [0.0, 0.0]],
+        ..still(35, PALE_OAK, 1, Life::Range(300, 300), Size::Coin(1.0, 1.5))
+    },
+    Spec {
+        law: Law::Leaf(0.025, 1.0, true),
+        pick: 12,
+        anim: Anim::None,
+        gravity: 0.00021,
+        collides: true,
+        colour: Colour::Data,
+        vel: [[0.0, 0.0], [-0.021, -0.021], [0.0, 0.0]],
+        ..still(36, LEAF, 1, Life::Range(300, 300), Size::Coin(1.0, 1.5))
+    },
+    // the dust plume
+    Spec {
+        law: Law::Plume,
+        anim: Anim::Reverse {
+            first: GENERIC as i32,
+            frames: 8,
+        },
+        gravity: 0.5,
+        friction: 0.96,
+        collides: true,
+        size: Size::Base(0.75),
+        life: Life::Over(7.0, 0),
+        colour: Colour::Shade(0.5347, 0.7275, [0.0, -0.0353, 0.0314]),
+        vel: [[-0.105, 0.105], [0.115, 0.299], [-0.105, 0.105]],
+        ..still(105, GENERIC, 1, Life::Over(7.0, 0), Size::Base(0.75))
+    },
+    // the bubble column going up and the current going down
+    Spec {
+        law: Law::Wet,
+        anim: Anim::None,
+        gravity: -0.125,
+        friction: 0.85,
+        collides: true,
+        vel: [[-0.02, 0.02]; 3],
+        ..still(72, BUBBLE, 1, Life::Over(40.0, 0), Size::Scaled(0.2, 0.8))
+    },
+    Spec {
+        law: Law::Current,
+        anim: Anim::None,
+        gravity: 0.002,
+        friction: 0.98,
+        collides: false,
+        vel: [[0.0, 0.0], [-0.05, -0.05], [0.0, 0.0]],
+        ..still(71, BUBBLE, 1, Life::Range(30, 90), Size::Scaled(0.2, 0.8))
+    },
+    // the firefly: life 200 to 300, size 0.125 to 0.21
+    Spec {
+        law: Law::Firefly,
+        anim: Anim::None,
+        friction: 0.96,
+        gravity: 0.0,
+        collides: false,
+        alpha: 0.0,
+        vel: [[-0.13, 0.13], [-0.035, 0.198], [-0.13, 0.13]],
+        ..still(
+            114,
+            FIREFLY,
+            1,
+            Life::Range(200, 300),
+            Size::Range(0.1255, 0.2105),
+        )
+    },
     // the hanging drips
     hang(12, WATER, 0, false, 40, 0.03),
     hang(9, [1.0; 3], 1, true, 40, 0.03),
@@ -414,15 +595,15 @@ const SPECS: &[Spec] = &[
     hang(95, WATER, 4, false, 40, 0.03),
     hang(93, [1.0; 3], 5, true, 40, 0.03),
     // the falling drips: a gravity of 0.06 a tick (1.5 of the common 0.04 scale)
-    drip(13, DRIP_FALL, WATER, 64.0, 1.5),
-    drip(96, DRIP_FALL, WATER, 64.0, 1.5),
-    drip(10, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
+    fall(13, DRIP_FALL, WATER, 64.0, 1.5, 0),
+    fall(96, DRIP_FALL, WATER, 64.0, 1.5, 0),
+    fall(10, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
     drip(11, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
-    drip(94, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
-    drip(78, DRIP_LAND, HONEY, 128.0, 1.5),
+    fall(94, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
+    fall(78, DRIP_LAND, HONEY, 128.0, 0.25, 2),
     drip(79, DRIP_LAND, HONEY, 128.0, 1.5),
     drip(110, DRIP_LAND, HONEY, 128.0, 1.5),
-    drip(87, DRIP_LAND, OBSIDIAN, 28.0, 1.5),
+    fall(87, DRIP_LAND, OBSIDIAN, 28.0, 0.25, 3),
     drip(88, DRIP_LAND, OBSIDIAN, 28.0, 1.5),
     drip(80, DRIP_FALL, NECTAR, 16.0, 0.175),
     Spec {
@@ -481,10 +662,50 @@ pub fn make(
             anim: s.anim,
             fade: s.fade,
         },
+        Law::Track(t) => Behaviour::Track {
+            friction: s.friction,
+            first: s.first as i32,
+            alphas: t.alphas,
+            head: t.head,
+            cycle: t.cycle,
+        },
+        Law::TrackOf(tables) => {
+            let t = &tables[rng.below(tables.len() as u32) as usize];
+            Behaviour::Track {
+                friction: s.friction,
+                first: s.first as i32,
+                alphas: t.alphas,
+                head: t.head,
+                cycle: t.cycle,
+            }
+        }
         Law::Town => Behaviour::Town,
         Law::Campfire => Behaviour::Campfire,
         Law::Lava => Behaviour::LavaSmoke,
         Law::Still => Behaviour::Still { anim: s.anim },
+        Law::Plume => Behaviour::Plume { anim: s.anim },
+        Law::Leaf(wind, pow, spins) => Behaviour::Leaf {
+            wind,
+            pow,
+            spin: if spins {
+                uni(rng, 0.07, 0.2) as f32
+            } else {
+                0.0
+            },
+            phase: if spins {
+                0.0
+            } else {
+                uni(rng, 0.0, 1.05) as f32
+            },
+        },
+        Law::Fall(land) => Behaviour::Fall {
+            land: mako_particles::DRIP_LAND + land,
+        },
+        Law::Wet => Behaviour::Wet {
+            friction: s.friction,
+        },
+        Law::Current => Behaviour::Current,
+        Law::Firefly => Behaviour::Firefly,
         Law::Hang(fall, cooling) => Behaviour::Hang {
             cooling,
             fall: mako_particles::DRIP_FALL + fall,
@@ -509,6 +730,15 @@ pub fn make(
     p.scale = match s.size {
         Size::Base(m) => base_scale(rng) * m,
         Size::Fixed(v) => v,
+        Size::Coin(a, b) => {
+            if rng.unit() < 0.5 {
+                a
+            } else {
+                b
+            }
+        }
+        Size::Scaled(lo, hi) => base_scale(rng) * (lo + (hi - lo) * rng.unit() as f32),
+        Size::Range(lo, hi) => lo + (hi - lo) * rng.unit() as f32,
         Size::Skew(lo, hi, pow) => lo + (hi - lo) * (rng.unit() as f32).powf(pow),
     };
     p.max_age = match s.life {
@@ -520,6 +750,10 @@ pub fn make(
         Colour::White => [1.0; 3],
         Colour::Fixed(c) => c,
         Colour::Grey(lo, hi) => [lo + (hi - lo) * rng.unit() as f32; 3],
+        Colour::Shade(lo, hi, shift) => {
+            let c = lo + (hi - lo) * rng.unit() as f32;
+            [c + shift[0], c + shift[1], c + shift[2]]
+        }
         Colour::Data => argb(data),
     };
     p.alpha = match s.alpha_range {

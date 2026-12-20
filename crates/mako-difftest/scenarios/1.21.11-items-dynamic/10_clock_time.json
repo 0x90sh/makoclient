@@ -1,0 +1,581 @@
+{
+ "name": "clock_time",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "setworldspawn 0 4 20"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "time set 0"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "time set 500"
+   ]
+  },
+  {
+   "tick": 162,
+   "commands": [
+    "time set 1000"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "time set 1500"
+   ]
+  },
+  {
+   "tick": 322,
+   "commands": [
+    "time set 2000"
+   ]
+  },
+  {
+   "tick": 402,
+   "commands": [
+    "time set 2500"
+   ]
+  },
+  {
+   "tick": 482,
+   "commands": [
+    "time set 3000"
+   ]
+  },
+  {
+   "tick": 562,
+   "commands": [
+    "time set 3500"
+   ]
+  },
+  {
+   "tick": 642,
+   "commands": [
+    "time set 4000"
+   ]
+  },
+  {
+   "tick": 722,
+   "commands": [
+    "time set 4500"
+   ]
+  },
+  {
+   "tick": 802,
+   "commands": [
+    "time set 5000"
+   ]
+  },
+  {
+   "tick": 882,
+   "commands": [
+    "time set 5500"
+   ]
+  },
+  {
+   "tick": 962,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 1042,
+   "commands": [
+    "time set 6500"
+   ]
+  },
+  {
+   "tick": 1122,
+   "commands": [
+    "time set 7000"
+   ]
+  },
+  {
+   "tick": 1202,
+   "commands": [
+    "time set 7500"
+   ]
+  },
+  {
+   "tick": 1282,
+   "commands": [
+    "time set 8000"
+   ]
+  },
+  {
+   "tick": 1362,
+   "commands": [
+    "time set 8500"
+   ]
+  },
+  {
+   "tick": 1442,
+   "commands": [
+    "time set 9000"
+   ]
+  },
+  {
+   "tick": 1522,
+   "commands": [
+    "time set 9500"
+   ]
+  },
+  {
+   "tick": 1602,
+   "commands": [
+    "time set 10000"
+   ]
+  },
+  {
+   "tick": 1682,
+   "commands": [
+    "time set 10500"
+   ]
+  },
+  {
+   "tick": 1762,
+   "commands": [
+    "time set 11000"
+   ]
+  },
+  {
+   "tick": 1842,
+   "commands": [
+    "time set 11500"
+   ]
+  },
+  {
+   "tick": 1922,
+   "commands": [
+    "time set 12000"
+   ]
+  },
+  {
+   "tick": 2002,
+   "commands": [
+    "time set 12500"
+   ]
+  },
+  {
+   "tick": 2082,
+   "commands": [
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 2162,
+   "commands": [
+    "time set 13500"
+   ]
+  },
+  {
+   "tick": 2242,
+   "commands": [
+    "time set 14000"
+   ]
+  },
+  {
+   "tick": 2322,
+   "commands": [
+    "time set 14500"
+   ]
+  },
+  {
+   "tick": 2402,
+   "commands": [
+    "time set 15000"
+   ]
+  },
+  {
+   "tick": 2482,
+   "commands": [
+    "time set 15500"
+   ]
+  },
+  {
+   "tick": 2562,
+   "commands": [
+    "time set 16000"
+   ]
+  },
+  {
+   "tick": 2642,
+   "commands": [
+    "time set 16500"
+   ]
+  },
+  {
+   "tick": 2722,
+   "commands": [
+    "time set 17000"
+   ]
+  },
+  {
+   "tick": 2802,
+   "commands": [
+    "time set 17500"
+   ]
+  },
+  {
+   "tick": 2882,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 2962,
+   "commands": [
+    "time set 18500"
+   ]
+  },
+  {
+   "tick": 3042,
+   "commands": [
+    "time set 19000"
+   ]
+  },
+  {
+   "tick": 3122,
+   "commands": [
+    "time set 19500"
+   ]
+  },
+  {
+   "tick": 3202,
+   "commands": [
+    "time set 20000"
+   ]
+  },
+  {
+   "tick": 3282,
+   "commands": [
+    "time set 20500"
+   ]
+  },
+  {
+   "tick": 3362,
+   "commands": [
+    "time set 21000"
+   ]
+  },
+  {
+   "tick": 3442,
+   "commands": [
+    "time set 21500"
+   ]
+  },
+  {
+   "tick": 3522,
+   "commands": [
+    "time set 22000"
+   ]
+  },
+  {
+   "tick": 3602,
+   "commands": [
+    "time set 22500"
+   ]
+  },
+  {
+   "tick": 3682,
+   "commands": [
+    "time set 23000"
+   ]
+  },
+  {
+   "tick": 3762,
+   "commands": [
+    "time set 23500"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t00000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t00500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t01000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t01500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t02000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t02500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t03000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t03500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t04000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t04500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t05000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t05500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t06000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t06500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t07000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t07500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t08000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t08500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t09000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t09500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t10000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t10500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t11000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t11500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t12000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t12500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t13000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t13500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t14000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t14500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t15000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t15500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t16000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t16500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t17000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t17500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t18000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t18500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t19000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t19500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t20000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t20500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t21000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t21500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t22000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t22500"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t23000"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "t23500"
+  }
+ ]
+}

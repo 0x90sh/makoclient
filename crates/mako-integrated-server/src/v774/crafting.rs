@@ -3,7 +3,7 @@
 //! a crafting table. Both share one slot layout: slot 0 is the result, the
 //! grid follows, then the player's storage.
 
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::inventory::{
     CLICK_LEFT, CLICK_RIGHT, CRAFTING_TABLE_CRAFT_SLOTS, CRAFTING_TABLE_SLOTS, PLAYER_MENU_SLOTS,
     click_left, click_right, max_stack_size, same_kind,
@@ -44,11 +44,14 @@ pub struct PlaceOutcome {
 pub struct Crafting {
     table: Option<Table>,
     last_id: i32,
+    /// Book indexes of the recipes whose result was taken since the last `take_awarded`.
+    awarded: Vec<usize>,
 }
 
 struct Menu<'a> {
     inventory: &'a mut InventoryState,
     table: Option<&'a mut Vec<Slot>>,
+    awarded: &'a mut Vec<usize>,
 }
 
 fn note(changes: &mut Vec<usize>, slot: usize) {
@@ -186,7 +189,27 @@ impl Menu<'_> {
     }
 
     /// One craft was taken: every grid slot gives up one item.
-    fn consume_grid(&mut self, items: &ItemRegistry, changes: &mut Vec<usize>) {
+    fn consume_grid(
+        &mut self,
+        recipes: &RecipeBook,
+        items: &ItemRegistry,
+        changes: &mut Vec<usize>,
+    ) {
+        // A copy recipe hands the original back (banner, book, map).
+        let kept = {
+            let grid: Vec<&Slot> = self.grid().map(|slot| self.get(slot)).collect();
+            recipes
+                .special_kept(&grid, self.grid_width())
+                .map(|cell| (1 + cell, grid[cell].clone()))
+        };
+        self.consume_cells(items, changes);
+        if let Some((slot, original)) = kept {
+            *self.get_mut(slot) = original;
+            note(changes, slot);
+        }
+    }
+
+    fn consume_cells(&mut self, items: &ItemRegistry, changes: &mut Vec<usize>) {
         for slot in self.grid() {
             let held = self.get(slot);
             if held.is_empty() {
@@ -217,9 +240,22 @@ impl Menu<'_> {
         }
     }
 
+    fn note_crafted(&mut self, recipes: &RecipeBook) {
+        let cells: Vec<Option<i32>> = self
+            .grid()
+            .map(|slot| {
+                let stack = self.get(slot);
+                (!stack.is_empty()).then_some(stack.item_id)
+            })
+            .collect();
+        if let Some(crafted) = recipes.find(&cells, self.grid_width()) {
+            self.awarded.push(crafted.recipe);
+        }
+    }
+
     fn click_result(&mut self, recipes: &RecipeBook, items: &ItemRegistry) -> Vec<usize> {
         let mut changes = Vec::new();
-        let result = self.get(RESULT).clone();
+        let result = taken(self.get(RESULT).clone());
         if result.is_empty() {
             return changes;
         }
@@ -234,7 +270,8 @@ impl Menu<'_> {
             return changes;
         }
         note(&mut changes, RESULT);
-        self.consume_grid(items, &mut changes);
+        self.note_crafted(recipes);
+        self.consume_grid(recipes, items, &mut changes);
         self.refresh_result(recipes, &mut changes);
         changes
     }
@@ -243,7 +280,7 @@ impl Menu<'_> {
         let mut changes = Vec::new();
         let order: Vec<usize> = self.main_slots().chain(self.hotbar_slots()).rev().collect();
         loop {
-            let result = self.get(RESULT).clone();
+            let result = taken(self.get(RESULT).clone());
             if result.is_empty() {
                 break;
             }
@@ -253,7 +290,8 @@ impl Menu<'_> {
             if left.count == result.count {
                 break;
             }
-            self.consume_grid(items, &mut changes);
+            self.note_crafted(recipes);
+            self.consume_grid(recipes, items, &mut changes);
             self.refresh_result(recipes, &mut changes);
         }
         changes
@@ -479,7 +517,14 @@ impl Crafting {
         Menu {
             inventory,
             table: self.table.as_mut().map(|table| &mut table.slots),
+            awarded: &mut self.awarded,
         }
+    }
+
+    /// The recipes whose results the player took (they unlock in the book, like the real
+    /// server's `awardRecipes`; oracle scenarios c02 to c08).
+    pub fn take_awarded(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.awarded)
     }
 
     /// The container id clients use: 0 for the player menu.
@@ -595,6 +640,15 @@ impl Crafting {
         self.table = None;
         rest
     }
+}
+
+/// A result as the player gets it: the scale flag of the map preview is spent on taking it (the
+/// real server makes a new map then; this server holds no map data, so the id stays).
+fn taken(mut result: Slot) -> Slot {
+    result
+        .added
+        .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
+    result
 }
 
 #[cfg(test)]

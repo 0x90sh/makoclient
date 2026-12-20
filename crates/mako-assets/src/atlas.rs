@@ -44,7 +44,15 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
             continue;
         }
         let mut image = frame.clone();
+        // The 1.21 jar's leaf textures are black where they are clear. The real client's fast
+        // leaves show those pixels as a dark leaf colour, about 0.41 of the texture's mean
+        // (pale oak and oak frames of the oracle), not as black holes. 1.8.9 (`leaves_*`) keeps
+        // its colour data as it is.
+        let fill = name.ends_with("_leaves").then(|| clear_fill(&image));
         for pixel in image.rgba.as_chunks_mut::<4>().0 {
+            if let (0, Some(fill)) = (pixel[3], fill) {
+                pixel[..3].copy_from_slice(&fill);
+            }
             pixel[3] = 255;
         }
         opaque_leaves.push((opaque_name, image));
@@ -141,6 +149,28 @@ fn blit_scaled(dst: &mut [u8], dst_width: u32, src: &Image, tile_size: u32, x0: 
             dst[d..d + 4].copy_from_slice(&src.rgba[s..s + 4]);
         }
     }
+}
+
+/// How much of the mean opaque colour fast leaves show in place of the clear pixels (measured
+/// against the real 1.21.11 client's fast graphics).
+const CLEAR_FILL: f32 = 0.41;
+
+/// The colour that replaces the clear pixels of a leaf texture in its opaque variant.
+fn clear_fill(image: &Image) -> [u8; 3] {
+    let mut sum = [0u64; 3];
+    let mut count = 0u64;
+    for pixel in image.rgba.as_chunks::<4>().0 {
+        if pixel[3] > 0 {
+            for (total, channel) in sum.iter_mut().zip(pixel) {
+                *total += u64::from(*channel);
+            }
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return [0; 3];
+    }
+    sum.map(|total| (total as f32 / count as f32 * CLEAR_FILL).round() as u8)
 }
 
 #[cfg(test)]
@@ -315,5 +345,26 @@ mod tests {
         assert!(atlas.tiles.contains_key("oak_leaves_opaque"));
         assert_eq!(tile_pixel(&atlas, "oak_leaves", 0, 0)[3], 0);
         assert_eq!(tile_pixel(&atlas, "oak_leaves_opaque", 0, 0)[3], 255);
+    }
+
+    #[test]
+    fn modern_fast_leaves_fill_clear_pixels_with_a_dark_leaf_colour() {
+        let mut leaf = solid(4, 4, [100, 200, 50, 255]);
+        for i in 0..4 {
+            leaf.rgba[i * 4..i * 4 + 4].copy_from_slice(&[0, 0, 0, 0]);
+        }
+        let atlas = pack_atlas(vec![("oak_leaves".to_string(), leaf.clone())]).unwrap();
+        assert_eq!(tile_pixel(&atlas, "oak_leaves", 0, 0)[3], 0);
+        assert_eq!(
+            tile_pixel(&atlas, "oak_leaves_opaque", 0, 0),
+            [41, 82, 21, 255]
+        );
+        assert_eq!(
+            tile_pixel(&atlas, "oak_leaves_opaque", 0, 1),
+            [100, 200, 50, 255]
+        );
+        // 1.8.9 names keep the texture's own colour in the clear pixels.
+        let old = pack_atlas(vec![("leaves_oak".to_string(), leaf)]).unwrap();
+        assert_eq!(tile_pixel(&old, "leaves_oak_opaque", 0, 0), [0, 0, 0, 255]);
     }
 }

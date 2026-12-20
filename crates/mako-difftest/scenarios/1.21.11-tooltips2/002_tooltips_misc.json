@@ -1,0 +1,139 @@
+{
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "tooltips": true,
+ "name": "tooltips_misc",
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:quartz\",pattern:\"minecraft:sentry\"}]"
+  },
+  {
+   "tick": 5,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:iron\",pattern:\"minecraft:dune\"}]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:netherite\",pattern:\"minecraft:coast\"}]"
+  },
+  {
+   "tick": 11,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:redstone\",pattern:\"minecraft:wild\"}]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:copper\",pattern:\"minecraft:ward\"}]"
+  },
+  {
+   "tick": 17,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:gold\",pattern:\"minecraft:eye\"}]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:emerald\",pattern:\"minecraft:vex\"}]"
+  },
+  {
+   "tick": 23,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:diamond\",pattern:\"minecraft:tide\"}]"
+  },
+  {
+   "tick": 26,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:lapis\",pattern:\"minecraft:snout\"}]"
+  },
+  {
+   "tick": 29,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:amethyst\",pattern:\"minecraft:rib\"}]"
+  },
+  {
+   "tick": 32,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:resin\",pattern:\"minecraft:spire\"}]"
+  },
+  {
+   "tick": 35,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"minecraft:arrow\",count:1}]]"
+  },
+  {
+   "tick": 38,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"minecraft:firework_rocket\",count:1,components:{fireworks:{flight_duration:2}}}]]"
+  },
+  {
+   "tick": 41,
+   "command": "give @a minecraft:shulker_box[container=[{slot:0,item:{id:\"minecraft:stone\",count:3}},{slot:1,item:{id:\"minecraft:dirt\",count:2}},{slot:2,item:{id:\"minecraft:diamond_sword\",count:1}},{slot:3,item:{id:\"minecraft:apple\",count:5}},{slot:4,item:{id:\"minecraft:bread\",count:1}},{slot:5,item:{id:\"minecraft:cobblestone\",count:9}},{slot:6,item:{id:\"minecraft:gold_ingot\",count:4}}]]"
+  },
+  {
+   "tick": 44,
+   "command": "give @a minecraft:chest[container=[{slot:0,item:{id:\"minecraft:stone\",count:3}},{slot:1,item:{id:\"minecraft:dirt\",count:2}},{slot:2,item:{id:\"minecraft:apple\",count:5}},{slot:3,item:{id:\"minecraft:bread\",count:1}},{slot:4,item:{id:\"minecraft:cobblestone\",count:9}},{slot:5,item:{id:\"minecraft:gold_ingot\",count:4}}]]"
+  },
+  {
+   "tick": 47,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"kob\",tropical_fish/base_color=\"orange\",tropical_fish/pattern_color=\"white\"]"
+  },
+  {
+   "tick": 50,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"flopper\",tropical_fish/base_color=\"gray\",tropical_fish/pattern_color=\"gray\"]"
+  },
+  {
+   "tick": 53,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"stripey\",tropical_fish/base_color=\"red\",tropical_fish/pattern_color=\"yellow\"]"
+  },
+  {
+   "tick": 56,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"dasher\",tropical_fish/base_color=\"blue\",tropical_fish/pattern_color=\"light_blue\"]"
+  },
+  {
+   "tick": 59,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"blockfish\",tropical_fish/base_color=\"white\",tropical_fish/pattern_color=\"black\"]"
+  },
+  {
+   "tick": 62,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"sunstreak\",tropical_fish/base_color=\"yellow\",tropical_fish/pattern_color=\"orange\"]"
+  },
+  {
+   "tick": 65,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"glitter\",tropical_fish/base_color=\"lime\",tropical_fish/pattern_color=\"green\"]"
+  },
+  {
+   "tick": 68,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"snooper\",tropical_fish/base_color=\"magenta\",tropical_fish/pattern_color=\"pink\"]"
+  },
+  {
+   "tick": 71,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"brinely\",tropical_fish/base_color=\"cyan\",tropical_fish/pattern_color=\"purple\"]"
+  },
+  {
+   "tick": 74,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"betty\",tropical_fish/base_color=\"brown\",tropical_fish/pattern_color=\"light_gray\"]"
+  },
+  {
+   "tick": 77,
+   "command": "give @a minecraft:tropical_fish_bucket[tropical_fish/pattern=\"spotty\",tropical_fish/base_color=\"pink\",tropical_fish/pattern_color=\"red\"]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 105,
+   "keys": ""
+  }
+ ]
+}

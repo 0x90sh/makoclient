@@ -186,8 +186,14 @@ public final class Oracle {
 	private Vec3 motionHead;
 	private int interactionSequence;
 	private final boolean shots = Boolean.getBoolean("mako.oracle.shots");
-	private String pendingShot;
-	private Set<String> shotsBefore;
+	/**
+	 * Shots asked for whose file has not been collected yet, by name. Each one is grabbed into its own
+	 * game directory: the game names files after the millisecond and an asynchronous save does not see
+	 * a file of the same name that is still being written, so shots of 1 tick steps (a few ms apart)
+	 * overwrote each other and only a handful of 24 survived.
+	 */
+	private final LinkedHashMap<String, File> pendingShots = new LinkedHashMap<>();
+	private int shotCounter;
 	private int shotWait;
 
 	public static Oracle get() {
@@ -407,10 +413,10 @@ public final class Oracle {
 			case RUN:
 				if (tick >= scenario.totalTicks()) {
 					// Every tick is recorded; the last screenshot may still be on its way to disk.
-					if (pendingShot == null) {
+					if (pendingShots.isEmpty()) {
 						finishScenario(mc);
 					} else if (++shotWait > 200) {
-						fail(mc, "screenshot " + pendingShot + " was not saved");
+						fail(mc, "screenshot " + pendingShots.keySet().iterator().next() + " was not saved");
 					}
 					break;
 				}
@@ -470,7 +476,7 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
 							flying.add(riddenState(e));
 						}
 					}
@@ -512,7 +518,7 @@ public final class Oracle {
 						takeShot(mc, scenario.name + "-" + shot);
 					}
 				}
-				if (tick >= scenario.totalTicks() && pendingShot == null) {
+				if (tick >= scenario.totalTicks() && pendingShots.isEmpty()) {
 					finishScenario(mc);
 				} else if (tick >= scenario.totalTicks()) {
 					shotWait = 0;
@@ -559,11 +565,33 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
+		if (!target.options.isEmpty() && target.options.containsKey("chatVisibility")) {
+			// The chat, hand, particle and listing options tell the server through Client Information only when
+			// the options screen is done: do what its Done button does.
+			try {
+				Options.class.getMethod("broadcastOptions").invoke(mc.options);
+				log("client information sent for the options");
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot broadcast the options: " + e);
+			}
+		}
 		if (target.language != null) {
 			savedLanguage = mc.getLanguageManager().getSelected();
 			mc.getLanguageManager().setSelected(target.language);
 			mc.reloadResourcePacks();
 			log("language " + target.language + " (was " + savedLanguage + ")");
+			setLanguageCode(mc, target.language);
+		}
+	}
+
+	/** What the options screen's Done does after a language change: store the code and tell the server (Client Information). */
+	private void setLanguageCode(Minecraft mc, String code) {
+		try {
+			Options.class.getField("languageCode").set(mc.options, code);
+			Options.class.getMethod("broadcastOptions").invoke(mc.options);
+			log("client information sent for language " + code);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			log("cannot broadcast the language: " + e);
 		}
 	}
 
@@ -581,6 +609,7 @@ public final class Oracle {
 		if (savedLanguage != null) {
 			mc.getLanguageManager().setSelected(savedLanguage);
 			mc.reloadResourcePacks();
+			setLanguageCode(mc, savedLanguage);
 			savedLanguage = null;
 		}
 	}
@@ -621,10 +650,10 @@ public final class Oracle {
 
 	/** Asks the game to save its current frame with its normal screenshot function. */
 	private void takeShot(Minecraft mc, String name) {
-		File dir = new File(mc.gameDirectory, "screenshots");
-		shotsBefore = pngNames(dir);
-		pendingShot = name;
-		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
+		File own = new File(mc.gameDirectory, "oracle-shots/" + (shotCounter++));
+		pendingShots.put(name, own);
+		new File(own, "screenshots").mkdirs();
+		Screenshot.grab(own, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
 		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
 	}
@@ -738,6 +767,12 @@ public final class Oracle {
 			} catch (ReflectiveOperationException e) {
 				log("no jump bar value: " + e);
 			}
+			try {
+				// A camel resting from its dash draws the cooldown bar while this is above 0.
+				state.put("jump_cooldown", vehicle.getClass().getMethod("getJumpCooldown").invoke(vehicle));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no dash rest
+			}
 		}
 		List<Map<String, Object>> effects = effectsState(p);
 		int i = 0;
@@ -771,24 +806,21 @@ public final class Oracle {
 
 	/** Moves the file the game wrote (it saves on another thread, under a timestamp name) into the output folder. */
 	private void collectShot(Minecraft mc) {
-		if (pendingShot == null) {
-			return;
-		}
-		File dir = new File(mc.gameDirectory, "screenshots");
-		for (String name : pngNames(dir)) {
-			if (shotsBefore.contains(name)) {
-				continue;
+		java.util.Iterator<Map.Entry<String, File>> it = pendingShots.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<String, File> shot = it.next();
+			File dir = new File(shot.getValue(), "screenshots");
+			for (String name : pngNames(dir)) {
+				File to = new File(new File(outDir, "screenshots"), shot.getKey() + ".png");
+				to.getParentFile().mkdirs();
+				try {
+					Files.move(new File(dir, name).toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				} catch (IOException e) {
+					continue;
+				}
+				it.remove();
+				break;
 			}
-			File from = new File(dir, name);
-			File to = new File(new File(outDir, "screenshots"), pendingShot + ".png");
-			to.getParentFile().mkdirs();
-			try {
-				Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			} catch (IOException e) {
-				continue;
-			}
-			pendingShot = null;
-			return;
 		}
 	}
 
@@ -1052,6 +1084,13 @@ public final class Oracle {
 				player.addEffect(new MobEffectInstance(effectHolder(effect.effect), effect.duration,
 						effect.amplifier, false, false));
 			}
+			for (Scenario.Attribute spec : target.attributes) {
+				Holder<Attribute> attribute = attributeHolder(spec.name);
+				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
+						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
+				player.getAttribute(attribute).addTransientModifier(modifier);
+				modifiersAdded.add(new Object[] {attribute, modifier.id()});
+			}
 			if (player.containerMenu != player.inventoryMenu) {
 				player.closeContainer();
 			}
@@ -1255,16 +1294,7 @@ public final class Oracle {
 			}
 			if (event.attribute != null) {
 				Scenario.Attribute spec = event.attribute;
-				Holder<Attribute> attribute = switch (spec.name == null ? "" : spec.name) {
-					case "health" -> Attributes.MAX_HEALTH;
-					case "gravity" -> Attributes.GRAVITY;
-					case "jump_strength" -> Attributes.JUMP_STRENGTH;
-					case "step_height" -> Attributes.STEP_HEIGHT;
-					case "scale" -> Attributes.SCALE;
-					case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
-					case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
-					default -> Attributes.MOVEMENT_SPEED;
-				};
+				Holder<Attribute> attribute = attributeHolder(spec.name);
 				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
 						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
 				server.execute(() -> {
@@ -1311,7 +1341,7 @@ public final class Oracle {
 			if (event.serverBlock != null) {
 				Scenario.ServerBlock block = event.serverBlock;
 				server.execute(() -> server.overworld().setBlock(new BlockPos(block.pos[0], block.pos[1], block.pos[2]),
-						parseState(block.state), Block.UPDATE_ALL));
+						parseState(block.state), block.silent ? 0 : Block.UPDATE_ALL));
 			}
 			if (event.ui != null) {
 				ui(mc, event.ui);
@@ -1362,6 +1392,22 @@ public final class Oracle {
 				});
 			}
 		}
+	}
+
+	private static Holder<Attribute> attributeHolder(String name) {
+		return switch (name == null ? "" : name) {
+			case "health" -> Attributes.MAX_HEALTH;
+			case "gravity" -> Attributes.GRAVITY;
+			case "jump_strength" -> Attributes.JUMP_STRENGTH;
+			case "step_height" -> Attributes.STEP_HEIGHT;
+			case "scale" -> Attributes.SCALE;
+			case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
+			case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
+			case "block_break_speed" -> Attributes.BLOCK_BREAK_SPEED;
+			case "mining_efficiency" -> Attributes.MINING_EFFICIENCY;
+			case "submerged_mining_speed" -> Attributes.SUBMERGED_MINING_SPEED;
+			default -> Attributes.MOVEMENT_SPEED;
+		};
 	}
 
 	private static AttributeModifier.Operation operation(String name) {
@@ -1561,6 +1607,12 @@ public final class Oracle {
 		for (Scenario.Effect effect : scenario.effects) {
 			if (!mc.player.hasEffect(effectHolder(effect.effect))) {
 				return false;
+			}
+		}
+		for (Scenario.Attribute spec : scenario.attributes) {
+			AttributeInstance seen = mc.player.getAttribute(attributeHolder(spec.name));
+			if (seen == null || !seen.hasModifier(Identifier.fromNamespaceAndPath("mako", "oracle-" + spec.uuid))) {
+				return stuck("attribute " + spec.name + " has not arrived");
 			}
 		}
 		for (Scenario.Box box : scenario.blocks) {
@@ -2799,6 +2851,7 @@ public final class Oracle {
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
+		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
@@ -3159,7 +3212,7 @@ public final class Oracle {
 	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
 	 * The window handle accessor is looked up by name so a rename does not stop the other scenarios.
 	 */
-	private static void moveCursor(Minecraft mc, double guiX, double guiY) {
+	static void moveCursor(Minecraft mc, double guiX, double guiY) {
 		try {
 			Object window = mc.getWindow();
 			double scale = mc.getWindow().getGuiScale();
@@ -3217,6 +3270,9 @@ public final class Oracle {
 			}
 			if (window.heldItem) {
 				menu.getSlot(0).set(player.getMainHandItem().copy());
+			}
+			if (window.heldSlot != null) {
+				menu.getSlot(window.heldSlot).set(player.getMainHandItem().copy());
 			}
 			if (!window.data.isEmpty()) {
 				applyData(menu, window.kind, window.data);

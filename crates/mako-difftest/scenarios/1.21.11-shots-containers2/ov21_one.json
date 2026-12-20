@@ -1,0 +1,182 @@
+{
+ "name": "ov21_one",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:crafting_table"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "recipe take @p *"
+  },
+  {
+   "tick": 2,
+   "command": "recipe give @p *"
+  },
+  {
+   "tick": 4,
+   "open": {
+    "kind": "crafting",
+    "rows": 3,
+    "title": "Test",
+    "items": [],
+    "pos": [
+     0,
+     4,
+     3
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "x": 15,
+    "y": 43
+   }
+  },
+  {
+   "tick": 11,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "x": 15,
+    "y": 43
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "x": -161,
+    "y": 70
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "x": -161,
+    "y": 70
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "mouse": "press",
+    "button": 1,
+    "x": -125,
+    "y": 43
+   }
+  },
+  {
+   "tick": 33,
+   "ui": {
+    "mouse": "release",
+    "button": 1,
+    "x": -125,
+    "y": 43
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "ov21_one_a"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "ov21_cell0"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_planks",
+   "count": 20
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:oak_log",
+   "count": 3
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:stick",
+   "count": 8
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:cobblestone",
+   "count": 16
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:iron_ingot",
+   "count": 5
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:coal",
+   "count": 4
+  },
+  {
+   "slot": 6,
+   "item": "minecraft:string",
+   "count": 4
+  },
+  {
+   "slot": 7,
+   "item": "minecraft:white_wool",
+   "count": 3
+  },
+  {
+   "slot": 8,
+   "item": "minecraft:sugar",
+   "count": 2
+  }
+ ],
+ "dump_resources": [],
+ "cleanup": [
+  "recipe take @p *"
+ ],
+ "harness_recipes": true,
+ "harness_book_click_shift": true
+}

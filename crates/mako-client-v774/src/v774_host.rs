@@ -10,6 +10,7 @@ use mako_world_v774::{BlockRegistry, ItemRegistry};
 
 const VERSION_ID: &str = "1.21.11";
 const RECIPE_DIR: &str = "data/minecraft/recipe/";
+const ADVANCEMENT_DIR: &str = "data/minecraft/advancement/recipes/";
 
 pub struct Hosted {
     host: TcpHost,
@@ -38,12 +39,21 @@ pub(crate) fn read_recipes(items: &ItemRegistry) -> RecipeBook {
         log::warn!("the 1.21.11 jar is missing; crafting has no recipes");
         return RecipeBook::empty();
     };
-    let files: Vec<Vec<u8>> = jar
+    let files: Vec<(String, Vec<u8>)> = jar
         .names_with(RECIPE_DIR, ".json")
+        .iter()
+        .filter_map(|path| {
+            let name = path.strip_prefix(RECIPE_DIR)?.strip_suffix(".json")?;
+            Some((format!("minecraft:{name}"), jar.read(path).ok()?))
+        })
+        .collect();
+    // When each recipe unlocks: the recipe advancements of the same jar.
+    let advancements: Vec<Vec<u8>> = jar
+        .names_with(ADVANCEMENT_DIR, ".json")
         .iter()
         .filter_map(|path| jar.read(path).ok())
         .collect();
-    let book = RecipeBook::load(items, &files, &mut |tag| {
+    let book = RecipeBook::load_with_unlocks(items, &files, &advancements, &mut |tag| {
         let path = tag.strip_prefix("minecraft:")?;
         jar.read(&format!("data/minecraft/tags/item/{path}.json"))
             .ok()

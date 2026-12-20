@@ -102,6 +102,16 @@ public final class Capture {
 		LAST.set(s);
 	}
 
+	/** A sound queued to start `ticks` ticks from now (the late sounds of far away events). */
+	public static void soundQueued(SoundInstance sound, int ticks) {
+		sound(sound);
+		Map<String, Object> s = LAST.get();
+		LAST.remove();
+		if (s != null) {
+			s.put("queued", ticks);
+		}
+	}
+
 	private static final ThreadLocal<Map<String, Object>> LAST = new ThreadLocal<>();
 
 	/** After the engine resolved the instance: the sound file it picked, its weight and attenuation distance. */
@@ -372,6 +382,66 @@ public final class Capture {
 		for (net.minecraft.core.particles.ParticleType<?> type : BuiltInRegistries.PARTICLE_TYPE) {
 			out.put(String.valueOf(BuiltInRegistries.PARTICLE_TYPE.getKey(type)), BuiltInRegistries.PARTICLE_TYPE.getId(type));
 		}
+		return out;
+	}
+
+	/**
+	 * Which entity data serializer (network id) each entity type declares, from the static accessors of
+	 * an instance's class chain; every entity type of the registry is created in the client world.
+	 */
+	public static Map<String, Object> dataSerializerUsers() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		Minecraft mc = Minecraft.getInstance();
+		Class<?> serializers = net.minecraft.network.syncher.EntityDataSerializers.class;
+		Method idOf = null;
+		for (Method m : serializers.getMethods()) {
+			if (m.getName().equals("getSerializedId") && m.getParameterCount() == 1) {
+				idOf = m;
+			}
+		}
+		Map<String, List<String>> users = new LinkedHashMap<>();
+		List<String> failed = new ArrayList<>();
+		for (net.minecraft.world.entity.EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+			String name = String.valueOf(BuiltInRegistries.ENTITY_TYPE.getKey(type));
+			Object entity = null;
+			try {
+				for (Method m : type.getClass().getMethods()) {
+					if (m.getName().equals("create") && m.getParameterCount() == 2
+							&& m.getParameterTypes()[0].isAssignableFrom(mc.level.getClass())) {
+						entity = m.invoke(type, mc.level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+						break;
+					}
+				}
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				entity = null;
+			}
+			if (entity == null) {
+				failed.add(name);
+				continue;
+			}
+			for (Class<?> k = entity.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+				for (Field f : k.getDeclaredFields()) {
+					if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())
+							|| !f.getType().getSimpleName().equals("EntityDataAccessor")) {
+						continue;
+					}
+					try {
+						f.setAccessible(true);
+						Object accessor = f.get(null);
+						Object serializer = accessor.getClass().getMethod("serializer").invoke(accessor);
+						Object id = idOf.invoke(null, serializer);
+						users.computeIfAbsent(String.valueOf(id), key -> new ArrayList<>()).add(name + ":" + k.getSimpleName() + "." + f.getName());
+					} catch (ReflectiveOperationException | RuntimeException e) {
+						// skip
+					}
+				}
+			}
+		}
+		for (Map.Entry<String, List<String>> e : users.entrySet()) {
+			out.put(e.getKey(), new LinkedHashSet<>(e.getValue()).size());
+		}
+		out.put("users_by_serializer", users);
+		out.put("not_created", failed);
 		return out;
 	}
 

@@ -50,6 +50,9 @@ final class Scenario {
 	/** Writes `particle-types.json`: the particle type registry with network ids. */
 	@SerializedName("dump_particle_types")
 	boolean dumpParticleTypes;
+	/** Writes `data-serializer-users.json`: which serializer ids the entity classes declare. */
+	@SerializedName("dump_data_serializers")
+	boolean dumpDataSerializers;
 	/** Records the music manager's fields (timers, current track) each tick. */
 	boolean music;
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
@@ -122,6 +125,8 @@ final class Scenario {
 	List<Stack> inventory = new ArrayList<>();
 	Stack offhand;
 	List<Effect> effects = new ArrayList<>();
+	/** Transient attribute modifiers added to the player during setup (digging speed attributes, for example). */
+	List<Attribute> attributes = new ArrayList<>();
 	List<Event> events = new ArrayList<>();
 	List<Box> blocks = new ArrayList<>();
 	List<Step> steps = new ArrayList<>();
@@ -307,6 +312,9 @@ final class Scenario {
 		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
 		@SerializedName("held_item")
 		boolean heldItem;
+		/** Puts a copy of the player's main hand item into this slot (a result with components made by a command). */
+		@SerializedName("held_slot")
+		Integer heldSlot;
 		/** The block the menu belongs to (a crafting table must stand there): without it the menu has no world access and crafts nothing. */
 		int[] pos;
 	}
@@ -340,6 +348,8 @@ final class Scenario {
 	static final class ServerBlock {
 		int[] pos;
 		String state = "minecraft:air";
+		/** Changes only the server's block (no update flag), so the client keeps showing the old state until the server corrects it. */
+		boolean silent;
 	}
 
 	static final class Abilities {

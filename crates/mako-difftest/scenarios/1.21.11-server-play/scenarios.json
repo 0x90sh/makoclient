@@ -543,5 +543,35 @@
   "end": 8000,
   "end_ticks": 200,
   "config_settle": 4
+ },
+ {
+  "name": "play_two_packs",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Pack one"
+   },
+   {
+    "at": 1500,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Pack two"
+   },
+   {
+    "at": 9000,
+    "kind": "pop",
+    "id": 1
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "end": 30000,
+  "end_ticks": 600
  }
 ]

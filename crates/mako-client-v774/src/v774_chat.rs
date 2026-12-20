@@ -44,6 +44,10 @@ const MAX_SERVER_SUGGESTIONS: usize = 4096;
 const CHAT_SHOW: Duration = Duration::from_secs(10);
 const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
+/// The typed text's colour: 221 on every channel in the real 1.21.11 frames (`chat_input-typed`).
+const INPUT_TEXT: u32 = 0xdddddd;
+/// The grey bar left of a server message.
+const TAG_BAR_WIDTH: f32 = 2.0;
 /// Chat Text Size 0 would divide by zero; nothing is drawn below this anyway.
 const MIN_SCALE: f32 = 0.01;
 const BACKGROUND_EXTRA: f32 = 12.0;
@@ -52,6 +56,9 @@ const TEXT_ORIGIN: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
+/// Free space right of the line in the input strip: the real box is the window wide less 4 px and
+/// starts at 4, so its text may run to the right edge of the window (real 1.21.11 frame `chat_input-long`).
+const INPUT_RIGHT: f32 = 0.0;
 const WRAP_WIDTH: f32 = 316.0;
 /// Measured from real 1.21.11 frames: the lowest chat line ends 40 GUI px above the bottom, with
 /// 1, 5, 10 and 18 lines and with the chat open or closed.
@@ -415,6 +422,23 @@ impl ChatFormat {
         }
     }
 
+    /// The built-in chat types in the order of the real server's `minecraft:chat_type` registry
+    /// (the shot harness has no registry).
+    pub fn vanilla_list() -> Vec<Self> {
+        [
+            "minecraft:chat",
+            "minecraft:emote_command",
+            "minecraft:msg_command_incoming",
+            "minecraft:msg_command_outgoing",
+            "minecraft:say_command",
+            "minecraft:team_msg_command_incoming",
+            "minecraft:team_msg_command_outgoing",
+        ]
+        .iter()
+        .filter_map(|name| Self::vanilla(name))
+        .collect()
+    }
+
     fn vanilla(name: &str) -> Option<Self> {
         Some(match name {
             "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT], None),
@@ -535,6 +559,33 @@ fn decorate(
     out
 }
 
+/// The message index each sender has reached. The real client disconnects with
+/// [`ORDER_ERROR`] when a player's message arrives with an index other than the next one
+/// (oracle run 50614914693: the first message of a player with index 5).
+#[derive(Debug, Default)]
+pub struct ChatOrder {
+    next: HashMap<u128, i32>,
+}
+
+pub const ORDER_ERROR: &str = "Detected a missed or reordered chat message from the server";
+
+impl ChatOrder {
+    /// False when `index` is not the one expected from `sender`.
+    pub fn accept(&mut self, sender: u128, index: i32) -> bool {
+        let expected = self.next.entry(sender).or_insert(0);
+        if *expected != index {
+            return false;
+        }
+        *expected = index.wrapping_add(1);
+        true
+    }
+
+    /// The player's chain starts again (new chat session, or the player left).
+    pub fn reset(&mut self, sender: u128) {
+        self.next.remove(&sender);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Send {
     Message(String),
@@ -584,12 +635,15 @@ struct Message {
     spans: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
+    /// A server message (System Chat, Disguised Chat): its lines carry the grey tag bar.
+    server: bool,
 }
 
 struct Line {
     pieces: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
+    server: bool,
 }
 
 struct ActionBar {
@@ -672,6 +726,8 @@ struct InputState {
     opened_at: Instant,
     completion: Option<Completion>,
     pending: Option<(i32, String)>,
+    /// The first character shown when the line is wider than the box.
+    scroll: usize,
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -808,6 +864,12 @@ pub struct ChatOverlay {
     look: ChatLook,
     lang: HashMap<String, String>,
     formats: Vec<ChatFormat>,
+    /// The server's enforces-secure-chat flag (Login packet): an unsigned player message then
+    /// shows the validation error instead of its text, as the real client does.
+    enforce_secure_chat: bool,
+    /// Players with a chat session (a profile key): only their signatures can be verified, so
+    /// only their messages can be deleted by signature.
+    sessions: std::collections::HashSet<u128>,
     messages: VecDeque<Message>,
     lines: VecDeque<Line>,
     action_bar: Option<ActionBar>,
@@ -819,6 +881,8 @@ pub struct ChatOverlay {
     hover: Option<Arc<SpanEvents>>,
     hover_layout: Option<HoverLayout>,
     prompt: Option<LinkPrompt>,
+    /// The line left in the box when the chat was closed with Escape.
+    draft: String,
 }
 
 impl ChatOverlay {
@@ -827,6 +891,8 @@ impl ChatOverlay {
             look: ChatLook::default(),
             lang,
             formats: Vec::new(),
+            enforce_secure_chat: false,
+            sessions: std::collections::HashSet::new(),
             messages: VecDeque::new(),
             lines: VecDeque::new(),
             action_bar: None,
@@ -838,6 +904,7 @@ impl ChatOverlay {
             hover: None,
             hover_layout: None,
             prompt: None,
+            draft: String::new(),
         }
     }
 
@@ -858,12 +925,28 @@ impl ChatOverlay {
         self.lang = lang;
     }
 
+    pub fn set_enforce_secure_chat(&mut self, enforce: bool) {
+        self.enforce_secure_chat = enforce;
+    }
+
+    /// A Player Info Update gave (or took) this player's chat session.
+    pub fn set_chat_session(&mut self, player: u128, has_session: bool) {
+        if has_session {
+            self.sessions.insert(player);
+        } else {
+            self.sessions.remove(&player);
+        }
+    }
+
     pub fn set_chat_formats(&mut self, formats: Vec<ChatFormat>) {
         self.formats = formats;
     }
 
     fn push(&mut self, spans: Vec<FlatSpan>, now: Instant) {
         self.push_signed(spans, None, now);
+        if let Some(message) = self.messages.back_mut() {
+            message.server = true;
+        }
     }
 
     /// A message the player has already seen elsewhere (a client line): no Chat Delay.
@@ -872,6 +955,7 @@ impl ChatOverlay {
             spans,
             signature: None,
             at: now,
+            server: false,
         });
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -892,6 +976,7 @@ impl ChatOverlay {
             spans,
             signature,
             at: now + self.look.delay,
+            server: false,
         });
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -930,12 +1015,31 @@ impl ChatOverlay {
         {
             return;
         }
-        let content = match &chat.unsigned_content {
-            Some(component) => flatten(component, &self.lang),
-            None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+        let content = if self.enforce_secure_chat && chat.signature.is_none() {
+            vec![FlatSpan {
+                events: None,
+                text: self
+                    .lang
+                    .get("chat.validation_error")
+                    .map_or("Chat validation error", String::as_str)
+                    .into(),
+                color: 0xff5555,
+                bold: false,
+                marks: MARK_ITALIC,
+            }]
+        } else {
+            match &chat.unsigned_content {
+                Some(component) => flatten(component, &self.lang),
+                None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+            }
         };
         let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
-        self.push_signed(spans, chat.signature.clone(), now);
+        let signature = if self.sessions.contains(&chat.sender) {
+            chat.signature.clone()
+        } else {
+            None
+        };
+        self.push_signed(spans, signature, now);
     }
 
     pub fn delete(&mut self, packet: &DeleteChat) {
@@ -1060,6 +1164,11 @@ impl ChatOverlay {
         if open && self.input.is_none() {
             self.open("", now);
         } else if !open && self.input.is_some() {
+            self.draft = self
+                .input
+                .as_ref()
+                .map(|input| input.edit.text())
+                .unwrap_or_default();
             self.input = None;
             self.hover = None;
         }
@@ -1069,6 +1178,8 @@ impl ChatOverlay {
         let mut edit = TextEdit::new(MAX_CHAT_MESSAGE_CHARS);
         if !prefix.is_empty() {
             edit.insert(prefix);
+        } else if !self.draft.is_empty() {
+            edit.insert(&self.draft);
         }
         self.history.reset();
         self.input = Some(InputState {
@@ -1076,6 +1187,7 @@ impl ChatOverlay {
             opened_at: now,
             completion: None,
             pending: None,
+            scroll: 0,
         });
     }
 
@@ -1145,6 +1257,13 @@ impl ChatOverlay {
             }
         }
         if close {
+            // Closing with Escape keeps the line as a draft for the next time the chat opens
+            // (real 1.21.11 frames: a line left in the box came back); sending clears it.
+            self.draft = if code == KeyCode::Escape {
+                input.edit.text()
+            } else {
+                String::new()
+            };
             self.input = None;
             self.hover = None;
         }
@@ -1216,13 +1335,12 @@ impl ChatOverlay {
             let Some(message) = self.messages.remove(next) else {
                 break;
             };
-            for pieces in
-                wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor() - 4.0)
-            {
+            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor()) {
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
                     at: message.at,
+                    server: message.server,
                 });
             }
         }
@@ -1297,6 +1415,18 @@ impl ChatOverlay {
                 rgba(0x000000, look.background_alpha * fade),
                 0.0,
             );
+            if line.server {
+                // Real frames (oracle `chat_fade`): a 2 px bar of 0xd0d0d0 at the left edge, as high as the
+                // row, fading with the line.
+                ui.rect(
+                    0.0,
+                    y,
+                    TAG_BAR_WIDTH,
+                    look.line_height,
+                    rgba(0xd0d0d0, fade),
+                    0.0,
+                );
+            }
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
@@ -1334,18 +1464,56 @@ impl ChatOverlay {
                 pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
             }
         }
-        let Some(input) = &self.input else {
+        let Some(input) = &mut self.input else {
             return;
         };
         let strip_top = height - INPUT_STRIP_HEIGHT;
         ui.rect(2.0, strip_top, width - 4.0, 12.0, rgba(0x000000, 0.5), 0.0);
-        let text = input.edit.text();
         let y = strip_top + 2.0;
-        ui.text(INPUT_LEFT, y, &text, TEXT_SIZE, Weight::Regular, rgb(WHITE));
+        // A line wider than the box scrolls so the caret stays inside it.
+        let room = width - INPUT_LEFT - INPUT_RIGHT;
+        let count = input.edit.len();
+        let cursor_at = input.edit.cursor().min(count);
+        let mut first = input.scroll.min(cursor_at);
+        let mut last = count;
+        if ui.text_width(&input.edit.text(), TEXT_SIZE, Weight::Regular) <= room {
+            first = 0;
+        } else {
+            while first < cursor_at
+                && ui.text_width(
+                    &input.edit.slice(first, cursor_at),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                ) > room
+            {
+                first += 1;
+            }
+            last = first;
+            while last < count
+                && ui.text_width(
+                    &input.edit.slice(first, last + 1),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                ) <= room
+            {
+                last += 1;
+            }
+        }
+        input.scroll = first;
+        let shown = input.edit.slice(first, last);
+        shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT);
         if text_field::blink(input.opened_at.elapsed().as_millis()) {
-            let cursor_x =
-                INPUT_LEFT + ui.text_width(&input.edit.before_cursor(), TEXT_SIZE, Weight::Regular);
-            ui.text(cursor_x, y, "_", TEXT_SIZE, Weight::Regular, rgb(WHITE));
+            let cursor_x = INPUT_LEFT
+                + ui.text_width(
+                    &input.edit.slice(first, cursor_at),
+                    TEXT_SIZE,
+                    Weight::Regular,
+                );
+            if cursor_at < count {
+                ui.rect(cursor_x, y - 1.0, 1.0, LINE + 1.0, rgb(INPUT_TEXT), 0.0);
+            } else {
+                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
+            }
         }
         if let Some(completion) = &input.completion {
             for (row, entry) in completion
@@ -1465,6 +1633,22 @@ impl ChatOverlay {
     }
 }
 
+/// Text with the game font's drop shadow (a quarter of the colour, one pixel down and right).
+fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+    if ui.has_mc_font() {
+        let shadow = (color & 0xfcfcfc) >> 2;
+        ui.text(
+            x + 1.0,
+            y + 1.0,
+            text,
+            TEXT_SIZE,
+            Weight::Regular,
+            rgb(shadow),
+        );
+    }
+    ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(color));
+}
+
 fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
     point.0 >= rect[0]
         && point.0 < rect[0] + rect[2]
@@ -1527,11 +1711,12 @@ pub fn draw_tooltip_spaced(
         x = cursor.0 - 12.0 - w;
     }
     let x = x.max(2.0);
-    // With the gap under the first line the real box sits one pixel higher (measured on the
-    // map tooltip: box top 46 against 47 at the same pointer).
-    let lift = if gap > 0.0 { 1.0 } else { 0.0 };
-    let y = (cursor.1 - 12.0 - TOOLTIP_PAD - lift)
-        .min(screen_h - h - 2.0)
+    // The tooltip sits at the pointer plus (12, -12) (real hover frames of 12 hotbar and
+    // inventory slots, run 50515828661: left and top edges equal, no extra lift). A tall framed tooltip ends one
+    // pixel above the bottom edge (real frames of a tall potion tooltip, run 50515828661).
+    let bottom = if gap > 0.0 { 1.0 } else { 2.0 };
+    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
+        .min(screen_h - h - bottom)
         .max(2.0);
     if gap > 0.0 {
         // The real frame: the background alone, and a one pixel purple outline fading from
@@ -2373,6 +2558,7 @@ mod tests {
     #[test]
     fn delete_chat_replaces_a_drawn_message_with_the_marker() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat("keep", 1), now);
         overlay.player_chat(&signed_chat("remove", 2), now);
@@ -2394,6 +2580,7 @@ mod tests {
     #[test]
     fn delete_chat_reaches_messages_that_are_not_wrapped_yet() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat("gone soon", 4), now);
         overlay.delete(&delete_packet(4));
@@ -2405,6 +2592,7 @@ mod tests {
     #[test]
     fn delete_chat_collapses_wrapped_lines_and_ignores_unknown_signatures() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat(&"word ".repeat(80), 5), now);
         overlay.player_chat(&signed_chat("after", 6), now);
@@ -2428,6 +2616,7 @@ mod tests {
         let mut lang = lang();
         lang.insert(DELETED_KEY.into(), "Removed.".into());
         let mut overlay = ChatOverlay::new(lang);
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.player_chat(&signed_chat("x", 3), now);
         overlay.delete(&delete_packet(3));
@@ -2447,6 +2636,7 @@ mod tests {
     /// The colour of the first row background of a one line chat drawn with these options.
     fn first_background(options: &GameOptions) -> [f32; 4] {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         overlay.set_look(ChatLook::from_options(options));
         let now = Instant::now();
         overlay.system(&text("hello"), false, now);
@@ -2480,6 +2670,7 @@ mod tests {
         assert_eq!(look.scale, 1.0);
         let draw_rows = |options: &GameOptions| {
             let mut overlay = ChatOverlay::new(lang());
+            overlay.set_chat_session(0, true);
             overlay.set_look(ChatLook::from_options(options));
             let now = Instant::now();
             overlay.system(&text("hello"), false, now);
@@ -2510,10 +2701,12 @@ mod tests {
         let mut options = GameOptions::default();
         options.chat_scale = 0.5;
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         overlay.set_look(ChatLook::from_options(&options));
         let now = Instant::now();
         overlay.system(&text(&"word ".repeat(80)), false, now);
         let mut full = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         full.system(&text(&"word ".repeat(80)), false, now);
         let mut ui = Ui::new();
         draw(&mut overlay, &mut ui, now);
@@ -2527,6 +2720,7 @@ mod tests {
         let mut options = GameOptions::default();
         options.modern.set(Setting::ChatDelay, 2.0);
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         overlay.set_look(ChatLook::from_options(&options));
         assert_eq!(overlay.look.delay, Duration::from_secs(2));
         let now = Instant::now();
@@ -2550,6 +2744,7 @@ mod tests {
     #[test]
     fn commands_only_drops_player_chat_and_hidden_draws_nothing() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let mut options = GameOptions::default();
         options.chat_visibility = ChatVisibility::CommandsOnly;
         overlay.set_look(ChatLook::from_options(&options));
@@ -2585,6 +2780,7 @@ mod tests {
     #[test]
     fn the_cursor_picks_the_text_run_it_is_over() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         let message = compound(vec![
             ("text", text("ab")),
@@ -2621,6 +2817,7 @@ mod tests {
     #[test]
     fn wrapped_lines_keep_the_event_on_every_row() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         let long = "word ".repeat(80);
         overlay.system(
@@ -2643,6 +2840,7 @@ mod tests {
     #[test]
     fn a_closed_chat_has_nothing_to_hover() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(
             &event_component("hi", "run_command", "command", "go"),
@@ -2663,6 +2861,7 @@ mod tests {
     #[test]
     fn suggest_command_fills_the_input() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(
             &event_component("hi", "suggest_command", "command", "/msg Bob "),
@@ -2682,6 +2881,7 @@ mod tests {
 
     fn open_prompt(url: &str) -> (ChatOverlay, Ui, Instant) {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(&event_component("link", "open_url", "url", url), false, now);
         overlay.open("", now);
@@ -2736,6 +2936,7 @@ mod tests {
     #[test]
     fn links_that_are_not_web_addresses_never_prompt() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         overlay.system(
             &event_component("x", "open_url", "url", "file:///etc/passwd"),
@@ -2753,6 +2954,7 @@ mod tests {
     #[test]
     fn hover_tooltips_draw_once_and_reuse_their_layout() {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
         let now = Instant::now();
         let message = compound(vec![
             ("text", text("tip")),
@@ -2778,5 +2980,46 @@ mod tests {
             first,
             Arc::as_ptr(&overlay.hover_layout.as_ref().unwrap().events)
         );
+    }
+
+    #[test]
+    fn enforced_secure_chat_replaces_unsigned_text_with_the_validation_error() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_enforce_secure_chat(true);
+        overlay.player_chat(&player_chat("hello"), now);
+        overlay.player_chat(&signed_chat("signed", 1), now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        assert_eq!(
+            line_texts(&overlay),
+            vec![
+                "<Steve> Chat validation error".to_string(),
+                "<Steve> signed".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn delete_chat_ignores_players_without_a_chat_session() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.player_chat(&signed_chat("stays", 3), now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        overlay.delete(&delete_packet(3));
+        assert_eq!(line_texts(&overlay), vec!["<Steve> stays".to_string()]);
+    }
+
+    #[test]
+    fn a_senders_messages_must_arrive_without_a_gap() {
+        let mut order = ChatOrder::default();
+        assert!(order.accept(1, 0));
+        assert!(order.accept(1, 1));
+        assert!(order.accept(2, 0), "another sender has its own count");
+        assert!(!order.accept(1, 3));
+        order.reset(1);
+        assert!(order.accept(1, 0));
+        assert!(!ChatOrder::default().accept(9, 5));
     }
 }

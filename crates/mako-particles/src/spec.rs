@@ -84,6 +84,48 @@ pub enum Behaviour {
         cooling: bool,
         fall: u8,
     },
+    /// The dust plume (1.21.11, measured): the gravity and the friction both shrink every tick
+    /// (gravity by 0.88, friction from 0.96 by 0.92 a tick), so the puff stalls as it rises.
+    Plume {
+        anim: Anim,
+    },
+    /// The common tick with the alpha and the picture read from tables by age (shriek, flash,
+    /// fishing): `alphas[age]` (the last one after the end), the picture `first + head[age]`, then
+    /// `cycle` repeated.
+    Track {
+        friction: f32,
+        first: i32,
+        alphas: &'static [f32],
+        head: &'static [u8],
+        cycle: &'static [u8],
+    },
+    /// A falling leaf (1.21.11, measured, 300 ticks): gravity takes `gravity` off the fall every
+    /// tick, and a gust adds `wind * (age / max_age)^pow` to the sideways speed, turning by
+    /// `spin` radians a tick (or, with no spin, along the fixed direction `phase`).
+    Leaf {
+        wind: f32,
+        pow: f32,
+        spin: f32,
+        phase: f32,
+    },
+    /// The firefly (1.21.11, measured): no gravity, 0.96 on every axis, and a new random slow
+    /// drift (+-0.045 a tick on each axis) at age 1 and then about one tick in eleven. The alpha
+    /// rises by 2 / life a tick to 1 at half the life, stays, and from 0.7 of the life falls by
+    /// 10 / (3 * life) a tick.
+    Firefly,
+    /// A falling drip (1.21.11): the common tick with 0.98 on every axis; when it touches the
+    /// ground it ends and asks for what it becomes there (`land`, a request kind, see `DRIP_LAND`).
+    Fall {
+        land: u8,
+    },
+    /// A bubble in water (1.21.11, measured): the age, the gravity (negative lifts), the move, the
+    /// friction; it ends where the water ends (bubble column up).
+    Wet {
+        friction: f32,
+    },
+    /// The current going down (1.21.11, measured): it sinks 0.05 a tick and its sideways speed is
+    /// `0.07 * old + 0.042 * (cos, sin)(0.08 * (age - 1))`, a swirl; it ends where the water ends.
+    Current,
     /// A picture that stays where it is while its frames run (sonic boom).
     Still {
         anim: Anim,
@@ -338,6 +380,113 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
                 });
             }
             !dead
+        }
+        Behaviour::Plume { anim } => {
+            let dead = aged_out(p);
+            animate(p, anim);
+            p.gravity *= 0.88;
+            let friction = 0.96 * 0.92f64.powi(p.age);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, friction);
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Track {
+            friction,
+            first,
+            alphas,
+            head,
+            cycle,
+        } => {
+            let dead = aged_out(p);
+            let age = p.age.max(0) as usize;
+            if let Some(&alpha) = alphas.get(age).or(alphas.last()) {
+                p.alpha = alpha;
+            }
+            let frame = head
+                .get(age)
+                .or_else(|| (!cycle.is_empty()).then(|| &cycle[(age - head.len()) % cycle.len()]))
+                .or(head.last());
+            if let Some(&frame) = frame {
+                p.set_index(first + i32::from(frame));
+            }
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(friction));
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Leaf {
+            wind,
+            pow,
+            spin,
+            phase,
+        } => {
+            let dead = aged_out(p);
+            let age = p.age as f32;
+            let gust = f64::from(wind * (age / p.max_age.max(1) as f32).powf(pow));
+            let angle = if spin > 0.0 {
+                f64::from(spin * age)
+            } else {
+                f64::from(phase)
+            };
+            p.vel[0] += gust * angle.cos();
+            p.vel[2] += gust * angle.sin();
+            p.vel[1] -= f64::from(p.gravity);
+            move_by(p, world, boxes);
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Firefly => {
+            let dead = aged_out(p);
+            let life = p.max_age.max(1) as f32;
+            let age = p.age as f32;
+            p.alpha = (2.0 * age / life)
+                .min((life - age) * 10.0 / (3.0 * life))
+                .clamp(0.0, 1.0);
+            if p.age == 1 || rng.unit() < 0.09 {
+                p.vel = [
+                    rng.signed() * 0.045,
+                    rng.signed() * 0.045,
+                    rng.signed() * 0.045,
+                ];
+            }
+            move_by(p, world, boxes);
+            scale_velocity(p, 0.96);
+            !dead
+        }
+        Behaviour::Fall { land } => {
+            let dead = aged_out(p);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.98f32));
+            ground_friction(p);
+            if p.on_ground && !dead {
+                p.spawn = Some(crate::SpawnRequest {
+                    kind: land,
+                    pos: p.pos,
+                    vel: [0.0; 3],
+                });
+                return false;
+            }
+            !dead
+        }
+        Behaviour::Wet { friction } => {
+            let dead = aged_out(p);
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(friction));
+            !dead && water_at(world, p.pos)
+        }
+        Behaviour::Current => {
+            let dead = aged_out(p);
+            let angle = 0.08f32 * (p.age - 1) as f32;
+            p.vel[0] = 0.07 * p.vel[0] + 0.042 * f64::from(mako_physics::cos(angle));
+            p.vel[2] = 0.07 * p.vel[2] + 0.042 * f64::from(mako_physics::sin(angle));
+            p.vel[1] = -0.05;
+            move_by(p, world, boxes);
+            !dead && water_at(world, p.pos)
         }
         Behaviour::Still { anim } => {
             let dead = aged_out(p);

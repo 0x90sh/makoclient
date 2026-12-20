@@ -1,0 +1,308 @@
+{
+ "name": "ride_gaps",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:oak_boat -16.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v0\"],Rotation:[0f,0f]}",
+    "summon minecraft:pig -16.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p0_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p0_0,limit=1] mount @e[tag=v0,limit=1]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:oak_boat -10.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v1\"],Rotation:[90f,0f]}",
+    "summon minecraft:pig -10.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p1_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p1_0,limit=1] mount @e[tag=v1,limit=1]"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:oak_boat -4.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v2\"],Rotation:[30f,0f]}",
+    "summon minecraft:pig -4.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p2_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p2_0,limit=1] mount @e[tag=v2,limit=1]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:bamboo_raft 1.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v3\"],Rotation:[0f,0f]}",
+    "summon minecraft:pig 1.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p3_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p3_0,limit=1] mount @e[tag=v3,limit=1]"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:bamboo_raft 7.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v4\"],Rotation:[90f,0f]}",
+    "summon minecraft:pig 7.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p4_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p4_0,limit=1] mount @e[tag=v4,limit=1]"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "summon minecraft:bamboo_raft -16.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v5\"],Rotation:[30f,0f]}",
+    "summon minecraft:pig -16.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p5_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p5_0,limit=1] mount @e[tag=v5,limit=1]"
+   ]
+  },
+  {
+   "tick": 7,
+   "commands": [
+    "summon minecraft:oak_chest_boat -10.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v6\"],Rotation:[0f,0f]}",
+    "summon minecraft:pig -10.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p6_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p6_0,limit=1] mount @e[tag=v6,limit=1]"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "summon minecraft:oak_chest_boat -4.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v7\"],Rotation:[90f,0f]}",
+    "summon minecraft:pig -4.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p7_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p7_0,limit=1] mount @e[tag=v7,limit=1]"
+   ]
+  },
+  {
+   "tick": 9,
+   "commands": [
+    "summon minecraft:oak_chest_boat 1.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v8\"],Rotation:[30f,0f]}",
+    "summon minecraft:pig 1.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p8_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p8_0,limit=1] mount @e[tag=v8,limit=1]"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:birch_boat 7.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v9\"],Rotation:[0f,0f]}",
+    "summon minecraft:pig 7.5 4 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p9_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p9_0,limit=1] mount @e[tag=v9,limit=1]"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "summon minecraft:birch_boat -16.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v10\"],Rotation:[90f,0f]}",
+    "summon minecraft:pig -16.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p10_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p10_0,limit=1] mount @e[tag=v10,limit=1]"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "summon minecraft:birch_boat -10.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v11\"],Rotation:[30f,0f]}",
+    "summon minecraft:pig -10.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p11_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p11_0,limit=1] mount @e[tag=v11,limit=1]"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "summon minecraft:happy_ghast -4.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Age:-24000,Tags:[\"v12\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -4.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p12_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p12_0,limit=1] mount @e[tag=v12,limit=1]",
+    "summon minecraft:zombie -4.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p12_1\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p12_1,limit=1] mount @e[tag=v12,limit=1]",
+    "summon minecraft:zombie -4.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p12_2\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p12_2,limit=1] mount @e[tag=v12,limit=1]",
+    "summon minecraft:zombie -4.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p12_3\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p12_3,limit=1] mount @e[tag=v12,limit=1]"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "summon minecraft:happy_ghast 1.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Age:-24000,Tags:[\"v13\"],Rotation:[90f,0f]}",
+    "summon minecraft:zombie 1.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p13_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p13_0,limit=1] mount @e[tag=v13,limit=1]",
+    "summon minecraft:zombie 1.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p13_1\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p13_1,limit=1] mount @e[tag=v13,limit=1]",
+    "summon minecraft:zombie 1.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p13_2\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p13_2,limit=1] mount @e[tag=v13,limit=1]",
+    "summon minecraft:zombie 1.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p13_3\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p13_3,limit=1] mount @e[tag=v13,limit=1]"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "summon minecraft:happy_ghast 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Age:-24000,Tags:[\"v14\"],Rotation:[30f,0f]}",
+    "summon minecraft:zombie 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p14_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p14_0,limit=1] mount @e[tag=v14,limit=1]",
+    "summon minecraft:zombie 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p14_1\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p14_1,limit=1] mount @e[tag=v14,limit=1]",
+    "summon minecraft:zombie 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p14_2\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p14_2,limit=1] mount @e[tag=v14,limit=1]",
+    "summon minecraft:zombie 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p14_3\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p14_3,limit=1] mount @e[tag=v14,limit=1]"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "summon minecraft:happy_ghast -16.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Age:-24000,Tags:[\"v15\"],Rotation:[200f,0f]}",
+    "summon minecraft:zombie -16.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p15_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p15_0,limit=1] mount @e[tag=v15,limit=1]",
+    "summon minecraft:zombie -16.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p15_1\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p15_1,limit=1] mount @e[tag=v15,limit=1]",
+    "summon minecraft:zombie -16.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p15_2\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p15_2,limit=1] mount @e[tag=v15,limit=1]",
+    "summon minecraft:zombie -16.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p15_3\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p15_3,limit=1] mount @e[tag=v15,limit=1]"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "summon minecraft:pig -10.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v16\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -10.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p16_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p16_0,limit=1] mount @e[tag=v16,limit=1]"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "summon minecraft:horse -4.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v17\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -4.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p17_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p17_0,limit=1] mount @e[tag=v17,limit=1]"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "summon minecraft:zombie 1.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p18_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p18_0,limit=1] mount @e[tag=v18,limit=1]"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "summon minecraft:oak_boat 7.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v19\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie 7.5 4 13.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p19_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p19_0,limit=1] mount @e[tag=v19,limit=1]"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "summon minecraft:camel -16.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v20\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -16.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p20_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p20_0,limit=1] mount @e[tag=v20,limit=1]"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "summon minecraft:strider -10.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v21\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -10.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p21_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p21_0,limit=1] mount @e[tag=v21,limit=1]"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "summon minecraft:happy_ghast -4.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v22\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -4.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p22_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p22_0,limit=1] mount @e[tag=v22,limit=1]"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "summon minecraft:llama 1.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v23\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie 1.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p23_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p23_0,limit=1] mount @e[tag=v23,limit=1]"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "summon minecraft:donkey 7.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"v24\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie 7.5 4 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Tags:[\"p24_0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p24_0,limit=1] mount @e[tag=v24,limit=1]"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "rotate @e[tag=v16,limit=1] 90 0",
+    "rotate @e[tag=v17,limit=1] 90 0",
+    "rotate @e[tag=v18,limit=1] 90 0",
+    "rotate @e[tag=v19,limit=1] 90 0",
+    "rotate @e[tag=v20,limit=1] 90 0",
+    "rotate @e[tag=v21,limit=1] 90 0",
+    "rotate @e[tag=v22,limit=1] 90 0",
+    "rotate @e[tag=v23,limit=1] 90 0",
+    "rotate @e[tag=v24,limit=1] 90 0"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "rotate @e[tag=v16,limit=1] 135 0",
+    "rotate @e[tag=v17,limit=1] 135 0",
+    "rotate @e[tag=v18,limit=1] 135 0",
+    "rotate @e[tag=v19,limit=1] 135 0",
+    "rotate @e[tag=v20,limit=1] 135 0",
+    "rotate @e[tag=v21,limit=1] 135 0",
+    "rotate @e[tag=v22,limit=1] 135 0",
+    "rotate @e[tag=v23,limit=1] 135 0",
+    "rotate @e[tag=v24,limit=1] 135 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "rotate @e[tag=v16,limit=1] -45 0",
+    "rotate @e[tag=v17,limit=1] -45 0",
+    "rotate @e[tag=v18,limit=1] -45 0",
+    "rotate @e[tag=v19,limit=1] -45 0",
+    "rotate @e[tag=v20,limit=1] -45 0",
+    "rotate @e[tag=v21,limit=1] -45 0",
+    "rotate @e[tag=v22,limit=1] -45 0",
+    "rotate @e[tag=v23,limit=1] -45 0",
+    "rotate @e[tag=v24,limit=1] -45 0"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 58,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true
+}

@@ -1,0 +1,49 @@
+{
+ "name": "block_basic",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:block_display -3.0 4.0 5.0 {block_state:{Name:\"minecraft:stone\"}}",
+    "summon minecraft:block_display -1.5 4.0 5.0 {block_state:{Name:\"minecraft:oak_planks\"}}",
+    "summon minecraft:block_display 0.0 4.0 5.0 {block_state:{Name:\"minecraft:diamond_block\"}}",
+    "summon minecraft:block_display 1.5 4.0 5.0 {block_state:{Name:\"minecraft:gold_block\"},transformation:{translation:[0f,0f,0f],scale:[0.5f,0.5f,0.5f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display 3.0 4.0 5.0 {block_state:{Name:\"minecraft:oak_log\"},transformation:{translation:[0f,0f,0f],scale:[1.0f,1.0f,1.0f],left_rotation:[0f,0.3826834f,0f,0.9238795f],right_rotation:[0f,0f,0f,1f]}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

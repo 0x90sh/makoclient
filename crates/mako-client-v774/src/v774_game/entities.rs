@@ -6,11 +6,13 @@ mod armour;
 mod dropped;
 mod hanging;
 mod passive;
-mod projectiles;
+pub(crate) mod projectiles;
 pub(super) mod vehicles;
+mod worn_head;
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::{Duration, Instant};
 
 use glam::{DVec3, Mat4, Vec3};
 use mako_assets::{HeldSprite, Image, MAX_TEXTURE_BYTES, player_cape, player_skin};
@@ -21,6 +23,7 @@ use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
@@ -30,6 +33,7 @@ use mako_render::v774::{
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
+use mako_world_v774::display;
 use mako_world_v774::sizes::entity_size;
 use mako_world_v774::{EntityStore, MotionEvent, MotionRules, Motions, World, motion_rules};
 use rustc_hash::FxHashMap;
@@ -92,6 +96,10 @@ const SPOT_IDLE: f32 = 0.02;
 /// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
 /// `HEART_FADE` ticks (measured on the real client).
 const HEART_BEAT_AGE: f32 = 4.15;
+/// How far a rider's body may turn from its mount, in degrees: swept 45 to 135 in steps of 15
+/// against the real rider frames (mean region diff 7.82, 7.83, 7.84, 7.66, 7.53, 7.60, 7.73).
+const RIDER_YAW_LIMIT: f32 = 105.0;
+
 const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
@@ -566,6 +574,36 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     if baby { base * 0.5 } else { base }
 }
 
+/// The round ground shadow of radius `radius` under `position` (nothing for 0).
+fn push_shadow(radius: f32, position: Vec3, mesh: &mut EntityMeshV774) {
+    if radius <= 0.0 {
+        return;
+    }
+    let centre = position + Vec3::Y * 0.01;
+    let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
+    let quad = mako_render::v774::MobQuad {
+        corners: [
+            centre + x + z,
+            centre - x + z,
+            centre - x - z,
+            centre + x - z,
+        ],
+        uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+        normal: Vec3::Y,
+        part: "shadow",
+        overlay: false,
+        translucent: false,
+    };
+    mesh.push(
+        &[quad],
+        false,
+        shadow_slot(),
+        [SHADOW_SIZE, SHADOW_SIZE],
+        1.0,
+        false,
+    );
+}
+
 pub fn steve_slot() -> u16 {
     MOB_MODELS
         .iter()
@@ -614,7 +652,7 @@ fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
 
 /// The default skin whose jar texture a resource location (`minecraft:entity/player/wide/kai`,
 /// the namespace and the `.png` left off) names.
-fn default_skin_index_of(location: &str) -> Option<usize> {
+pub(crate) fn default_skin_index_of(location: &str) -> Option<usize> {
     let path = location.strip_prefix("minecraft:").unwrap_or(location);
     (0..18).find(|&index| {
         default_skin_path_static(index)
@@ -700,12 +738,20 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
 const META_PLAYER_SKIN_PARTS: u8 = 16;
 const SKIN_PART_CAPE: i8 = 0x01;
 const META_CUSTOM_NAME: u8 = 2;
+/// Mixed into a wearer's uuid to cache the profile of the player head it wears apart from its
+/// own skin.
+const HEAD_PROFILE_KEY: u128 = 1 << 100;
 
 enum SkinState {
     Loading,
     Ready(u16),
-    Missing,
+    /// The download failed at this time; it is tried again after [`RETRY_AFTER`].
+    Missing(Instant),
 }
+
+/// How long a texture that failed to load (offline for a moment, a server error) stays on the
+/// default skin before it is requested again.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 struct Done {
     hash: String,
@@ -872,9 +918,12 @@ impl EntityTextures {
                 }
                 Some(slot)
             }
-            Some(_) => None,
-            None => {
-                if self.states.len() >= MAX_LOADED_SKINS {
+            Some(SkinState::Loading) => None,
+            Some(SkinState::Missing(at)) if at.elapsed() < RETRY_AFTER => None,
+            Some(SkinState::Missing(_)) | None => {
+                if self.states.len() >= MAX_LOADED_SKINS
+                    && !matches!(self.states.get(hash), Some(SkinState::Missing(_)))
+                {
                     return None;
                 }
                 if self.jobs.is_none() {
@@ -889,7 +938,7 @@ impl EntityTextures {
                 let state = if sent {
                     SkinState::Loading
                 } else {
-                    SkinState::Missing
+                    SkinState::Missing(Instant::now())
                 };
                 self.states.insert(hash.to_string(), state);
                 None
@@ -900,7 +949,8 @@ impl EntityTextures {
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         while let Ok(done) = self.done.try_recv() {
             let Some(image) = done.image else {
-                self.states.insert(done.hash, SkinState::Missing);
+                self.states
+                    .insert(done.hash, SkinState::Missing(Instant::now()));
                 continue;
             };
             let index = self.ring_cursor;
@@ -966,6 +1016,106 @@ impl SkinProperties {
     }
 }
 
+impl SkinProperties {
+    /// The skin last decoded for `uuid`, kept after the player left the tab list: servers add
+    /// an NPC to the list, spawn it and remove the entry again, and the real client keeps the
+    /// skin it looked up for the entity.
+    fn last(&self, uuid: u128) -> Option<&ParsedSkin> {
+        self.parsed.get(&uuid)
+    }
+}
+
+/// The local player's skin from the Mojang profile of the signed-in account, for when the
+/// server's Player Info does not carry one (offline-mode servers, singleplayer, proxies).
+#[derive(Default)]
+struct OwnProfile {
+    uuid: Option<u128>,
+    parsed: Option<ParsedSkin>,
+    pending: Option<Receiver<Option<ParsedSkin>>>,
+}
+
+fn fetch_own_profile(uuid: u128) -> Option<ParsedSkin> {
+    // Mojang accounts have random (version 4) ids; offline and dev ids are version 3, and the
+    // profile server knows nothing about them.
+    if (uuid >> 76) & 0xf != 4 {
+        return None;
+    }
+    let id = format!("{uuid:032x}");
+    let value = Auth::new(Endpoints::default())
+        .and_then(|auth| auth.profile_textures(&id))
+        .map_err(|error| log::debug!("cannot read the own profile: {error}"))
+        .ok()
+        .flatten()?;
+    let textures = parse_textures(&value)?;
+    Some(ParsedSkin {
+        value,
+        model: textures.model,
+        cape_url: textures.cape_url,
+        url: textures.skin_url,
+    })
+}
+
+impl OwnProfile {
+    /// Names the local player; the profile is fetched once, in the background.
+    fn set(&mut self, uuid: u128, fetch: impl FnOnce(u128) -> Option<ParsedSkin> + Send + 'static) {
+        if self.uuid == Some(uuid) {
+            return;
+        }
+        *self = Self {
+            uuid: Some(uuid),
+            ..Self::default()
+        };
+        let (sender, receiver) = channel();
+        let spawned = std::thread::Builder::new()
+            .name("mako-v774-profile".into())
+            .spawn(move || {
+                let _ = sender.send(fetch(uuid));
+            });
+        if spawned.is_ok() {
+            self.pending = Some(receiver);
+        }
+    }
+
+    fn get(&mut self, uuid: u128) -> Option<&ParsedSkin> {
+        if self.uuid != Some(uuid) {
+            return None;
+        }
+        if let Some(receiver) = &self.pending {
+            match receiver.try_recv() {
+                Ok(parsed) => {
+                    self.parsed = parsed;
+                    self.pending = None;
+                }
+                Err(TryRecvError::Disconnected) => self.pending = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        self.parsed.as_ref()
+    }
+}
+
+/// The decoded skin of a player: from the tab list entry's `textures` property, else the one
+/// seen last, else (for the local player) the account's profile.
+fn player_skin_of<'a>(
+    skins: &'a mut SkinProperties,
+    own: &'a mut OwnProfile,
+    world: &World,
+    uuid: u128,
+) -> Option<&'a ParsedSkin> {
+    let listed = world
+        .players
+        .get(uuid)
+        .map(|info| info.properties.as_slice())
+        .filter(|props| props.iter().any(|p| p.name == "textures"));
+    if let Some(props) = listed {
+        return skins.get(uuid, props);
+    }
+    if skins.parsed.contains_key(&uuid) {
+        return skins.last(uuid);
+    }
+    own.get(uuid)
+}
+
 /// A map in an item frame, drawn after the entities by the map module.
 pub struct FrameMap {
     pub matrix: Mat4,
@@ -1008,6 +1158,9 @@ pub struct EntitiesV774Client {
     pub motions: Motions,
     textures: EntityTextures,
     skins: SkinProperties,
+    worn_heads: worn_head::WornHeads,
+    scale_attribute: Option<i32>,
+    own_profile: OwnProfile,
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
@@ -1023,6 +1176,7 @@ pub struct EntitiesV774Client {
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
     lighting: LightingState,
+    display_motion: crate::v774_displays::Interpolator,
 }
 
 struct LightingState(mako_render::Lighting);
@@ -1095,6 +1249,11 @@ impl EntitiesV774Client {
 
     /// The places loyalty tridents started back since the last call, to play
     /// the return sound.
+    /// The particles arrows left since the last call.
+    pub fn drain_arrow_trails(&mut self) -> std::vec::Drain<'_, projectiles::Trail> {
+        self.projectiles.drain_trails()
+    }
+
     pub fn drain_return_sounds(&mut self) -> std::vec::Drain<'_, [f64; 3]> {
         self.projectiles.drain_return_sounds()
     }
@@ -1121,6 +1280,7 @@ impl EntitiesV774Client {
             self.own.active = false;
             return;
         };
+        self.own_profile.set(view.uuid, fetch_own_profile);
         if !self.own.active || self.own.id != view.id {
             self.own.store.clear();
             self.own.motions.clear();
@@ -1215,6 +1375,16 @@ impl EntitiesV774Client {
         }
     }
 
+    /// Gives `name` a texture cell now and returns where its icon starts on the sheet.
+    pub fn item_icon_origin(
+        &mut self,
+        name: &str,
+        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+    ) -> Option<(u32, u32)> {
+        self.dropped.ensure(name, bake);
+        self.dropped.icon_origin(name)
+    }
+
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.dropped.drain_uploads()
     }
@@ -1235,19 +1405,223 @@ impl EntitiesV774Client {
         self.hanging.drain_uploads()
     }
 
+    /// Rebuilds `mesh` as the player the inventory shows: the own skin and the armour in menu
+    /// slots 5 to 8, posed by `look` and placed by `matrix` (the GUI transform without its
+    /// translation). The mesh is kept between frames, so call this only when something changed.
+    pub fn fill_inventory_player(
+        &mut self,
+        world: &World,
+        uuid: u128,
+        look: mako_render::player_model::InventoryLook,
+        matrix: Mat4,
+        mesh: &mut EntityMeshV774,
+    ) {
+        mesh.clear();
+        let (slot, skin_model) = self.own_skin(world, uuid);
+        let name = if skin_model == SkinModel::Slim {
+            "minecraft:player_slim"
+        } else {
+            "minecraft:player"
+        };
+        let Some(model) = mob_model(name) else {
+            return;
+        };
+        let pose = MobPose {
+            body_yaw: look.body_yaw,
+            head_yaw: look.head_yaw,
+            head_pitch: look.head_pitch,
+            ..MobPose::default()
+        };
+        model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
+        let place = |quads: &mut Vec<mako_render::v774::MobQuad>| {
+            for quad in quads {
+                for corner in &mut quad.corners {
+                    *corner = matrix.transform_point3(*corner);
+                }
+            }
+        };
+        place(&mut self.quads);
+        mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
+        for piece in ArmourPiece::ALL {
+            let menu = match piece {
+                ArmourPiece::Head => 5,
+                ArmourPiece::Chest => 6,
+                ArmourPiece::Legs => 7,
+                ArmourPiece::Feet => 8,
+            };
+            let Some(stack) = world
+                .inventory
+                .player_slots
+                .get(menu)
+                .filter(|stack| !stack.is_empty())
+            else {
+                continue;
+            };
+            let Some(worn) = world
+                .item_name(stack.item_id)
+                .and_then(|item| armour::worn(item, stack, piece))
+            else {
+                continue;
+            };
+            let mats = &self.part_mats.0;
+            if !model.armour_quads(mats, piece, 0.0, &mut self.armour_quads) {
+                break;
+            }
+            place(&mut self.armour_quads);
+            mesh.push_tinted(
+                &self.armour_quads,
+                false,
+                worn.cell,
+                ARMOUR_TEX_SIZE,
+                1.0,
+                false,
+                worn.tint,
+            );
+            if let Some(overlay) = worn.overlay {
+                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
+                place(&mut self.armour_quads);
+                mesh.push(
+                    &self.armour_quads,
+                    false,
+                    overlay,
+                    ARMOUR_TEX_SIZE,
+                    1.0,
+                    false,
+                );
+            }
+        }
+        let held = world
+            .inventory
+            .player_slots
+            .get(36 + usize::from(world.inventory.held_slot).min(8))
+            .filter(|stack| !stack.is_empty())
+            .and_then(|stack| world.item_name(stack.item_id));
+        if let (Some(item), Some(part)) = (held, model.part_index("right_arm")) {
+            let arm = matrix * self.part_mats.0[part];
+            self.dropped.draw_held(item, arm, false, 1.0, mesh);
+        }
+    }
+
     /// The texture cell and arm model of the local player's skin: the
     /// downloaded skin once it is ready, the default Steve or Alex until then.
     pub fn own_skin(&mut self, world: &World, uuid: u128) -> (u16, SkinModel) {
-        let parsed = world
-            .players
-            .get(uuid)
-            .and_then(|info| self.skins.get(uuid, &info.properties));
+        self.own_profile.set(uuid, fetch_own_profile);
+        let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, uuid);
         let model = parsed.map_or(SkinModel::Classic, |p| p.model);
         let url = parsed.and_then(|p| p.url.as_deref());
         match url.and_then(|url| self.textures.skin_slot(url)) {
             Some(slot) => (slot, model),
             None => (default_slot(uuid), default_skin_model(uuid)),
         }
+    }
+
+    /// Draws what the entity wears in its head slot that is not armour: a skull (a player head
+    /// with the skin of its profile) or an item with its `head` display.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_worn_head(
+        &mut self,
+        world: &World,
+        entity: &mako_world_v774::Entity,
+        part: usize,
+        brightness: f32,
+        hurt: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(stack) = entity
+            .equipment
+            .get(&worn_head::HEAD)
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+        let Some(item) = world.item_name(stack.item_id) else {
+            return;
+        };
+        if armour::worn(item, stack, ArmourPiece::Head).is_some() {
+            return;
+        }
+        let matrix = self.part_mats.0[part];
+        let Some(kind) = worn_head::HeadKind::of_item(item) else {
+            if worn_head::is_item_head(item) {
+                self.dropped.draw_worn(item, matrix, brightness, mesh);
+            }
+            return;
+        };
+        let Some((slot, tex)) = self.skull_cell(kind, entity.uuid, Some(stack)) else {
+            return;
+        };
+        self.worn_heads
+            .draw(kind, matrix, slot, tex, brightness, hurt, mesh);
+    }
+
+    /// The texture cell and its size for the skull `kind`; a player head takes the skin of the
+    /// profile in `stack` (cached under `owner`).
+    fn skull_cell(
+        &mut self,
+        kind: worn_head::HeadKind,
+        owner: u128,
+        stack: Option<&Slot>,
+    ) -> Option<(u16, [u32; 2])> {
+        Some(match kind {
+            worn_head::HeadKind::Dragon => (dragon_slot(), [256, 256]),
+            worn_head::HeadKind::Player => match stack {
+                Some(stack) => (self.profile_skin_slot(owner, stack), [64, 64]),
+                None => (steve_slot(), [64, 64]),
+            },
+            other => {
+                let model = other.mob().and_then(mob_model)?;
+                (mob_base_slot(Self::model_index(model)), model.tex_size)
+            }
+        })
+    }
+
+    /// Draws a skull item (`kind`) placed by `matrix`, with the skin of `stack`'s profile.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_skull_item(
+        &mut self,
+        kind: worn_head::HeadKind,
+        matrix: Mat4,
+        owner: u128,
+        stack: Option<&Slot>,
+        brightness: f32,
+        framed: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        if let Some((slot, tex)) = self.skull_cell(kind, owner, stack) {
+            self.worn_heads
+                .draw_item(kind, matrix, slot, tex, brightness, framed, mesh);
+        }
+    }
+
+    /// The texture cell of a player head's profile: its skin once loaded, a default skin named
+    /// by the profile's texture patch, else Steve.
+    fn profile_skin_slot(&mut self, wearer: u128, stack: &Slot) -> u16 {
+        let profile = stack.added.iter().find_map(|component| match component {
+            DataComponent::Profile(profile) => Some(profile),
+            _ => None,
+        });
+        let Some(profile) = profile else {
+            return steve_slot();
+        };
+        let props = match &profile.profile {
+            ProfileKind::Partial { properties, .. } | ProfileKind::Complete { properties, .. } => {
+                properties.as_slice()
+            }
+        };
+        // Cached under an id of its own: the wearer's own skin has the id `wearer`.
+        let parsed = self.skins.get(wearer ^ HEAD_PROFILE_KEY, props);
+        if let Some(slot) = parsed
+            .and_then(|parsed| parsed.url.as_deref())
+            .and_then(|url| self.textures.skin_slot(url))
+        {
+            return slot;
+        }
+        profile
+            .skin_patch
+            .body
+            .as_deref()
+            .and_then(default_skin_index_of)
+            .map_or_else(steve_slot, default_skin_slot)
     }
 
     /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
@@ -1260,6 +1634,11 @@ impl EntitiesV774Client {
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
+        self.light_levels(sky, block)
+    }
+
+    /// Brightness and tint for the given sky and block light levels (see [`Self::light_at`]).
+    fn light_levels(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
         let lighting = self.lighting.0;
         let mut day = lighting;
         day.sun = 1.0;
@@ -1282,6 +1661,25 @@ impl EntitiesV774Client {
 
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         self.light_at(world, pos, 1.0).0
+    }
+
+    /// Names the network id of the `minecraft:scale` attribute (see `LocalPlayer::scale_attribute_id`).
+    pub fn set_scale_attribute(&mut self, id: Option<i32>) {
+        self.scale_attribute = id;
+    }
+
+    /// The value of the entity's `minecraft:scale` attribute, 1 when it has none; kept inside
+    /// the attribute's range of 0.0625 to 16.
+    fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
+        let value = self
+            .scale_attribute
+            .and_then(|id| entity.attributes.get(&id))
+            .map_or(1.0, |attribute| attribute.value());
+        if value.is_finite() {
+            value.clamp(0.0625, 16.0) as f32
+        } else {
+            1.0
+        }
     }
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
@@ -1342,11 +1740,13 @@ impl EntitiesV774Client {
         let camera = scene.camera;
         mesh.clear();
         self.frame_maps.clear();
+        self.display_motion.advance(scene.dt);
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
-            mako_world_v774::motion_rules(
+            mako_world_v774::motion_rules_for(
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
+                entity,
             )
         });
         let dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1421,6 +1821,13 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
+            if let Some(kind) = display::kind_of(name) {
+                // Text displays are drawn with the labels (`v774_displays`).
+                if kind != display::Kind::Text {
+                    self.draw_display(scene, entity, kind, origin, max_distance, mesh);
+                }
+                continue;
+            }
             if let Some(kind) = hanging::kind_of(name) {
                 let (absolute, age) = if kind == Kind::Orb {
                     match self.motions.sample(entity.id) {
@@ -1473,7 +1880,21 @@ impl EntitiesV774Client {
                         } else if let Some(item) =
                             stack.and_then(|stack| world.item_name(stack.item_id))
                         {
-                            self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                            if let Some((skull, _)) = self.dropped.skull(item) {
+                                if let Some(placed) = self.dropped.skull_framed(item, matrix) {
+                                    self.draw_skull_item(
+                                        skull,
+                                        placed,
+                                        entity.uuid,
+                                        stack,
+                                        brightness,
+                                        true,
+                                        mesh,
+                                    );
+                                }
+                            } else {
+                                self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                            }
                         }
                     }
                     Kind::Orb => {
@@ -1511,6 +1932,13 @@ impl EntitiesV774Client {
                     mount_pose.position[1] + height - passive::rider_drop(name),
                     mount_pose.position[2] + yaw.cos() * forward,
                 ];
+                // A rider keeps its own body yaw but cannot turn further than `RIDER_YAW_LIMIT` from
+                // its mount: real 1.21.11 frames show a NoAI villager (yaw 0) on a mount facing the
+                // camera (yaw 180) seen from the side, and on a mount at 90 degrees still at yaw 0.
+                let mut turn =
+                    (pose.body_yaw - mount_pose.body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+                turn = turn.clamp(-RIDER_YAW_LIMIT, RIDER_YAW_LIMIT);
+                pose.body_yaw = mount_pose.body_yaw + turn;
             }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
@@ -1540,6 +1968,74 @@ impl EntitiesV774Client {
         }
     }
 
+    /// Draws a block or item display: its model under the entity's position, billboard,
+    /// interpolated transformation and (items) display context.
+    fn draw_display(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::Entity,
+        kind: display::Kind,
+        origin: DVec3,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let world = scene.world;
+        let camera = scene.camera;
+        let base = display::base(entity);
+        let absolute = DVec3::from_array(entity.position);
+        let position = (absolute - origin).as_vec3();
+        let reach = (64.0 * base.view_range.clamp(0.0, 64.0)).min(max_distance);
+        if position.distance_squared(camera.eye_offset()) > reach * reach {
+            return;
+        }
+        let current = self.display_motion.current(entity.id, &base);
+        let brightness = match base.brightness {
+            Some((block, sky)) => self.light_levels(sky, block).0,
+            None => self.brightness(world, absolute.as_vec3()),
+        };
+        let pose = Mat4::from_translation(position)
+            * crate::v774_displays::billboard_rotation(
+                base.billboard,
+                entity.yaw,
+                entity.pitch,
+                camera.forward(),
+            )
+            * crate::v774_displays::transform_matrix(&current);
+        match kind {
+            display::Kind::Block => {
+                if let Some(state) = display::block_state(entity) {
+                    self.dropped.draw_state(state, pose, brightness, mesh);
+                }
+            }
+            display::Kind::Item => {
+                if let Some((stack, context)) = display::item(entity)
+                    && let Some(name) = world.item_name(stack.item_id)
+                {
+                    // An item model's front is its -Z side, which a display turns to its +Z
+                    // (measured: swords and apples came out mirrored without this turn).
+                    let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
+                    if let Some((skull, _)) = self.dropped.skull(name) {
+                        if let Some(matrix) = self.dropped.skull_displayed(name, context, pose) {
+                            self.draw_skull_item(
+                                skull,
+                                matrix,
+                                entity.uuid,
+                                Some(stack),
+                                brightness,
+                                context == 8,
+                                mesh,
+                            );
+                        }
+                    } else {
+                        self.dropped
+                            .draw_display_item(name, context, pose, brightness, mesh);
+                    }
+                }
+            }
+            display::Kind::Text => {}
+        }
+    }
+
     /// The local player's model, where the camera's player stands, in third person.
     fn draw_own(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
         let mut own = std::mem::take(&mut self.own);
@@ -1551,7 +2047,10 @@ impl EntitiesV774Client {
         if let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.motions.sample(own.id))
         {
             if let Some(yaw) = own.ride_yaw {
+                // The head keeps looking where the player looks, the body turns with the boat.
+                let look = pose.body_yaw + pose.head_yaw;
                 pose.body_yaw = yaw;
+                pose.head_yaw = (look - yaw + 180.0).rem_euclid(360.0) - 180.0;
             }
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();
@@ -1623,7 +2122,25 @@ impl EntitiesV774Client {
                     age: pose.age,
                     brightness,
                 };
-                self.dropped.draw(item, &look, mesh);
+                if let Some((kind, _)) = self.dropped.skull(item) {
+                    for copy in 0..5 {
+                        let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
+                            break;
+                        };
+                        self.draw_skull_item(
+                            kind,
+                            matrix,
+                            entity.uuid,
+                            Some(stack),
+                            brightness,
+                            false,
+                            mesh,
+                        );
+                    }
+                } else {
+                    self.dropped.draw(item, &look, mesh);
+                }
+                push_shadow(dropped::shadow_radius(stack.count), position, mesh);
             }
             return;
         }
@@ -1647,10 +2164,7 @@ impl EntitiesV774Client {
         let mut cape_resource: Option<String> = None;
         let mut elytra_resource: Option<String> = None;
         let (slot, tex_size) = if model.name == "minecraft:player" {
-            let parsed = world
-                .players
-                .get(entity.uuid)
-                .and_then(|info| self.skins.get(entity.uuid, &info.properties));
+            let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
             let downloaded = parsed
                 .as_ref()
                 .and_then(|parsed| parsed.url.as_deref())
@@ -1767,6 +2281,9 @@ impl EntitiesV774Client {
         } else {
             stand_scale
         };
+        // The `minecraft:scale` attribute grows or shrinks every living entity (the server's
+        // `/attribute ... minecraft:scale`), a plain model scale about its feet.
+        let scale = scale * self.attribute_scale(entity);
         let upside_down = upside_down(world, entity, name);
         let flip = if upside_down {
             crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
@@ -1982,32 +2499,10 @@ impl EntitiesV774Client {
                 );
             }
         }
-        let radius = shadow_radius(name, baby, slime_size);
-        if radius > 0.0 {
-            let centre = position + Vec3::Y * 0.01;
-            let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
-            let quad = mako_render::v774::MobQuad {
-                corners: [
-                    centre + x + z,
-                    centre - x + z,
-                    centre - x - z,
-                    centre + x - z,
-                ],
-                uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
-                normal: Vec3::Y,
-                part: "shadow",
-                overlay: false,
-                translucent: false,
-            };
-            mesh.push(
-                &[quad],
-                false,
-                shadow_slot(),
-                [SHADOW_SIZE, SHADOW_SIZE],
-                1.0,
-                false,
-            );
+        if let Some(part) = model.part_index("head") {
+            self.draw_worn_head(world, entity, part, brightness, pose.hurt, mesh);
         }
+        push_shadow(shadow_radius(name, baby, slime_size), position, mesh);
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
@@ -2016,7 +2511,27 @@ impl EntitiesV774Client {
         for (item, arm, left) in [(hands[0], "right_arm", false), (hands[1], "left_arm", true)] {
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
                 let matrix = self.part_mats.0[part];
-                self.dropped.draw_held(item, matrix, left, brightness, mesh);
+                if let Some((kind, _)) = self.dropped.skull(item) {
+                    if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
+                        let hand = if left {
+                            dropped::OFF_HAND
+                        } else {
+                            dropped::MAIN_HAND
+                        };
+                        let stack = entity.equipment.get(&hand);
+                        self.draw_skull_item(
+                            kind,
+                            placed,
+                            entity.uuid,
+                            stack,
+                            brightness,
+                            false,
+                            mesh,
+                        );
+                    }
+                } else {
+                    self.dropped.draw_held(item, matrix, left, brightness, mesh);
+                }
             }
         }
     }
@@ -2481,7 +2996,9 @@ mod tests {
                     frame_turned: false,
                     third_person: ItemDisplay::default(),
                     first_person: ItemDisplay::default(),
+                    head: ItemDisplay::default(),
                 },
+                special: None,
                 first_person_left: None,
                 atlas: Image {
                     width: HELD_ATLAS,
@@ -2524,8 +3041,8 @@ mod tests {
         client.fill(&scene(&world, &camera), &mut mesh);
         assert_eq!(
             mesh.quad_count(),
-            3,
-            "twenty items are drawn as three copies"
+            4,
+            "twenty items are drawn as three copies and a shadow"
         );
         client.prepare_items(&world, [0.0, 64.0, 0.0], 64.0, &mut sprite_for);
         assert_eq!(client.drain_item_uploads().count(), 0, "baked only once");
@@ -2599,6 +3116,77 @@ mod tests {
         );
         client.advance_projectiles(0.05, &world, &OpenAir, local);
         assert!(client.projectiles.sample(1).is_none());
+    }
+
+    #[test]
+    fn arrows_leave_the_trails_the_real_client_showed() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::metadata::EntityDataValue;
+
+        // `1.21.11-arrow-particles`: a tipped arrow sheds two effect particles a tick in the air
+        // and one on every fifth tick it sits stuck, from the first; a
+        // critical arrow throws four crit particles a tick.
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[Registry {
+                id: "minecraft:entity_type".into(),
+                entries: vec![RegistryEntry {
+                    id: "minecraft:arrow".into(),
+                    data: None,
+                }],
+            }],
+            &[],
+        )
+        .expect("valid registry");
+        world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+        let arrow = world.entities.get_mut(1).expect("spawned");
+        arrow.metadata.insert(11, EntityDataValue::Int(-13_374_465));
+        arrow.metadata.insert(8, EntityDataValue::Byte(1));
+        let mut client = EntitiesV774Client::default();
+        let local = (99, [0.0, 65.62, 0.0]);
+        client.advance_projectiles(0.0, &world, &OpenAir, local);
+        for _ in 0..3 {
+            client.advance_projectiles(0.05, &world, &OpenAir, local);
+        }
+        let trails: Vec<_> = client.drain_arrow_trails().collect();
+        let crits = trails
+            .iter()
+            .filter(|t| matches!(t, projectiles::Trail::Crit { .. }))
+            .count();
+        let tipped: Vec<u8> = trails
+            .iter()
+            .filter_map(|t| match t {
+                projectiles::Trail::Tipped { count, colour, .. } => {
+                    assert_eq!(*colour, -13_374_465);
+                    Some(*count)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(crits, 3);
+        assert_eq!(tipped, vec![2, 2, 2]);
+        // Stuck: one particle on the first tick and the fifth after.
+        world
+            .entities
+            .get_mut(1)
+            .expect("spawned")
+            .metadata
+            .insert(10, EntityDataValue::Boolean(true));
+        let mut stuck = Vec::new();
+        for age in 4..=13 {
+            client.advance_projectiles(0.05, &world, &OpenAir, local);
+            let counts: Vec<u8> = client
+                .drain_arrow_trails()
+                .filter_map(|t| match t {
+                    projectiles::Trail::Tipped { count, .. } => Some(count),
+                    _ => None,
+                })
+                .collect();
+            if !counts.is_empty() {
+                stuck.push((age, counts));
+            }
+        }
+        assert_eq!(stuck, vec![(4, vec![1]), (9, vec![1])]);
     }
 
     #[test]
@@ -2695,6 +3283,127 @@ mod tests {
             value: base64::engine::general_purpose::STANDARD.encode(json),
             signature: None,
         }]
+    }
+
+    const SKIN_URL: &str = "http://textures.minecraft.net/texture/aa11";
+
+    fn world_with_player(uuid: u128, properties: Vec<ProfileProperty>) -> World {
+        use mako_protocol::v774::entities::clientbound::{
+            ACTION_ADD_PLAYER, PlayerInfoEntry, PlayerInfoUpdate,
+        };
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.players.apply_update(&PlayerInfoUpdate {
+            actions: ACTION_ADD_PLAYER,
+            entries: vec![PlayerInfoEntry {
+                uuid,
+                name: Some("Npc".into()),
+                properties,
+                ..Default::default()
+            }],
+        });
+        world
+    }
+
+    #[test]
+    fn an_npc_keeps_its_skin_after_the_server_removes_it_from_the_list() {
+        use mako_protocol::v774::entities::clientbound::PlayerInfoRemove;
+        let uuid = 77;
+        let mut world = world_with_player(
+            uuid,
+            textures_property(&format!(
+                r#"{{"textures":{{"SKIN":{{"url":"{SKIN_URL}","metadata":{{"model":"slim"}}}}}}}}"#
+            )),
+        );
+        let (mut skins, mut own) = (SkinProperties::default(), OwnProfile::default());
+        let listed = player_skin_of(&mut skins, &mut own, &world, uuid).expect("listed");
+        assert_eq!(listed.url.as_deref(), Some(SKIN_URL));
+        world.players.apply_remove(&PlayerInfoRemove {
+            players: vec![uuid],
+        });
+        let kept = player_skin_of(&mut skins, &mut own, &world, uuid).expect("kept");
+        assert_eq!(kept.url.as_deref(), Some(SKIN_URL));
+        assert_eq!(kept.model, SkinModel::Slim);
+        assert!(player_skin_of(&mut skins, &mut own, &world, 78).is_none());
+    }
+
+    #[test]
+    fn the_own_skin_comes_from_the_account_profile_when_the_server_gives_none() {
+        let uuid = 0x1234_5678_9abc_4def_8123_4567_89ab_cdefu128;
+        let world = world_with_player(uuid, Vec::new());
+        let (mut skins, mut own) = (SkinProperties::default(), OwnProfile::default());
+        own.set(uuid, |_| {
+            Some(ParsedSkin {
+                value: String::new(),
+                url: Some(SKIN_URL.into()),
+                cape_url: None,
+                model: SkinModel::Slim,
+            })
+        });
+        let mut found = None;
+        for _ in 0..200 {
+            found = player_skin_of(&mut skins, &mut own, &world, uuid).map(|p| p.model);
+            if found.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(found, Some(SkinModel::Slim));
+        // Other players never take the own profile.
+        assert!(player_skin_of(&mut skins, &mut own, &world, uuid + 1).is_none());
+    }
+
+    #[test]
+    fn offline_and_dev_ids_are_not_looked_up_at_mojang() {
+        assert!(fetch_own_profile(0xe6fe4328f87735aa9a4415294b77b1e6).is_none());
+    }
+
+    #[test]
+    fn a_failed_texture_is_requested_again_after_a_while() {
+        let mut textures = EntityTextures::default();
+        let hash = "aa11";
+        textures
+            .states
+            .insert(hash.into(), SkinState::Missing(Instant::now()));
+        assert!(textures.skin_slot(SKIN_URL).is_none());
+        assert!(matches!(
+            textures.states.get(hash),
+            Some(SkinState::Missing(_))
+        ));
+        let Some(old) = Instant::now().checked_sub(RETRY_AFTER * 2) else {
+            return;
+        };
+        textures.states.insert(hash.into(), SkinState::Missing(old));
+        // Cache off so the test stays off the network: the worker has no cache and the download
+        // fails by itself, but the state must have left "Missing(old)" for a new request.
+        textures.cache = None;
+        let _ = textures.skin_slot(SKIN_URL);
+        assert!(!matches!(
+            textures.states.get(hash),
+            Some(SkinState::Missing(at)) if *at == old
+        ));
+    }
+
+    #[test]
+    fn the_scale_attribute_scales_the_model_within_its_range() {
+        let mut store = mako_world_v774::EntityStore::new();
+        store.spawn(&spawn(1, 1, 0, 0.0, 0.0, 0.0));
+        let mut client = EntitiesV774Client::default();
+        let scale = |client: &EntitiesV774Client, store: &mako_world_v774::EntityStore| {
+            client.attribute_scale(store.get(1).unwrap())
+        };
+        assert_eq!(scale(&client, &store), 1.0, "no attribute known");
+        client.set_scale_attribute(Some(25));
+        assert_eq!(scale(&client, &store), 1.0, "none set on the entity");
+        for (base, wanted) in [(3.0, 3.0), (0.0, 0.0625), (100.0, 16.0), (f64::NAN, 1.0)] {
+            store.get_mut(1).unwrap().attributes.insert(
+                25,
+                mako_world_v774::AttributeInstance {
+                    base,
+                    modifiers: Default::default(),
+                },
+            );
+            assert_eq!(scale(&client, &store), wanted, "{base}");
+        }
     }
 
     #[test]

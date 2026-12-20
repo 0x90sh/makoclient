@@ -650,10 +650,10 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
@@ -693,10 +693,10 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
@@ -1363,7 +1363,7 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// A rider's thigh pitch and spread, and the arm pitch added, fitted against the real frames of
 /// `1.21.11-shots-passive2/p2_rider*`.
 const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
-const RIDING_ARM: f32 = -0.6283;
+const RIDING_ARM: f32 = -0.343;
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
@@ -1575,7 +1575,7 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let swings = |i: usize| {
         matches!(
             parts[i].anim,
-            PartAnim::Arm { .. } | PartAnim::RaisedArm { .. }
+            PartAnim::Arm { .. } | PartAnim::RaisedArm { .. } | PartAnim::SkeletonArm { .. }
         )
     };
     if !swings(right) || !swings(left) {
@@ -1771,9 +1771,18 @@ impl MobModel {
             joint.pivot = Vec3::from(part.pivot);
             joint.angles = Vec3::from(part.angles);
         }
-        animate(&mut joints, self.parts, pose);
+        // A villager and a witch sit with their legs hanging: the model has no riding leg pose (real
+        // frames of villager riders on 2026-12-20: legs straight down 6.78 against 8.13 mean region
+        // diff with the legs forward).
+        let hanging_legs =
+            pose.riding && matches!(self.name, "minecraft:villager" | "minecraft:witch");
+        let walk_pose = MobPose {
+            riding: pose.riding && !hanging_legs,
+            ..*pose
+        };
+        animate(&mut joints, self.parts, &walk_pose);
         attack_swing(&mut joints, self.parts, pose);
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "dev"))]
         {
             let names = self.parts.iter().map(|p| p.name);
             let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);
@@ -2627,6 +2636,42 @@ mod tests {
             on_ground: true,
             ..MobPose::default()
         }
+    }
+
+    #[test]
+    fn a_skeleton_swings_its_free_arm() {
+        let model = mob_model("minecraft:skeleton").unwrap();
+        let arm_x = |swing: f32| {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                swing,
+                swing_off_hand: true,
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            quads
+                .iter()
+                .filter(|q| q.part == "left_arm")
+                .map(|q| q.corners[0].z)
+                .sum::<f32>()
+        };
+        assert!((arm_x(0.5) - arm_x(0.0)).abs() > 0.05);
+    }
+
+    #[test]
+    fn a_swing_lowers_held_out_zombie_arms() {
+        let model = mob_model("minecraft:drowned").unwrap();
+        let arm_x = |swing: f32| {
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            let pose = MobPose { swing, ..pose() };
+            animate(&mut joints, model.parts, &pose);
+            joints[model.part_index("right_arm").unwrap()].angles.x
+        };
+        assert!(arm_x(0.5) > arm_x(0.0) + 0.7);
     }
 
     #[test]

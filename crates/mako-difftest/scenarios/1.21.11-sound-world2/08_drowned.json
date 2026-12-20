@@ -1,0 +1,73 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    6
+   ],
+   "to": [
+    2,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    7
+   ],
+   "to": [
+    1,
+    6,
+    9
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]",
+  "gamerule random_tick_speed 3",
+  "difficulty normal"
+ ],
+ "name": "drowned",
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:zombie 0 4 8 {DrownedConversionTime:30,InWaterTime:700}",
+    "summon minecraft:husk 1 4 8 {DrownedConversionTime:30,InWaterTime:700}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": ""
+  }
+ ]
+}

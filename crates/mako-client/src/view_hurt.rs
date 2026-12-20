@@ -99,6 +99,22 @@ mod tests {
         }
     }
 
+    /// The dying roll on real frames (`1.21.11-shots-death`, Oracle run 50545196401, 854x480, a frame
+    /// k ticks after `kill @p`; the horizon's slope fitted over the frame, one pixel is about 0.14
+    /// degrees). The recorded frame k shows death time k - 1; only frames after the 10 ticks of hurt
+    /// roll are compared.
+    #[test]
+    fn death_roll_matches_measured_frames() {
+        let measured = [(12, 2.07), (16, 2.94), (20, 3.62), (24, 4.12)];
+        for (k, degrees) in measured {
+            let ours = roll_degrees(0, k - 1, 0.0).abs();
+            assert!(
+                (ours - degrees).abs() < 0.25,
+                "frame {k}: ours {ours}, real {degrees}"
+            );
+        }
+    }
+
     #[test]
     fn death_roll_grows_towards_forty_degrees() {
         let first = roll_degrees(0, 1, 0.0);

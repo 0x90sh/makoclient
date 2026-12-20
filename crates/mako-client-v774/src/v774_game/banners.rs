@@ -266,8 +266,8 @@ fn tint(image: &mut Image, color: u32) {
     for y in 0..CLOTH.1 {
         for x in 0..CLOTH.0 {
             let at = ((y * TEXTURE + x) * 4) as usize;
-            for c in 0..3 {
-                image.rgba[at + c] = (u32::from(image.rgba[at + c]) * tint[c] / 255) as u8;
+            for (c, factor) in tint.iter().enumerate() {
+                image.rgba[at + c] = (u32::from(image.rgba[at + c]) * factor / 255) as u8;
             }
         }
     }
@@ -286,8 +286,8 @@ fn blend(image: &mut Image, pattern: &Image, color: u32) {
             if alpha == 0 {
                 continue;
             }
-            for c in 0..3 {
-                let top = u32::from(pattern.rgba[at + c]) * tint[c] / 255;
+            for (c, factor) in tint.iter().enumerate() {
+                let top = u32::from(pattern.rgba[at + c]) * factor / 255;
                 let below = u32::from(image.rgba[at + c]);
                 image.rgba[at + c] = ((top * alpha + below * (255 - alpha)) / 255) as u8;
             }

@@ -343,7 +343,7 @@ impl PModel {
         animate(&mut joints, self.parts, pose, look);
         self.state_pose(&mut joints, look);
         self.apply_fit(&mut joints, look);
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "dev"))]
         {
             let state = if look.sitting {
                 "sit"
@@ -850,6 +850,344 @@ const POSE_FIT: &[(&str, &str, &str, [Option<f32>; 6])] = &[
         "sit",
         "leg_back_left",
         [None, None, Some(0.500), None, None, None],
+    ),
+    // Second pass 2026-12-19 on the aligned frames, with all three views of each mob.
+    (
+        "bat",
+        "hang",
+        "body",
+        [None, Some(-0.397), Some(1.399), Some(-0.066), None, None],
+    ),
+    (
+        "bat",
+        "hang",
+        "head",
+        [None, Some(-2.042), None, None, None, None],
+    ),
+    (
+        "bat",
+        "hang",
+        "right_wing",
+        [None, Some(0.624), Some(0.594), None, Some(-0.547), None],
+    ),
+    (
+        "bat",
+        "hang",
+        "left_wing",
+        [None, Some(0.624), Some(0.594), None, Some(-0.547), None],
+    ),
+    (
+        "bat",
+        "hang",
+        "right_wing_tip",
+        [
+            None,
+            Some(1.660),
+            Some(0.951),
+            Some(0.187),
+            None,
+            Some(-0.418),
+        ],
+    ),
+    (
+        "bat",
+        "hang",
+        "left_wing_tip",
+        [
+            None,
+            Some(1.660),
+            Some(0.951),
+            Some(0.187),
+            None,
+            Some(-0.418),
+        ],
+    ),
+    (
+        "bat",
+        "hang",
+        "feet",
+        [None, None, None, Some(-0.029), None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "body",
+        [None, Some(3.410), Some(1.411), Some(0.121), None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "head",
+        [None, Some(0.590), Some(-0.093), Some(-0.212), None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "left_hind_leg",
+        [None, Some(0.531), Some(0.750), None, None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "right_hind_leg",
+        [None, Some(0.531), Some(0.750), None, None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "left_front_leg",
+        [None, Some(2.741), Some(-1.414), None, None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "right_front_leg",
+        [None, Some(2.741), Some(-1.414), None, None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "hump",
+        [None, Some(1.650), None, Some(0.681), None, None],
+    ),
+    (
+        "camel",
+        "sit",
+        "tail",
+        [None, None, Some(-0.897), Some(-0.208), None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "tail1",
+        [None, Some(0.348), Some(0.756), Some(-0.230), None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "tail2",
+        [None, Some(-0.265), Some(-0.530), None, None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "back_left_leg",
+        [None, Some(-0.322), Some(-0.448), Some(0.036), None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "back_right_leg",
+        [None, Some(-0.322), Some(-0.448), Some(0.036), None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "front_left_leg",
+        [None, Some(1.844), Some(-1.117), Some(-0.111), None, None],
+    ),
+    (
+        "cat",
+        "sit",
+        "front_right_leg",
+        [None, Some(1.844), Some(-1.117), Some(-0.111), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "body",
+        [None, Some(-0.567), Some(0.048), Some(-0.104), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "head",
+        [None, None, Some(0.103), Some(0.059), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "tail",
+        [
+            Some(-0.044),
+            Some(0.521),
+            Some(0.432),
+            Some(-0.832),
+            None,
+            None,
+        ],
+    ),
+    (
+        "fox",
+        "sit",
+        "right_hind_leg",
+        [None, Some(0.327), Some(0.312), Some(0.266), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "left_hind_leg",
+        [None, Some(0.327), Some(0.312), Some(0.266), None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "right_front_leg",
+        [None, Some(0.178), Some(-0.951), None, None, None],
+    ),
+    (
+        "fox",
+        "sit",
+        "left_front_leg",
+        [None, Some(0.178), Some(-0.951), None, None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "body",
+        [None, Some(0.550), Some(-0.750), None, None, Some(0.091)],
+    ),
+    (
+        "fox",
+        "sleep",
+        "head",
+        [
+            Some(2.472),
+            Some(3.753),
+            Some(0.863),
+            Some(0.123),
+            None,
+            Some(-0.450),
+        ],
+    ),
+    (
+        "fox",
+        "sleep",
+        "tail",
+        [
+            None,
+            Some(-2.137),
+            Some(-1.479),
+            Some(-0.830),
+            Some(0.151),
+            Some(-0.785),
+        ],
+    ),
+    (
+        "fox",
+        "sleep",
+        "right_hind_leg",
+        [None, Some(1.683), Some(2.740), None, None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "left_hind_leg",
+        [None, Some(1.683), Some(2.740), None, None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "right_front_leg",
+        [None, Some(2.037), Some(2.781), Some(0.247), None, None],
+    ),
+    (
+        "fox",
+        "sleep",
+        "left_front_leg",
+        [None, Some(2.037), Some(2.781), Some(0.247), None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "body",
+        [None, Some(-0.068), None, None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "head",
+        [None, Some(-1.170), None, Some(-0.154), None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "tail",
+        [None, None, None, Some(0.117), None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "left_wing",
+        [
+            None,
+            Some(1.481),
+            Some(1.224),
+            Some(0.692),
+            None,
+            Some(-0.129),
+        ],
+    ),
+    (
+        "parrot",
+        "sit",
+        "right_wing",
+        [
+            None,
+            Some(1.481),
+            Some(1.224),
+            Some(0.692),
+            None,
+            Some(-0.129),
+        ],
+    ),
+    (
+        "parrot",
+        "sit",
+        "left_leg",
+        [None, Some(0.465), Some(0.347), None, None, None],
+    ),
+    (
+        "parrot",
+        "sit",
+        "right_leg",
+        [None, Some(0.465), Some(0.347), None, None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "head",
+        [None, None, Some(0.560), Some(0.038), None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "tail",
+        [None, Some(-0.596), None, Some(-0.325), None, Some(-0.202)],
+    ),
+    (
+        "wolf",
+        "sit",
+        "leg_back_right",
+        [None, Some(-0.383), Some(-0.842), Some(-0.060), None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "leg_back_left",
+        [None, Some(-0.383), Some(-0.842), Some(-0.060), None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "leg_front_right",
+        [None, Some(0.329), None, Some(0.168), None, None],
+    ),
+    (
+        "wolf",
+        "sit",
+        "leg_front_left",
+        [None, Some(0.329), None, Some(0.168), None, None],
     ),
 ];
 
@@ -1573,23 +1911,25 @@ fn glow_squid_layers(_: &Look, out: &mut Layers) {
 
 // net: snow_golem.png
 const SNOW_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0])];
-const SNOW_UPPER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 12.0])];
-const SNOW_LOWER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0])];
+// Measured against the real frames (`p3_shape` snow golem): the middle section is the 10 wide one and the
+// bottom the 12 wide one, and the whole model is drawn at 0.844 of its box size.
+const SNOW_UPPER: [Cube; 1] = [c([0.0, 16.0], [-5.0, -10.0, -5.0], [10.0, 10.0, 10.0])];
+const SNOW_LOWER: [Cube; 1] = [c([0.0, 36.0], [-6.0, -12.0, -6.0], [12.0, 12.0, 12.0])];
 const SNOW_ARM: [Cube; 1] = [c([32.0, 0.0], [-1.0, 0.0, -1.0], [12.0, 2.0, 2.0])];
 
 // The pumpkin is a block drawn 0.625 times its size on the head: six flat 16 x 16 planes of the
 // block textures, scaled to 10 pixels.
 const PUMPKIN_PLANE: [Cube; 1] = [c([0.0, 0.0], [-8.0, -8.0, -8.0], [16.0, 16.0, 0.0])];
-const PUMPKIN_SCALE: f32 = 0.625;
-const PUMPKIN_PIVOT: [f32; 3] = [0.0, -5.5, 0.0];
+const PUMPKIN_SCALE: f32 = 0.74;
+const PUMPKIN_PIVOT: [f32; 3] = [0.0, -6.5, 0.0];
 
 static SNOW_PARTS: [PPart; 10] = [
-    pp("head", &SNOW_HEAD, [0.0, 2.0, 0.0]).look(),
-    pp("upper_body", &SNOW_UPPER, [0.0, 14.0, 0.0]),
-    pp("lower_body", &SNOW_LOWER, [0.0, 24.0, 0.0]),
-    pp("left_arm", &SNOW_ARM, [5.0, 6.0, 0.0]).rot(0.0, 0.0, 1.0),
-    pp("right_arm", &SNOW_ARM, [-5.0, 6.0, 0.0]).rot(0.0, PI, -1.0),
-    pp("pumpkin_front", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+    pp("head", &SNOW_HEAD, [0.0, 0.13, 0.0]).look(),
+    pp("upper_body", &SNOW_UPPER, [0.0, 10.88, 0.0]),
+    pp("lower_body", &SNOW_LOWER, [0.0, 22.76, 0.0]),
+    pp("left_arm", &SNOW_ARM, [5.0, 4.5, 0.0]).rot(0.0, 0.0, 0.72),
+    pp("right_arm", &SNOW_ARM, [-3.47, 4.31, 0.0]).rot(0.0, PI, -1.35),
+    pp("pumpkin_front", &PUMPKIN_PLANE, [0.0, -6.5, 0.7])
         .of(0)
         .scaled(PUMPKIN_SCALE)
         .mask(STATE_A),
@@ -1598,7 +1938,7 @@ static SNOW_PARTS: [PPart; 10] = [
         .rot(0.0, PI, 0.0)
         .scaled(PUMPKIN_SCALE)
         .mask(DECOR),
-    pp("pumpkin_left", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+    pp("pumpkin_left", &PUMPKIN_PLANE, [0.64, -6.5, 0.0])
         .of(0)
         .rot(0.0, HALF_PI, 0.0)
         .scaled(PUMPKIN_SCALE)
@@ -1608,7 +1948,7 @@ static SNOW_PARTS: [PPart; 10] = [
         .rot(0.0, -HALF_PI, 0.0)
         .scaled(PUMPKIN_SCALE)
         .mask(DECOR),
-    pp("pumpkin_top", &PUMPKIN_PLANE, PUMPKIN_PIVOT)
+    pp("pumpkin_top", &PUMPKIN_PLANE, [0.0, -6.15, 0.0])
         .of(0)
         .rot(HALF_PI, 0.0, 0.0)
         .scaled(PUMPKIN_SCALE)
@@ -1675,7 +2015,7 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
     model("minecraft:wolf", 1.0, &WOLF_PARTS_P, wolf_layers, 0.5).with_baby(Baby::Quad),
     model(
         "minecraft:snow_golem",
-        1.0,
+        0.844,
         &SNOW_PARTS,
         snow_golem_layers,
         0.5,

@@ -36,6 +36,19 @@
     12
    ],
    "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    8,
+    -6
+   ],
+   "to": [
+    12,
+    8,
+    12
+   ],
+   "state": "minecraft:sea_lantern"
   }
  ],
  "events": [

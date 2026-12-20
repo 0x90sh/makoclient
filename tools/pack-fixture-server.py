@@ -19,7 +19,7 @@ root as working directory), then play with one empty chunk. "config" lists event
 configuration, "script" events sent "at" milliseconds after the player position, "end" is the
 run time in milliseconds. An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
-{"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null} or
+{"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
 {"kind": "disconnect", "text"}. The same file drives the oracle (PackSession), whose "steps"
 (tick since the world appeared; open, press, probe, shot) are ignored here.
 """
@@ -210,6 +210,9 @@ def event_frame(event, play, url, sha1):
     if kind == "pop":
         body = bytes([0]) if event.get("id") is None else bytes([1]) + uuid_of(event["id"])
         return frame(0x4E if play else 0x08, body)
+    if kind == "raw":
+        # A packet of the play state by id and body, for chat fixtures (`tools/gen-chat-scenarios.py`).
+        return frame(event["id"], bytes.fromhex(event["hex"]))
     if kind == "disconnect":
         return frame(0x20 if play else 0x02, text_nbt(event.get("text", "pack fixture done")))
     raise ValueError(kind)
@@ -310,7 +313,9 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
     login = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     login += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
     login += varint(dimension_index) + string("minecraft:overworld") + struct.pack(">q", 0)
-    login += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63) + b"\x01"
+    login += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63)
+    # The Login packet ends with the server's enforces-secure-chat flag (default on).
+    login += b"\x01" if scenario.get("enforce_secure_chat", True) else b"\x00"
     sock.sendall(frame(0x30, login))
     sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
     sock.sendall(frame(0x5C, varint(0) + varint(0)))

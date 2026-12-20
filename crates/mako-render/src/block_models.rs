@@ -187,6 +187,7 @@ impl ModelSet {
             frame_turned: false,
             third_person: mako_assets::ItemDisplay::default(),
             first_person: mako_assets::ItemDisplay::default(),
+            head: mako_assets::ItemDisplay::default(),
         }
     }
 

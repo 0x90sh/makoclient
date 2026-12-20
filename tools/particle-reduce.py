@@ -47,7 +47,8 @@ NEW = {
 KEEP |= NEW
 TRACKS = 5
 # The types of the fourth pass keep fewer tracks and ticks (the fixture would grow by megabytes).
-LATE = set(NEW)
+# More tracks for the ones fitted in the sixth pass.
+LATE = set(NEW) - {"cherry_leaves", "pale_oak_leaves", "tinted_leaves", "dust_plume", "firefly", "falling_water"}
 TRACK_TICKS = 40
 
 
@@ -146,7 +147,17 @@ def reduce_grid(trace, scenario, out):
             "count": len(mine),
             # The other classes the command's particles gave birth to (lava leaves smoke).
             "children": {c: n for c, n in classes.items() if c != main and n >= 20},
+            # The born state of those children, with the tick they appeared in and where.
+            "child_born": {
+                c: [
+                    born(e["full"]) | {"first": e["first"] - t0, "pos": [r(e["full"]["x"], 5), r(e["full"]["y"], 5), r(e["full"]["z"], 5)]}
+                    for e in entries if e["full"]["class"].split(".")[-1] == c
+                ][:100]
+                for c, n in classes.items() if c != main and n >= 20
+            },
             "born": [born(e["full"]) for e in mine],
+            # The tick (counted from the recording's first) each of them first showed.
+            "first": [e["first"] - t0 for e in mine],
             "tracks": tracks,
         }
 
@@ -246,6 +257,45 @@ def reduce_events(src, out):
         }
 
 
+def reduce_world(path, out, name):
+    """Particles a world event gave birth to (bubble columns, a landing in water, a fishing bobber):
+    for every class its births per tick, the born state of up to 100 and a few tracks."""
+    ticks = load(path)
+    t0 = ticks[0]["tick"]
+    uids = OrderedDict()
+    for t in ticks:
+        for p in t.get("particles", []):
+            u = p["uid"]
+            if u not in uids:
+                uids[u] = {"first": t["tick"] - t0, "full": p, "track": []}
+            uids[u]["track"].append(p)
+    classes = OrderedDict()
+    for e in uids.values():
+        if e["first"] < 2:
+            continue
+        classes.setdefault(e["full"]["class"].split(".")[-1], []).append(e)
+    res = OrderedDict()
+    for cls, es in classes.items():
+        res[cls] = {
+            "count": len(es),
+            "births": [e["first"] for e in es][:400],
+            "born": [born(e["full"]) | {"pos": [r(e["full"]["x"], 5), r(e["full"]["y"], 5), r(e["full"]["z"], 5)]} for e in es[:100]],
+            "tracks": [
+                {
+                    "born": born(e["full"]),
+                    "ticks": [
+                        [p["age"], r(p["x"], 6), r(p["y"], 6), r(p["z"], 6), r(p["xd"], 7), r(p["yd"], 7), r(p["zd"], 7),
+                         p.get("sprite", "").replace("minecraft:", ""), r(p.get("rCol", 1.0), 4), r(p.get("gCol", 1.0), 4),
+                         r(p.get("bCol", 1.0), 4), r(p.get("alpha", 1.0), 4)]
+                        for p in e["track"][:40]
+                    ],
+                }
+                for e in es[:4]
+            ],
+        }
+    out[name] = res
+
+
 def main():
     src = Path(sys.argv[1])
     dst = Path(sys.argv[2])
@@ -259,6 +309,7 @@ def main():
         ("19_packet_more_d.json", "packet_more_d.json"),
         ("20_packet_more_e.json", "packet_more_e.json"),
         ("21_packet_more_f.json", "packet_more_f.json"),
+        ("23_water_grid.json", "packet_water.json"),
     ]:
         scenario = json.load(open(SCEN / number))
         if (src / trace).exists():
@@ -269,8 +320,12 @@ def main():
             reduce_walk(src / trace, walks, name)
     events = OrderedDict()
     reduce_events(src, events)
+    worlds = OrderedDict()
+    for trace in ("bubble_blocks", "water_land", "fishing_cast", "ambient_blocks"):
+        if (src / f"{trace}.json").exists():
+            reduce_world(src / f"{trace}.json", worlds, trace)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    json.dump({"types": out, "walks": walks, "events": events}, open(dst, "w"), separators=(",", ":"))
+    json.dump({"types": out, "walks": walks, "events": events, "worlds": worlds}, open(dst, "w"), separators=(",", ":"))
     print(len(out), "labels,", dst.stat().st_size, "bytes")
 
 

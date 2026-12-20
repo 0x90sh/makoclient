@@ -233,6 +233,7 @@ mod tests {
             frame_turned: false,
             third_person: ItemDisplay::default(),
             first_person: ItemDisplay::default(),
+            head: ItemDisplay::default(),
         };
         let mut out = Vec::new();
         held_quads(Mat4::IDENTITY, &held, 108.0, Mat3::IDENTITY, &mut out);

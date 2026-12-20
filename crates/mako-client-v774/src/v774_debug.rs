@@ -10,7 +10,7 @@ use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
 
 const TEXT_SIZE: f32 = 8.0;
 const MARGIN: f32 = 2.0;
-const TEXT_COLOR: u32 = 0xe0e0e0;
+const TEXT_COLOR: u32 = 0xdddddd;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
 pub const VERSION: &str = "Minecraft 1.21.11 (Mako Client)";
@@ -40,6 +40,9 @@ pub struct Snapshot {
     pub target: Option<Target>,
     /// The graphics adapter and the window, for the right column.
     pub gpu: Option<GpuInfo>,
+    /// The integrated server's average tick time in ms and the packets per second the client sent
+    /// and received; `None` when the game is not on its own server.
+    pub server: Option<(f32, (u32, u32))>,
     /// Window pixels per GUI pixel.
     pub gui_scale: f32,
     /// `<cores>x <model>` of the processor, when known.
@@ -148,17 +151,19 @@ pub fn build(snapshot: &Snapshot) -> Lines {
         ),
         String::new(),
         format!(" {}-clouds B: {}", snapshot.clouds, snapshot.biome_blend),
+        // Row 3 is the real client's `Filtering:` line; there is no such filtering mode here.
+        String::new(),
         String::new(),
     ];
-    if let Some((used, total)) = snapshot.memory {
-        left.push(format!(
-            "Mem: {}% {used}/{total}MB",
-            used * 100 / total.max(1)
-        ));
-        left.push(String::new());
-    }
+    // Row 5 memory; rows 6 and 7 are the JVM's allocation rate and allocated lines, which have no
+    // equivalent in a Rust process, so they stay empty and keep the rows below where the real
+    // client has them.
+    left.push(snapshot.memory.map_or_else(String::new, |(used, total)| {
+        format!("Mem: {}% {used}/{total}MB", used * 100 / total.max(1))
+    }));
+    left.extend([String::new(), String::new(), String::new()]);
     left.extend([
-        format!("XYZ: {x:.3} / {y:.3} / {z:.3}"),
+        format!("XYZ: {x:.3} / {y:.5} / {z:.3}"),
         format!("Block: {} {} {}", block[0], block[1], block[2]),
         chunk_line(block),
         format!(
@@ -176,9 +181,16 @@ pub fn build(snapshot: &Snapshot) -> Lines {
         "To edit: press [F3+F6]".to_string(),
     ]);
     let mut right = vec![(VERSION.to_string(), TEXT_COLOR)];
-    if snapshot.cpu.is_some() || snapshot.gpu.is_some() {
+    // Rows: 1 blank, 2 the server, 3 blank, 4 the runtime line the real client fills with its Java
+    // version (left out here: there is no Java), then CPU on row 5.
+    if snapshot.cpu.is_some() || snapshot.gpu.is_some() || snapshot.server.is_some() {
         right.push((String::new(), TEXT_COLOR));
-        right.push((String::new(), TEXT_COLOR));
+        right.push((
+            snapshot.server.map_or_else(String::new, |(ms, (tx, rx))| {
+                format!("Integrated server @ {ms:.1}/50.0 ms, {tx} tx, {rx} rx")
+            }),
+            TEXT_COLOR,
+        ));
         right.push((String::new(), TEXT_COLOR));
         right.push((String::new(), TEXT_COLOR));
     }
@@ -209,6 +221,11 @@ pub struct FpsCounter {
     shown: u32,
     /// Resident and total memory in MB, read once a second.
     memory: Option<(u64, u64)>,
+    /// Packets sent and received since the second began, and over the last full second.
+    tx: std::cell::Cell<u32>,
+    rx: std::cell::Cell<u32>,
+    tx_shown: u32,
+    rx_shown: u32,
 }
 
 /// This process's resident memory and the machine's total, in MB (Linux; `None` elsewhere).
@@ -239,6 +256,8 @@ impl FpsCounter {
             self.frames = 0;
             self.elapsed = 0.0;
             self.memory = read_memory();
+            self.tx_shown = self.tx.take();
+            self.rx_shown = self.rx.take();
         }
     }
 
@@ -248,6 +267,19 @@ impl FpsCounter {
 
     pub fn memory(&self) -> Option<(u64, u64)> {
         self.memory
+    }
+
+    pub fn count_tx(&self) {
+        self.tx.set(self.tx.get() + 1);
+    }
+
+    pub fn count_rx(&self) {
+        self.rx.set(self.rx.get() + 1);
+    }
+
+    /// Packets sent and received per second.
+    pub fn packets(&self) -> (u32, u32) {
+        (self.tx_shown, self.rx_shown)
     }
 }
 
@@ -392,7 +424,7 @@ impl DebugScreen {
 
 /// Horizontal and vertical reach of an axis of the crosshair gizmo, in window pixels, measured on
 /// the real client's frames (oracle run 50532798736, scenarios `10_gz_a` to `14_gz_e`).
-const AXIS_REACH: (f32, f32) = (7.0, 4.0);
+const AXIS_REACH: (f32, f32) = (7.0, 4.5);
 
 /// The three world axes as the camera sees them, drawn at the crosshair: X red, Y green, Z blue,
 /// each a 2 pixel line with a 1 pixel black outline.
@@ -414,42 +446,78 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
     ];
     let (width, height) = ui.size();
     let px = 1.0 / snapshot.gui_scale.max(1.0);
-    let (cx, cy) = ((width / 2.0).round(), (height / 2.0).round());
-    // Drawn Z first, then Y, then X: an axis pointing at the camera hides under the others.
+    // The gizmo sits on the window's centre; its lines are 2 px thick, with a 1 px black outline
+    // along their sides but not at their ends (pixel grids of the real frames).
+    let (cx, cy) = (width / 2.0, height / 2.0);
+    // Depth tested like the real gizmo: the axis whose tip is farther from the camera is drawn
+    // first, so it hides under the fill and the wider black outline of the nearer ones (the axes
+    // only meet at the centre, so ordering whole lines equals a per pixel depth test).
     let axes = [
-        ([0.0, 0.0, 1.0], 0x8080ff),
+        ([1.0f32, 0.0, 0.0], 0xff0000),
         ([0.0, 1.0, 0.0], 0x00ff00),
-        ([1.0, 0.0, 0.0], 0xff0000),
+        ([0.0, 0.0, 1.0], 0x8080ff),
     ];
-    for pass in [0, 1] {
-        for (axis, color) in axes {
-            let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
-            let (dx, dy) = (dot(right) * AXIS_REACH.0, -dot(up) * AXIS_REACH.1);
-            let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
-            for step in 0..=steps {
-                let t = step as f32 / steps as f32;
-                let (x, y) = ((dx * t).round(), (dy * t).round());
-                if pass == 0 {
-                    ui.rect(
-                        cx + (x - 1.0) * px,
-                        cy + (y - 1.0) * px,
-                        4.0 * px,
-                        4.0 * px,
-                        rgb(0x000000),
-                        0.0,
-                    );
+    let mut lines = [(0.0f32, 0.0f32, 0.0f32, 0u32); 3];
+    for (slot, (axis, color)) in axes.into_iter().enumerate() {
+        let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+        lines[slot] = (
+            dot(forward),
+            dot(right) * AXIS_REACH.0,
+            -dot(up) * AXIS_REACH.1,
+            color,
+        );
+    }
+    // Far to near; stable for equal depths.
+    lines.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    // Axes at nearly the same depth (within 0.15 along the view direction) draw all outlines
+    // first, so one axis's outline does not cut into another's fill near the centre (real frames
+    // a to c); an axis clearly nearer than another still draws its outline over it (d and e).
+    let mut start = 0;
+    while start < lines.len() {
+        let mut end = start + 1;
+        while end < lines.len() && (lines[end - 1].0 - lines[end].0).abs() < 0.15 {
+            end += 1;
+        }
+        for pass in 0..2 {
+            for &(_, dx, dy, color) in &lines[start..end] {
+                let len = (dx * dx + dy * dy).sqrt();
+                if len < 1.0 {
+                    continue;
+                }
+                // Flat ends: the outline is wider than the line along its sides only.
+                let (width, c) = if pass == 0 {
+                    (4.0, 0x000000)
                 } else {
+                    (2.0, color)
+                };
+                if dx.abs().min(dy.abs()) < 1.0 {
+                    ui.flat_line((cx, cy), (cx + dx * px, cy + dy * px), width * px, rgb(c));
+                    continue;
+                }
+                // A slanted line is drawn the way the real client rasterises it, as a chain of
+                // 2 px squares along the axis with a 4x2 or 2x4 black block behind each.
+                let steps = dx.abs().max(dy.abs()).round() as i32;
+                let (bw, bh) = if dx.abs() >= dy.abs() {
+                    (2.0, 4.0)
+                } else {
+                    (4.0, 2.0)
+                };
+                for step in 1..steps {
+                    let t = step as f32 / steps as f32;
+                    let (x, y) = ((dx * t).round(), (dy * t).round());
+                    let (w, h) = if pass == 0 { (bw, bh) } else { (2.0, 2.0) };
                     ui.rect(
-                        cx + x * px,
-                        cy + y * px,
-                        2.0 * px,
-                        2.0 * px,
-                        rgb(color),
+                        cx + (x - w / 2.0) * px,
+                        cy + (y - h / 2.0) * px,
+                        w * px,
+                        h * px,
+                        rgb(c),
                         0.0,
                     );
                 }
             }
         }
+        start = end;
     }
 }
 
@@ -466,6 +534,7 @@ mod tests {
             biome_blend: 2,
             memory: Some((478, 3996)),
             gpu: None,
+            server: None,
             gui_scale: 2.0,
             cpu: None,
             dimension: "minecraft:overworld".into(),
@@ -485,7 +554,7 @@ mod tests {
         assert!(
             lines
                 .left
-                .contains(&"XYZ: 10.500 / 64.000 / -3.250".to_string())
+                .contains(&"XYZ: 10.500 / 64.00000 / -3.250".to_string())
         );
         assert!(lines.left.contains(&"Block: 10 64 -4".to_string()));
         assert!(

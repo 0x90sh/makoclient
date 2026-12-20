@@ -11,27 +11,27 @@
  "blocks": [
   {
    "from": [
-    -8,
+    -16,
     3,
     -6
    ],
    "to": [
-    8,
+    16,
     3,
-    20
+    30
    ],
    "state": "minecraft:stone"
   },
   {
    "from": [
-    -8,
+    -16,
     4,
     -1
    ],
    "to": [
-    8,
-    8,
-    13
+    16,
+    12,
+    30
    ],
    "state": "minecraft:air"
   }
@@ -170,42 +170,42 @@
    "tick": 760,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bat 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],BatFlags:1b}"
+    "summon minecraft:bat 0.5 6.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],BatFlags:1b}"
    ]
   },
   {
    "tick": 790,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bat 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],BatFlags:1b}"
+    "summon minecraft:bat 0.5 6.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],BatFlags:1b}"
    ]
   },
   {
    "tick": 820,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bat 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],BatFlags:1b}"
+    "summon minecraft:bat 0.5 6.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],BatFlags:1b}"
    ]
   },
   {
    "tick": 850,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bat 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],BatFlags:0b}"
+    "summon minecraft:bat 0.5 6.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],BatFlags:0b}"
    ]
   },
   {
    "tick": 880,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bat 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],BatFlags:0b}"
+    "summon minecraft:bat 0.5 6.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[90f,0f],BatFlags:0b}"
    ]
   },
   {
    "tick": 910,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:bat 0.5 4 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],BatFlags:0b}"
+    "summon minecraft:bat 0.5 6.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f],BatFlags:0b}"
    ]
   }
  ],

@@ -113,7 +113,10 @@ impl Tinter {
                 })
                 .sum::<i32>()
         };
-        (0..self.len)
+        // Slot 0 is the plain white of untinted faces: a tinted face that does not fit takes the
+        // nearest real colour, never the white that would draw a grey leaf.
+        let from = usize::from(rgb != WHITE_TINT && self.len > 1);
+        (from..self.len)
             .min_by_key(|&i| distance(self.palette[i]))
             .unwrap_or(0) as u8
     }
@@ -1126,6 +1129,19 @@ mod tests {
     }
 
     #[test]
+    fn a_full_palette_never_maps_a_tint_to_white() {
+        let mut tinter = Tinter::new();
+        for i in 0..PALETTE_SIZE as u32 - 1 {
+            // Every colour is far from the pale one asked for below.
+            tinter.intern(0x10_0000 + i);
+        }
+        assert_eq!(tinter.len, PALETTE_SIZE);
+        let near_white = tinter.intern(0xF0_F0_F0);
+        assert_ne!(near_white, 0);
+        assert_eq!(tinter.intern(WHITE_TINT), 0);
+    }
+
+    #[test]
     fn grass_takes_the_biome_colour_and_fixed_tints_ignore_it() {
         let mut world = World::new(Dimension::OVERWORLD);
         world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
@@ -1229,7 +1245,12 @@ mod tests {
             ..TerrainSettings::default()
         });
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
-        let vertices = mesh.vertices.iter().map(|v| v.unpack_model()).collect();
+        let start = (mesh.counts[PASS_OPAQUE] + mesh.counts[PASS_CUTOUT]) as usize;
+        let end = start + mesh.counts[PASS_TRANSLUCENT] as usize;
+        let vertices = mesh.vertices[start..end]
+            .iter()
+            .map(|v| v.unpack_model())
+            .collect();
         (models, vertices)
     }
 

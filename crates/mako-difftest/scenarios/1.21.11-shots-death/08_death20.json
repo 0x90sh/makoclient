@@ -1,0 +1,49 @@
+{
+ "name": "death20",
+ "hurt": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -60,
+    3,
+    -60
+   ],
+   "to": [
+    60,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 30,
+   "commands": [
+    "kill @p"
+   ]
+  },
+  {
+   "tick": 50,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 31,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ]
+}

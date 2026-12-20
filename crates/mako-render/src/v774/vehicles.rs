@@ -256,6 +256,8 @@ pub struct VehiclePose {
     pub position: Vec3,
     /// The entity's yaw in degrees.
     pub yaw: f32,
+    /// The entity's pitch in degrees: a minecart on a slope leans with it.
+    pub pitch: f32,
     /// The rowing time of the left and right paddle (radians), as the boat keeps it.
     pub rowing: [f32; 2],
     /// How far down a minecart carries its block, in sixteenths (6 unless the entity data says).
@@ -267,6 +269,7 @@ pub struct VehiclePose {
 pub fn content_matrix(pose: &VehiclePose) -> Mat4 {
     Mat4::from_translation(pose.position + Vec3::Y * 0.375)
         * Mat4::from_rotation_y((180.0 - pose.yaw).to_radians())
+        * Mat4::from_rotation_z(-pose.pitch.to_radians())
         * Mat4::from_scale(Vec3::splat(0.75))
         * Mat4::from_translation(Vec3::new(-0.5, (pose.offset - 8.0) / 16.0, 0.5))
         * Mat4::from_rotation_y(HALF_PI)
@@ -284,8 +287,11 @@ fn paddle_angles(time: f32, left: bool) -> [f32; 3] {
 pub fn pose_vehicle(model: &PModel, pose: &VehiclePose, mats: &mut [Mat4; MAX_PARTS]) {
     let cart = model.name.ends_with("minecart");
     let mut root = Mat4::from_translation(pose.position + Vec3::Y * 0.375)
-        * Mat4::from_rotation_y((180.0 - pose.yaw).to_radians())
-        * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
+        * Mat4::from_rotation_y((180.0 - pose.yaw).to_radians());
+    if cart {
+        root *= Mat4::from_rotation_z(-pose.pitch.to_radians());
+    }
+    root *= Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
     if !cart {
         root *= Mat4::from_rotation_y(HALF_PI);
     }

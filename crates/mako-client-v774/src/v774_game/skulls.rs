@@ -16,7 +16,9 @@ use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
 
-use super::entities::{EntitiesV774Client, dragon_slot, steve_slot};
+use super::entities::{
+    EntitiesV774Client, default_skin_index_of, default_skin_slot, dragon_slot, steve_slot,
+};
 
 const RANGE: f64 = 64.0;
 const TEXTURE: f32 = 64.0;
@@ -102,6 +104,11 @@ impl Skulls {
                     .and_then(profile_textures)
                     .and_then(|value| self.url(value))
                     .and_then(|url| entities.head_skin_slot(url))
+                    // A profile can also name a default skin by its texture patch.
+                    .or_else(|| {
+                        let named = entry.data.as_ref()?.get("profile")?.get("texture")?;
+                        default_skin_index_of(named.as_str()?).map(default_skin_slot)
+                    })
                     .unwrap_or_else(steve_slot)
             };
             let corner = Vec3::new(

@@ -494,6 +494,26 @@ impl Builder {
                 normal: shade,
             });
         }
+        // The surface of water also shows from below (the real client draws its back face), seen
+        // from under the water or from a third-person camera in the air next to it.
+        if is_water {
+            let up = Dir::Up.index();
+            let mut corners = LIQUID_CORNERS[up]
+                .map(|p| [p[0] * 16.0, p[1] * top, p[2] * 16.0].map(quantise_position));
+            corners.reverse();
+            let mut uvs = [[0, 0], [0, 64], [64, 64], [64, 0]];
+            uvs.reverse();
+            let shade = Dir::Up.index() as u8;
+            set.quads.push(V774Quad {
+                corners,
+                uvs,
+                tile,
+                tint_index: 0,
+                cull: shade,
+                shade,
+                normal: Dir::Down.index() as u8,
+            });
+        }
         let index = set.models.len() as u32;
         set.models.push(V774Model {
             start,
@@ -813,6 +833,30 @@ mod tests {
     }
 
     #[test]
+    fn every_leaf_block_has_its_real_tint() {
+        for biome in ["oak", "jungle", "acacia", "dark_oak", "mangrove"] {
+            assert_eq!(
+                classify_tint(&format!("{biome}_leaves")),
+                TintKind::Foliage,
+                "{biome}"
+            );
+        }
+        assert_eq!(classify_tint("birch_leaves"), TintKind::Birch);
+        assert_eq!(classify_tint("spruce_leaves"), TintKind::Spruce);
+        for plain in [
+            "cherry_leaves",
+            "pale_oak_leaves",
+            "azalea_leaves",
+            "flowering_azalea_leaves",
+        ] {
+            assert_eq!(classify_tint(plain), TintKind::None, "{plain}");
+        }
+        assert_eq!(classify_tint("vine"), TintKind::Foliage);
+        assert_eq!(classify_tint("leaf_litter"), TintKind::DryFoliage);
+        assert_eq!(classify_tint("snow"), TintKind::None);
+    }
+
+    #[test]
     fn bakes_cube_stairs_multipart_leaves_and_water() {
         let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
         let assets = sample_assets();
@@ -846,7 +890,7 @@ mod tests {
         assert!(water.is_translucent);
         assert_eq!(water.pass, PASS_TRANSLUCENT as u8);
         assert_eq!(water.tint_kind, TintKind::Water);
-        assert_eq!(set.quads(water).len(), 6);
+        assert_eq!(set.quads(water).len(), 7);
     }
 
     #[test]

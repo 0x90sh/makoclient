@@ -289,6 +289,9 @@ struct Entry {
     /// The item sets the recipe needs, the smallest set first.
     needs: Vec<Box<[i32]>>,
     fit: Fit,
+    /// What the overlay draws: the ingredient shown in each of the 3 x 3 cells (a furnace
+    /// recipe has its one ingredient first).
+    shown: [Option<i32>; 9],
     /// The server flagged it as new; cleared once the book told the server it was seen.
     highlight: bool,
 }
@@ -298,6 +301,18 @@ struct Entry {
 #[derive(Debug)]
 struct Collection {
     recipes: Vec<u32>,
+}
+
+/// The grouped-recipe popup: every selected recipe of one collection, with the clicked
+/// cell's corner it hangs from.
+#[derive(Debug)]
+struct Overlay {
+    /// The clicked cell's top left corner on screen.
+    corner: (f32, f32),
+    /// Entry indices, in the collection's order.
+    recipes: Vec<u32>,
+    /// The 3 x 3 pictures, filled by `prepare`.
+    icons: Vec<[SlotIcon; 9]>,
 }
 
 #[derive(Debug)]
@@ -352,12 +367,78 @@ pub struct RecipeBookUi {
     page_label: String,
     ghost: Option<Ghost>,
     ghost_icons: [SlotIcon; GRID_TABLE * GRID_TABLE],
+    /// The open recipe overlay of a collection with several recipes.
+    overlay: Option<Overlay>,
 }
 
 impl Default for RecipeBookUi {
     fn default() -> Self {
         Self::new()
     }
+}
+
+const OVERLAY_RIGHT: f32 = 144.0;
+const OVERLAY_BOTTOM: f32 = 139.0;
+
+/// The top left corner of overlay cell `index` on a plate at (`x`, `y`).
+fn overlay_cell(x: f32, y: f32, columns: usize, index: usize) -> (f32, f32) {
+    (
+        x + 4.0 + (index % columns) as f32 * 25.0,
+        y + 5.0 + (index / columns) as f32 * 25.0,
+    )
+}
+
+/// Draws a nine-slice sprite: corners and edges `border` pixels wide, the middle stretched.
+fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32), border: f32) {
+    let [u, v, sw, sh] = src;
+    let b = border;
+    let (mw, mh) = (w - 2.0 * b, h - 2.0 * b);
+    let (smw, smh) = (sw - 2.0 * b, sh - 2.0 * b);
+    let parts = [
+        (x, y, b, b, u, v, b, b),
+        (x + b, y, mw, b, u + b, v, smw, b),
+        (x + w - b, y, b, b, u + sw - b, v, b, b),
+        (x, y + b, b, mh, u, v + b, b, smh),
+        (x + b, y + b, mw, mh, u + b, v + b, smw, smh),
+        (x + w - b, y + b, b, mh, u + sw - b, v + b, b, smh),
+        (x, y + h - b, b, b, u, v + sh - b, b, b),
+        (x + b, y + h - b, mw, b, u + b, v + sh - b, smw, b),
+        (x + w - b, y + h - b, b, b, u + sw - b, v + sh - b, b, b),
+    ];
+    for (dx, dy, dw, dh, su, sv, sw2, sh2) in parts {
+        ui.sprite(dx, dy, dw, dh, [su, sv, sw2, sh2], rgb(WHITE));
+    }
+}
+
+/// The ingredient each cell of the overlay's 3 x 3 picture shows, top left first.
+fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<i32>; 9] {
+    let mut cells = [None; 9];
+    match display {
+        RecipeDisplay::Shaped {
+            width,
+            height,
+            ingredients,
+            ..
+        } => {
+            let (width, height) = (
+                usize::try_from(*width).unwrap_or(0),
+                usize::try_from(*height).unwrap_or(0),
+            );
+            if width <= 3 && height <= 3 {
+                for (index, ingredient) in ingredients.iter().enumerate().take(width * height) {
+                    cells[(index / width) * 3 + index % width] = shown_item(ingredient, lookups);
+                }
+            }
+        }
+        RecipeDisplay::Shapeless { ingredients, .. } => {
+            for (cell, ingredient) in cells.iter_mut().zip(ingredients) {
+                *cell = shown_item(ingredient, lookups);
+            }
+        }
+        RecipeDisplay::Furnace { ingredient, .. } => cells[0] = shown_item(ingredient, lookups),
+        _ => {}
+    }
+    cells
 }
 
 /// The ghost's stand-in for "any fuel".
@@ -430,6 +511,7 @@ impl RecipeBookUi {
             page_label: String::new(),
             ghost: None,
             ghost_icons: [SlotIcon::EMPTY; GRID_TABLE * GRID_TABLE],
+            overlay: None,
         }
     }
 
@@ -531,6 +613,7 @@ impl RecipeBookUi {
                 result,
                 needs,
                 fit,
+                shown: overlay_cells(&entry.display, lookups),
                 highlight: entry.flags & FLAG_HIGHLIGHT != 0,
             };
             match self
@@ -859,6 +942,18 @@ impl RecipeBookUi {
             };
             self.cells[index] = cell;
         }
+        if let Some(overlay) = &mut self.overlay {
+            overlay.icons.clear();
+            for &at in &overlay.recipes {
+                let mut row = [SlotIcon::EMPTY; 9];
+                for (icon, item) in row.iter_mut().zip(self.entries[at as usize].shown) {
+                    if let Some(id) = item {
+                        *icon = item_icon(id, 1, lookups, items, &mut *resolve);
+                    }
+                }
+                overlay.icons.push(row);
+            }
+        }
         for (index, icon) in self.ghost_icons.iter_mut().enumerate() {
             *icon = match &self.ghost {
                 Some(ghost) => {
@@ -981,6 +1076,19 @@ impl RecipeBookUi {
         ctx: &Ctx,
     ) -> Press {
         self.ghost = None;
+        if let Some(overlay) = self.overlay.take() {
+            // A click on one of its cells places that recipe; any click closes it.
+            if let Some(index) = self.overlay_cell_at(&overlay, point, size)
+                && let Some(&at) = overlay.recipes.get(index)
+            {
+                self.outbox.push(BookPacket::Place(PlaceRecipe {
+                    container_id,
+                    recipe: self.entries[at as usize].display_id,
+                    make_all,
+                }));
+            }
+            return Press::Handled;
+        }
         let hit = self.hit(point, size, screen);
         self.focused = self.open && hit == Some(Hit::Search);
         let Some(hit) = hit else {
@@ -1037,6 +1145,125 @@ impl RecipeBookUi {
             Hit::Search | Hit::Panel => {}
         }
         Press::Handled
+    }
+
+    /// A right click: on a cell holding several recipes it opens their overlay.
+    pub fn press_right(&mut self, point: (f32, f32), size: (f32, f32), screen: Screen) -> Press {
+        self.ghost = None;
+        if self.overlay.take().is_some() {
+            return Press::Handled;
+        }
+
+        let Some(Hit::Recipe(index)) = self.hit(point, size, screen) else {
+            return Press::Ignored;
+        };
+        let Some(&collection) = self.view.get(self.page * PAGE_SIZE + index) else {
+            return Press::Ignored;
+        };
+        let mut recipes: Vec<u32> = self.selected(collection).collect();
+        // The real overlay lists the craftable recipes first (real frames ov14 and ov22).
+        recipes.sort_by_key(|&at| !self.craftable[at as usize]);
+
+        if recipes.len() < 2 {
+            return Press::Ignored;
+        }
+        let book = book_origin(size);
+        self.overlay = Some(Overlay {
+            corner: (
+                book.0 + GRID_X + (index % COLUMNS) as f32 * CELL,
+                book.1 + GRID_Y + (index / COLUMNS) as f32 * CELL,
+            ),
+            icons: Vec::with_capacity(recipes.len()),
+            recipes,
+        });
+        self.dirty = true;
+        Press::Handled
+    }
+
+    /// The overlay's plate (x, y, width, height) and its column count. Measured on the real
+    /// frames of run 50542287596: 4 columns up to 16 recipes, 5 above; 25 pixels a cell plus an
+    /// 8 pixel frame; the plate hangs from the clicked cell and is pushed back inside the book
+    /// (right limit 144 and bottom limit 139 from the book's corner).
+    fn overlay_plate(overlay: &Overlay, size: (f32, f32)) -> ((f32, f32, f32, f32), usize) {
+        let columns = if overlay.recipes.len() <= 16 { 4 } else { 5 };
+        let rows = overlay.recipes.len().div_ceil(columns);
+        let (w, h) = (8.0 + 25.0 * columns as f32, 8.0 + 25.0 * rows as f32);
+        let book = book_origin(size);
+        let x = overlay.corner.0.min(book.0 + OVERLAY_RIGHT - w);
+        let y = overlay.corner.1.min(book.1 + OVERLAY_BOTTOM - h);
+        ((x, y, w, h), columns)
+    }
+
+    fn overlay_cell_at(
+        &self,
+        overlay: &Overlay,
+        point: (f32, f32),
+        size: (f32, f32),
+    ) -> Option<usize> {
+        let ((x, y, _, _), columns) = Self::overlay_plate(overlay, size);
+        (0..overlay.recipes.len()).find(|&index| {
+            let (cx, cy) = overlay_cell(x, y, columns, index);
+            inside(point, cx, cy, 24.0, 24.0)
+        })
+    }
+
+    /// The overlay over the book, after everything else.
+    pub fn draw_overlay(
+        &self,
+        ui: &mut Ui,
+        textures: &ContainerTextures,
+        screen: Screen,
+        mouse: (f32, f32),
+    ) {
+        let Some(overlay) = &self.overlay else {
+            return;
+        };
+        let size = ui.size();
+        let ((x, y, w, h), columns) = Self::overlay_plate(overlay, size);
+        match textures.sprite(Sprite::OverlayPlate) {
+            Some(src) => nine_slice(ui, src, (x, y, w, h), 4.0),
+            None => ui.rect(x, y, w, h, rgb(0xc6c6c6), 0.0),
+        }
+        let furnace = !matches!(screen, Screen::Inventory | Screen::Table);
+        for (index, &at) in overlay.recipes.iter().enumerate() {
+            let (cx, cy) = overlay_cell(x, y, columns, index);
+            let craftable = self.craftable[at as usize];
+            let hovered = inside(mouse, cx, cy, 24.0, 24.0);
+            let sprite = match (furnace, craftable, hovered) {
+                (false, true, false) => Sprite::CraftingOverlay,
+                (false, false, false) => Sprite::CraftingOverlayDisabled,
+                (false, true, true) => Sprite::CraftingOverlayHighlighted,
+                (false, false, true) => Sprite::CraftingOverlayDisabledHighlighted,
+                (true, true, false) => Sprite::FurnaceOverlay,
+                (true, false, false) => Sprite::FurnaceOverlayDisabled,
+                (true, true, true) => Sprite::FurnaceOverlayHighlighted,
+                (true, false, true) => Sprite::FurnaceOverlayDisabledHighlighted,
+            };
+            sprite_or_fill(ui, textures, sprite, (cx, cy), (24.0, 24.0), 0x8b8b8b);
+            let Some(icons) = overlay.icons.get(index) else {
+                continue;
+            };
+            for (cell, icon) in icons.iter().enumerate() {
+                if icon.is_empty() {
+                    continue;
+                }
+                // The crafting picture is a 3 x 3 grid of 6 pixel icons, 7 pixels apart; a
+                // furnace recipe shows its one ingredient at full size.
+                let (ix, iy, size) = if furnace {
+                    (cx + 4.0, cy + 4.0, ICON)
+                } else {
+                    (
+                        cx + 2.0 + 7.0 * (cell % 3) as f32,
+                        cy + 2.0 + 7.0 * (cell / 3) as f32,
+                        6.0,
+                    )
+                };
+                match icon.slot {
+                    Some(slot) => ui.icon(ix, iy, size, size, slot, rgb(WHITE)),
+                    None => ui.rect(ix, iy, size, size, rgb(icon.rgb), 0.0),
+                }
+            }
+        }
     }
 
     /// A key press while the search box has the focus. True when the box took it.

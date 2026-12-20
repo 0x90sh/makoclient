@@ -1,0 +1,373 @@
+{
+ "name": "matrix_doors_a",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "predict": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    -3,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -3
+   ],
+   "to": [
+    0,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_door",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   -3,
+   4,
+   -2
+  ],
+  [
+   -3,
+   5,
+   -2
+  ],
+  [
+   0,
+   5,
+   -3
+  ],
+  [
+   0,
+   6,
+   -3
+  ],
+  [
+   2,
+   4,
+   -3
+  ],
+  [
+   2,
+   5,
+   -3
+  ],
+  [
+   -3,
+   4,
+   2
+  ],
+  [
+   -3,
+   5,
+   2
+  ],
+  [
+   2,
+   4,
+   0
+  ],
+  [
+   2,
+   5,
+   0
+  ],
+  [
+   0,
+   5,
+   3
+  ],
+  [
+   0,
+   6,
+   3
+  ],
+  [
+   -3,
+   5,
+   0
+  ],
+  [
+   -3,
+   6,
+   0
+  ],
+  [
+   3,
+   5,
+   3
+  ],
+  [
+   3,
+   6,
+   3
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 130.8168,
+   "pitch": 11.8854
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 130.8168,
+   "pitch": 11.8854
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 130.8168,
+   "pitch": 11.8854
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -178.027,
+   "pitch": 11.1979
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -178.027,
+   "pitch": 11.1979
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -178.027,
+   "pitch": 11.1979
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -142.834,
+   "pitch": 11.9365
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -142.834,
+   "pitch": 11.9365
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -142.834,
+   "pitch": 11.9365
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 47.979,
+   "pitch": 15.3904
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 47.979,
+   "pitch": 15.3904
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 47.979,
+   "pitch": 15.3904
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -96.744,
+   "pitch": 25.3717
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -96.744,
+   "pitch": 25.3717
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -96.744,
+   "pitch": 25.3717
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 1.3148,
+   "pitch": 12.9929
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 1.3148,
+   "pitch": 12.9929
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 1.3148,
+   "pitch": 12.9929
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 88.1558,
+   "pitch": 12.0499
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 88.1558,
+   "pitch": 12.0499
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 88.1558,
+   "pitch": 12.0499
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -49.2065,
+   "pitch": 8.1901
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -49.2065,
+   "pitch": 8.1901
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -49.2065,
+   "pitch": 8.1901
+  }
+ ]
+}

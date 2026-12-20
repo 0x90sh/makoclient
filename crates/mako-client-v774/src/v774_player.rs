@@ -42,6 +42,7 @@ use serde_json::Value;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldUse};
+use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
 #[cfg(test)]
@@ -90,6 +91,17 @@ const EFFECT_FLAG_PARTICLES: u8 = 0x02;
 const EFFECT_INFINITE: i32 = -1;
 
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
+/// A bite of food the local player takes: the pieces it throws are made by the game, which knows
+/// the item's colours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EatCrumbs {
+    pub eye: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub count: usize,
+    pub item_id: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiveEffect {
     pub amplifier: i32,
@@ -466,11 +478,16 @@ pub struct LocalPlayer {
     steps: StepTracker,
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
+    eat_crumbs: Vec<EatCrumbs>,
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
+    /// The cells the last placement check works out for a block whose state depends on the
+    /// click (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails), as the real client
+    /// shows them at once.
+    placed_plan: RefCell<Vec<(mako_world_v774::BlockState, [i32; 3])>>,
     /// Blocks this client placed itself and shows at once, before the server answers.
     predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3], i32)>,
     block_predictions: BlockPredictions,
@@ -1031,9 +1048,11 @@ impl LocalPlayer {
             steps: StepTracker::new(),
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
+            eat_crumbs: Vec::new(),
             tick_count: 0,
             loading: false,
             placed: Cell::new(None),
+            placed_plan: RefCell::new(Vec::new()),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
             predicted_cells: Default::default(),
@@ -1410,6 +1429,18 @@ impl LocalPlayer {
         self.hand_motion.off_frame(self.tick_fraction())
     }
 
+    /// How far a drawn bow narrows the field of view: 1 at no draw, 0.85 at a full draw (20
+    /// ticks), with the square of the draw time in between. Measured on the real client's
+    /// frames (`1.21.11-shots-use` `bowd`): the picture scales by 1.024, 1.040, 1.087, 1.156 and
+    /// 1.216 at 7, 9, 13, 17 and 21 ticks of draw.
+    pub fn bow_fov_scale(&self) -> f32 {
+        if !self.item_user.is_using() || !matches!(self.active_use().action, UseAction::Bow) {
+            return 1.0;
+        }
+        let progress = ((self.item_user.use_ticks() as f32 + self.tick_fraction()) / 20.0).min(1.0);
+        1.0 - 0.15 * progress * progress
+    }
+
     /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
     /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
     /// uses (a bow, a spyglass) have no pose of their own yet.
@@ -1428,6 +1459,9 @@ impl LocalPlayer {
                 }
             }
             UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
+            UseAction::Bow => HandUse::Bow {
+                drawn: self.item_user.use_ticks() as f32 + self.tick_fraction(),
+            },
             _ => return None,
         };
         Some((self.using_offhand, kind))
@@ -1683,6 +1717,11 @@ impl LocalPlayer {
     /// The block being dug in survival and its break progress (0 to 1).
     pub fn dig_progress(&self) -> Option<(BlockPos, f32)> {
         self.interactor.dig_progress()
+    }
+
+    /// Whether a dig was started and is still going, as the real client's `isDestroying`.
+    pub fn is_destroying(&self) -> bool {
+        self.interactor.is_destroying()
     }
 
     fn eye_in_water(&self, world: &impl CollisionWorld) -> bool {
@@ -2066,6 +2105,95 @@ impl LocalPlayer {
         }
     }
 
+    /// Works out the state a directional block gets from this click with the server's own
+    /// rules (`mako_integrated_server::v774::resolve_placement`) and keeps the cells the real
+    /// client shows at once. The real client's world holds, on the tick of the click, the placed
+    /// block with the state its own placement code chose: for a rail the default shape (the
+    /// server turns it a tick later) and for a bed only the foot (the head follows with the
+    /// server's update); a door shows both halves.
+    fn plan_placement(
+        &self,
+        view: &WorldCollider<'_>,
+        hit: &BlockHit,
+        state: mako_world_v774::BlockState,
+        target: [i32; 3],
+    ) {
+        let mut plan = self.placed_plan.borrow_mut();
+        plan.clear();
+        let Some(name) = view.registry.short_name(state) else {
+            return;
+        };
+        let directional = name.ends_with("_stairs")
+            || name.ends_with("_slab")
+            || name.ends_with("_log")
+            || name.ends_with("_wood")
+            || name.ends_with("_stem")
+            || name.ends_with("_hyphae")
+            || name.ends_with("_door")
+            || name.ends_with("_bed")
+            || name.ends_with("_trapdoor")
+            || name.ends_with("_button")
+            || matches!(
+                name,
+                "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+            );
+        if !directional {
+            return;
+        }
+        let click = mako_integrated_server::v774::PlacementClick {
+            clicked: BlockPos {
+                x: hit.pos[0],
+                y: hit.pos[1],
+                z: hit.pos[2],
+            },
+            target: BlockPos {
+                x: target[0],
+                y: target[1],
+                z: target[2],
+            },
+            face: hit.face.id(),
+            cursor: [
+                hit.hit[0] - f64::from(hit.pos[0]),
+                hit.hit[1] - f64::from(hit.pos[1]),
+                hit.hit[2] - f64::from(hit.pos[2]),
+            ],
+            yaw: self.player.yaw,
+        };
+        let is_rail = matches!(
+            name,
+            "rail" | "powered_rail" | "detector_rail" | "activator_rail"
+        );
+        // A rail shows the way the player faces on that tick; joining the rails around it is
+        // the server's work (the next update turns it).
+        let placement = if is_rail {
+            mako_integrated_server::v774::resolve_placement(
+                view.registry,
+                &mut EmptyPlacementWorld,
+                state,
+                click,
+            )
+        } else {
+            mako_integrated_server::v774::resolve_placement(
+                view.registry,
+                &mut ClientPlacementWorld(view.world),
+                state,
+                click,
+            )
+        };
+        let Some(placement) = placement else {
+            return;
+        };
+        for (at, cell) in placement.cells {
+            let at = [at.x, at.y, at.z];
+            // A bed's head follows with the server's update; stairs that change shape next to a
+            // new one change at once.
+            if at != target && (name.ends_with("_bed") || is_rail) {
+                continue;
+            }
+            plan.push((cell, at));
+        }
+    }
+
     /// Whether the client predicts that placing `state` against `hit` succeeds. This is
     /// intentionally limited to facts the client itself can know: a replaceable target
     /// cell and the inside-player collision check. Directional block properties are
@@ -2127,6 +2255,7 @@ impl LocalPlayer {
                 }));
         if fits {
             self.placed.set(Some((state, [x, y, z])));
+            self.plan_placement(view, hit, state, [x, y, z]);
         }
         fits
     }
@@ -2188,10 +2317,18 @@ impl LocalPlayer {
                                     && classify_block(view.registry, state).kind
                                         == mako_physics_v774::BlockKind::Solid
                             });
+                            let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
                             if plain {
                                 self.predicted_placements.push((state, at, sequence));
                                 if let Ok(mut cells) = self.predicted_cells.lock() {
                                     cells.push(at);
+                                }
+                            } else {
+                                for (cell, at) in plan {
+                                    self.predicted_placements.push((cell, at, sequence));
+                                    if let Ok(mut cells) = self.predicted_cells.lock() {
+                                        cells.push(at);
+                                    }
                                 }
                             }
                             self.motion_sounds.push(MotionSound {
@@ -2449,6 +2586,40 @@ impl LocalPlayer {
             ticks += 1;
         }
         self.vehicle_boxes = boxes;
+        self.predict_breaks(world, out);
+    }
+
+    /// The real client breaks a block in its own world the moment it sends the packet that
+    /// breaks it (Stop Destroy Block, or Start Destroy Block for a creative or instant break)
+    /// and keeps that guess until the server acknowledges the sequence number; a refusal
+    /// puts the server's block back. The blocks that broke with the packets in `out` join the
+    /// predictions the owner of the world commits.
+    fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
+        if !out.iter().any(|packet| {
+            matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
+                if action.status == 0 || action.status == 2)
+        }) {
+            return;
+        }
+        let digging = self.dig_progress().is_some();
+        for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+            let replacement = world
+                .dig_world()
+                .and_then(|view| {
+                    let state = view.world.block(at[0], at[1], at[2])?;
+                    let info = view.registry.state(state)?;
+                    // A waterlogged block leaves its water behind.
+                    info.properties
+                        .iter()
+                        .any(|(name, value)| {
+                            name.as_ref() == "waterlogged" && value.as_ref() == "true"
+                        })
+                        .then(|| view.registry.default_state("water"))
+                        .flatten()
+                })
+                .unwrap_or(mako_world_v774::AIR);
+            self.predicted_placements.push((replacement, at, sequence));
+        }
     }
 
     fn tick(
@@ -2507,6 +2678,26 @@ impl LocalPlayer {
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
             {
+                if !held.drink {
+                    let eye = self.eye();
+                    let slot = if self.using_offhand {
+                        &self.offhand
+                    } else {
+                        &self.held
+                    };
+                    self.eat_crumbs.push(EatCrumbs {
+                        eye: [eye.x, eye.y, eye.z],
+                        yaw: self.player.yaw,
+                        pitch: self.player.pitch,
+                        // The tick the meal ends throws 16 pieces, every other bite 5.
+                        count: if held_ticks >= held.consume_ticks {
+                            16
+                        } else {
+                            5
+                        },
+                        item_id: slot.item_id,
+                    });
+                }
                 self.motion_sounds.push(MotionSound {
                     kind: MotionKind::Consume { drink: held.drink },
                     at: self.player.position,
@@ -2765,6 +2956,10 @@ impl LocalPlayer {
         self.block_predictions.acknowledge(world, sequence)
     }
 
+    pub fn drain_eat_crumbs(&mut self) -> std::vec::Drain<'_, EatCrumbs> {
+        self.eat_crumbs.drain(..)
+    }
+
     pub fn drain_motion_sounds(&mut self) -> std::vec::Drain<'_, MotionSound> {
         self.motion_sounds.drain(..)
     }
@@ -2979,6 +3174,24 @@ impl BlockPredictions {
             changed.push(entry.at);
         }
         changed
+    }
+}
+
+/// The world the client has drawn, seen by the placement rules.
+struct ClientPlacementWorld<'a>(&'a World);
+
+impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_> {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
+        self.0.block(x, y, z)
+    }
+}
+
+/// A world of air, for the rules that only look at the click.
+struct EmptyPlacementWorld;
+
+impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
+    fn block(&mut self, _x: i32, _y: i32, _z: i32) -> Option<mako_world_v774::BlockState> {
+        Some(mako_world_v774::AIR)
     }
 }
 
@@ -3301,6 +3514,36 @@ mod tests {
         );
         assert_eq!(kinds(&out), ["steer"]);
         assert_eq!(local.controlled_vehicle().map(|v| v.1[0]), Some(3.5));
+    }
+
+    #[test]
+    fn a_grounded_camels_dash_starts_the_fifty_four_tick_rest() {
+        let (mut local, _) = joined();
+        let mut camel = horse_mount(true);
+        camel.name = "minecraft:camel";
+        if let Some(drive) = &mut camel.drive {
+            drive.kind = MountKind::Camel;
+            drive.seat = MountKind::Camel.seat("minecraft:camel");
+        }
+        local.update_mount(Some(camel));
+        let mut out = Vec::new();
+        let held = Input {
+            jump: true,
+            ..Input::default()
+        };
+        for _ in 0..10 {
+            local.advance(TICK_SECONDS, held, &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
+        // Let go: the charge goes out, the camel dashes on its next tick and rests.
+        for _ in 0..3 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(true));
+        for _ in 0..60 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
     }
 
     #[test]

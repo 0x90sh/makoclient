@@ -1,0 +1,198 @@
+{
+ "name": "compass_yaw",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set noon",
+    "setworldspawn 0 4 20"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -180.0,
+   "screenshot": "y180"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -165.0,
+   "screenshot": "y195"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -150.0,
+   "screenshot": "y210"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -135.0,
+   "screenshot": "y225"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -120.0,
+   "screenshot": "y240"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -105.0,
+   "screenshot": "y255"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "screenshot": "y270"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -75.0,
+   "screenshot": "y285"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -60.0,
+   "screenshot": "y300"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -45.0,
+   "screenshot": "y315"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -30.0,
+   "screenshot": "y330"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -15.0,
+   "screenshot": "y345"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "y000"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 15.0,
+   "screenshot": "y015"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 30.0,
+   "screenshot": "y030"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 45.0,
+   "screenshot": "y045"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 60.0,
+   "screenshot": "y060"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 75.0,
+   "screenshot": "y075"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 90.0,
+   "screenshot": "y090"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 105.0,
+   "screenshot": "y105"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 120.0,
+   "screenshot": "y120"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 135.0,
+   "screenshot": "y135"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 150.0,
+   "screenshot": "y150"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 165.0,
+   "screenshot": "y165"
+  }
+ ]
+}

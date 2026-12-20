@@ -16,6 +16,7 @@ pub use mako_client_base::{
 };
 
 pub mod v774_advancements;
+pub mod v774_ambient;
 pub mod v774_bob;
 pub mod v774_book;
 pub mod v774_chat;
@@ -27,6 +28,8 @@ pub mod v774_creative;
 pub mod v774_death;
 pub mod v774_debug;
 pub mod v774_dialog;
+pub mod v774_displays;
+pub mod v774_dynamic_icons;
 pub mod v774_effect_colors;
 pub mod v774_effects;
 pub mod v774_game;

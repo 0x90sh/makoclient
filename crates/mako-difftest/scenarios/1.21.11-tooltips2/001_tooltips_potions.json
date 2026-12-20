@@ -1,0 +1,167 @@
+{
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "tooltips": true,
+ "name": "tooltips_potions",
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:speed\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 5,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:slowness\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:haste\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 11,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:mining_fatigue\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:strength\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 17,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:instant_health\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:instant_damage\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 23,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:jump_boost\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 26,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:nausea\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 29,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:regeneration\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 32,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:resistance\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 35,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:fire_resistance\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 38,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:water_breathing\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 41,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:invisibility\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 44,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:blindness\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 47,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:night_vision\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 50,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:hunger\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 53,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:weakness\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 56,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:poison\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 59,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:wither\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 62,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:health_boost\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 65,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:absorption\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 68,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:saturation\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 71,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:glowing\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 74,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:levitation\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 77,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:luck\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 80,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:unluck\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 83,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:slow_falling\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 86,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:conduit_power\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 89,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:dolphins_grace\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 92,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:hero_of_the_village\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 95,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:darkness\",amplifier:0,duration:1200}]}]"
+  },
+  {
+   "tick": 98,
+   "command": "give @a minecraft:potion[potion_contents={custom_effects:[{id:\"minecraft:infested\",amplifier:0,duration:1200}]}]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 126,
+   "keys": ""
+  }
+ ]
+}

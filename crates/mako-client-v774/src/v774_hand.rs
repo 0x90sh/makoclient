@@ -46,6 +46,18 @@ impl Swing {
 }
 
 /// The shield as a raised one is another model.
+const BOW: &str = "minecraft:bow";
+/// The stage models of a drawn bow: the item definition switches at 0.65 and 0.9 of a second of
+/// use (13 and 18 ticks).
+fn bow_stage(drawn: f32) -> &'static str {
+    if drawn >= 18.0 {
+        "minecraft:bow_pulling_2"
+    } else if drawn >= 13.0 {
+        "minecraft:bow_pulling_1"
+    } else {
+        "minecraft:bow_pulling_0"
+    }
+}
 const SHIELD: &str = "minecraft:shield";
 const SHIELD_RAISED: &str = "minecraft:shield_blocking";
 
@@ -216,6 +228,10 @@ impl Hand {
         // A raised shield is a different model from a carried one.
         let item = match item {
             Some(SHIELD) if using == Some(HandUse::Block) => Some(SHIELD_RAISED),
+            Some(BOW) => match using {
+                Some(HandUse::Bow { drawn }) => Some(bow_stage(drawn)),
+                _ => Some(BOW),
+            },
             other => other,
         };
         if let Some(name) = item
@@ -293,7 +309,9 @@ mod tests {
                 frame_turned: false,
                 third_person: ItemDisplay::default(),
                 first_person: ItemDisplay::default(),
+                head: ItemDisplay::default(),
             },
+            special: None,
             first_person_left: None,
             atlas: Image {
                 width: HELD_ATLAS,

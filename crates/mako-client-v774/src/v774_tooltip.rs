@@ -252,19 +252,51 @@ const FIREWORK_COLORS: [i32; 16] = [
     0x001d_1d21,
 ];
 
-const TROPICAL_PATTERNS: [&str; 12] = [
-    "kob",
-    "sunstreak",
-    "snooty",
-    "dasher",
-    "brinely",
-    "spotty",
+/// Pattern names by packed id (wire value): low byte 0 small shape / 1 large shape, the next
+/// byte the pattern within the shape. Names are the real client's lines for the oracle's fish.
+const TROPICAL_PATTERNS_SMALL: [&str; 6] =
+    ["kob", "sunstreak", "snooper", "dasher", "brinely", "spotty"];
+const TROPICAL_PATTERNS_LARGE: [&str; 6] = [
     "flopper",
     "stripey",
     "glitter",
     "blockfish",
     "betty",
     "clayfish",
+];
+
+fn tropical_pattern(id: i32) -> Option<&'static str> {
+    let (shape, index) = (id & 0xff, usize::try_from(id >> 8).ok()?);
+    match shape {
+        0 => TROPICAL_PATTERNS_SMALL.get(index).copied(),
+        1 => TROPICAL_PATTERNS_LARGE.get(index).copied(),
+        _ => None,
+    }
+}
+
+const TROPICAL_PREDEFINED: [(&str, &str, &str); 22] = [
+    ("stripey", "orange", "gray"),
+    ("flopper", "gray", "gray"),
+    ("flopper", "gray", "blue"),
+    ("clayfish", "white", "gray"),
+    ("sunstreak", "blue", "gray"),
+    ("kob", "orange", "white"),
+    ("spotty", "pink", "light_blue"),
+    ("blockfish", "purple", "yellow"),
+    ("clayfish", "white", "red"),
+    ("spotty", "white", "yellow"),
+    ("glitter", "white", "gray"),
+    ("clayfish", "white", "orange"),
+    ("dasher", "cyan", "pink"),
+    ("brinely", "lime", "light_blue"),
+    ("betty", "red", "white"),
+    ("snooper", "gray", "red"),
+    ("blockfish", "red", "white"),
+    ("flopper", "white", "yellow"),
+    ("kob", "red", "white"),
+    ("sunstreak", "gray", "white"),
+    ("dasher", "cyan", "yellow"),
+    ("flopper", "yellow", "yellow"),
 ];
 
 const ATTRIBUTE_SLOTS: [&str; 11] = [
@@ -322,8 +354,49 @@ fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] {
     }
 }
 
+/// The colour of a potion: its custom colour, else the effects' colours averaged by amplifier + 1
+/// (Minecraft Wiki, Potion; no effects is the water colour 0x385DC6).
+pub fn potion_color(
+    contents: &mako_protocol::v774::slot::PotionContents,
+    lookups: &RegistryLookups,
+) -> u32 {
+    const WATER: u32 = 0x385dc6;
+    if let Some(color) = contents.custom_color {
+        return color as u32 & 0xff_ffff;
+    }
+    let (mut sum, mut weight) = ([0u32; 3], 0u32);
+    let mut add = |name: &str, amplifier: i32| {
+        let color = crate::v774_effect_colors::effect_color(&format!("minecraft:{name}"));
+        let w = (amplifier + 1).max(1) as u32;
+        sum[0] += w * ((color >> 16) & 0xff);
+        sum[1] += w * ((color >> 8) & 0xff);
+        sum[2] += w * (color & 0xff);
+        weight += w;
+    };
+    if let Some(base) = contents
+        .potion_id
+        .and_then(|id| lookups.name(POTION_REGISTRY, id))
+    {
+        for (effect, _, amplifier) in potion_effects(base.trim_start_matches("minecraft:")) {
+            add(effect, *amplifier);
+        }
+    }
+    for custom in &contents.custom_effects {
+        if let Some(effect) = lookups.name(EFFECT_REGISTRY, custom.id) {
+            add(
+                effect.trim_start_matches("minecraft:"),
+                custom.details.amplifier,
+            );
+        }
+    }
+    if weight == 0 {
+        return WATER;
+    }
+    (sum[0] / weight) << 16 | (sum[1] / weight) << 8 | (sum[2] / weight)
+}
+
 fn effect_is_instant(path: &str) -> bool {
-    matches!(path, "instant_health" | "instant_damage" | "saturation")
+    matches!(path, "instant_health" | "instant_damage")
 }
 
 fn effect_is_harmful(path: &str) -> bool {
@@ -361,6 +434,8 @@ fn effect_modifier(path: &str) -> Option<(&'static str, f64, i32)> {
         "absorption" => ("max_absorption", 4.0, 0),
         "luck" => ("luck", 1.0, 0),
         "unluck" => ("luck", -1.0, 0),
+        "invisibility" => ("waypoint_transmit_range", -1.0, 2),
+        "jump_boost" => ("safe_fall_distance", 1.0, 0),
         _ => return None,
     })
 }
@@ -415,7 +490,7 @@ fn effect_line(
         text.push(' ');
         text.push_str(&tr(lang, &format!("potion.potency.{amplifier}")));
     }
-    if !effect_is_instant(path) {
+    if !(effect_is_instant(path) && ticks == 1) {
         let shown = if ticks < 0 {
             tr(lang, "effect.duration.infinite")
         } else {
@@ -868,6 +943,19 @@ pub fn lines(
                         tr(lang, "item.minecraft.crossbow.projectile"),
                         item_text(stack, lookups, items, lang)
                     )));
+                    // A loaded firework rocket lists its flight and stars, indented (real client).
+                    for c in &stack.added {
+                        if let DataComponent::Fireworks(fireworks) = c {
+                            out.push(gray(format!(
+                                "  {} {}",
+                                tr(lang, "item.minecraft.firework_rocket.flight"),
+                                fireworks.flight_duration
+                            )));
+                            for explosion in &fireworks.explosions {
+                                explosion_lines(explosion, "    ", lang, &mut out);
+                            }
+                        }
+                    }
                 }
             }
             DataComponent::Instrument(instrument) => {
@@ -1048,10 +1136,29 @@ fn tropical_fish_lines(slot: &Slot, lang: &Lang, out: &mut Vec<TooltipLine>) {
             .and_then(|i| DYES.get(i))
             .map(|dye| tr(lang, &format!("color.minecraft.{dye}")))
     };
-    if let Some(pattern) = pattern
-        .and_then(|id| usize::try_from(id).ok())
-        .and_then(|id| TROPICAL_PATTERNS.get(id))
+    let pattern_name = pattern.and_then(tropical_pattern);
+    let color_name = |id: Option<i32>| {
+        id.and_then(|id| usize::try_from(id).ok())
+            .and_then(|i| DYES.get(i))
+    };
+    // The 22 fish the game names: one line with that name, nothing else (real 1.21.11 client).
+    if let (Some(pattern), Some(base), Some(over)) =
+        (pattern_name, color_name(base), color_name(pattern_color))
+        && let Some(index) = TROPICAL_PREDEFINED
+            .iter()
+            .position(|known| *known == (pattern, *base, *over))
     {
+        out.push(TooltipLine {
+            text: tr(
+                lang,
+                &format!("entity.minecraft.tropical_fish.predefined.{index}"),
+            ),
+            color: GRAY,
+            italic: true,
+        });
+        return;
+    }
+    if let Some(pattern) = pattern_name {
         out.push(TooltipLine {
             text: tr(
                 lang,
@@ -1323,6 +1430,17 @@ mod tests {
 
     #[test]
     fn lines_match_the_real_clients_tooltips() {
+        check_trace(&["1.21.11-components", "components_give.json"], 20, 60);
+    }
+
+    #[test]
+    fn more_stacks_match_the_real_clients_tooltips() {
+        check_trace(&["1.21.11-tooltips2", "tooltips_potions.json"], 30, 60);
+        check_trace(&["1.21.11-tooltips2", "tooltips_misc.json"], 20, 60);
+    }
+
+    /// Checks the stacks of one trace against the lines the real client listed for them.
+    fn check_trace(trace_file: &[&str], min_stacks: usize, min_extra: usize) {
         let list: Value =
             serde_json::from_slice(&crate_file(&["1.21.11-inventory", "items.json"])).unwrap();
         let mut listing = Vec::new();
@@ -1385,6 +1503,63 @@ mod tests {
             );
         }
         lang.insert("item.unbreakable".into(), "Unbreakable".into());
+        // The jar's own strings for effects, attributes, trims, fish and containers.
+        let jar_lang: std::collections::HashMap<String, String> =
+            serde_json::from_slice(&crate_file(&["1.21.11-tooltips", "lang.json"])).unwrap();
+        for (key, text) in jar_lang {
+            lang.insert(key, text);
+        }
+        // Names of the effects, attributes, trims and fish the new traces show.
+        for effect in [
+            "speed",
+            "slowness",
+            "haste",
+            "mining_fatigue",
+            "strength",
+            "instant_health",
+            "instant_damage",
+            "jump_boost",
+            "nausea",
+            "regeneration",
+            "resistance",
+            "fire_resistance",
+            "water_breathing",
+            "invisibility",
+            "blindness",
+            "night_vision",
+            "hunger",
+            "weakness",
+            "poison",
+            "wither",
+            "health_boost",
+            "absorption",
+            "saturation",
+            "glowing",
+            "levitation",
+            "luck",
+            "slow_falling",
+            "conduit_power",
+            "darkness",
+            "infested",
+        ] {
+            lang.insert(format!("effect.minecraft.{effect}"), title(effect));
+        }
+        for (key, text) in [
+            ("item.minecraft.potion.effect.empty", "Uncraftable Potion"),
+            ("effect.minecraft.unluck", "Bad Luck"),
+            ("effect.minecraft.dolphins_grace", "Dolphin's Grace"),
+            (
+                "effect.minecraft.hero_of_the_village",
+                "Hero of the Village",
+            ),
+            (
+                "attribute.name.waypoint_transmit_range",
+                "Waypoint Transmit Range",
+            ),
+            ("attribute.name.safe_fall_distance", "Safe Fall Distance"),
+        ] {
+            lang.insert(key.into(), text.into());
+        }
         for (key, text) in TOOLTIP_LANG {
             lang.insert((*key).into(), (*text).into());
         }
@@ -1428,10 +1603,14 @@ mod tests {
             &at(&[(0, "armor"), (2, "attack_damage"), (4, "attack_speed")]),
         );
         lookups.set_names("minecraft:block", &at(&[(1, "stone"), (9, "dirt")]));
-
-        let trace: Value =
-            serde_json::from_slice(&crate_file(&["1.21.11-components", "components_give.json"]))
+        let statics: std::collections::HashMap<String, Vec<String>> =
+            serde_json::from_slice(&crate_file(&["1.21.11-tooltips", "static-registries.json"]))
                 .unwrap();
+        for (registry, names) in &statics {
+            lookups.set_names(registry, names);
+        }
+
+        let trace: Value = serde_json::from_slice(&crate_file(trace_file)).unwrap();
         let ticks = trace["ticks"].as_array().unwrap();
         let mut slots = vec![Slot::default(); 46];
         for tick in ticks {
@@ -1487,8 +1666,8 @@ mod tests {
         }
         assert_eq!(name_misses, 0, "names differ");
         println!("{checked} stacks checked, {with_extra} extra lines matched");
-        assert!(checked >= 20);
-        assert!(with_extra >= 60);
+        assert!(checked >= min_stacks);
+        assert!(with_extra >= min_extra);
     }
 
     #[test]

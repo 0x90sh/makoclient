@@ -71,6 +71,8 @@ pub struct HeldModel {
     pub frame_turned: bool,
     pub third_person: ItemDisplay,
     pub first_person: ItemDisplay,
+    /// The `head` display: how the item sits on a head (a helmet slot).
+    pub head: ItemDisplay,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -420,6 +422,7 @@ impl VersionJar {
                 frame_turned: false,
                 third_person,
                 first_person,
+                head: display("head"),
             };
             return Ok(Some((ItemModel::Flat(layers), held)));
         }
@@ -450,6 +453,7 @@ impl VersionJar {
             frame_turned: false,
             third_person,
             first_person,
+            head: display("head"),
         };
         Ok(Some((
             ItemModel::Block(quads.into_iter().map(|(q, _)| q).collect()),
@@ -936,9 +940,23 @@ const MAX_DEFINITION_DEPTH: u8 = 8;
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeldSprite {
     pub model: HeldModel,
+    /// Set for items the game draws with an entity model (a skull) rather than quads of a model
+    /// file: `model` then has no quads and only its displays.
+    pub special: Option<SpecialItem>,
     pub atlas: Image,
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
+}
+
+/// An item drawn by a special renderer: what it draws and its display transforms for the contexts
+/// the baked [`HeldModel`] does not carry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpecialItem {
+    /// The special model's type, `head` or `player_head`, and for `head` its `kind` (`zombie`).
+    pub kind: String,
+    pub ground: ItemDisplay,
+    pub fixed: ItemDisplay,
+    pub gui: ItemDisplay,
 }
 
 fn without_namespace(name: &str) -> &str {
@@ -998,10 +1016,77 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if matches!(item, "shield" | "shield_blocking") {
         return bake_shield(read, item == "shield_blocking");
     }
+    // The stage models of a drawn bow: the bow's item definition picks them by use duration.
+    if matches!(item, "bow_pulling_0" | "bow_pulling_1" | "bow_pulling_2") {
+        return bake_model_v774(read, &format!("item/{item}"));
+    }
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
+    if let Some(sprite) = bake_special_head(read, &definition) {
+        return Some(sprite);
+    }
     let model = without_namespace(definition_model(&definition, 0)?).to_string();
     bake_model_v774(read, &model)
+}
+
+/// A skull item (`type: special` with a `head` or `player_head` model): no quads, the display
+/// transforms of its `base` model (`item/template_skull`, `item/dragon_head`) and the kind.
+fn bake_special_head(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    definition: &Value,
+) -> Option<HeldSprite> {
+    let node = definition.get("model")?;
+    if node.get("type")?.as_str()? != "minecraft:special" {
+        return None;
+    }
+    let drawn = node.get("model")?;
+    let kind = match without_namespace(drawn.get("type")?.as_str()?) {
+        "player_head" => "player_head".to_string(),
+        "head" => format!("head:{}", drawn.get("kind")?.as_str()?),
+        _ => return None,
+    };
+    let mut chain: Vec<Value> = Vec::new();
+    let mut next = Some(without_namespace(node.get("base")?.as_str()?).to_string());
+    while let Some(path) = next.take() {
+        if chain.len() >= MAX_PARENTS || !safe_name(&path) {
+            break;
+        }
+        let model: Value =
+            serde_json::from_slice(&read(&format!("assets/minecraft/models/{path}.json"))?).ok()?;
+        next = model
+            .get("parent")
+            .and_then(Value::as_str)
+            .map(|p| without_namespace(p).to_string());
+        chain.push(model);
+    }
+    let display = |keys: &[&str]| {
+        ItemDisplay::from_json(chain.iter().find_map(|m| {
+            let table = m.get("display")?;
+            keys.iter().find_map(|key| table.get(key))
+        }))
+    };
+    Some(HeldSprite {
+        model: HeldModel {
+            quads: Vec::new(),
+            block: true,
+            frame_turned: false,
+            third_person: display(&["thirdperson_righthand", "thirdperson"]),
+            first_person: display(&["firstperson_righthand", "firstperson"]),
+            head: display(&["head"]),
+        },
+        special: Some(SpecialItem {
+            kind,
+            ground: display(&["ground"]),
+            fixed: display(&["fixed"]),
+            gui: display(&["gui"]),
+        }),
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba: vec![0; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
+        },
+        first_person_left: None,
+    })
 }
 
 /// A model file (`block/hopper`) baked like a held item: its quads and the atlas of its textures.
@@ -1123,12 +1208,14 @@ fn bake_model_v774(
             frame_turned: false,
             third_person: display(["thirdperson_righthand", "thirdperson"]),
             first_person: display(["firstperson_righthand", "firstperson"]),
+            head: display(["head", "head"]),
         },
         atlas: Image {
             width: HELD_ATLAS,
             height: HELD_ATLAS,
             rgba,
         },
+        special: None,
         first_person_left: chain
             .iter()
             .find_map(|m| m.get("display")?.get("firstperson_lefthand"))
@@ -1183,12 +1270,14 @@ fn bake_shield(
             frame_turned: false,
             third_person: ItemDisplay::from_json(display("thirdperson_righthand")),
             first_person: ItemDisplay::from_json(display("firstperson_righthand")),
+            head: ItemDisplay::default(),
         },
         atlas: Image {
             width: HELD_ATLAS,
             height: HELD_ATLAS,
             rgba,
         },
+        special: None,
         first_person_left: display("firstperson_lefthand").map(|v| ItemDisplay::from_json(Some(v))),
     })
 }
@@ -1558,6 +1647,41 @@ mod tests {
         assert_eq!(definition_model(&cases, 0), Some("item/a"));
         let special = parse(r#"{"model":{"type":"minecraft:special","base":"item/chest"}}"#);
         assert_eq!(definition_model(&special, 0), None);
+    }
+
+    #[test]
+    fn a_skull_item_has_no_quads_but_its_kind_and_displays() {
+        let map = files(&[
+            (
+                "assets/minecraft/items/dragon_head.json",
+                r#"{"model":{"type":"minecraft:special","base":"minecraft:item/dragon_head","model":{"type":"minecraft:head","kind":"dragon"}}}"#,
+            ),
+            (
+                "assets/minecraft/items/player_head.json",
+                r#"{"model":{"type":"minecraft:special","base":"minecraft:item/template_skull","model":{"type":"minecraft:player_head"}}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/dragon_head.json",
+                r#"{"parent":"item/template_skull","display":{"gui":{"translation":[-2,2,0],"rotation":[30,45,0],"scale":[0.6,0.6,0.6]}}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/template_skull.json",
+                r#"{"display":{"gui":{"rotation":[30,45,0],"translation":[0,3,0],"scale":[1,1,1]},"ground":{"rotation":[0,0,0],"translation":[0,3,0],"scale":[0.5,0.5,0.5]},"fixed":{"rotation":[0,180,0],"translation":[0,4,0],"scale":[1,1,1]},"thirdperson_righthand":{"rotation":[45,45,0],"translation":[0,3,0],"scale":[0.5,0.5,0.5]}}}"#,
+            ),
+        ]);
+        let player = bake(&map, "minecraft:player_head").expect("a player head bakes");
+        assert!(player.model.quads.is_empty());
+        let special = player.special.expect("special");
+        assert_eq!(special.kind, "player_head");
+        assert_eq!(special.ground.scale, [0.5; 3]);
+        assert!((special.ground.translation[1] - 3.0 / 16.0).abs() < 1e-6);
+        assert_eq!(special.fixed.rotation, [0.0, 180.0, 0.0]);
+        assert_eq!(player.model.third_person.rotation, [45.0, 45.0, 0.0]);
+        // The dragon head's own model replaces the gui display and keeps the rest.
+        let dragon = bake(&map, "dragon_head").unwrap().special.unwrap();
+        assert_eq!(dragon.kind, "head:dragon");
+        assert_eq!(dragon.gui.scale, [0.6; 3]);
+        assert_eq!(dragon.ground.scale, [0.5; 3]);
     }
 
     #[test]

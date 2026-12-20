@@ -257,6 +257,36 @@ impl Ui {
         }
     }
 
+    /// A straight line with flat ends, from `from` to `to` exactly (no round caps), `width` wide.
+    pub fn flat_line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        let s = self.scale;
+        let (ax, ay, bx, by) = (from.0 * s, from.1 * s, to.0 * s, to.1 * s);
+        let (dx, dy) = (bx - ax, by - ay);
+        let length = (dx * dx + dy * dy).sqrt();
+        if width <= 0.0 || color[3] <= 0.0 || !length.is_finite() || length <= 0.0 {
+            return;
+        }
+        let (ux, uy) = (dx / length, dy / length);
+        let half = [length / 2.0, width * s / 2.0];
+        let pad = 1.0;
+        let center = ((ax + bx) / 2.0, (ay + by) / 2.0);
+        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let local = [lx * (half[0] + pad), ly * (half[1] + pad)];
+            self.vertices.push(UiVertex {
+                pos: [
+                    center.0 + local[0] * ux - local[1] * uy,
+                    center.1 + local[0] * uy + local[1] * ux,
+                ],
+                uv: [0.0, 0.0],
+                color,
+                local,
+                half,
+                shape: [0.0, 0.0],
+                clip: self.clip,
+            });
+        }
+    }
+
     pub fn quad_count(&self) -> usize {
         self.vertices.len() / 4
     }
@@ -308,6 +338,11 @@ impl Ui {
         }
         let s = self.scale;
         Some([x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s])
+    }
+
+    /// The texture coordinates of one vertex, for tests.
+    pub fn vertex_uv(&self, index: usize) -> Option<[f32; 2]> {
+        self.vertices.get(index).map(|v| v.uv)
     }
 
     /// The colour of one vertex.
@@ -761,6 +796,39 @@ impl Ui {
                 local: [lx, ly],
                 half: [0.0, 0.0],
                 shape: [0.0, 6.0],
+                clip: self.clip,
+            });
+        }
+    }
+
+    /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
+    /// game's glint strength option, 0.75 by default) scales the glint picture.
+    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, strength: f32) {
+        if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let slot = u32::from(slot);
+        let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
+        let (u0, v0) = (
+            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
+            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
+        );
+        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
+        let tint = [strength, strength, strength, 1.0];
+        for (lx, ly, u, v) in [
+            (0.0, 0.0, u0, v0),
+            (w, 0.0, u1, v0),
+            (w, h, u1, v1),
+            (0.0, h, u0, v1),
+        ] {
+            self.vertices.push(UiVertex {
+                pos: [(x + lx) * s, (y + ly) * s],
+                uv: [u, v],
+                color: tint,
+                local: [lx, ly],
+                half: [0.0, 0.0],
+                shape: [0.0, 6.3],
                 clip: self.clip,
             });
         }
@@ -2036,6 +2104,26 @@ mod tests {
         assert!(ui.vertices.iter().all(|v| v.shape == [0.0, 6.0]));
         assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
+    }
+
+    #[test]
+    fn an_icon_glint_is_one_quad_masked_by_the_icon_and_scaled_by_the_strength() {
+        let mut ui = Ui::new();
+        ui.begin(100, 100, 2.0);
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5, 0.75);
+        assert_eq!(ui.vertices.len(), 4);
+        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
+        assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
+        assert!(
+            ui.vertices
+                .iter()
+                .all(|v| v.color == [0.75, 0.75, 0.75, 1.0])
+        );
+        ui.begin(100, 100, 2.0);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, 0.0);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, f32::NAN);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX, 0.75);
+        assert!(ui.vertices.is_empty());
     }
 
     #[test]

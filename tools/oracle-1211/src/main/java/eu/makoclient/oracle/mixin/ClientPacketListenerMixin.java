@@ -3,6 +3,7 @@ package eu.makoclient.oracle.mixin;
 import eu.makoclient.oracle.Oracle;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
@@ -20,6 +21,9 @@ import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
@@ -128,6 +132,21 @@ public abstract class ClientPacketListenerMixin {
 		Oracle.get().receivedEntity("move_entity", packet);
 	}
 
+	@Inject(method = "handleSetEntityMotion", at = @At("HEAD"), require = 0)
+	private void makoOracleSetEntityMotion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("set_entity_motion", packet);
+	}
+
+	@Inject(method = "handleSoundEvent", at = @At("HEAD"), require = 0)
+	private void makoOracleSound(ClientboundSoundPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("sound", packet);
+	}
+
+	@Inject(method = "handleSoundEntityEvent", at = @At("HEAD"), require = 0)
+	private void makoOracleSoundEntity(ClientboundSoundEntityPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("sound_entity", packet);
+	}
+
 	@Inject(method = "handleTeleportEntity", at = @At("HEAD"), require = 0)
 	private void makoOracleTeleportEntity(ClientboundTeleportEntityPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("teleport_entity", packet);
@@ -185,5 +204,10 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleSetEntityPassengersPacket", at = @At("HEAD"), require = 0)
 	private void makoOracleEntityPassengers(ClientboundSetPassengersPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("set_passengers", packet);
+	}
+
+	@Inject(method = "handleBossUpdate", at = @At("HEAD"), require = 0)
+	private void makoOracleBossUpdate(ClientboundBossEventPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("boss_event", packet);
 	}
 }
