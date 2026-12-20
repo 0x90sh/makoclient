@@ -25,10 +25,9 @@
  ],
  "cleanup": [
   "kill @e[type=!player]",
-  "difficulty normal",
   "fill -8 4 -8 8 30 60 minecraft:air"
  ],
- "name": "warmup5",
+ "name": "warmup6",
  "events": [],
  "steps": [
   {
