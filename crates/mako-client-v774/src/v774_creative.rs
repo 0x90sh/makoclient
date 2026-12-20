@@ -447,6 +447,22 @@ impl Creative {
         self.refilter();
     }
 
+    /// The tab the screen shows, kept between openings as the real client keeps it:
+    /// the category (`None` is search) and whether the saved hotbars tab is open.
+    pub fn memory(&self) -> (Option<usize>, bool) {
+        (self.tab, self.hotbars)
+    }
+
+    pub fn remember(&mut self, (tab, hotbars): (Option<usize>, bool)) {
+        if tab.is_some_and(|tab| tab >= self.tabs.len()) {
+            return;
+        }
+        self.select_tab(tab);
+        if hotbars {
+            self.select_hotbars();
+        }
+    }
+
     fn select_tab(&mut self, tab: Option<usize>) {
         self.hotbars = false;
         self.tab = tab;

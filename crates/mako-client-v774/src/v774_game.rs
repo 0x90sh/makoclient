@@ -132,6 +132,8 @@ const ENTITY_EVENT_TOTEM: i8 = 35;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
+/// The "Operator Items Tab" option of the real client, off by default.
+const OPERATOR_ITEMS_TAB: bool = false;
 const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
@@ -698,6 +700,8 @@ pub struct Game {
     stand_shown: i64,
     /// The permission level the server sent for the player.
     op_level: i8,
+    /// The creative screen's tab, kept between openings (the real client keeps it too).
+    creative_memory: (Option<usize>, bool),
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -932,6 +936,7 @@ impl Game {
             loom_flags: u64::MAX,
             stand_shown: -2,
             op_level: 0,
+            creative_memory: (Some(0), false),
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -3997,6 +4002,9 @@ impl Game {
                     self.debug.draw(ui, snapshot);
                 }
             }
+            if let Some(creative) = &self.creative {
+                self.creative_memory = creative.memory();
+            }
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
@@ -4883,8 +4891,11 @@ impl Game {
         self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
-            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            // The real client lists the operator items tab only when its option (off by default)
+            // is on, even for operators (oracle run 50577188211, player with `op`).
+            creative.set_operator(OPERATOR_ITEMS_TAB && self.op_level >= OPERATOR_LEVEL);
             creative.resolve_variants(&self.world.registries);
+            creative.remember(self.creative_memory);
             creative
         });
         self.set_grab(false);
