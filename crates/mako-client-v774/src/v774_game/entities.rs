@@ -96,6 +96,10 @@ const SPOT_IDLE: f32 = 0.02;
 /// The heart flashes at this age and every `HEART_PERIOD` ticks after, fading out linearly over
 /// `HEART_FADE` ticks (measured on the real client).
 const HEART_BEAT_AGE: f32 = 4.15;
+/// How far a rider's body may turn from its mount, in degrees: swept 45 to 135 in steps of 15
+/// against the real rider frames (mean region diff 7.82, 7.83, 7.84, 7.66, 7.53, 7.60, 7.73).
+const RIDER_YAW_LIMIT: f32 = 105.0;
+
 const HEART_PERIOD: f32 = 40.0;
 const HEART_FADE: f32 = 10.0;
 
@@ -1775,8 +1779,13 @@ impl EntitiesV774Client {
                     mount_pose.position[1] + height - passive::rider_drop(name),
                     mount_pose.position[2] + yaw.cos() * forward,
                 ];
-                // The body of a rider follows the body of its mount; the head keeps its own look.
-                pose.body_yaw = mount_pose.body_yaw;
+                // A rider keeps its own body yaw but cannot turn further than `RIDER_YAW_LIMIT` from
+                // its mount: real 1.21.11 frames show a NoAI villager (yaw 0) on a mount facing the
+                // camera (yaw 180) seen from the side, and on a mount at 90 degrees still at yaw 0.
+                let mut turn =
+                    (pose.body_yaw - mount_pose.body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+                turn = turn.clamp(-RIDER_YAW_LIMIT, RIDER_YAW_LIMIT);
+                pose.body_yaw = mount_pose.body_yaw + turn;
             }
             let absolute = DVec3::new(pose.position[0], pose.position[1], pose.position[2]);
             let position = (absolute - origin).as_vec3();
