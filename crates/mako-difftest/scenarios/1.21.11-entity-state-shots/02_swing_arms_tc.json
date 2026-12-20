@@ -1,0 +1,96 @@
+{
+ "name": "02_swing_arms_tc",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:skeleton -4.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:wither_skeleton -1.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:mannequin 1.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],hide_description:1b,Tags:[\"w\"]}",
+    "summon minecraft:zombie 4.5 4 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"w\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "server_swing": {
+    "tag": "w",
+    "hand": "main"
+   }
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m6"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m7"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "m8"
+  }
+ ],
+ "harness_tick_clock": true
+}

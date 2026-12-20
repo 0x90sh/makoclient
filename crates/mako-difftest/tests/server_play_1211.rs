@@ -380,3 +380,73 @@ fn links_sent_in_configuration_state_give_the_same_menu() {
         links_of("links_play").links.len()
     );
 }
+
+/// Two packs pushed before the player answered (oracle run 50527630411, `play_two_packs`): one Yes
+/// accepts both, both download, one reload loads both, and removing the first reloads the stack
+/// again, which reports the second as loaded once more.
+#[test]
+fn two_packs_asked_together_answer_like_the_real_client() {
+    let pack = fs::read(root().join("fixtures/mako-test-pack.zip")).unwrap();
+    let sha1 = json("traces/1.21.11-server-play/packserver.json")["sha1"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let base = serve(pack);
+    let script = scripted("play_two_packs");
+    let events = script["script"].as_array().unwrap();
+    let first = offer_of(&events[0], &base, &sha1);
+    let second = offer_of(&events[1], &base, &sha1);
+    let mut flow = Flow::new();
+    flow.enter_play();
+    #[derive(Default)]
+    struct Sink {
+        frames: Vec<String>,
+        downloads: Vec<Offer>,
+        reload: bool,
+    }
+    impl Sink {
+        fn take(&mut self, steps: Vec<Step>) {
+            for step in steps {
+                match step {
+                    Step::Reply(uuid, result) => {
+                        let mut body = Vec::new();
+                        ResourcePackResponse { uuid, result }
+                            .encode_body(&mut body)
+                            .unwrap();
+                        self.frames.push(hex(&body));
+                    }
+                    Step::Download(offer) => self.downloads.push(offer),
+                    Step::Reload => self.reload = true,
+                    Step::Ask(_) => {}
+                    Step::Disconnect(text) => panic!("{text}"),
+                }
+            }
+        }
+    }
+    let mut sink = Sink::default();
+    let asked = flow.push(first.clone());
+    assert!(matches!(asked.as_slice(), [Step::Ask(_)]));
+    let asked = flow.push(second.clone());
+    assert!(matches!(asked.as_slice(), [Step::Ask(_)]));
+    sink.take(flow.answer(first.uuid, true));
+    let cancelled = AtomicBool::new(false);
+    for offer in std::mem::take(&mut sink.downloads) {
+        let result = download(&offer.url, &offer.hash, None, &cancelled)
+            .map_err(|error| format!("{error:#}"));
+        sink.take(flow.downloaded(offer.uuid, result));
+    }
+    assert!(std::mem::take(&mut sink.reload));
+    sink.take(flow.reloaded(true));
+    sink.take(flow.pop(Some(first.uuid)));
+    assert!(std::mem::take(&mut sink.reload));
+    sink.take(flow.reloaded(true));
+    let frames = sink.frames;
+    let real: Vec<String> = recorded("play_two_packs")["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["state"] == "play" && f["id"] == PLAY_PACK_RESPONSE)
+        .map(|f| f["hex"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(frames, real);
+}

@@ -122,6 +122,9 @@ fn run_window() -> Result<()> {
 fn new_app() -> Result<AppWindow> {
     let app = AppWindow::new().context("create the launcher window")?;
     app.set_version(VERSION.into());
+    if mako_launcher_core::account::DEV_BUILD {
+        app.set_product_name("Mako Launcher Dev".into());
+    }
     pages::init(&app);
     focus::init(&app);
     contrast::init(&app);

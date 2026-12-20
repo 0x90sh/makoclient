@@ -365,9 +365,11 @@ pub enum Sprite {
     FurnaceOverlayDisabled,
     FurnaceOverlayHighlighted,
     FurnaceOverlayDisabledHighlighted,
+    DialogWarningButton,
+    DialogWarningButtonHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 150] = [
+const SPRITES: [(&str, u32, u32); 152] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -554,6 +556,8 @@ const SPRITES: [(&str, u32, u32); 150] = [
     ("recipe_book/furnace_overlay_disabled", 24, 24),
     ("recipe_book/furnace_overlay_highlighted", 24, 24),
     ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
+    ("dialog/warning_button", 20, 20),
+    ("dialog/warning_button_highlighted", 20, 20),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";

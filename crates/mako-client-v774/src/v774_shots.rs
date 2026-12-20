@@ -230,6 +230,8 @@ pub struct Frame {
     /// The real client's game time at this frame, moved to our world's height (banners wave by
     /// block position), so the cloth is where the real one was.
     pub game_time: Option<f64>,
+    /// The world time of the real shot, as the state file has it.
+    pub real_time: Option<f64>,
     /// The harness tick of this frame (20 a second from the first frame).
     pub tick: u32,
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
@@ -320,6 +322,9 @@ enum ScreenEvent {
     Slots(Vec<(String, String)>),
     /// `harness_server_links`: `[{"known": id | "label": text, "url": text}]`.
     ServerLinks(Value),
+    /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
+    /// the real client sent), decoded and shown like any other chat packet.
+    PlayerChat(String),
 }
 
 struct Start {
@@ -440,6 +445,7 @@ pub struct Shots {
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
     game_time: Option<f64>,
+    real_time: Option<f64>,
     lid_openness: Option<f32>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
@@ -818,6 +824,9 @@ impl Shots {
                     event["harness_server_links"].clone(),
                 ));
             }
+            if let Some(wire) = event["harness_player_chat"].as_str() {
+                screens.push(ScreenEvent::PlayerChat(wire.to_string()));
+            }
             if event["harness_advancement"].is_object() {
                 screens.push(ScreenEvent::Advancement(
                     event["harness_advancement"].clone(),
@@ -1076,6 +1085,7 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             game_time: None,
+            real_time: None,
             lid_openness: None,
             player_name: String::new(),
             fakes: Vec::new(),
@@ -1152,6 +1162,12 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    /// What the debug screen adds to the player's height to show the oracle's coordinates (the
+    /// harness world sits `Y_SHIFT` blocks below the oracle's).
+    pub fn debug_y_offset(&self) -> f64 {
+        -f64::from(Y_SHIFT)
+    }
+
     fn pinned_time(&self) -> Option<PlayEvent> {
         self.time_pin.map(|time_of_day| {
             PlayEvent::Time(play_cb::UpdateTime {
@@ -1194,8 +1210,13 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let tick =
+        let mut tick =
             (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
+        // With the harness tick clock a slow frame never skips ticks: a step ends on its own
+        // tick and the next one starts there, so one-tick steps show one tick each.
+        if crate::v774_game::entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            tick = tick.min(self.step_end.saturating_sub(1));
+        }
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
@@ -1289,6 +1310,7 @@ impl Shots {
         }
         frame.jump_scale = self.jump_scale;
         frame.game_time = self.game_time;
+        frame.real_time = self.real_time;
         frame.lid_openness = self.lid_openness;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
@@ -1841,6 +1863,7 @@ impl Shots {
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
+        self.real_time = state["game_time"].as_f64();
         self.game_time = state["game_time"]
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
@@ -2054,6 +2077,19 @@ impl Shots {
                     links,
                 }))]
             }
+            ScreenEvent::PlayerChat(wire) => {
+                let bytes: Vec<u8> = (0..wire.len())
+                    .step_by(2)
+                    .filter_map(|i| u8::from_str_radix(wire.get(i..i + 2)?, 16).ok())
+                    .collect();
+                <mako_protocol::v774::hud::clientbound::PlayerChat as mako_protocol::Packet>::decode_body(
+                    &mut bytes.as_slice(),
+                )
+                .ok()
+                .map(|packet| PlayEvent::PlayerChat(Box::new(packet)))
+                .into_iter()
+                .collect()
+            }
             ScreenEvent::SelectTab(id) => vec![PlayEvent::SelectAdvancementsTab(
                 screens_cb::SelectAdvancementsTab { id: Some(id) },
             )],
@@ -2097,7 +2133,9 @@ impl Shots {
                                 id: id.clone(),
                                 parent: a["parent"].as_str().map(str::to_string),
                                 display: Some(display),
-                                requirements: vec![vec!["c".to_string()]],
+                                requirements: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| vec![format!("c{i}")])
+                                    .collect(),
                                 sends_telemetry: false,
                             }]
                         },
@@ -2105,10 +2143,12 @@ impl Shots {
                         progress: if done {
                             vec![screens_cb::AdvancementProgress {
                                 id,
-                                criteria: vec![screens_cb::CriterionProgress {
-                                    criterion: "c".to_string(),
-                                    obtained: Some(1),
-                                }],
+                                criteria: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| screens_cb::CriterionProgress {
+                                        criterion: format!("c{i}"),
+                                        obtained: Some(1),
+                                    })
+                                    .collect(),
                             }]
                         } else {
                             vec![]
@@ -2737,6 +2777,19 @@ impl Shots {
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
                 let raw_type = word(1);
+                // A wither shows its boss bar with the `darken` flag (the oracle's `30_boss_wither`).
+                if raw_type == "minecraft:wither" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x77_69_74_68_65_72,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Wither".into()),
+                            health: 1.0,
+                            color: bar_colour("purple"),
+                            dividers: 0,
+                            flags: 1,
+                        },
+                    })));
+                }
                 let mannequin = raw_type == "minecraft:mannequin";
                 let kind = self
                     .names
