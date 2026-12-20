@@ -469,16 +469,33 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
     }
     // Far to near; stable for equal depths.
     lines.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    for (_, dx, dy, color) in lines {
-        let len = (dx * dx + dy * dy).sqrt();
-        if len < 1.0 {
-            continue;
+    // Axes at nearly the same depth (within 0.15 along the view direction) draw all outlines
+    // first, so one axis's outline does not cut into another's fill near the centre (real frames
+    // a to c); an axis clearly nearer than another still draws its outline over it (d and e).
+    let mut start = 0;
+    while start < lines.len() {
+        let mut end = start + 1;
+        while end < lines.len() && (lines[end - 1].0 - lines[end].0).abs() < 0.15 {
+            end += 1;
         }
-        // The capsule caps add one outline radius at each end; pull the tip back to compensate.
-        let k = ((len - 1.0) / len) * px;
-        let to = (cx + dx * k, cy + dy * k);
-        ui.line((cx, cy), to, 4.0 * px, rgb(0x000000));
-        ui.line((cx, cy), to, 2.0 * px, rgb(color));
+        for pass in 0..2 {
+            for &(_, dx, dy, color) in &lines[start..end] {
+                let len = (dx * dx + dy * dy).sqrt();
+                if len < 1.0 {
+                    continue;
+                }
+                // The capsule caps add one radius at each end: pull the tips back so the colour
+                // ends at the reach and the outline never shows past it.
+                let (width, back, c) = if pass == 0 {
+                    (4.0, 2.0, 0x000000)
+                } else {
+                    (2.0, 1.0, color)
+                };
+                let k = ((len - back).max(0.0) / len) * px;
+                ui.line((cx, cy), (cx + dx * k, cy + dy * k), width * px, rgb(c));
+            }
+        }
+        start = end;
     }
 }
 
