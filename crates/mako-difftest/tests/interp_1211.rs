@@ -16,7 +16,7 @@ use mako_protocol::v774::entities::clientbound::{
     MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetPassengers, SpawnEntity,
     SyncEntityPosition, TeleportEntity,
 };
-use mako_world_v774::{EntityStore, Motions, TICK_SECONDS, motion_rules};
+use mako_world_v774::{EntityStore, Motions, TICK_SECONDS, motion_rules_for};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -83,9 +83,7 @@ fn replay(file: &str) -> Result<Option<String>> {
                     ],
                     velocity: LpVec3([0.0; 3]),
                     pitch: byte_of(f32::from_bits(hex32(&theirs["pitch"])?)),
-                    yaw: byte_of(f32::from_bits(hex32(
-                        theirs.get("body_o").unwrap_or(&theirs["yaw_o"]),
-                    )?)),
+                    yaw: byte_of(f32::from_bits(hex32(&theirs["yaw_o"])?)),
                     head_yaw: byte_of(f32::from_bits(hex32(
                         theirs.get("head").unwrap_or(&theirs["yaw"]),
                     )?)),
@@ -129,11 +127,14 @@ fn replay(file: &str) -> Result<Option<String>> {
         }
         motions.track_rules(&store, |entity| {
             let name = names.get(&i64::from(entity.id)).map_or("", String::as_str);
-            motion_rules(if name.is_empty() {
-                "minecraft:pig"
-            } else {
-                name
-            })
+            motion_rules_for(
+                if name.is_empty() {
+                    "minecraft:pig"
+                } else {
+                    name
+                },
+                entity,
+            )
         });
         motions.advance(TICK_SECONDS as f32, &store);
         for theirs in remote {
