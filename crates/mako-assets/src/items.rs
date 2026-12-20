@@ -1002,6 +1002,10 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if matches!(item, "shield" | "shield_blocking") {
         return bake_shield(read, item == "shield_blocking");
     }
+    // The stage models of a drawn bow: the bow's item definition picks them by use duration.
+    if matches!(item, "bow_pulling_0" | "bow_pulling_1" | "bow_pulling_2") {
+        return bake_model_v774(read, &format!("item/{item}"));
+    }
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
     let model = without_namespace(definition_model(&definition, 0)?).to_string();
