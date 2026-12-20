@@ -3964,6 +3964,12 @@ impl Game {
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
                 && !table_open(&self.world.inventory);
+            #[allow(unused_mut)]
+            let mut preview_uuid = own_uuid;
+            #[cfg(feature = "dev")]
+            if self.shots.is_some() {
+                preview_uuid = 0;
+            }
             let preview_origin = crate::v774_hud::inventory_origin(
                 self.recipe_book.layout(width as f32 / scale),
                 height as f32 / scale,
@@ -3973,7 +3979,9 @@ impl Game {
                     shown: preview_shown,
                     origin: preview_origin,
                     mouse: (self.cursor.0 / scale, self.cursor.1 / scale),
-                    uuid: own_uuid,
+                    // The real client's inventory shows the skin of its session uuid (0 in the
+                    // oracle: slim Alex), not of the offline uuid the server knows it by.
+                    uuid: preview_uuid,
                 },
                 &self.world,
                 &mut self.entities,
