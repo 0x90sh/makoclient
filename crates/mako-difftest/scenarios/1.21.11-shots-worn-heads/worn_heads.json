@@ -27,60 +27,60 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:0b,equipment:{head:{id:\\\"minecraft:player_head\\\"}}}",
-    "summon minecraft:zombie -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:0b,equipment:{head:{id:\\\"minecraft:zombie_head\\\"}}}",
-    "summon minecraft:zombie 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:0b,equipment:{head:{id:\\\"minecraft:creeper_head\\\"}}}",
-    "summon minecraft:zombie 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:0b,equipment:{head:{id:\\\"minecraft:carved_pumpkin\\\"}}}",
-    "summon minecraft:zombie 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],IsBaby:0b,equipment:{head:{id:\\\"minecraft:dragon_head\\\"}}}"
+    "summon minecraft:husk -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:player_head\"}}}",
+    "summon minecraft:husk -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:zombie_head\"}}}",
+    "summon minecraft:husk 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:creeper_head\"}}}",
+    "summon minecraft:husk 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:carved_pumpkin\"}}}",
+    "summon minecraft:husk 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:dragon_head\"}}}"
    ]
   },
   {
    "tick": 24,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armor_stand -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:player_head\\\"}}}",
-    "summon minecraft:armor_stand -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:zombie_head\\\"}}}",
-    "summon minecraft:armor_stand 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:creeper_head\\\"}}}",
-    "summon minecraft:armor_stand 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:carved_pumpkin\\\"}}}",
-    "summon minecraft:armor_stand 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:dragon_head\\\"}}}"
+    "summon minecraft:armor_stand -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:player_head\"}}}",
+    "summon minecraft:armor_stand -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:zombie_head\"}}}",
+    "summon minecraft:armor_stand 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:creeper_head\"}}}",
+    "summon minecraft:armor_stand 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:carved_pumpkin\"}}}",
+    "summon minecraft:armor_stand 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:dragon_head\"}}}"
    ]
   },
   {
    "tick": 48,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:stone\\\"}}}",
-    "summon minecraft:zombie -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:diamond\\\"}}}",
-    "summon minecraft:zombie 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:skeleton_skull\\\"}}}",
-    "summon minecraft:zombie 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:piglin_head\\\"}}}",
-    "summon minecraft:zombie 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:wither_skeleton_skull\\\"}}}"
+    "summon minecraft:husk -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stone\"}}}",
+    "summon minecraft:husk -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:diamond\"}}}",
+    "summon minecraft:husk 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:skeleton_skull\"}}}",
+    "summon minecraft:husk 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:piglin_head\"}}}",
+    "summon minecraft:husk 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:wither_skeleton_skull\"}}}"
    ]
   },
   {
    "tick": 72,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armor_stand -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:stone\\\"}}}",
-    "summon minecraft:armor_stand -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:diamond\\\"}}}",
-    "summon minecraft:armor_stand 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:skeleton_skull\\\"}}}",
-    "summon minecraft:armor_stand 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:piglin_head\\\"}}}",
-    "summon minecraft:armor_stand 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:wither_skeleton_skull\\\"}}}"
+    "summon minecraft:armor_stand -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:stone\"}}}",
+    "summon minecraft:armor_stand -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:diamond\"}}}",
+    "summon minecraft:armor_stand 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:skeleton_skull\"}}}",
+    "summon minecraft:armor_stand 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:piglin_head\"}}}",
+    "summon minecraft:armor_stand 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:wither_skeleton_skull\"}}}"
    ]
   },
   {
    "tick": 96,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armor_stand -3 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:3.0d}],equipment:{head:{id:\\\"minecraft:player_head\\\"}}}",
-    "summon minecraft:armor_stand 3.5 4 7.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:2.0d}],equipment:{head:{id:\\\"minecraft:zombie_head\\\"}}}"
+    "summon minecraft:armor_stand -3 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:3.0d}],equipment:{head:{id:\"minecraft:player_head\"}}}",
+    "summon minecraft:armor_stand 3.5 4 7.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:2.0d}],equipment:{head:{id:\"minecraft:zombie_head\"}}}"
    ]
   },
   {
    "tick": 120,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie -1 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:player_head\\\",components:{\"minecraft:profile\":{texture:\"minecraft:entity/player/slim/alex\"}}}}}",
-    "summon minecraft:armor_stand 2 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\\\"minecraft:player_head\\\",components:{\"minecraft:profile\":{texture:\"minecraft:entity/player/wide/kai\"}}}}}"
+    "summon minecraft:husk -1 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:player_head\",components:{\"minecraft:profile\":{texture:\"minecraft:entity/player/slim/alex\"}}}}}",
+    "summon minecraft:armor_stand 2 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:player_head\",components:{\"minecraft:profile\":{texture:\"minecraft:entity/player/wide/kai\"}}}}}"
    ]
   }
  ],
