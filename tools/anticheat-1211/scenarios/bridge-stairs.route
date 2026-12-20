@@ -1,0 +1,13 @@
+# Bridge backwards over open air while sneaking, placing stairs: each stair is in the client's world at once with the state it works out from the click, and the player stands on it the same tick.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 199 99 140 202 99 142 stone
+3
+chat /give Bot oak_stairs 64
+10
+chat /tp Bot 201.5 100 141.5 -90 80
+40
+1 slot=0
+160 sneak back rhold

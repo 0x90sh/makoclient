@@ -9,6 +9,7 @@ break-under 14
 break-water 16
 bridge-back 17
 bridge-sprint-jump 18
+bridge-stairs 17
 bubble-column 21
 cobweb 13
 crawl 17
@@ -49,6 +50,7 @@ lava 16
 look-around 14
 packed-ice 15
 pillar 13
+place-directional 20
 place-hold-blocked 12
 place-replaceable 12
 place-slab-side 15
