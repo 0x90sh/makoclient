@@ -1,0 +1,66 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    12,
+    5
+   ],
+   "to": [
+    3,
+    12,
+    7
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]",
+  "gamerule random_tick_speed 3",
+  "difficulty normal",
+  "time set 6000"
+ ],
+ "name": "dripstone_fall",
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "setblock 0 11 6 minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "setblock 0 12 6 minecraft:air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": ""
+  }
+ ]
+}

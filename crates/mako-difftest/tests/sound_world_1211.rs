@@ -71,8 +71,10 @@ fn heard(trace: &Value) -> Result<Vec<Heard>> {
             if s["relative"].as_bool() == Some(true) {
                 continue;
             }
+            // A sound queued for later is logged when queued: it starts `queued` ticks on.
+            let queued = s["queued"].as_u64().unwrap_or(0) as usize;
             out.push(Heard {
-                tick: i,
+                tick: i + queued,
                 event: id.strip_prefix("minecraft:").unwrap_or(id).to_string(),
                 source: s["source"].as_str().ok_or("source")?.to_string(),
                 volume: hex32(&s["volume"])?,
@@ -93,8 +95,21 @@ fn bytes(hex: &Value) -> Result<Vec<u8>> {
 }
 
 fn received<T: Packet>(trace: &Value, name: &str) -> Result<Vec<(usize, T)>> {
+    let traffic = trace["traffic"].as_array().ok_or("traffic")?;
+    // In `Oracle.java`, `finishScenario()` writes and drains traffic before the previous
+    // scenario's cleanup packets arrive, and the next scenario doesn't drain traffic before
+    // `Phase.RUN`. Those leftover packets stay stamped with the previous scenario's last tick
+    // until `Capture.tick(0)` runs for the current scenario, so start after the tick reset.
+    let mut start = 0;
+    for i in 1..traffic.len() {
+        let prev = traffic[i - 1]["tick"].as_u64().unwrap_or(0);
+        let cur = traffic[i]["tick"].as_u64().unwrap_or(0);
+        if cur < prev {
+            start = i;
+        }
+    }
     let mut out = Vec::new();
-    for p in trace["traffic"].as_array().ok_or("traffic")? {
+    for p in &traffic[start..] {
         if p["dir"] == "clientbound" && p["name"] == name {
             let body = bytes(&p["wire"])?;
             let mut reader = body.as_slice();
@@ -111,7 +126,23 @@ const SOURCES: [&str; 11] = [
     "voice", "ui",
 ];
 
-const WORLD: [&str; 16] = [
+const WORLD: [&str; 32] = [
+    "vault_far",
+    "shrieker",
+    "trial_spawner",
+    "crafter",
+    "dispense_items",
+    "brewing",
+    "chorus",
+    "phantom",
+    "dripstone_fall",
+    "dripstone_cauldron",
+    "wither_shoot",
+    "ghast",
+    "blaze",
+    "bat",
+    "zombie_cure",
+    "drowned",
     "playsound",
     "mob_sounds",
     "dispensers",
@@ -355,7 +386,11 @@ fn level_event_sounds_match_vanilla_1_21_11() -> Result<()> {
             with_sound.insert(packet.event);
         }
     }
-    for id in [1000, 1001, 1002, 1009, 1031, 1500, 1501, 1503, 1505, 2002] {
+    for id in [
+        1000, 1001, 1002, 1009, 1015, 1016, 1018, 1024, 1025, 1027, 1031, 1033, 1034, 1035, 1039,
+        1040, 1041, 1045, 1046, 1047, 1049, 1050, 1051, 1004, 3007, 3015, 1500, 1501, 1503, 1505,
+        2002,
+    ] {
         assert!(
             with_sound.contains(&id),
             "no event {id} recorded: {with_sound:?}"
@@ -390,5 +425,28 @@ fn jukebox_records_play_as_in_vanilla_1_21_11() -> Result<()> {
         assert_eq!((real.volume, real.pitch), (mako_audio::RECORD_VOLUME, 1.0));
         assert!(near(real.at, centre), "{:?}", real.at);
     }
+    Ok(())
+}
+
+/// A far away event's sound is late: the vault 14 blocks from the camera queued its activation
+/// sound 7 ticks ahead, which is our formula's half tick per block.
+#[test]
+fn far_event_sounds_are_queued_as_late_as_ours() -> Result<()> {
+    let trace = read("vault_far")?;
+    let mut checked = 0;
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for s in tick["sounds"].as_array().into_iter().flatten() {
+            if s["id"] == "minecraft:block.vault.activate" {
+                let camera = [0.5, 4.0 + f64::from(1.62_f32), 0.5];
+                let d2: f64 = [0.5 - camera[0], 4.5 - camera[1], 14.5 - camera[2]]
+                    .iter()
+                    .map(|d| d * d)
+                    .sum();
+                assert_eq!(s["queued"].as_u64(), Some(u64::from(delay_ticks(d2))));
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 1);
     Ok(())
 }
