@@ -1,36 +1,36 @@
 {
- "name": "fishing_cast2",
+ "name": "fishing_cast3",
  "start": {
   "x": 0.5,
   "y": 4.0,
   "z": 0.5,
   "yaw": 0.0,
-  "pitch": 15.0
+  "pitch": 20.0
  },
  "blocks": [
   {
    "from": [
-    -6,
-    3,
+    -8,
+    2,
     -6
    ],
    "to": [
-    6,
+    8,
     3,
-    40
+    30
    ],
    "state": "minecraft:stone"
   },
   {
    "from": [
-    -6,
-    4,
-    3
+    -3,
+    3,
+    4
    ],
    "to": [
-    6,
-    4,
-    30
+    3,
+    3,
+    12
    ],
    "state": "minecraft:water"
   }
@@ -47,17 +47,17 @@
   {
    "ticks": 10,
    "keys": "",
-   "pitch": 15
+   "pitch": 20
   },
   {
    "ticks": 2,
    "keys": "V",
-   "pitch": 15
+   "pitch": 20
   },
   {
-   "ticks": 900,
+   "ticks": 1200,
    "keys": "",
-   "pitch": 15
+   "pitch": 20
   }
  ],
  "projectiles": true,
