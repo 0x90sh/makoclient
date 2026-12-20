@@ -1,0 +1,109 @@
+{
+ "name": "lodestone",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set noon",
+    "setworldspawn 0 4 -20"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p hotbar.3 with minecraft:compass[lodestone_tracker={target:{pos:[0,4,20],dimension:\"minecraft:overworld\"},tracked:false}]"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "item replace entity @p hotbar.3 with minecraft:compass[lodestone_tracker={target:{pos:[20,4,0],dimension:\"minecraft:overworld\"},tracked:false}]"
+   ]
+  },
+  {
+   "tick": 162,
+   "commands": [
+    "item replace entity @p hotbar.3 with minecraft:compass[lodestone_tracker={target:{pos:[-20,4,0],dimension:\"minecraft:overworld\"},tracked:false}]"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "item replace entity @p hotbar.3 with minecraft:compass[lodestone_tracker={target:{pos:[0,4,-20],dimension:\"minecraft:overworld\"},tracked:false}]"
+   ]
+  },
+  {
+   "tick": 322,
+   "commands": [
+    "item replace entity @p hotbar.3 with minecraft:compass[lodestone_tracker={target:{pos:[10,4,10],dimension:\"minecraft:overworld\"},tracked:false}]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "l0"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "l1"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "l2"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "l3"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "l4"
+  }
+ ]
+}

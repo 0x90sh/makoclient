@@ -320,6 +320,77 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
     }
 }
 
+struct PreviewInput {
+    shown: bool,
+    origin: (f32, f32),
+    mouse: (f32, f32),
+    uuid: u128,
+}
+
+/// Keeps the inventory's player model current. It is a GPU model drawn with the GUI
+/// projection (the world's own player mesh); its quads are rebuilt only when the skin, the
+/// armour or the mouse (to a whole GUI pixel) change, and nothing is drawn otherwise.
+fn refresh_player_preview(
+    input: PreviewInput,
+    world: &World,
+    entities: &mut entities::EntitiesV774Client,
+    last: &mut u64,
+    renderer: &mut Renderer,
+) {
+    use std::hash::{Hash, Hasher};
+    if !input.shown {
+        if *last != 0 {
+            *last = 0;
+            renderer.set_gui_v774_at(None);
+            renderer.gui_v774_mut().clear();
+        }
+        return;
+    }
+    let origin = input.origin;
+    let at = (
+        origin.0 + crate::v774_hud::INV_PREVIEW_FEET.0,
+        origin.1 + crate::v774_hud::INV_PREVIEW_FEET.1,
+    );
+    let look = (
+        (origin.0 + crate::v774_hud::INV_PREVIEW_LOOK.0 - input.mouse.0).round(),
+        (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - input.mouse.1).round(),
+    );
+    let (slot, model) = entities.own_skin(world, input.uuid);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (
+        slot,
+        model == mako_world::SkinModel::Slim,
+        look.0 as i32,
+        look.1 as i32,
+    )
+        .hash(&mut hasher);
+    for menu in (5..9).chain(std::iter::once(
+        36 + usize::from(world.inventory.held_slot).min(8),
+    )) {
+        world
+            .inventory
+            .player_slots
+            .get(menu)
+            .filter(|stack| !stack.is_empty())
+            .map(|stack| (stack.item_id, stack.added.len()))
+            .hash(&mut hasher);
+    }
+    let key = hasher.finish() | 1;
+    renderer.set_gui_v774_at(Some(at));
+    if key == *last {
+        return;
+    }
+    *last = key;
+    let tilt = mako_render::player_model::InventoryLook::new(look.0, look.1);
+    let matrix = mako_render::player_model::inventory_matrix(
+        0.0,
+        0.0,
+        mako_render::player_model::INVENTORY_MODEL_SCALE,
+        tilt,
+    );
+    entities.fill_inventory_player(world, input.uuid, tilt, matrix, renderer.gui_v774_mut());
+}
+
 /// Keeps the smithing table's armor stand picture current: it wears what the result slot
 /// holds and is redrawn only when that item changes.
 fn refresh_smithing_stand(
@@ -708,6 +779,12 @@ pub struct Game {
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
     stand_shown: i64,
+    /// The world spawn the compass points at: its dimension and block.
+    spawn: Option<(String, [i32; 3])>,
+    clock_needle: crate::v774_dynamic_icons::Needle,
+    compass_needle: crate::v774_dynamic_icons::Needle,
+    /// What the inventory's player model was last built from (0: nothing).
+    preview_shown: u64,
     /// The permission level the server sent for the player.
     op_level: i8,
     /// The creative screen's tab, kept between openings (the real client keeps it too).
@@ -959,6 +1036,10 @@ impl Game {
             map_preview: None,
             loom_flags: u64::MAX,
             stand_shown: -2,
+            spawn: None,
+            clock_needle: Default::default(),
+            compass_needle: Default::default(),
+            preview_shown: 0,
             op_level: 0,
             creative_memory: (Some(0), false),
             lids: lids::Lids::default(),
@@ -2314,7 +2395,12 @@ impl Game {
                 self.mod_hud.leave_server();
                 self.restyle();
             }
+            PlayEvent::SpawnPosition(spawn) => {
+                let at = spawn.global_pos.block_pos();
+                self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
+            }
             PlayEvent::Respawn(respawn) => {
+                self.dimension_name = respawn.spawn.dimension.clone();
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
                     respawn.spawn.dimension,
@@ -3935,6 +4021,36 @@ impl Game {
                 );
             }
             self.assets.icons.begin_frame();
+            let (width, height) = gfx.renderer.size();
+            let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            let preview_shown = self.inventory_open
+                && self.creative.is_none()
+                && !self.containers.is_open(&self.world.inventory)
+                && !table_open(&self.world.inventory);
+            #[allow(unused_mut)]
+            let mut preview_uuid = own_uuid;
+            #[cfg(feature = "dev")]
+            if self.shots.is_some() {
+                preview_uuid = 0;
+            }
+            let preview_origin = crate::v774_hud::inventory_origin(
+                self.recipe_book.layout(width as f32 / scale),
+                height as f32 / scale,
+            );
+            refresh_player_preview(
+                PreviewInput {
+                    shown: preview_shown,
+                    origin: preview_origin,
+                    mouse: (self.cursor.0 / scale, self.cursor.1 / scale),
+                    // The real client's inventory shows the skin of its session uuid (0 in the
+                    // oracle: slim Alex), not of the offline uuid the server knows it by.
+                    uuid: preview_uuid,
+                },
+                &self.world,
+                &mut self.entities,
+                &mut self.preview_shown,
+                &mut gfx.renderer,
+            );
             let renderer = &gfx.renderer;
             if let Some(screen) = &mut self.pack_screen {
                 let icons = &mut self.assets.icons;
@@ -3946,9 +4062,56 @@ impl Game {
             }
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
+            // The clock and compass frames of this moment (overworld only: elsewhere both spin
+            // at random, which is not measured, so they keep frame 0).
+            let in_overworld = self.dimension_name == "minecraft:overworld";
+            use crate::v774_dynamic_icons as dynamic;
+            let needle_ticks = f64::from(dt) * 20.0;
+            let clock_frame = if in_overworld {
+                let target = dynamic::clock_angle(self.day.time().rem_euclid(24000.0));
+                let angle = self
+                    .clock_needle
+                    .advance(needle_ticks, target, dynamic::CLOCK_SPRING);
+                Some(dynamic::clock_frame(angle))
+            } else {
+                self.clock_needle.reset();
+                None
+            };
+            let [player_x, _, player_z] = self.local.position();
+            let compass_target = self
+                .spawn
+                .as_ref()
+                .filter(|(dimension, _)| *dimension == self.dimension_name)
+                .map(|(_, at)| {
+                    dynamic::compass_angle((player_x, player_z), self.local.yaw(), (at[0], at[2]))
+                });
+            let compass_frame = match compass_target {
+                Some(target) => {
+                    let angle =
+                        self.compass_needle
+                            .advance(needle_ticks, target, dynamic::COMPASS_SPRING);
+                    Some(dynamic::compass_frame(angle))
+                }
+                None => {
+                    self.compass_needle.reset();
+                    None
+                }
+            };
             let mut resolve = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                let frame = match name {
+                    "minecraft:clock" => clock_frame,
+                    "minecraft:compass" => compass_frame,
+                    _ => None,
+                };
+                if let Some(texture) =
+                    frame.and_then(|frame| crate::v774_dynamic_icons::frame_texture(name, frame))
+                {
+                    return icon_cache.slot_with(&texture.clone(), &mut upload, |read| {
+                        crate::v774_icons::build_frame_icon(read, &texture)
+                    });
+                }
                 match name.split_once('|') {
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         match layers.strip_prefix("tint:") {
