@@ -2,6 +2,7 @@
  "name": "01_swim_level",
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
+ "harness_hold_player": true,
  "swim": true,
  "fall": true,
  "camera_pos": true,
