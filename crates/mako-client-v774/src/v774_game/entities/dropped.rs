@@ -396,7 +396,7 @@ fn context_matrix(model: &mako_assets::HeldModel, context: u8) -> Mat4 {
         (6, true) => part([30.0, 225.0, 0.0], [0.0; 3], 0.625),
         (7, false) => part([0.0; 3], [0.0, 2.0, 0.0], 0.5),
         (7, true) => part([0.0; 3], [0.0, 3.0, 0.0], 0.25),
-        (8, false) => part([0.0, 180.0, 0.0], [0.0; 3], 0.5),
+        (8, false) => part([0.0, 180.0, 0.0], [0.0; 3], 1.0),
         (8, true) => part([0.0; 3], [0.0; 3], 0.5),
         _ => centre,
     }
