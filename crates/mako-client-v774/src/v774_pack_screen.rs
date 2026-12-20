@@ -587,7 +587,14 @@ impl PackScreen {
         ui.rect(box_x, 30.0, 200.0, 15.0, rgba(0xffffff, 1.0), 0.0);
         ui.rect(box_x + 1.0, 31.0, 198.0, 13.0, rgba(0x000000, 1.0), 0.0);
         let typed = format!("{}_", self.query);
-        ui.text(box_x + 4.0, 34.0, &typed, SIZE, Weight::Regular, rgb(0xe0e0e0));
+        ui.text(
+            box_x + 4.0,
+            34.0,
+            &typed,
+            SIZE,
+            Weight::Regular,
+            rgb(0xe0e0e0),
+        );
         let visible = Self::visible(size);
         for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
             let x = Self::column_x(size, column);
@@ -623,7 +630,14 @@ impl PackScreen {
                     );
                 }
                 match item.slot {
-                    Some(slot) => ui.icon(rect.x + 2.0, rect.y + 1.0, 32.0, 32.0, slot, rgba(WHITE, 1.0)),
+                    Some(slot) => ui.icon(
+                        rect.x + 2.0,
+                        rect.y + 1.0,
+                        32.0,
+                        32.0,
+                        slot,
+                        rgba(WHITE, 1.0),
+                    ),
                     None => ui.rect(
                         rect.x + 2.0,
                         rect.y + 1.0,
@@ -736,7 +750,11 @@ mod tests {
     #[test]
     fn built_in_packs_switch_and_default_stays_put() {
         let mut screen = screen(&["a.zip"], &[]);
-        assert_eq!(screen.display_len(0), 3, "High Contrast, Programmer Art, a.zip");
+        assert_eq!(
+            screen.display_len(0),
+            3,
+            "High Contrast, Programmer Art, a.zip"
+        );
         assert_eq!(screen.display_len(1), 1, "the Default pack");
         assert_eq!(screen.shown(0, 1).name, "Programmer Art");
         assert_eq!(screen.shown(1, 0).name, "Default");

@@ -41,7 +41,9 @@ pub fn builtin_pack(store: &AssetStore, id: &str) -> Option<ResourcePack> {
     if !BUILTIN_IDS.contains(&id) {
         return None;
     }
-    let bytes = store.read(&format!("minecraft/resourcepacks/{id}.zip")).ok()?;
+    let bytes = store
+        .read(&format!("minecraft/resourcepacks/{id}.zip"))
+        .ok()?;
     ResourcePack::from_zip(id.to_string(), bytes).ok()
 }
 
