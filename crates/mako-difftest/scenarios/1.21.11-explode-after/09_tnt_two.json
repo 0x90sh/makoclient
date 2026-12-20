@@ -1,0 +1,58 @@
+{
+ "name": "tnt_two",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:obsidian"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:tnt 0.5 4.0 2.5 {fuse:1}",
+    "summon minecraft:tnt -1.5 4.0 0.5 {fuse:1}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ],
+ "effects": [
+  {
+   "effect": "minecraft:resistance",
+   "amplifier": 4,
+   "duration": 100000
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=minecraft:tnt]",
+  "kill @e[type=minecraft:wind_charge]",
+  "kill @e[type=minecraft:item]"
+ ],
+ "attrs": true
+}
