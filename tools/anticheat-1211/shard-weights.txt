@@ -4,6 +4,7 @@ brand 8
 break-creative 13
 break-front 16
 break-instant 13
+break-nocube 14
 break-sweep 15
 break-under 14
 break-water 16
@@ -46,6 +47,7 @@ kb-tnt 19
 kb-wind-charge 19
 ladder 19
 lava 16
+lava-shaft 20
 look-around 14
 packed-ice 15
 pillar 13

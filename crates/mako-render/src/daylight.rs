@@ -477,7 +477,10 @@ impl Environment {
                 (sky, weathered_fog_color(fog, weather))
             }
             Dimension::Nether => (NETHER_FOG, NETHER_FOG),
-            Dimension::End => (END_FOG, END_FOG),
+            Dimension::End => {
+                let fog = state.biome_fog.unwrap_or(END_FOG);
+                (fog, fog)
+            }
         };
         let mut shape = FogShape::Distance;
         let mut hidden = false;
@@ -1440,5 +1443,28 @@ mod lighting_tests {
         }
         .light(4, 0);
         assert!(bright[0] > moody[0]);
+    }
+}
+
+#[cfg(test)]
+mod end_fog_tests {
+    use super::*;
+
+    #[test]
+    fn the_end_uses_the_given_fog_colour() {
+        let end = [21.0 / 255.0, 16.0 / 255.0, 21.0 / 255.0];
+        let env = Environment::new(
+            SkyState {
+                dimension: Dimension::End,
+                biome_fog: Some(end),
+                biome_sky: Some(end),
+                eye_y: 71.0,
+                flat: true,
+                ..SkyState::default()
+            },
+            None,
+        );
+        assert_eq!(env.fog, end);
+        assert_eq!(env.sky, end);
     }
 }

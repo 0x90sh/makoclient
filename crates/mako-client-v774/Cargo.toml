@@ -31,7 +31,7 @@ wgpu.workspace = true
 winit.workspace = true
 
 [features]
-dev = ["mako-client-base/dev"]
+dev = ["mako-client-base/dev", "mako-render/dev"]
 
 [lints]
 workspace = true

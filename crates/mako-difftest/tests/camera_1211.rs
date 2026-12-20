@@ -557,3 +557,55 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
     eprintln!("{}", report.join("\n"));
     Ok(())
 }
+
+/// The first person camera of a sleeping player looks 180 degrees from the direction the bed
+/// faces (real client, `1.21.11-camera-sleep`): ours takes it from `bed_facing_yaw`.
+#[test]
+fn a_sleeping_camera_looks_from_the_bed_like_the_real_client() -> Result {
+    let dir = root().join("traces").join("1.21.11-camera-sleep");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Ok(());
+    };
+    let mut checked = 0;
+    for entry in entries {
+        let path = entry?.path();
+        let name = path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        let scenario: Value = serde_json::from_str(&fs::read_to_string(
+            root()
+                .join("scenarios")
+                .join("1.21.11-camera-sleep")
+                .join(format!("{name}.json")),
+        )?)?;
+        let trace: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        let built = build_world(&scenario, &name)?;
+        let collider = WorldCollider::new(&built.world, &built.blocks).with_table(&built.physics);
+        for t in trace["ticks"].as_array().ok_or("ticks")? {
+            if t["pose"].as_str() != Some("SLEEPING") {
+                continue;
+            }
+            let feet = [double(&t["x"])?, double(&t["y"])?, double(&t["z"])?];
+            let want = float(&t["camera_yaw"])?;
+            // The camera turns to the bed one tick after the pose changes.
+            if (want - 0.0).abs() < 1e-3 && name != "north_first" {
+                continue;
+            }
+            let bed = mako_client_v774::v774_view::bed_facing_yaw(&collider, feet)
+                .ok_or("no bed under the sleeper")?;
+            let mut got = bed + 180.0;
+            if got > 180.0 {
+                got -= 360.0;
+            }
+            assert!(
+                (got - want).abs() < 1e-3 || ((got - want).abs() - 360.0).abs() < 1e-3,
+                "{name}: camera yaw {want}, bed gives {got}"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 20, "checked {checked}");
+    Ok(())
+}
