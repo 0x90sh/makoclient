@@ -662,7 +662,6 @@ fn recipes_unlock_as_on_the_real_server() -> Result {
     let mut unlocked = vec![false; book.len()];
     let mut inventory: Vec<i32> = Vec::new();
     let mut checked = 0;
-    let mut stonecutting = 0;
     // The first tick unlocks what needs nothing (the crafting table).
     let apply = |event: UnlockEvent<'_>, unlocked: &mut Vec<bool>| -> Vec<String> {
         let hits = book.unlocked_by(unlocked, event);
@@ -702,8 +701,7 @@ fn recipes_unlock_as_on_the_real_server() -> Result {
         let ours = apply(UnlockEvent::Inventory(&inventory), &mut unlocked);
         // The real server answers within a few ticks of the give.
         let real = real_adds(tick, tick + 4)?;
-        // The real server also unlocks stonecutting recipes (cobblestone: stairs, slab, wall
-        // and similar), which this book does not hold; everything else must be identical.
+        // Everything the real server unlocked, stonecutting recipes included.
         let mut extra = real.clone();
         for entry in &ours {
             let at = extra
@@ -712,18 +710,12 @@ fn recipes_unlock_as_on_the_real_server() -> Result {
                 .unwrap_or_else(|| panic!("give {item}: {entry} is not in the real {real:?}"));
             extra.remove(at);
         }
-        stonecutting += extra.len();
-        if item != "minecraft:cobblestone" {
-            assert!(
-                extra.is_empty(),
-                "give {item} at tick {tick}: real has more: {extra:?}"
-            );
-        } else {
-            assert_eq!(extra.len(), 3, "cobblestone: stairs, slab and wall");
-        }
+        assert!(
+            extra.is_empty(),
+            "give {item} at tick {tick}: real has more: {extra:?}"
+        );
         checked += 1;
     }
     assert_eq!(checked, 10);
-    assert_eq!(stonecutting, 3);
     Ok(())
 }
