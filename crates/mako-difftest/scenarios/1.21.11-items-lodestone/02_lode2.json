@@ -1,0 +1,71 @@
+{
+ "name": "lode2",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:compass",
+   "components": {
+    "lodestone_tracker": {
+     "dimension": "minecraft:overworld",
+     "pos": [
+      -20,
+      4,
+      0
+     ]
+    }
+   }
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set noon",
+    "setworldspawn 0 4 -20"
+   ]
+  }
+ ],
+ "cleanup": [],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "l"
+  }
+ ]
+}

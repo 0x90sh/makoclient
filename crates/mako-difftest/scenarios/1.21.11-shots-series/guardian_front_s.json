@@ -1,0 +1,223 @@
+{
+ "name": "guardian_front_s",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -8
+   ],
+   "to": [
+    16,
+    3,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -16,
+    3,
+    12
+   ],
+   "to": [
+    16,
+    24,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:guardian 0.5 4.0 4.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],active_effects:[{id:\"minecraft:fire_resistance\",amplifier:0b,duration:999999,show_particles:0b}]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "bg"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t31"
+  }
+ ]
+}

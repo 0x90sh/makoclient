@@ -23,9 +23,10 @@ pub enum Slot {
     Cull,
     EntitiesV774,
     HandV774,
+    GuiV774,
 }
 
-const SLOTS: usize = 16;
+const SLOTS: usize = 17;
 
 pub struct FrameUniforms {
     buffer: wgpu::Buffer,

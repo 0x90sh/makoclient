@@ -680,8 +680,8 @@ mod tests {
         let high = flat.transform_point3(Vec3::new(0.5, 1.0, 0.5));
         assert!((high.y - low.y - 0.5).abs() < 1e-5, "half a block tall");
         assert!(
-            (low.y - (64.0 + 0.1)).abs() < 1e-5,
-            "bottom at ground + bob"
+            (low.y - (64.0 + 0.1 + REST_FIT)).abs() < 1e-5,
+            "bottom at ground + bob + rest fit"
         );
         assert!((low.x - 10.0).abs() < 1e-5 && (low.z + 3.0).abs() < 1e-5);
         let block = model_matrix(origin, 0.0, 0.0, true);
