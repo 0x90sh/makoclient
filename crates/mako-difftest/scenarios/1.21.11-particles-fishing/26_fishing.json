@@ -45,12 +45,12 @@
  ],
  "steps": [
   {
-   "ticks": 5,
+   "ticks": 10,
    "keys": ""
   },
   {
-   "ticks": 1,
-   "keys": "V"
+   "ticks": 3,
+   "keys": "U"
   },
   {
    "ticks": 150,
