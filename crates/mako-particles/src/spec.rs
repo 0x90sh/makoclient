@@ -89,6 +89,16 @@ pub enum Behaviour {
     Plume {
         anim: Anim,
     },
+    /// The common tick with the alpha and the picture read from tables by age (shriek, flash,
+    /// fishing): `alphas[age]` (the last one after the end), the picture `first + head[age]`, then
+    /// `cycle` repeated.
+    Track {
+        friction: f32,
+        first: i32,
+        alphas: &'static [f32],
+        head: &'static [u8],
+        cycle: &'static [u8],
+    },
     /// A picture that stays where it is while its frames run (sonic boom).
     Still {
         anim: Anim,
@@ -352,6 +362,31 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] -= 0.04 * f64::from(p.gravity);
             move_by(p, world, boxes);
             scale_velocity(p, friction);
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Track {
+            friction,
+            first,
+            alphas,
+            head,
+            cycle,
+        } => {
+            let dead = aged_out(p);
+            let age = p.age.max(0) as usize;
+            if let Some(&alpha) = alphas.get(age).or(alphas.last()) {
+                p.alpha = alpha;
+            }
+            let frame = head
+                .get(age)
+                .or_else(|| (!cycle.is_empty()).then(|| &cycle[(age - head.len()) % cycle.len()]))
+                .or(head.last());
+            if let Some(&frame) = frame {
+                p.set_index(first + i32::from(frame));
+            }
+            p.vel[1] -= 0.04 * f64::from(p.gravity);
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(friction));
             ground_friction(p);
             !dead
         }
