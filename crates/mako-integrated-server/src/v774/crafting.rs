@@ -3,7 +3,7 @@
 //! a crafting table. Both share one slot layout: slot 0 is the result, the
 //! grid follows, then the player's storage.
 
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::inventory::{
     CLICK_LEFT, CLICK_RIGHT, CRAFTING_TABLE_CRAFT_SLOTS, CRAFTING_TABLE_SLOTS, PLAYER_MENU_SLOTS,
     click_left, click_right, max_stack_size, same_kind,
@@ -255,7 +255,7 @@ impl Menu<'_> {
 
     fn click_result(&mut self, recipes: &RecipeBook, items: &ItemRegistry) -> Vec<usize> {
         let mut changes = Vec::new();
-        let result = self.get(RESULT).clone();
+        let result = taken(self.get(RESULT).clone());
         if result.is_empty() {
             return changes;
         }
@@ -280,7 +280,7 @@ impl Menu<'_> {
         let mut changes = Vec::new();
         let order: Vec<usize> = self.main_slots().chain(self.hotbar_slots()).rev().collect();
         loop {
-            let result = self.get(RESULT).clone();
+            let result = taken(self.get(RESULT).clone());
             if result.is_empty() {
                 break;
             }
@@ -640,6 +640,15 @@ impl Crafting {
         self.table = None;
         rest
     }
+}
+
+/// A result as the player gets it: the scale flag of the map preview is spent on taking it (the
+/// real server makes a new map then; this server holds no map data, so the id stays).
+fn taken(mut result: Slot) -> Slot {
+    result
+        .added
+        .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
+    result
 }
 
 #[cfg(test)]

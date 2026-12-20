@@ -364,6 +364,9 @@ struct Names {
 pub struct Shots {
     /// A dimension change was replayed: the loading screen stays open.
     hold_loading: bool,
+    /// `harness_hold_player`: the player does not move before the first step (the real run
+    /// started the player only with the first step, after the world was in).
+    hold_player: bool,
     scenario: String,
     dir: PathBuf,
     state_dir: Option<PathBuf>,
@@ -980,6 +983,7 @@ impl Shots {
             .collect();
         Ok(Self {
             hold_loading: false,
+            hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
             scenario,
             dir,
             state_dir,
@@ -1174,6 +1178,11 @@ impl Shots {
     /// Whether the loading screen must stay open (a replayed dimension change).
     pub fn holds_loading(&self) -> bool {
         self.hold_loading
+    }
+
+    /// Whether the player stays where it is until the first step starts.
+    pub fn holds_player(&self) -> bool {
+        self.hold_player && !self.started
     }
 
     /// The join happened: the countdown to the first tick starts.
