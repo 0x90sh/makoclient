@@ -30,9 +30,9 @@
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
     "effect clear @a",
-    "summon minecraft:zombie -5.0 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
-    "summon minecraft:pig 0.0 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}",
-    "summon minecraft:sheep 5.0 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s}"
+    "summon minecraft:zombie -5.0 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s,Invulnerable:1b}",
+    "summon minecraft:pig 0.0 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s,Invulnerable:1b}",
+    "summon minecraft:sheep 5.0 4 8 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Fire:32000s,Invulnerable:1b}"
    ]
   }
  ],
