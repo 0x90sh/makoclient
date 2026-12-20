@@ -5126,6 +5126,15 @@ impl Game {
     fn save_harness_shot(&mut self, name: &str) {
         log::info!("shot {name}: dig progress {:?}", self.local.dig_progress());
         log::info!(
+            "shot {name}: feet {:?} camera {:?} view {:?} yaw {:.1} pitch {:.1} eye {:.3}",
+            self.local.position(),
+            self.camera.eye().to_array(),
+            self.view_cam.eye().to_array(),
+            self.local.yaw(),
+            self.local.pitch(),
+            self.local.camera_eye().y - self.local.position()[1],
+        );
+        log::info!(
             "shot {name}: {} entities in the world, {} named",
             self.world.entities.len(),
             self.world
