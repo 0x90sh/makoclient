@@ -71,7 +71,10 @@ const TRACKING_TRIES: usize = 16;
 const TOTEM_TICKS: i32 = 29;
 const SWIRL_ONE_IN: u32 = 4;
 /// One tick in this many a flying spectral arrow leaves a ring (fitted from a real frame series).
-const ARROW_RING_ONE_IN: u32 = 6;
+const ARROW_RING_ONE_IN: u32 = 4;
+/// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
+const ARROW_RING_RISE: [f64; 3] = [0.0, 0.04, 0.0];
+const ARROW_RING_LIFE: i32 = 18;
 const SPLASH_POTION_PIECES: usize = 8;
 const SPLASH_POTION_SPELLS: usize = 100;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
@@ -730,12 +733,13 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        // Real frames: rings rise from the arrow about every six ticks (two tracks seen over 24
-        // ticks), each lasting 16 ticks or more; not a ring every tick.
+        // Real frames (24 ticks, two arrows): three to six rings alive at once, each rising about
+        // 6 px a tick for 16 ticks or more: roughly one ring in four ticks, not one every tick.
         if rng.below(ARROW_RING_ONE_IN) != 0 {
             return;
         }
-        if let Some(particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
+        if let Some(mut particle) = more::make(More::Effect, at, ARROW_RING_RISE, &data, None, rng) {
+            particle.max_age = particle.max_age.max(ARROW_RING_LIFE);
             self.system.push(particle);
         }
     }

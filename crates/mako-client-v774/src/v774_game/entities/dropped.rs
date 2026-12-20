@@ -45,7 +45,7 @@ pub fn bob(age: f32, phase: f32) -> f32 {
 
 /// Measured against the real client (66 frames of a resting sword, centre 4.4 px lower in ours at
 /// 114 px per block): about 0.04 block lower than the real item, so lift by this.
-const REST_FIT: f32 = 0.04;
+const REST_FIT: f32 = 0.05;
 
 /// The spin angle in radians: one turn every 40 pi ticks, about 6 seconds.
 pub fn spin(age: f32, phase: f32) -> f32 {
