@@ -85,6 +85,10 @@ pub fn armour_of(item: &str) -> Option<(ArmourPiece, &'static str, String)> {
     ))
 }
 
+/// Arm angles that replace the default pose (right x, y, z, then left), set by the shot harness
+/// to fit the real client's pose; `None` in the game.
+pub static ARMS: std::sync::Mutex<Option<[f32; 6]>> = std::sync::Mutex::new(None);
+
 /// Draws the armor stand without its base plate, with arms, wearing `worn`.
 pub fn render(stand: &Image, worn: &[Worn<'_>]) -> Image {
     render_with(stand, worn, YAW, PITCH, BLOCK, FEET)
@@ -110,10 +114,20 @@ pub fn render_with(
     let Some(model) = mob_model("minecraft:armor_stand") else {
         return canvas.into_image();
     };
+    // The preview's arms hang with no forward swing, only the outward turn of the stand's default
+    // pose: fitted on the real smithing frame (3.36 / 7.14 with the default pose, 3.06 / 6.20 here).
+    let mut poses = mako_render::v774::mob_models::DEFAULT_STAND_POSES;
+    poses[3] = [0.0, 0.0, 10.0];
+    poses[2] = [0.0, 0.0, -10.0];
+    if let Some(a) = ARMS.lock().ok().and_then(|arms| *arms) {
+        poses[3] = [a[0], a[1], a[2]];
+        poses[2] = [a[3], a[4], a[5]];
+    }
     let pose = MobPose {
         body_yaw: yaw,
         show_arms: true,
         show_base_plate: false,
+        stand_poses: Some(poses),
         ..MobPose::default()
     };
     let mut quads = Vec::new();
