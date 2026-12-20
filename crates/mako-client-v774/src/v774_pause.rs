@@ -180,6 +180,7 @@ impl Pause {
             "language" => OptionsPage::Language,
             "controls" => OptionsPage::Controls,
             "keybinds" => OptionsPage::KeyBinds,
+            "credits" => OptionsPage::Credits,
             _ => return,
         };
         self.page = Page::Options;
