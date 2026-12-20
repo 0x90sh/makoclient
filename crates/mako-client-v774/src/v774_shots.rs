@@ -3011,7 +3011,22 @@ impl Shots {
                     .nth(1)
                     .and_then(|rest| rest.split_whitespace().next())
                     .context("execute needs a dimension after in")?;
-                self.hold_loading = true;
+                // An End has terrain under the player in the real client, so its loading screen
+                // closes; the other dimensions stay empty in the oracle and stay held.
+                self.hold_loading = dimension != "minecraft:the_end";
+                // The End's dragon shows its bar with the music and fog flags (the oracle's run).
+                if dimension == "minecraft:the_end" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Ender Dragon".into()),
+                            health: 1.0,
+                            color: bar_colour("pink"),
+                            dividers: 0,
+                            flags: 6,
+                        },
+                    })));
+                }
                 out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
                     spawn: mako_protocol::v774::play::SpawnInfo {
                         dimension_type: 0,
@@ -3027,6 +3042,41 @@ impl Shots {
                     },
                     copy_metadata: 0x03,
                 })));
+                // The End has chunks under the player in the real client; ours has the start
+                // column only, so the player is placed there with the command's height and look.
+                if dimension == "minecraft:the_end" {
+                    // The scenario's player flies in creative; the Respawn above reset it.
+                    out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                        reason: 3,
+                        value: 1.0,
+                    }));
+                    out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                        flags: 0x0f,
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                    }));
+                    let tail: Vec<f64> = line
+                        .split(" run tp ")
+                        .nth(1)
+                        .map(|rest| {
+                            rest.split_whitespace()
+                                .skip(1)
+                                .filter_map(|w| w.parse().ok())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // Ours has no End terrain to stand on (creative flying is not replayed), so
+                    // the player keeps the start height above the flat floor.
+                    let [x, y, z] = self.start.position;
+                    out.push(PlayEvent::Position(play_cb::SyncPosition {
+                        teleport_id: TELEPORT_ID + 100,
+                        position: [x, y + f64::from(Y_SHIFT), z],
+                        motion: [0.0; 3],
+                        yaw: tail.get(3).copied().unwrap_or(0.0) as f32,
+                        pitch: tail.get(4).copied().unwrap_or(0.0) as f32,
+                        relative: 0,
+                    }));
+                }
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
@@ -3725,6 +3775,13 @@ impl Shots {
             ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
+                // The dragon's bar goes with the dragon.
+                if line.contains("ender_dragon") {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x64_72_61_67_6f_6e,
+                        action: hud_cb::BossBarAction::Remove,
+                    })));
+                }
                 self.summoned.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
