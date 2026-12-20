@@ -172,10 +172,11 @@ fn parse(command: &str) -> Option<Command> {
         "falling_lava" => (10, ParticleData::None),
         "landing_lava" => (11, ParticleData::None),
         "falling_dripstone_lava" => (94, ParticleData::None),
-        "falling_honey" => (78, ParticleData::None),
+        // The recorded track is the landing drip, which falls at 0.06 a tick (the falling one at 0.01).
+        "falling_honey" => (79, ParticleData::None),
         "landing_honey" => (79, ParticleData::None),
         "ominous_spawning" => (110, ParticleData::None),
-        "falling_obsidian_tear" => (87, ParticleData::None),
+        "falling_obsidian_tear" => (88, ParticleData::None),
         "landing_obsidian_tear" => (88, ParticleData::None),
         "falling_nectar" => (80, ParticleData::None),
         "falling_spore_blossom" => (81, ParticleData::None),
@@ -1364,5 +1365,41 @@ fn a_falling_drip_lands_as_a_splash() {
                 req.pos
             );
         }
+    }
+}
+
+/// Real falling drips dropped from 3 blocks over a stone floor (`1.21.11-particles-landings`,
+/// run 50588077477): the rows each of the 30 per type showed before landing.
+#[test]
+fn falling_drips_land_when_the_real_ones_do() {
+    let world = world_of("landings");
+    for (name, id, rows) in [
+        ("falling_lava", 10, 10),
+        ("falling_honey", 78, 27),
+        ("falling_obsidian_tear", 87, 27),
+        ("falling_dripstone_lava", 94, 10),
+        ("falling_water", 13, 10),
+        ("falling_dripstone_water", 96, 10),
+    ] {
+        let mut rng = Rng::new(9);
+        let kind = more::kind(id).unwrap();
+        let mut p = more::make(
+            kind,
+            [0.0, 7.0, 4.0],
+            [0.0; 3],
+            &ParticleData::None,
+            None,
+            &mut rng,
+        )
+        .unwrap();
+        p.vel = [0.0; 3];
+        let mut boxes = Vec::new();
+        let mut ticks = 0;
+        while step(&mut p, &world, &mut boxes, &mut rng) {
+            ticks += 1;
+            assert!(ticks < 300, "{name} never landed");
+        }
+        assert_eq!(ticks + 1, rows, "{name}");
+        assert!(p.spawn.is_some(), "{name} asked for no landing");
     }
 }

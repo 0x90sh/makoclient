@@ -613,6 +613,9 @@ pub struct Game {
     camera: Camera,
     /// Where the picture is taken from: the player's camera, or the F5 views behind or in front.
     view_cam: Camera,
+    /// Whether the camera the picture is taken from is in water (it is not the player's eye in
+    /// the F5 views).
+    view_in_water: bool,
     perspective: Perspective,
     view_boxes: Vec<mako_physics_v774::Aabb>,
     empty_slot: Slot,
@@ -870,6 +873,7 @@ impl Game {
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_cam: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
+            view_in_water: false,
             perspective: Perspective::First,
             view_boxes: Vec::new(),
             empty_slot: Slot::empty(),
@@ -3140,7 +3144,16 @@ impl Game {
         self.local.set_in_rain(raining);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
-        self.local.advance(dt, input, &collider, &mut self.outgoing);
+        #[cfg(feature = "dev")]
+        let held = self
+            .shots
+            .as_ref()
+            .is_some_and(|shots| shots.holds_player());
+        #[cfg(not(feature = "dev"))]
+        let held = false;
+        if !held {
+            self.local.advance(dt, input, &collider, &mut self.outgoing);
+        }
         self.open_book_editor_if_used();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at[0], at[1], at[2]);
@@ -3287,6 +3300,7 @@ impl Game {
     /// view for the F5 views. The player's camera, movement and packets do not change.
     fn update_view(&mut self) {
         self.view_cam = self.camera;
+        self.view_in_water = self.local.eyes_in_water();
         if self.perspective.is_first() || !self.in_world_view() {
             return;
         }
@@ -3303,6 +3317,7 @@ impl Game {
             &mut self.view_boxes,
         );
         self.view_cam.set_eye(DVec3::from_array(view.eye));
+        self.view_in_water = crate::v774_view::point_in_water(&collider.0, view.eye);
         self.view_cam.yaw = (180.0 - view.yaw).to_radians();
         self.view_cam.pitch = (-view.pitch)
             .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
@@ -3361,7 +3376,7 @@ impl Game {
         let hand_visible =
             self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
-        let eyes_in_water = self.in_world_view() && self.local.eyes_in_water();
+        let eyes_in_water = self.in_world_view() && self.view_in_water;
         let water_view = eyes_in_water.then(|| {
             let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
             let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
@@ -4275,7 +4290,9 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
             self.server_screens
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
-            self.pause.draw(ui, cursor, &self.options);
+            if self.pack_screen.is_none() {
+                self.pause.draw(ui, cursor, &self.options);
+            }
             self.loading.draw(ui, self.chat.lang());
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
@@ -5194,6 +5211,15 @@ impl Game {
     fn save_harness_shot(&mut self, name: &str) {
         log::info!("shot {name}: dig progress {:?}", self.local.dig_progress());
         log::info!(
+            "shot {name}: feet {:?} camera {:?} view {:?} yaw {:.1} pitch {:.1} eye {:.3}",
+            self.local.position(),
+            self.camera.eye().to_array(),
+            self.view_cam.eye().to_array(),
+            self.local.yaw(),
+            self.local.pitch(),
+            self.local.camera_eye().y - self.local.position()[1],
+        );
+        log::info!(
             "shot {name}: {} entities in the world, {} named",
             self.world.entities.len(),
             self.world
@@ -5556,6 +5582,16 @@ impl Game {
         }
         if menu == "advancements" {
             self.open_advancements();
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
+        if menu == "packs" {
+            // The pack list over the blurred world (the pause menu stays open under it for the blur).
+            self.open_pause();
+            if let Ok(dir) = MinecraftDir::locate() {
+                self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+            }
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
