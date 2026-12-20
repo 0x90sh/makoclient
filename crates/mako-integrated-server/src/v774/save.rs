@@ -64,6 +64,13 @@ pub struct WorldMetaV774 {
     pub world_type: WorldTypeV774,
     #[serde(default)]
     pub time_of_day: i64,
+    /// 0 peaceful to 3 hard; worlds saved before it was kept are Normal.
+    #[serde(default = "normal_difficulty")]
+    pub difficulty: u8,
+}
+
+fn normal_difficulty() -> u8 {
+    2
 }
 
 impl WorldMetaV774 {
@@ -83,6 +90,7 @@ impl WorldMetaV774 {
             game_mode,
             world_type,
             time_of_day: 6000,
+            difficulty: normal_difficulty(),
         })
     }
 
@@ -1707,6 +1715,18 @@ mod tests {
         assert_eq!(read_mobs(&dir).unwrap().mobs, vec![good]);
         write_mobs(&dir, &SavedMobsV774::default()).unwrap();
         assert!(!dir.join(MOB_FILE).exists());
+    }
+
+    #[test]
+    fn a_world_saved_before_difficulty_is_normal_and_the_level_round_trips() {
+        let old = br#"{"format":1,"name":"w","seed":1,"created":1,"last_played":1,"game_mode":"survival"}"#;
+        let meta: WorldMetaV774 = serde_json::from_slice(old).unwrap();
+        assert_eq!(meta.difficulty, 2);
+        let mut meta = meta;
+        meta.difficulty = 3;
+        let back: WorldMetaV774 =
+            serde_json::from_slice(&serde_json::to_vec(&meta).unwrap()).unwrap();
+        assert_eq!(back.difficulty, 3);
     }
 
     #[test]

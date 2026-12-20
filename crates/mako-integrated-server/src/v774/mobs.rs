@@ -323,6 +323,26 @@ impl Difficulty {
         }
     }
 
+    /// The protocol number: 0 peaceful, 1 easy, 2 normal, 3 hard.
+    pub fn index(self) -> u8 {
+        match self {
+            Self::Peaceful => 0,
+            Self::Easy => 1,
+            Self::Normal => 2,
+            Self::Hard => 3,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Peaceful),
+            1 => Some(Self::Easy),
+            2 => Some(Self::Normal),
+            3 => Some(Self::Hard),
+            _ => None,
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         [Self::Peaceful, Self::Easy, Self::Normal, Self::Hard]
             .into_iter()
@@ -1232,6 +1252,10 @@ impl Mobs {
     /// Turns natural spawning off or on (the `doMobSpawning` game rule).
     pub fn set_spawning(&mut self, on: bool) {
         self.no_spawning = !on;
+    }
+
+    pub fn difficulty(&self) -> Difficulty {
+        self.difficulty
     }
 
     pub fn set_difficulty(&mut self, difficulty: Difficulty) {

@@ -354,6 +354,14 @@ impl State {
             own.extend(info_payload(&peer.session));
             own.extend(spawn_payload(&peer.session));
         }
+        own.extend(
+            (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
+                difficulty: i32::from(self.mobs.difficulty().index()),
+                locked: false,
+            })
+            .encode()
+            .ok(),
+        );
         own.extend(self.items.announce());
         own.extend(self.mobs.announce());
         let mut about: Vec<Vec<u8>> = Vec::new();
@@ -789,6 +797,14 @@ impl State {
                         .is_some_and(|p| p.session.phase() == Phase::Play);
                 if let Some(difficulty) = out.difficulty.take() {
                     self.mobs.set_difficulty(difficulty);
+                    if let Ok(payload) = (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
+                        difficulty: i32::from(difficulty.index()),
+                        locked: false,
+                    })
+                    .encode()
+                    {
+                        self.broadcast(&[payload]);
+                    }
                 }
                 self.broadcast(&out.broadcast);
                 self.spawn_drops(std::mem::take(&mut out.drops));
@@ -880,6 +896,7 @@ impl State {
             first_error.get_or_insert(error);
         }
         target.meta.time_of_day = self.time_of_day;
+        target.meta.difficulty = self.mobs.difficulty().index();
         if let Err(error) = target.write_meta_now(now_ms()) {
             first_error.get_or_insert(error);
         }
@@ -1061,6 +1078,10 @@ fn thread_main(
     };
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs);
+        state.mobs.set_difficulty(
+            super::mobs::Difficulty::from_index(i32::from(target.meta.difficulty))
+                .unwrap_or_default(),
+        );
     }
     state.time_of_day = state
         .save

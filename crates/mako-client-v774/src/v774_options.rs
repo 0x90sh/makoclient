@@ -1234,6 +1234,8 @@ pub enum Outcome {
     Exit,
     /// Resource Packs... was pressed.
     Packs,
+    /// The Difficulty button was pressed in a world: the next difficulty.
+    Difficulty(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1587,6 +1589,10 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
+            Hit::Item(Item::Difficulty, _) if self.singleplayer => {
+                // The real client cycles peaceful, easy, normal, hard and asks the server.
+                Outcome::Difficulty((self.difficulty + 1) % 4)
+            }
             Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Device | Item::Difficulty, _) => {
                 Outcome::None
             }

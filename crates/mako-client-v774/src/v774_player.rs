@@ -126,6 +126,7 @@ pub enum Outgoing {
     ConfirmTeleport(ConfirmTeleport),
     Pong(Pong),
     PlayerLoaded(PlayerLoaded),
+    Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
 }
 
 impl Outgoing {
@@ -151,6 +152,7 @@ impl Outgoing {
             Self::ConfirmTeleport(packet) => sender.send(packet),
             Self::Pong(packet) => sender.send(packet),
             Self::PlayerLoaded(packet) => sender.send(packet),
+            Self::Difficulty(packet) => sender.send(packet),
         }
     }
 }

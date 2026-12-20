@@ -1262,6 +1262,12 @@ impl Session {
                 self.on_ground = m.flags & 1 != 0;
                 Ok(())
             }
+            mako_protocol::v774::hud::serverbound::ChangeDifficulty::ID => {
+                let packet =
+                    mako_protocol::v774::hud::serverbound::ChangeDifficulty::decode(payload)?;
+                out.difficulty = super::mobs::Difficulty::from_index(packet.difficulty);
+                Ok(())
+            }
             play_sb::ChatCommand::ID => {
                 let command = play_sb::ChatCommand::decode(payload)?;
                 self.run_command(&command.command, out)
@@ -2218,6 +2224,19 @@ mod tests {
         );
         assert_eq!(out.difficulty, Some(super::super::mobs::Difficulty::Hard));
         assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
+        // The Options page's Difficulty button sends the new level.
+        let out = feed(
+            &mut session,
+            &mut world,
+            &mako_protocol::v774::hud::serverbound::ChangeDifficulty { difficulty: 3 },
+        );
+        assert_eq!(out.difficulty, Some(super::super::mobs::Difficulty::Hard));
+        let out = feed(
+            &mut session,
+            &mut world,
+            &mako_protocol::v774::hud::serverbound::ChangeDifficulty { difficulty: 9 },
+        );
+        assert_eq!(out.difficulty, None, "a wild level is ignored");
         let out = feed(
             &mut session,
             &mut world,

@@ -5684,6 +5684,13 @@ impl Game {
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
+            PauseAction::Difficulty(level) => {
+                self.outgoing.push(Outgoing::Difficulty(
+                    mako_protocol::v774::hud::serverbound::ChangeDifficulty {
+                        difficulty: i32::from(level),
+                    },
+                ));
+            }
             PauseAction::Packs => {
                 if let Ok(dir) = MinecraftDir::locate() {
                     self.pack_screen = Some(PackScreen::open(&dir, &self.options));
