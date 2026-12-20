@@ -1514,6 +1514,11 @@ pub fn draw_tooltip_spaced(
     gap: f32,
 ) {
     let (screen_w, screen_h) = ui.size();
+    let cursor = if gap > 0.0 {
+        (cursor.0.floor(), cursor.1.floor())
+    } else {
+        cursor
+    };
     let widest = lines
         .iter()
         .map(|line| spans_width(ui, line))
@@ -1527,12 +1532,11 @@ pub fn draw_tooltip_spaced(
         x = cursor.0 - 12.0 - w;
     }
     let x = x.max(2.0);
-    // With the gap under the first line the real box sits one pixel higher (measured on the
-    // map tooltip: box top 46 against 47 at the same pointer). A tall framed tooltip ends one
+    // The real client hands tooltips the pointer in whole GUI pixels (a half pixel pointer on an
+    // odd window floors), which is the pixel the map tooltip box sat higher by. A tall framed tooltip ends one
     // pixel above the bottom edge (real frames of a tall potion tooltip, run 50515828661).
-    let lift = if gap > 0.0 { 1.0 } else { 0.0 };
     let bottom = if gap > 0.0 { 1.0 } else { 2.0 };
-    let y = (cursor.1 - 12.0 - TOOLTIP_PAD - lift)
+    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
         .min(screen_h - h - bottom)
         .max(2.0);
     if gap > 0.0 {
