@@ -395,7 +395,7 @@ impl Creative {
             Some(tab) => self.tabs[tab].items.clone(),
             None => {
                 let query = self.query.trim().to_lowercase();
-                Self::search_all(&self.search_list, self.entries.len())
+                Self::search_all(&self.search_list, self.blank_entry)
                     .into_iter()
                     .filter(|&index| self.entries[index].search.contains(&query))
                     .collect()
@@ -982,7 +982,8 @@ mod tests {
     #[test]
     fn the_grid_lists_every_item_but_air_in_registry_order() {
         let (creative, _) = creative(100);
-        assert_eq!(creative.entries.len(), 99);
+        // The grid's items plus the two entries the saved hotbars tab draws.
+        assert_eq!(creative.entries.len(), 99 + 2);
         assert_eq!(creative.entries[0].id, 1);
         assert_eq!(creative.entries[0].label, "Item 001");
         assert_eq!(creative.total_rows(), 11);

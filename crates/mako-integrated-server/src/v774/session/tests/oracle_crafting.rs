@@ -210,7 +210,9 @@ fn replay(name: &str) -> Result<usize> {
             })));
         }
         // A plain stack joins one already there, as the real `give` does.
+        // Books do not stack: the real `give` fills a second slot.
         if added.is_empty()
+            && !item.ends_with("_book")
             && let Some(at) = (36..45).find(|&slot| {
                 let held = &session.inventory.player_slots[slot];
                 held.item_id == ids[item] && held.added.is_empty()
