@@ -87,7 +87,7 @@ const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
-pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 72.0);
+pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
 pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
