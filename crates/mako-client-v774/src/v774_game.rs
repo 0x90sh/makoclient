@@ -1156,11 +1156,7 @@ pub fn load_assets_with(
     let fire = jar
         .fire_texture(0)
         .zip(jar.fire_texture(1))
-        .and_then(|(first, second)| {
-            #[cfg(feature = "dev")]
-            let (first, second) = fire_frametime_override(first, second);
-            entities::FireAnimation::new([first, second])
-        });
+        .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
@@ -6226,20 +6222,4 @@ mod font_tests {
             "assets/minecraft/textures/font/ascii.png"
         ));
     }
-}
-
-/// Dev only: a measured frame time for the flame strips (`MAKO_FIRE_FRAMETIME=2`), read once.
-#[cfg(feature = "dev")]
-fn fire_frametime_override(
-    mut first: (mako_assets::Image, u64),
-    mut second: (mako_assets::Image, u64),
-) -> ((mako_assets::Image, u64), (mako_assets::Image, u64)) {
-    if let Some(ticks) = std::env::var("MAKO_FIRE_FRAMETIME")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-    {
-        first.1 = ticks;
-        second.1 = ticks;
-    }
-    (first, second)
 }
