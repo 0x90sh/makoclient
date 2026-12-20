@@ -50,6 +50,7 @@ use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
+use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{Hand, HandItem, HandScene};
 use crate::v774_hud::{
@@ -666,6 +667,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    ambient: crate::v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
     /// The server's game time in ticks, kept running between its updates (banners wave by it).
@@ -687,6 +689,7 @@ pub struct Game {
     mod_hud: ModHud,
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
+    displays: Displays,
     banners: banners::Banners,
     /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
     icon_banners: banners::Banners,
@@ -747,6 +750,8 @@ pub struct Game {
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
+    #[cfg(feature = "dev")]
+    shot_sprint: bool,
     #[cfg(feature = "dev")]
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
@@ -913,6 +918,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             game_ticks: 0.0,
@@ -928,6 +934,7 @@ impl Game {
             mod_hud,
             tag_style,
             sign_text: SignTexts::default(),
+            displays: Displays::default(),
             banners: banners::Banners::default(),
             icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
@@ -967,6 +974,8 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_sprint: false,
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
@@ -1625,6 +1634,7 @@ impl Game {
             if renderer.set_label_font(font) {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
+                self.displays.set_font(font);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -3079,6 +3089,13 @@ impl Game {
             input.left |= self.shot_strafe[1];
             input.right |= self.shot_strafe[2];
         }
+        // A step with `R` also walks or swims the local player on foot, which a scenario
+        // needs for the swimming pose (sprint with the head under water).
+        #[cfg(feature = "dev")]
+        if self.shot_sprint && self.shot_forward {
+            input.forward = true;
+            input.sprint = true;
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -3100,7 +3117,13 @@ impl Game {
                     .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
             }
         }
+        let setting = self.effect_setting();
+        let motion = self.local.velocity();
         for sound in self.local.drain_motion_sounds() {
+            if matches!(sound.kind, v774_motion_sounds::MotionKind::Splash { .. }) {
+                self.effects.set_setting(setting);
+                self.effects.water_entry(sound.at, 0.6, motion);
+            }
             v774_motion_sounds::play(
                 &sound,
                 &self.world,
@@ -3750,6 +3773,15 @@ impl Game {
                     lang: self.chat.lang(),
                 };
                 self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                let lighting = gfx.renderer.world().lighting();
+                let displays = DisplayScene {
+                    world: &self.world,
+                    camera: &self.view_cam,
+                    lang: self.chat.lang(),
+                    dt,
+                    light: &|sky, block| lighting.light(sky, block),
+                };
+                self.displays.fill(&displays, gfx.renderer.entities_mut());
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =
@@ -4653,6 +4685,23 @@ impl Game {
         }
     }
 
+    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    fn tick_ambient(&mut self) {
+        if !self.in_world_view() {
+            return;
+        }
+        let eye = self.local.eye();
+        self.effects.set_setting(self.effect_setting());
+        let night = crate::v774_ambient::is_night(self.day.time());
+        self.ambient.tick(
+            &self.world,
+            &self.assets.registry,
+            &mut self.effects,
+            [eye.x, eye.y, eye.z],
+            night,
+        );
+    }
+
     /// The potion swirl around every entity that has visible mob effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
@@ -4660,6 +4709,20 @@ impl Game {
         }
         self.effects.set_setting(self.effect_setting());
         for entity in self.world.entities.iter() {
+            if self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .is_some_and(|name| name.ends_with("spectral_arrow"))
+                && !matches!(
+                    entity.metadata.get(&10),
+                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                        true
+                    ))
+                )
+            {
+                self.effects.spectral_arrow_trail(entity.position);
+            }
             if entity.effects.is_empty() {
                 continue;
             }
@@ -4734,6 +4797,7 @@ impl Game {
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
+            self.tick_ambient();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -5010,6 +5074,10 @@ impl Game {
         if frame.forward != self.shot_forward {
             self.shot_forward = frame.forward;
             self.action(Action::Forward, frame.forward);
+        }
+        if frame.sprint != self.shot_sprint {
+            self.shot_sprint = frame.sprint;
+            self.action(Action::Sprint, frame.sprint);
         }
         self.shot_strafe = frame.strafe;
         if frame.use_key != self.shot_use {
@@ -5468,9 +5536,12 @@ impl Game {
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
         // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
+        // `options_online`: the Options page while joined to a server (real frame `options_online`).
+        let connected = menu == "options_online";
         self.pause
-            .set_singleplayer(!self.server_screens.has_links());
-        self.pause.open_page_for_shot(menu, &self.options);
+            .set_singleplayer(!connected && !self.server_screens.has_links());
+        self.pause
+            .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }

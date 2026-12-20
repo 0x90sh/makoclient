@@ -31,6 +31,7 @@ use mako_render::v774::{
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
+use mako_world_v774::display;
 use mako_world_v774::sizes::entity_size;
 use mako_world_v774::{EntityStore, MotionEvent, MotionRules, Motions, World, motion_rules};
 use rustc_hash::FxHashMap;
@@ -565,6 +566,36 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         _ => 0.5,
     };
     if baby { base * 0.5 } else { base }
+}
+
+/// The round ground shadow of radius `radius` under `position` (nothing for 0).
+fn push_shadow(radius: f32, position: Vec3, mesh: &mut EntityMeshV774) {
+    if radius <= 0.0 {
+        return;
+    }
+    let centre = position + Vec3::Y * 0.01;
+    let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
+    let quad = mako_render::v774::MobQuad {
+        corners: [
+            centre + x + z,
+            centre - x + z,
+            centre - x - z,
+            centre + x - z,
+        ],
+        uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+        normal: Vec3::Y,
+        part: "shadow",
+        overlay: false,
+        translucent: false,
+    };
+    mesh.push(
+        &[quad],
+        false,
+        shadow_slot(),
+        [SHADOW_SIZE, SHADOW_SIZE],
+        1.0,
+        false,
+    );
 }
 
 pub fn steve_slot() -> u16 {
@@ -1134,6 +1165,7 @@ pub struct EntitiesV774Client {
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
     lighting: LightingState,
+    display_motion: crate::v774_displays::Interpolator,
 }
 
 struct LightingState(mako_render::Lighting);
@@ -1370,6 +1402,11 @@ impl EntitiesV774Client {
         let z = pos.z.floor() as i32;
         let sky = world.sky_light(x, y, z).unwrap_or(15);
         let block = world.block_light(x, y, z).unwrap_or(0);
+        self.light_levels(sky, block)
+    }
+
+    /// Brightness and tint for the given sky and block light levels (see [`Self::light_at`]).
+    fn light_levels(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
         let lighting = self.lighting.0;
         let mut day = lighting;
         day.sun = 1.0;
@@ -1452,6 +1489,7 @@ impl EntitiesV774Client {
         let camera = scene.camera;
         mesh.clear();
         self.frame_maps.clear();
+        self.display_motion.advance(scene.dt);
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
@@ -1528,6 +1566,13 @@ impl EntitiesV774Client {
                         brightness,
                         mesh,
                     );
+                }
+                continue;
+            }
+            if let Some(kind) = display::kind_of(name) {
+                // Text displays are drawn with the labels (`v774_displays`).
+                if kind != display::Kind::Text {
+                    self.draw_display(scene, entity, kind, origin, max_distance, mesh);
                 }
                 continue;
             }
@@ -1652,6 +1697,60 @@ impl EntitiesV774Client {
         }
     }
 
+    /// Draws a block or item display: its model under the entity's position, billboard,
+    /// interpolated transformation and (items) display context.
+    fn draw_display(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::Entity,
+        kind: display::Kind,
+        origin: DVec3,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let world = scene.world;
+        let camera = scene.camera;
+        let base = display::base(entity);
+        let absolute = DVec3::from_array(entity.position);
+        let position = (absolute - origin).as_vec3();
+        let reach = (64.0 * base.view_range.clamp(0.0, 64.0)).min(max_distance);
+        if position.distance_squared(camera.eye_offset()) > reach * reach {
+            return;
+        }
+        let current = self.display_motion.current(entity.id, &base);
+        let brightness = match base.brightness {
+            Some((block, sky)) => self.light_levels(sky, block).0,
+            None => self.brightness(world, absolute.as_vec3()),
+        };
+        let pose = Mat4::from_translation(position)
+            * crate::v774_displays::billboard_rotation(
+                base.billboard,
+                entity.yaw,
+                entity.pitch,
+                camera.forward(),
+            )
+            * crate::v774_displays::transform_matrix(&current);
+        match kind {
+            display::Kind::Block => {
+                if let Some(state) = display::block_state(entity) {
+                    self.dropped.draw_state(state, pose, brightness, mesh);
+                }
+            }
+            display::Kind::Item => {
+                if let Some((stack, context)) = display::item(entity)
+                    && let Some(name) = world.item_name(stack.item_id)
+                {
+                    // An item model's front is its -Z side, which a display turns to its +Z
+                    // (measured: swords and apples came out mirrored without this turn).
+                    let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
+                    self.dropped
+                        .draw_display_item(name, context, pose, brightness, mesh);
+                }
+            }
+            display::Kind::Text => {}
+        }
+    }
+
     /// The local player's model, where the camera's player stands, in third person.
     fn draw_own(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
         let mut own = std::mem::take(&mut self.own);
@@ -1739,6 +1838,7 @@ impl EntitiesV774Client {
                     brightness,
                 };
                 self.dropped.draw(item, &look, mesh);
+                push_shadow(dropped::shadow_radius(stack.count), position, mesh);
             }
             return;
         }
@@ -2094,32 +2194,7 @@ impl EntitiesV774Client {
                 );
             }
         }
-        let radius = shadow_radius(name, baby, slime_size);
-        if radius > 0.0 {
-            let centre = position + Vec3::Y * 0.01;
-            let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
-            let quad = mako_render::v774::MobQuad {
-                corners: [
-                    centre + x + z,
-                    centre - x + z,
-                    centre - x - z,
-                    centre + x - z,
-                ],
-                uvs: [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
-                normal: Vec3::Y,
-                part: "shadow",
-                overlay: false,
-                translucent: false,
-            };
-            mesh.push(
-                &[quad],
-                false,
-                shadow_slot(),
-                [SHADOW_SIZE, SHADOW_SIZE],
-                1.0,
-                false,
-            );
-        }
+        push_shadow(shadow_radius(name, baby, slime_size), position, mesh);
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
@@ -2636,8 +2711,8 @@ mod tests {
         client.fill(&scene(&world, &camera), &mut mesh);
         assert_eq!(
             mesh.quad_count(),
-            3,
-            "twenty items are drawn as three copies"
+            4,
+            "twenty items are drawn as three copies and a shadow"
         );
         client.prepare_items(&world, [0.0, 64.0, 0.0], 64.0, &mut sprite_for);
         assert_eq!(client.drain_item_uploads().count(), 0, "baked only once");
