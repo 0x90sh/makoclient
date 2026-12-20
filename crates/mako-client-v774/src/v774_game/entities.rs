@@ -1598,6 +1598,9 @@ impl EntitiesV774Client {
                 if let Some((stack, context)) = display::item(entity)
                     && let Some(name) = world.item_name(stack.item_id)
                 {
+                    // An item model's front is its -Z side, which a display turns to its +Z
+                    // (measured: swords and apples came out mirrored without this turn).
+                    let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
                     self.dropped
                         .draw_display_item(name, context, pose, brightness, mesh);
                 }
