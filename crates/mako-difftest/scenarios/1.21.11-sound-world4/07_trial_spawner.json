@@ -21,41 +21,16 @@
     60
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    5,
-    17
-   ],
-   "to": [
-    3,
-    12,
-    23
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    6,
-    19
-   ],
-   "to": [
-    1,
-    10,
-    21
-   ],
-   "state": "minecraft:air"
   }
  ],
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
   "difficulty normal",
-  "time set 6000"
+  "time set 6000",
+  "fill -8 4 -8 8 30 60 minecraft:air"
  ],
- "name": "wither_blocks",
+ "name": "trial_spawner",
  "events": [
   {
    "tick": 1,
@@ -69,25 +44,20 @@
   {
    "tick": 2,
    "commands": [
-    "summon minecraft:wither 0 7 20 {Invul:0}"
+    "setblock 0 4 12 minecraft:trial_spawner",
+    "setblock 0 4 4 minecraft:vault"
    ]
   },
   {
-   "tick": 60,
+   "tick": 10,
    "commands": [
-    "damage @e[type=minecraft:wither] 1"
-   ]
-  },
-  {
-   "tick": 100,
-   "commands": [
-    "damage @e[type=minecraft:wither] 1"
+    "data merge block 0 4 12 {normal_config:{spawn_range:4,total_mobs:2,simultaneous_mobs:1,spawn_potentials:[{data:{entity:{id:\"minecraft:zombie\"}},weight:1}]}}"
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 200,
+   "ticks": 400,
    "keys": ""
   }
  ]

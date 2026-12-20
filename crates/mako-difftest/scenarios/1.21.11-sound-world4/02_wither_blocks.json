@@ -24,25 +24,39 @@
   },
   {
    "from": [
+    -3,
+    5,
+    17
+   ],
+   "to": [
+    3,
+    12,
+    23
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     0,
-    4,
-    4
+    6,
+    20
    ],
    "to": [
     0,
-    4,
-    4
+    11,
+    20
    ],
-   "state": "minecraft:sculk_shrieker[can_summon=true]"
+   "state": "minecraft:air"
   }
  ],
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
   "difficulty normal",
-  "time set 6000"
+  "time set 6000",
+  "fill -8 4 -8 8 30 60 minecraft:air"
  ],
- "name": "shrieker",
+ "name": "wither_blocks",
  "events": [
   {
    "tick": 1,
@@ -52,11 +66,29 @@
     "effect give @p minecraft:regeneration 1000000 4 true",
     "difficulty hard"
    ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:wither 0 7 20 {Invul:0}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "damage @e[type=minecraft:wither] 1"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "damage @e[type=minecraft:wither] 1"
+   ]
   }
  ],
  "steps": [
   {
-   "ticks": 120,
+   "ticks": 200,
    "keys": ""
   }
  ]

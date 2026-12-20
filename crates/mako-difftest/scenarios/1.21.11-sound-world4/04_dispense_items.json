@@ -27,7 +27,8 @@
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
   "difficulty normal",
-  "time set 6000"
+  "time set 6000",
+  "fill -8 4 -8 8 30 60 minecraft:air"
  ],
  "name": "dispense_items",
  "events": [
