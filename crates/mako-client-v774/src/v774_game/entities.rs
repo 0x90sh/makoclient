@@ -97,6 +97,18 @@ const HEART_BEAT_AGE: f32 = 4.15;
 /// How far a rider's body may turn from its mount, in degrees (fitted to the rider frames).
 const RIDER_YAW_LIMIT: f32 = 105.0;
 
+/// Which way a rider exactly opposite its mount turns; dev builds read `MAKO_RIDER_TIE` (1 for
+/// positive) to fit it to real frames.
+fn rider_tie_positive() -> bool {
+    #[cfg(feature = "dev")]
+    {
+        static TIE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        return *TIE.get_or_init(|| std::env::var("MAKO_RIDER_TIE").is_ok_and(|v| v == "1"));
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
 /// The turn limit; dev builds read `MAKO_RIDER_YAW` once to fit it to real frames.
 fn rider_yaw_limit() -> f32 {
     #[cfg(feature = "dev")]
@@ -1659,6 +1671,9 @@ impl EntitiesV774Client {
                 // camera (yaw 180) seen from the side, and on a mount at 90 degrees still at yaw 0.
                 let mut turn =
                     (pose.body_yaw - mount_pose.body_yaw + 180.0).rem_euclid(360.0) - 180.0;
+                if turn <= -179.0 && rider_tie_positive() {
+                    turn = 180.0;
+                }
                 turn = turn.clamp(-rider_yaw_limit(), rider_yaw_limit());
                 pose.body_yaw = mount_pose.body_yaw + turn;
             }
