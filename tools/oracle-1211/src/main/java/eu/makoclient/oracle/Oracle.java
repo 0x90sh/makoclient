@@ -476,7 +476,7 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
 							flying.add(riddenState(e));
 						}
 					}
