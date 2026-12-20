@@ -4174,6 +4174,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         saturation: None,
         action_bar: None,
         doll: false,
+        modern: None,
         sample: false,
     };
     if let Some((_, Some(menu))) = &mut mod_scene
