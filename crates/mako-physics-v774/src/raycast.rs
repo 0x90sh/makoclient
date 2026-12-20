@@ -137,7 +137,11 @@ fn pick_hit(ray: &Ray, b: &Aabb, face: Direction) -> [f64; 3] {
         ray.origin[1] + ray.direction[1] * ray.max_distance,
         ray.origin[2] + ray.direction[2] * ray.max_distance,
     ];
-    let delta = [to[0] - ray.origin[0], to[1] - ray.origin[1], to[2] - ray.origin[2]];
+    let delta = [
+        to[0] - ray.origin[0],
+        to[1] - ray.origin[1],
+        to[2] - ray.origin[2],
+    ];
     let (axis, plane) = match face {
         Direction::West => (0, b.min_x),
         Direction::East => (0, b.max_x),
