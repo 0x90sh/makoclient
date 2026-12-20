@@ -125,6 +125,38 @@ fn music_choice_matches_vanilla_1_21_11() -> Result<()> {
     Ok(())
 }
 
+/// Every other biome of the game (`scenarios/1.21.11-sound-music2`, 41 more places): the first
+/// track the real client started is the one our table names, in the overworld biomes with their
+/// own music, those that play the usual game music, the Nether biomes and the End biomes outside
+/// the End.
+#[test]
+fn every_other_biome_asks_for_the_track_vanilla_does() -> Result<()> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-sound-more");
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for entry in fs::read_dir(dir)? {
+        let file = entry?.file_name().to_string_lossy().into_owned();
+        let Some(name) = file
+            .strip_suffix(".json")
+            .filter(|n| n.starts_with("biome_"))
+        else {
+            continue;
+        };
+        let trace = read(name)?;
+        let started = starts(&trace)?;
+        let wanted = choose(&scenario_situation(name)).map(|w| w.track.event);
+        match (wanted, started.first()) {
+            (Some(ours), Some((_, real))) if ours == real => {}
+            (None, None) => {}
+            (ours, real) => failures.push(format!("{name}: ours {ours:?}, real {real:?}")),
+        }
+        checked += 1;
+    }
+    assert!(checked >= 60, "only {checked} biomes");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
 /// Plays the manager like the real client's silent run: every track is over the tick after it
 /// starts. `first` is the index of the first tick the manager runs in the trace's time.
 fn simulate(frequency: Frequency, track: Option<&Track>, first: i64, ticks: i64) -> Vec<i64> {
