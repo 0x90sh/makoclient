@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
@@ -7,6 +8,15 @@ use super::world::{LightOpacity, encode_chunk, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
+/// Lakes: one candidate per cell of this many blocks, one cell in `LAKE_ONE_IN` has a lake.
+const LAKE_CELL: i32 = 48;
+const LAKE_ONE_IN: u32 = 3;
+const LAKE_MIN_RADIUS: i32 = 5;
+const LAKE_MAX_RADIUS: i32 = 10;
+/// A lake needs its rim this far above the sea (so it is no coast) and no steeper than this.
+const LAKE_MIN_LEVEL: i32 = SEA_LEVEL + 4;
+const LAKE_MAX_RIM_SPREAD: i32 = 6;
+const LAKE_DEPTH: i32 = 3;
 /// Peaks from here are covered in snow (a snow block on top of the stone).
 const SNOW_LINE: i32 = 92;
 const BEACH_LINE: i32 = SEA_LEVEL + 2;
@@ -213,6 +223,16 @@ pub struct TerrainWorld {
     continental: Noise,
     detail: Noise,
     patch: Noise,
+    lakes: Mutex<HashMap<(i32, i32), Option<Lake>>>,
+}
+
+/// A round pond: the water stands at `level`, the floor is up to `LAKE_DEPTH` below it.
+#[derive(Debug, Clone, Copy)]
+struct Lake {
+    x: f64,
+    z: f64,
+    radius: f64,
+    level: i32,
 }
 
 impl TerrainWorld {
@@ -227,6 +247,7 @@ impl TerrainWorld {
             continental: Noise::new(seed as u64, 1),
             detail: Noise::new(seed as u64, 2),
             patch: Noise::new(seed as u64, 3),
+            lakes: Mutex::new(HashMap::new()),
         }
     }
 
@@ -242,7 +263,77 @@ impl TerrainWorld {
         self.dimension.min_y + self.dimension.height as i32 - 1
     }
 
-    pub fn height_at(&self, x: i32, z: i32) -> i32 {
+    /// The lake of one cell, if it has one: a spot with a flat enough rim well above the sea.
+    fn lake_in_cell(&self, gx: i32, gz: i32) -> Option<Lake> {
+        if let Some(found) = self
+            .lakes
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&(gx, gz)).copied())
+        {
+            return found;
+        }
+        let mut rng = Rng::at(self.seed as u64, gx, gz, 7);
+        let lake = (rng.below(LAKE_ONE_IN) == 0)
+            .then(|| {
+                let radius = rng.range(LAKE_MIN_RADIUS, LAKE_MAX_RADIUS + 1);
+                let margin = LAKE_MAX_RADIUS + 2;
+                let x = gx * LAKE_CELL + rng.range(margin, LAKE_CELL - margin);
+                let z = gz * LAKE_CELL + rng.range(margin, LAKE_CELL - margin);
+                let ring = f64::from(radius) + 1.5;
+                let (mut low, mut high) = (i32::MAX, i32::MIN);
+                for step in 0..24 {
+                    let angle = f64::from(step) * std::f64::consts::TAU / 24.0;
+                    let h = self.base_height(
+                        (f64::from(x) + angle.cos() * ring).round() as i32,
+                        (f64::from(z) + angle.sin() * ring).round() as i32,
+                    );
+                    low = low.min(h);
+                    high = high.max(h);
+                }
+                let level = low - 1;
+                (level >= LAKE_MIN_LEVEL
+                    && high - low <= LAKE_MAX_RIM_SPREAD
+                    && self.base_height(x, z) >= level)
+                    .then_some(Lake {
+                        x: f64::from(x) + 0.5,
+                        z: f64::from(z) + 0.5,
+                        radius: f64::from(radius),
+                        level,
+                    })
+            })
+            .flatten();
+        if let Ok(mut map) = self.lakes.lock() {
+            map.insert((gx, gz), lake);
+        }
+        lake
+    }
+
+    /// The lake over column (x, z) and the depth of its floor there (1 at the shore).
+    fn lake_at(&self, x: i32, z: i32) -> Option<(Lake, i32)> {
+        let (gx, gz) = (x.div_euclid(LAKE_CELL), z.div_euclid(LAKE_CELL));
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let Some(lake) = self.lake_in_cell(gx + dx, gz + dz) else {
+                    continue;
+                };
+                let distance = (f64::from(x) + 0.5 - lake.x).hypot(f64::from(z) + 0.5 - lake.z);
+                if distance < lake.radius {
+                    let depth = 1 + ((1.0 - distance / lake.radius) * f64::from(LAKE_DEPTH)) as i32;
+                    return Some((lake, depth.min(LAKE_DEPTH)));
+                }
+            }
+        }
+        None
+    }
+
+    /// The level of the water standing in column (x, z): a lake's, else the sea's.
+    pub fn water_level_at(&self, x: i32, z: i32) -> i32 {
+        self.lake_at(x, z).map_or(SEA_LEVEL, |(lake, _)| lake.level)
+    }
+
+    /// The terrain height before lakes.
+    fn base_height(&self, x: i32, z: i32) -> i32 {
         let (x, z) = (f64::from(x), f64::from(z));
         let continents = self
             .continental
@@ -250,6 +341,13 @@ impl TerrainWorld {
         let detail = self.detail.fbm(x / DETAIL_SCALE, z / DETAIL_SCALE, 2);
         let height = BASE_HEIGHT + continents * CONTINENT_AMPLITUDE + detail * DETAIL_AMPLITUDE;
         (height.round() as i32).clamp(self.dimension.min_y + BEDROCK_LAYERS + 1, self.max_y() - 8)
+    }
+
+    pub fn height_at(&self, x: i32, z: i32) -> i32 {
+        match self.lake_at(x, z) {
+            Some((lake, depth)) => lake.level - depth,
+            None => self.base_height(x, z),
+        }
     }
 
     fn gravel_patch(&self, x: i32, z: i32) -> bool {
@@ -261,6 +359,9 @@ impl TerrainWorld {
     }
 
     fn cap(&self, x: i32, z: i32, height: i32) -> Cap {
+        if self.lake_at(x, z).is_some() {
+            return Cap::Sand;
+        }
         if height >= SNOW_LINE && self.blocks.snow_block.is_some() {
             Cap::Snow
         } else if height >= STONE_LINE {
@@ -516,7 +617,8 @@ impl TerrainWorld {
                 }
                 if let Some(water) = self.blocks.water {
                     let mut y = height + 1;
-                    while y <= SEA_LEVEL {
+                    let top = self.water_level_at(x, z);
+                    while y <= top {
                         Self::set_cell(&mut cells, self.dimension, x, y, z, water);
                         y += 1;
                     }
@@ -965,6 +1067,70 @@ mod tests {
         );
         assert_ne!(world.underground_state(0, STONE_LINE, 0, STONE_LINE), snow);
         let _ = world.chunk_packet(0, 0);
+    }
+
+    #[test]
+    fn lakes_hold_water_above_the_sea_with_a_rim_all_round() {
+        let mut found = 0;
+        for seed in [29i64, 5, 77, 1234] {
+            let mut world = world(seed);
+            let water = world.blocks.water.unwrap();
+            for cell_x in -2..3 {
+                for cell_z in -2..3 {
+                    let Some(lake) = world.lake_in_cell(cell_x, cell_z) else {
+                        continue;
+                    };
+                    found += 1;
+                    assert!(lake.level >= LAKE_MIN_LEVEL);
+                    let (cx, cz) = (
+                        (lake.x as i32).div_euclid(16),
+                        (lake.z as i32).div_euclid(16),
+                    );
+                    let mut chunks = std::collections::HashMap::new();
+                    for dz in -2..=2 {
+                        for dx in -2..=2 {
+                            chunks.insert((cx + dx, cz + dz), column(&mut world, cx + dx, cz + dz));
+                        }
+                    }
+                    let at = |x: i32, y: i32, z: i32| {
+                        block_at(&chunks[&(x.div_euclid(16), z.div_euclid(16))], x, y, z)
+                    };
+                    let mut wet = 0;
+                    for x in lake.x as i32 - 12..=lake.x as i32 + 12 {
+                        for z in lake.z as i32 - 12..=lake.z as i32 + 12 {
+                            if (x.div_euclid(16) - cx).abs() > 2
+                                || (z.div_euclid(16) - cz).abs() > 2
+                            {
+                                continue;
+                            }
+                            if at(x, lake.level, z) != water {
+                                continue;
+                            }
+                            wet += 1;
+                            assert_ne!(at(x, lake.level + 1, z), water, "water stops at the level");
+                            assert_ne!(
+                                at(x, world.height_at(x, z), z),
+                                water,
+                                "the floor is solid"
+                            );
+                            for (nx, nz) in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
+                                assert_ne!(
+                                    at(nx, lake.level, nz),
+                                    AIR,
+                                    "seed {seed}: water at {x} {z} is open to the side at {nx} {nz}"
+                                );
+                            }
+                        }
+                    }
+                    assert!(
+                        wet > 20,
+                        "a lake of radius {} holds {wet} water columns",
+                        lake.radius
+                    );
+                }
+            }
+        }
+        assert!(found >= 3, "only {found} lakes in four seeds");
     }
 
     #[test]
