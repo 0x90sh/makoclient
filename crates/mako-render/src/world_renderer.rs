@@ -2300,6 +2300,7 @@ mod tests {
             mipmap_levels: 9,
             fancy: false,
             alternate_blocks: false,
+            modern_light: false,
         });
         let s = r.terrain_settings();
         assert_eq!(s.smooth_lighting, 2);

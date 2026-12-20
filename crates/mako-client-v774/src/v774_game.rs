@@ -1007,6 +1007,7 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
         },
         fancy: options.modern.on(Setting::CutoutLeaves),
         mipmap_levels: options.mipmap_levels,
+        modern_light: true,
         ..TerrainSettings::default()
     }
 }

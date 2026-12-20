@@ -17,6 +17,9 @@ pub struct TerrainSettings {
     pub fancy: bool,
     pub mipmap_levels: u8,
     pub alternate_blocks: bool,
+    /// 1.21.11 smooth lighting: only solid neighbour cells count as the centre's light, an unlit air cell
+    /// counts as dark (1.8.9 treats every zero as the centre's light).
+    pub modern_light: bool,
 }
 
 impl Default for TerrainSettings {
@@ -26,6 +29,7 @@ impl Default for TerrainSettings {
             fancy: true,
             mipmap_levels: 4,
             alternate_blocks: true,
+            modern_light: false,
         }
     }
 }
@@ -182,7 +186,7 @@ impl Cells<'_> {
         self.cell(i).0
     }
 
-    fn face_lights(&self, n: usize, face: usize, smooth: u8) -> [VertexLight; 4] {
+    fn face_lights(&self, n: usize, face: usize, smooth: u8, modern: bool) -> [VertexLight; 4] {
         if smooth == 0 {
             return [VertexLight::flat(self.cell_light(n)); 4];
         }
@@ -211,8 +215,13 @@ impl Cells<'_> {
             };
             let mut sky = u32::from(center >> 4);
             let mut block = u32::from(center & 15);
-            for l in [light[a][1], light[1][b], corner_light] {
-                let l = if l == 0 { center } else { l };
+            let solids = [solid1, solid2, corner_solid];
+            for (l, is_solid) in [light[a][1], light[1][b], corner_light].into_iter().zip(solids) {
+                let l = if (modern && is_solid) || (!modern && l == 0) {
+                    center
+                } else {
+                    l
+                };
                 sky += u32::from(l >> 4);
                 block += u32::from(l & 15);
             }
@@ -869,6 +878,7 @@ impl Mesher {
                                     } else {
                                         0
                                     },
+                                    modern: settings.modern_light,
                                 };
                                 let origin = [x as u32, y as u32, z as u32];
                                 emit_model(
@@ -960,7 +970,7 @@ impl Mesher {
                                 shared_leaf_face = true;
                             }
                         }
-                        let lights = cells.face_lights(n, face, settings.smooth_lighting);
+                        let lights = cells.face_lights(n, face, settings.smooth_lighting, settings.modern_light);
                         let rotation = if face == 0 { top_rotation } else { 0 };
                         let tint = tinter.slot(info.tint[face], origin);
                         if face == 0 && flow != (0, 0) {
@@ -1235,6 +1245,7 @@ struct ModelContext<'a> {
     flags: &'a [u32],
     fancy: bool,
     smooth: u8,
+    modern: bool,
 }
 
 const FACE_AXES: [[usize; 2]; 6] = [[0, 2], [0, 2], [0, 1], [0, 1], [1, 2], [1, 2]];
@@ -1275,7 +1286,7 @@ fn emit_model(
         };
         let smooth = smooth_on.then(|| {
             *cached[face * 2 + usize::from(flush)]
-                .get_or_insert_with(|| ctx.cells.face_lights(light_cell, face, ctx.smooth))
+                .get_or_insert_with(|| ctx.cells.face_lights(light_cell, face, ctx.smooth, ctx.modern))
         });
         let flat = VertexLight::flat(ctx.cells.cell_light(light_cell));
         let kind = usize::from(quad.tint) & (tint::COUNT - 1);
@@ -2454,6 +2465,26 @@ mod tests {
         for (a, b) in min.iter().zip(&max) {
             assert_eq!((a.sky, a.block), (b.sky, b.block));
         }
+    }
+
+    #[test]
+    fn modern_light_counts_unlit_air_as_dark_not_as_the_centre() {
+        let mut w = world();
+        w.set_block(3, 3, 3, STONE);
+        w.set_block(6, 5, 3, GLOWSTONE);
+        w.compute_light();
+        let block_sum = |modern| -> u32 {
+            let settings = TerrainSettings {
+                modern_light: modern,
+                ..TerrainSettings::default()
+            };
+            face_fields(&mesh_with(&w, 0, 0, 0, settings), 4)
+                .iter()
+                .map(|f| f.block)
+                .sum()
+        };
+        let (old, new) = (block_sum(false), block_sum(true));
+        assert!(new < old, "modern {new} vs 1.8.9 {old}");
     }
 
     #[test]
