@@ -154,16 +154,8 @@ fn replay(file: &str) -> Result<Option<String>> {
                 ("yo", before.position[1].to_bits(), hex64(&theirs["yo"])?),
                 ("zo", before.position[2].to_bits(), hex64(&theirs["zo"])?),
             ];
-            let seated = motion.rides_offset();
             for (name, ours, vanilla) in checks {
                 if ours != vanilla {
-                    // A seat with a sideways or forward offset is turned with the vehicle's yaw
-                    // by the real client's own sine table.
-                    let close =
-                        seated && (f64::from_bits(ours) - f64::from_bits(vanilla)).abs() < 1e-4;
-                    if close {
-                        continue;
-                    }
                     return Ok(Some(format!(
                         "{file} tick {n} entity {id}: {name} ours {} vs vanilla {}",
                         f64::from_bits(ours),

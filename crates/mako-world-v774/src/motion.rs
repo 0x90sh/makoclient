@@ -139,6 +139,30 @@ pub struct SwingState {
     pub off_hand: bool,
 }
 
+/// The client's sine table (65536 steps), as in `mako-physics-v774::math` (which this crate cannot
+/// depend on): the real client turns a seat offset with it, so the positions agree bit for bit.
+fn sine_table() -> &'static [f32; 65536] {
+    static TABLE: std::sync::OnceLock<Box<[f32; 65536]>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = Box::new([0.0f32; 65536]);
+        for (i, slot) in table.iter_mut().enumerate() {
+            *slot = (i as f64 * std::f64::consts::PI * 2.0 / 65536.0).sin() as f32;
+        }
+        table
+    })
+}
+
+/// The table index per radian (the real client's own constant: with it the seat of a camel at yaw 29.53 lands on the real client's table slot).
+const SIN_TABLE_SCALE: f32 = 10_430.378;
+
+fn table_sin(angle: f32) -> f32 {
+    sine_table()[((angle * SIN_TABLE_SCALE) as i32 & 65535) as usize]
+}
+
+fn table_cos(angle: f32) -> f32 {
+    sine_table()[((angle * SIN_TABLE_SCALE + 16384.0f32) as i32 & 65535) as usize]
+}
+
 /// What differs between entity types in how the real client moves them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotionRules {
@@ -184,16 +208,16 @@ pub enum RiderTurn {
 /// `1.21.11-interp` (`ride_matrix`, `ride_matrix_30`) on a vehicle standing at y 4.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Seat {
-    pub x: f32,
+    pub x: f64,
     pub y: [f64; 3],
-    pub z: f32,
+    pub z: f64,
     pub turn: RiderTurn,
     /// The forward offsets of the first and the second rider when two sit in the vehicle (a boat
     /// seats two, one in front and one behind the middle).
-    pub pair: Option<[f32; 2]>,
+    pub pair: Option<[f64; 2]>,
 }
 
-fn seat(y: [f64; 3], z: f32, turn: RiderTurn) -> Option<Seat> {
+fn seat(y: [f64; 3], z: f64, turn: RiderTurn) -> Option<Seat> {
     Some(Seat {
         x: 0.0,
         y,
@@ -204,7 +228,7 @@ fn seat(y: [f64; 3], z: f32, turn: RiderTurn) -> Option<Seat> {
 }
 
 /// A boat's seat: the rider turns with the boat; two riders sit 0.2 forward and 0.6 back.
-fn boat_seat(y: [f64; 3], z: f32) -> Option<Seat> {
+fn boat_seat(y: [f64; 3], z: f64) -> Option<Seat> {
     seat(y, z, RiderTurn::Body).map(|s| Seat {
         pair: Some([0.2, -0.6]),
         ..s
@@ -454,9 +478,9 @@ impl Motion {
     /// Sits this entity in `vehicle`'s seat for the tick: the position follows the vehicle's, the
     /// interpolation toward packet positions stops, and the vehicle may turn the rider.
     fn ride(&mut self, vehicle: &Motion, seat: Seat) {
-        let a = f64::from(-vehicle.yaw).to_radians();
-        let (sin, cos) = a.sin_cos();
-        let (x, z) = (f64::from(seat.x), f64::from(seat.z));
+        let angle = -vehicle.yaw * (std::f32::consts::PI / 180.0);
+        let (sin, cos) = (f64::from(table_sin(angle)), f64::from(table_cos(angle)));
+        let (x, z) = (seat.x, seat.z);
         let y = vehicle.pos[1] + seat.y[usize::from(self.rider.min(2))];
         self.pos = [
             vehicle.pos[0] + x * cos + z * sin,
