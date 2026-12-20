@@ -4,9 +4,9 @@
 
 use std::collections::HashMap;
 
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{DataComponent, PotionContents, Slot};
 use mako_render::{Ui, Weight, rgb, rgba};
-use mako_world_v774::{ItemRegistry, max_stack_size};
+use mako_world_v774::{ItemRegistry, RegistryLookups, max_stack_size};
 use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
@@ -54,6 +54,10 @@ struct Entry {
     /// The kind of a variant (a potion, enchanted book, painting) the real list shows beside
     /// the plain item; drawn with the plain item's icon.
     variant: Option<String>,
+    /// The plain item's name for a variant (`potion`).
+    kind: Option<String>,
+    /// What the variant adds to the item (potion, stored enchantment), from [`Creative::resolve_variants`].
+    components: Vec<DataComponent>,
     label: String,
     search: String,
 }
@@ -90,6 +94,8 @@ pub struct Creative {
     operator: bool,
     /// The saved hotbars tab is open: nine rows of placeholders, nothing to take.
     hotbars: bool,
+    /// The game draws the item tooltip itself (set by `resolve_variants`).
+    resolved: bool,
     hotbars_title: String,
     paper_entry: usize,
     blank_entry: usize,
@@ -172,6 +178,8 @@ impl Creative {
                 Some(Entry {
                     id: i32::from(id),
                     variant: None,
+                    kind: None,
+                    components: Vec::new(),
                     search: format!("{} {path}", label.to_lowercase()),
                     label,
                 })
@@ -197,6 +205,8 @@ impl Creative {
                 let entry = Entry {
                     id: plain.id,
                     variant: Some(variant.to_string()),
+                    kind: Some(name.to_string()),
+                    components: Vec::new(),
                     label: plain.label.clone(),
                     search: format!("{} {words}", plain.search),
                 };
@@ -253,6 +263,8 @@ impl Creative {
         entries.push(Entry {
             id: 0,
             variant: None,
+            kind: None,
+            components: Vec::new(),
             label: String::new(),
             search: String::new(),
         });
@@ -260,6 +272,8 @@ impl Creative {
         entries.push(Entry {
             id: paper_icon,
             variant: None,
+            kind: None,
+            components: Vec::new(),
             label: String::new(),
             search: String::new(),
         });
@@ -278,6 +292,7 @@ impl Creative {
             search_list,
             operator: false,
             hotbars: false,
+            resolved: false,
             hotbars_title,
             paper_entry,
             blank_entry,
@@ -432,10 +447,27 @@ impl Creative {
         self.refilter();
     }
 
+    /// The tab the screen shows, kept between openings as the real client keeps it:
+    /// the category (`None` is search) and whether the saved hotbars tab is open.
+    pub fn memory(&self) -> (Option<usize>, bool) {
+        (self.tab, self.hotbars)
+    }
+
+    pub fn remember(&mut self, (tab, hotbars): (Option<usize>, bool)) {
+        if tab.is_some_and(|tab| tab >= self.tabs.len()) {
+            return;
+        }
+        self.select_tab(tab);
+        if hotbars {
+            self.select_hotbars();
+        }
+    }
+
     fn select_tab(&mut self, tab: Option<usize>) {
         self.hotbars = false;
         self.tab = tab;
-        self.typing = false;
+        // The search field has the focus as soon as its tab opens.
+        self.typing = tab.is_none();
         self.refilter();
     }
 
@@ -573,22 +605,25 @@ impl Creative {
         hotbar: &[Slot],
         items: &ItemRegistry,
     ) -> Vec<(i16, Slot)> {
-        let id = self.entries[self.shown[index]].id;
+        let entry = self.shown[index];
+        let id = self.entries[entry].id;
         let max = max_stack_size(items, id);
         if shift {
             return match hotbar.iter().take(HOTBAR_SLOTS).position(Slot::is_empty) {
-                Some(column) => vec![(hotbar_menu(column), stack(id, max))],
+                Some(column) => vec![(hotbar_menu(column), self.entry_slot(entry, max))],
                 None => Vec::new(),
             };
         }
-        let held =
-            (self.cursor.item_id == id && !self.cursor.is_empty()).then_some(self.cursor.count);
+        let held = (self.cursor.item_id == id
+            && self.cursor.added == self.entries[entry].components
+            && !self.cursor.is_empty())
+        .then_some(self.cursor.count);
         let count = match (button, held) {
             (BUTTON_RIGHT, Some(count)) => (count + 1).min(max),
             (BUTTON_RIGHT, None) => 1,
             _ => max,
         };
-        self.cursor = stack(id, count);
+        self.cursor = self.entry_slot(entry, count);
         Vec::new()
     }
 
@@ -621,7 +656,7 @@ impl Creative {
     }
 
     /// The icons of the grid cells currently on screen, row by row.
-    pub fn grid_icons(&self, icon_for: &mut dyn FnMut(i32) -> SlotIcon) -> Vec<SlotIcon> {
+    pub fn grid_icons(&self, icon_for: &mut dyn FnMut(&Slot) -> SlotIcon) -> Vec<SlotIcon> {
         self.shown
             .iter()
             .skip(self.scroll * COLUMNS)
@@ -631,10 +666,94 @@ impl Creative {
                 if index == self.blank_entry {
                     SlotIcon::EMPTY
                 } else {
-                    icon_for(self.entries[index].id)
+                    icon_for(&self.entry_slot(index, 1))
                 }
             })
             .collect()
+    }
+
+    /// The stack a grid entry gives: the item with its variant's components.
+    fn entry_slot(&self, index: usize, count: i32) -> Slot {
+        let entry = &self.entries[index];
+        Slot {
+            count,
+            item_id: entry.id,
+            added: entry.components.clone(),
+            removed: Vec::new(),
+        }
+    }
+
+    /// The stack under `point`, for the item tooltip.
+    pub fn hovered_slot(&self, point: (f32, f32), size: (f32, f32)) -> Option<Slot> {
+        match self.hit(point, size) {
+            Hit::Grid(index) if !self.hotbars => Some(self.entry_slot(self.shown[index], 1)),
+            _ => None,
+        }
+    }
+
+    /// The names of the tabs that list the stack under `point`: the search tab's tooltip shows
+    /// them under the item's name (run 50577188211, frames cr15 and cr16).
+    pub fn hovered_tabs(&self, point: (f32, f32), size: (f32, f32)) -> Vec<&str> {
+        let Hit::Grid(index) = self.hit(point, size) else {
+            return Vec::new();
+        };
+        if self.tab.is_some() || self.hotbars {
+            return Vec::new();
+        }
+        // A tab lists the item when it holds any variant of it (the real tooltip of a level II
+        // book names the Ingredients tab, which lists only level III).
+        let id = self.entries[self.shown[index]].id;
+        self.tabs
+            .iter()
+            .filter(|tab| tab.items.iter().any(|&entry| self.entries[entry].id == id))
+            .map(|tab| tab.name.as_str())
+            .collect()
+    }
+
+    /// Fills in what the variants of potions, tipped arrows and enchanted books hold, with the
+    /// ids of the server's registries; after this the screen leaves the tooltip to the game.
+    pub fn resolve_variants(
+        &mut self,
+        lookups: &RegistryLookups,
+        text_of: &dyn Fn(&Slot) -> String,
+    ) {
+        for entry in &mut self.entries {
+            let (Some(variant), Some(kind)) = (&entry.variant, entry.kind.as_deref()) else {
+                continue;
+            };
+            let component = match kind {
+                "potion" | "splash_potion" | "lingering_potion" | "tipped_arrow" => lookups
+                    .id("minecraft:potion", &format!("minecraft:{variant}"))
+                    .map(|id| {
+                        DataComponent::PotionContents(Box::new(PotionContents {
+                            potion_id: i32::try_from(id).ok(),
+                            custom_color: None,
+                            custom_effects: Vec::new(),
+                            custom_name: None,
+                        }))
+                    }),
+                "enchanted_book" => variant.split_once(':').and_then(|(name, level)| {
+                    let id = lookups.id("minecraft:enchantment", &format!("minecraft:{name}"))?;
+                    Some(DataComponent::StoredEnchantments(vec![(
+                        i32::try_from(id).ok()?,
+                        level.parse().ok()?,
+                    )]))
+                }),
+                _ => None,
+            };
+            entry.components = component.into_iter().collect();
+            if !entry.components.is_empty() {
+                // The real search matches the whole tooltip text of a stack.
+                let slot = Slot {
+                    count: 1,
+                    item_id: entry.id,
+                    added: entry.components.clone(),
+                    removed: Vec::new(),
+                };
+                entry.search = text_of(&slot).to_lowercase();
+            }
+        }
+        self.resolved = true;
     }
 
     /// The tab sprite of `tab`: top or bottom row, selected or not, and its column in the row.
@@ -722,6 +841,8 @@ impl Creative {
         }
         self.draw_tabs(ui, ox, oy, tab_icons, textures);
         if self.tab.is_none() {
+            let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
+            crate::v774_containers::label(ui, ox + 8.0, oy + 6.0, "Search Items", color, false);
             self.draw_search(ui, ox, oy, sheet.is_some());
         } else if self.hotbars {
             let color = if sheet.is_some() { 0x404040 } else { 0xdddddd };
@@ -777,7 +898,7 @@ impl Creative {
                 oy + GRID_Y + (cell / COLUMNS) as f32 * CELL,
             );
             ui.rect(x, y, CELL, CELL, rgba(0xffffff, 0.35), 0.0);
-            if !self.hotbars {
+            if !self.hotbars && !self.resolved {
                 let entry = &self.entries[self.shown[index]];
                 // A variant shows its kind beside the item's name (the real client builds the
                 // full name from the components, which the list does not carry yet).

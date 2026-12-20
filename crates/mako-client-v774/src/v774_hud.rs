@@ -150,7 +150,47 @@ pub fn slot_icon(
     if let Some(icon) = banner_slot_icon(slot, lookups, resolve) {
         return icon;
     }
+    if let Some(icon) = potion_slot_icon(slot, lookups, resolve) {
+        return icon;
+    }
     item_icon(slot.item_id, slot.count, lookups, items, resolve)
+}
+
+/// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
+/// the colour of its effects.
+fn potion_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use std::fmt::Write;
+    let name = lookups.item_name(slot.item_id)?;
+    if !matches!(
+        name,
+        "minecraft:potion"
+            | "minecraft:splash_potion"
+            | "minecraft:lingering_potion"
+            | "minecraft:tipped_arrow"
+    ) {
+        return None;
+    }
+    let contents = slot.added.iter().find_map(|c| match c {
+        DataComponent::PotionContents(contents) => Some(contents),
+        _ => None,
+    })?;
+    let color = crate::v774_tooltip::potion_color(contents, lookups);
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        let _ = write!(key, "|tint:{color:06x}");
+        resolve(&key)
+    });
+    Some(SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count: slot.count,
+        slot: found,
+    })
 }
 
 thread_local! {

@@ -133,6 +133,8 @@ const ENTITY_EVENT_TOTEM: i8 = 35;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
+/// The "Operator Items Tab" option of the real client, off by default.
+const OPERATOR_ITEMS_TAB: bool = false;
 const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
@@ -778,6 +780,8 @@ pub struct Game {
     preview_shown: u64,
     /// The permission level the server sent for the player.
     op_level: i8,
+    /// The creative screen's tab, kept between openings (the real client keeps it too).
+    creative_memory: (Option<usize>, bool),
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -1029,6 +1033,7 @@ impl Game {
             compass_needle: Default::default(),
             preview_shown: 0,
             op_level: 0,
+            creative_memory: (Some(0), false),
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -2826,7 +2831,38 @@ impl Game {
         let quarters = self.assets.icons.quarter_colours(name)?;
         let white = self.assets.registry.default_state("white_concrete")?;
         let solid = self.particle_texture(white as BlockState)?.rect;
-        Some(ItemTexture { solid, quarters })
+        let texels = self.item_texels(name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
+    }
+
+    /// Sheet UVs of the four quarters of an item's icon, from a texture cell it is given now.
+    fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
+        let registry = &self.assets.registry;
+        let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
+            let dir = MinecraftDir::locate().ok()?;
+            let mut jar = dir.version(VERSION_ID).ok()?;
+            if let Some(model) = name.strip_prefix("model:") {
+                jar.held_model_v774(model)
+            } else if let Some(state) = name.strip_prefix("state:") {
+                let short = registry.short_name(state.parse().ok()?)?;
+                jar.held_model_v774(&format!("block/{short}"))
+            } else {
+                jar.held_item_v774(name)
+            }
+        })?;
+        let (w, h) = (
+            mako_render::entities::SHEET_WIDTH as f32,
+            mako_render::entities::SHEET_HEIGHT as f32,
+        );
+        Some(std::array::from_fn(|q| {
+            let u = (x + (q as u32 % 2) * 8) as f32;
+            let v = (y + (q as u32 / 2) * 8) as f32;
+            [u / w, v / h, (u + 8.0) / w, (v + 8.0) / h]
+        }))
     }
 
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
@@ -2843,7 +2879,12 @@ impl Game {
         let quarters = self.assets.icons.quarter_colours(&name)?;
         let white = self.assets.registry.default_state("white_concrete")?;
         let solid = self.particle_texture(white as BlockState)?.rect;
-        Some(ItemTexture { solid, quarters })
+        let texels = self.item_texels(&name);
+        Some(ItemTexture {
+            solid,
+            quarters,
+            texels,
+        })
     }
 
     /// The block piece a sprinting player kicks up this tick.
@@ -3940,6 +3981,14 @@ impl Game {
                 &mut gfx.renderer,
             );
             let renderer = &gfx.renderer;
+            if let Some(screen) = &mut self.pack_screen {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                screen.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
             // The clock and compass frames of this moment (overworld only: elsewhere both spin
@@ -3994,7 +4043,14 @@ impl Game {
                 }
                 match name.split_once('|') {
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        banner_item_icon(banner_cache, item, layers, read)
+                        match layers.strip_prefix("tint:") {
+                            Some(hex) => crate::v774_icons::build_icon_tinted(
+                                read,
+                                item,
+                                u32::from_str_radix(hex, 16).ok(),
+                            ),
+                            None => banner_item_icon(banner_cache, item, layers, read),
+                        }
                     }),
                     None => icon_cache.slot(name, &mut upload),
                 }
@@ -4021,7 +4077,7 @@ impl Game {
                     let items = &self.assets.items;
                     let carried = slot_icon(creative.cursor(), lookups, items, &mut resolve);
                     let grid = creative
-                        .grid_icons(&mut |id| item_icon(id, 1, lookups, items, &mut resolve));
+                        .grid_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
                     tab_icons = creative
                         .tab_icon_ids()
                         .into_iter()
@@ -4216,6 +4272,9 @@ impl Game {
                     self.debug.draw(ui, snapshot);
                 }
             }
+            if let Some(creative) = &self.creative {
+                self.creative_memory = creative.memory();
+            }
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
@@ -4290,6 +4349,41 @@ impl Game {
                             );
                         }
                     }
+                }
+            }
+            if self.inventory_open
+                && let Some(creative) = &self.creative
+                && let Some(stack) =
+                    creative.hovered_slot((self.cursor.0 / scale, self.cursor.1 / scale), ui.size())
+                && carried.is_empty()
+            {
+                let lines = crate::v774_tooltip::lines(
+                    &stack,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                );
+                let mut lines = lines;
+                if !lines.is_empty() {
+                    let tabs = creative
+                        .hovered_tabs((self.cursor.0 / scale, self.cursor.1 / scale), ui.size());
+                    for (at, name) in tabs.into_iter().enumerate() {
+                        lines.insert(
+                            (1 + at).min(lines.len()),
+                            crate::v774_tooltip::TooltipLine {
+                                text: name.to_string(),
+                                color: 0x5555ff,
+                                italic: false,
+                            },
+                        );
+                    }
+                    crate::v774_chat::draw_tooltip_spaced(
+                        ui,
+                        &crate::v774_tooltip::spans(lines),
+                        (self.cursor.0 / scale, self.cursor.1 / scale),
+                        10.0,
+                        2.0,
+                    );
                 }
             }
             if self.inventory_open && self.creative.is_none() {
@@ -5119,7 +5213,22 @@ impl Game {
         self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
-            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            // The real client lists the operator items tab only when its option (off by default)
+            // is on, even for operators (oracle run 50577188211, player with `op`).
+            creative.set_operator(OPERATOR_ITEMS_TAB && self.op_level >= OPERATOR_LEVEL);
+            creative.resolve_variants(&self.world.registries, &|slot| {
+                crate::v774_tooltip::lines(
+                    slot,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                )
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+            });
+            creative.remember(self.creative_memory);
             creative
         });
         self.set_grab(false);
@@ -5238,6 +5347,11 @@ impl Game {
             self.cursor = (x * scale, y * scale);
         }
         for (code, text) in frame.keys {
+            if self.inventory_open
+                && let Some(creative) = self.creative.as_mut().filter(|c| c.typing())
+            {
+                creative.key(code, text.as_deref());
+            }
             if self.server_screens.is_open() {
                 let out = self.server_screens.key(
                     code,
@@ -6265,6 +6379,13 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
+                    if pressed
+                        && self.consent.is_none()
+                        && code != KeyCode::Escape
+                        && let Some(screen) = &mut self.pack_screen
+                    {
+                        screen.key(code, event.text.as_deref());
+                    }
                     if pressed && code == KeyCode::Escape {
                         if self.consent.is_some() {
                             self.consent_answer(false);

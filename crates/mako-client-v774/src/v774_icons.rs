@@ -882,6 +882,11 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
         // A patterned banner: `ItemIcons::slot_with` builds those from their flag.
         return None;
     }
+    build_icon_tinted(read, item, None)
+}
+
+/// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
+pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
     let definition = read_json(read, &asset_path(item, "items", "json"));
     if let Some((base, elements)) = definition
         .as_ref()
@@ -908,6 +913,14 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
             Vec::new(),
         ),
     };
+    let mut tints = tints;
+    if let Some(tint) = tint {
+        let constant = serde_json::json!({"type": "minecraft:constant", "value": tint});
+        match tints.first_mut() {
+            Some(first) => *first = constant,
+            None => tints.push(constant),
+        }
+    }
     let model = resolve_model(read, &model_id, 0)?;
     let mut canvas = Canvas::new();
     if model.generated {
