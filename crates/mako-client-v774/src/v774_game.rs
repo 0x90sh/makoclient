@@ -769,6 +769,8 @@ pub struct Game {
     stand_shown: i64,
     /// The world spawn the compass points at: its dimension and block.
     spawn: Option<(String, [i32; 3])>,
+    clock_needle: crate::v774_dynamic_icons::Needle,
+    compass_needle: crate::v774_dynamic_icons::Needle,
     /// What the inventory's player model was last built from (0: nothing).
     preview_shown: u64,
     /// The permission level the server sent for the player.
@@ -1011,6 +1013,8 @@ impl Game {
             loom_flags: u64::MAX,
             stand_shown: -2,
             spawn: None,
+            clock_needle: Default::default(),
+            compass_needle: Default::default(),
             preview_shown: 0,
             op_level: 0,
             lids: lids::Lids::default(),
@@ -3893,21 +3897,38 @@ impl Game {
             // The clock and compass frames of this moment (overworld only: elsewhere both spin
             // at random, which is not measured, so they keep frame 0).
             let in_overworld = self.dimension_name == "minecraft:overworld";
-            let clock_frame = in_overworld.then(|| {
-                crate::v774_dynamic_icons::clock_frame(self.day.time().rem_euclid(24000.0))
-            });
+            use crate::v774_dynamic_icons as dynamic;
+            let needle_ticks = f64::from(dt) * 20.0;
+            let clock_frame = if in_overworld {
+                let target = dynamic::clock_angle(self.day.time().rem_euclid(24000.0));
+                let angle = self
+                    .clock_needle
+                    .advance(needle_ticks, target, dynamic::CLOCK_SPRING);
+                Some(dynamic::clock_frame(angle))
+            } else {
+                self.clock_needle.reset();
+                None
+            };
             let [player_x, _, player_z] = self.local.position();
-            let compass_frame = self
+            let compass_target = self
                 .spawn
                 .as_ref()
                 .filter(|(dimension, _)| *dimension == self.dimension_name)
                 .map(|(_, at)| {
-                    crate::v774_dynamic_icons::compass_frame(
-                        (player_x, player_z),
-                        self.local.yaw(),
-                        (at[0], at[2]),
-                    )
+                    dynamic::compass_angle((player_x, player_z), self.local.yaw(), (at[0], at[2]))
                 });
+            let compass_frame = match compass_target {
+                Some(target) => {
+                    let angle =
+                        self.compass_needle
+                            .advance(needle_ticks, target, dynamic::COMPASS_SPRING);
+                    Some(dynamic::compass_frame(angle))
+                }
+                None => {
+                    self.compass_needle.reset();
+                    None
+                }
+            };
             let mut resolve = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
