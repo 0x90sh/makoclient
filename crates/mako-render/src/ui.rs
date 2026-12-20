@@ -310,6 +310,11 @@ impl Ui {
         Some([x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s])
     }
 
+    /// The texture coordinates of one vertex, for tests.
+    pub fn vertex_uv(&self, index: usize) -> Option<[f32; 2]> {
+        self.vertices.get(index).map(|v| v.uv)
+    }
+
     /// The colour of one vertex.
     pub fn vertex_color(&self, index: usize) -> Option<Color> {
         self.vertices.get(index).map(|v| v.color)

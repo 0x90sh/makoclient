@@ -328,6 +328,13 @@ enum ScreenEvent {
     /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
     /// the real client sent), decoded and shown like any other chat packet.
     PlayerChat(String),
+    /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
+    PackOffer {
+        forced: bool,
+        prompt: Option<String>,
+    },
+    /// `harness_statistics`: the Award Statistics answer of a fresh player (no entries).
+    Statistics,
 }
 
 struct Start {
@@ -834,6 +841,21 @@ impl Shots {
                 screens.push(ScreenEvent::ServerLinks(
                     event["harness_server_links"].clone(),
                 ));
+            }
+            if event["harness_statistics"].as_bool() == Some(true) {
+                screens.push(ScreenEvent::Statistics);
+            }
+            if let Some(offer) = event["harness_pack_offer"].as_object() {
+                screens.push(ScreenEvent::PackOffer {
+                    forced: offer
+                        .get("forced")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    prompt: offer
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                });
             }
             if let Some(wire) = event["harness_player_chat"].as_str() {
                 screens.push(ScreenEvent::PlayerChat(wire.to_string()));
@@ -2096,6 +2118,25 @@ impl Shots {
                     links,
                 }))]
             }
+            ScreenEvent::Statistics => vec![PlayEvent::Statistics(
+                mako_protocol::v774::hud::clientbound::Statistics {
+                    entries: Vec::new(),
+                },
+            )],
+            ScreenEvent::PackOffer { forced, prompt } => {
+                let prompt = prompt.map(mako_protocol::v774::nbt::Nbt::String);
+                vec![PlayEvent::ResourcePackPush(Box::new(
+                    mako_protocol::v774::play::clientbound::ResourcePackPush(
+                        mako_protocol::v774::configuration::clientbound::AddResourcePack {
+                            uuid: 1,
+                            url: "http://127.0.0.1:9/pack.zip".into(),
+                            hash: String::new(),
+                            forced,
+                            prompt,
+                        },
+                    ),
+                ))]
+            }
             ScreenEvent::PlayerChat(wire) => {
                 let bytes: Vec<u8> = (0..wire.len())
                     .step_by(2)
@@ -2454,15 +2495,25 @@ impl Shots {
                     }
                 }
             }
-            ("damage", _) if self.state_dir.is_some() => {}
+            // `damage @p`: a real server also tells the client the player was hurt (camera tilt,
+            // the model's red flash and the grunt).
             ("damage", _) => {
-                let amount: f32 = word(2).parse().context("damage needs an amount")?;
-                self.health = (self.health - amount).max(0.0);
-                out.push(PlayEvent::Health(play_cb::SetHealth {
-                    health: self.health,
-                    food: self.food,
-                    saturation: 5.0,
-                }));
+                if self.state_dir.is_none() {
+                    let amount: f32 = word(2).parse().context("damage needs an amount")?;
+                    self.health = (self.health - amount).max(0.0);
+                    out.push(PlayEvent::Health(play_cb::SetHealth {
+                        health: self.health,
+                        food: self.food,
+                        saturation: 5.0,
+                    }));
+                }
+                out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
+                    entity_id,
+                    source_type_id: 0,
+                    source_cause_id: None,
+                    source_direct_id: None,
+                    source_position: None,
+                })));
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
