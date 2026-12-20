@@ -111,7 +111,12 @@ const SOURCES: [&str; 11] = [
     "voice", "ui",
 ];
 
-const WORLD: [&str; 16] = [
+const WORLD: [&str; 21] = [
+    "ghast",
+    "blaze",
+    "bat",
+    "zombie_cure",
+    "drowned",
     "playsound",
     "mob_sounds",
     "dispensers",
@@ -355,7 +360,10 @@ fn level_event_sounds_match_vanilla_1_21_11() -> Result<()> {
             with_sound.insert(packet.event);
         }
     }
-    for id in [1000, 1001, 1002, 1009, 1031, 1500, 1501, 1503, 1505, 2002] {
+    for id in [
+        1000, 1001, 1002, 1009, 1015, 1016, 1018, 1025, 1027, 1031, 1040, 1041, 1500, 1501, 1503, 1505,
+        2002,
+    ] {
         assert!(
             with_sound.contains(&id),
             "no event {id} recorded: {with_sound:?}"
