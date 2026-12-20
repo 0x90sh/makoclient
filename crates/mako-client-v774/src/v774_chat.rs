@@ -422,6 +422,23 @@ impl ChatFormat {
         }
     }
 
+    /// The built-in chat types in the order of the real server's `minecraft:chat_type` registry
+    /// (the shot harness has no registry).
+    pub fn vanilla_list() -> Vec<Self> {
+        [
+            "minecraft:chat",
+            "minecraft:emote_command",
+            "minecraft:msg_command_incoming",
+            "minecraft:msg_command_outgoing",
+            "minecraft:say_command",
+            "minecraft:team_msg_command_incoming",
+            "minecraft:team_msg_command_outgoing",
+        ]
+        .iter()
+        .filter_map(|name| Self::vanilla(name))
+        .collect()
+    }
+
     fn vanilla(name: &str) -> Option<Self> {
         Some(match name {
             "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT], None),

@@ -6,7 +6,7 @@ mod armour;
 mod dropped;
 mod hanging;
 mod passive;
-mod projectiles;
+pub(crate) mod projectiles;
 pub(super) mod vehicles;
 mod worn_head;
 
@@ -1249,6 +1249,11 @@ impl EntitiesV774Client {
 
     /// The places loyalty tridents started back since the last call, to play
     /// the return sound.
+    /// The particles arrows left since the last call.
+    pub fn drain_arrow_trails(&mut self) -> std::vec::Drain<'_, projectiles::Trail> {
+        self.projectiles.drain_trails()
+    }
+
     pub fn drain_return_sounds(&mut self) -> std::vec::Drain<'_, [f64; 3]> {
         self.projectiles.drain_return_sounds()
     }
@@ -1398,6 +1403,103 @@ impl EntitiesV774Client {
 
     pub fn drain_hanging_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.hanging.drain_uploads()
+    }
+
+    /// Rebuilds `mesh` as the player the inventory shows: the own skin and the armour in menu
+    /// slots 5 to 8, posed by `look` and placed by `matrix` (the GUI transform without its
+    /// translation). The mesh is kept between frames, so call this only when something changed.
+    pub fn fill_inventory_player(
+        &mut self,
+        world: &World,
+        uuid: u128,
+        look: mako_render::player_model::InventoryLook,
+        matrix: Mat4,
+        mesh: &mut EntityMeshV774,
+    ) {
+        mesh.clear();
+        let (slot, skin_model) = self.own_skin(world, uuid);
+        let name = if skin_model == SkinModel::Slim {
+            "minecraft:player_slim"
+        } else {
+            "minecraft:player"
+        };
+        let Some(model) = mob_model(name) else {
+            return;
+        };
+        let pose = MobPose {
+            body_yaw: look.body_yaw,
+            head_yaw: look.head_yaw,
+            head_pitch: look.head_pitch,
+            ..MobPose::default()
+        };
+        model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
+        let place = |quads: &mut Vec<mako_render::v774::MobQuad>| {
+            for quad in quads {
+                for corner in &mut quad.corners {
+                    *corner = matrix.transform_point3(*corner);
+                }
+            }
+        };
+        place(&mut self.quads);
+        mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
+        for piece in ArmourPiece::ALL {
+            let menu = match piece {
+                ArmourPiece::Head => 5,
+                ArmourPiece::Chest => 6,
+                ArmourPiece::Legs => 7,
+                ArmourPiece::Feet => 8,
+            };
+            let Some(stack) = world
+                .inventory
+                .player_slots
+                .get(menu)
+                .filter(|stack| !stack.is_empty())
+            else {
+                continue;
+            };
+            let Some(worn) = world
+                .item_name(stack.item_id)
+                .and_then(|item| armour::worn(item, stack, piece))
+            else {
+                continue;
+            };
+            let mats = &self.part_mats.0;
+            if !model.armour_quads(mats, piece, 0.0, &mut self.armour_quads) {
+                break;
+            }
+            place(&mut self.armour_quads);
+            mesh.push_tinted(
+                &self.armour_quads,
+                false,
+                worn.cell,
+                ARMOUR_TEX_SIZE,
+                1.0,
+                false,
+                worn.tint,
+            );
+            if let Some(overlay) = worn.overlay {
+                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
+                place(&mut self.armour_quads);
+                mesh.push(
+                    &self.armour_quads,
+                    false,
+                    overlay,
+                    ARMOUR_TEX_SIZE,
+                    1.0,
+                    false,
+                );
+            }
+        }
+        let held = world
+            .inventory
+            .player_slots
+            .get(36 + usize::from(world.inventory.held_slot).min(8))
+            .filter(|stack| !stack.is_empty())
+            .and_then(|stack| world.item_name(stack.item_id));
+        if let (Some(item), Some(part)) = (held, model.part_index("right_arm")) {
+            let arm = matrix * self.part_mats.0[part];
+            self.dropped.draw_held(item, arm, false, 1.0, mesh);
+        }
     }
 
     /// The texture cell and arm model of the local player's skin: the
@@ -3014,6 +3116,77 @@ mod tests {
         );
         client.advance_projectiles(0.05, &world, &OpenAir, local);
         assert!(client.projectiles.sample(1).is_none());
+    }
+
+    #[test]
+    fn arrows_leave_the_trails_the_real_client_showed() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::metadata::EntityDataValue;
+
+        // `1.21.11-arrow-particles`: a tipped arrow sheds two effect particles a tick in the air
+        // and one on every fifth tick it sits stuck, from the first; a
+        // critical arrow throws four crit particles a tick.
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[Registry {
+                id: "minecraft:entity_type".into(),
+                entries: vec![RegistryEntry {
+                    id: "minecraft:arrow".into(),
+                    data: None,
+                }],
+            }],
+            &[],
+        )
+        .expect("valid registry");
+        world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+        let arrow = world.entities.get_mut(1).expect("spawned");
+        arrow.metadata.insert(11, EntityDataValue::Int(-13_374_465));
+        arrow.metadata.insert(8, EntityDataValue::Byte(1));
+        let mut client = EntitiesV774Client::default();
+        let local = (99, [0.0, 65.62, 0.0]);
+        client.advance_projectiles(0.0, &world, &OpenAir, local);
+        for _ in 0..3 {
+            client.advance_projectiles(0.05, &world, &OpenAir, local);
+        }
+        let trails: Vec<_> = client.drain_arrow_trails().collect();
+        let crits = trails
+            .iter()
+            .filter(|t| matches!(t, projectiles::Trail::Crit { .. }))
+            .count();
+        let tipped: Vec<u8> = trails
+            .iter()
+            .filter_map(|t| match t {
+                projectiles::Trail::Tipped { count, colour, .. } => {
+                    assert_eq!(*colour, -13_374_465);
+                    Some(*count)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(crits, 3);
+        assert_eq!(tipped, vec![2, 2, 2]);
+        // Stuck: one particle on the first tick and the fifth after.
+        world
+            .entities
+            .get_mut(1)
+            .expect("spawned")
+            .metadata
+            .insert(10, EntityDataValue::Boolean(true));
+        let mut stuck = Vec::new();
+        for age in 4..=13 {
+            client.advance_projectiles(0.05, &world, &OpenAir, local);
+            let counts: Vec<u8> = client
+                .drain_arrow_trails()
+                .filter_map(|t| match t {
+                    projectiles::Trail::Tipped { count, .. } => Some(count),
+                    _ => None,
+                })
+                .collect();
+            if !counts.is_empty() {
+                stuck.push((age, counts));
+            }
+        }
+        assert_eq!(stuck, vec![(4, vec![1]), (9, vec![1])]);
     }
 
     #[test]
