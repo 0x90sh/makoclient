@@ -1,0 +1,93 @@
+{
+ "name": "83_stats_a",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  },
+  {
+   "tick": 20,
+   "harness_statistics": true
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 0,
+    "y": 14
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "centered": true,
+    "mouse": "release",
+    "x": 0,
+    "y": 14
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "tab"
+  }
+ ]
+}
