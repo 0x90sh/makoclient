@@ -203,6 +203,7 @@ final class PackSession {
 			switch (action) {
 				case "open" -> openScreen(mc, (String) step.get("screen"));
 				case "press" -> pressText(mc.screen, (String) step.get("text"));
+				case "hover" -> hoverText(mc, (String) step.get("text"));
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
@@ -263,6 +264,18 @@ final class PackSession {
 		} catch (ReflectiveOperationException | RuntimeException e) {
 			// not a container
 		}
+	}
+
+	/** Moves the pointer to the middle of the first widget whose text contains `text`, so the next frames show its tooltip. */
+	private static void hoverText(Minecraft mc, String text) {
+		for (AbstractWidget widget : widgets(mc.screen)) {
+			if (widget.getMessage().getString().toLowerCase().contains(text.toLowerCase())) {
+				log("hover [" + widget.getMessage().getString() + "]");
+				Oracle.moveCursor(mc, widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0);
+				return;
+			}
+		}
+		throw new IllegalStateException("no widget with text " + text);
 	}
 
 	private static void pressText(Screen screen, String text) throws Exception {

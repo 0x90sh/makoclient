@@ -357,6 +357,15 @@ pub fn play(
 mod tests {
     use super::*;
 
+    /// The crumbs of a 32 tick meal appeared on the real client with the use counter at 9, 13,
+    /// 17, 21, 25 and 29 (a tick after the counter read 8 to 28 before it) and the 16 piece burst
+    /// as the meal ended (`1.21.11-use-particles`, Oracle run 50546871048).
+    #[test]
+    fn bites_are_due_where_the_real_crumbs_appeared() {
+        let due: Vec<u32> = (0..=32).filter(|used| consume_due(32, *used)).collect();
+        assert_eq!(due, [8, 12, 16, 20, 24, 28, 32]);
+    }
+
     fn walk(distance: f64) -> Motion {
         Motion {
             moved: [distance, 0.0, 0.0],

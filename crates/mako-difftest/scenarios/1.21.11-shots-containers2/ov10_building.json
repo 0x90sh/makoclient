@@ -744,5 +744,6 @@
  "cleanup": [
   "recipe take @p *"
  ],
- "harness_recipes": true
+ "harness_recipes": true,
+ "harness_book_click_shift": true
 }
