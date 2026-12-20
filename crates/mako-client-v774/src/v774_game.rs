@@ -3782,7 +3782,14 @@ impl Game {
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 match name.split_once('|') {
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        banner_item_icon(banner_cache, item, layers, read)
+                        match layers.strip_prefix("tint:") {
+                            Some(hex) => crate::v774_icons::build_icon_tinted(
+                                read,
+                                item,
+                                u32::from_str_radix(hex, 16).ok(),
+                            ),
+                            None => banner_item_icon(banner_cache, item, layers, read),
+                        }
                     }),
                     None => icon_cache.slot(name, &mut upload),
                 }
@@ -3809,7 +3816,7 @@ impl Game {
                     let items = &self.assets.items;
                     let carried = slot_icon(creative.cursor(), lookups, items, &mut resolve);
                     let grid = creative
-                        .grid_icons(&mut |id| item_icon(id, 1, lookups, items, &mut resolve));
+                        .grid_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
                     tab_icons = creative
                         .tab_icon_ids()
                         .into_iter()
@@ -4064,6 +4071,28 @@ impl Game {
                             );
                         }
                     }
+                }
+            }
+            if self.inventory_open
+                && let Some(creative) = &self.creative
+                && let Some(stack) =
+                    creative.hovered_slot((self.cursor.0 / scale, self.cursor.1 / scale), ui.size())
+                && carried.is_empty()
+            {
+                let lines = crate::v774_tooltip::lines(
+                    &stack,
+                    &self.world.registries,
+                    &self.assets.items,
+                    self.chat.lang(),
+                );
+                if !lines.is_empty() {
+                    crate::v774_chat::draw_tooltip_spaced(
+                        ui,
+                        &crate::v774_tooltip::spans(lines),
+                        (self.cursor.0 / scale, self.cursor.1 / scale),
+                        10.0,
+                        2.0,
+                    );
                 }
             }
             if self.inventory_open && self.creative.is_none() {
@@ -4855,6 +4884,7 @@ impl Game {
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
             creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            creative.resolve_variants(&self.world.registries);
             creative
         });
         self.set_grab(false);
