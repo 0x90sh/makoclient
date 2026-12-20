@@ -92,6 +92,10 @@ const MAX_ORBS: usize = 256;
 const TARGET_DELAY: u32 = 22;
 /// Ticks a mob pushes against something before it asks for a path.
 const STUCK_TICKS: u32 = 6;
+/// Climbing a ladder: the player's clamp (0.15) and the upward push when walking into a wall
+/// (0.2), both proven for the player by the climb traces.
+const CLIMB_SPEED: f64 = 0.15;
+const CLIMB_UP: f64 = 0.2;
 /// Ticks a zombie takes to break a door: "approximately 10 seconds", whatever the door's type
 /// (Minecraft Wiki, Zombie, "Breaking doors"). Only on Hard, only wooden and copper doors, and
 /// only for up to 10 % of zombies (every tenth id here).
@@ -1718,6 +1722,24 @@ impl Mobs {
             mob.velocity[1] = JUMP_POWER;
             mob.on_ground = false;
         }
+        // Ladders and vines: the same rules as the player's (clamped sideways and falling speed,
+        // pushing into the wall climbs), so a mob walking at a ladder goes up it.
+        let on_climbable = !in_water
+            && ctx
+                .world
+                .block(fx, y.floor() as i32, fz)
+                .is_some_and(|state| {
+                    state != AIR && ctx.physics.get(ctx.blocks, state).kind.is_climbable()
+                });
+        if on_climbable {
+            mob.fall_distance = 0.0;
+            mob.velocity[0] = mob.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
+            mob.velocity[2] = mob.velocity[2].clamp(-CLIMB_SPEED, CLIMB_SPEED);
+            mob.velocity[1] = mob.velocity[1].max(-CLIMB_SPEED);
+            if mob.blocked && walking {
+                mob.velocity[1] = CLIMB_UP;
+            }
+        }
         if in_water && mob.rng.unit() < 0.8 {
             mob.velocity[1] += WATER_SWIM_UP;
         }
@@ -3028,6 +3050,8 @@ mod tests {
         "minecraft:oak_fence": {"definition": {"type": "minecraft:fence", "properties": {}},
             "properties": {"east": ["true", "false"], "north": ["true", "false"], "south": ["true", "false"], "waterlogged": ["true", "false"], "west": ["true", "false"]},
             "states": [{"id": 30, "default": true, "properties": {"east": "true", "north": "false", "south": "false", "waterlogged": "false", "west": "true"}}]},
+        "minecraft:ladder": {"properties": {"facing": ["north", "south", "west", "east"], "waterlogged": ["true", "false"]},
+            "states": [{"id": 50, "default": true, "properties": {"facing": "north", "waterlogged": "false"}}]},
         "minecraft:oak_door": {"states": [{"id": 40, "default": true}]},
         "minecraft:iron_door": {"states": [{"id": 41, "default": true}]}
     }"#;
@@ -4024,6 +4048,37 @@ mod tests {
         assert!(tick >= 200, "it takes a while: {tick}");
         assert!(door_run(Difficulty::Normal, 40).is_none());
         assert!(door_run(Difficulty::Hard, 41).is_none(), "iron holds");
+    }
+
+    #[test]
+    fn a_zombie_walks_up_a_ladder_to_a_player_on_a_ledge() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        for x in -2..=2 {
+            for z in 3..=5 {
+                for y in 0..6 {
+                    fx.world.set_block(x, ground + y, z, 1);
+                }
+            }
+        }
+        for y in 0..6 {
+            fx.world.set_block(0, ground + y, 2, 50);
+        }
+        let mut mobs = quiet();
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        let players = [player([0.5, f64::from(ground + 6), 4.5])];
+        let mut top = None;
+        for tick in 0..300 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            if top.is_none() && mobs.get(zombie).unwrap().position[1] >= f64::from(ground + 6) - 0.1
+            {
+                top = Some(tick);
+            }
+        }
+        let tick = top.expect("it climbed the ladder");
+        eprintln!("zombie reached the ledge after {tick} ticks");
+        assert!(tick < 200);
     }
 
     fn trace2(name: &str) -> serde_json::Value {
