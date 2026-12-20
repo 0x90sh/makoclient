@@ -765,8 +765,8 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
                 _ => return None,
             };
             let mut boxes = vec![net_box_in(
-                [4.0, 0.0, 4.0],
-                [12.0, 8.0, 12.0],
+                [3.4, 1.5, 4.0],
+                [11.4, 9.5, 12.0],
                 [0.0, 0.0],
                 texture,
                 height,
@@ -774,8 +774,8 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             )];
             if hat {
                 boxes.push(net_box_in(
-                    [3.75, -0.25, 3.75],
-                    [12.25, 8.25, 12.25],
+                    [3.15, 1.25, 3.75],
+                    [11.65, 9.75, 12.25],
                     [32.0, 0.0],
                     texture,
                     height,
