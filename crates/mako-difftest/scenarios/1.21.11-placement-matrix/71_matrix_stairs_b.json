@@ -1,0 +1,620 @@
+{
+ "name": "matrix_stairs_b",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    4,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    7,
+    0
+   ],
+   "to": [
+    3,
+    7,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    7,
+    -3
+   ],
+   "to": [
+    0,
+    7,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    7,
+    3
+   ],
+   "to": [
+    0,
+    7,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -3
+   ],
+   "to": [
+    0,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    7,
+    0
+   ],
+   "to": [
+    -3,
+    7,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    -3,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    7,
+    -3
+   ],
+   "to": [
+    3,
+    7,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    7,
+    -3
+   ],
+   "to": [
+    -3,
+    7,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    7,
+    3
+   ],
+   "to": [
+    -3,
+    7,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    7,
+    3
+   ],
+   "to": [
+    3,
+    7,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_stairs",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   -3,
+   5,
+   0
+  ],
+  [
+   2,
+   4,
+   3
+  ],
+  [
+   3,
+   6,
+   0
+  ],
+  [
+   0,
+   7,
+   -2
+  ],
+  [
+   0,
+   6,
+   3
+  ],
+  [
+   0,
+   4,
+   -2
+  ],
+  [
+   -2,
+   7,
+   0
+  ],
+  [
+   -2,
+   4,
+   -3
+  ],
+  [
+   2,
+   4,
+   0
+  ],
+  [
+   -3,
+   5,
+   3
+  ],
+  [
+   2,
+   4,
+   -3
+  ],
+  [
+   3,
+   6,
+   -3
+  ],
+  [
+   -3,
+   7,
+   -2
+  ],
+  [
+   -2,
+   7,
+   3
+  ],
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   2,
+   7,
+   3
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 85.6499,
+   "pitch": 10.4468
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 85.6499,
+   "pitch": 10.4468
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 85.6499,
+   "pitch": 10.4468
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -36.4808,
+   "pitch": 14.3213
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -36.4808,
+   "pitch": 14.3213
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -36.4808,
+   "pitch": 14.3213
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -91.2736,
+   "pitch": -25.2869
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -91.2736,
+   "pitch": -25.2869
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -91.2736,
+   "pitch": -25.2869
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -176.8172,
+   "pitch": -32.1065
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -176.8172,
+   "pitch": -32.1065
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -176.8172,
+   "pitch": -32.1065
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 1.66,
+   "pitch": -22.7642
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 1.66,
+   "pitch": -22.7642
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 1.66,
+   "pitch": -22.7642
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 171.6887,
+   "pitch": 28.231
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 171.6887,
+   "pitch": 28.231
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 171.6887,
+   "pitch": 28.231
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 88.0405,
+   "pitch": -33.5036
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 88.0405,
+   "pitch": -33.5036
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 88.0405,
+   "pitch": -33.5036
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 139.1235,
+   "pitch": 12.6077
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 139.1235,
+   "pitch": 12.6077
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 139.1235,
+   "pitch": 12.6077
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -91.4605,
+   "pitch": 17.9645
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -91.4605,
+   "pitch": 17.9645
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -91.4605,
+   "pitch": 17.9645
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 47.4165,
+   "pitch": 8.0204
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 47.4165,
+   "pitch": 8.0204
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 47.4165,
+   "pitch": 8.0204
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -140.8997,
+   "pitch": 20.0374
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -140.8997,
+   "pitch": 20.0374
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -140.8997,
+   "pitch": 20.0374
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -129.6332,
+   "pitch": -18.1703
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -129.6332,
+   "pitch": -18.1703
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -129.6332,
+   "pitch": -18.1703
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 130.0695,
+   "pitch": -28.5298
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 130.0695,
+   "pitch": -28.5298
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 130.0695,
+   "pitch": -28.5298
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 39.2069,
+   "pitch": -27.0938
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 39.2069,
+   "pitch": -27.0938
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 39.2069,
+   "pitch": -27.0938
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 5.923,
+   "pitch": 28.2883
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 5.923,
+   "pitch": 28.2883
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 5.923,
+   "pitch": 28.2883
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -42.3412,
+   "pitch": -26.3063
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -42.3412,
+   "pitch": -26.3063
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -42.3412,
+   "pitch": -26.3063
+  }
+ ]
+}
