@@ -8,6 +8,7 @@ mod hanging;
 mod passive;
 mod projectiles;
 pub(super) mod vehicles;
+mod worn_head;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -21,6 +22,7 @@ use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
@@ -700,6 +702,9 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
 const META_PLAYER_SKIN_PARTS: u8 = 16;
 const SKIN_PART_CAPE: i8 = 0x01;
 const META_CUSTOM_NAME: u8 = 2;
+/// Mixed into a wearer's uuid to cache the profile of the player head it wears apart from its
+/// own skin.
+const HEAD_PROFILE_KEY: u128 = 1 << 100;
 
 enum SkinState {
     Loading,
@@ -1008,6 +1013,7 @@ pub struct EntitiesV774Client {
     pub motions: Motions,
     textures: EntityTextures,
     skins: SkinProperties,
+    worn_heads: worn_head::WornHeads,
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
@@ -1248,6 +1254,83 @@ impl EntitiesV774Client {
             Some(slot) => (slot, model),
             None => (default_slot(uuid), default_skin_model(uuid)),
         }
+    }
+
+    /// Draws what the entity wears in its head slot that is not armour: a skull (a player head
+    /// with the skin of its profile) or an item with its `head` display.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_worn_head(
+        &mut self,
+        world: &World,
+        entity: &mako_world_v774::Entity,
+        part: usize,
+        brightness: f32,
+        hurt: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(stack) = entity
+            .equipment
+            .get(&worn_head::HEAD)
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+        let Some(item) = world.item_name(stack.item_id) else {
+            return;
+        };
+        if armour::worn(item, stack, ArmourPiece::Head).is_some() {
+            return;
+        }
+        let matrix = self.part_mats.0[part];
+        let Some(kind) = worn_head::HeadKind::of_item(item) else {
+            if worn_head::is_item_head(item) {
+                self.dropped.draw_worn(item, matrix, brightness, mesh);
+            }
+            return;
+        };
+        let (slot, tex) = match kind {
+            worn_head::HeadKind::Dragon => (dragon_slot(), [256, 256]),
+            worn_head::HeadKind::Player => (self.profile_skin_slot(entity.uuid, stack), [64, 64]),
+            other => {
+                let Some(model) = other.mob().and_then(mob_model) else {
+                    return;
+                };
+                (mob_base_slot(Self::model_index(model)), model.tex_size)
+            }
+        };
+        self.worn_heads
+            .draw(kind, matrix, slot, tex, brightness, hurt, mesh);
+    }
+
+    /// The texture cell of a player head's profile: its skin once loaded, a default skin named
+    /// by the profile's texture patch, else Steve.
+    fn profile_skin_slot(&mut self, wearer: u128, stack: &Slot) -> u16 {
+        let profile = stack.added.iter().find_map(|component| match component {
+            DataComponent::Profile(profile) => Some(profile),
+            _ => None,
+        });
+        let Some(profile) = profile else {
+            return steve_slot();
+        };
+        let props = match &profile.profile {
+            ProfileKind::Partial { properties, .. } | ProfileKind::Complete { properties, .. } => {
+                properties.as_slice()
+            }
+        };
+        // Cached under an id of its own: the wearer's own skin has the id `wearer`.
+        let parsed = self.skins.get(wearer ^ HEAD_PROFILE_KEY, props);
+        if let Some(slot) = parsed
+            .and_then(|parsed| parsed.url.as_deref())
+            .and_then(|url| self.textures.skin_slot(url))
+        {
+            return slot;
+        }
+        profile
+            .skin_patch
+            .body
+            .as_deref()
+            .and_then(default_skin_index_of)
+            .map_or_else(steve_slot, default_skin_slot)
     }
 
     /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
@@ -1987,6 +2070,9 @@ impl EntitiesV774Client {
                 );
             }
         }
+        if let Some(part) = model.part_index("head") {
+            self.draw_worn_head(world, entity, part, brightness, pose.hurt, mesh);
+        }
         let radius = shadow_radius(name, baby, slime_size);
         if radius > 0.0 {
             let centre = position + Vec3::Y * 0.01;
@@ -2486,6 +2572,7 @@ mod tests {
                     frame_turned: false,
                     third_person: ItemDisplay::default(),
                     first_person: ItemDisplay::default(),
+                    head: ItemDisplay::default(),
                 },
                 first_person_left: None,
                 atlas: Image {

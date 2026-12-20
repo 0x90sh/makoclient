@@ -2990,6 +2990,44 @@ impl Shots {
                         {
                             slot.added.push(DataComponent::DyedColor(rgb));
                         }
+                        // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
+                        // default skin; {hash:"<hex>"} (this harness only) names a skin of the
+                        // cache folder, `skins/<hex>.png`, which is read without any network.
+                        if let Some(profile) = item_text.split("minecraft:profile\":{").nth(1) {
+                            let field = |key: &str| {
+                                profile
+                                    .split(&format!("{key}:\""))
+                                    .nth(1)
+                                    .and_then(|rest| rest.split('"').next())
+                                    .map(str::to_string)
+                            };
+                            use base64::Engine as _;
+                            let properties = field("hash")
+                                .map(|hash| {
+                                    let json = format!(
+                                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
+                                    );
+                                    vec![mako_protocol::v774::login::ProfileProperty {
+                                        name: "textures".to_string(),
+                                        value: base64::engine::general_purpose::STANDARD.encode(json),
+                                        signature: None,
+                                    }]
+                                })
+                                .unwrap_or_default();
+                            slot.added.push(DataComponent::Profile(Box::new(
+                                mako_protocol::v774::slot::ResolvableProfile {
+                                    profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                        name: None,
+                                        uuid: None,
+                                        properties,
+                                    },
+                                    skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
+                                        body: field("texture"),
+                                        ..Default::default()
+                                    },
+                                },
+                            )));
+                        }
                         slots.push((slot_id, slot));
                     }
                 }

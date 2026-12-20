@@ -2664,6 +2664,7 @@ mod tests {
             frame_turned: false,
             third_person: Default::default(),
             first_person: Default::default(),
+            head: Default::default(),
         }
     }
 
