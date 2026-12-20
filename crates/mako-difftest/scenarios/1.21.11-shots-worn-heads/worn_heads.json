@@ -17,7 +17,7 @@
    "to": [
     8,
     3,
-    12
+    24
    ],
    "state": "minecraft:stone"
   }
@@ -71,8 +71,9 @@
    "tick": 96,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:armor_stand -3 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:3.0d}],equipment:{head:{id:\"minecraft:player_head\"}}}",
-    "summon minecraft:armor_stand 3.5 4 7.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:scale\",base:2.0d}],equipment:{head:{id:\"minecraft:zombie_head\"}}}"
+    "summon minecraft:armor_stand -3 4 17.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:player_head\"}},attributes:[{id:\"minecraft:scale\",base:3.0d}]}",
+    "summon minecraft:armor_stand 3.5 4 12.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:zombie_head\"}},attributes:[{id:\"minecraft:scale\",base:2.0d}]}",
+    "summon minecraft:armor_stand 0.5 4 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:creeper_head\"}},attributes:[{id:\"minecraft:scale\",base:1.5d}]}"
    ]
   },
   {
