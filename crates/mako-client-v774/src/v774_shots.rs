@@ -329,6 +329,9 @@ enum ScreenEvent {
     /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
     /// the real client sent), decoded and shown like any other chat packet.
     PlayerChat(String),
+    /// `harness_chat_packets`: `[{"id": n, "wire": hex}]`, whole Play packets (system chat, player
+    /// chat, disguised chat, delete chat) the real server sent, shown in order.
+    ChatPackets(Vec<(i32, String)>),
     /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
     PackOffer {
         forced: bool,
@@ -870,6 +873,18 @@ impl Shots {
                         .and_then(Value::as_str)
                         .map(str::to_owned),
                 });
+            }
+            if let Some(list) = event["harness_chat_packets"].as_array() {
+                screens.push(ScreenEvent::ChatPackets(
+                    list.iter()
+                        .filter_map(|p| {
+                            Some((
+                                i32::try_from(p["id"].as_i64()?).ok()?,
+                                p["wire"].as_str()?.to_string(),
+                            ))
+                        })
+                        .collect(),
+                ));
             }
             if let Some(wire) = event["harness_player_chat"].as_str() {
                 screens.push(ScreenEvent::PlayerChat(wire.to_string()));
@@ -2151,6 +2166,35 @@ impl Shots {
                     ),
                 ))]
             }
+            ScreenEvent::ChatPackets(list) => list
+                .into_iter()
+                .filter_map(|(id, wire)| {
+                    let mut payload = Vec::new();
+                    mako_protocol::codec::write_var_int(&mut payload, id);
+                    for i in (0..wire.len()).step_by(2) {
+                        payload.push(u8::from_str_radix(wire.get(i..i + 2)?, 16).ok()?);
+                    }
+                    match mako_protocol::v774::play::clientbound::decode(&payload).ok()? {
+                        mako_protocol::v774::play::clientbound::PlayPacket::SystemChat(chat) => {
+                            Some(PlayEvent::Chat {
+                                text: chat.content.plain_text(),
+                                content: chat.content,
+                                action_bar: chat.action_bar,
+                            })
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::PlayerChat(chat) => {
+                            Some(PlayEvent::PlayerChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DisguisedChat(chat) => {
+                            Some(PlayEvent::DisguisedChat(chat))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::DeleteChat(chat) => {
+                            Some(PlayEvent::DeleteChat(chat))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect(),
             ScreenEvent::PlayerChat(wire) => {
                 let bytes: Vec<u8> = (0..wire.len())
                     .step_by(2)
