@@ -228,9 +228,71 @@ pub struct PackScreen {
     started_with: Vec<String>,
 }
 
-const ROW: f32 = 28.0;
-const COLUMN_W: f32 = 170.0;
-const LIST_TOP: f32 = 36.0;
+/// Entry height, list top and panel width, measured on the real frame (oracle run 50579217365,
+/// `packs_screen`, GUI scale 2): entries 36 apart from y 65, icon 32 square at 2 px, text at 35,
+/// panels 198 wide at x 0 and 229 (the middle stays open), headers at y 52, search box 200 x 15
+/// at y 30, list bottom at y 208.
+const ROW: f32 = 36.0;
+const COLUMN_W: f32 = 198.0;
+const LIST_TOP: f32 = 65.0;
+const LIST_BOTTOM: f32 = 208.0;
+const TEXT_X: f32 = 35.0;
+const DESC_GREY: u32 = 0x808080;
+
+/// The packs the game jar carries: shown like the real list, not switchable yet (the client cannot
+/// load them), icons as flat colours (the jar's `pack.png` mean colours).
+struct Builtin {
+    name: &'static str,
+    description: &'static str,
+    icon: u32,
+}
+
+const DEFAULT_PACK: Builtin = Builtin {
+    name: "Default",
+    description: "The default look and feel of Minecraft (built-in)",
+    icon: 0x5d672e,
+};
+const AVAILABLE_BUILTIN: [Builtin; 2] = [
+    Builtin {
+        name: "High Contrast",
+        description: "Enhances the UI contrast of Minecraft (built-in)",
+        icon: 0x3f8686,
+    },
+    Builtin {
+        name: "Programmer Art",
+        description: "The classic look of Minecraft (built-in)",
+        icon: 0x75563c,
+    },
+];
+const USER_ICON: u32 = 0x808080;
+
+/// One row of a list as drawn: a built-in pack or a folder pack.
+struct Shown<'a> {
+    name: &'a str,
+    description: &'a str,
+    icon: u32,
+    /// Index into `available` or `selected`; `None` for a built-in pack.
+    index: Option<usize>,
+}
+
+/// `text` cut at the last space that fits `width`, and the rest (cut with `...` when it does not
+/// fit a second line).
+fn two_lines<'a>(ui: &mut Ui, text: &'a str, width: f32) -> (&'a str, &'a str) {
+    if ui.text_width(text, SIZE, Weight::Regular) <= width {
+        return (text, "");
+    }
+    let mut cut = 0;
+    for (at, _) in text.match_indices(' ') {
+        if ui.text_width(&text[..at], SIZE, Weight::Regular) > width {
+            break;
+        }
+        cut = at;
+    }
+    if cut == 0 {
+        return (text, "");
+    }
+    (&text[..cut], text[cut..].trim_start())
+}
 
 impl PackScreen {
     pub fn open(dir: &MinecraftDir, options: &GameOptions) -> Self {
@@ -272,12 +334,12 @@ impl PackScreen {
     }
 
     fn column_x(size: (f32, f32), column: usize) -> f32 {
-        let left = (size.0 / 2.0).floor() - COLUMN_W - 5.0;
-        left + column as f32 * (COLUMN_W + 10.0)
+        if column == 0 { 0.0 } else { size.0 - COLUMN_W }
     }
 
-    fn visible(size: (f32, f32)) -> usize {
-        (((size.1 - LIST_TOP - 36.0) / ROW).floor() as usize).max(1)
+    /// Whole entries that fit between the list's top and bottom.
+    fn visible(_size: (f32, f32)) -> usize {
+        ((LIST_BOTTOM - LIST_TOP) / ROW).floor() as usize
     }
 
     fn row_rect(size: (f32, f32), column: usize, row: usize) -> Rect {
@@ -285,7 +347,7 @@ impl PackScreen {
             Self::column_x(size, column),
             LIST_TOP + row as f32 * ROW,
             COLUMN_W,
-            ROW - 2.0,
+            ROW,
         )
     }
 
@@ -297,22 +359,61 @@ impl PackScreen {
     }
 
     fn footer(size: (f32, f32)) -> [Rect; 2] {
-        let y = size.1 - 28.0;
-        let left = (size.0 / 2.0).floor() - BUTTON_W - 5.0;
+        let y = size.1 - 26.0;
+        let left = (size.0 / 2.0).floor() - 154.0;
         [
             Rect::new(left, y, BUTTON_W, BUTTON_H),
-            Rect::new(left + BUTTON_W + 10.0, y, BUTTON_W, BUTTON_H),
+            Rect::new(
+                left + BUTTON_W + BUTTON_SPACING + 154.0 - 150.0,
+                y,
+                BUTTON_W,
+                BUTTON_H,
+            ),
         ]
+    }
+
+    /// Rows of a list as drawn: Available holds the jar's optional packs first, Selected ends
+    /// with the Default pack.
+    fn display_len(&self, column: usize) -> usize {
+        if column == 0 {
+            AVAILABLE_BUILTIN.len() + self.available.len()
+        } else {
+            self.selected.len() + 1
+        }
+    }
+
+    fn shown(&self, column: usize, row: usize) -> Shown<'_> {
+        let builtin = |pack: &'static Builtin| Shown {
+            name: pack.name,
+            description: pack.description,
+            icon: pack.icon,
+            index: None,
+        };
+        let folder = |entry: &'_ Entry, index| Shown {
+            name: &entry.name,
+            description: &entry.description,
+            icon: USER_ICON,
+            index: Some(index),
+        };
+        if column == 0 {
+            match AVAILABLE_BUILTIN.get(row) {
+                Some(pack) => builtin(pack),
+                None => {
+                    let index = row - AVAILABLE_BUILTIN.len();
+                    folder(&self.available[index], index)
+                }
+            }
+        } else {
+            match self.selected.get(row) {
+                Some(entry) => folder(entry, row),
+                None => builtin(&DEFAULT_PACK),
+            }
+        }
     }
 
     pub fn scroll(&mut self, cursor: (f32, f32), size: (f32, f32), notches: i32) {
         let column = usize::from(cursor.0 >= (size.0 / 2.0).floor());
-        let len = if column == 0 {
-            self.available.len()
-        } else {
-            self.selected.len()
-        };
-        let most = len.saturating_sub(Self::visible(size));
+        let most = self.display_len(column).saturating_sub(Self::visible(size));
         let now = self.scroll[column] as i32 - notches;
         self.scroll[column] = now.clamp(0, most as i32) as usize;
     }
@@ -327,17 +428,15 @@ impl PackScreen {
         }
         let visible = Self::visible(size);
         for column in 0..2 {
-            let len = if column == 0 {
-                self.available.len()
-            } else {
-                self.selected.len()
-            };
+            let len = self.display_len(column);
             for row in 0..visible.min(len.saturating_sub(self.scroll[column])) {
                 let rect = Self::row_rect(size, column, row);
                 if !rect.contains(cursor) {
                     continue;
                 }
-                let index = self.scroll[column] + row;
+                let Some(index) = self.shown(column, self.scroll[column] + row).index else {
+                    return PackAction::None;
+                };
                 if column == 0 {
                     let entry = self.available.remove(index);
                     self.selected.push(entry);
@@ -353,12 +452,8 @@ impl PackScreen {
                     }
                 }
                 for column in 0..2 {
-                    let len = if column == 0 {
-                        self.available.len()
-                    } else {
-                        self.selected.len()
-                    };
-                    self.scroll[column] = self.scroll[column].min(len.saturating_sub(visible));
+                    let most = self.display_len(column).saturating_sub(visible);
+                    self.scroll[column] = self.scroll[column].min(most);
                 }
                 return PackAction::None;
             }
@@ -373,67 +468,109 @@ impl PackScreen {
         }
     }
 
+    /// The pack list as the real client draws it (oracle run 50579217365, frame `packs_screen`):
+    /// title, grey hint, a 200 wide search box (drawn only: typing does not filter yet), two
+    /// half-dark panels with underlined headers, 36 high entries (32 px icon, name, two lines of
+    /// grey description) and the footer buttons.
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
-        dim(ui);
         let (w, h) = ui.size();
         let size = (w, h);
-        centered(ui, 12.0, "Select Resource Packs", WHITE);
+        crate::v774_options::draw_text_at(ui, 3.0, "Select Resource Packs", WHITE);
+        crate::v774_options::draw_text_at(
+            ui,
+            17.0,
+            "Drag and drop files into this window to add packs",
+            0xa0a0a0,
+        );
+        let box_x = (w / 2.0 - 100.0).floor();
+        ui.rect(box_x, 30.0, 200.0, 15.0, rgba(0xffffff, 1.0), 0.0);
+        ui.rect(box_x + 1.0, 31.0, 198.0, 13.0, rgba(0x000000, 1.0), 0.0);
+        ui.text(box_x + 4.0, 34.0, "_", SIZE, Weight::Regular, rgb(0xe0e0e0));
         let visible = Self::visible(size);
-        for (column, (title, list)) in [
-            ("Available Resource Packs", &self.available),
-            ("Selected Resource Packs", &self.selected),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            ui.text(
-                Self::column_x(size, column),
-                LIST_TOP - 12.0,
-                title,
-                SIZE,
-                Weight::Regular,
-                rgb(GRAY),
+        for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
+            let x = Self::column_x(size, column);
+            ui.rect(
+                x,
+                48.0,
+                COLUMN_W,
+                LIST_BOTTOM - 48.0,
+                rgba(0x000000, 0.5),
+                0.0,
             );
-            for (row, entry) in list
-                .iter()
-                .skip(self.scroll[column])
-                .take(visible)
-                .enumerate()
-            {
+            ui.rect(x, 47.0, COLUMN_W, 1.0, rgba(0x000000, 0.75), 0.0);
+            ui.rect(x, LIST_BOTTOM, COLUMN_W, 1.0, rgba(0x000000, 0.75), 0.0);
+            let width = ui.text_width(title, SIZE, Weight::SemiBold);
+            let at = (x + COLUMN_W / 2.0 - width / 2.0).floor();
+            ui.text(at, 52.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
+            ui.rect(at, 61.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
+            ui.set_clip(Some((x, 49.0, COLUMN_W, LIST_BOTTOM - 49.0)));
+            let len = self.display_len(column);
+            for row in 0..(visible + 1).min(len.saturating_sub(self.scroll[column])) {
+                let item = self.shown(column, self.scroll[column] + row);
                 let rect = Self::row_rect(size, column, row);
-                draw_frame(ui, rect, rect.contains(cursor), true);
-                let name = fitted(ui, &entry.name, COLUMN_W - 40.0);
+                let hover = item.index.is_some() && rect.contains(cursor);
+                if hover {
+                    ui.rect(
+                        rect.x,
+                        rect.y - 1.0,
+                        rect.w,
+                        rect.h,
+                        rgba(0xffffff, 0.25),
+                        0.0,
+                    );
+                }
+                ui.rect(
+                    rect.x + 2.0,
+                    rect.y + 1.0,
+                    32.0,
+                    32.0,
+                    rgba(item.icon, 1.0),
+                    0.0,
+                );
+                let name = fitted(ui, item.name, COLUMN_W - TEXT_X - 6.0);
                 ui.text(
-                    rect.x + 4.0,
-                    rect.y + 3.0,
+                    rect.x + TEXT_X,
+                    rect.y + 1.0,
                     &name,
                     SIZE,
                     Weight::Regular,
                     rgb(WHITE),
                 );
-                let description = fitted(ui, &entry.description, COLUMN_W - 8.0);
+                let (first, rest) = two_lines(ui, item.description, COLUMN_W - TEXT_X - 6.0);
                 ui.text(
-                    rect.x + 4.0,
-                    rect.y + 14.0,
-                    &description,
+                    rect.x + TEXT_X,
+                    rect.y + 12.0,
+                    first,
                     SIZE,
                     Weight::Regular,
-                    rgb(GRAY),
+                    rgb(DESC_GREY),
                 );
-                if column == 1 {
+                if !rest.is_empty() {
+                    let rest = fitted(ui, rest, COLUMN_W - TEXT_X - 6.0);
+                    ui.text(
+                        rect.x + TEXT_X,
+                        rect.y + 21.0,
+                        &rest,
+                        SIZE,
+                        Weight::Regular,
+                        rgb(DESC_GREY),
+                    );
+                }
+                if column == 1 && hover {
                     for (arrow, label) in Self::arrow_rects(rect).into_iter().zip(["^", "v"]) {
-                        let hover = arrow.contains(cursor);
+                        let over = arrow.contains(cursor);
                         ui.text(
                             arrow.x + 2.0,
                             arrow.y + 1.0,
                             label,
                             SIZE,
                             Weight::Regular,
-                            rgb(if hover { HOVER } else { TEXT }),
+                            rgb(if over { HOVER } else { TEXT }),
                         );
                     }
                 }
             }
+            ui.set_clip(None);
         }
         for (rect, label) in Self::footer(size)
             .into_iter()
