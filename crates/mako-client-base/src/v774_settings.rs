@@ -469,6 +469,13 @@ impl ModernOptions {
         }
     }
 
+    /// Every 1.21.11-only bind is at its default.
+    pub fn binds_default(&self) -> bool {
+        ModernBind::ALL
+            .iter()
+            .all(|b| self.bind(*b) == b.default_bind())
+    }
+
     pub fn reset_binds(&mut self) {
         self.binds = std::array::from_fn(|i| ModernBind::ALL[i].default_bind());
     }

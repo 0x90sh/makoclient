@@ -46,6 +46,8 @@ REGIONS = {
     "loom inputs": (262, 100, 100, 110),
     "banner slot icon": (276, 126, 32, 32),
     "banner result icon": (536, 188, 32, 32),
+    "overlay plate a": (130, 136, 216, 166),
+    "overlay plate b": (180, 136, 216, 166),
     "hearts+armour": (245, 372, 200, 50),
     "food+air": (445, 372, 164, 50),
     "mount hearts": (520, 358, 89, 58),
@@ -119,6 +121,8 @@ REGIONS = {
     "links header": (300, 0, 260, 66),
     "links list": (110, 62, 650, 350),
     "links back": (220, 420, 420, 50),
+    "links note text": (40, 125, 770, 175),
+    "links note buttons": (110, 335, 630, 55),
     "pause title": (360, 70, 140, 36),
     # Text-free boxes of the same size in the same frame, the noise baseline of the title boxes
     # (blurred world and darkening only).
@@ -128,6 +132,11 @@ REGIONS = {
     "menu list": (0, 40, 854, 380),
     "menu footer": (0, 420, 854, 60),
     "chat rows": (0, 230, 700, 190),
+    # The open chat's input strip (scenarios/1.21.11-shots-menus2) and the world beside it as the baseline.
+    "chat input": (0, 450, 244, 30),
+    "chat input wide": (0, 450, 854, 30),
+    "chat input baseline": (620, 300, 234, 30),
+    "chat sent rows": (0, 330, 700, 80),
     # The "Loading terrain..." line of a dimension change (scenarios 1.21.11-dimension*).
     "loading text": (330, 135, 190, 30),
     # 1.8.9 world frames (854x480, GUI scale 2): the crosshair area, the world without the HUD
@@ -621,6 +630,8 @@ FOCUS.update({
     "lm12_empty-lm12_empty": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
     "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
     "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
+    "ov21_one-ov21_cell0": ["overlay plate a"],
+    "ov22_one-ov22_cell2": ["overlay plate b"],
     "fb10_furnace_closed-fb10_furnace_closed": ["furnace panel", "chest baseline"],
     "fb11_furnace_open-fb11_furnace_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb12_blast_open-fb12_blast_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
@@ -683,11 +694,19 @@ for _shot in ("open", "ghost", "tab_equipment", "craftable", "placed", "page2"):
 FOCUS["server_links-pause"] = ["pause buttons"]
 FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
 FOCUS["server_links-confirm"] = ["dialog"]
+FOCUS["server_links_info-info"] = ["links note text", "links note buttons"]
 for _m in ("base", "early", "late"):
     FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
 for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
     for _m in ("closed", "open"):
         FOCUS[f"{_s}-{_m}"] = ["chat rows"]
+for _m in ("empty", "typed", "long"):
+    FOCUS[f"chat_input-{_m}"] = ["chat input wide", "chat input baseline"]
+for _m in ("a012", "a150", "a170", "a180", "a184", "a188", "a192", "a196", "a200"):
+    FOCUS[f"chat_fade-{_m}"] = ["chat rows"]
+FOCUS["chat_send-typed"] = ["chat input wide", "chat input baseline"]
+FOCUS["chat_send-sent"] = ["chat sent rows", "chat rows"]
+FOCUS["chat_command-sent"] = ["chat rows"]
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
 # 1.21.11 off hand, use poses and the F5 views (scenarios/1.21.11-shots-view).

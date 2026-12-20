@@ -25,15 +25,15 @@ GROUPS = {
         "bat_fly": ("bat", "BatFlags:0b", 3.0, 30, 0.5, 0.9),
     },
     "shape": {
-        "goat": ("goat", "", 3.5, 100, 0.9, 1.3),
-        "goat_no_left": ("goat", "HasLeftHorn:0b", 3.5, 100, 0.9, 1.3),
-        "goat_no_right": ("goat", "HasRightHorn:0b", 3.5, 100, 0.9, 1.3),
-        "goat_scream": ("goat", "IsScreamingGoat:1b", 3.5, 100, 0.9, 1.3),
+        "goat": ("goat", "", 5.0, 100, 0.9, 1.3),
+        "goat_no_left": ("goat", "HasLeftHorn:0b", 5.0, 100, 0.9, 1.3),
+        "goat_no_right": ("goat", "HasRightHorn:0b", 5.0, 100, 0.9, 1.3),
+        "goat_scream": ("goat", "IsScreamingGoat:1b", 5.0, 100, 0.9, 1.3),
         "sniffer": ("sniffer", "", 6.0, 100, 1.9, 1.75),
         "mooshroom": ("mooshroom", "", 4.0, 100, 0.9, 1.4),
         "mooshroom_brown": ("mooshroom", 'Type:"brown"', 4.0, 100, 0.9, 1.4),
-        "armadillo": ("armadillo", "", 3.0, 100, 0.7, 0.65),
-        "armadillo_rolled": ("armadillo", 'state:"scared"', 3.0, 100, 0.7, 0.65),
+        "armadillo": ("armadillo", "", 4.5, 100, 0.7, 0.65),
+        "armadillo_rolled": ("armadillo", 'state:"scared"', 4.5, 100, 0.7, 0.65),
         "frog": ("frog", "", 2.5, 100, 0.5, 0.5),
         "allay": ("allay", "", 3.0, 100, 0.35, 0.6),
         "snow_golem": ("snow_golem", "", 3.5, 100, 0.7, 1.9),
@@ -54,6 +54,7 @@ GROUPS = {
     },
 }
 WATER = {"fish"}
+BRAIN = {"goat", "armadillo", "sniffer", "frog", "allay"}
 VIEWS = (("front", 180), ("side", 90), ("back", 0))
 
 
@@ -68,13 +69,17 @@ def main():
                 events.append({"tick": tick, "commands": [
                     "tp @e[type=!minecraft:player] 0 -60 0",
                     f"summon minecraft:{typ} 0.5 {y} {z} {{{n + (',NoGravity:1b' if group in WATER else '')}}}"]})
+                if typ in BRAIN:
+                    # Brain mobs ignore the Rotation tag at spawn; turn them with a teleport after it.
+                    events.append({"tick": tick + 3, "commands": [
+                        f"tp @e[type=minecraft:{typ},x=0.5,y={y},z={z},distance=..2] 0.5 {y} {z} {rot} 0"]})
                 tick += wait
                 steps.append({"ticks": wait, "keys": "", "screenshot": f"{key}_{view}"})
         sc = {"name": f"p3_{group}", "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0 if group in WATER else 10.0},
               "entity_state": True,
-              "blocks": [{"from": [-8, 3, -6], "to": [8, 3, 20], "state": "minecraft:stone"}]
+              "blocks": [{"from": [-16, 3, -6], "to": [16, 3, 30], "state": "minecraft:stone"}]
               # The real client keeps the blocks of earlier scenarios, so the water of the fish scene is cleared.
-              + [{"from": [-8, 4, -1], "to": [8, 8, 13],
+              + [{"from": [-16, 4, -1], "to": [16, 12, 30],
                   "state": "minecraft:water" if group in WATER else "minecraft:air"}],
               "cleanup": ["tp @e[type=!minecraft:player] 0 -60 0"], "events": events, "steps": steps}
         (OUT / f"p3_{group}.json").write_text(json.dumps(sc, indent=1))

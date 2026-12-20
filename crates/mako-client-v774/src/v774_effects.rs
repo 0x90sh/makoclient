@@ -111,6 +111,15 @@ const MARKER_LIFETIME: i32 = 80;
 const ID_BLOCK_MARKER: i32 = 2;
 const ID_DUST_PILLAR: i32 = 109;
 
+/// A vector given in the look's frame (x to the right, y up, z ahead) turned to the world: pitched
+/// by `pitch` degrees (positive looks down), then yawed by `yaw`.
+fn look_frame(v: [f64; 3], yaw: f32, pitch: f32) -> [f64; 3] {
+    let (sp, cp) = (-f64::from(pitch).to_radians()).sin_cos();
+    let (sy, cy) = (-f64::from(yaw).to_radians()).sin_cos();
+    let (y, z) = (v[1] * cp + v[2] * sp, v[2] * cp - v[1] * sp);
+    [v[0] * cy + z * sy, y, z * cy - v[0] * sy]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// The types of `v774_more_particles`.
@@ -389,6 +398,42 @@ impl Effects {
                 rng.gaussian() * speed,
             ];
             self.spawn_with(kind, pos, vel, sprite, &packet.particle.data, item.as_ref());
+        }
+    }
+
+    /// The crumbs of a meal the local player eats: `count` item pieces born in front of the face,
+    /// 0.6 ahead and 0.3 to 0.9 below the eye and within 0.15 to each side, thrown up (local
+    /// `+-0.05`, `0.1..0.2`, then 0.05 more up) in the look's frame (positions, speeds and the 5
+    /// and 16 piece bursts measured on the real client: `1.21.11-use-particles`, Oracle run
+    /// 50546871048).
+    pub fn eat_crumbs(
+        &mut self,
+        eye: [f64; 3],
+        yaw: f32,
+        pitch: f32,
+        count: usize,
+        item: ItemTexture,
+    ) {
+        for _ in 0..count {
+            if !self.system.allowed() {
+                continue;
+            }
+            let rng = &mut self.system.rng;
+            let side = (rng.unit() - 0.5) * 0.3;
+            let down = -rng.unit() * 0.6 - 0.3;
+            let vx = (rng.unit() - 0.5) * 0.1;
+            let vy = rng.unit() * 0.1 + 0.1;
+            let local = look_frame([side, down, 0.6], yaw, pitch);
+            let vel = look_frame([vx, vy, 0.0], yaw, pitch);
+            let pos = [eye[0] + local[0], eye[1] + local[1], eye[2] + local[2]];
+            self.spawn_with(
+                Kind::More(More::Item),
+                pos,
+                [vel[0], vel[1] + 0.05, vel[2]],
+                None,
+                &ParticleData::None,
+                Some(&item),
+            );
         }
     }
 
@@ -824,6 +869,42 @@ mod tests {
                 id,
                 data: ParticleData::None,
             },
+        }
+    }
+
+    /// The meal's crumbs on the real client's numbers (`1.21.11-use-particles`, Oracle run
+    /// 50546871048): born 0.6 ahead of the eye in the look's frame, 0.3 to 0.9 below it and within
+    /// 0.15 to each side, thrown up and a little ahead; looking down 20 degrees and up 30 degrees
+    /// with a quarter turn.
+    #[test]
+    fn eat_crumbs_are_born_where_the_real_ones_were() {
+        let texture = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+        };
+        for (yaw, pitch) in [(0.0f32, 20.0f32), (90.0, -30.0)] {
+            let mut effects = Effects::new(7);
+            let eye = [0.5, 5.62, 0.5];
+            effects.eat_crumbs(eye, yaw, pitch, 200, texture);
+            assert_eq!(effects.particles().len(), 200);
+            let (sp, cp) = (
+                f64::from(pitch).to_radians().sin(),
+                f64::from(pitch).to_radians().cos(),
+            );
+            let (sy, cy) = (
+                f64::from(yaw).to_radians().sin(),
+                f64::from(yaw).to_radians().cos(),
+            );
+            for p in effects.particles() {
+                let d = [p.pos[0] - eye[0], p.pos[1] - eye[1], p.pos[2] - eye[2]];
+                // Back into the look's frame: yaw first, then pitch.
+                let (x, z) = (d[0] * cy + d[2] * sy, d[2] * cy - d[0] * sy);
+                let (y, z) = (d[1] * cp + z * sp, z * cp - d[1] * sp);
+                assert!(x.abs() <= 0.15 + 1e-9, "side {x}");
+                assert!((-0.9 - 1e-9..=-0.3 + 1e-9).contains(&y), "down {y}");
+                assert!((z - 0.6).abs() < 1e-9, "ahead {z}");
+                assert!(p.vel[1] > 0.1 && p.vel[1] < 0.28, "rise {}", p.vel[1]);
+            }
         }
     }
 

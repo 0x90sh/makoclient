@@ -25,14 +25,18 @@ fn dim(ui: &mut Ui) {
 }
 
 fn centered(ui: &mut Ui, y: f32, text: &str, color: u32) {
+    centered_weight(ui, y, text, color, Weight::Regular);
+}
+
+fn centered_weight(ui: &mut Ui, y: f32, text: &str, color: u32, weight: Weight) {
     let (w, _) = ui.size();
-    let width = ui.text_width(text, SIZE, Weight::Regular);
+    let width = ui.text_width(text, SIZE, weight);
     ui.text(
         (w / 2.0 - width / 2.0).floor(),
         y,
         text,
         SIZE,
-        Weight::Regular,
+        weight,
         rgb(color),
     );
 }
@@ -50,9 +54,14 @@ fn fitted(ui: &mut Ui, text: &str, width: f32) -> String {
 }
 
 /// Lines of the message, each paragraph (split at `\n`) wrapped at `width` on word breaks.
-fn wrap(ui: &mut Ui, text: &str, width: f32) -> Vec<String> {
+fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
     let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
+    for (index, paragraph) in text.split('\n').enumerate() {
+        let weight = if bold_first && index == 0 {
+            Weight::SemiBold
+        } else {
+            Weight::Regular
+        };
         let mut line = String::new();
         for word in paragraph.split(' ') {
             let joined = if line.is_empty() {
@@ -60,7 +69,7 @@ fn wrap(ui: &mut Ui, text: &str, width: f32) -> Vec<String> {
             } else {
                 format!("{line} {word}")
             };
-            if !line.is_empty() && ui.text_width(&joined, SIZE, Weight::Regular) > width {
+            if !line.is_empty() && ui.text_width(&joined, SIZE, weight) > width {
                 lines.push(std::mem::take(&mut line));
                 line = word.to_string();
             } else {
@@ -155,17 +164,27 @@ impl Consent {
         dim(ui);
         let (w, h) = ui.size();
         let (title, message) = self.texts();
-        let lines = wrap(ui, &message, (w - 50.0).max(100.0));
+        let forced = self.offer.forced;
+        let lines = wrap(ui, &message, (w - 50.0).max(100.0), forced);
+        // Required packs: the warning paragraph is bold yellow (frame `pack_consent_forced`).
+        let warning = if forced {
+            message
+                .split('\n')
+                .next()
+                .map_or(0, |p| wrap(ui, p, (w - 50.0).max(100.0), true).len())
+        } else {
+            0
+        };
         self.lines.set(lines.len());
         let top = Self::top((w, h), lines.len());
         centered(ui, top, title, WHITE);
         for (i, line) in lines.iter().enumerate() {
-            centered(
-                ui,
-                top + LINE_H + TITLE_GAP + LINE_H * i as f32,
-                line,
-                WHITE,
-            );
+            let y = top + LINE_H + TITLE_GAP + LINE_H * i as f32;
+            if i < warning {
+                centered_weight(ui, y, line, 0xffff55, Weight::SemiBold);
+            } else {
+                centered(ui, y, line, WHITE);
+            }
         }
         let labels = if self.offer.forced {
             ["Proceed", "Disconnect"]
