@@ -37,6 +37,10 @@
     "x": 52,
     "y": 102
    }
+  },
+  {
+   "tick": 20,
+   "harness_statistics": true
   }
  ],
  "steps": [

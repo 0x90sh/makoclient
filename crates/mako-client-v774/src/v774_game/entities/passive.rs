@@ -654,6 +654,7 @@ impl EntitiesV774Client {
                     .motions
                     .sample_yaw(entity.id)
                     .unwrap_or(motion.body_yaw),
+                pitch: motion.pitch,
                 rowing: rowing.time,
                 offset: super::vehicles::display_offset(name, entity),
             }

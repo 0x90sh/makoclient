@@ -30,13 +30,13 @@
    "commands": [
     "time set noon",
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:item -2 4 3.5 {Item:{id:\"minecraft:diamond\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
-    "summon minecraft:item -1 4 3.5 {Item:{id:\"minecraft:oak_log\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
-    "summon minecraft:item 0.5 4 3.5 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
-    "summon minecraft:item 2 4 3.5 {Item:{id:\"minecraft:stone\",count:5},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
-    "summon minecraft:item 3 4 3.5 {Item:{id:\"minecraft:oak_log\",count:64},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
-    "summon minecraft:item -2 4 6 {Item:{id:\"minecraft:diamond\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
-    "summon minecraft:item 0.5 4 6 {Item:{id:\"minecraft:stone\",count:40},PickupDelay:32767,Motion:[0.0,0.0,0.0]}"
+    "summon minecraft:item -2 4 3.5 {Item:{id:\"minecraft:diamond\",count:1},PickupDelay:32767,Tags:[\"phase=3.403\"],Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -1 4 3.5 {Item:{id:\"minecraft:oak_log\",count:1},PickupDelay:32767,Tags:[\"phase=4.451\"],Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.5 4 3.5 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767,Tags:[\"phase=0.0\"],Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 2 4 3.5 {Item:{id:\"minecraft:stone\",count:5},PickupDelay:32767,Tags:[\"phase=1.309\"],Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 3 4 3.5 {Item:{id:\"minecraft:oak_log\",count:64},PickupDelay:32767,Tags:[\"phase=5.76\"],Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -2 4 6 {Item:{id:\"minecraft:diamond\",count:1},PickupDelay:32767,Tags:[\"phase=5.76\"],Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.5 4 6 {Item:{id:\"minecraft:stone\",count:40},PickupDelay:32767,Tags:[\"phase=0.0\"],Motion:[0.0,0.0,0.0]}"
    ]
   }
  ],
@@ -209,5 +209,6 @@
    "keys": "",
    "screenshot": "t31"
   }
- ]
+ ],
+ "harness_tick_clock": true
 }

@@ -326,6 +326,13 @@ enum ScreenEvent {
     /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
     /// the real client sent), decoded and shown like any other chat packet.
     PlayerChat(String),
+    /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
+    PackOffer {
+        forced: bool,
+        prompt: Option<String>,
+    },
+    /// `harness_statistics`: the Award Statistics answer of a fresh player (no entries).
+    Statistics,
 }
 
 struct Start {
@@ -426,6 +433,10 @@ pub struct Shots {
     step: usize,
     step_end: u32,
     waiting_for_shot: bool,
+    /// When the scenario clock stopped for a screenshot, and the time it stood still so far: saving a
+    /// frame can take seconds on a slow renderer, and the scenario's ticks must not run meanwhile.
+    paused_since: Option<Instant>,
+    paused: std::time::Duration,
     health: f32,
     bars: HashMap<String, BossBar>,
     objectives: HashMap<String, (String, i32)>,
@@ -489,6 +500,9 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
+/// The uuid whose default skin (slim ari, index 1) is the oracle player's.
+pub(crate) const ORACLE_OWN_UUID: u128 = 19;
+
 pub(crate) fn offline_uuid(name: &str) -> u128 {
     let mut digest = md5(format!("OfflinePlayer:{name}").as_bytes());
     digest[6] = digest[6] & 0x0f | 0x30;
@@ -837,6 +851,21 @@ impl Shots {
                     event["harness_server_links"].clone(),
                 ));
             }
+            if event["harness_statistics"].as_bool() == Some(true) {
+                screens.push(ScreenEvent::Statistics);
+            }
+            if let Some(offer) = event["harness_pack_offer"].as_object() {
+                screens.push(ScreenEvent::PackOffer {
+                    forced: offer
+                        .get("forced")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    prompt: offer
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                });
+            }
             if let Some(wire) = event["harness_player_chat"].as_str() {
                 screens.push(ScreenEvent::PlayerChat(wire.to_string()));
             }
@@ -1075,6 +1104,8 @@ impl Shots {
             step: 0,
             step_end: 0,
             waiting_for_shot: false,
+            paused_since: None,
+            paused: std::time::Duration::ZERO,
             health: 20.0,
             bars: HashMap::new(),
             objectives: HashMap::new(),
@@ -1210,6 +1241,11 @@ impl Shots {
             self.place_world(ctx, &mut frame.events);
             return frame;
         }
+        if self.waiting_for_shot {
+            self.paused_since.get_or_insert(now);
+        } else if let Some(since) = self.paused_since.take() {
+            self.paused += now.saturating_duration_since(since);
+        }
         if now < joined + SETTLE || self.waiting_for_shot {
             frame.events.extend(self.pinned_time());
             frame.tab = self.step < self.steps.len() && self.steps[self.step].tab;
@@ -1223,19 +1259,13 @@ impl Shots {
             self.setup_events(entity_id, (items, ctx.blocks), &mut frame.events);
             self.begin_pending = true;
         }
-        let mut tick =
-            (now - self.started_at.unwrap_or(now)).as_millis() as u32 / TICK.as_millis() as u32;
-        // With the harness tick clock a slow frame never skips ticks: a step ends on its own
-        // tick and the next one starts there, so one-tick steps show one tick each.
-        // A scenario that clicks keeps the step clock too: with the wall clock one slow frame ran
-        // the clicks of several steps before the first screenshot (ov10_building).
-        let clicking = self.events.iter().any(|e| e.click.is_some());
-        if clicking
-            || crate::v774_game::entities::SHOT_TICK_CLOCK
-                .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            tick = tick.min(self.step_end.saturating_sub(1));
-        }
+        let tick = (now - self.started_at.unwrap_or(now))
+            .saturating_sub(self.paused)
+            .as_millis() as u32
+            / TICK.as_millis() as u32;
+        // A slow renderer can take longer than a step for one frame: the events of the next step must
+        // not fire before the screenshot of this one is taken, and a step ends on its own tick.
+        let tick = tick.min(self.step_end.saturating_sub(1));
         frame.tick = tick;
         while self.next_event < self.events.len() && self.events[self.next_event].tick <= tick {
             let commands = self.events[self.next_event].commands.clone();
@@ -2096,6 +2126,25 @@ impl Shots {
                     links,
                 }))]
             }
+            ScreenEvent::Statistics => vec![PlayEvent::Statistics(
+                mako_protocol::v774::hud::clientbound::Statistics {
+                    entries: Vec::new(),
+                },
+            )],
+            ScreenEvent::PackOffer { forced, prompt } => {
+                let prompt = prompt.map(mako_protocol::v774::nbt::Nbt::String);
+                vec![PlayEvent::ResourcePackPush(Box::new(
+                    mako_protocol::v774::play::clientbound::ResourcePackPush(
+                        mako_protocol::v774::configuration::clientbound::AddResourcePack {
+                            uuid: 1,
+                            url: "http://127.0.0.1:9/pack.zip".into(),
+                            hash: String::new(),
+                            forced,
+                            prompt,
+                        },
+                    ),
+                ))]
+            }
             ScreenEvent::PlayerChat(wire) => {
                 let bytes: Vec<u8> = (0..wire.len())
                     .step_by(2)
@@ -2479,15 +2528,25 @@ impl Shots {
                     }
                 }
             }
-            ("damage", _) if self.state_dir.is_some() => {}
+            // `damage @p`: a real server also tells the client the player was hurt (camera tilt,
+            // the model's red flash and the grunt).
             ("damage", _) => {
-                let amount: f32 = word(2).parse().context("damage needs an amount")?;
-                self.health = (self.health - amount).max(0.0);
-                out.push(PlayEvent::Health(play_cb::SetHealth {
-                    health: self.health,
-                    food: self.food,
-                    saturation: 5.0,
-                }));
+                if self.state_dir.is_none() {
+                    let amount: f32 = word(2).parse().context("damage needs an amount")?;
+                    self.health = (self.health - amount).max(0.0);
+                    out.push(PlayEvent::Health(play_cb::SetHealth {
+                        health: self.health,
+                        food: self.food,
+                        saturation: 5.0,
+                    }));
+                }
+                out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
+                    entity_id,
+                    source_type_id: 0,
+                    source_cause_id: None,
+                    source_direct_id: None,
+                    source_position: None,
+                })));
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
@@ -2708,7 +2767,7 @@ impl Shots {
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
-                        uuid: offline_uuid(&self.player_name),
+                        uuid: ORACLE_OWN_UUID,
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
@@ -2897,6 +2956,7 @@ impl Shots {
                         2 => (0.0, -1.0),
                         4 => (-1.0, 0.0),
                         5 => (1.0, 0.0),
+                        0 | 1 => (0.0, 0.0),
                         _ => (0.0, 1.0),
                     };
                     let block = position.map(f64::floor);
@@ -2906,7 +2966,12 @@ impl Shots {
                     let lift = if painting_size.1 % 2 == 0 { 0.5 } else { 0.0 };
                     position = [
                         block[0] + 0.5 - fx * 0.46875 + fz * sideways,
-                        block[1] + 0.5 + lift,
+                        // Facing up the frame lies on the floor of its cell, facing down it hangs
+                        // from the ceiling of it.
+                        block[1]
+                            + 0.5
+                            + lift
+                            + [0.46875, -0.46875, 0.0, 0.0, 0.0, 0.0][direction as usize % 6],
                         block[2] + 0.5 - fz * 0.46875 - fx * sideways,
                     ];
                 }
@@ -2920,6 +2985,19 @@ impl Shots {
                     yaw = angles.next().unwrap_or(0.0);
                     pitch = angles.next().unwrap_or(0.0);
                 }
+                let motion: [f64; 3] = line.find("Motion:[").map_or([0.0; 3], |at| {
+                    let mut v = line[at + 8..]
+                        .split(']')
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .filter_map(|a| a.trim().parse::<f64>().ok());
+                    [
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                        v.next().unwrap_or(0.0),
+                    ]
+                });
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
@@ -2933,11 +3011,20 @@ impl Shots {
                         .map(|t| t.trim().trim_matches('"').to_string())
                         .collect()
                 });
-                let uuid = if mannequin {
+                let mut uuid = if mannequin {
                     1
                 } else {
                     0x5a17_0000_0000_0000_0000_0000_0000_0000 + entity_id as u128
                 };
+                // `Tags:["phase=<radians>"]` fixes the start angle of a dropped item: the real
+                // client's is random per item, so a comparison fits one from the first frames.
+                if let Some(phase) = tags
+                    .iter()
+                    .find_map(|t| t.strip_prefix("phase=")?.parse::<f32>().ok())
+                {
+                    let units = ((phase / std::f32::consts::TAU).rem_euclid(1.0) * 65536.0) as u128;
+                    uuid |= (0xFADE << 96) | (units << 80);
+                }
                 self.summoned
                     .push((entity_id, uuid, raw_type.to_string(), tags));
                 self.summoned_at.insert(entity_id, position);
@@ -2947,7 +3034,17 @@ impl Shots {
                     uuid,
                     kind,
                     position,
-                    velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+                    // A shot arrow flies along its Motion: the client turns it from this.
+                    velocity: mako_protocol::v774::entities::LpVec3(
+                        if matches!(
+                            raw_type,
+                            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
+                        ) {
+                            motion
+                        } else {
+                            [0.0; 3]
+                        },
+                    ),
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
@@ -3370,6 +3467,9 @@ impl Shots {
                     }
                 }
             }
+            // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
+            // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
+            ("tp", target) if target.contains("distance=") => {}
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 self.summoned.clear();
@@ -4107,7 +4207,7 @@ impl Shots {
                 | entity_cb::ACTION_UPDATE_LATENCY,
             entries: vec![entity_cb::PlayerInfoEntry {
                 // The oracle's player is an offline one: its id, and so its default skin, come from the name.
-                uuid: offline_uuid(&self.player_name),
+                uuid: ORACLE_OWN_UUID,
                 name: Some(self.player_name.clone()),
                 game_mode: Some(0),
                 listed: Some(true),

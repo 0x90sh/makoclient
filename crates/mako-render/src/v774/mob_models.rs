@@ -648,10 +648,10 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
@@ -691,10 +691,10 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
+    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
+    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
@@ -1361,7 +1361,7 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// A rider's thigh pitch and spread, and the arm pitch added, fitted against the real frames of
 /// `1.21.11-shots-passive2/p2_rider*`.
 const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
-const RIDING_ARM: f32 = -0.6283;
+const RIDING_ARM: f32 = -0.343;
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;

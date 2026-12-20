@@ -669,6 +669,8 @@ pub struct Game {
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
+    /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
+    shot_hurt_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     weather: Weather,
@@ -909,6 +911,7 @@ impl Game {
             shot_game_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
+            shot_hurt_seconds: 0.0,
             fire_clock: 0.0,
             weather: Weather::default(),
             server_hud: ServerHud::default(),
@@ -1168,6 +1171,13 @@ pub fn load_assets_with(
     })
 }
 
+/// The jar ships `font/include/unifont.json` as an empty stub: the real list of unifont providers
+/// (the fallback for symbols, CJK and the rest) is in the asset index, so font files read from
+/// there first. Without it every character outside the bitmap pages drew as a box.
+fn font_file_comes_from_assets(path: &str) -> bool {
+    path.starts_with("assets/minecraft/font/")
+}
+
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
 fn load_text_font(
@@ -1182,11 +1192,17 @@ fn load_text_font(
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
     let mut read = |path: &str| -> Option<Vec<u8>> {
+        let name = path.strip_prefix("assets/");
+        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if font_file_comes_from_assets(path)
+            && let Some(bytes) = from_store(name)
+        {
+            return Some(bytes);
+        }
         if let Ok(bytes) = jar.read(path) {
             return Some(bytes);
         }
-        let name = path.strip_prefix("assets/")?;
-        store.as_ref()?.read(name).ok()
+        from_store(name)
     };
     let font = mako_render::McFont::load(&mut read);
     match &font {
@@ -1250,18 +1266,29 @@ fn general_statistics(
     let [types, custom] = names.as_slice() else {
         return Vec::new();
     };
-    packet
+    // The real screen lists every statistic of the type, zero when the server sent none.
+    let mut rows = Vec::new();
+    let mut id = 0;
+    while let Some(name) = custom.name(id) {
+        rows.push(crate::v774_pause::StatRow {
+            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+            value: 0,
+        });
+        id += 1;
+    }
+    for entry in packet
         .entries
         .iter()
         .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
-        .filter_map(|entry| {
-            let name = custom.name(entry.statistic_id)?;
-            Some(crate::v774_pause::StatRow {
-                name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
-                value: entry.value,
-            })
-        })
-        .collect()
+    {
+        if let Some(row) = usize::try_from(entry.statistic_id)
+            .ok()
+            .and_then(|index| rows.get_mut(index))
+        {
+            row.value = entry.value;
+        }
+    }
+    rows
 }
 
 /// The entity type names in id order from the game's registries report: a vanilla server does
@@ -3008,8 +3035,25 @@ impl Game {
         }
     }
 
+    /// The uuid of the player without a session: the dev one, and in the shot harness the one
+    /// the oracle's player has (measured: its skin is the default "ari" in every oracle run).
+    fn dev_own_uuid(&self) -> u128 {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return crate::v774_shots::ORACLE_OWN_UUID;
+        }
+        DEV_PLAYER_UUID
+    }
+
     fn step_player(&mut self, dt: f32) {
-        self.hurt_view.advance(dt);
+        // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
+        // entity animations do (the frames of a shot run fast and carry no wall time).
+        let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            std::mem::take(&mut self.shot_hurt_seconds)
+        } else {
+            dt
+        };
+        self.hurt_view.advance(hurt_dt);
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
         let mut input = if self.playing() {
             self.controls.input()
@@ -3278,6 +3322,7 @@ impl Game {
         };
         let button_sprites = self.button_sprites();
         self.send_book_packets();
+        let own_default_uuid = self.dev_own_uuid();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -3379,7 +3424,7 @@ impl Game {
                     .session
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
-                    .unwrap_or(DEV_PLAYER_UUID);
+                    .unwrap_or(own_default_uuid);
                 let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
                 let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
                     f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
@@ -3491,19 +3536,7 @@ impl Game {
                 .session
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
-                .unwrap_or({
-                    #[cfg(feature = "dev")]
-                    {
-                        // The oracle's player wears the default skin of its offline uuid.
-                        if self.shots.is_some() {
-                            crate::v774_shots::offline_uuid(&self.player.name)
-                        } else {
-                            DEV_PLAYER_UUID
-                        }
-                    }
-                    #[cfg(not(feature = "dev"))]
-                    DEV_PLAYER_UUID
-                });
+                .unwrap_or(own_default_uuid);
             let boat_yaw = self
                 .local
                 .controlled_vehicle()
@@ -4834,6 +4867,7 @@ impl Game {
             if frame.tick != 0 {
                 self.shot_last_tick = frame.tick;
             }
+            self.shot_hurt_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
                 entities::SHOT_TICK_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
             );
@@ -6100,4 +6134,22 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::font_file_comes_from_assets;
+
+    #[test]
+    fn font_json_prefers_the_asset_index_over_the_jar_stub() {
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/include/unifont.json"
+        ));
+        assert!(font_file_comes_from_assets(
+            "assets/minecraft/font/unifont.zip"
+        ));
+        assert!(!font_file_comes_from_assets(
+            "assets/minecraft/textures/font/ascii.png"
+        ));
+    }
 }
