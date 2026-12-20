@@ -364,6 +364,9 @@ struct Names {
 pub struct Shots {
     /// A dimension change was replayed: the loading screen stays open.
     hold_loading: bool,
+    /// `harness_hold_player`: the player does not move before the first step (the real run
+    /// started the player only with the first step, after the world was in).
+    hold_player: bool,
     scenario: String,
     dir: PathBuf,
     state_dir: Option<PathBuf>,
@@ -798,10 +801,13 @@ impl Shots {
                         *name,
                         "pause"
                             | "options"
+                            | "options_online"
                             | "chat_options"
                             | "language"
                             | "controls"
                             | "keybinds"
+                            | "credits"
+                            | "packs"
                             | "advancements"
                     )
                 })
@@ -977,6 +983,7 @@ impl Shots {
             .collect();
         Ok(Self {
             hold_loading: false,
+            hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
             scenario,
             dir,
             state_dir,
@@ -1158,6 +1165,11 @@ impl Shots {
     /// Whether the loading screen must stay open (a replayed dimension change).
     pub fn holds_loading(&self) -> bool {
         self.hold_loading
+    }
+
+    /// Whether the player stays where it is until the first step starts.
+    pub fn holds_player(&self) -> bool {
+        self.hold_player && !self.started
     }
 
     /// The join happened: the countdown to the first tick starts.
@@ -2522,12 +2534,40 @@ impl Shots {
                     }
                 }
             }
+            // `move <n> x y z yaw pitch`: the n-th summoned entity goes where the real server had
+            // it (a trace of the oracle's entity, replayed tick by tick).
+            ("move", n) => {
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                if let Some(&(id, ..)) = n.parse::<usize>().ok().and_then(|n| self.summoned.get(n))
+                {
+                    out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                        entity_id: id,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        motion: [0.0; 3],
+                        yaw: number(5) as f32,
+                        pitch: number(6) as f32,
+                        relative: 0,
+                        on_ground: true,
+                    }));
+                }
+            }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
                 for (id, .., tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
                         out.push(PlayEvent::Animate(hud_cb::Animate {
                             entity_id: *id,
+                            animation,
+                        }));
+                    }
+                }
+                // The scenario's second players swing too (`server_fake_player` with a tag).
+                for fake in &self.fakes {
+                    if let Some(entity_id) = fake.entity
+                        && fake.tags.iter().any(|t| t == tag)
+                    {
+                        out.push(PlayEvent::Animate(hud_cb::Animate {
+                            entity_id,
                             animation,
                         }));
                     }
@@ -3055,6 +3095,28 @@ impl Shots {
                     head_yaw: angle(yaw),
                     data: if hanging { direction } else { 0 },
                 })));
+                // attributes:[{id:"minecraft:scale",base:3.0d}] in the NBT.
+                if let Some(scale) = line
+                    .split("minecraft:scale\",base:")
+                    .nth(1)
+                    .and_then(|rest| {
+                        rest.chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == '.')
+                            .collect::<String>()
+                            .parse::<f64>()
+                            .ok()
+                    })
+                    && let Some(&id) = self.names.attributes.get("minecraft:scale")
+                {
+                    out.push(PlayEvent::Attributes(entity_cb::UpdateAttributes {
+                        entity_id,
+                        attributes: vec![entity_cb::EntityAttribute {
+                            id,
+                            base: scale,
+                            modifiers: Vec::new(),
+                        }],
+                    }));
+                }
                 // equipment:{head:{id:"minecraft:iron_helmet"},mainhand:{...}} in the NBT.
                 let mut slots = Vec::new();
                 for (key, slot_id) in [
@@ -3083,6 +3145,44 @@ impl Shots {
                                 .parse::<i32>()
                         {
                             slot.added.push(DataComponent::DyedColor(rgb));
+                        }
+                        // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
+                        // default skin; {hash:"<hex>"} (this harness only) names a skin of the
+                        // cache folder, `skins/<hex>.png`, which is read without any network.
+                        if let Some(profile) = item_text.split("minecraft:profile\":{").nth(1) {
+                            let field = |key: &str| {
+                                profile
+                                    .split(&format!("{key}:\""))
+                                    .nth(1)
+                                    .and_then(|rest| rest.split('"').next())
+                                    .map(str::to_string)
+                            };
+                            use base64::Engine as _;
+                            let properties = field("hash")
+                                .map(|hash| {
+                                    let json = format!(
+                                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
+                                    );
+                                    vec![mako_protocol::v774::login::ProfileProperty {
+                                        name: "textures".to_string(),
+                                        value: base64::engine::general_purpose::STANDARD.encode(json),
+                                        signature: None,
+                                    }]
+                                })
+                                .unwrap_or_default();
+                            slot.added.push(DataComponent::Profile(Box::new(
+                                mako_protocol::v774::slot::ResolvableProfile {
+                                    profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                                        name: None,
+                                        uuid: None,
+                                        properties,
+                                    },
+                                    skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
+                                        body: field("texture"),
+                                        ..Default::default()
+                                    },
+                                },
+                            )));
                         }
                         slots.push((slot_id, slot));
                     }

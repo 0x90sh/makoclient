@@ -1,0 +1,72 @@
+{
+ "name": "04_hit_and_panic",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "entity_state": true,
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -30
+   ],
+   "to": [
+    30,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "difficulty normal",
+    "time set midnight",
+    "gamerule spawn_mobs false",
+    "gamemode survival @p",
+    "kill @e[type=!minecraft:player]",
+    "effect give @p minecraft:resistance 1000 4 true",
+    "summon minecraft:cow 0.5 4 4.5 {Tags:[\"c\"],PersistenceRequired:1b,Silent:1b}",
+    "summon minecraft:zombie 6.5 4 4.5 {NoAI:1b,Tags:[\"z\"],PersistenceRequired:1b,Silent:1b}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "damage @e[tag=c,limit=1] 3 minecraft:player_attack by @p",
+    "damage @e[tag=z,limit=1] 4 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "damage @e[tag=c,limit=1] 3 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "damage @e[tag=c,limit=1] 100 minecraft:player_attack by @p",
+    "damage @e[tag=z,limit=1] 100 minecraft:player_attack by @p"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "time set noon",
+  "gamemode creative @p"
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": ""
+  }
+ ]
+}

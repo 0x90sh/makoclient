@@ -79,6 +79,8 @@ pub enum Page {
     Font,
     Chat,
     Accessibility,
+    /// Credits & Attribution: three buttons (real frame `credits_screen`).
+    Credits,
 }
 
 impl Page {
@@ -96,6 +98,10 @@ impl Page {
             Self::Font => ("options.font.title", "Font Settings"),
             Self::Chat => ("options.chat.title", "Chat Settings"),
             Self::Accessibility => ("options.accessibility.title", "Accessibility Settings"),
+            Self::Credits => (
+                "credits_and_attribution.screen.title",
+                "Credits and Attribution",
+            ),
         }
     }
 
@@ -114,6 +120,10 @@ impl Page {
             Self::Font => ("options.font", "Font Settings..."),
             Self::Chat => ("options.chat", "Chat Settings..."),
             Self::Accessibility => ("options.accessibility", "Accessibility Settings..."),
+            Self::Credits => (
+                "options.credits_and_attribution",
+                "Credits & Attribution...",
+            ),
         }
     }
 
@@ -138,6 +148,7 @@ impl Page {
             Self::Font => FONT,
             Self::Chat => CHAT,
             Self::Accessibility => ACCESSIBILITY,
+            Self::Credits => CREDITS,
             Self::KeyBinds | Self::Language => &[],
         }
     }
@@ -183,6 +194,8 @@ pub enum Opt {
 enum Item {
     Opt(Opt),
     Link(Page),
+    /// An enabled button that does nothing yet (the text screens behind Credits & Attribution).
+    Plain(&'static str, &'static str),
     /// A button for a screen this client does not have yet.
     Off(&'static str, &'static str),
     /// Resource Packs...: asks the game to open the pack list.
@@ -222,11 +235,23 @@ const MAIN: &[Row] = &[
     pair(Item::Packs, Item::Link(Page::Accessibility)),
     pair(
         Item::Off("options.telemetry", "Telemetry Data..."),
-        Item::Off(
-            "options.credits_and_attribution",
-            "Credits & Attribution...",
-        ),
+        Item::Link(Page::Credits),
     ),
+];
+
+const CREDITS: &[Row] = &[
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.credits",
+        "Credits",
+    )),
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.attribution",
+        "Attribution",
+    )),
+    Row::Wide(Item::Plain(
+        "credits_and_attribution.button.licenses",
+        "Licenses",
+    )),
 ];
 
 const ONLINE: &[Row] = &[pair(
@@ -1302,6 +1327,12 @@ pub fn draw_title(ui: &mut Ui, text: &str) {
     centred(ui, w, ((HEADER - 9.0) / 2.0).floor(), text, WHITE);
 }
 
+/// Shadowed centred menu text at `y` in `color` (screens outside this module).
+pub fn draw_text_at(ui: &mut Ui, y: f32, text: &str, color: u32) {
+    let w = ui.size().0;
+    centred(ui, w, y, text, color);
+}
+
 fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, Rect)> {
     let (left_x, right_x) = if page == Page::Options {
         (x - 154.0, x + 4.0)
@@ -1317,6 +1348,9 @@ fn column(page: Page, row: Row, which: usize, x: f32, y: f32) -> Option<(Item, R
     match (row, which) {
         (Row::Pair(item, _), 0) | (Row::Left(item), 0) => left(item),
         (Row::Pair(_, item), 1) => right(item),
+        (Row::Wide(item), 0) if page == Page::Credits => {
+            Some((item, Rect::new(x - 105.0, y, 210.0, BUTTON_H)))
+        }
         (Row::Wide(item), 0) => Some((item, Rect::new(x - 155.0, y, WIDE_W, BUTTON_H))),
         _ => None,
     }
@@ -1368,6 +1402,23 @@ impl OptionsScreen {
         }
     }
 
+    /// What the Options page shows in a grid cell. In a world (singleplayer) the top row holds
+    /// FOV and Difficulty and Online is left out; joined to a server it holds FOV and Online and
+    /// the Difficulty button is gone (real frame `options_online`, oracle run 50579217365).
+    fn shown(&self, item: Item, rect: Rect) -> Option<(Item, Rect)> {
+        if self.page != Page::Options {
+            return Some((item, rect));
+        }
+        match item {
+            Item::Difficulty if !self.singleplayer => Some((
+                Item::Link(Page::Online),
+                Rect::new(rect.x, rect.y, rect.w + 20.0, rect.h),
+            )),
+            Item::Link(Page::Online) => None,
+            _ => Some((item, rect)),
+        }
+    }
+
     fn row_count(&self) -> usize {
         match self.page {
             Page::KeyBinds => self.binds.len(),
@@ -1377,6 +1428,10 @@ impl OptionsScreen {
     }
 
     fn max_scroll(&self, height: f32) -> f32 {
+        // The Options page is a fixed grid on the blurred world, it never scrolls (real frame).
+        if matches!(self.page, Page::Options | Page::Credits) {
+            return 0.0;
+        }
         let (top, bottom) = list_bounds(self.page, height);
         let content = self.row_count() as f32 * self.row_height() + self.list_pad() * 2.0;
         (content - (bottom - top)).max(0.0)
@@ -1393,6 +1448,9 @@ impl OptionsScreen {
     fn row_y(&self, index: usize) -> f32 {
         if self.page == Page::Options {
             return MAIN_ROWS.get(index).copied().unwrap_or(0.0);
+        }
+        if self.page == Page::Credits {
+            return 63.0 + index as f32 * 28.0;
         }
         list_bounds(self.page, 0.0).0 + self.list_pad() + index as f32 * self.row_height()
             - self.scroll
@@ -1457,8 +1515,8 @@ impl OptionsScreen {
                     let row = page.rows()[index];
                     for which in 0..2 {
                         if let Some((item, rect)) = column(self.page, row, which, x, y)
+                            && let Some((item, rect)) = self.shown(item, rect)
                             && rect.contains(cursor)
-                            && !(item == Item::Link(Page::Online) && self.singleplayer)
                         {
                             return Some(Hit::Item(item, rect));
                         }
@@ -1529,7 +1587,9 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
-            Hit::Item(Item::Off(..) | Item::Device | Item::Difficulty, _) => Outcome::None,
+            Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Device | Item::Difficulty, _) => {
+                Outcome::None
+            }
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
                     self.dragging = Some(opt);
@@ -1655,7 +1715,7 @@ impl OptionsScreen {
             ui.rect(x - 99.0, 18.0, 198.0, 13.0, rgba(0, 1.0), 0.0);
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
-        if self.page != Page::Options {
+        if !matches!(self.page, Page::Options | Page::Credits) {
             draw_list_chrome(ui, w, top, bottom);
         }
         if self.page == Page::Language {
@@ -1672,7 +1732,11 @@ impl OptionsScreen {
             );
             centred(ui, w, 195.0, out, LANGUAGE_NOTE);
         }
-        ui.set_clip(Some((0.0, top, w, bottom - top)));
+        if matches!(self.page, Page::Options | Page::Credits) {
+            ui.set_clip(Some((0.0, 0.0, w, h)));
+        } else {
+            ui.set_clip(Some((0.0, top, w, bottom - top)));
+        }
         let row_h = self.row_height();
         for index in 0..self.row_count() {
             let y = self.row_y(index);
@@ -1741,10 +1805,10 @@ impl OptionsScreen {
             let Some((item, rect)) = column(self.page, row, which, x, y) else {
                 continue;
             };
-            let hover = in_list && rect.contains(cursor);
-            if item == Item::Link(Page::Online) && self.singleplayer {
+            let Some((item, rect)) = self.shown(item, rect) else {
                 continue;
-            }
+            };
+            let hover = in_list && rect.contains(cursor);
             match item {
                 Item::Difficulty => {
                     const NAMES: [(&str, &str); 4] = [
@@ -1774,6 +1838,9 @@ impl OptionsScreen {
                 }
                 Item::Off(key, fallback) => {
                     draw_button(ui, rect, tr(&self.lang, key, fallback), false, false, TEXT);
+                }
+                Item::Plain(key, fallback) => {
+                    draw_button(ui, rect, tr(&self.lang, key, fallback), true, hover, TEXT);
                 }
                 Item::Packs => {
                     let label = tr(&self.lang, "options.resourcepack", "Resource Packs...");
@@ -2173,6 +2240,21 @@ mod tests {
         assert_eq!((key.x, key.w), (251.0, 75.0));
         assert_eq!((reset.x, reset.w), (331.0, 50.0));
         assert_eq!(screen(Page::KeyBinds).row_height(), BIND_ROW);
+    }
+
+    #[test]
+    fn joined_to_a_server_online_replaces_difficulty() {
+        let mut screen = screen(Page::Options);
+        let rect = Rect::new(217.0, 29.0, 130.0, BUTTON_H);
+        let (item, shown) = screen.shown(Item::Difficulty, rect).unwrap();
+        assert_eq!(item, Item::Link(Page::Online));
+        assert_eq!(shown.w, 150.0);
+        assert!(screen.shown(Item::Link(Page::Online), rect).is_none());
+        screen.set_singleplayer(true);
+        assert_eq!(
+            screen.shown(Item::Difficulty, rect).unwrap().0,
+            Item::Difficulty
+        );
     }
 
     #[test]

@@ -294,6 +294,7 @@ fn bake(
             frame_turned,
             third_person: ItemDisplay::from_json(display.get("thirdperson")),
             first_person: ItemDisplay::from_json(display.get("firstperson")),
+            head: ItemDisplay::from_json(display.get("head")),
         },
     ))
 }
