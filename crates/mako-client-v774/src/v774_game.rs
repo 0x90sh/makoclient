@@ -5010,6 +5010,11 @@ impl Game {
             self.cursor = (x * scale, y * scale);
         }
         for (code, text) in frame.keys {
+            if self.inventory_open
+                && let Some(creative) = self.creative.as_mut().filter(|c| c.typing())
+            {
+                creative.key(code, text.as_deref());
+            }
             if self.server_screens.is_open() {
                 let out = self.server_screens.key(
                     code,
