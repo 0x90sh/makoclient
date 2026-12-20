@@ -152,7 +152,19 @@ fn replay(file: &str) -> Result<Report> {
         let Some(theirs) = tick["entity_state"].as_array() else {
             continue;
         };
-        let mut ours: Vec<i32> = store.iter().map(|e| e.id).collect();
+        // The real client drops a lightning bolt by itself after a few ticks (its server sends
+        // the removal later); our weather code owns the bolt's life, so a bolt it no longer
+        // lists is not a difference here.
+        let live: std::collections::HashSet<i64> =
+            theirs.iter().filter_map(|e| e["id"].as_i64()).collect();
+        let mut ours: Vec<i32> = store
+            .iter()
+            .map(|e| e.id)
+            .filter(|id| {
+                live.contains(&i64::from(*id))
+                    || names.get(id).map(String::as_str) != Some("minecraft:lightning_bolt")
+            })
+            .collect();
         ours.sort_unstable();
         // The real client creates the ender dragon's eight body parts itself (the ids after the
         // dragon's, typed as the dragon): no packet sends them, so they are not in our store.
@@ -522,6 +534,7 @@ fn entity_data_and_typed_facts_match_the_real_client() -> Result {
             "command_minecart.json",
             "other_player.json",
             "more_types.json",
+            "more_types2.json",
         ],
         2000,
     )?;
