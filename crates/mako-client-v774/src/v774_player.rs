@@ -42,6 +42,7 @@ use serde_json::Value;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldUse};
+use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
 #[cfg(test)]
@@ -1703,6 +1704,11 @@ impl LocalPlayer {
         self.interactor.dig_progress()
     }
 
+    /// Whether a dig was started and is still going, as the real client's `isDestroying`.
+    pub fn is_destroying(&self) -> bool {
+        self.interactor.is_destroying()
+    }
+
     fn eye_in_water(&self, world: &impl CollisionWorld) -> bool {
         let [x, y, z] = self.player.position;
         let eye = y + f64::from(self.player.eye_height());
@@ -2467,6 +2473,40 @@ impl LocalPlayer {
             ticks += 1;
         }
         self.vehicle_boxes = boxes;
+        self.predict_breaks(world, out);
+    }
+
+    /// The real client breaks a block in its own world the moment it sends the packet that
+    /// breaks it (Stop Destroy Block, or Start Destroy Block for a creative or instant break)
+    /// and keeps that guess until the server acknowledges the sequence number; a refusal
+    /// puts the server's block back. The blocks that broke with the packets in `out` join the
+    /// predictions the owner of the world commits.
+    fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
+        if !out.iter().any(|packet| {
+            matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
+                if action.status == 0 || action.status == 2)
+        }) {
+            return;
+        }
+        let digging = self.dig_progress().is_some();
+        for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+            let replacement = world
+                .dig_world()
+                .and_then(|view| {
+                    let state = view.world.block(at[0], at[1], at[2])?;
+                    let info = view.registry.state(state)?;
+                    // A waterlogged block leaves its water behind.
+                    info.properties
+                        .iter()
+                        .any(|(name, value)| {
+                            name.as_ref() == "waterlogged" && value.as_ref() == "true"
+                        })
+                        .then(|| view.registry.default_state("water"))
+                        .flatten()
+                })
+                .unwrap_or(mako_world_v774::AIR);
+            self.predicted_placements.push((replacement, at, sequence));
+        }
     }
 
     fn tick(
@@ -3343,6 +3383,36 @@ mod tests {
         );
         assert_eq!(kinds(&out), ["steer"]);
         assert_eq!(local.controlled_vehicle().map(|v| v.1[0]), Some(3.5));
+    }
+
+    #[test]
+    fn a_grounded_camels_dash_starts_the_fifty_four_tick_rest() {
+        let (mut local, _) = joined();
+        let mut camel = horse_mount(true);
+        camel.name = "minecraft:camel";
+        if let Some(drive) = &mut camel.drive {
+            drive.kind = MountKind::Camel;
+            drive.seat = MountKind::Camel.seat("minecraft:camel");
+        }
+        local.update_mount(Some(camel));
+        let mut out = Vec::new();
+        let held = Input {
+            jump: true,
+            ..Input::default()
+        };
+        for _ in 0..10 {
+            local.advance(TICK_SECONDS, held, &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
+        // Let go: the charge goes out, the camel dashes on its next tick and rests.
+        for _ in 0..3 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(true));
+        for _ in 0..60 {
+            local.advance(TICK_SECONDS, Input::default(), &world(), &mut out);
+        }
+        assert_eq!(local.jump_bar().map(|(_, rest)| rest), Some(false));
     }
 
     #[test]
