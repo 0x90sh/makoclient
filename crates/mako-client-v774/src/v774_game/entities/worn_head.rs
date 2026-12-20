@@ -118,6 +118,7 @@ impl Default for WornHeads {
 impl WornHeads {
     /// Adds the skull `kind` on a head part with the matrix `head`; `tex` is the size of its
     /// texture cell.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         kind: HeadKind,
