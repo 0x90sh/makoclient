@@ -73,6 +73,14 @@ pub struct Specials {
     /// Shield, then the banner item ids with the dye index of each.
     shield: Option<(i32, Pairs)>,
     star: Option<StarIds>,
+    /// The banner item ids.
+    banners: Option<Arc<[i32]>>,
+    /// Written book, writable book.
+    books: Option<[i32; 2]>,
+    /// Filled map, empty map, paper.
+    maps: Option<[i32; 3]>,
+    cloning_maps: bool,
+    extending_maps: bool,
 }
 
 /// The item ids of a firework star recipe.
@@ -94,6 +102,10 @@ pub const POT: &str = "minecraft:crafting_decorated_pot";
 pub const TIPPED_ARROW: &str = "minecraft:crafting_special_tippedarrow";
 pub const SHIELD_DECORATION: &str = "minecraft:crafting_special_shielddecoration";
 pub const FIREWORK_STAR: &str = "minecraft:crafting_special_firework_star";
+pub const BANNER_DUPLICATE: &str = "minecraft:crafting_special_bannerduplicate";
+pub const BOOK_CLONING: &str = "minecraft:crafting_special_bookcloning";
+pub const MAP_CLONING: &str = "minecraft:crafting_special_mapcloning";
+pub const MAP_EXTENDING: &str = "minecraft:crafting_special_mapextending";
 
 pub fn is_special(kind: &str) -> bool {
     [
@@ -104,6 +116,10 @@ pub fn is_special(kind: &str) -> bool {
         TIPPED_ARROW,
         SHIELD_DECORATION,
         FIREWORK_STAR,
+        BANNER_DUPLICATE,
+        BOOK_CLONING,
+        MAP_CLONING,
+        MAP_EXTENDING,
     ]
     .contains(&kind)
 }
@@ -208,7 +224,44 @@ impl Specials {
                 twinkle,
             });
         }
+        if has(BANNER_DUPLICATE) {
+            let ids: Vec<i32> = DYES
+                .iter()
+                .filter_map(|(name, _)| {
+                    id(&format!("minecraft:{}_banner", name.strip_suffix("_dye")?))
+                })
+                .collect();
+            specials.banners = Some(ids.into());
+        }
+        if has(BOOK_CLONING)
+            && let (Some(written), Some(writable)) =
+                (id("minecraft:written_book"), id("minecraft:writable_book"))
+        {
+            specials.books = Some([written, writable]);
+        }
+        if (has(MAP_CLONING) || has(MAP_EXTENDING))
+            && let (Some(filled), Some(empty), Some(paper)) = (
+                id("minecraft:filled_map"),
+                id("minecraft:map"),
+                id("minecraft:paper"),
+            )
+        {
+            specials.maps = Some([filled, empty, paper]);
+            specials.cloning_maps = has(MAP_CLONING);
+            specials.extending_maps = has(MAP_EXTENDING);
+        }
         specials
+    }
+
+    /// The grid cell whose one item the recipe hands back when the result is taken (the
+    /// original banner, book or map of a copy; real server, oracle scenarios c12 to c14).
+    pub fn kept(&self, grid: &[&Slot], width: usize) -> Option<usize> {
+        let present: Vec<&Slot> = grid.iter().copied().filter(|s| !s.is_empty()).collect();
+        let (source, _) = self
+            .banner_duplicate(&present)
+            .or_else(|| self.book_clone(&present))?;
+        let _ = width;
+        grid.iter().position(|s| std::ptr::eq(*s, source))
     }
 
     /// The result of the grid (row-major, `width` per row) when a special recipe fits.
@@ -224,6 +277,129 @@ impl Specials {
             .or_else(|| self.tipped_arrow(grid, width))
             .or_else(|| self.shield_decoration(&present))
             .or_else(|| self.firework_star(&present))
+            .or_else(|| self.banner_duplicate(&present).map(|(_, made)| made))
+            .or_else(|| self.book_clone(&present).map(|(_, made)| made))
+            .or_else(|| self.map_clone(&present).map(|(_, made)| made))
+            .or_else(|| self.map_extend(grid, width))
+    }
+
+    /// A banner with patterns and a plain banner of the same colour: a copy of the first.
+    fn banner_duplicate<'a>(&self, present: &[&'a Slot]) -> Option<(&'a Slot, Slot)> {
+        let banners = self.banners.as_ref()?;
+        let [first, second] = present else {
+            return None;
+        };
+        let layers = |s: &Slot| {
+            s.added.iter().find_map(|c| match c {
+                DataComponent::BannerPatterns(l) => Some(l.len()),
+                _ => None,
+            })
+        };
+        if first.item_id != second.item_id
+            || !banners.contains(&first.item_id)
+            || first.count != 1
+            || second.count != 1
+        {
+            return None;
+        }
+        let (patterned, plain) = match (layers(first).unwrap_or(0), layers(second).unwrap_or(0)) {
+            (a, 0) if a > 0 => (*first, *second),
+            (0, b) if b > 0 => (*second, *first),
+            _ => return None,
+        };
+        let _ = plain;
+        Some((
+            patterned,
+            Slot {
+                count: 1,
+                ..patterned.clone()
+            },
+        ))
+    }
+
+    /// A written book (an original or a copy of one) with writable books: one copy of the
+    /// book, one generation further, for each writable book.
+    fn book_clone<'a>(&self, present: &[&'a Slot]) -> Option<(&'a Slot, Slot)> {
+        let [written, writable] = self.books?;
+        let mut source = None;
+        let mut blank = 0;
+        for stack in present {
+            if stack.item_id == written && stack.count == 1 && source.is_none() {
+                source = Some(*stack);
+            } else if stack.item_id == writable && stack.count == 1 {
+                blank += 1;
+            } else {
+                return None;
+            }
+        }
+        let source = source?;
+        if blank == 0 {
+            return None;
+        }
+        let mut made = Slot {
+            count: blank,
+            ..source.clone()
+        };
+        for component in &mut made.added {
+            if let DataComponent::WrittenBookContent(content) = component {
+                // Generations: 0 original, 1 copy of the original; a copy of a copy is not allowed.
+                if content.generation >= 2 {
+                    return None;
+                }
+                content.generation += 1;
+            }
+        }
+        Some((source, made))
+    }
+
+    /// A filled map with empty maps: the map and one more copy for each empty map.
+    fn map_clone<'a>(&self, present: &[&'a Slot]) -> Option<(&'a Slot, Slot)> {
+        if !self.cloning_maps {
+            return None;
+        }
+        let [filled, empty, _] = self.maps?;
+        let mut source = None;
+        let mut blank = 0;
+        for stack in present {
+            if stack.item_id == filled && stack.count == 1 && source.is_none() {
+                source = Some(*stack);
+            } else if stack.item_id == empty && stack.count == 1 {
+                blank += 1;
+            } else {
+                return None;
+            }
+        }
+        let source = source?;
+        if blank == 0 {
+            return None;
+        }
+        Some((
+            source,
+            Slot {
+                count: blank + 1,
+                ..source.clone()
+            },
+        ))
+    }
+
+    /// A filled map in the middle of eight paper. The real result is a new map one scale
+    /// larger; the integrated server does not hold map data, so it keeps the map id.
+    fn map_extend(&self, grid: &[&Slot], width: usize) -> Option<Slot> {
+        if !self.extending_maps {
+            return None;
+        }
+        let [filled, _, paper] = self.maps?;
+        if width != 3 || grid.len() != 9 || grid[4].item_id != filled || grid[4].is_empty() {
+            return None;
+        }
+        let ring = grid
+            .iter()
+            .enumerate()
+            .all(|(cell, s)| cell == 4 || (!s.is_empty() && s.item_id == paper));
+        ring.then(|| Slot {
+            count: 1,
+            ..grid[4].clone()
+        })
     }
 
     /// Eight arrows around a lingering potion give eight tipped arrows with its effects.

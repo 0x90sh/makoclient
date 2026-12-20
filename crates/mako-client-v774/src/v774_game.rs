@@ -129,6 +129,10 @@ const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
 const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
 /// Entity Event 35: the totem of undying pops.
 const ENTITY_EVENT_TOTEM: i8 = 35;
+const ENTITY_EVENT_OP_FIRST: i8 = 24;
+const ENTITY_EVENT_OP_LAST: i8 = 28;
+/// The permission level that lets a player use game master blocks (Wiki: Permission level).
+const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -316,18 +320,63 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
 fn refresh_smithing_stand(
     world: &World,
     textures: &ContainerTextures,
-    shown: &mut i32,
+    shown: &mut i64,
     renderer: &Renderer,
 ) {
-    let result = world
+    use mako_protocol::v774::slot::{DataComponent, RegistryHolder};
+    let stack = world
         .inventory
         .menu_slot(3)
-        .filter(|stack| !stack.is_empty())
-        .map_or(-1, |stack| stack.item_id);
-    if *shown == result {
+        .filter(|stack| !stack.is_empty());
+    let result = stack.map_or(-1, |stack| stack.item_id);
+    let dye = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::DyedColor(rgb) => Some(*rgb),
+            _ => None,
+        })
+    });
+    // The trim's pattern and material names: a registry id or a direct entry.
+    let trim = stack.and_then(|stack| {
+        stack.added.iter().find_map(|c| match c {
+            DataComponent::Trim(trim) => {
+                let pattern = match &trim.pattern {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_pattern", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_id.clone(),
+                };
+                let material = match &trim.material {
+                    RegistryHolder::Registry(id) => world
+                        .registries
+                        .name("minecraft:trim_material", *id)?
+                        .to_string(),
+                    RegistryHolder::Direct(data) => data.asset_base.clone(),
+                };
+                Some((
+                    pattern
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&pattern)
+                        .to_string(),
+                    material
+                        .strip_prefix("minecraft:")
+                        .unwrap_or(&material)
+                        .to_string(),
+                ))
+            }
+            _ => None,
+        })
+    });
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (dye, &trim).hash(&mut hasher);
+        i64::from(result) ^ ((hasher.finish() >> 24) as i64) << 24
+    };
+    if *shown == key {
         return;
     }
-    *shown = result;
+    *shown = key;
     let Ok(dir) = MinecraftDir::locate() else {
         return;
     };
@@ -342,12 +391,60 @@ fn refresh_smithing_stand(
     let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
         return;
     };
-    let armour = (result >= 0)
-        .then(|| world.item_name(result))
-        .flatten()
-        .and_then(crate::v774_gui_stand::armour_of)
-        .and_then(|(piece, _, path)| load(&path).map(|texture| (piece, texture)));
-    let worn: Vec<_> = armour
+    let item_name = (result >= 0).then(|| world.item_name(result)).flatten();
+    let armour = item_name.and_then(crate::v774_gui_stand::armour_of);
+    let mut layers: Vec<(
+        mako_render::v774::mob_models::ArmourPiece,
+        mako_assets::Image,
+    )> = Vec::new();
+    if let Some((piece, kind, path)) = &armour {
+        let leather = path.ends_with("/leather.png");
+        if let Some(base) = load(path) {
+            if leather {
+                // Leather is tinted by its dye (the default brown when undyed) and has an
+                // untinted overlay layer.
+                let colour = dye.unwrap_or(crate::v774_gui_stand::LEATHER_DEFAULT);
+                layers.push((*piece, crate::v774_gui_stand::tint(&base, colour)));
+                let overlay = path.replace("/leather.png", "/leather_overlay.png");
+                if let Some(overlay) = load(&overlay) {
+                    layers.push((*piece, overlay));
+                }
+            } else {
+                layers.push((*piece, base));
+            }
+        }
+        if let Some((pattern, material)) = &trim {
+            let worn_material = path
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.strip_suffix(".png"))
+                .unwrap_or("");
+            // The same material as the armour uses its darker palette.
+            let palette =
+                if worn_material == material || (worn_material == "gold" && material == "gold") {
+                    format!("{material}_darker")
+                } else {
+                    material.clone()
+                };
+            let folder = if *kind == "humanoid_leggings" {
+                "humanoid_leggings"
+            } else {
+                "humanoid"
+            };
+            let base = "assets/minecraft/textures/trims/";
+            if let (Some(grey), Some(key), Some(colours)) = (
+                load(&format!("{base}entity/{folder}/{pattern}.png")),
+                load(&format!("{base}color_palettes/trim_palette.png")),
+                load(&format!("{base}color_palettes/{palette}.png")),
+            ) {
+                layers.push((
+                    *piece,
+                    crate::v774_gui_stand::recolour(&grey, &key, &colours),
+                ));
+            }
+        }
+    }
+    let worn: Vec<_> = layers
         .iter()
         .map(|(piece, texture)| crate::v774_gui_stand::Worn {
             piece: *piece,
@@ -494,7 +591,11 @@ struct Gfx {
 }
 
 /// How fast the boss bar world darkening eases in and out, per second.
-const BOSS_DARKEN_RATE: f32 = 0.5;
+/// How fast the boss darkening rises (per second): the real wither frames reach the full effect
+/// about 14 ticks after the bar arrives (runs 50563124007, 12 frames 10 ticks apart); the way
+/// back is slower (estimated from the first frames of the next scenario of run 50532798736).
+const BOSS_DARKEN_RATE: f32 = 1.5;
+const BOSS_LIGHTEN_RATE: f32 = 0.5;
 
 pub struct Game {
     target_name: String,
@@ -594,7 +695,9 @@ pub struct Game {
     /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
-    stand_shown: i32,
+    stand_shown: i64,
+    /// The permission level the server sent for the player.
+    op_level: i8,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -640,6 +743,8 @@ pub struct Game {
     shot_sneak: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
+    #[cfg(feature = "dev")]
+    shot_sprint: bool,
     #[cfg(feature = "dev")]
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
@@ -828,6 +933,7 @@ impl Game {
             map_preview: None,
             loom_flags: u64::MAX,
             stand_shown: -2,
+            op_level: 0,
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -858,6 +964,8 @@ impl Game {
             shot_sneak: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
+            #[cfg(feature = "dev")]
+            shot_sprint: false,
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
@@ -2362,6 +2470,17 @@ impl Game {
                     self.entities.event(p.entity_id, event);
                 }
             }
+            PlayEvent::EntityEvent(p)
+                if (ENTITY_EVENT_OP_FIRST..=ENTITY_EVENT_OP_LAST).contains(&p.status)
+                    && p.entity_id == self.local.entity_id() =>
+            {
+                // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
+                // creative screen's operator tab.
+                self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                if let Some(creative) = &mut self.creative {
+                    creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+                }
+            }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
                 self.totem_effect(p.entity_id);
             }
@@ -3129,7 +3248,8 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last_frame).as_secs_f32().min(0.1);
+        let raw_dt = (now - self.last_frame).as_secs_f32();
+        let dt = raw_dt.min(0.1);
         self.last_frame = now;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -3218,11 +3338,12 @@ impl Game {
             // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
             // about half a unit a second (estimated from the real client's fade frames).
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
-            let step = dt * BOSS_DARKEN_RATE;
+            // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
+            let boss_dt = raw_dt.min(1.0);
             self.boss_darken = if darkening {
-                (self.boss_darken + step).min(1.0)
+                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
             } else {
-                (self.boss_darken - step).max(0.0)
+                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
             };
             let darken = self.boss_darken;
             // Sky and fog colours at full darkening, fitted on the same frames.
@@ -3231,6 +3352,15 @@ impl Game {
             };
             let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
             let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
+            // The fog flag (the ender dragon's bar sends music and fog, flags 6) tints the fog:
+            // the real End frame with the bar against the same view after the dragon died went from
+            // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
+            let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
+            let biome_fog = if fogging {
+                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
+            } else {
+                biome_fog
+            };
             gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
@@ -4740,8 +4870,11 @@ impl Game {
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
         self.recipe_book.screen_opened(Screen::Inventory);
-        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
-            .then(|| Creative::new(&self.assets.items, self.chat.lang()));
+        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
+            let mut creative = Creative::new(&self.assets.items, self.chat.lang());
+            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            creative
+        });
         self.set_grab(false);
     }
 
@@ -4830,6 +4963,10 @@ impl Game {
         if frame.forward != self.shot_forward {
             self.shot_forward = frame.forward;
             self.action(Action::Forward, frame.forward);
+        }
+        if frame.sprint != self.shot_sprint {
+            self.shot_sprint = frame.sprint;
+            self.action(Action::Sprint, frame.sprint);
         }
         self.shot_strafe = frame.strafe;
         if frame.use_key != self.shot_use {

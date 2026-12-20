@@ -37,7 +37,8 @@ use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
-    DataComponent, FilterableNbt, FilterableString, Slot, WrittenBookContent,
+    ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
+    TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
 use serde_json::Value;
@@ -243,6 +244,8 @@ pub struct Frame {
     pub use_key: bool,
     pub sneak: bool,
     pub forward: bool,
+    /// Sprint (`R`).
+    pub sprint: bool,
     /// Back, left and right (`S`, `A`, `D`).
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
@@ -255,6 +258,7 @@ struct Step {
     use_key: bool,
     sneak: bool,
     forward: bool,
+    sprint: bool,
     strafe: [bool; 3],
     f5: u32,
     tab: bool,
@@ -642,6 +646,7 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
+                sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
                     .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
@@ -742,6 +747,18 @@ impl Shots {
                             // A filled map is written `item@id`, split again in `open_window`.
                             (None, Some(map)) => format!("{}@{map}", s["item"].as_str()?),
                             _ => s["item"].as_str()?.to_string(),
+                        };
+                        // A trim is written `item%pattern/material`, dyed leather `item^colour`.
+                        let item = match (
+                            s["trim_pattern"].as_str(),
+                            s["trim_material"].as_str(),
+                            s["dyed_color"].as_i64(),
+                        ) {
+                            (Some(pattern), Some(material), _) => {
+                                format!("{item}%{pattern}/{material}")
+                            }
+                            (_, _, Some(colour)) => format!("{item}^{colour}"),
+                            _ => item,
                         };
                         Some((
                             s["slot"].as_u64()? as usize,
@@ -1358,6 +1375,7 @@ impl Shots {
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
         frame.forward = step.forward;
+        frame.sprint = step.sprint;
         frame.strafe = step.strafe;
         if tick + 1 >= self.step_end {
             if let Some(shot) = step.shot.clone() {
@@ -2242,9 +2260,17 @@ impl Shots {
         };
         let mut content = vec![Slot::empty(); count];
         for (slot, item, n) in &slots {
+            let (item, trim) = match item.split_once('%') {
+                Some((name, trim)) => (name, trim.split_once('/')),
+                None => (item.as_str(), None),
+            };
+            let (item, dyed) = match item.split_once('^') {
+                Some((name, colour)) => (name, colour.parse::<i32>().ok()),
+                None => (item, None),
+            };
             let (item, map) = match item.split_once('@') {
                 Some((name, map)) => (name, map.parse::<i32>().ok()),
-                None => (item.as_str(), None),
+                None => (item, None),
             };
             let (name, damage) = match item.split_once('#') {
                 Some((name, damage)) => (name, damage.parse::<i32>().ok()),
@@ -2258,6 +2284,23 @@ impl Shots {
                 }
                 if let Some(map) = map {
                     stack.added.push(DataComponent::MapId(map));
+                }
+                if let Some(colour) = dyed {
+                    stack.added.push(DataComponent::DyedColor(colour));
+                }
+                if let Some((pattern, material)) = trim {
+                    stack.added.push(DataComponent::Trim(Box::new(ArmorTrim {
+                        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
+                            asset_base: material.to_string(),
+                            override_armor_assets: Vec::new(),
+                            description: text(""),
+                        })),
+                        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
+                            asset_id: format!("minecraft:{pattern}"),
+                            description: text(""),
+                            decal: false,
+                        })),
+                    })));
                 }
                 *cell = stack;
             }
