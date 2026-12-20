@@ -129,6 +129,10 @@ const LEVEL_EVENT_SPLASH_POTION: i32 = 2002;
 const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
 /// Entity Event 35: the totem of undying pops.
 const ENTITY_EVENT_TOTEM: i8 = 35;
+const ENTITY_EVENT_OP_FIRST: i8 = 24;
+const ENTITY_EVENT_OP_LAST: i8 = 28;
+/// The permission level that lets a player use game master blocks (Wiki: Permission level).
+const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -686,6 +690,8 @@ pub struct Game {
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
     stand_shown: i64,
+    /// The permission level the server sent for the player.
+    op_level: i8,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -918,6 +924,7 @@ impl Game {
             map_preview: None,
             loom_flags: u64::MAX,
             stand_shown: -2,
+            op_level: 0,
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -2426,6 +2433,17 @@ impl Game {
             PlayEvent::Animate(p) if MotionEvent::from_animation(p.animation).is_some() => {
                 if let Some(event) = MotionEvent::from_animation(p.animation) {
                     self.entities.event(p.entity_id, event);
+                }
+            }
+            PlayEvent::EntityEvent(p)
+                if (ENTITY_EVENT_OP_FIRST..=ENTITY_EVENT_OP_LAST).contains(&p.status)
+                    && p.entity_id == self.local.entity_id() =>
+            {
+                // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
+                // creative screen's operator tab.
+                self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                if let Some(creative) = &mut self.creative {
+                    creative.set_operator(self.op_level >= OPERATOR_LEVEL);
                 }
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
@@ -4786,8 +4804,11 @@ impl Game {
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
         self.recipe_book.screen_opened(Screen::Inventory);
-        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE)
-            .then(|| Creative::new(&self.assets.items, self.chat.lang()));
+        self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
+            let mut creative = Creative::new(&self.assets.items, self.chat.lang());
+            creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+            creative
+        });
         self.set_grab(false);
     }
 

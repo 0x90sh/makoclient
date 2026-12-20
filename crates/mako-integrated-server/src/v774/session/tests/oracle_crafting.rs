@@ -209,6 +209,15 @@ fn replay(name: &str) -> Result<usize> {
                 custom_name: None,
             })));
         }
+        // A plain stack joins one already there, as the real `give` does.
+        if added.is_empty()
+            && let Some(held) = (36..45)
+                .map(|slot| &mut session.inventory.player_slots[slot])
+                .find(|held| held.item_id == ids[item] && held.added.is_empty())
+        {
+            held.count += count;
+            continue;
+        }
         let at = (36..45)
             .find(|&slot| session.inventory.player_slots[slot].is_empty())
             .ok_or("no free hotbar slot")?;

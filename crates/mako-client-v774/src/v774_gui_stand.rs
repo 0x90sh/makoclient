@@ -282,6 +282,29 @@ mod tests {
     }
 
     #[test]
+    fn leather_is_multiplied_by_its_dye_and_trims_take_the_palette_in_order() {
+        let grey = Image {
+            width: 2,
+            height: 1,
+            rgba: vec![10, 10, 10, 255, 20, 20, 20, 255],
+        };
+        let tinted = tint(&grey, 0xff8000);
+        assert_eq!(&tinted.rgba[..4], &[10, 5, 0, 255]);
+        let key = Image {
+            width: 2,
+            height: 1,
+            rgba: vec![10, 10, 10, 255, 20, 20, 20, 255],
+        };
+        let colours = Image {
+            width: 2,
+            height: 1,
+            rgba: vec![1, 2, 3, 255, 4, 5, 6, 255],
+        };
+        let made = recolour(&grey, &key, &colours);
+        assert_eq!(made.rgba, vec![1, 2, 3, 255, 4, 5, 6, 255]);
+    }
+
+    #[test]
     fn a_bare_stand_fills_part_of_the_picture() {
         let wood = Image {
             width: 64,

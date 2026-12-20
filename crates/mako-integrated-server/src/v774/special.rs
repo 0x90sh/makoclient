@@ -259,8 +259,7 @@ impl Specials {
         let present: Vec<&Slot> = grid.iter().copied().filter(|s| !s.is_empty()).collect();
         let (source, _) = self
             .banner_duplicate(&present)
-            .or_else(|| self.book_clone(&present))
-            .or_else(|| self.map_clone(&present))?;
+            .or_else(|| self.book_clone(&present))?;
         let _ = width;
         grid.iter().position(|s| std::ptr::eq(*s, source))
     }

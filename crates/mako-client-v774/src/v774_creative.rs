@@ -49,11 +49,15 @@ enum Hit {
 
 struct Entry {
     id: i32,
+    /// The kind of a variant (a potion, enchanted book, painting) the real list shows beside
+    /// the plain item; drawn with the plain item's icon.
+    variant: Option<String>,
     label: String,
     search: String,
 }
 
 /// One of the real creative tabs: its name, icon item and the items it lists.
+#[derive(Clone)]
 struct Tab {
     name: String,
     icon: i32,
@@ -69,11 +73,17 @@ const TAB_HEIGHT: f32 = 28.0;
 const TAB_STEP: f32 = 27.0;
 const TOP_ROW_TABS: usize = 5;
 const SEARCH_ICON: &str = "minecraft:compass";
+#[cfg(test)]
 const OPERATOR_TAB: &str = "Operator Utilities";
 
 pub struct Creative {
     entries: Vec<Entry>,
     tabs: Vec<Tab>,
+    /// The operator items tab, listed after the categories only for an operator.
+    operator_tab: Option<Tab>,
+    /// What the search tab lists with an empty query (the real client's own list).
+    search_list: Vec<usize>,
+    operator: bool,
     search_icon: i32,
     chest_icon: i32,
     bookshelf_icon: i32,
@@ -150,48 +160,93 @@ impl Creative {
                     .unwrap_or_else(|| title_case(path));
                 Some(Entry {
                     id: i32::from(id),
+                    variant: None,
                     search: format!("{} {path}", label.to_lowercase()),
                     label,
                 })
             })
             .collect();
-        let mut by_name: HashMap<&str, usize> = HashMap::new();
+        let mut entries = entries;
+        let mut by_name: HashMap<String, usize> = HashMap::new();
         for (index, entry) in entries.iter().enumerate() {
             if let Some(name) = items.name(entry.id as u16) {
-                by_name.insert(name.trim_start_matches("minecraft:"), index);
+                by_name.insert(name.trim_start_matches("minecraft:").to_string(), index);
             }
         }
+        let mut variants: HashMap<String, usize> = HashMap::new();
+        // The entry of a listed item: the plain one, or a variant entry made on first use.
+        let mut entry_of = |item: &str, entries: &mut Vec<Entry>| -> Option<usize> {
+            let Some((name, variant)) = item.split_once('#') else {
+                return by_name.get(item).copied();
+            };
+            let base = *by_name.get(name)?;
+            Some(*variants.entry(item.to_string()).or_insert_with(|| {
+                let plain = &entries[base];
+                let words = variant.replace('_', " ");
+                let entry = Entry {
+                    id: plain.id,
+                    variant: Some(variant.to_string()),
+                    label: plain.label.clone(),
+                    search: format!("{} {words}", plain.search),
+                };
+                entries.push(entry);
+                entries.len() - 1
+            }))
+        };
         let parsed: Vec<serde_json::Value> = serde_json::from_str(TAB_DATA).unwrap_or_default();
-        let tabs: Vec<Tab> = parsed
-            .iter()
-            .filter_map(|tab| {
-                let name = tab["name"].as_str()?;
-                let icon = tab["icon"].as_str()?.trim_start_matches("minecraft:");
-                let listed: Vec<usize> = tab["items"]
-                    .as_array()?
-                    .iter()
-                    .filter_map(|item| by_name.get(item.as_str()?).copied())
-                    .collect();
-                (name != OPERATOR_TAB && !listed.is_empty()).then(|| Tab {
-                    name: tab_key(name)
-                        .and_then(|key| language.get(key))
-                        .map_or_else(|| name.to_string(), Clone::clone),
-                    icon: by_name.get(icon).map_or(0, |&index| entries[index].id),
-                    items: listed,
-                })
-            })
-            .collect();
+        let mut tabs: Vec<Tab> = Vec::new();
+        let mut operator_tab = None;
+        let mut search_list = Vec::new();
+        for tab in &parsed {
+            let (Some(name), Some(kind), Some(listed)) = (
+                tab["name"].as_str(),
+                tab["kind"].as_str(),
+                tab["items"].as_array(),
+            ) else {
+                continue;
+            };
+            let icon = tab["icon"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches("minecraft:");
+            let listed: Vec<usize> = listed
+                .iter()
+                .filter_map(|item| entry_of(item.as_str()?, &mut entries))
+                .collect();
+            let icon = by_name.get(icon).map_or(0, |&index| entries[index].id);
+            match kind {
+                "search" => search_list = listed,
+                "category" | "operator" if !listed.is_empty() => {
+                    let made = Tab {
+                        name: tab_key(name)
+                            .and_then(|key| language.get(key))
+                            .map_or_else(|| name.to_string(), Clone::clone),
+                        icon,
+                        items: listed,
+                    };
+                    if kind == "operator" {
+                        operator_tab = Some(made);
+                    } else {
+                        tabs.push(made);
+                    }
+                }
+                _ => {}
+            }
+        }
         let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
         let bookshelf_icon = items.index("minecraft:bookshelf").map_or(0, i32::from);
         let chest_icon = items.index("minecraft:chest").map_or(0, i32::from);
         let tab = (!tabs.is_empty()).then_some(0);
         let shown = match tab {
             Some(index) => tabs[index].items.clone(),
-            None => (0..entries.len()).collect(),
+            None => Self::search_all(&search_list, entries.len()),
         };
         Self {
             entries,
             tabs,
+            operator_tab,
+            search_list,
+            operator: false,
             search_icon,
             chest_icon,
             bookshelf_icon,
@@ -253,12 +308,41 @@ impl Creative {
         self.scroll = (fraction * self.max_scroll() as f32).round() as usize;
     }
 
+    /// The search tab's list: the real one, or every plain item without it.
+    fn search_all(list: &[usize], count: usize) -> Vec<usize> {
+        if list.is_empty() {
+            (0..count).collect()
+        } else {
+            list.to_vec()
+        }
+    }
+
+    /// Tells the screen whether the player is an operator: the operator items tab shows after
+    /// the other categories only then.
+    pub fn set_operator(&mut self, operator: bool) {
+        if operator == self.operator {
+            return;
+        }
+        self.operator = operator;
+        if operator {
+            if let Some(tab) = self.operator_tab.clone() {
+                self.tabs.push(tab);
+            }
+        } else if self.operator_tab.is_some() {
+            self.tabs.pop();
+            if self.tab.is_some_and(|tab| tab >= self.tabs.len()) {
+                self.select_tab(Some(0));
+            }
+        }
+    }
+
     fn refilter(&mut self) {
         self.shown = match self.tab {
             Some(tab) => self.tabs[tab].items.clone(),
             None => {
                 let query = self.query.trim().to_lowercase();
-                (0..self.entries.len())
+                Self::search_all(&self.search_list, self.entries.len())
+                    .into_iter()
                     .filter(|&index| self.entries[index].search.contains(&query))
                     .collect()
             }
@@ -1134,9 +1218,7 @@ mod tests {
             let mut wanted: Vec<&str> = Vec::new();
             for item in real["items"].as_array().unwrap() {
                 let name = item.as_str().unwrap().split([' ', '*']).next().unwrap();
-                if !wanted.contains(&name) {
-                    wanted.push(name);
-                }
+                wanted.push(name);
             }
             let ours: Vec<String> = tab
                 .items
