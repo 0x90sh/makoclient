@@ -95,8 +95,21 @@ fn bytes(hex: &Value) -> Result<Vec<u8>> {
 }
 
 fn received<T: Packet>(trace: &Value, name: &str) -> Result<Vec<(usize, T)>> {
+    let traffic = trace["traffic"].as_array().ok_or("traffic")?;
+    // In `Oracle.java`, `finishScenario()` writes and drains traffic before the previous
+    // scenario's cleanup packets arrive, and the next scenario doesn't drain traffic before
+    // `Phase.RUN`. Those leftover packets stay stamped with the previous scenario's last tick
+    // until `Capture.tick(0)` runs for the current scenario, so start after the tick reset.
+    let mut start = 0;
+    for i in 1..traffic.len() {
+        let prev = traffic[i - 1]["tick"].as_u64().unwrap_or(0);
+        let cur = traffic[i]["tick"].as_u64().unwrap_or(0);
+        if cur < prev {
+            start = i;
+        }
+    }
     let mut out = Vec::new();
-    for p in trace["traffic"].as_array().ok_or("traffic")? {
+    for p in &traffic[start..] {
         if p["dir"] == "clientbound" && p["name"] == name {
             let body = bytes(&p["wire"])?;
             let mut reader = body.as_slice();
@@ -167,12 +180,6 @@ fn server_sound_packets_play_as_in_vanilla_1_21_11() -> Result<()> {
         let vanilla = heard(&trace)?;
         for (arrived, packet) in received::<Sound>(&trace, "minecraft:sound")? {
             let request = sound_request(&events, &packet, 1.0).ok_or("unknown sound event")?;
-            // The scenario before the chorus one ends with a wither (`kill` starts its 200 tick
-            // death); its death sound reaches this trace at tick 199 and the real client never
-            // started it, so it is not a sound of this scenario.
-            if name == "chorus" && request.event == "minecraft:entity.wither.death" {
-                continue;
-            }
             // The mixer has no voice or UI sliders: those two fall through to master.
             let expected = SOURCES[packet.source as usize];
             let ours = format!("{:?}", request.category.ok_or("category")?).to_lowercase();
