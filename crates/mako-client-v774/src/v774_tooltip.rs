@@ -354,6 +354,47 @@ fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] {
     }
 }
 
+/// The colour of a potion: its custom colour, else the effects' colours averaged by amplifier + 1
+/// (Minecraft Wiki, Potion; no effects is the water colour 0x385DC6).
+pub fn potion_color(
+    contents: &mako_protocol::v774::slot::PotionContents,
+    lookups: &RegistryLookups,
+) -> u32 {
+    const WATER: u32 = 0x385dc6;
+    if let Some(color) = contents.custom_color {
+        return color as u32 & 0xff_ffff;
+    }
+    let (mut sum, mut weight) = ([0u32; 3], 0u32);
+    let mut add = |name: &str, amplifier: i32| {
+        let color = crate::v774_effect_colors::effect_color(&format!("minecraft:{name}"));
+        let w = (amplifier + 1).max(1) as u32;
+        sum[0] += w * ((color >> 16) & 0xff);
+        sum[1] += w * ((color >> 8) & 0xff);
+        sum[2] += w * (color & 0xff);
+        weight += w;
+    };
+    if let Some(base) = contents
+        .potion_id
+        .and_then(|id| lookups.name(POTION_REGISTRY, id))
+    {
+        for (effect, _, amplifier) in potion_effects(base.trim_start_matches("minecraft:")) {
+            add(effect, *amplifier);
+        }
+    }
+    for custom in &contents.custom_effects {
+        if let Some(effect) = lookups.name(EFFECT_REGISTRY, custom.id) {
+            add(
+                effect.trim_start_matches("minecraft:"),
+                custom.details.amplifier,
+            );
+        }
+    }
+    if weight == 0 {
+        return WATER;
+    }
+    (sum[0] / weight) << 16 | (sum[1] / weight) << 8 | (sum[2] / weight)
+}
+
 fn effect_is_instant(path: &str) -> bool {
     matches!(path, "instant_health" | "instant_damage")
 }
