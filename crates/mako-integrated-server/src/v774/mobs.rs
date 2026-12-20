@@ -92,6 +92,9 @@ const MAX_ORBS: usize = 256;
 const TARGET_DELAY: u32 = 22;
 /// Ticks a mob pushes against something before it asks for a path.
 const STUCK_TICKS: u32 = 6;
+/// Ticks a zombie pushes on a wooden door before it breaks, on Hard (the Wiki's door page gives
+/// 240 ticks of attempts).
+const DOOR_BREAK_TICKS: u32 = 240;
 const PATH_COOLDOWN: u32 = 40;
 const PATH_GOAL_DRIFT: f64 = 3.0;
 const WAYPOINT_REACHED: f64 = 0.45;
@@ -746,6 +749,8 @@ pub struct Mob {
     path_goal: [f64; 2],
     stuck: u32,
     path_cooldown: u32,
+    /// Ticks a zombie has pushed on the same wooden door (Hard only).
+    door_ticks: u32,
     ambient_time: i32,
     step_distance: f64,
     rng: Rng,
@@ -805,6 +810,7 @@ impl Mob {
             path_goal: [0.0; 2],
             stuck: 0,
             path_cooldown: 0,
+            door_ticks: 0,
             ambient_time: 0,
             step_distance: 0.0,
             rng,
@@ -1534,7 +1540,13 @@ impl Mobs {
             return false;
         }
         let before = mob.position;
+        let pushing = intent.walk_to.is_some();
         Self::physics(mob, ctx, intent);
+        if mob.kind == MobKind::Zombie && self.difficulty == Difficulty::Hard {
+            Self::break_door(mob, ctx, pushing, out);
+        } else {
+            mob.door_ticks = 0;
+        }
         if mob.on_ground {
             mob.step_distance += (mob.position[0] - before[0]).hypot(mob.position[2] - before[2]);
             if mob.step_distance >= STRIDE {
@@ -1579,6 +1591,42 @@ impl Mobs {
             cell += 1;
         }
         true
+    }
+
+    /// A zombie on Hard that keeps walking into a wooden door breaks it after a while (iron doors
+    /// hold). Both halves go.
+    fn break_door(mob: &mut Mob, ctx: &mut World, pushing: bool, out: &mut MobOutput) {
+        if !pushing || !mob.blocked {
+            mob.door_ticks = 0;
+            return;
+        }
+        let radians = f64::from(mob.yaw).to_radians();
+        let x = (mob.position[0] - radians.sin() * 0.6).floor() as i32;
+        let z = (mob.position[2] + radians.cos() * 0.6).floor() as i32;
+        let y = mob.position[1].floor() as i32;
+        let is_wooden_door = |ctx: &mut World, y: i32| {
+            ctx.world.block(x, y, z).is_some_and(|state| {
+                state != AIR
+                    && ctx
+                        .blocks
+                        .short_name(state)
+                        .is_some_and(|name| name.ends_with("_door") && name != "iron_door")
+            })
+        };
+        let Some(base) = [y, y + 1].into_iter().find(|&at| is_wooden_door(ctx, at)) else {
+            mob.door_ticks = 0;
+            return;
+        };
+        mob.door_ticks += 1;
+        if mob.door_ticks < DOOR_BREAK_TICKS {
+            return;
+        }
+        mob.door_ticks = 0;
+        for at in [base - 1, base, base + 1] {
+            if is_wooden_door(ctx, at) {
+                out.blocks.push(([x, at, z], AIR));
+            }
+        }
     }
 
     /// Replaces a straight walk by the waypoints of a path once the mob is stuck against something.
@@ -2974,7 +3022,9 @@ mod tests {
             "states": [{"id": 20, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}}]},
         "minecraft:oak_fence": {"definition": {"type": "minecraft:fence", "properties": {}},
             "properties": {"east": ["true", "false"], "north": ["true", "false"], "south": ["true", "false"], "waterlogged": ["true", "false"], "west": ["true", "false"]},
-            "states": [{"id": 30, "default": true, "properties": {"east": "true", "north": "false", "south": "false", "waterlogged": "false", "west": "true"}}]}
+            "states": [{"id": 30, "default": true, "properties": {"east": "true", "north": "false", "south": "false", "waterlogged": "false", "west": "true"}}]},
+        "minecraft:oak_door": {"states": [{"id": 40, "default": true}]},
+        "minecraft:iron_door": {"states": [{"id": 41, "default": true}]}
     }"#;
     const ITEMS: &[u8] = br#"{
         "minecraft:porkchop": {}, "minecraft:rotten_flesh": {}, "minecraft:bone": {},
@@ -3925,6 +3975,47 @@ mod tests {
         let tick = crossed.expect("it found the way around the wall");
         eprintln!("zombie got past the wall after {tick} ticks");
         assert!(tick < 400);
+    }
+
+    /// A zombie shut in a stone ring with one door, the player outside it. Returns the tick the
+    /// door cell was cleared, if it was.
+    fn door_run(difficulty: Difficulty, door: u32) -> Option<usize> {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        for x in -3i32..=3 {
+            for z in -3i32..=3 {
+                if x.abs() == 3 || z.abs() == 3 {
+                    for y in 0..3 {
+                        fx.world.set_block(x, ground + y, z, 1);
+                    }
+                }
+            }
+        }
+        fx.world.set_block(0, ground, 3, door);
+        fx.world.set_block(0, ground + 1, 3, door);
+        let mut mobs = quiet();
+        mobs.set_difficulty(difficulty);
+        let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        let players = [player([0.5, f64::from(ground), 8.5])];
+        for tick in 0..700 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            for (cell, state) in out.blocks {
+                fx.world.set_block(cell[0], cell[1], cell[2], state);
+            }
+            if fx.world.block(0, ground, 3) == Some(0) {
+                return Some(tick);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_zombie_breaks_a_wooden_door_only_on_hard() {
+        let tick = door_run(Difficulty::Hard, 40).expect("a Hard zombie breaks the door");
+        assert!(tick >= 240, "it takes a while: {tick}");
+        assert!(door_run(Difficulty::Normal, 40).is_none());
+        assert!(door_run(Difficulty::Hard, 41).is_none(), "iron holds");
     }
 
     fn trace2(name: &str) -> serde_json::Value {
