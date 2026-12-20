@@ -783,6 +783,23 @@ fn compare_tick(
 }
 
 fn replay(path: &Path) -> Result<Vec<String>> {
+    replay_checking(path, None)
+}
+
+/// The state of a cell in the client's world, by name.
+fn client_state(fixture: &Fixture, pos: BlockPos) -> String {
+    fixture
+        .world
+        .block(pos.x, pos.y, pos.z)
+        .and_then(|state| fixture.blocks.state_name(state))
+        .unwrap_or_else(|| "<none>".to_string())
+}
+
+/// Replays one scenario. With `predictions`, the client shows its own placements at once as
+/// the real one does, and on every tick where the real client's world (the `probe` of the
+/// trace, read on the client) changes a cell or ours does, the two states of that cell are
+/// compared and a difference is added to the list.
+fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
     let trace_path = dir("traces").join(format!("{name}.json"));
@@ -804,7 +821,17 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     };
     // Scenarios that place more than once need the real client's own prediction: the block it
     // placed is there at once, so the next click targets what is behind or on it.
-    let keep_predictions = scenario["predict"].as_bool().unwrap_or(false);
+    let keep_predictions = scenario["predict"].as_bool().unwrap_or(false) || predictions.is_some();
+    let probes = if predictions.is_some() {
+        probe_positions(&scenario)?
+    } else {
+        Vec::new()
+    };
+    let mut previous_ours: Vec<String> = probes
+        .iter()
+        .map(|&pos| client_state(&fixture, pos))
+        .collect();
+    let mut previous_oracle: Vec<String> = Vec::new();
     let starting_pose = local.physics().pose;
     let mut expected = recorded.iter();
     let mut tick = 0usize;
@@ -870,6 +897,38 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                 player.pose = starting_pose;
                 player.crouching = false;
                 local.replace_physics(player);
+            }
+            if let Some(list) = predictions.as_deref_mut() {
+                let oracle: Vec<String> = want["probe"]
+                    .as_array()
+                    .ok_or("probe")?
+                    .iter()
+                    .map(|v| v.as_str().unwrap_or("").to_string())
+                    .collect();
+                // Only the tick of the click shows what the client predicted: the ticks after it
+                // carry the server's answers, which this replay does not have.
+                let clicked = want["packets"].as_array().is_some_and(|packets| {
+                    packets
+                        .iter()
+                        .any(|packet| packet["type"].as_str() == Some("use_item"))
+                });
+                for (index, &pos) in probes.iter().enumerate() {
+                    let ours = client_state(&fixture, pos);
+                    let oracle_changed = previous_oracle
+                        .get(index)
+                        .is_some_and(|before| *before != oracle[index]);
+                    if clicked
+                        && (ours != previous_ours[index] || oracle_changed)
+                        && ours != oracle[index]
+                    {
+                        list.push(format!(
+                            "{name} tick {tick} probe[{index}] at {} {} {}: client {ours} vs real client {}",
+                            pos.x, pos.y, pos.z, oracle[index]
+                        ));
+                    }
+                    previous_ours[index] = ours;
+                }
+                previous_oracle = oracle;
             }
             let ours_packets = rust_packets(&out)?;
             let diffs = compare_tick(&local, &ours_packets, step.input, want)?;
@@ -1507,7 +1566,30 @@ fn directional_placement_probe_states_match_the_integrated_server() -> Result {
             Err(error) => failures.push(format!("{}: {error}", path.display())),
         }
     }
-    assert_eq!(scenarios, 67, "directional scenario count");
+    assert_eq!(scenarios, 77, "directional scenario count");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+/// What the client shows of a block it just placed, tick by tick, against the real client's
+/// world in the oracle traces (a client-side probe of the same cells).
+#[test]
+fn client_predicted_placements_match_the_real_clients_world() -> Result {
+    let mut predictions = Vec::new();
+    let mut failures = Vec::new();
+    let mut scenarios = 0usize;
+    for path in scenario_paths()?
+        .into_iter()
+        .filter(|p| numbered_directional(p))
+    {
+        scenarios += 1;
+        match replay_checking(&path, Some(&mut predictions)) {
+            Ok(diffs) => failures.extend(diffs),
+            Err(error) => failures.push(format!("{}: {error}", path.display())),
+        }
+    }
+    assert_eq!(scenarios, 77, "directional scenario count");
+    failures.extend(predictions);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

@@ -9,32 +9,29 @@ static SIN_TABLE: LazyLock<Box<[f32; 65536]>> = LazyLock::new(|| {
     table
 });
 
-// This is an oracle-fitted effective quantization scale, not a pinned exact
-// internal constant. The yaw-45 use-item cursor in `slabs_merge` needs the
-// cosine one table slot lower than the sine, and `audit_diagneg45_walk` matches
-// all 100 walking ticks with this scale while 10430.378 diverges on the first
-// walking tick. The same scale keeps the non-diagonal placement cursors intact.
-const SIN_TABLE_SCALE: f32 = 10_430.379;
-
-pub fn sin(value: f32) -> f32 {
-    SIN_TABLE[((value * SIN_TABLE_SCALE) as i32 & 65535) as usize]
-}
-
-pub fn cos(value: f32) -> f32 {
-    SIN_TABLE[((value * SIN_TABLE_SCALE + 16384.0f32) as i32 & 65535) as usize]
-}
-
-/// Table steps per radian in double precision.
+/// Table steps per radian, in double precision (65536 / 2 pi).
 const TABLE_PER_RADIAN: f64 = 65536.0 / (2.0 * PI);
 
-/// The sine table lookup with the angle scaled in double precision, which rounds the index of
-/// angles on a table step differently from [`sin`] (the Riptide launch direction).
+/// The game's sine: the angle widened to a double, scaled to table steps and cut to a long.
+/// Measured on the real client: the use cursor of all 144 placements of the placement matrix
+/// (`1.21.11-placement` 70 to 79, 16 yaw and pitch pairs a scenario) is reproduced bit for bit,
+/// where the earlier float form with the scale nudged to 10430.379 was off by up to 6e-5 in one
+/// of them.
+pub fn sin(value: f32) -> f32 {
+    SIN_TABLE[((f64::from(value) * TABLE_PER_RADIAN) as i64 & 65535) as usize]
+}
+
+/// The cosine is the same lookup a quarter turn (16384 steps) further.
+pub fn cos(value: f32) -> f32 {
+    SIN_TABLE[((f64::from(value) * TABLE_PER_RADIAN + 16384.0) as i64 & 65535) as usize]
+}
+
 pub fn sin_wide(value: f32) -> f32 {
-    SIN_TABLE[((f64::from(value) * TABLE_PER_RADIAN) as i32 & 65535) as usize]
+    sin(value)
 }
 
 pub fn cos_wide(value: f32) -> f32 {
-    SIN_TABLE[((f64::from(value) * TABLE_PER_RADIAN + 16384.0) as i32 & 65535) as usize]
+    cos(value)
 }
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;

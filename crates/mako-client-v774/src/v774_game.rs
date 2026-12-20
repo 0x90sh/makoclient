@@ -3446,7 +3446,7 @@ impl Game {
             1.1
         } else {
             1.0
-        };
+        } * self.local.bow_fov_scale();
         let ease = 1.0 - 0.5f32.powf(dt / 0.05);
         self.fov_scale += (target - self.fov_scale) * ease;
         if self.local.is_positioned() {

@@ -5,6 +5,19 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
 
 use super::world::ServerWorld;
 
+/// What a placement needs to know about the world: the block at a cell. The integrated server
+/// implements it on its world (which loads chunks on demand) and the client on the world it
+/// draws, so both work out a placed block's state with the same rules.
+pub trait PlacementWorld {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState>;
+}
+
+impl PlacementWorld for ServerWorld {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        ServerWorld::block(self, x, y, z)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
     pub cells: Vec<(BlockPos, BlockState)>,
@@ -18,7 +31,9 @@ pub struct PlacementClick {
     pub clicked: BlockPos,
     pub target: BlockPos,
     pub face: i32,
-    pub cursor: [f32; 3],
+    /// Where the click hit the block, from its corner. The server reads it from the packet's
+    /// floats; the client, which predicts the placement, has the exact double.
+    pub cursor: [f64; 3],
     pub yaw: f32,
 }
 
@@ -161,7 +176,7 @@ fn state_with(
     registry.state_by_name(&state_name)
 }
 
-fn free(registry: &BlockRegistry, world: &mut ServerWorld, at: BlockPos) -> bool {
+fn free(registry: &BlockRegistry, world: &mut dyn PlacementWorld, at: BlockPos) -> bool {
     world
         .block(at.x, at.y, at.z)
         .is_some_and(|state| registry.is_replaceable(state))
@@ -169,7 +184,7 @@ fn free(registry: &BlockRegistry, world: &mut ServerWorld, at: BlockPos) -> bool
 
 fn single(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     target: BlockPos,
     state: BlockState,
 ) -> Option<Placement> {
@@ -180,7 +195,7 @@ fn single(
 
 fn all_free(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     cells: Vec<(BlockPos, BlockState)>,
 ) -> Option<Placement> {
     cells
@@ -193,7 +208,7 @@ fn all_free(
 // cursor split and the top-half result for underside clicks.
 fn vertical_half(
     face: i32,
-    cursor: [f32; 3],
+    cursor: [f64; 3],
     top: &'static str,
     bottom: &'static str,
 ) -> &'static str {
@@ -283,11 +298,11 @@ fn stair_shape(
 
 fn stairs(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
     face: i32,
-    cursor: [f32; 3],
+    cursor: [f64; 3],
     yaw: f32,
 ) -> Option<Placement> {
     let facing = player_horizontal(yaw);
@@ -330,12 +345,12 @@ fn stairs(
 // through the exposed horizontal face of the clicked slab.
 fn slab(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     clicked: BlockPos,
     target: BlockPos,
     face: i32,
-    cursor: [f32; 3],
+    cursor: [f64; 3],
 ) -> Option<Placement> {
     if let Some(clicked_state) = world.block(clicked.x, clicked.y, clicked.z)
         && same_block(registry, base, clicked_state)
@@ -379,7 +394,7 @@ fn slab(
 // faces and axis=x for east/west faces.
 fn log_axis(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
     face: i32,
@@ -402,7 +417,7 @@ fn is_door(registry: &BlockRegistry, state: BlockState) -> bool {
 
 fn matching_door(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     at: BlockPos,
     facing: Horizontal,
 ) -> Option<BlockState> {
@@ -420,7 +435,7 @@ fn matching_door(
 
 fn double_door_hinge(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     target: BlockPos,
     facing: Horizontal,
 ) -> Option<&'static str> {
@@ -441,7 +456,7 @@ fn double_door_hinge(
 
 fn solid_side_count(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     target: BlockPos,
     side: Horizontal,
 ) -> u8 {
@@ -460,10 +475,10 @@ fn solid_side_count(
     count
 }
 
-fn aimed_hinge(facing: Horizontal, cursor: [f32; 3], face: i32) -> &'static str {
+fn aimed_hinge(facing: Horizontal, cursor: [f64; 3], face: i32) -> &'static str {
     let (nx, _, nz) = face_offset(face).unwrap_or((0, 0, 0));
-    let target_x = cursor[0] - nx as f32;
-    let target_z = cursor[2] - nz as f32;
+    let target_x = cursor[0] - f64::from(nx);
+    let target_z = cursor[2] - f64::from(nz);
     let coordinate = match facing {
         Horizontal::North | Horizontal::South => target_x,
         Horizontal::East | Horizontal::West => target_z,
@@ -494,11 +509,11 @@ fn aimed_hinge(facing: Horizontal, cursor: [f32; 3], face: i32) -> &'static str 
 // placement section describes the same aim/solid-neighbor/double-door order.
 fn door(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
     face: i32,
-    cursor: [f32; 3],
+    cursor: [f64; 3],
     yaw: f32,
 ) -> Option<Placement> {
     let facing = player_horizontal(yaw);
@@ -543,7 +558,7 @@ fn door(
 // the player-facing direction, matching the Bed minecraft.wiki placement text.
 fn bed(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
     yaw: f32,
@@ -570,11 +585,11 @@ fn bed(
 // outward clicked face and floor/ceiling facing opposite the player.
 fn trapdoor(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
     face: i32,
-    cursor: [f32; 3],
+    cursor: [f64; 3],
     yaw: f32,
 ) -> Option<Placement> {
     let facing = horizontal_face(face).unwrap_or_else(|| player_horizontal(yaw).opposite());
@@ -588,7 +603,7 @@ fn trapdoor(
 // walls.
 fn button(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
     face: i32,
@@ -709,7 +724,7 @@ fn shape_connects_to(shape: &str, at: BlockPos, other: BlockPos) -> bool {
 
 fn rail_state_at(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     extra: Option<(BlockPos, BlockState)>,
     at: BlockPos,
 ) -> Option<BlockState> {
@@ -723,7 +738,7 @@ fn rail_state_at(
 
 fn existing_mutual_rail_connection_count(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     extra: Option<(BlockPos, BlockState)>,
     at: BlockPos,
     state: BlockState,
@@ -749,7 +764,7 @@ fn existing_mutual_rail_connection_count(
 // to reorient.
 fn connectable_neighbor(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     extra: Option<(BlockPos, BlockState)>,
     target: BlockPos,
     at: BlockPos,
@@ -772,7 +787,7 @@ enum RailNeighborFilter {
 
 fn neighbor_rail_directions(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     extra: Option<(BlockPos, BlockState)>,
     at: BlockPos,
     filter: RailNeighborFilter,
@@ -913,7 +928,7 @@ fn rail_geometry_shape(
 // they already connect back.
 fn rail(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     target: BlockPos,
     yaw: f32,
@@ -973,7 +988,7 @@ fn rail(
 /// of the corresponding minecraft.wiki block pages.
 pub fn resolve(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     click: PlacementClick,
 ) -> Option<Placement> {
@@ -996,7 +1011,7 @@ pub fn resolve(
 
 fn resolve_family(
     registry: &BlockRegistry,
-    world: &mut ServerWorld,
+    world: &mut dyn PlacementWorld,
     base: BlockState,
     click: PlacementClick,
 ) -> Option<Placement> {
@@ -1327,7 +1342,7 @@ mod tests {
         item: &str,
         clicked: BlockPos,
         face: i32,
-        cursor: [f32; 3],
+        cursor: [f64; 3],
         yaw: f32,
     ) -> Placement {
         let (dx, dy, dz) = face_offset(face).unwrap();
