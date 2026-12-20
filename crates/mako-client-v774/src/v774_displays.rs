@@ -507,16 +507,23 @@ mod tests {
         let lang = Lang::new();
         let light = |_: u8, _: u8| [1.0; 3];
         let mut displays = Displays::default();
-        let scene = || DisplayScene {
-            world: &world,
-            camera: &camera,
-            lang: &lang,
-            dt: 0.0,
-            light: &light,
-        };
+        fn scene<'a>(
+            world: &'a World,
+            camera: &'a Camera,
+            lang: &'a Lang,
+            light: &'a dyn Fn(u8, u8) -> [f32; 3],
+        ) -> DisplayScene<'a> {
+            DisplayScene {
+                world,
+                camera,
+                lang,
+                dt: 0.0,
+                light,
+            }
+        }
         let mut mesh = EntityMesh::default();
         // No text yet: nothing to draw.
-        displays.fill(&scene(), &mut mesh);
+        displays.fill(&scene(&world, &camera, &lang, &light), &mut mesh);
         assert!(mesh.is_empty());
         world.entities.apply_metadata(&SetEntityData {
             entity_id: 7,
@@ -525,7 +532,7 @@ mod tests {
                 value: EntityDataValue::Component(Box::new(Nbt::String("Hi".into()))),
             }],
         });
-        displays.fill(&scene(), &mut mesh);
+        displays.fill(&scene(&world, &camera, &lang, &light), &mut mesh);
         assert!(!mesh.is_empty());
         // Beyond view range 1 (64 blocks) it is gone.
         world.entities.apply_metadata(&SetEntityData {
@@ -536,7 +543,7 @@ mod tests {
             }],
         });
         mesh.clear();
-        displays.fill(&scene(), &mut mesh);
+        displays.fill(&scene(&world, &camera, &lang, &light), &mut mesh);
         assert!(mesh.is_empty());
     }
 }
