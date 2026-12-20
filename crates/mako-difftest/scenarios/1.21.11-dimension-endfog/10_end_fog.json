@@ -1,23 +1,23 @@
 {
  "name": "end_fog",
  "start": {
-  "x": 700.5,
+  "x": 0.5,
   "y": 4.0,
-  "z": 700.5,
+  "z": 0.5,
   "yaw": 0.0,
   "pitch": 0.0
  },
  "blocks": [
   {
    "from": [
-    696,
+    -4,
     3,
-    690
+    0
    ],
    "to": [
-    704,
+    4,
     3,
-    800
+    60
    ],
    "state": "minecraft:end_stone"
   }
@@ -71,7 +71,7 @@
   {
    "tick": 60,
    "commands": [
-    "execute in minecraft:the_end run fill 696 79 690 704 79 800 minecraft:end_stone"
+    "execute in minecraft:the_end run fill 696 79 700 704 79 760 minecraft:end_stone"
    ]
   },
   {
