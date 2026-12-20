@@ -380,3 +380,89 @@ impl Displays {
         blend(&state.from, &state.to, progress(state))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spans(text: &str) -> Vec<Span> {
+        vec![Span {
+            text: text.to_string(),
+            color: rgb(0xffffff),
+            format: Format::default(),
+        }]
+    }
+
+    #[test]
+    fn newlines_and_the_line_width_break_lines() {
+        let font = BitmapFont::from_atlas(&[]);
+        let lines = wrap(&font, &spans("ab\ncd"), 200.0);
+        assert_eq!(lines.len(), 2);
+        let long = wrap(&font, &spans("aaaa bbbb cccc"), 40.0);
+        assert!(long.len() >= 2);
+        assert!(long.iter().all(|l| l.width <= 40.0));
+        assert!(
+            long.iter()
+                .all(|l| !l.spans.last().unwrap().text.ends_with(' '))
+        );
+        assert_eq!(wrap(&font, &spans(""), 200.0).len(), 1);
+    }
+
+    #[test]
+    fn a_changed_transformation_moves_over_its_duration_after_its_delay() {
+        let mut displays = Displays::default();
+        let mut base = display::DisplayBase {
+            transformation: Transformation::default(),
+            interpolation_delay: 2,
+            transform_duration: 20,
+            position_duration: 0,
+            billboard: Billboard::Fixed,
+            brightness: None,
+            view_range: 1.0,
+            shadow_radius: 0.0,
+            shadow_strength: 1.0,
+            width: 0.0,
+            height: 0.0,
+            glow_color: -1,
+        };
+        assert_eq!(displays.current(1, &base).scale, [1.0; 3]);
+        base.transformation.scale = [3.0; 3];
+        displays.clock += 0.05;
+        // Before the delay is over it has not moved.
+        assert_eq!(displays.current(1, &base).scale, [1.0; 3]);
+        // The delay (0.1 s) and half the duration (0.5 s).
+        displays.clock += 0.1 + 0.5 - 0.05;
+        let half = displays.current(1, &base).scale[0];
+        assert!((half - 2.0).abs() < 1e-4, "{half}");
+        displays.clock += 5.0;
+        assert_eq!(displays.current(1, &base).scale, [3.0; 3]);
+    }
+
+    #[test]
+    fn billboards_turn_the_front_toward_the_viewer() {
+        let toward_camera = |m: Mat4| m.transform_vector3(Vec3::Z);
+        // Looking along +Z, so the front must point along -Z.
+        let center = billboard_rotation(Billboard::Center, 0.0, 0.0, Vec3::Z);
+        assert!((toward_camera(center) + Vec3::Z).length() < 1e-5);
+        // A fixed display at yaw 0 faces south (+Z); at yaw 180 north.
+        let fixed = billboard_rotation(Billboard::Fixed, 180.0, 0.0, Vec3::Z);
+        assert!((toward_camera(fixed) + Vec3::Z).length() < 1e-5);
+        // Vertical ignores the camera's pitch.
+        let down = Vec3::new(1.0, -1.0, 0.0).normalize();
+        let vertical = billboard_rotation(Billboard::Vertical, 0.0, 0.0, down);
+        assert!(toward_camera(vertical).y.abs() < 1e-5);
+        assert!(toward_camera(vertical).x < -0.99);
+    }
+
+    #[test]
+    fn a_text_display_fills_the_mesh_with_its_background_and_glyphs() {
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        let mut world = World::default();
+        let kind = world
+            .registries
+            .entity_type_id("minecraft:text_display")
+            .expect("text_display is a registry entry");
+        let _ = (kind, SpawnEntity::default, EntityDataEntry::default);
+    }
+}

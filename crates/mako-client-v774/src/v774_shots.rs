@@ -4091,12 +4091,31 @@ fn display_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             .collect()
     };
     let mut out = Vec::new();
-    if let Some(at) = line.find("text:'") {
-        let json = line[at + 6..].split('\'').next().unwrap_or("");
-        if let Ok(value) = serde_json::from_str::<Value>(json) {
+    // text:"plain" or text:{text:"plain",color:"red"} (SNBT, as 1.21.11 commands take it).
+    if let Some(at) = line.find("text:") {
+        let rest = &line[at + 5..];
+        let quoted = |s: &str| -> Option<String> {
+            let inner = s.strip_prefix('"')?;
+            let end = inner.find('"')?;
+            Some(inner[..end].replace("\\n", "\n"))
+        };
+        let value = if let Some(body) = rest.strip_prefix('{') {
+            let plain = body.strip_prefix("text:").and_then(quoted);
+            let color = body.find("color:").and_then(|c| quoted(&body[c + 6..]));
+            plain.map(|plain| {
+                let mut parts = vec![("text".to_string(), Nbt::String(plain))];
+                if let Some(color) = color {
+                    parts.push(("color".to_string(), Nbt::String(color)));
+                }
+                Nbt::Compound(parts)
+            })
+        } else {
+            quoted(rest).map(Nbt::String)
+        };
+        if let Some(value) = value {
             out.push(entry(
                 d::META_TEXT,
-                EntityDataValue::Component(Box::new(component(&value))),
+                EntityDataValue::Component(Box::new(value)),
             ));
         }
     }
