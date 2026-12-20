@@ -1252,7 +1252,11 @@ mod tests {
         assert_eq!(parse_frame_order(br#"{"animation":{}}"#), None);
         let mut rgba = vec![1u8; 4];
         rgba.extend_from_slice(&[2u8; 4]);
-        let image = Image { width: 1, height: 2, rgba };
+        let image = Image {
+            width: 1,
+            height: 2,
+            rgba,
+        };
         let flipped = reorder_frames(&image, &order).unwrap();
         assert_eq!(flipped.rgba, [2, 2, 2, 2, 1, 1, 1, 1]);
         assert!(reorder_frames(&image, &[2]).is_none());
