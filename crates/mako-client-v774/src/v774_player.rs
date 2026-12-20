@@ -1423,6 +1423,18 @@ impl LocalPlayer {
         self.hand_motion.off_frame(self.tick_fraction())
     }
 
+    /// How far a drawn bow narrows the field of view: 1 at no draw, 0.85 at a full draw (20
+    /// ticks), with the square of the draw time in between. Measured on the real client's
+    /// frames (`1.21.11-shots-use` `bowd`): the picture scales by 1.024, 1.040, 1.087, 1.156 and
+    /// 1.216 at 7, 9, 13, 17 and 21 ticks of draw.
+    pub fn bow_fov_scale(&self) -> f32 {
+        if !self.item_user.is_using() || !matches!(self.active_use().action, UseAction::Bow) {
+            return 1.0;
+        }
+        let progress = ((self.item_user.use_ticks() as f32 + self.tick_fraction()) / 20.0).min(1.0);
+        1.0 - 0.15 * progress * progress
+    }
+
     /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
     /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
     /// uses (a bow, a spyglass) have no pose of their own yet.
