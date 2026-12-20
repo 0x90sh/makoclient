@@ -1,0 +1,318 @@
+{
+ "name": "compass_yaw",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:clock",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:compass",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:recovery_compass",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "gamerule doDaylightCycle false",
+    "time set noon",
+    "setworldspawn 0 4 20"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "tp @p 0.5 4 0.5 -180 0"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "tp @p 0.5 4 0.5 -165 0"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "tp @p 0.5 4 0.5 -150 0"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "tp @p 0.5 4 0.5 -135 0"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "tp @p 0.5 4 0.5 -120 0"
+   ]
+  },
+  {
+   "tick": 302,
+   "commands": [
+    "tp @p 0.5 4 0.5 -105 0"
+   ]
+  },
+  {
+   "tick": 362,
+   "commands": [
+    "tp @p 0.5 4 0.5 -90 0"
+   ]
+  },
+  {
+   "tick": 422,
+   "commands": [
+    "tp @p 0.5 4 0.5 -75 0"
+   ]
+  },
+  {
+   "tick": 482,
+   "commands": [
+    "tp @p 0.5 4 0.5 -60 0"
+   ]
+  },
+  {
+   "tick": 542,
+   "commands": [
+    "tp @p 0.5 4 0.5 -45 0"
+   ]
+  },
+  {
+   "tick": 602,
+   "commands": [
+    "tp @p 0.5 4 0.5 -30 0"
+   ]
+  },
+  {
+   "tick": 662,
+   "commands": [
+    "tp @p 0.5 4 0.5 -15 0"
+   ]
+  },
+  {
+   "tick": 722,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 782,
+   "commands": [
+    "tp @p 0.5 4 0.5 15 0"
+   ]
+  },
+  {
+   "tick": 842,
+   "commands": [
+    "tp @p 0.5 4 0.5 30 0"
+   ]
+  },
+  {
+   "tick": 902,
+   "commands": [
+    "tp @p 0.5 4 0.5 45 0"
+   ]
+  },
+  {
+   "tick": 962,
+   "commands": [
+    "tp @p 0.5 4 0.5 60 0"
+   ]
+  },
+  {
+   "tick": 1022,
+   "commands": [
+    "tp @p 0.5 4 0.5 75 0"
+   ]
+  },
+  {
+   "tick": 1082,
+   "commands": [
+    "tp @p 0.5 4 0.5 90 0"
+   ]
+  },
+  {
+   "tick": 1142,
+   "commands": [
+    "tp @p 0.5 4 0.5 105 0"
+   ]
+  },
+  {
+   "tick": 1202,
+   "commands": [
+    "tp @p 0.5 4 0.5 120 0"
+   ]
+  },
+  {
+   "tick": 1262,
+   "commands": [
+    "tp @p 0.5 4 0.5 135 0"
+   ]
+  },
+  {
+   "tick": 1322,
+   "commands": [
+    "tp @p 0.5 4 0.5 150 0"
+   ]
+  },
+  {
+   "tick": 1382,
+   "commands": [
+    "tp @p 0.5 4 0.5 165 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y000"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y015"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y030"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y045"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y060"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y075"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y090"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y105"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y120"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y135"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y150"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y165"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y180"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y195"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y210"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y225"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y240"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y255"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y270"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y285"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y300"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y315"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y330"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "y345"
+  }
+ ]
+}
