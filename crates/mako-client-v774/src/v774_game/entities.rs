@@ -2813,6 +2813,29 @@ mod tests {
     }
 
     #[test]
+    fn the_scale_attribute_scales_the_model_within_its_range() {
+        let mut store = mako_world_v774::EntityStore::new();
+        store.spawn(&spawn(1, 1, 0, 0.0, 0.0, 0.0));
+        let mut client = EntitiesV774Client::default();
+        let scale = |client: &EntitiesV774Client, store: &mako_world_v774::EntityStore| {
+            client.attribute_scale(store.get(1).unwrap())
+        };
+        assert_eq!(scale(&client, &store), 1.0, "no attribute known");
+        client.set_scale_attribute(Some(25));
+        assert_eq!(scale(&client, &store), 1.0, "none set on the entity");
+        for (base, wanted) in [(3.0, 3.0), (0.0, 0.0625), (100.0, 16.0), (f64::NAN, 1.0)] {
+            store.get_mut(1).unwrap().attributes.insert(
+                25,
+                mako_world_v774::AttributeInstance {
+                    base,
+                    modifiers: Default::default(),
+                },
+            );
+            assert_eq!(scale(&client, &store), wanted, "{base}");
+        }
+    }
+
+    #[test]
     fn skin_properties_are_decoded_once_and_again_when_they_change() {
         let mut skins = SkinProperties::default();
         let classic = textures_property(
