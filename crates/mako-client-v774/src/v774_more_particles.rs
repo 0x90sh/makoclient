@@ -209,6 +209,9 @@ pub fn fixed_item(id: i32) -> Option<&'static str> {
 pub struct ItemTexture {
     pub solid: [f32; 4],
     pub quarters: [[f32; 3]; 4],
+    /// Sheet UV rectangles of the four quarters of the item's icon, when it has a texture cell:
+    /// the particle then shows that quarter's texels instead of its average colour.
+    pub texels: Option<[[f32; 4]; 4]>,
 }
 
 /// A random kick: each axis uniform in `-0.4 * scale ..= 0.4 * scale`.
@@ -746,7 +749,14 @@ pub fn make(
             };
             p.scale = base_scale(rng) * 0.5;
             p.max_age = (4.0 / (rng.unit() * 0.9 + 0.1)) as i32;
-            p.colour = texture.quarters[rng.below(4) as usize];
+            let quarter = rng.below(4) as usize;
+            p.colour = texture.quarters[quarter];
+            if let Some(texels) = texture.texels {
+                p.sprite = Sprite::Item {
+                    rect: texels[quarter],
+                };
+                p.colour = [1.0; 3];
+            }
             p.gravity = 1.0;
             p
         }

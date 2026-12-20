@@ -56,7 +56,9 @@ pub struct Wanted {
 
 fn biome_track(name: &str) -> Option<&'static str> {
     Some(match name {
-        "forest" | "birch_forest" | "old_growth_birch_forest" => "music.overworld.forest",
+        "forest" | "birch_forest" | "old_growth_birch_forest" | "dark_forest" => {
+            "music.overworld.forest"
+        }
         "flower_forest" => "music.overworld.flower_forest",
         "old_growth_pine_taiga" | "old_growth_spruce_taiga" => "music.overworld.old_growth_taiga",
         "swamp" | "mangrove_swamp" => "music.overworld.swamp",
