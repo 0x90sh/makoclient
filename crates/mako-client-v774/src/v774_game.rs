@@ -3306,7 +3306,20 @@ impl Game {
     fn update_view(&mut self) {
         self.view_cam = self.camera;
         self.view_in_water = self.local.eyes_in_water();
+        let sleeping = if self.local.physics().pose == mako_physics_v774::pose::Pose::Sleeping {
+            let feet = self.local.position();
+            crate::v774_view::bed_facing_yaw(
+                &WorldCollider::new(&self.world, &self.assets.registry),
+                feet,
+            )
+        } else {
+            None
+        };
         if self.perspective.is_first() || !self.in_world_view() {
+            if let Some(bed) = sleeping {
+                self.view_cam.yaw = (-bed).to_radians();
+                self.view_cam.pitch = 0.0;
+            }
             return;
         }
         let collider = crate::v774_view::CameraWorld(
@@ -3317,8 +3330,12 @@ impl Game {
             self.perspective,
             &collider,
             eye.to_array(),
-            self.local.yaw(),
-            self.local.pitch(),
+            sleeping.unwrap_or(self.local.yaw()),
+            if sleeping.is_some() {
+                0.0
+            } else {
+                self.local.pitch()
+            },
             &mut self.view_boxes,
         );
         self.view_cam.set_eye(DVec3::from_array(view.eye));
