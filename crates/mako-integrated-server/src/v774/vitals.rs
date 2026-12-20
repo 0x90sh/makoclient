@@ -150,7 +150,7 @@ impl Vitals {
         self.exhaustion += amount;
     }
 
-    fn damage(&mut self, amount: f32) -> VitalsChange {
+    pub fn damage(&mut self, amount: f32) -> VitalsChange {
         if self.dead || amount <= 0.0 {
             return VitalsChange::NONE;
         }
