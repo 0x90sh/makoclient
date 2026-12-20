@@ -44,6 +44,8 @@ REGIONS = {
     "loom patterns": (366, 96, 150, 122),
     "loom banner": (528, 86, 48, 88),
     "loom inputs": (262, 100, 100, 110),
+    "banner slot icon": (276, 126, 32, 32),
+    "banner result icon": (536, 188, 32, 32),
     "hearts+armour": (245, 372, 200, 50),
     "food+air": (445, 372, 164, 50),
     "mount hearts": (520, 358, 89, 58),
@@ -117,6 +119,8 @@ REGIONS = {
     "links header": (300, 0, 260, 66),
     "links list": (110, 62, 650, 350),
     "links back": (220, 420, 420, 50),
+    "links note text": (40, 125, 770, 175),
+    "links note buttons": (110, 335, 630, 55),
     "pause title": (360, 70, 140, 36),
     # Text-free boxes of the same size in the same frame, the noise baseline of the title boxes
     # (blurred world and darkening only).
@@ -126,6 +130,11 @@ REGIONS = {
     "menu list": (0, 40, 854, 380),
     "menu footer": (0, 420, 854, 60),
     "chat rows": (0, 230, 700, 190),
+    # The open chat's input strip (scenarios/1.21.11-shots-menus2) and the world beside it as the baseline.
+    "chat input": (0, 450, 244, 30),
+    "chat input wide": (0, 450, 854, 30),
+    "chat input baseline": (620, 300, 234, 30),
+    "chat sent rows": (0, 330, 700, 80),
     # The "Loading terrain..." line of a dimension change (scenarios 1.21.11-dimension*).
     "loading text": (330, 135, 190, 30),
     # 1.8.9 world frames (854x480, GUI scale 2): the crosshair area, the world without the HUD
@@ -339,6 +348,23 @@ for _n in ("breeze_close-t00", "breeze_close-t05"):
     ENTITY_BOXES[_n] = {"breeze": (330, 230, 230, 190), "wind rings": (340, 270, 190, 140), "stone baseline": (0, 300, 200, 60)}
 for _n in ("creaking_front-t00", "creaking_side-t00"):
     ENTITY_BOXES[_n] = {"creaking": (330, 120, 230, 320), "stone baseline": (0, 300, 200, 60)}
+# Plain backgrounds (scenarios/1.21.11-shots-mobs-white and -mobs-black: white or black concrete floor and wall).
+for _n in ("creaking_front-t00", "creaking_side-t00", "creaking_back-t00"):
+    ENTITY_BOXES[_n] = {"creaking": (330, 60, 230, 250), "background": (0, 200, 150, 60)}
+for _n in ("guardian_front-t05", "guardian_front-t12", "guardian_back-t05", "guardian_back-t12"):
+    ENTITY_BOXES[_n] = {"guardian": (340, 90, 200, 220), "background": (0, 200, 150, 60)}
+for _n in ("vex_front-t05", "vex_front-t12"):
+    ENTITY_BOXES[_n] = {"vex": (335, 290, 190, 100), "background": (0, 200, 150, 60)}
+for _n in ("breeze_front-t05", "breeze_front-t12"):
+    ENTITY_BOXES[_n] = {"breeze": (350, 170, 160, 190), "background": (0, 200, 150, 60)}
+# Burning entities (scenarios/1.21.11-shots-fire).
+ENTITY_BOXES["01_burning-a"] = {"cow": (73, 120, 125, 165), "pig": (240, 147, 95, 150), "zombie": (527, 87, 100, 210),
+                                "skeleton": (688, 100, 62, 175), "sky baseline": (0, 20, 300, 80)}
+ENTITY_BOXES["02_baby-a"] = {"baby pig": (245, 205, 85, 95), "zombie": (385, 70, 95, 230), "baby zombie": (535, 185, 60, 110),
+                             "sky baseline": (0, 20, 300, 80)}
+ENTITY_BOXES["03_more-a"] = {"enderman": (173, 27, 85, 270), "sheep": (354, 154, 48, 100), "creeper": (400, 113, 56, 181),
+                             "villager": (491, 120, 52, 134), "spider": (574, 53, 155, 247), "sky baseline": (0, 20, 300, 80)}
+
 ENTITY_BOXES["pillager_crossbow-t00"] = {"pillagers": (150, 130, 530, 170), "stone baseline": (0, 330, 200, 80)}
 
 # Passive and neutral mobs (scenarios/1.21.11-shots-passive): groups of mobs in a row facing the camera (front),
@@ -581,15 +607,16 @@ FOCUS.update({
     "e03_seed_1-shot": ["enchant offers", "enchant baseline"],
     "e04_seed_77777-shot": ["enchant offers", "enchant baseline"],
     "map_cartography-cartography": ["furnace panel", "cartography preview", "cartography arrow", "chest baseline"],
-    "lm10_banner_dye-lm10_banner_dye": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
-    "lm11_banner_only-lm11_banner_only": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
-    "lm12_empty-lm12_empty": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
-    "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
-    "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "chest baseline"],
+    "lm10_banner_dye-lm10_banner_dye": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
+    "lm11_banner_only-lm11_banner_only": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
+    "lm12_empty-lm12_empty": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
+    "lm13_pick-lm13_pick": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
+    "lm14_pattern_item-lm14_pattern_item": ["loom patterns", "loom banner", "loom inputs", "banner slot icon", "banner result icon", "chest baseline"],
     "fb10_furnace_closed-fb10_furnace_closed": ["furnace panel", "chest baseline"],
     "fb11_furnace_open-fb11_furnace_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb12_blast_open-fb12_blast_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "fb13_smoker_open-fb13_smoker_open": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
+    "fb14_furnace_place-fb14_furnace_place": ["furnace book", "furnace book grid", "furnace panel", "chest baseline"],
     "map_tooltip_unlocked-tip": ["chest panel", "map tooltip", "chest baseline"],
     "map_tooltip_unlocked_scale2-tip": ["chest panel", "map tooltip", "chest baseline"],
     "sm10_netherite_chest-sm10_netherite_chest": ["smithing stand", "furnace panel", "chest baseline"],
@@ -647,11 +674,19 @@ for _shot in ("open", "ghost", "tab_equipment", "craftable", "placed", "page2"):
 FOCUS["server_links-pause"] = ["pause buttons"]
 FOCUS["server_links-screen"] = ["links header", "links list", "links back"]
 FOCUS["server_links-confirm"] = ["dialog"]
+FOCUS["server_links_info-info"] = ["links note text", "links note buttons"]
 for _m in ("base", "early", "late"):
     FOCUS[f"chat_delay-{_m}"] = ["chat rows"]
 for _s in ("chat_scale", "chat_look", "chat_size", "chat_default"):
     for _m in ("closed", "open"):
         FOCUS[f"{_s}-{_m}"] = ["chat rows"]
+for _m in ("empty", "typed", "long"):
+    FOCUS[f"chat_input-{_m}"] = ["chat input wide", "chat input baseline"]
+for _m in ("a012", "a150", "a170", "a180", "a184", "a188", "a192", "a196", "a200"):
+    FOCUS[f"chat_fade-{_m}"] = ["chat rows"]
+FOCUS["chat_send-typed"] = ["chat input wide", "chat input baseline"]
+FOCUS["chat_send-sent"] = ["chat sent rows", "chat rows"]
+FOCUS["chat_command-sent"] = ["chat rows"]
 for _m in ("a", "b"):
     FOCUS[f"players-{_m}"] = ["mobs"]
 # 1.21.11 off hand, use poses and the F5 views (scenarios/1.21.11-shots-view).

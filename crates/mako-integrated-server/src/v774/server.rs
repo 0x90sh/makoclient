@@ -124,6 +124,15 @@ impl Drop for LocalConnection {
     }
 }
 
+/// The averaged time one server tick took, in microseconds, of the last integrated server that ran
+/// (the debug screen's `Integrated server @ x/50.0 ms`).
+static TICK_MICROS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How long a tick of the integrated server takes, averaged over the last 50 or so, in ms.
+pub fn tick_millis() -> f32 {
+    TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+}
+
 pub struct LocalServer {
     inbox: Sender<Inbound>,
     next_peer: Arc<AtomicU64>,
@@ -823,6 +832,12 @@ fn thread_main(
         let now = Instant::now();
         if now >= next {
             state.tick();
+            let took = now.elapsed().as_micros().min(u128::from(u32::MAX)) as f32;
+            let average = TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32;
+            TICK_MICROS.store(
+                (average + (took - average) * 0.02) as u32,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             next = if now.saturating_duration_since(next) > Duration::from_millis(250) {
                 now + TICK
             } else {

@@ -322,7 +322,7 @@ switch ($PSCmdlet.ParameterSetName) {
     }
   }
   $source = if ($meta.source) { [string]$meta.source } else { "code" }
-  if ($source -cnotin @("code", "coins", "free")) { throw "source must be code, coins or free." }
+  if ($source -cnotin @("code", "coins", "free", "private")) { throw "source must be code, coins, free or private." }
   $price = $meta.price_coins
   if ($source -eq "coins") {
     if ($null -eq $price -or [long]$price -lt 0 -or [long]$price -gt $MaxPrice) { throw "source coins needs price_coins from 0 to $MaxPrice." }

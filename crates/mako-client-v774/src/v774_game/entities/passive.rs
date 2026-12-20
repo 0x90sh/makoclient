@@ -643,7 +643,7 @@ impl EntitiesV774Client {
             rowing.age = motion.age;
             for (time, paddled) in rowing.time.iter_mut().zip([flag(11), flag(12)]) {
                 *time = if paddled {
-                    *time + ticks * ROW_STEP
+                    *time + ticks * row_step()
                 } else {
                     0.0
                 };
@@ -654,6 +654,7 @@ impl EntitiesV774Client {
                     .motions
                     .sample_yaw(entity.id)
                     .unwrap_or(motion.body_yaw),
+                pitch: motion.pitch,
                 rowing: rowing.time,
                 offset: super::vehicles::display_offset(name, entity),
             }
@@ -746,6 +747,18 @@ impl EntitiesV774Client {
             );
         }
     }
+}
+
+/// The rowing time gained a tick; the dev builds read `MAKO_ROW_STEP` to fit it to real frames.
+fn row_step() -> f32 {
+    #[cfg(feature = "dev")]
+    if let Some(step) = std::env::var("MAKO_ROW_STEP")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        return step;
+    }
+    ROW_STEP
 }
 
 #[cfg(test)]

@@ -49,6 +49,18 @@ pub fn spin(age: f32, phase: f32) -> f32 {
 
 /// A start angle per entity so a pile does not move in step.
 pub fn phase_of(uuid: u128) -> f32 {
+    // The oracle's items start at a random angle: the shot harness fits one with this.
+    #[cfg(feature = "dev")]
+    if let Some(phase) = std::env::var("MAKO_ITEM_PHASE")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        return phase;
+    }
+    #[cfg(feature = "dev")]
+    if (uuid >> 96) & 0xFFFF == 0xFADE {
+        return ((uuid >> 80) & 0xFFFF) as f32 / 65536.0 * std::f32::consts::TAU;
+    }
     let mut x = (uuid as u64) ^ ((uuid >> 64) as u64);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);

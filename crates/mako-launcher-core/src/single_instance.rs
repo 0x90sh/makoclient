@@ -52,7 +52,11 @@ impl Endpoint {
             .take(8)
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        let name = format!("mako-launcher-{tag}");
+        let name = if cfg!(feature = "dev") {
+            format!("mako-launcher-dev-{tag}")
+        } else {
+            format!("mako-launcher-{tag}")
+        };
         if cfg!(any(windows, target_os = "linux")) {
             return Self::Namespaced(name);
         }

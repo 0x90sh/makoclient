@@ -1,0 +1,46 @@
+{
+ "name": "boss_wither",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "early"
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:wither 0.5 4 8 {NoAI:1b,Invulnerable:1b}"
+   ]
+  }
+ ],
+ "received_wire": true
+}

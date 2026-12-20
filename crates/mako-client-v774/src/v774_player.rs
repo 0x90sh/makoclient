@@ -90,6 +90,17 @@ const EFFECT_FLAG_PARTICLES: u8 = 0x02;
 const EFFECT_INFINITE: i32 = -1;
 
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
+/// A bite of food the local player takes: the pieces it throws are made by the game, which knows
+/// the item's colours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EatCrumbs {
+    pub eye: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub count: usize,
+    pub item_id: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiveEffect {
     pub amplifier: i32,
@@ -466,6 +477,7 @@ pub struct LocalPlayer {
     steps: StepTracker,
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
+    eat_crumbs: Vec<EatCrumbs>,
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
@@ -1031,6 +1043,7 @@ impl LocalPlayer {
             steps: StepTracker::new(),
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
+            eat_crumbs: Vec::new(),
             tick_count: 0,
             loading: false,
             placed: Cell::new(None),
@@ -2507,6 +2520,26 @@ impl LocalPlayer {
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
             {
+                if !held.drink {
+                    let eye = self.eye();
+                    let slot = if self.using_offhand {
+                        &self.offhand
+                    } else {
+                        &self.held
+                    };
+                    self.eat_crumbs.push(EatCrumbs {
+                        eye: [eye.x, eye.y, eye.z],
+                        yaw: self.player.yaw,
+                        pitch: self.player.pitch,
+                        // The tick the meal ends throws 16 pieces, every other bite 5.
+                        count: if held_ticks >= held.consume_ticks {
+                            16
+                        } else {
+                            5
+                        },
+                        item_id: slot.item_id,
+                    });
+                }
                 self.motion_sounds.push(MotionSound {
                     kind: MotionKind::Consume { drink: held.drink },
                     at: self.player.position,
@@ -2763,6 +2796,10 @@ impl LocalPlayer {
     /// server's last known state. Returns the cells that changed.
     pub fn acknowledge_block_changes(&mut self, world: &mut World, sequence: i32) -> Vec<[i32; 3]> {
         self.block_predictions.acknowledge(world, sequence)
+    }
+
+    pub fn drain_eat_crumbs(&mut self) -> std::vec::Drain<'_, EatCrumbs> {
+        self.eat_crumbs.drain(..)
     }
 
     pub fn drain_motion_sounds(&mut self) -> std::vec::Drain<'_, MotionSound> {
