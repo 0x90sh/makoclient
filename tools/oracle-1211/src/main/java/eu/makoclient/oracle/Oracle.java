@@ -652,6 +652,7 @@ public final class Oracle {
 	private void takeShot(Minecraft mc, String name) {
 		File own = new File(mc.gameDirectory, "oracle-shots/" + (shotCounter++));
 		pendingShots.put(name, own);
+		new File(own, "screenshots").mkdirs();
 		Screenshot.grab(own, mc.getMainRenderTarget(), message -> { });
 		writeShotState(mc, name);
 		log("screenshot " + name + " at_ms=" + System.currentTimeMillis());
