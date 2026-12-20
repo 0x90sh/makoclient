@@ -44,13 +44,66 @@ struct Layout {
 }
 
 #[derive(Debug)]
-struct State {
+struct Move {
     from: Transformation,
     to: Transformation,
     start: f32,
     duration: f32,
-    layout: Option<Layout>,
     seen: u64,
+}
+
+/// Where each display's transformation is now: a changed target is approached from what was drawn,
+/// after the synched delay, over the synched duration.
+#[derive(Debug, Default)]
+pub struct Interpolator {
+    moves: FxHashMap<i32, Move>,
+    frame: u64,
+    clock: f32,
+}
+
+impl Interpolator {
+    /// Starts a frame `dt` seconds after the last.
+    pub fn advance(&mut self, dt: f32) {
+        self.frame = self.frame.wrapping_add(1);
+        self.clock += dt.max(0.0);
+        if self.moves.len() > MAX_STATES {
+            let frame = self.frame;
+            self.moves.retain(|_, m| m.seen + 1 >= frame);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.moves.clear();
+    }
+
+    /// The transformation display `id` is drawn with this frame.
+    pub fn current(&mut self, id: i32, base: &display::DisplayBase) -> Transformation {
+        let clock = self.clock;
+        let frame = self.frame;
+        let target = base.transformation;
+        let state = self.moves.entry(id).or_insert(Move {
+            from: target,
+            to: target,
+            start: clock,
+            duration: 0.0,
+            seen: frame,
+        });
+        state.seen = frame;
+        let progress = |s: &Move| {
+            if s.duration <= 0.0 {
+                1.0
+            } else {
+                ((clock - s.start) / s.duration).clamp(0.0, 1.0)
+            }
+        };
+        if state.to != target {
+            state.from = blend(&state.from, &state.to, progress(state));
+            state.to = target;
+            state.start = clock + base.interpolation_delay.max(0) as f32 * TICK;
+            state.duration = base.transform_duration.max(0) as f32 * TICK;
+        }
+        blend(&state.from, &state.to, progress(state))
+    }
 }
 
 pub struct DisplayScene<'a> {
@@ -58,24 +111,25 @@ pub struct DisplayScene<'a> {
     pub camera: &'a Camera,
     pub lang: &'a Lang,
     pub dt: f32,
-    pub lighting: mako_render::Lighting,
+    /// Light colour for a sky and a block light level.
+    pub light: &'a dyn Fn(u8, u8) -> [f32; 3],
 }
 
 #[derive(Debug)]
 pub struct Displays {
     font: BitmapFont,
-    states: FxHashMap<i32, State>,
+    layouts: FxHashMap<i32, (Layout, u64)>,
+    motion: Interpolator,
     frame: u64,
-    clock: f32,
 }
 
 impl Default for Displays {
     fn default() -> Self {
         Self {
             font: BitmapFont::from_atlas(&[]),
-            states: FxHashMap::default(),
+            layouts: FxHashMap::default(),
+            motion: Interpolator::default(),
             frame: 0,
-            clock: 0.0,
         }
     }
 }
@@ -216,19 +270,18 @@ fn argb(value: u32) -> [f32; 4] {
 impl Displays {
     pub fn set_font(&mut self, sheet: &mako_assets::Image) {
         self.font = BitmapFont::from_sheet(sheet);
-        for state in self.states.values_mut() {
-            state.layout = None;
-        }
+        self.layouts.clear();
     }
 
     pub fn clear(&mut self) {
-        self.states.clear();
+        self.layouts.clear();
+        self.motion.clear();
     }
 
     /// Adds this frame's displays to `mesh` (which the name tags cleared).
     pub fn fill(&mut self, scene: &DisplayScene<'_>, mesh: &mut EntityMesh) {
         self.frame = self.frame.wrapping_add(1);
-        self.clock += scene.dt.max(0.0);
+        self.motion.advance(scene.dt);
         let world = scene.world;
         let camera = scene.camera;
         let eye = camera.eye();
@@ -248,7 +301,7 @@ impl Displays {
             if position.distance_squared(eye) >= range * range {
                 continue;
             }
-            let current = self.current(entity.id, &base);
+            let current = self.motion.current(entity.id, &base);
             if kind != Kind::Text {
                 continue;
             }
@@ -256,28 +309,27 @@ impl Displays {
                 continue;
             };
             let style = display::text_style(entity);
-            let Some(state) = self.states.get_mut(&entity.id) else {
-                continue;
-            };
-            let stale = state
-                .layout
-                .as_ref()
-                .is_none_or(|l| &l.text != text || l.line_width != style.line_width);
+            let stale = self
+                .layouts
+                .get(&entity.id)
+                .is_none_or(|(l, _)| &l.text != text || l.line_width != style.line_width);
             if stale {
                 let flat = flatten(text, scene.lang);
                 let spans = spans_of(flat);
                 let lines = wrap(&self.font, &spans, style.line_width.max(1) as f32);
                 let width = lines.iter().map(|l| l.width).fold(0.0, f32::max);
-                state.layout = Some(Layout {
+                let layout = Layout {
                     text: text.clone(),
                     line_width: style.line_width,
                     lines,
                     width,
-                });
+                };
+                self.layouts.insert(entity.id, (layout, self.frame));
             }
-            let Some(layout) = state.layout.as_ref() else {
+            let Some((layout, seen)) = self.layouts.get_mut(&entity.id) else {
                 continue;
             };
+            *seen = self.frame;
             let relative = (position - origin).as_vec3();
             let height = layout.lines.len() as f32 * LINE_HEIGHT;
             let m = Mat4::from_translation(relative)
@@ -286,7 +338,7 @@ impl Displays {
                 * Mat4::from_scale(Vec3::splat(TEXT_SCALE))
                 * Mat4::from_translation(Vec3::new(0.0, height, 0.0));
             let light = match base.brightness {
-                Some((block, sky)) => scene.lighting.light(sky, block),
+                Some((block, sky)) => (scene.light)(sky, block),
                 None => {
                     let cell = |v: f64| v.floor() as i32;
                     let (x, y, z) = (
@@ -296,7 +348,7 @@ impl Displays {
                     );
                     let sky = world.sky_light(x, y, z).unwrap_or(15);
                     let block = world.block_light(x, y, z).unwrap_or(0);
-                    scene.lighting.light(sky, block)
+                    (scene.light)(sky, block)
                 }
             };
             let alpha = if style.opacity <= 3 {
@@ -343,41 +395,10 @@ impl Displays {
                 );
             }
         }
-        if self.states.len() > MAX_STATES {
+        if self.layouts.len() > MAX_STATES {
             let frame = self.frame;
-            self.states.retain(|_, s| s.seen == frame);
+            self.layouts.retain(|_, (_, seen)| *seen == frame);
         }
-    }
-
-    /// The transformation the display is drawn with this frame. When the synched target changed,
-    /// the move starts from what was drawn, after the delay, over the duration.
-    fn current(&mut self, id: i32, base: &display::DisplayBase) -> Transformation {
-        let clock = self.clock;
-        let frame = self.frame;
-        let target = base.transformation;
-        let state = self.states.entry(id).or_insert(State {
-            from: target,
-            to: target,
-            start: clock,
-            duration: 0.0,
-            layout: None,
-            seen: frame,
-        });
-        state.seen = frame;
-        let progress = |s: &State| {
-            if s.duration <= 0.0 {
-                1.0
-            } else {
-                ((clock - s.start) / s.duration).clamp(0.0, 1.0)
-            }
-        };
-        if state.to != target {
-            state.from = blend(&state.from, &state.to, progress(state));
-            state.to = target;
-            state.start = clock + base.interpolation_delay.max(0) as f32 * TICK;
-            state.duration = base.transform_duration.max(0) as f32 * TICK;
-        }
-        blend(&state.from, &state.to, progress(state))
     }
 }
 
@@ -410,7 +431,7 @@ mod tests {
 
     #[test]
     fn a_changed_transformation_moves_over_its_duration_after_its_delay() {
-        let mut displays = Displays::default();
+        let mut displays = Interpolator::default();
         let mut base = display::DisplayBase {
             transformation: Transformation::default(),
             interpolation_delay: 2,
@@ -427,14 +448,14 @@ mod tests {
         };
         assert_eq!(displays.current(1, &base).scale, [1.0; 3]);
         base.transformation.scale = [3.0; 3];
-        displays.clock += 0.05;
+        displays.advance(0.05);
         // Before the delay is over it has not moved.
         assert_eq!(displays.current(1, &base).scale, [1.0; 3]);
         // The delay (0.1 s) and half the duration (0.5 s).
-        displays.clock += 0.1 + 0.5 - 0.05;
+        displays.advance(0.1 + 0.5);
         let half = displays.current(1, &base).scale[0];
         assert!((half - 2.0).abs() < 1e-4, "{half}");
-        displays.clock += 5.0;
+        displays.advance(5.0);
         assert_eq!(displays.current(1, &base).scale, [3.0; 3]);
     }
 
@@ -456,13 +477,66 @@ mod tests {
 
     #[test]
     fn a_text_display_fills_the_mesh_with_its_background_and_glyphs() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::entities::LpVec3;
         use mako_protocol::v774::entities::clientbound::SpawnEntity;
-        use mako_protocol::v774::metadata::EntityDataEntry;
-        let mut world = World::default();
-        let kind = world
-            .registries
-            .entity_type_id("minecraft:text_display")
-            .expect("text_display is a registry entry");
-        let _ = (kind, SpawnEntity::default, EntityDataEntry::default);
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let registries = vec![Registry {
+            id: "minecraft:entity_type".into(),
+            entries: vec![RegistryEntry {
+                id: "minecraft:text_display".into(),
+                data: None,
+            }],
+        }];
+        world.registries = mako_world_v774::RegistryLookups::from_registries(&registries, &[])
+            .expect("valid registry");
+        world.entities.spawn(&SpawnEntity {
+            entity_id: 7,
+            uuid: 7,
+            kind: 0,
+            position: [0.0, 64.0, 5.0],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), 0.0, 0.0);
+        let lang = Lang::new();
+        let light = |_: u8, _: u8| [1.0; 3];
+        let mut displays = Displays::default();
+        let scene = || DisplayScene {
+            world: &world,
+            camera: &camera,
+            lang: &lang,
+            dt: 0.0,
+            light: &light,
+        };
+        let mut mesh = EntityMesh::default();
+        // No text yet: nothing to draw.
+        displays.fill(&scene(), &mut mesh);
+        assert!(mesh.is_empty());
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: 7,
+            entries: vec![EntityDataEntry {
+                index: display::META_TEXT,
+                value: EntityDataValue::Component(Box::new(Nbt::String("Hi".into()))),
+            }],
+        });
+        displays.fill(&scene(), &mut mesh);
+        assert!(!mesh.is_empty());
+        // Beyond view range 1 (64 blocks) it is gone.
+        world.entities.apply_metadata(&SetEntityData {
+            entity_id: 7,
+            entries: vec![EntityDataEntry {
+                index: display::META_VIEW_RANGE,
+                value: EntityDataValue::Float(0.01),
+            }],
+        });
+        mesh.clear();
+        displays.fill(&scene(), &mut mesh);
+        assert!(mesh.is_empty());
     }
 }

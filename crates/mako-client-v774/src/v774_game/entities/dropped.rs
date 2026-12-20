@@ -9,6 +9,7 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hand::{display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
@@ -121,6 +122,8 @@ pub struct DroppedItems {
     frame: u64,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
+    /// Scratch for the `state:<id>` key of a block display.
+    key: String,
 }
 
 impl DroppedItems {
@@ -176,7 +179,64 @@ impl DroppedItems {
             if let Some(name) = item {
                 self.ensure(name, bake);
             }
+            match display::kind_of(kind) {
+                Some(display::Kind::Item) => {
+                    if let Some((stack, _)) = display::item(entity)
+                        && let Some(name) = world.item_name(stack.item_id)
+                    {
+                        self.ensure(name, bake);
+                    }
+                }
+                Some(display::Kind::Block) => {
+                    if let Some(state) = display::block_state(entity) {
+                        let key = self.state_key(state);
+                        self.ensure(&key, bake);
+                        self.key = key;
+                    }
+                }
+                _ => {}
+            }
         }
+    }
+
+    /// The `state:<id>` key of a block, built in the scratch string (taken: give it back).
+    fn state_key(&mut self, state: i32) -> String {
+        use std::fmt::Write;
+        let mut key = std::mem::take(&mut self.key);
+        key.clear();
+        let _ = write!(key, "{}{state}", super::vehicles::STATE_PREFIX);
+        key
+    }
+
+    /// Draws a block display's model: the block's 1x1x1 model under `pose`.
+    pub fn draw_state(
+        &mut self,
+        state: i32,
+        pose: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let key = self.state_key(state);
+        self.draw_sprite(&key, pose, brightness, mesh);
+        self.key = key;
+    }
+
+    /// Draws an item display's model, centred on `pose`, with the item's transform for the display
+    /// `context` (0 none, 1 and 2 third person left and right hand, 3 and 4 first person, 5 head,
+    /// 6 gui, 7 ground, 8 fixed).
+    pub fn draw_display_item(
+        &mut self,
+        name: &str,
+        context: u8,
+        pose: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(Some(sprite)) = self.baked.get(name) else {
+            return;
+        };
+        let matrix = pose * context_matrix(&sprite.model, context);
+        self.draw_sprite(name, matrix, brightness, mesh);
     }
 
     pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
@@ -313,6 +373,32 @@ impl DroppedItems {
             );
         }
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+    }
+}
+
+/// The model's transform in a display `context`, from the Minecraft Wiki's model page: the hand
+/// contexts use the model's own display entries; the others the defaults of the `generated` item
+/// parent (flat items) or the `block` parent (cubes). The result takes the model's 0..1 space to
+/// one centred on the origin.
+fn context_matrix(model: &mako_assets::HeldModel, context: u8) -> Mat4 {
+    let centre = Mat4::from_translation(Vec3::splat(-0.5));
+    let part = |rotation: [f32; 3], translation: [f32; 3], scale: f32| {
+        display_matrix(&mako_assets::ItemDisplay {
+            rotation,
+            translation: translation.map(|v| v / 16.0),
+            scale: [scale; 3],
+        })
+    };
+    match (context, model.block) {
+        (1 | 2, _) => display_matrix(&model.third_person),
+        (3 | 4, _) => display_matrix(&model.first_person),
+        (5, false) => part([0.0, 180.0, 0.0], [0.0, 13.0, 7.0], 1.0),
+        (6, true) => part([30.0, 225.0, 0.0], [0.0; 3], 0.625),
+        (7, false) => part([0.0; 3], [0.0, 2.0, 0.0], 0.5),
+        (7, true) => part([0.0; 3], [0.0, 3.0, 0.0], 0.25),
+        (8, false) => part([0.0, 180.0, 0.0], [0.0; 3], 0.5),
+        (8, true) => part([0.0; 3], [0.0; 3], 0.5),
+        _ => centre,
     }
 }
 

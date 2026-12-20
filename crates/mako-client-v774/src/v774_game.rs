@@ -3536,12 +3536,13 @@ impl Game {
                     lang: self.chat.lang(),
                 };
                 self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                let lighting = gfx.renderer.world().lighting();
                 let displays = DisplayScene {
                     world: &self.world,
                     camera: &self.view_cam,
                     lang: self.chat.lang(),
                     dt,
-                    lighting: gfx.renderer.world().lighting(),
+                    light: &|sky, block| lighting.light(sky, block),
                 };
                 self.displays.fill(&displays, gfx.renderer.entities_mut());
             }
