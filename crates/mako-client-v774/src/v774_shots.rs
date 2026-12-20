@@ -321,6 +321,13 @@ enum ScreenEvent {
     /// `harness_player_chat`: the hex of the real server's Player Chat packet body (the echo of a line
     /// the real client sent), decoded and shown like any other chat packet.
     PlayerChat(String),
+    /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
+    PackOffer {
+        forced: bool,
+        prompt: Option<String>,
+    },
+    /// `harness_statistics`: the Award Statistics answer of a fresh player (no entries).
+    Statistics,
 }
 
 struct Start {
@@ -815,6 +822,21 @@ impl Shots {
                 screens.push(ScreenEvent::ServerLinks(
                     event["harness_server_links"].clone(),
                 ));
+            }
+            if event["harness_statistics"].as_bool() == Some(true) {
+                screens.push(ScreenEvent::Statistics);
+            }
+            if let Some(offer) = event["harness_pack_offer"].as_object() {
+                screens.push(ScreenEvent::PackOffer {
+                    forced: offer
+                        .get("forced")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    prompt: offer
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                });
             }
             if let Some(wire) = event["harness_player_chat"].as_str() {
                 screens.push(ScreenEvent::PlayerChat(wire.to_string()));
@@ -2040,6 +2062,25 @@ impl Shots {
                 vec![PlayEvent::ServerLinks(Box::new(screens_cb::ServerLinks {
                     links,
                 }))]
+            }
+            ScreenEvent::Statistics => vec![PlayEvent::Statistics(
+                mako_protocol::v774::hud::clientbound::Statistics {
+                    entries: Vec::new(),
+                },
+            )],
+            ScreenEvent::PackOffer { forced, prompt } => {
+                let prompt = prompt.map(mako_protocol::v774::nbt::Nbt::String);
+                vec![PlayEvent::ResourcePackPush(Box::new(
+                    mako_protocol::v774::play::clientbound::ResourcePackPush(
+                        mako_protocol::v774::configuration::clientbound::AddResourcePack {
+                            uuid: 1,
+                            url: "http://127.0.0.1:9/pack.zip".into(),
+                            hash: String::new(),
+                            forced,
+                            prompt,
+                        },
+                    ),
+                ))]
             }
             ScreenEvent::PlayerChat(wire) => {
                 let bytes: Vec<u8> = (0..wire.len())
