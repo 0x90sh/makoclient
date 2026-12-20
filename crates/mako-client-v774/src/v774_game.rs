@@ -783,7 +783,7 @@ impl Game {
     /// in `resumed`.
     fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
         #[allow(unused_mut)]
-        let mut options = GameOptions::load(crate::wheel::options_path().as_deref());
+        let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
         #[cfg(feature = "dev")]
         let shots = match crate::v774_shots::Shots::from_env() {
             Ok(Some(mut shots)) => {
@@ -1020,7 +1020,7 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
 pub fn connect_saved(target: &Target) -> Result<Net> {
     connect(
         target,
-        &GameOptions::load(crate::wheel::options_path().as_deref()),
+        &GameOptions::load_modern(crate::wheel::options_path().as_deref()),
     )
 }
 
@@ -1045,7 +1045,7 @@ fn particle_seed() -> u64 {
 
 pub fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
-    let options = GameOptions::load(crate::wheel::options_path().as_deref());
+    let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
     let stamp = v774_packs::Stamp::now(&options);
     let packs = v774_packs::full_stack(&dir, &options);
     load_assets_with(&dir, packs, stamp)
