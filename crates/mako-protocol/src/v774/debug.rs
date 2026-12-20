@@ -34,6 +34,16 @@ fn write_pos(out: &mut Vec<u8>, p: BlockPos) {
     write_i64(out, p.to_packed());
 }
 
+fn put_pos(out: &mut Vec<u8>, p: BlockPos) -> Result<()> {
+    write_pos(out, p);
+    Ok(())
+}
+
+fn put_var(out: &mut Vec<u8>, v: i32) -> Result<()> {
+    write_var_int(out, v);
+    Ok(())
+}
+
 fn read_opt<T>(r: &mut &[u8], f: impl FnOnce(&mut &[u8]) -> Result<T>) -> Result<Option<T>> {
     if read_bool(r)? {
         f(r).map(Some)
@@ -338,10 +348,10 @@ impl DebugData {
         match self {
             Self::DedicatedServerTickTime | Self::VillageSection => {}
             Self::Bee(b) => {
-                write_opt(out, &b.hive, |o, p| Ok(write_pos(o, *p)))?;
-                write_opt(out, &b.flower, |o, p| Ok(write_pos(o, *p)))?;
+                write_opt(out, &b.hive, |o, p| put_pos(o, *p))?;
+                write_opt(out, &b.flower, |o, p| put_pos(o, *p))?;
                 write_var_int(out, b.travel_ticks);
-                write_list(out, &b.blacklisted_hives, |o, p| Ok(write_pos(o, *p)))?;
+                write_list(out, &b.blacklisted_hives, |o, p| put_pos(o, *p))?;
             }
             Self::VillagerBrain(v) => {
                 write_string(out, &v.name, MAX_DEBUG_NAME_CHARS)?;
@@ -356,15 +366,15 @@ impl DebugData {
                 write_strings(out, &v.behaviors)?;
                 write_strings(out, &v.memories)?;
                 write_strings(out, &v.gossips)?;
-                write_list(out, &v.pois, |o, p| Ok(write_pos(o, *p)))?;
-                write_list(out, &v.potential_pois, |o, p| Ok(write_pos(o, *p)))?;
+                write_list(out, &v.pois, |o, p| put_pos(o, *p))?;
+                write_list(out, &v.potential_pois, |o, p| put_pos(o, *p))?;
             }
             Self::Breeze {
                 attack_target,
                 jump_target,
             } => {
-                write_opt(out, attack_target, |o, v| Ok(write_var_int(o, *v)))?;
-                write_opt(out, jump_target, |o, p| Ok(write_pos(o, *p)))?;
+                write_opt(out, attack_target, |o, v| put_var(o, *v))?;
+                write_opt(out, jump_target, |o, p| put_pos(o, *p))?;
             }
             Self::GoalSelector {
                 priority,
@@ -410,7 +420,7 @@ impl DebugData {
                 write_var_int(out, *poi_type);
                 write_var_int(out, *free_tickets);
             }
-            Self::Raid(v) => write_list(out, v, |o, p| Ok(write_pos(o, *p)))?,
+            Self::Raid(v) => write_list(out, v, |o, p| put_pos(o, *p))?,
             Self::Structure(v) => write_list(out, v, |o, s| {
                 write_pos(o, s.min);
                 write_pos(o, s.max);
