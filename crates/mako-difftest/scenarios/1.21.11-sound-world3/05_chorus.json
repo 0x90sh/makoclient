@@ -24,38 +24,38 @@
   },
   {
    "from": [
-    0,
-    4,
+    -8,
+    3,
     4
    ],
    "to": [
-    0,
-    4,
-    4
+    8,
+    3,
+    12
    ],
-   "state": "minecraft:sculk_shrieker[can_summon=true]"
+   "state": "minecraft:end_stone"
   }
  ],
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
- "name": "shrieker",
+ "name": "chorus",
  "events": [
   {
-   "tick": 1,
+   "tick": 2,
    "commands": [
-    "gamemode survival @p",
-    "effect give @p minecraft:resistance 1000000 4 true",
-    "effect give @p minecraft:regeneration 1000000 4 true",
-    "difficulty hard"
+    "gamerule random_tick_speed 3000",
+    "setblock 0 4 8 minecraft:chorus_flower[age=0]",
+    "setblock 4 4 8 minecraft:chorus_flower[age=5]"
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 120,
+   "ticks": 300,
    "keys": ""
   }
  ]

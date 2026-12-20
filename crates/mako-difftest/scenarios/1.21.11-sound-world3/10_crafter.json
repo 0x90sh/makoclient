@@ -26,16 +26,16 @@
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
- "name": "dispense_items",
+ "name": "crafter",
  "events": [
   {
    "tick": 2,
    "commands": [
-    "setblock 4 4 6 minecraft:dispenser[facing=up]{Items:[{Slot:0b,id:\"minecraft:wind_charge\",count:3}]}",
-    "setblock -4 4 6 minecraft:dispenser[facing=up]{Items:[{Slot:0b,id:\"minecraft:firework_rocket\",count:3}]}",
-    "setblock 0 4 10 minecraft:dispenser[facing=up]{Items:[{Slot:0b,id:\"minecraft:splash_potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}]}"
+    "setblock 4 4 6 minecraft:crafter[crafting=false,orientation=north_up]{Items:[{Slot:0b,id:\"minecraft:oak_planks\",count:1},{Slot:3b,id:\"minecraft:oak_planks\",count:1}]}",
+    "setblock -4 4 6 minecraft:crafter[crafting=false,orientation=north_up]{Items:[{Slot:0b,id:\"minecraft:dirt\",count:1},{Slot:1b,id:\"minecraft:stone\",count:1}]}"
    ]
   },
   {
@@ -51,9 +51,16 @@
    ]
   },
   {
-   "tick": 30,
+   "tick": 40,
    "commands": [
-    "setblock 0 5 10 minecraft:redstone_block"
+    "setblock 4 5 6 minecraft:air",
+    "setblock -4 5 6 minecraft:air"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "setblock 4 5 6 minecraft:redstone_block"
    ]
   }
  ],

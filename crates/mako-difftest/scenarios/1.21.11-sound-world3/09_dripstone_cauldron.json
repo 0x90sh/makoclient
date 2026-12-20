@@ -24,77 +24,97 @@
   },
   {
    "from": [
-    -3,
-    4,
-    -3
+    -6,
+    8,
+    4
    ],
    "to": [
-    3,
+    6,
     8,
-    3
+    8
    ],
    "state": "minecraft:stone"
   },
   {
    "from": [
-    -2,
-    4,
-    -2
+    -6,
+    9,
+    4
    ],
    "to": [
-    2,
-    7,
-    2
+    6,
+    9,
+    8
    ],
    "state": "minecraft:air"
   },
   {
    "from": [
     0,
-    4,
-    3
+    9,
+    6
    ],
    "to": [
     0,
-    4,
-    3
+    9,
+    6
    ],
-   "state": "minecraft:oak_door[half=lower,facing=south]"
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    4,
+    9,
+    6
+   ],
+   "to": [
+    4,
+    9,
+    6
+   ],
+   "state": "minecraft:lava"
   },
   {
    "from": [
     0,
-    5,
-    3
+    4,
+    6
    ],
    "to": [
     0,
-    5,
-    3
+    4,
+    6
    ],
-   "state": "minecraft:oak_door[half=upper,facing=south]"
+   "state": "minecraft:cauldron"
+  },
+  {
+   "from": [
+    4,
+    4,
+    6
+   ],
+   "to": [
+    4,
+    4,
+    6
+   ],
+   "state": "minecraft:cauldron"
   }
  ],
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
- "name": "zombie_door",
+ "name": "dripstone_cauldron",
  "events": [
-  {
-   "tick": 1,
-   "commands": [
-    "gamemode survival @p",
-    "effect give @p minecraft:resistance 1000000 4 true",
-    "effect give @p minecraft:regeneration 1000000 4 true",
-    "difficulty hard"
-   ]
-  },
   {
    "tick": 2,
    "commands": [
-    "summon minecraft:zombie 0 4 8 {CanBreakDoors:1b}"
+    "gamerule random_tick_speed 3000",
+    "setblock 0 7 6 minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]",
+    "setblock 4 7 6 minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]"
    ]
   }
  ],

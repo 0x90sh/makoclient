@@ -52,7 +52,8 @@
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
  "name": "wither_blocks",
  "events": [
@@ -68,7 +69,7 @@
   {
    "tick": 2,
    "commands": [
-    "summon minecraft:wither 0 7 20 {Invul:1}"
+    "summon minecraft:wither 0 7 20 {Invul:0}"
    ]
   },
   {

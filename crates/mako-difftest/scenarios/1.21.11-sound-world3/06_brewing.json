@@ -21,40 +21,26 @@
     60
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -8,
-    3,
-    4
-   ],
-   "to": [
-    8,
-    3,
-    12
-   ],
-   "state": "minecraft:end_stone"
   }
  ],
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
- "name": "chorus",
+ "name": "brewing",
  "events": [
   {
    "tick": 2,
    "commands": [
-    "gamerule random_tick_speed 3000",
-    "setblock 0 4 8 minecraft:chorus_flower[age=0]",
-    "setblock 4 4 8 minecraft:chorus_flower[age=5]"
+    "setblock 3 4 6 minecraft:brewing_stand{BrewTime:20s,Fuel:20b,Items:[{Slot:0b,id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}},{Slot:3b,id:\"minecraft:nether_wart\",count:1}]}"
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 300,
+   "ticks": 120,
    "keys": ""
   }
  ]

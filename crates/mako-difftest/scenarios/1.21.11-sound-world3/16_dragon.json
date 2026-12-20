@@ -26,38 +26,46 @@
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
- "name": "nether_sponge",
+ "name": "dragon",
  "events": [
   {
    "tick": 0,
    "commands": [
-    "execute in minecraft:the_nether run forceload add -32 -32 32 32"
+    "execute in minecraft:the_end run forceload add -32 -32 32 32"
    ]
   },
   {
    "tick": 20,
    "commands": [
-    "execute in minecraft:the_nether run fill -4 99 -4 4 99 4 minecraft:stone",
-    "execute in minecraft:the_nether run fill -4 100 -4 4 110 4 minecraft:air"
+    "execute in minecraft:the_end run fill -4 99 -4 4 99 4 minecraft:stone",
+    "execute in minecraft:the_end run fill -4 100 -4 4 110 4 minecraft:air"
    ]
   },
   {
    "tick": 29,
    "commands": [
-    "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5"
+    "execute as @a in minecraft:the_end run tp @s 0.5 100 0.5"
    ]
   },
   {
-   "tick": 40,
+   "tick": 31,
    "commands": [
-    "execute in minecraft:the_nether run setblock 2 100 2 minecraft:wet_sponge",
-    "execute in minecraft:the_nether run setblock 6 100 2 minecraft:wet_sponge"
+    "gamemode survival @p",
+    "effect give @p minecraft:resistance 1000000 4 true",
+    "effect give @p minecraft:regeneration 1000000 4 true"
    ]
   },
   {
-   "tick": 90,
+   "tick": 300,
+   "commands": [
+    "kill @e[type=minecraft:ender_dragon]"
+   ]
+  },
+  {
+   "tick": 880,
    "commands": [
     "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5"
    ]
@@ -65,7 +73,7 @@
  ],
  "steps": [
   {
-   "ticks": 110,
+   "ticks": 900,
    "keys": ""
   }
  ]

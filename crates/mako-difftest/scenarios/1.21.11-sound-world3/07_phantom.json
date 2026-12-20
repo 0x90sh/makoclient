@@ -21,44 +21,35 @@
     60
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    12,
-    5
-   ],
-   "to": [
-    3,
-    12,
-    7
-   ],
-   "state": "minecraft:stone"
   }
  ],
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
- "name": "dripstone_fall",
+ "name": "phantom",
  "events": [
   {
-   "tick": 2,
+   "tick": 1,
    "commands": [
-    "setblock 0 11 6 minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]"
+    "gamemode survival @p",
+    "effect give @p minecraft:resistance 1000000 4 true",
+    "effect give @p minecraft:regeneration 1000000 4 true",
+    "difficulty hard"
    ]
   },
   {
-   "tick": 30,
+   "tick": 2,
    "commands": [
-    "setblock 0 12 6 minecraft:air"
+    "summon minecraft:phantom 0 9 8 {Size:0}"
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 120,
+   "ticks": 300,
    "keys": ""
   }
  ]

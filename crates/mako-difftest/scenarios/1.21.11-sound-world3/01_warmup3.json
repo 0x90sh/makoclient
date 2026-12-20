@@ -21,38 +21,19 @@
     60
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    7
-   ],
-   "to": [
-    1,
-    5,
-    9
-   ],
-   "state": "minecraft:powder_snow"
   }
  ],
  "cleanup": [
   "kill @e[type=!player]",
   "gamerule random_tick_speed 3",
-  "difficulty normal"
+  "difficulty normal",
+  "time set 6000"
  ],
- "name": "stray",
- "events": [
-  {
-   "tick": 2,
-   "commands": [
-    "summon minecraft:skeleton 0 4 8 {StrayConversionTime:30,PowderSnowTime:400}"
-   ]
-  }
- ],
+ "name": "warmup3",
+ "events": [],
  "steps": [
   {
-   "ticks": 150,
+   "ticks": 20,
    "keys": ""
   }
  ]
