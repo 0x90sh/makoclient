@@ -47,6 +47,149 @@ pub fn camera_sees_through(short_name: &str) -> bool {
     short_name == "glass" || short_name == "tinted_glass" || short_name.ends_with("_stained_glass")
 }
 
+fn prop<'a>(info: &'a mako_world_v774::registry::BlockStateInfo, key: &str) -> Option<&'a str> {
+    info.properties
+        .iter()
+        .find(|(k, _)| k.as_ref() == key)
+        .map(|(_, v)| v.as_ref())
+}
+
+/// Pushes one box given in sixteenths of a block.
+fn px(out: &mut Vec<Aabb>, at: [i32; 3], from: [f64; 3], to: [f64; 3]) {
+    let base = at.map(f64::from);
+    out.push(Aabb::new(
+        base[0] + from[0] / 16.0,
+        base[1] + from[1] / 16.0,
+        base[2] + from[2] / 16.0,
+        base[0] + to[0] / 16.0,
+        base[1] + to[1] / 16.0,
+        base[2] + to[2] / 16.0,
+    ));
+}
+
+/// The panel of a door or open trapdoor against the side it faces away from: the cell side
+/// (`north` is z 13 to 16, `south` z 0 to 3, `east` x 0 to 3, `west` x 13 to 16).
+fn panel(out: &mut Vec<Aabb>, at: [i32; 3], side: &str) {
+    match side {
+        "south" => px(out, at, [0.0, 0.0, 0.0], [16.0, 16.0, 3.0]),
+        "east" => px(out, at, [0.0, 0.0, 0.0], [3.0, 16.0, 16.0]),
+        "west" => px(out, at, [13.0, 0.0, 0.0], [16.0, 16.0, 16.0]),
+        _ => px(out, at, [0.0, 0.0, 13.0], [16.0, 16.0, 16.0]),
+    }
+}
+
+/// The shapes the camera meets that are not full blocks and that the player's own collision
+/// table does not model (it treats them as full blocks): panes, bars, gates, doors, trapdoors,
+/// chests, lanterns, chains, rods, skulls, pots, and the blocks with no collision. Measured
+/// against the real client's camera (`camera_1211` test); `true` when the block was handled.
+fn thin_shape(
+    short: &str,
+    info: &mako_world_v774::registry::BlockStateInfo,
+    x: i32,
+    y: i32,
+    z: i32,
+    out: &mut Vec<Aabb>,
+) -> bool {
+    let at = [x, y, z];
+    let flag = |key: &str| prop(info, key) == Some("true");
+    match short {
+        "glass_pane" | "iron_bars" => {
+            px(out, at, [7.0, 0.0, 7.0], [9.0, 16.0, 9.0]);
+            if flag("north") {
+                px(out, at, [7.0, 0.0, 0.0], [9.0, 16.0, 8.0]);
+            }
+            if flag("south") {
+                px(out, at, [7.0, 0.0, 8.0], [9.0, 16.0, 16.0]);
+            }
+            if flag("west") {
+                px(out, at, [0.0, 0.0, 7.0], [8.0, 16.0, 9.0]);
+            }
+            if flag("east") {
+                px(out, at, [8.0, 0.0, 7.0], [16.0, 16.0, 9.0]);
+            }
+        }
+        _ if short.ends_with("_stained_glass_pane") => {
+            return thin_shape("glass_pane", info, x, y, z, out);
+        }
+        _ if short.ends_with("_fence_gate") => {
+            if !flag("open") {
+                let low = if flag("in_wall") { 21.0 } else { 24.0 };
+                if matches!(prop(info, "facing"), Some("east" | "west")) {
+                    px(out, at, [6.0, 0.0, 0.0], [10.0, low, 16.0]);
+                } else {
+                    px(out, at, [0.0, 0.0, 6.0], [16.0, low, 10.0]);
+                }
+            }
+        }
+        _ if short.ends_with("_trapdoor") => {
+            if flag("open") {
+                panel(out, at, prop(info, "facing").unwrap_or("north"));
+            } else if prop(info, "half") == Some("top") {
+                px(out, at, [0.0, 13.0, 0.0], [16.0, 16.0, 16.0]);
+            } else {
+                px(out, at, [0.0, 0.0, 0.0], [16.0, 3.0, 16.0]);
+            }
+        }
+        _ if short.ends_with("_door") => {
+            let facing = prop(info, "facing").unwrap_or("north");
+            let right = prop(info, "hinge") == Some("right");
+            let side = if flag("open") {
+                match (facing, right) {
+                    ("east", true) => "north",
+                    ("east", false) => "south",
+                    ("south", true) => "east",
+                    ("south", false) => "west",
+                    ("west", true) => "south",
+                    ("west", false) => "north",
+                    (_, true) => "west",
+                    (_, false) => "east",
+                }
+            } else {
+                facing
+            };
+            // Closed, a door facing `south` fills the north side of its cell and so on.
+            panel(out, at, side);
+        }
+        // No collision.
+        "structure_void" | "light" => {}
+        _ if short.ends_with("_sign") || short.ends_with("_button") => {}
+        "chest" | "trapped_chest" | "ender_chest" => {
+            px(out, at, [1.0, 0.0, 1.0], [15.0, 14.0, 15.0])
+        }
+        "lantern" | "soul_lantern" => {
+            let lift = if flag("hanging") { 1.0 } else { 0.0 };
+            px(out, at, [5.0, lift, 5.0], [11.0, 7.0 + lift, 11.0]);
+            px(out, at, [6.0, 7.0 + lift, 6.0], [10.0, 9.0 + lift, 10.0]);
+        }
+        "chain" | "iron_chain" => match prop(info, "axis") {
+            Some("x") => px(out, at, [0.0, 6.5, 6.5], [16.0, 9.5, 9.5]),
+            Some("z") => px(out, at, [6.5, 6.5, 0.0], [9.5, 9.5, 16.0]),
+            _ => px(out, at, [6.5, 0.0, 6.5], [9.5, 16.0, 9.5]),
+        },
+        "end_rod" | "lightning_rod" => px(out, at, [6.0, 0.0, 6.0], [10.0, 16.0, 10.0]),
+        // From the wiki's collision shape; the real run's anvil fell to the floor, so it is not
+        // measured.
+        "anvil" | "chipped_anvil" | "damaged_anvil" => {
+            px(out, at, [2.0, 0.0, 2.0], [14.0, 4.0, 14.0]);
+            if matches!(prop(info, "facing"), Some("east" | "west")) {
+                px(out, at, [4.0, 4.0, 3.0], [12.0, 5.0, 13.0]);
+                px(out, at, [6.0, 5.0, 4.0], [10.0, 10.0, 12.0]);
+                px(out, at, [3.0, 10.0, 0.0], [13.0, 16.0, 16.0]);
+            } else {
+                px(out, at, [3.0, 4.0, 4.0], [13.0, 5.0, 12.0]);
+                px(out, at, [4.0, 5.0, 6.0], [12.0, 10.0, 10.0]);
+                px(out, at, [0.0, 10.0, 3.0], [16.0, 16.0, 13.0]);
+            }
+        }
+        "flower_pot" => px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 11.0]),
+        _ if short.ends_with("_skull") || short.ends_with("_head") => {
+            px(out, at, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0]);
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// The world as the camera sees it: the collision shapes of the blocks, minus clear glass.
 pub struct CameraWorld<'a>(pub WorldCollider<'a>);
 
@@ -56,15 +199,18 @@ impl CollisionWorld for CameraWorld<'_> {
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        let clear = self
-            .0
-            .world
-            .block(x, y, z)
-            .and_then(|state| self.0.registry.block(state))
-            .is_some_and(|entry| camera_sees_through(&entry.short_name));
-        if !clear {
-            self.0.block_boxes(x, y, z, out);
+        let state = self.0.world.block(x, y, z);
+        let entry = state.and_then(|state| self.0.registry.block(state));
+        if entry.is_some_and(|entry| camera_sees_through(&entry.short_name)) {
+            return;
         }
+        if let (Some(state), Some(entry)) = (state, entry)
+            && let Some(info) = self.0.registry.state(state)
+            && thin_shape(&entry.short_name, info, x, y, z, out)
+        {
+            return;
+        }
+        self.0.block_boxes(x, y, z, out);
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
