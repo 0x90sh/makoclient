@@ -12,6 +12,12 @@ pub const PLAYER: &str = "minecraft:player";
 pub const PLAYER_KIND: i32 = 0;
 pub const ITEM: &str = "minecraft:item";
 pub const ITEM_KIND: i32 = 1;
+pub const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
+pub const EXPERIENCE_ORB_KIND: i32 = 2;
+pub const ARROW: &str = "minecraft:arrow";
+pub const ARROW_KIND: i32 = 3;
+/// The first mob in the entity type registry; the rest follow in `MobKind::ALL` order.
+pub const MOB_KIND_BASE: i32 = 4;
 
 fn flag(value: bool) -> Nbt {
     Nbt::Byte(i8::from(value))
@@ -142,7 +148,21 @@ pub fn registries(dimension: Dimension) -> Vec<Registry> {
                     id: ITEM.into(),
                     data: None,
                 },
-            ],
+                RegistryEntry {
+                    id: EXPERIENCE_ORB.into(),
+                    data: None,
+                },
+                RegistryEntry {
+                    id: ARROW.into(),
+                    data: None,
+                },
+            ]
+            .into_iter()
+            .chain(super::mobs::MobKind::ALL.iter().map(|kind| RegistryEntry {
+                id: kind.name().into(),
+                data: None,
+            }))
+            .collect(),
         },
     ]
 }
