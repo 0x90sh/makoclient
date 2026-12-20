@@ -231,6 +231,8 @@ pub fn experience_level(total: i32) -> (i32, f32) {
 #[derive(Debug)]
 pub struct Session {
     config: ServerConfig,
+    /// The world's difficulty, for the join stream.
+    difficulty: u8,
     phase: Phase,
     uuid: u128,
     name: String,
@@ -272,9 +274,14 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn set_difficulty(&mut self, difficulty: u8) {
+        self.difficulty = difficulty.min(3);
+    }
+
     pub fn new(config: ServerConfig) -> Self {
         Self {
             config,
+            difficulty: 2,
             phase: Phase::Handshake,
             uuid: 0,
             name: String::new(),
@@ -961,6 +968,10 @@ impl Session {
     ) -> Result<(), SessionError> {
         let spawn = world.spawn_point();
         out.send(&Self::command_tree())?;
+        out.send(&mako_protocol::v774::hud::clientbound::ChangeDifficulty {
+            difficulty: i32::from(self.difficulty),
+            locked: false,
+        })?;
         out.send(&play_cb::PlayerAbilities {
             flags: match self.config.game_mode {
                 GameMode::Creative => ABILITIES_CREATIVE,
