@@ -20,19 +20,6 @@
     8
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    4,
-    2
-   ],
-   "to": [
-    0,
-    4,
-    2
-   ],
-   "state": "minecraft:air"
   }
  ],
  "probe": [
