@@ -125,6 +125,38 @@ fn music_choice_matches_vanilla_1_21_11() -> Result<()> {
     Ok(())
 }
 
+/// Every other biome of the game (`scenarios/1.21.11-sound-music2`, 41 more places): the first
+/// track the real client started is the one our table names, in the overworld biomes with their
+/// own music, those that play the usual game music, the Nether biomes and the End biomes outside
+/// the End.
+#[test]
+fn every_other_biome_asks_for_the_track_vanilla_does() -> Result<()> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-sound-more");
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for entry in fs::read_dir(dir)? {
+        let file = entry?.file_name().to_string_lossy().into_owned();
+        let Some(name) = file
+            .strip_suffix(".json")
+            .filter(|n| n.starts_with("biome_"))
+        else {
+            continue;
+        };
+        let trace = read(name)?;
+        let started = starts(&trace)?;
+        let wanted = choose(&scenario_situation(name)).map(|w| w.track.event);
+        match (wanted, started.first()) {
+            (Some(ours), Some((_, real))) if ours == real => {}
+            (None, None) => {}
+            (ours, real) => failures.push(format!("{name}: ours {ours:?}, real {real:?}")),
+        }
+        checked += 1;
+    }
+    assert!(checked >= 60, "only {checked} biomes");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
 /// Plays the manager like the real client's silent run: every track is over the tick after it
 /// starts. `first` is the index of the first tick the manager runs in the trace's time.
 fn simulate(frequency: Frequency, track: Option<&Track>, first: i64, ticks: i64) -> Vec<i64> {
@@ -270,5 +302,95 @@ fn first_waits_follow_the_frequency_option() -> Result<()> {
         waited += 1;
     }
     assert_eq!(waited, 12_000);
+    Ok(())
+}
+
+/// A forty thousand tick run on the frequent option (`scenarios/1.21.11-sound-music-long`, 33
+/// minutes of the real client): the track starts three times, 12001 ticks apart; the wait drops
+/// by one every tick, jumps to the "playing" value when a track starts and to 11999 the tick
+/// after. Ours does the same from the same option.
+#[test]
+fn frequent_music_repeats_every_twelve_thousand_and_one_ticks() -> Result<()> {
+    let trace = read("long_frequent")?;
+    let starts: Vec<i64> = trace["starts"]
+        .as_array()
+        .ok_or("starts")?
+        .iter()
+        .map(|s| s[0].as_i64().ok_or("tick"))
+        .collect::<std::result::Result<_, _>>()?;
+    assert_eq!(starts.len(), 3, "{starts:?}");
+    let breaks = trace["breaks"].as_array().ok_or("breaks")?;
+    // Only the start, the playing value and the first wait after it break the countdown.
+    assert_eq!(breaks.len(), 2 * starts.len());
+    for pair in breaks.chunks(2) {
+        assert_eq!(pair[0][2].as_i64(), Some(i64::from(i32::MAX)));
+        assert_eq!(pair[1][1].as_i64(), Some(i64::from(i32::MAX)));
+        assert_eq!(pair[1][2].as_i64(), Some(11_999));
+    }
+    let real_gaps: Vec<i64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(real_gaps, [12_001, 12_001]);
+    let ours = simulate(Frequency::Frequent, Some(&Track::GAME), 0, 40_000);
+    let ours_gaps: Vec<i64> = ours.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(&ours_gaps[..2], &real_gaps[..], "{ours:?}");
+    Ok(())
+}
+
+/// A 26500 tick run on the default option (`scenarios/1.21.11-sound-music-long2`): the wait the
+/// real manager rolls after a track starts anywhere in 12000 to 24000 (14932, 17921 and 12374
+/// here), then keeps the lower of itself and a fresh roll every tick, so the next track comes
+/// about 12250 ticks later whatever it first rolled. Ours does the same: over many seeds its
+/// gaps sit in the same narrow band, and the real gaps are inside it.
+#[test]
+fn default_music_waits_settle_near_twelve_thousand_two_hundred_ticks() -> Result<()> {
+    let trace = read("long_default")?;
+    let starts: Vec<i64> = trace["starts"]
+        .as_array()
+        .ok_or("starts")?
+        .iter()
+        .map(|s| s[0].as_i64().ok_or("tick"))
+        .collect::<std::result::Result<_, _>>()?;
+    assert_eq!(starts.len(), 3, "{starts:?}");
+    let real: Vec<i64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    let breaks = trace["breaks"].as_array().ok_or("breaks")?;
+    // The wait never rises except to the "playing" value when a track starts.
+    assert_eq!(breaks.len(), starts.len());
+    let waits: Vec<i64> = trace["waits"]
+        .as_array()
+        .ok_or("waits")?
+        .iter()
+        .map(|w| w[1].as_i64().ok_or("wait"))
+        .collect::<std::result::Result<_, _>>()?;
+    assert!(waits.iter().any(|w| (12_000..=24_000).contains(w)));
+    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+    for seed in 1..=30_u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut roll = |min: i32, max: i32| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            min + ((state >> 33) % ((max - min + 1).max(1) as u64)) as i32
+        };
+        let mut manager = TrackMusic::new();
+        manager.stopped_outside();
+        manager.set_frequency(Frequency::Default, Some(&Track::GAME), &mut roll);
+        let mut seen = Vec::new();
+        for tick in 0..60_000_i64 {
+            if manager
+                .tick(Some(&Track::GAME), 1.0, false, &mut roll)
+                .start
+                .is_some()
+            {
+                seen.push(tick);
+            }
+        }
+        for gap in seen.windows(2).map(|w| w[1] - w[0]) {
+            lo = lo.min(gap);
+            hi = hi.max(gap);
+        }
+    }
+    assert!(lo >= 12_000 && hi < 12_600, "{lo}..{hi}");
+    for gap in real {
+        assert!((lo..=hi).contains(&gap), "{gap} outside {lo}..{hi}");
+    }
     Ok(())
 }

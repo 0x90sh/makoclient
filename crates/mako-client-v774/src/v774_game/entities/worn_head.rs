@@ -12,10 +12,20 @@ use mako_render::v774::block_entities::{
 };
 use mako_render::v774::{EntityMeshV774, MobQuad};
 
-/// The size of a worn skull against its model (the model's head is 8 pixels, the mob's 8 too).
+/// The size of a worn skull against its block model, 19/16. Measured on the real client (run
+/// 50586022973, `worn_close-a`, a husk 2.5 blocks away): a worn zombie head is 80 px high next
+/// to the husk's own 8-unit head at 66 px, a ratio of 1.21 (about 1.19 once the nearer front
+/// face is taken out); ours at this value is 80 px, to the pixel, so the value is good to
+/// about 1.3 % (1 px of 80). The scaled stands of `worn_heads-e` (45 px high) agree within 1 px.
 pub const SKULL_SCALE: f32 = 1.1875;
-/// The jaw angle of a worn dragon head: shut, the jaw rests at the middle of its swing.
+/// The jaw of a worn dragon head: the lower jaw edge falls 16 px over 80 px in the real
+/// client's side view (`worn_close-c`), a slope of 0.2, so the jaw is turned by 0.2 radians
+/// (ours measures the same 16 px over 80).
 const DRAGON_JAW: f32 = 0.2;
+/// How far a worn dragon head sits lower than the other skulls, in 1/16 block of the head
+/// part: the real client's dragon head box is 15 px lower than ours without it (rows 115 to 243
+/// against 100 to 228 in `worn_close-c`, 7.8 px to a unit), 1.9 units.
+const DRAGON_DROP: f32 = 1.9;
 
 /// The Set Equipment slot of the head.
 pub const HEAD: u8 = 5;
@@ -57,6 +67,20 @@ impl HeadKind {
             "wither_skeleton_skull" => Self::WitherSkeleton,
             "piglin_head" => Self::Piglin,
             "dragon_head" => Self::Dragon,
+            _ => return None,
+        })
+    }
+
+    /// The skull a skull item's special model draws: `player_head` or `head:<kind>`.
+    pub fn of_special(kind: &str) -> Option<Self> {
+        Some(match kind {
+            "player_head" => Self::Player,
+            "head:zombie" => Self::Zombie,
+            "head:creeper" => Self::Creeper,
+            "head:skeleton" => Self::Skeleton,
+            "head:wither_skeleton" => Self::WitherSkeleton,
+            "head:piglin" => Self::Piglin,
+            "head:dragon" => Self::Dragon,
             _ => return None,
         })
     }
@@ -129,17 +153,68 @@ impl WornHeads {
         hurt: bool,
         mesh: &mut EntityMeshV774,
     ) {
+        let drop = if kind == HeadKind::Dragon {
+            Vec3::Y * (DRAGON_DROP / 16.0)
+        } else {
+            Vec3::ZERO
+        };
+        let to_head = |p: [f32; 3]| {
+            head.transform_point3(
+                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0) + drop,
+            )
+        };
+        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE + drop);
+        self.push(kind, &to_head, centre, slot, tex, brightness, hurt, mesh);
+    }
+
+    /// Adds the skull `kind` as an item: its block model (16 pixels to the block, front at plus
+    /// z) in the unit cube of the item, placed by `matrix`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_item(
+        &mut self,
+        kind: HeadKind,
+        matrix: Mat4,
+        slot: u16,
+        tex: [u32; 2],
+        brightness: f32,
+        framed: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
+        // In an item frame the real client (`skull_items`) shows the dragon head with its horns
+        // to the bottom where a zombie head's top is, a half turn about the front axis; in a
+        // hand it stands upright like the others.
+        let turn = kind == HeadKind::Dragon && framed;
+        let to_item = |p: [f32; 3]| {
+            let p = if turn {
+                [16.0 - p[0], 16.0 - p[1], p[2]]
+            } else {
+                p
+            };
+            matrix.transform_point3(Vec3::from(p) / 16.0)
+        };
+        let centre = to_item([8.0, 4.0, 8.0]);
+        self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
+    }
+
+    /// The faces of the skull `kind` mapped by `to` (a point of the block model to the world of
+    /// the mesh), each facing away from `centre`.
+    #[allow(clippy::too_many_arguments)]
+    fn push(
+        &mut self,
+        kind: HeadKind,
+        to: &dyn Fn([f32; 3]) -> Vec3,
+        centre: Vec3,
+        slot: u16,
+        tex: [u32; 2],
+        brightness: f32,
+        hurt: bool,
+        mesh: &mut EntityMeshV774,
+    ) {
         let model = &self.models[kind as usize];
         self.quads.clear();
         let unit = [tex[0] as f32, tex[1] as f32];
-        let to_head = |p: [f32; 3]| {
-            head.transform_point3(
-                Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0),
-            )
-        };
-        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE);
         for q in model {
-            let c = q.corners.map(to_head);
+            let c = q.corners.map(to);
             let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
             let middle = (c[0] + c[1] + c[2] + c[3]) * 0.25;
             let mut order = [0, 3, 2, 1];
@@ -240,6 +315,46 @@ mod tests {
         // A quarter pixel on each side, scaled: the hat layer of a skull is 0.25 pixels out.
         let grow = 0.5 * SKULL_SCALE / 16.0;
         assert!((width(hat) - width(head) - grow).abs() < 1e-4);
+    }
+
+    #[test]
+    fn special_model_kinds_name_the_skulls() {
+        assert_eq!(HeadKind::of_special("player_head"), Some(HeadKind::Player));
+        assert_eq!(HeadKind::of_special("head:piglin"), Some(HeadKind::Piglin));
+        assert_eq!(HeadKind::of_special("head:dragon"), Some(HeadKind::Dragon));
+        assert_eq!(HeadKind::of_special("head:nope"), None);
+    }
+
+    #[test]
+    fn a_skull_item_fills_the_unit_cube_of_its_model() {
+        let mut heads = WornHeads::default();
+        let mut mesh = EntityMeshV774::default();
+        heads.draw_item(
+            HeadKind::Zombie,
+            Mat4::IDENTITY,
+            0,
+            [64, 64],
+            1.0,
+            false,
+            &mut mesh,
+        );
+        assert_eq!(heads.quads.len(), 6);
+        let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+        for q in &heads.quads {
+            for c in q.corners {
+                low = low.min(c);
+                high = high.max(c);
+            }
+            // Every face looks away from the middle of the head, which sits at (0.5, 0.25, 0.5).
+            let middle = (q.corners[0] + q.corners[2]) * 0.5;
+            assert!(q.normal.dot(middle - Vec3::new(0.5, 0.25, 0.5)) > 0.0);
+        }
+        // An 8 pixel box in the middle of the block, standing on its floor.
+        assert!((low - Vec3::new(0.25, 0.0, 0.25)).length() < 1e-5, "{low}");
+        assert!(
+            (high - Vec3::new(0.75, 0.5, 0.75)).length() < 1e-5,
+            "{high}"
+        );
     }
 
     #[test]
