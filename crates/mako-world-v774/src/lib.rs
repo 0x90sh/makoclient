@@ -1,6 +1,7 @@
 pub mod block_sounds;
 mod block_sounds_data;
 pub mod component_hash;
+pub mod display;
 pub mod entities;
 pub mod inventory;
 pub mod lectern_ui;

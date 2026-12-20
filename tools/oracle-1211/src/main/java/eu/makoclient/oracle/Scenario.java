@@ -307,6 +307,9 @@ final class Scenario {
 		/** Puts a copy of the player's main hand item into slot 0 (for a book with components). */
 		@SerializedName("held_item")
 		boolean heldItem;
+		/** Puts a copy of the player's main hand item into this slot (a result with components made by a command). */
+		@SerializedName("held_slot")
+		Integer heldSlot;
 		/** The block the menu belongs to (a crafting table must stand there): without it the menu has no world access and crafts nothing. */
 		int[] pos;
 	}
