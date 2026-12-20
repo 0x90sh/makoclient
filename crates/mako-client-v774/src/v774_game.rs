@@ -823,10 +823,18 @@ impl Game {
             .unwrap_or_default();
         // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
         // HUD only when the player turned them on; the defaults are vanilla.
-        let mods = crate::mods::Mods::load(crate::mods::mods_path(
+        #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+        let mut mods = crate::mods::Mods::load(crate::mods::mods_path(
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
+        // The screenshot harness turns mods on by id (`MAKO_SHOT_MODS=armor_status,cps`).
+        #[cfg(feature = "dev")]
+        if let Some(ids) = std::env::var_os("MAKO_SHOT_MODS") {
+            for id in ids.to_string_lossy().split(',').filter(|id| !id.is_empty()) {
+                mods.config.set_enabled(id, true);
+            }
+        }
         let hud_colors = mods.config.hud_theme;
         let ui_style = mods.ui;
         let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
@@ -3967,6 +3975,20 @@ impl Game {
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
+            let looked_at = target.and_then(|pos| {
+                let state = self.world.block(pos[0], pos[1], pos[2])?;
+                let name = self.assets.registry.block_name(state)?;
+                let key = format!("block.{}", name.replacen(':', ".", 1));
+                Some((name, self.chat.lang().get(&key)?.as_str()))
+            });
+            self.mod_hud.update_items(
+                &self.world.inventory,
+                &self.world.registries,
+                &self.assets.items,
+                &icons,
+                &mut resolve,
+                looked_at,
+            );
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             if let Some(worlds) = &self.worlds {
