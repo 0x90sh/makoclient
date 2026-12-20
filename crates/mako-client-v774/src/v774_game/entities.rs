@@ -1621,6 +1621,7 @@ impl EntitiesV774Client {
             {
                 let look = ItemLook {
                     count: stack.count,
+                    seed: stack.item_id,
                     uuid: entity.uuid,
                     position,
                     age: pose.age,

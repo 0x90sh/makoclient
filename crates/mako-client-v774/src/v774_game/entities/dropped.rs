@@ -30,7 +30,7 @@ const BLOCK_SCALE: f32 = 0.25;
 const BOB_AMPLITUDE: f32 = 0.1;
 const BOB_TICKS: f32 = 10.0;
 const SPIN_TICKS: f32 = 20.0;
-const COPY_SPREAD: f32 = 0.15;
+const COPY_SPREAD: f32 = 0.075;
 
 /// The first texture cell of the item ring: right after the held item.
 pub fn item_ring_start() -> u16 {
@@ -79,21 +79,58 @@ pub fn copies(count: i32) -> usize {
     }
 }
 
-fn copy_offset(phase: f32, index: usize) -> Vec3 {
-    if index == 0 {
-        return Vec3::ZERO;
+/// Java's `java.util.Random` (a 48 bit linear congruence), which the client seeds with the item's
+/// registry id to place the copies of a stack: the same item always shows the same pile.
+struct JavaRandom(u64);
+
+impl JavaRandom {
+    fn new(seed: i32) -> Self {
+        Self((i64::from(seed) as u64 ^ 0x5_DEEC_E66D) & ((1 << 48) - 1))
     }
-    let angle = phase + index as f32 * 2.4;
-    Vec3::new(angle.cos(), 0.0, angle.sin()) * COPY_SPREAD
+
+    fn next_float(&mut self) -> f32 {
+        self.0 = self.0.wrapping_mul(0x5_DEEC_E66D).wrapping_add(0xB) & ((1 << 48) - 1);
+        (self.0 >> 24) as f32 / (1 << 24) as f32
+    }
+}
+
+/// The offsets of the copies of a stack (the first copy sits at the middle), in the frame that
+/// turns with the item.
+fn copy_offsets(seed: i32, copies: usize) -> [Vec3; 5] {
+    let mut out = [Vec3::ZERO; 5];
+    let mut random = JavaRandom::new(seed);
+    for offset in out.iter_mut().take(copies.min(5)).skip(1) {
+        let mut axis = || (random.next_float() * 2.0 - 1.0) * copy_spread();
+        *offset = Vec3::new(axis(), axis(), axis());
+    }
+    out
+}
+
+fn copy_spread() -> f32 {
+    #[cfg(feature = "dev")]
+    if let Some(spread) = std::env::var("MAKO_COPY_SPREAD")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        return spread;
+    }
+    COPY_SPREAD
 }
 
 /// Places a model of the unit cube: scaled to its ground size, turned about
 /// the vertical axis, resting on `position` plus the bobbing height.
+#[cfg(test)]
 pub fn model_matrix(position: Vec3, age: f32, phase: f32, block: bool) -> Mat4 {
+    model_matrix_at(position, Vec3::ZERO, age, phase, block)
+}
+
+/// [`model_matrix`] with the copy offset `shift`, which turns with the item.
+fn model_matrix_at(position: Vec3, shift: Vec3, age: f32, phase: f32, block: bool) -> Mat4 {
     let scale = if block { BLOCK_SCALE } else { FLAT_SCALE };
     let lift = Vec3::Y * (bob(age, phase) + scale * 0.5);
     Mat4::from_translation(position + lift)
         * Mat4::from_rotation_y(spin(age, phase))
+        * Mat4::from_translation(shift)
         * Mat4::from_scale(Vec3::splat(scale))
         * Mat4::from_translation(Vec3::splat(-0.5))
 }
@@ -110,6 +147,8 @@ pub fn stack_of(entity: &Entity) -> Option<&Slot> {
 #[derive(Debug, Clone, Copy)]
 pub struct ItemLook {
     pub count: i32,
+    /// The item's registry id: seeds the copy offsets of a stack.
+    pub seed: i32,
     pub uuid: u128,
     /// Camera-relative feet position.
     pub position: Vec3,
@@ -290,6 +329,7 @@ impl DroppedItems {
     pub fn draw(&mut self, name: &str, look: &ItemLook, mesh: &mut EntityMeshV774) {
         let ItemLook {
             count,
+            seed,
             uuid,
             position,
             age,
@@ -301,13 +341,10 @@ impl DroppedItems {
         };
         let phase = phase_of(uuid);
         self.quads.clear();
-        for index in 0..copies(count) {
-            let matrix = model_matrix(
-                position + copy_offset(phase, index),
-                age,
-                phase,
-                sprite.model.block,
-            );
+        let n = copies(count);
+        let shifts = copy_offsets(seed, n);
+        for shift in shifts.iter().take(n) {
+            let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
             held_quads(
                 matrix,
                 &sprite.model,
@@ -325,6 +362,16 @@ mod tests {
     use mako_assets::{HeldModel, HeldQuad, ItemDisplay};
 
     use super::*;
+
+    #[test]
+    fn the_copy_random_is_javas() {
+        // `new java.util.Random(0).nextFloat()` is 0.73096776.
+        let mut random = JavaRandom::new(0);
+        assert!((random.next_float() - 0.730_967_76).abs() < 1e-7);
+        let a = copy_offsets(7, 5);
+        assert_eq!(a, copy_offsets(7, 5));
+        assert_eq!(a[0], Vec3::ZERO);
+    }
 
     fn sprite(block: bool) -> HeldSprite {
         HeldSprite {
@@ -498,6 +545,7 @@ mod tests {
         let at = Vec3::new(0.0, 0.0, 5.0);
         let look = |count| ItemLook {
             count,
+            seed: 1,
             uuid: 1,
             position: at,
             age: 0.0,
