@@ -2947,14 +2947,12 @@ impl Shots {
                                 .collect()
                         })
                         .unwrap_or_default();
-                    let [x, _, z] = self.start.position;
+                    // Ours has no End terrain to stand on (creative flying is not replayed), so
+                    // the player keeps the start height above the flat floor.
+                    let [x, y, z] = self.start.position;
                     out.push(PlayEvent::Position(play_cb::SyncPosition {
                         teleport_id: TELEPORT_ID + 100,
-                        position: [
-                            x,
-                            tail.get(1).copied().unwrap_or(70.0) + f64::from(Y_SHIFT),
-                            z,
-                        ],
+                        position: [x, y + f64::from(Y_SHIFT), z],
                         motion: [0.0; 3],
                         yaw: tail.get(3).copied().unwrap_or(0.0) as f32,
                         pitch: tail.get(4).copied().unwrap_or(0.0) as f32,
