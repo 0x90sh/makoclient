@@ -1156,6 +1156,10 @@ impl Renderer {
             .settle(&self.device, &self.queue, camera.position, timeout)
     }
 
+    pub fn set_boss_darken(&mut self, amount: f32) {
+        self.world.set_boss_darken(amount);
+    }
+
     pub fn set_brightness(&mut self, gamma: f32) {
         self.world.set_gamma(gamma);
     }

@@ -1628,10 +1628,12 @@ pub fn draw_tooltip_spaced(
     }
     let x = x.max(2.0);
     // With the gap under the first line the real box sits one pixel higher (measured on the
-    // map tooltip: box top 46 against 47 at the same pointer).
+    // map tooltip: box top 46 against 47 at the same pointer). A tall framed tooltip ends one
+    // pixel above the bottom edge (real frames of a tall potion tooltip, run 50515828661).
     let lift = if gap > 0.0 { 1.0 } else { 0.0 };
+    let bottom = if gap > 0.0 { 1.0 } else { 2.0 };
     let y = (cursor.1 - 12.0 - TOOLTIP_PAD - lift)
-        .min(screen_h - h - 2.0)
+        .min(screen_h - h - bottom)
         .max(2.0);
     if gap > 0.0 {
         // The real frame: the background alone, and a one pixel purple outline fading from

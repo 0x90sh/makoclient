@@ -1154,6 +1154,12 @@ impl Shots {
         names.into_iter().map(|(_, n)| n.clone()).collect()
     }
 
+    /// What the debug screen adds to the player's height to show the oracle's coordinates (the
+    /// harness world sits `Y_SHIFT` blocks below the oracle's).
+    pub fn debug_y_offset(&self) -> f64 {
+        -f64::from(Y_SHIFT)
+    }
+
     fn pinned_time(&self) -> Option<PlayEvent> {
         self.time_pin.map(|time_of_day| {
             PlayEvent::Time(play_cb::UpdateTime {
@@ -2108,7 +2114,9 @@ impl Shots {
                                 id: id.clone(),
                                 parent: a["parent"].as_str().map(str::to_string),
                                 display: Some(display),
-                                requirements: vec![vec!["c".to_string()]],
+                                requirements: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| vec![format!("c{i}")])
+                                    .collect(),
                                 sends_telemetry: false,
                             }]
                         },
@@ -2116,10 +2124,12 @@ impl Shots {
                         progress: if done {
                             vec![screens_cb::AdvancementProgress {
                                 id,
-                                criteria: vec![screens_cb::CriterionProgress {
-                                    criterion: "c".to_string(),
-                                    obtained: Some(1),
-                                }],
+                                criteria: (0..a["criteria"].as_u64().unwrap_or(1).max(1))
+                                    .map(|i| screens_cb::CriterionProgress {
+                                        criterion: format!("c{i}"),
+                                        obtained: Some(1),
+                                    })
+                                    .collect(),
                             }]
                         } else {
                             vec![]
@@ -2748,6 +2758,19 @@ impl Shots {
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
                 let raw_type = word(1);
+                // A wither shows its boss bar with the `darken` flag (the oracle's `30_boss_wither`).
+                if raw_type == "minecraft:wither" {
+                    out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
+                        uuid: 0x77_69_74_68_65_72,
+                        action: hud_cb::BossBarAction::Add {
+                            title: Nbt::String("Wither".into()),
+                            health: 1.0,
+                            color: bar_colour("purple"),
+                            dividers: 0,
+                            flags: 1,
+                        },
+                    })));
+                }
                 let mannequin = raw_type == "minecraft:mannequin";
                 let kind = self
                     .names
