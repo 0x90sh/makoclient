@@ -414,7 +414,7 @@ impl Specials {
         if let Some(old) = old {
             let new = self
                 .next_map
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
                     Some(next.max(old.saturating_add(1)).saturating_add(1))
                 })
                 .map_or(old, |next| next.max(old.saturating_add(1)));
