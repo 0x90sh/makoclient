@@ -2550,6 +2550,17 @@ impl Shots {
                         }));
                     }
                 }
+                // The scenario's second players swing too (`server_fake_player` with a tag).
+                for fake in &self.fakes {
+                    if let Some(entity_id) = fake.entity
+                        && fake.tags.iter().any(|t| t == tag)
+                    {
+                        out.push(PlayEvent::Animate(hud_cb::Animate {
+                            entity_id,
+                            animation,
+                        }));
+                    }
+                }
             }
             // `damage @p`: a real server also tells the client the player was hurt (camera tilt,
             // the model's red flash and the grunt).
