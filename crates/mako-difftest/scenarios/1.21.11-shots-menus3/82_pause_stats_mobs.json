@@ -45,10 +45,15 @@
   {
    "tick": 50,
    "ui": {
-    "centered": true,
-    "mouse": "press",
-    "x": 124,
-    "y": 14
+    "key": 258,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 53,
+   "ui": {
+    "key": 258,
+    "ctrl": true
    }
   }
  ],
