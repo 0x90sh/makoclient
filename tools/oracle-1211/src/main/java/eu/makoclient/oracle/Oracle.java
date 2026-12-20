@@ -2740,8 +2740,48 @@ public final class Oracle {
 		return out;
 	}
 
-	/** A float field of an object by name, searched up its class chain; NaN when there is none. */
+	/** A float field of an object by name, searched up its class chain and then in the objects it holds (one level); NaN when there is none. */
 	private static float floatField(Object o, String name) {
+		Float direct = floatFieldIn(o, name);
+		if (direct != null) {
+			return direct;
+		}
+		StringBuilder names = new StringBuilder();
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()
+						|| !f.getType().getName().startsWith("net.minecraft.")) {
+					continue;
+				}
+				try {
+					f.setAccessible(true);
+					Object inner = f.get(o);
+					if (inner == null) {
+						continue;
+					}
+					Float found = floatFieldIn(inner, name);
+					if (found != null) {
+						return found;
+					}
+					if (inner.getClass().getSimpleName().contains("Avatar")) {
+						for (Class<?> ic = inner.getClass(); ic != null; ic = ic.getSuperclass()) {
+							for (java.lang.reflect.Field g : ic.getDeclaredFields()) {
+								if (g.getType() == float.class) {
+									names.append(inner.getClass().getSimpleName()).append('.').append(g.getName()).append(' ');
+								}
+							}
+						}
+					}
+				} catch (ReflectiveOperationException | RuntimeException e) {
+					// skip
+				}
+			}
+		}
+		log("no float field " + name + "; avatar floats: " + names);
+		return Float.NaN;
+	}
+
+	private static Float floatFieldIn(Object o, String name) {
 		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
 			try {
 				java.lang.reflect.Field f = c.getDeclaredField(name);
@@ -2750,19 +2790,10 @@ public final class Oracle {
 			} catch (NoSuchFieldException e) {
 				// try the parent
 			} catch (ReflectiveOperationException | RuntimeException e) {
-				return Float.NaN;
+				return null;
 			}
 		}
-		StringBuilder names = new StringBuilder();
-		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
-			for (java.lang.reflect.Field f : c.getDeclaredFields()) {
-				if (f.getType() == float.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
-					names.append(c.getSimpleName()).append('.').append(f.getName()).append(' ');
-				}
-			}
-		}
-		log("no float field " + name + "; float fields: " + names);
-		return Float.NaN;
+		return null;
 	}
 
 	/** The first-person hand: heights of both hands, the drawn items and the lagging view angles. */
