@@ -269,7 +269,7 @@ impl Creative {
         let tab = (!tabs.is_empty()).then_some(0);
         let shown = match tab {
             Some(index) => tabs[index].items.clone(),
-            None => Self::search_all(&search_list, entries.len()),
+            None => Self::search_all(&search_list, blank_entry),
         };
         Self {
             entries,
