@@ -700,10 +700,12 @@ impl Creative {
         if self.tab.is_some() || self.hotbars {
             return Vec::new();
         }
-        let entry = self.shown[index];
+        // A tab lists the item when it holds any variant of it (the real tooltip of a level II
+        // book names the Ingredients tab, which lists only level III).
+        let id = self.entries[self.shown[index]].id;
         self.tabs
             .iter()
-            .filter(|tab| tab.items.contains(&entry))
+            .filter(|tab| tab.items.iter().any(|&entry| self.entries[entry].id == id))
             .map(|tab| tab.name.as_str())
             .collect()
     }
