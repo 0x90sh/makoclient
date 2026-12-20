@@ -108,6 +108,11 @@ pub enum Behaviour {
         spin: f32,
         phase: f32,
     },
+    /// The firefly (1.21.11, measured): no gravity, 0.96 on every axis, and a new random slow
+    /// drift (+-0.045 a tick on each axis) at age 1 and then about one tick in eleven. The alpha
+    /// rises by 2 / life a tick to 1 at half the life, stays, and from 0.7 of the life falls by
+    /// 10 / (3 * life) a tick.
+    Firefly,
     /// A falling drip (1.21.11): the common tick with 0.98 on every axis; when it touches the
     /// ground it ends and asks for what it becomes there (`land`, a request kind, see `DRIP_LAND`).
     Fall {
@@ -431,6 +436,24 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] -= f64::from(p.gravity);
             move_by(p, world, boxes);
             ground_friction(p);
+            !dead
+        }
+        Behaviour::Firefly => {
+            let dead = aged_out(p);
+            let life = p.max_age.max(1) as f32;
+            let age = p.age as f32;
+            p.alpha = (2.0 * age / life)
+                .min((life - age) * 10.0 / (3.0 * life))
+                .clamp(0.0, 1.0);
+            if p.age == 1 || rng.unit() < 0.09 {
+                p.vel = [
+                    rng.signed() * 0.045,
+                    rng.signed() * 0.045,
+                    rng.signed() * 0.045,
+                ];
+            }
+            move_by(p, world, boxes);
+            scale_velocity(p, 0.96);
             !dead
         }
         Behaviour::Fall { land } => {

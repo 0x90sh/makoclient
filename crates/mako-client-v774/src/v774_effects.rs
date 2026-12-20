@@ -1040,9 +1040,30 @@ mod tests {
     }
 
     #[test]
+    fn a_firefly_fades_in_stays_and_fades_out() {
+        let mut effects = Effects::new(1);
+        effects.on_packet(&packet(114, 1, [0.5, 64.0, 0.5]), EYE, no_block);
+        let life = effects.system.particles()[0].max_age;
+        assert!((200..=300).contains(&life));
+        let mut seen = Vec::new();
+        for tick in 1..life {
+            effects.tick(lit);
+            let Some(p) = effects.system.particles().first() else {
+                break;
+            };
+            seen.push((tick, p.alpha));
+        }
+        let at = |t: i32| seen.iter().find(|(n, _)| *n == t).map(|(_, a)| *a).unwrap();
+        let l = life as f32;
+        assert!((at(1) - 2.0 / l).abs() < 1e-4);
+        assert!((at(life / 2 + 5) - 1.0).abs() < 1e-4);
+        assert!((at(life - 8) - 80.0 / (3.0 * l)).abs() < 1e-3);
+    }
+
+    #[test]
     fn unknown_particle_types_are_skipped() {
         let mut effects = Effects::new(1);
-        for id in [114, 115, 500, -1] {
+        for id in [115, 116, 500, -1] {
             effects.on_packet(&packet(id, 4, [0.0; 3]), [0.0; 3], no_block);
         }
         assert_eq!(effects.system.len(), 0);

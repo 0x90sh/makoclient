@@ -37,6 +37,7 @@ const SINGLES: &[(usize, &str)] = &[
 
 pub const CHERRY: usize = 256;
 const PALE_OAK: usize = 268;
+const FIREFLY: usize = 379;
 const LEAF: usize = 280;
 pub const BIG_SMOKE: usize = 292;
 pub const GUST: usize = 304;
@@ -151,6 +152,7 @@ enum Law {
     /// A bubble in water (`Wet`) and the current going down.
     Wet,
     Current,
+    Firefly,
     /// A hanging drip: the falling kind it becomes (an index into `FALLS`) and whether it cools.
     Hang(u8, bool),
 }
@@ -164,6 +166,8 @@ enum Size {
     Scaled(f32, f32),
     /// One of two sizes by a coin toss (the leaves).
     Coin(f32, f32),
+    /// Uniform in the range.
+    Range(f32, f32),
     /// `lo + (hi - lo) * u^pow`.
     Skew(f32, f32, f32),
 }
@@ -566,6 +570,23 @@ const SPECS: &[Spec] = &[
         vel: [[0.0, 0.0], [-0.05, -0.05], [0.0, 0.0]],
         ..still(71, BUBBLE, 1, Life::Range(30, 90), Size::Scaled(0.2, 0.8))
     },
+    // the firefly: life 200 to 300, size 0.125 to 0.21
+    Spec {
+        law: Law::Firefly,
+        anim: Anim::None,
+        friction: 0.96,
+        gravity: 0.0,
+        collides: false,
+        alpha: 0.0,
+        vel: [[-0.08, 0.08]; 3],
+        ..still(
+            114,
+            FIREFLY,
+            1,
+            Life::Range(200, 300),
+            Size::Range(0.1255, 0.2105),
+        )
+    },
     // the hanging drips
     hang(12, WATER, 0, false, 40, 0.03),
     hang(9, [1.0; 3], 1, true, 40, 0.03),
@@ -684,6 +705,7 @@ pub fn make(
             friction: s.friction,
         },
         Law::Current => Behaviour::Current,
+        Law::Firefly => Behaviour::Firefly,
         Law::Hang(fall, cooling) => Behaviour::Hang {
             cooling,
             fall: mako_particles::DRIP_FALL + fall,
@@ -716,6 +738,7 @@ pub fn make(
             }
         }
         Size::Scaled(lo, hi) => base_scale(rng) * (lo + (hi - lo) * rng.unit() as f32),
+        Size::Range(lo, hi) => lo + (hi - lo) * rng.unit() as f32,
         Size::Skew(lo, hi, pow) => lo + (hi - lo) * (rng.unit() as f32).powf(pow),
     };
     p.max_age = match s.life {
