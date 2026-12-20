@@ -1446,6 +1446,9 @@ impl LocalPlayer {
                 }
             }
             UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
+            UseAction::Bow => HandUse::Bow {
+                drawn: self.item_user.use_ticks() as f32 + self.tick_fraction(),
+            },
             _ => return None,
         };
         Some((self.using_offhand, kind))
