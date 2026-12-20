@@ -164,6 +164,22 @@ ENTITY_BOXES = {
                "villager": (490, 140, 110, 140), "armour stand": (600, 150, 100, 140)},
 }
 
+# Display entities (scenarios/1.21.11-shots-displays): boxes around each display; the sky baseline is a bare sky box.
+ENTITY_BOXES.update({
+    "text_basic-a": {"Hello world": (575, 262, 115, 22), "Red text, green bg": (380, 262, 95, 22),
+                     "Shadow": (180, 262, 85, 22), "Opaque bg, opacity 120": (170, 160, 105, 24),
+                     "left aligned 2 lines": (560, 144, 145, 40), "right aligned 2 lines": (355, 144, 145, 40),
+                     "sky baseline": (10, 20, 300, 100)},
+    "text_scale-a": {"scale 2": (495, 245, 150, 32), "tilted 45deg": (285, 222, 50, 40),
+                     "wrapped at 90": (365, 76, 125, 60), "sky baseline": (10, 20, 300, 100)},
+    "text_billboard-a": {"fixed (yaw 40)": (440, 255, 40, 18), "vertical": (275, 262, 80, 20),
+                         "horizontal": (0, 274, 100, 34), "sky baseline": (10, 20, 300, 100)},
+    "block_basic-a": {"oak log, rotated": (125, 278, 115, 110), "gold, scale .5": (310, 314, 52, 50),
+                      "diamond": (385, 276, 85, 90), "planks": (485, 276, 98, 90), "stone": (580, 276, 100, 70),
+                      "sky baseline": (10, 20, 300, 100)},
+    "item_basic-a": {"all items": (180, 90, 600, 250), "sky baseline": (10, 20, 150, 60)},
+})
+
 # Name tag lines of the nametags scenario (14): the tag boxes in the middle row, a, b and c share them.
 TAG_BOXES = {"Bluey": (0, 114, 130, 24), "Reddy": (245, 114, 80, 24), "Zed": (545, 114, 60, 24),
              "Stand": (750, 114, 70, 24), "sky baseline": (330, 114, 100, 24), "Far Pig": (515, 180, 50, 20), "Farmer Cow": (260, 162, 100, 20)}

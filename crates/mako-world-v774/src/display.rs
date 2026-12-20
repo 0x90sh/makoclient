@@ -330,6 +330,39 @@ mod tests {
         assert_eq!(t.align, Align::Right);
     }
 
+    /// The synched data the real 1.21.11 client held for a `text_display` summoned with only
+    /// `text:"Hello world"` (oracle `1.21.11-shots-displays/text_basic`, entity state wire bytes).
+    const REAL_TEXT_DISPLAY: &str = "0000000101ac020206000308000408000508000614000701000801000901000a01000b230000000000000000000000000c233f8000003f8000003f8000000d240000000000000000000000003f8000000e240000000000000000000000003f8000000f00001001ffffffff0f11033f80000012030000000013033f8000001403000000001503000000001601ffffffff0f170508000b48656c6c6f20776f726c641801c801190180808080041a00ff1b0000";
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len() / 2)
+            .map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_real_clients_default_display_data_decodes_to_the_defaults() {
+        use mako_protocol::packet::Packet;
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        let mut body = vec![3u8];
+        body.extend(unhex(REAL_TEXT_DISPLAY));
+        body.push(0xff);
+        let packet = SetEntityData::decode_body(&mut &body[..]).expect("decodes");
+        let e = entity(
+            packet
+                .entries
+                .into_iter()
+                .map(|e| (e.index, e.value))
+                .collect(),
+        );
+        assert_eq!(base(&e), base(&entity(vec![])));
+        let style = text_style(&e);
+        assert_eq!(style, text_style(&entity(vec![])));
+        assert_eq!(style.line_width, 200);
+        assert_eq!(style.background, 0x4000_0000);
+        assert_eq!(text(&e), Some(&Nbt::String("Hello world".into())));
+    }
+
     #[test]
     fn non_finite_transformations_fall_back() {
         let e = entity(vec![(12, EntityDataValue::Vector3([f32::NAN, 1.0, 1.0]))]);
