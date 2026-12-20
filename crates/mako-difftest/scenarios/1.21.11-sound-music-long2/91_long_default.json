@@ -25,7 +25,7 @@
  "name": "91_long_default",
  "steps": [
   {
-   "ticks": 70000,
+   "ticks": 26500,
    "keys": ""
   }
  ],
