@@ -316,109 +316,72 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
     }
 }
 
-/// Keeps the inventory's player picture current: the player's skin and armour, turned towards
-/// the mouse, redrawn only when one of them (or the mouse, to a whole GUI pixel) changes.
-#[allow(clippy::too_many_arguments)]
+struct PreviewInput {
+    shown: bool,
+    origin: (f32, f32),
+    mouse: (f32, f32),
+    uuid: u128,
+}
+
+/// Keeps the inventory's player model current. It is a GPU model drawn with the GUI
+/// projection (the world's own player mesh); its quads are rebuilt only when the skin, the
+/// armour or the mouse (to a whole GUI pixel) change, and nothing is drawn otherwise.
 fn refresh_player_preview(
+    input: PreviewInput,
     world: &World,
     entities: &mut entities::EntitiesV774Client,
-    default_faces: &[(usize, mako_assets::Image)],
-    textures: &ContainerTextures,
-    shown: &mut u64,
-    renderer: &Renderer,
-    uuid: u128,
-    mouse: (f32, f32),
-    panel: (f32, f32),
+    last: &mut u64,
+    renderer: &mut Renderer,
 ) {
-    use mako_protocol::v774::slot::DataComponent;
     use std::hash::{Hash, Hasher};
-    let (slot, model) = entities.own_skin(world, uuid);
-    // The look point is the vanilla one: 51 pixels right of the panel's left edge and 25 down.
-    let look = (
-        (panel.0 + 51.0 - mouse.0).round(),
-        (panel.1 + 25.0 - mouse.1).round(),
+    if !input.shown {
+        if *last != 0 {
+            *last = 0;
+            renderer.set_gui_v774_at(None);
+            renderer.gui_v774_mut().clear();
+        }
+        return;
+    }
+    let origin = input.origin;
+    let at = (
+        origin.0 + crate::v774_hud::INV_PREVIEW_FEET.0,
+        origin.1 + crate::v774_hud::INV_PREVIEW_FEET.1,
     );
+    let look = (
+        (origin.0 + crate::v774_hud::INV_PREVIEW_LOOK.0 - input.mouse.0).round(),
+        (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - input.mouse.1).round(),
+    );
+    let (slot, model) = entities.own_skin(world, input.uuid);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (slot, model == mako_world::SkinModel::Slim, look.0 as i32, look.1 as i32).hash(&mut hasher);
-    let mut armour: [Option<(usize, &str, Option<i32>)>; 4] = [None; 4];
-    for (piece, entry) in armour.iter_mut().enumerate() {
-        let Some(stack) = world
+    (
+        slot,
+        model == mako_world::SkinModel::Slim,
+        look.0 as i32,
+        look.1 as i32,
+    )
+        .hash(&mut hasher);
+    for menu in 5..9 {
+        world
             .inventory
-            .menu_slot(5 + piece)
+            .menu_slot(menu)
             .filter(|stack| !stack.is_empty())
-        else {
-            continue;
-        };
-        let Some(name) = world.item_name(stack.item_id) else {
-            continue;
-        };
-        let dye = stack.added.iter().find_map(|c| match c {
-            DataComponent::DyedColor(rgb) => Some(*rgb),
-            _ => None,
-        });
-        name.hash(&mut hasher);
-        dye.hash(&mut hasher);
-        *entry = Some((piece, name, dye));
+            .map(|stack| (stack.item_id, stack.added.len()))
+            .hash(&mut hasher);
     }
     let key = hasher.finish() | 1;
-    if *shown == key {
+    renderer.set_gui_v774_at(Some(at));
+    if key == *last {
         return;
     }
-    *shown = key;
-    let skin = match entities.skin_image(slot) {
-        Some(image) => image.clone(),
-        None => match default_faces
-            .iter()
-            .find(|(index, _)| *index == entities::default_skin_index(uuid))
-        {
-            Some((_, image)) => image.clone(),
-            None => return,
-        },
-    };
-    let Ok(dir) = MinecraftDir::locate() else {
-        return;
-    };
-    let Ok(mut jar) = dir.version(VERSION_ID) else {
-        return;
-    };
-    let mut load = |path: &str| {
-        jar.read(path)
-            .ok()
-            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-    };
-    let mut layers: Vec<(usize, mako_assets::Image)> = Vec::new();
-    for (piece, name, dye) in armour.iter().flatten() {
-        let Some((_, _, path)) = crate::v774_gui_stand::armour_of(name) else {
-            continue;
-        };
-        // Our boxes number boots 0, leggings 1, chestplate 2, helmet 3; the menu runs head first.
-        let slot = 3 - piece;
-        let Some(base) = load(&path) else {
-            continue;
-        };
-        if path.ends_with("/leather.png") {
-            let colour = dye.unwrap_or(crate::v774_gui_stand::LEATHER_DEFAULT);
-            layers.push((slot, crate::v774_gui_stand::tint(&base, colour)));
-            if let Some(overlay) = load(&path.replace("/leather.png", "/leather_overlay.png")) {
-                layers.push((slot, overlay));
-            }
-        } else {
-            layers.push((slot, base));
-        }
-    }
-    let worn: Vec<crate::v774_gui_player::Worn<'_>> = layers
-        .iter()
-        .map(|(slot, texture)| crate::v774_gui_player::Worn {
-            slot: *slot,
-            texture,
-        })
-        .collect();
-    let picture = crate::v774_gui_player::render(&skin, model, &worn, look);
-    textures.write_dynamic(
-        renderer,
-        crate::v774_containers::Background::PlayerPreview,
-        &picture,
+    *last = key;
+    let tilt = mako_render::player_model::InventoryLook::new(look.0, look.1);
+    let matrix = mako_render::player_model::inventory_matrix(
+        0.0,
+        0.0,
+        mako_render::player_model::INVENTORY_MODEL_SCALE,
+        tilt,
     );
+    entities.fill_inventory_player(world, input.uuid, tilt, matrix, renderer.gui_v774_mut());
 }
 
 /// Keeps the smithing table's armor stand picture current: it wears what the result slot
@@ -804,6 +767,7 @@ pub struct Game {
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
     stand_shown: i64,
+    /// What the inventory's player model was last built from (0: nothing).
     preview_shown: u64,
     /// The permission level the server sent for the player.
     op_level: i8,
@@ -2239,7 +2203,6 @@ impl Game {
         self.map_preview = None;
         self.loom_flags = u64::MAX;
         self.stand_shown = -2;
-        self.preview_shown = 0;
         self.lids.clear();
         self.signs.clear();
         self.skulls.clear();
@@ -4069,25 +4032,26 @@ impl Game {
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
-            if self.inventory_open
+            let preview_shown = self.inventory_open
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
-            {
-                let logical = (width as f32 / scale, height as f32 / scale);
-                let layout = self.recipe_book.layout(logical.0);
-                let origin = crate::v774_hud::inventory_origin(layout, logical.1);
-                refresh_player_preview(
-                    &self.world,
-                    &mut self.entities,
-                    &self.assets.default_faces,
-                    &self.assets.containers,
-                    &mut self.preview_shown,
-                    &gfx.renderer,
-                    own_uuid,
-                    (self.cursor.0 / scale, self.cursor.1 / scale),
-                    origin,
-                );
-            }
+                && !table_open(&self.world.inventory);
+            let preview_origin = crate::v774_hud::inventory_origin(
+                self.recipe_book.layout(width as f32 / scale),
+                height as f32 / scale,
+            );
+            refresh_player_preview(
+                PreviewInput {
+                    shown: preview_shown,
+                    origin: preview_origin,
+                    mouse: (self.cursor.0 / scale, self.cursor.1 / scale),
+                    uuid: own_uuid,
+                },
+                &self.world,
+                &mut self.entities,
+                &mut self.preview_shown,
+                &mut gfx.renderer,
+            );
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
