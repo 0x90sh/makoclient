@@ -55,8 +55,7 @@ pub const SUPPORTED: [&str; 19] = [
 ];
 
 /// The effects the potion widget can name, in 1.8.9 id order (Minecraft
-/// Wiki, Status effect: Java Edition IDs). Newer effects are left out until
-/// the widget has 1.21.11 names.
+/// Wiki, Status effect: Java Edition IDs). Newer ones are in `MODERN_EFFECTS`.
 const LEGACY_EFFECTS: [&str; 23] = [
     "speed",
     "slowness",
@@ -82,6 +81,46 @@ const LEGACY_EFFECTS: [&str; 23] = [
     "absorption",
     "saturation",
 ];
+/// The effects added after 1.8.9 that the widget names from the language file (`effect.minecraft.*`),
+/// with an English name for a missing key.
+const MODERN_EFFECTS: [(&str, &str, &str); 16] = [
+    ("levitation", "effect.minecraft.levitation", "Levitation"),
+    ("glowing", "effect.minecraft.glowing", "Glowing"),
+    ("luck", "effect.minecraft.luck", "Luck"),
+    ("unluck", "effect.minecraft.unluck", "Bad Luck"),
+    (
+        "slow_falling",
+        "effect.minecraft.slow_falling",
+        "Slow Falling",
+    ),
+    (
+        "conduit_power",
+        "effect.minecraft.conduit_power",
+        "Conduit Power",
+    ),
+    (
+        "dolphins_grace",
+        "effect.minecraft.dolphins_grace",
+        "Dolphin's Grace",
+    ),
+    ("bad_omen", "effect.minecraft.bad_omen", "Bad Omen"),
+    (
+        "hero_of_the_village",
+        "effect.minecraft.hero_of_the_village",
+        "Hero of the Village",
+    ),
+    ("darkness", "effect.minecraft.darkness", "Darkness"),
+    ("trial_omen", "effect.minecraft.trial_omen", "Trial Omen"),
+    ("raid_omen", "effect.minecraft.raid_omen", "Raid Omen"),
+    (
+        "wind_charged",
+        "effect.minecraft.wind_charged",
+        "Wind Charged",
+    ),
+    ("weaving", "effect.minecraft.weaving", "Weaving"),
+    ("oozing", "effect.minecraft.oozing", "Oozing"),
+    ("infested", "effect.minecraft.infested", "Infested"),
+];
 const ENDLESS_TICKS: i32 = 32767;
 
 /// The potion widget's lines from the player's effects, with the 1.21.11
@@ -93,12 +132,17 @@ pub fn potion_lines<'a>(
     out.clear();
     for (name, effect) in effects {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        let Some(index) = LEGACY_EFFECTS.iter().position(|known| *known == short) else {
-            continue;
-        };
         let sprite = effect_icon(short).map(|(icon, _)| effect_src(icon));
+        let (id, modern) = match LEGACY_EFFECTS.iter().position(|known| *known == short) {
+            Some(index) => (index as u8 + 1, None),
+            None => match MODERN_EFFECTS.iter().find(|(known, _, _)| *known == short) {
+                Some((_, key, english)) => (0, Some((*key, *english))),
+                None => continue,
+            },
+        };
         out.push(PotionLine {
-            id: index as u8 + 1,
+            id,
+            name: modern,
             amplifier: effect.amplifier.clamp(0, i32::from(i8::MAX)) as i8,
             ticks: if effect.duration < 0 {
                 ENDLESS_TICKS
@@ -651,13 +695,18 @@ mod tests {
             .into_iter(),
             &mut lines,
         );
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 3);
         assert_eq!(
             (lines[0].id, lines[0].amplifier, lines[0].ticks),
             (1, 1, 600)
         );
-        assert_eq!(lines[1].id, 12);
-        assert_eq!(lines[1].ticks, ENDLESS_TICKS);
+        assert_eq!(lines[1].id, 0);
+        assert_eq!(
+            lines[1].name,
+            Some(("effect.minecraft.slow_falling", "Slow Falling"))
+        );
+        assert_eq!(lines[2].id, 12);
+        assert_eq!(lines[2].ticks, ENDLESS_TICKS);
         assert!(lines.iter().all(|line| line.sprite.is_some()));
     }
 

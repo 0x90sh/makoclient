@@ -823,18 +823,21 @@ const SCENE_POTIONS: [PotionLine; 3] = [
         amplifier: 1,
         ticks: 1780,
         sprite: None,
+        name: None,
     },
     PotionLine {
         id: 5,
         amplifier: 0,
         ticks: 610,
         sprite: None,
+        name: None,
     },
     PotionLine {
         id: 12,
         amplifier: 0,
         ticks: 5200,
         sprite: None,
+        name: None,
     },
 ];
 

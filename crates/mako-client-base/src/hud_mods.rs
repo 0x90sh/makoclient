@@ -91,6 +91,8 @@ pub struct PotionLine {
     pub ticks: i32,
     /// An 18x18 icon in the UI atlas that replaces the 1.8.9 one (1.21.11).
     pub sprite: Option<[f32; 4]>,
+    /// An effect newer than 1.8.9 (`id` 0): its language key and its English name.
+    pub name: Option<(&'static str, &'static str)>,
 }
 
 #[derive(Clone, Copy)]
@@ -280,12 +282,14 @@ const SAMPLE_POTIONS: [PotionLine; 2] = [
         amplifier: 1,
         ticks: 1800,
         sprite: None,
+        name: None,
     },
     PotionLine {
         id: 12,
         amplifier: 0,
         ticks: 3600,
         sprite: None,
+        name: None,
     },
 ];
 
@@ -1426,17 +1430,17 @@ fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
     let icons = config.flag(mako_mods::POTION_STATUS, "icons");
     let mut y = 0.0;
     for line in list {
-        let Some(kind) = usize::from(line.id)
+        let kind = usize::from(line.id)
             .checked_sub(1)
             .and_then(|idx| POTIONS.get(idx))
-            .filter(|k| k.id == line.id)
-        else {
+            .filter(|k| k.id == line.id);
+        if kind.is_none() && line.name.is_none() {
             continue;
-        };
+        }
         let x = if icons { 21.0 } else { 0.0 };
         if icons && let Some(src) = line.sprite {
             p.sprite(0.0, y, 18.0, src);
-        } else if icons && let Some(icon) = kind.icon {
+        } else if icons && let Some(icon) = kind.and_then(|k| k.icon) {
             let src = [
                 (GUI_INVENTORY.x + u32::from(icon % 8) * 18) as f32,
                 (GUI_INVENTORY.y + 198 + u32::from(icon / 8) * 18) as f32,
@@ -1445,7 +1449,11 @@ fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
             ];
             p.sprite(0.0, y, 18.0, src);
         }
-        let name = frame.lang.get(kind.key).unwrap_or(kind.name);
+        let name = match (kind, line.name) {
+            (Some(kind), _) => frame.lang.get(kind.key).unwrap_or(kind.name),
+            (None, Some((key, english))) => frame.lang.get(key).unwrap_or(english),
+            (None, None) => continue,
+        };
         let title = format!("{name}{}", level(frame.lang, line.amplifier));
         p.text(x, y, &title, p.ink);
         p.text(x, y + 10.0, &duration_text(line.ticks), DIM);
