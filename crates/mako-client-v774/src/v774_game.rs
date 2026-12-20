@@ -5557,11 +5557,18 @@ impl Game {
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
-        if menu == "packs" {
+        if menu == "packs" || menu == "packs_prog" {
             // The pack list over the blurred world (the pause menu stays open under it for the blur).
             self.open_pause();
             if let Ok(dir) = MinecraftDir::locate() {
-                self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+                let mut screen = PackScreen::open(&dir, &self.options);
+                if menu == "packs_prog" {
+                    // The search box with "prog" typed into it.
+                    for c in ["p", "r", "o", "g"] {
+                        screen.key(KeyCode::KeyA, Some(c));
+                    }
+                }
+                self.pack_screen = Some(screen);
             }
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);

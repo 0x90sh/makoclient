@@ -808,6 +808,7 @@ impl Shots {
                             | "keybinds"
                             | "credits"
                             | "packs"
+                            | "packs_prog"
                             | "advancements"
                     )
                 })
