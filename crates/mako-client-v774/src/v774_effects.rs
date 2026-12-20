@@ -738,7 +738,8 @@ impl Effects {
         if rng.below(ARROW_RING_ONE_IN) != 0 {
             return;
         }
-        if let Some(mut particle) = more::make(More::Effect, at, ARROW_RING_RISE, &data, None, rng) {
+        if let Some(mut particle) = more::make(More::Effect, at, ARROW_RING_RISE, &data, None, rng)
+        {
             particle.max_age = particle.max_age.max(ARROW_RING_LIFE);
             self.system.push(particle);
         }
