@@ -35,7 +35,7 @@
    "commands": [
     "time set noon",
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:item 0.5 4 3.5 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.5 4 3.5 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767,Tags:[\"phase=2.366\"],Motion:[0.0,0.0,0.0]}",
     "summon minecraft:item -1.2 4 3.5 {Item:{id:\"minecraft:diamond\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}",
     "summon minecraft:item 2.2 4 3.5 {Item:{id:\"minecraft:oak_log\",count:1},PickupDelay:32767,Motion:[0.0,0.0,0.0]}"
    ]
