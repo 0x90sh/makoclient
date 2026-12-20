@@ -1450,7 +1450,7 @@ impl OptionsScreen {
             return MAIN_ROWS.get(index).copied().unwrap_or(0.0);
         }
         if self.page == Page::Credits {
-            return 64.0 + index as f32 * 28.0;
+            return 63.0 + index as f32 * 28.0;
         }
         list_bounds(self.page, 0.0).0 + self.list_pad() + index as f32 * self.row_height()
             - self.scroll

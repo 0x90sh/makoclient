@@ -237,7 +237,7 @@ const COLUMN_W: f32 = 198.0;
 const LIST_TOP: f32 = 65.0;
 const LIST_BOTTOM: f32 = 208.0;
 const TEXT_X: f32 = 35.0;
-const DESC_GREY: u32 = 0x808080;
+const DESC_GREY: u32 = 0xaaaaaa;
 
 /// The packs the game jar carries: shown like the real list, not switchable yet (the client cannot
 /// load them), icons as flat colours (the jar's `pack.png` mean colours).
@@ -509,8 +509,8 @@ impl PackScreen {
             ui.rect(x, LIST_BOTTOM, COLUMN_W, 1.0, rgba(0x000000, 0.75), 0.0);
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
             let at = (x + COLUMN_W / 2.0 - width / 2.0).floor();
-            ui.text(at, 52.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
-            ui.rect(at, 61.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
+            ui.text(at, 53.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
+            ui.rect(at, 62.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
             ui.set_clip(Some((x, 49.0, COLUMN_W, LIST_BOTTOM - 49.0)));
             let len = self.display_len(column);
             for row in 0..(visible + 1).min(len.saturating_sub(self.scroll[column])) {
