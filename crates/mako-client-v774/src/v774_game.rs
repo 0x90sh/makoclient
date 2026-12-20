@@ -5327,7 +5327,14 @@ impl Game {
                     .and_then(|()| crate::screenshot::write_png(&path, &shot))
             });
         match saved {
-            Some(Ok(())) => log::info!("saved harness frame {}", path.display()),
+            Some(Ok(())) => log::info!(
+                "saved harness frame {} feet {:?} eye {:?} view eye {:?} pose {:?}",
+                path.display(),
+                self.local.feet(),
+                self.camera.eye().to_array(),
+                self.view_cam.eye().to_array(),
+                self.local.physics().pose
+            ),
             Some(Err(error)) => log::warn!("cannot save {}: {error:#}", path.display()),
             None => log::warn!("no frame to save for {name}"),
         }
