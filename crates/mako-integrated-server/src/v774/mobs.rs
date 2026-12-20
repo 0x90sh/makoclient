@@ -82,6 +82,10 @@ const CHUNK_POPULATE_CHANCE: f64 = 0.1;
 const CHUNKS_PER_TICK: usize = 2;
 const MAX_MOBS: usize = 400;
 const MAX_ORBS: usize = 256;
+/// Ticks after spawning before a hunter picks a target.
+const TARGET_DELAY: u32 = 22;
+const PANIC_TICKS: u32 = 42;
+const PANIC_SPEED: f64 = 1.55;
 const MAX_ARROWS: usize = 128;
 const VOID_DEPTH: f64 = 64.0;
 
@@ -1398,6 +1402,9 @@ impl Mobs {
             })
             .filter(|(_, distance, dy)| *distance <= mob.kind.follow_range() && dy.abs() <= 16.0)
             .min_by(|a, b| a.1.total_cmp(&b.1));
+        // A fresh hunter takes about 20 ticks to notice anyone: the real zombie and skeleton set
+        // off 24 and 21 ticks after their spawn packet (traces/1.21.11-mobs-ai).
+        let prey = prey.filter(|_| mob.target.is_some() || mob.age >= TARGET_DELAY);
         if aggressive && let Some((player, distance, dy)) = prey {
             mob.target = Some(player.entity_id);
             let aim = [
@@ -1726,7 +1733,7 @@ impl Mobs {
         }
         if mob.swelling {
             mob.fuse += 1;
-            if mob.fuse >= CREEPER_FUSE {
+            if mob.fuse > CREEPER_FUSE {
                 self.explode(mob, ctx, players, out);
                 mob.health = 0.0;
                 mob.discard = true;
@@ -2159,13 +2166,14 @@ impl Mobs {
             if !mob.kind.hostile() && !mob.is_dead() {
                 // Passive mobs run from what hit them.
                 let away = [
-                    mob.position[0] - dx.signum() * 8.0,
-                    mob.position[2] - dz.signum() * 8.0,
+                    mob.position[0] - dx.signum() * 12.0,
+                    mob.position[2] - dz.signum() * 12.0,
                 ];
+                // The real cow ran at 2.4 times its walking pace (input and scale both grow with the speed: 1.55 squared) for about 45 ticks after the last hit.
                 mob.goal = Goal::Wander {
                     target: away,
-                    ticks: 100,
-                    speed: mob.panic_speed.max(1.25),
+                    ticks: PANIC_TICKS,
+                    speed: mob.panic_speed.max(PANIC_SPEED),
                 };
             }
         }
@@ -2872,6 +2880,7 @@ mod tests {
         let ground = fx.surface();
         let mut mobs = quiet();
         let (id, _) = mobs.spawn(MobKind::Creeper, [0.5, ground, 0.5], 0.0);
+        mobs.list.iter_mut().find(|m| m.id == id).unwrap().age = TARGET_DELAY;
         // The player stands 2 blocks away, inside the 3 block trigger.
         let players = [player([2.5, ground, 0.5])];
         let mut out = MobOutput::default();
@@ -2916,6 +2925,7 @@ mod tests {
         let ground = fx.surface();
         let mut mobs = quiet();
         let (id, _) = mobs.spawn(MobKind::Creeper, [0.5, ground, 0.5], 0.0);
+        mobs.list.iter_mut().find(|m| m.id == id).unwrap().age = TARGET_DELAY;
         let near = [player([2.5, ground, 0.5])];
         let mut out = MobOutput::default();
         for _ in 0..10 {
@@ -3059,6 +3069,261 @@ mod tests {
         assert_eq!(packets.len(), 2, "spawn and value data");
         assert_eq!(mobs.orb_count(), 1);
         assert!(mobs.spawn_orb([0.5, 64.0, 0.5], 0).is_empty());
+    }
+
+    // ---- fits against the real 1.21.11 server (`traces/1.21.11-mobs-ai`) ----
+
+    fn trace(name: &str) -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.21.11-mobs-ai")
+            .join(name);
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    /// (tick, x, z) of the first entity of `kind` in each tick of a trace, as the real client held it.
+    fn real_track(trace: &serde_json::Value, kind: &str) -> Vec<(i64, f64, f64)> {
+        trace["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tick| {
+                let e = tick["entity_state"]
+                    .as_array()?
+                    .iter()
+                    .find(|e| e["type"] == kind)?;
+                Some((
+                    tick["tick"].as_i64()?,
+                    e["pos"][0].as_f64()?,
+                    e["pos"][2].as_f64()?,
+                ))
+            })
+            .collect()
+    }
+
+    /// Ticks in which the real server sent a position move for mob entities.
+    fn real_move_ticks(trace: &serde_json::Value) -> Vec<i64> {
+        let mut out = Vec::new();
+        for tick in trace["ticks"].as_array().unwrap() {
+            let moved = tick["packets"].as_array().is_some_and(|packets| {
+                packets.iter().any(|p| {
+                    p["type"] == "recv_move_entity"
+                        && (p["class"] == "Pos" || p["class"] == "PosRot")
+                })
+            });
+            if moved {
+                out.push(tick["tick"].as_i64().unwrap());
+            }
+        }
+        out
+    }
+
+    /// The best distance covered in any window of `window` ticks, per tick.
+    fn best_speed(track: &[(i64, f64, f64)], window: usize) -> f64 {
+        track
+            .windows(window + 1)
+            .map(|w| {
+                let (a, b) = (w[0], w[window]);
+                (b.1 - a.1).hypot(b.2 - a.2) / (b.0 - a.0) as f64
+            })
+            .fold(0.0, f64::max)
+    }
+
+    fn sim_track(
+        kind: MobKind,
+        at: [f64; 3],
+        player_at: [f64; 3],
+        ticks: usize,
+    ) -> (Vec<(i64, f64, f64)>, Vec<i64>) {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(kind, [at[0], ground, at[2]], 180.0);
+        let players = [player([player_at[0], ground, player_at[2]])];
+        let mut track = Vec::new();
+        let mut moves = Vec::new();
+        for tick in 0..ticks {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            let moved = out.broadcast.iter().any(|p| {
+                matches!(
+                    mako_protocol::packet::packet_id(p),
+                    Ok(MoveEntityPos::ID | MoveEntityPosRot::ID)
+                )
+            });
+            if moved {
+                moves.push(tick as i64);
+            }
+            if let Some(mob) = mobs.get(id) {
+                track.push((tick as i64, mob.position[0], mob.position[2]));
+            }
+        }
+        (track, moves)
+    }
+
+    fn mean_gap(ticks: &[i64]) -> f64 {
+        let gaps: Vec<i64> = ticks
+            .windows(2)
+            .map(|w| w[1] - w[0])
+            .filter(|gap| *gap <= 6)
+            .collect();
+        gaps.iter().sum::<i64>() as f64 / gaps.len() as f64
+    }
+
+    #[test]
+    fn a_hunting_zombie_walks_and_syncs_like_the_real_one() {
+        let real = trace("01_zombie_hunt.json");
+        let track = real_track(&real, "minecraft:zombie");
+        // Steady approach: from 10 blocks out to 3 blocks out.
+        let at = |z: f64| track.iter().find(|t| t.2 <= z).unwrap().0;
+        let real_speed = (10.0 - 3.0) / (at(3.0) - at(10.0)) as f64;
+        let (sim, moves) = sim_track(MobKind::Zombie, [0.5, 0.0, 12.5], [0.5, 0.0, 0.5], 200);
+        let sim_at = |z: f64| sim.iter().find(|t| t.2 <= z).unwrap().0;
+        let sim_speed = (10.0 - 3.0) / (sim_at(3.0) - sim_at(10.0)) as f64;
+        eprintln!("zombie: real {real_speed:.4} b/tick, ours {sim_speed:.4}");
+        assert!(
+            (sim_speed / real_speed - 1.0).abs() < 0.05,
+            "real {real_speed}, ours {sim_speed}"
+        );
+        let real_gap = mean_gap(&real_move_ticks(&real));
+        let sim_gap = mean_gap(&moves);
+        eprintln!("zombie sync gap: real {real_gap:.2}, ours {sim_gap:.2}");
+        assert!((real_gap - sim_gap).abs() < 0.4, "{real_gap} vs {sim_gap}");
+        // The real zombie visibly stepped 24 ticks after its spawn packet (the client smooths moves).
+        let first = sim.iter().find(|t| (t.2 - 12.5).abs() > 0.05).unwrap().0;
+        eprintln!("zombie first step: real 24 ticks, ours {first}");
+        assert!(
+            (21..=28).contains(&first),
+            "ours started after {first} ticks"
+        );
+    }
+
+    #[test]
+    fn wandering_animals_walk_at_the_speed_of_the_real_ones() {
+        let real = trace("02_animals_wander.json");
+        for (kind, name) in [
+            (MobKind::Cow, "minecraft:cow"),
+            (MobKind::Pig, "minecraft:pig"),
+            (MobKind::Sheep, "minecraft:sheep"),
+            (MobKind::Chicken, "minecraft:chicken"),
+        ] {
+            let real_best = best_speed(&real_track(&real, name), 20);
+            let (sim, _) = sim_track(kind, [0.5, 0.0, 6.0], [0.5, 0.0, 60.0], 1200);
+            let sim_best = best_speed(&sim, 20);
+            eprintln!("{name}: real best {real_best:.4}, ours {sim_best:.4}");
+            assert!(
+                (sim_best / real_best - 1.0).abs() < 0.12,
+                "{name}: real {real_best}, ours {sim_best}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_creeper_swells_and_blows_on_the_real_servers_schedule() {
+        // Real run: spawned 5 blocks away on tick 1, swelling from tick 38, gone in tick 68.
+        let real = trace("05_creeper_blast.json");
+        let mut swell_at = None;
+        let mut gone_at = None;
+        for tick in real["ticks"].as_array().unwrap() {
+            let n = tick["tick"].as_i64().unwrap();
+            for p in tick["packets"].as_array().into_iter().flatten() {
+                if p["type"] == "recv_set_entity_data"
+                    && p["wire"].as_str().unwrap().contains("100101")
+                {
+                    swell_at.get_or_insert(n);
+                }
+                if p["type"] == "recv_remove_entities" {
+                    gone_at.get_or_insert(n);
+                }
+            }
+        }
+        let (real_swell, real_gone) = (swell_at.unwrap(), gone_at.unwrap());
+        assert_eq!(real_gone - real_swell, 30, "the fuse of the real server");
+
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Creeper, [0.5, ground, 5.5], 180.0);
+        let players = [player([0.5, ground, 0.5])];
+        let (mut swell, mut gone) = (None, None);
+        for tick in 0..120 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            for p in &out.broadcast {
+                let Ok(id_) = mako_protocol::packet::packet_id(p) else {
+                    continue;
+                };
+                if id_ == SetEntityData::ID
+                    && SetEntityData::decode(p).is_ok_and(|d| {
+                        d.entries.iter().any(|e| {
+                            e.index == CREEPER_SWELL_INDEX && e.value == EntityDataValue::Int(1)
+                        })
+                    })
+                {
+                    swell.get_or_insert(tick);
+                }
+            }
+            if gone.is_none() && mobs.get(id).is_none() {
+                gone = Some(tick);
+            }
+        }
+        let (swell, gone) = (swell.unwrap(), gone.unwrap());
+        eprintln!("creeper: real swell {real_swell} gone {real_gone}; ours {swell} gone {gone}");
+        assert_eq!(gone - swell, 30);
+        assert!(
+            (swell - real_swell).abs() <= 6,
+            "swell: real {real_swell}, ours {swell}"
+        );
+    }
+
+    #[test]
+    fn a_hit_cow_runs_at_the_real_panic_pace_and_stops_after_the_last_hit() {
+        let real = trace("04_hit_and_panic.json");
+        let track = real_track(&real, "minecraft:cow");
+        let leg = |track: &[(i64, f64, f64)], from: i64, to: i64| {
+            let a = track.iter().find(|t| t.0 >= from).unwrap();
+            let b = track.iter().find(|t| t.0 >= to).unwrap();
+            (b.1 - a.1).hypot(b.2 - a.2) / (b.0 - a.0) as f64
+        };
+        // Hit on ticks 21 and 61: ran 30-60, ran again 65-105, still by tick 115.
+        let (real_a, real_b, real_rest) = (
+            leg(&track, 35, 60),
+            leg(&track, 65, 105),
+            leg(&track, 111, 121),
+        );
+
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Cow, [0.5, ground, 4.5], 0.0);
+        mobs.list[0].goal = Goal::Idle { ticks: 10_000 };
+        let players = [player([0.5, ground, 0.5])];
+        let mut sim = Vec::new();
+        for tick in 0..130 {
+            if tick == 20 || tick == 60 {
+                // The real run used a damage command with no reach; stand just behind the cow.
+                let behind = mobs.get(id).unwrap().position;
+                let swing = Attacker {
+                    entity_id: 1,
+                    position: [behind[0], ground, behind[2] - 1.0],
+                    yaw: 0.0,
+                    sprinting: false,
+                    falling: false,
+                    since_last_attack: 100,
+                };
+                mobs.player_attack(id, swing, 3.0, 4.0, &fx.items);
+            }
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 6000, &mut out);
+            let mob = mobs.get(id).unwrap();
+            sim.push((tick, mob.position[0], mob.position[2]));
+        }
+        let (sim_a, sim_b, sim_rest) = (leg(&sim, 34, 59), leg(&sim, 64, 104), leg(&sim, 110, 120));
+        eprintln!(
+            "cow panic: real {real_a:.3} {real_b:.3} {real_rest:.3}; ours {sim_a:.3} {sim_b:.3} {sim_rest:.3}"
+        );
+        assert!((sim_a / real_a - 1.0).abs() < 0.2, "first run");
+        assert!((sim_b / real_b - 1.0).abs() < 0.2, "second run");
+        assert!(sim_rest < 0.03 && real_rest < 0.03, "still afterwards");
     }
 
     #[test]
