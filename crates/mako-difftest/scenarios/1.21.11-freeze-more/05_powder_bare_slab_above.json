@@ -1,5 +1,5 @@
 {
- "name": "powder_boots_snow_above",
+ "name": "powder_bare_slab_above",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -47,7 +47,7 @@
     7,
     4
    ],
-   "state": "minecraft:snow[layers=1]"
+   "state": "minecraft:stone_slab[type=bottom]"
   }
  ],
  "steps": [
@@ -76,10 +76,5 @@
    "keys": ""
   }
  ],
- "armor": [
-  {
-   "slot": 0,
-   "item": "minecraft:leather_boots"
-  }
- ]
+ "armor": []
 }

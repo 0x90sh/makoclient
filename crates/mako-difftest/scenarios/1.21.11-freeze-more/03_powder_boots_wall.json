@@ -1,5 +1,5 @@
 {
- "name": "powder_boots_snow_deep",
+ "name": "powder_boots_wall",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -38,16 +38,16 @@
   },
   {
    "from": [
-    4,
+    8,
     7,
     -4
    ],
    "to": [
-    12,
-    7,
+    8,
+    8,
     4
    ],
-   "state": "minecraft:snow[layers=4]"
+   "state": "minecraft:stone"
   }
  ],
  "steps": [
