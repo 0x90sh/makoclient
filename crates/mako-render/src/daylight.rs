@@ -1445,3 +1445,26 @@ mod lighting_tests {
         assert!(bright[0] > moody[0]);
     }
 }
+
+#[cfg(test)]
+mod end_fog_tests {
+    use super::*;
+
+    #[test]
+    fn the_end_uses_the_given_fog_colour() {
+        let end = [21.0 / 255.0, 16.0 / 255.0, 21.0 / 255.0];
+        let env = Environment::new(
+            SkyState {
+                dimension: Dimension::End,
+                biome_fog: Some(end),
+                biome_sky: Some(end),
+                eye_y: 71.0,
+                flat: true,
+                ..SkyState::default()
+            },
+            None,
+        );
+        assert_eq!(env.fog, end);
+        assert_eq!(env.sky, end);
+    }
+}

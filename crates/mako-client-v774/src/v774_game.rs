@@ -3414,6 +3414,28 @@ impl Game {
             } else {
                 biome_fog
             };
+            if in_end {
+                let env = mako_render::daylight::Environment::new(
+                    SkyState {
+                        dimension: mako_render::daylight::Dimension::End,
+                        biome_sky,
+                        biome_fog,
+                        eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
+                        flat: self.flat_world,
+                        ..SkyState::default()
+                    },
+                    None,
+                );
+                static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                if FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 120 == 0 {
+                    log::info!(
+                        "end environment: fog {:?} sky {:?} eye {:?}",
+                        env.fog,
+                        env.sky,
+                        eye
+                    );
+                }
+            }
             gfx.renderer.set_boss_darken(darken);
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
