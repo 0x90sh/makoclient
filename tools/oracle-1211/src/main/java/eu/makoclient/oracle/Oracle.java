@@ -2813,7 +2813,7 @@ public final class Oracle {
 		// The walk phase and the bob amount the view bobbing reads (by name, up the class chain).
 		h.put("walk_dist_o", floatBits(floatField(p, "walkDistO")));
 		h.put("walk_dist", floatBits(floatField(p, "walkDist")));
-		h.put("bob_o", floatBits(floatField(p, "oBob")));
+		h.put("bob_o", floatBits(floatField(p, "bobO")));
 		h.put("bob", floatBits(floatField(p, "bob")));
 		h.put("x_bob_o", floatBits(bob.makoXBobO()));
 		h.put("x_bob", floatBits(bob.makoXBob()));
