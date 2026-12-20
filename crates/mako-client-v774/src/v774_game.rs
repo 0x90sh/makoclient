@@ -1156,7 +1156,18 @@ pub fn load_assets_with(
     let fire = jar
         .fire_texture(0)
         .zip(jar.fire_texture(1))
-        .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
+        .and_then(|(mut first, mut second)| {
+            // Dev only: a measured frame time for the flame strips (`MAKO_FIRE_FRAMETIME=2`).
+            #[cfg(feature = "dev")]
+            if let Some(ticks) = std::env::var("MAKO_FIRE_FRAMETIME")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+            {
+                first.1 = ticks;
+                second.1 = ticks;
+            }
+            entities::FireAnimation::new([first, second])
+        });
     let icons = ItemIcons::new(move |path| jar.read(path).ok());
     Ok(Assets {
         physics: BlockPhysicsTable::new(&registry),
