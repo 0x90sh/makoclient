@@ -490,7 +490,31 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
                 } else {
                     (2.0, color)
                 };
-                ui.flat_line((cx, cy), (cx + dx * px, cy + dy * px), width * px, rgb(c));
+                if dx.abs().min(dy.abs()) < 1.0 {
+                    ui.flat_line((cx, cy), (cx + dx * px, cy + dy * px), width * px, rgb(c));
+                    continue;
+                }
+                // A slanted line is drawn the way the real client rasterises it, as a chain of
+                // 2 px squares along the axis with a 4x2 or 2x4 black block behind each.
+                let steps = dx.abs().max(dy.abs()).round() as i32;
+                let (bw, bh) = if dx.abs() >= dy.abs() {
+                    (2.0, 4.0)
+                } else {
+                    (4.0, 2.0)
+                };
+                for step in 1..steps {
+                    let t = step as f32 / steps as f32;
+                    let (x, y) = ((dx * t).round(), (dy * t).round());
+                    let (w, h) = if pass == 0 { (bw, bh) } else { (2.0, 2.0) };
+                    ui.rect(
+                        cx + (x - w / 2.0) * px,
+                        cy + (y - h / 2.0) * px,
+                        w * px,
+                        h * px,
+                        rgb(c),
+                        0.0,
+                    );
+                }
             }
         }
         start = end;
