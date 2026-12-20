@@ -33,7 +33,7 @@
     "summon minecraft:husk -5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:zombie_head\"}}}",
     "summon minecraft:husk -2.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:creeper_head\"}}}",
     "summon minecraft:husk 0.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
-    "summon minecraft:husk 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:skeleton_skull\"}}}",
+    "summon minecraft:husk 3.5 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:carved_pumpkin\"}}}",
     "summon minecraft:husk 6 4 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:player_head\"}}}"
    ]
   },
