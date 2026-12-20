@@ -53,7 +53,7 @@ fn byte_of(angle: f32) -> i8 {
 
 /// Angles of players and mannequins that turn toward where they walk come from the real client's
 /// own `atan2` approximation, which differs from the exact one by up to this many degrees.
-const WALK_ANGLE_TOLERANCE: f32 = 2e-4;
+const WALK_ANGLE_TOLERANCE: f32 = 1.5e-4;
 
 /// Replays one trace; returns the first mismatch per scenario, or none.
 fn replay(file: &str) -> Result<Option<String>> {
@@ -181,11 +181,16 @@ fn replay(file: &str) -> Result<Option<String>> {
             for (name, ours, key) in angles {
                 if let Some(v) = theirs.get(key) {
                     let vanilla = f32::from_bits(hex32(v)?);
-                    let tolerant = avatar && name.starts_with("body");
+                    let tolerant = avatar
+                        && name.starts_with("body")
+                        && std::env::var("INTERP_EXACT").is_err();
                     let same = ours.to_bits() == vanilla.to_bits()
                         || (tolerant && (ours - vanilla).abs() < WALK_ANGLE_TOLERANCE);
                     if !same {
                         if std::env::var("INTERP_ALL").is_ok() {
+                            if avatar {
+                                eprintln!("ANGLE {}", (ours - vanilla).abs());
+                            }
                             eprintln!(
                                 "{file} tick {n} entity {id}: {name} ours {ours:?} vs vanilla {vanilla:?}"
                             );
