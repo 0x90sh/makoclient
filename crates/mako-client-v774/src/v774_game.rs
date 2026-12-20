@@ -316,6 +316,111 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
     }
 }
 
+/// Keeps the inventory's player picture current: the player's skin and armour, turned towards
+/// the mouse, redrawn only when one of them (or the mouse, to a whole GUI pixel) changes.
+#[allow(clippy::too_many_arguments)]
+fn refresh_player_preview(
+    world: &World,
+    entities: &mut entities::EntitiesV774Client,
+    default_faces: &[(usize, mako_assets::Image)],
+    textures: &ContainerTextures,
+    shown: &mut u64,
+    renderer: &Renderer,
+    uuid: u128,
+    mouse: (f32, f32),
+    panel: (f32, f32),
+) {
+    use mako_protocol::v774::slot::DataComponent;
+    use std::hash::{Hash, Hasher};
+    let (slot, model) = entities.own_skin(world, uuid);
+    // The look point is the vanilla one: 51 pixels right of the panel's left edge and 25 down.
+    let look = (
+        (panel.0 + 51.0 - mouse.0).round(),
+        (panel.1 + 25.0 - mouse.1).round(),
+    );
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (slot, model == mako_world::SkinModel::Slim, look.0 as i32, look.1 as i32).hash(&mut hasher);
+    let mut armour: [Option<(usize, &str, Option<i32>)>; 4] = [None; 4];
+    for (piece, entry) in armour.iter_mut().enumerate() {
+        let Some(stack) = world
+            .inventory
+            .menu_slot(5 + piece)
+            .filter(|stack| !stack.is_empty())
+        else {
+            continue;
+        };
+        let Some(name) = world.item_name(stack.item_id) else {
+            continue;
+        };
+        let dye = stack.added.iter().find_map(|c| match c {
+            DataComponent::DyedColor(rgb) => Some(*rgb),
+            _ => None,
+        });
+        name.hash(&mut hasher);
+        dye.hash(&mut hasher);
+        *entry = Some((piece, name, dye));
+    }
+    let key = hasher.finish() | 1;
+    if *shown == key {
+        return;
+    }
+    *shown = key;
+    let skin = match entities.skin_image(slot) {
+        Some(image) => image.clone(),
+        None => match default_faces
+            .iter()
+            .find(|(index, _)| *index == entities::default_skin_index(uuid))
+        {
+            Some((_, image)) => image.clone(),
+            None => return,
+        },
+    };
+    let Ok(dir) = MinecraftDir::locate() else {
+        return;
+    };
+    let Ok(mut jar) = dir.version(VERSION_ID) else {
+        return;
+    };
+    let mut load = |path: &str| {
+        jar.read(path)
+            .ok()
+            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
+    };
+    let mut layers: Vec<(usize, mako_assets::Image)> = Vec::new();
+    for (piece, name, dye) in armour.iter().flatten() {
+        let Some((_, _, path)) = crate::v774_gui_stand::armour_of(name) else {
+            continue;
+        };
+        // Our boxes number boots 0, leggings 1, chestplate 2, helmet 3; the menu runs head first.
+        let slot = 3 - piece;
+        let Some(base) = load(&path) else {
+            continue;
+        };
+        if path.ends_with("/leather.png") {
+            let colour = dye.unwrap_or(crate::v774_gui_stand::LEATHER_DEFAULT);
+            layers.push((slot, crate::v774_gui_stand::tint(&base, colour)));
+            if let Some(overlay) = load(&path.replace("/leather.png", "/leather_overlay.png")) {
+                layers.push((slot, overlay));
+            }
+        } else {
+            layers.push((slot, base));
+        }
+    }
+    let worn: Vec<crate::v774_gui_player::Worn<'_>> = layers
+        .iter()
+        .map(|(slot, texture)| crate::v774_gui_player::Worn {
+            slot: *slot,
+            texture,
+        })
+        .collect();
+    let picture = crate::v774_gui_player::render(&skin, model, &worn, look);
+    textures.write_dynamic(
+        renderer,
+        crate::v774_containers::Background::PlayerPreview,
+        &picture,
+    );
+}
+
 /// Keeps the smithing table's armor stand picture current: it wears what the result slot
 /// holds and is redrawn only when that item changes.
 fn refresh_smithing_stand(
@@ -699,6 +804,7 @@ pub struct Game {
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
     stand_shown: i64,
+    preview_shown: u64,
     /// The permission level the server sent for the player.
     op_level: i8,
     lids: lids::Lids,
@@ -938,6 +1044,7 @@ impl Game {
             map_preview: None,
             loom_flags: u64::MAX,
             stand_shown: -2,
+            preview_shown: 0,
             op_level: 0,
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
@@ -2132,6 +2239,7 @@ impl Game {
         self.map_preview = None;
         self.loom_flags = u64::MAX;
         self.stand_shown = -2;
+        self.preview_shown = 0;
         self.lids.clear();
         self.signs.clear();
         self.skulls.clear();
@@ -3959,6 +4067,25 @@ impl Game {
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+            if self.inventory_open
+                && self.creative.is_none()
+                && !self.containers.is_open(&self.world.inventory)
+            {
+                let logical = (width as f32 / scale, height as f32 / scale);
+                let layout = self.recipe_book.layout(logical.0);
+                let origin = crate::v774_hud::inventory_origin(layout, logical.1);
+                refresh_player_preview(
+                    &self.world,
+                    &mut self.entities,
+                    &self.assets.default_faces,
+                    &self.assets.containers,
+                    &mut self.preview_shown,
+                    &gfx.renderer,
+                    own_uuid,
+                    (self.cursor.0 / scale, self.cursor.1 / scale),
+                    origin,
+                );
+            }
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }

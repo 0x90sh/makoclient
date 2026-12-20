@@ -86,6 +86,9 @@ const COUNT_SIZE: f32 = 10.0;
 const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
+/// The preview box of the inventory sheet, in panel pixels.
+pub const INV_PREVIEW_X: f32 = 26.0;
+pub const INV_PREVIEW_Y: f32 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
@@ -427,6 +430,21 @@ pub fn draw_inventory(
     if !sheet {
         draw_panel(ui, origin);
         draw_arrow(ui, origin.0 + INV_ARROW_X, origin.1 + INV_ARROW_Y);
+    }
+    // The player in the dark box beside the armour slots, as `v774_gui_player` drew it.
+    if sheet
+        && let Some(src) = backdrop
+            .textures
+            .and_then(|t| t.sheet(crate::v774_containers::Background::PlayerPreview))
+    {
+        ui.sprite(
+            origin.0 + INV_PREVIEW_X,
+            origin.1 + INV_PREVIEW_Y,
+            crate::v774_gui_player::WIDTH as f32,
+            crate::v774_gui_player::HEIGHT as f32,
+            src,
+            rgb(WHITE),
+        );
     }
     let hovered = inventory_slot_at(mouse, width, height);
     for (menu, icon) in icons.iter().enumerate() {

@@ -859,6 +859,8 @@ pub struct EntityTextures {
     done: Receiver<Done>,
     ring: [Option<(String, u64)>; SKIN_RING_SLOTS],
     ring_cursor: usize,
+    /// The decoded image of each ring slot's skin, kept for the inventory's player preview.
+    ring_images: [Option<Image>; SKIN_RING_SLOTS],
     frame: u64,
     cache: Option<PathBuf>,
     uploads: Vec<(u16, Image)>,
@@ -875,6 +877,7 @@ impl Default for EntityTextures {
             done: rx,
             ring: [const { None }; SKIN_RING_SLOTS],
             ring_cursor: 0,
+            ring_images: [const { None }; SKIN_RING_SLOTS],
             frame: 0,
             cache: cache_dir(),
             uploads: Vec::new(),
@@ -886,6 +889,12 @@ impl Default for EntityTextures {
 impl EntityTextures {
     fn ring_slot(index: usize) -> u16 {
         skin_ring_start() + index as u16
+    }
+
+    /// The decoded skin held by a ring slot (not a default skin's slot).
+    pub fn skin_image(&self, slot: u16) -> Option<&Image> {
+        let index = usize::from(slot.checked_sub(skin_ring_start())?);
+        self.ring_images.get(index)?.as_ref()
     }
 
     pub fn skin_slot(&mut self, url: &str) -> Option<u16> {
@@ -959,6 +968,7 @@ impl EntityTextures {
             }
             self.ring[index] = Some((done.hash.clone(), self.frame));
             self.states.insert(done.hash, SkinState::Ready(slot));
+            self.ring_images[index] = (!done.cape).then(|| image.clone());
             self.uploads.push((slot, image));
         }
         self.uploads.drain(..)
@@ -1377,6 +1387,12 @@ impl EntitiesV774Client {
 
     pub fn drain_hanging_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.hanging.drain_uploads()
+    }
+
+    /// The decoded skin behind a texture cell from [`Self::own_skin`], when it is a downloaded
+    /// one (the default skins come from the jar).
+    pub fn skin_image(&self, slot: u16) -> Option<&Image> {
+        self.textures.skin_image(slot)
     }
 
     /// The texture cell and arm model of the local player's skin: the

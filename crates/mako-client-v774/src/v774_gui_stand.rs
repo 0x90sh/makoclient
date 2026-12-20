@@ -144,7 +144,7 @@ pub fn render_with(
     canvas.into_image()
 }
 
-struct Canvas {
+pub(crate) struct Canvas {
     width: usize,
     height: usize,
     colour: Vec<u8>,
@@ -152,7 +152,36 @@ struct Canvas {
 }
 
 impl Canvas {
-    fn into_image(self) -> Image {
+    pub(crate) fn new(width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            colour: vec![0; width * height * 4],
+            depth: vec![f32::MIN; width * height],
+        }
+    }
+
+    /// One quad already in picture pixels (z larger is nearer), shaded by `shade`.
+    pub(crate) fn quad(
+        &mut self,
+        p: [Vec3; 4],
+        uvs: [[f32; 2]; 4],
+        texture: &Image,
+        tex_size: [f32; 2],
+        shade: f32,
+    ) {
+        for tri in [[0, 1, 2], [0, 2, 3]] {
+            self.triangle(
+                [p[tri[0]], p[tri[1]], p[tri[2]]],
+                [uvs[tri[0]], uvs[tri[1]], uvs[tri[2]]],
+                texture,
+                tex_size,
+                shade,
+            );
+        }
+    }
+
+    pub(crate) fn into_image(self) -> Image {
         Image {
             width: self.width as u32,
             height: self.height as u32,

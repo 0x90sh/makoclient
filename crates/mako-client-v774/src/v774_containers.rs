@@ -148,10 +148,12 @@ pub enum Background {
     LoomFlags,
     /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
     SmithingStand,
+    /// The player the inventory shows in its preview box, drawn by `v774_gui_player`.
+    PlayerPreview,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 59] = [
+const BACKGROUNDS: [(&str, u32, u32); 60] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -211,6 +213,7 @@ const BACKGROUNDS: [(&str, u32, u32); 59] = [
     ("dynamic/map_preview", 128, 128),
     ("dynamic/loom_flags", 340, 40),
     ("dynamic/smithing_stand", 224, 320),
+    ("dynamic/player_preview", 196, 280),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
