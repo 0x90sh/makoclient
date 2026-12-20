@@ -1153,18 +1153,29 @@ fn general_statistics(
     let [types, custom] = names.as_slice() else {
         return Vec::new();
     };
-    packet
+    // The real screen lists every statistic of the type, zero when the server sent none.
+    let mut rows = Vec::new();
+    let mut id = 0;
+    while let Some(name) = custom.name(id) {
+        rows.push(crate::v774_pause::StatRow {
+            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
+            value: 0,
+        });
+        id += 1;
+    }
+    for entry in packet
         .entries
         .iter()
         .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
-        .filter_map(|entry| {
-            let name = custom.name(entry.statistic_id)?;
-            Some(crate::v774_pause::StatRow {
-                name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
-                value: entry.value,
-            })
-        })
-        .collect()
+    {
+        if let Some(row) = usize::try_from(entry.statistic_id)
+            .ok()
+            .and_then(|index| rows.get_mut(index))
+        {
+            row.value = entry.value;
+        }
+    }
+    rows
 }
 
 /// The entity type names in id order from the game's registries report: a vanilla server does

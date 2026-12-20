@@ -300,6 +300,9 @@ struct UrlPrompt {
     /// The pause menu's own links (Give Feedback, Report Bugs): "Open in Browser" instead of Yes
     /// and no warning line, and it ends back in the pause menu.
     trusted: bool,
+    /// The prompt came from the Server Links list: Copy to Clipboard ends in the pause menu (oracle
+    /// run 50552004375, scenario `links_copy`: the next screen is "Game Menu").
+    copy_to_pause: bool,
     buttons: [Rect; 3],
 }
 
@@ -610,6 +613,7 @@ impl ServerScreens {
             url: url.to_owned(),
             then_close: false,
             trusted: true,
+            copy_to_pause: false,
             buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
         });
         true
@@ -965,6 +969,7 @@ impl ServerScreens {
             let url = prompt.url.clone();
             let then_close = prompt.then_close;
             let trusted = prompt.trusted;
+            let copy_to_pause = prompt.copy_to_pause;
             match hit {
                 Some(0) => {
                     if let Err(error) = crate::links::open(&url) {
@@ -978,9 +983,12 @@ impl ServerScreens {
                 }
                 Some(1) => {
                     self.clipboard().set(&url);
-                    if trusted {
+                    if trusted || copy_to_pause {
                         self.prompt = None;
                         self.reopen_pause = true;
+                        if copy_to_pause {
+                            self.screen = None;
+                        }
                     }
                 }
                 Some(_) => {
@@ -1148,9 +1156,12 @@ impl ServerScreens {
             Action::CopyToClipboard(text) => self.clipboard().set(&text),
             Action::OpenUrl(url) => {
                 if crate::links::is_allowed(&url) {
+                    let from_links = matches!(&self.screen, Some(Screen::Dialog(stack))
+                        if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })));
                     self.prompt = Some(UrlPrompt {
                         url,
                         trusted: false,
+                        copy_to_pause: from_links,
                         then_close: apply_after,
                         buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
                     });
@@ -2010,6 +2021,18 @@ mod tests {
         );
     }
 
+    fn draw_after(screens: &mut ServerScreens) {
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        screens.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &lang(),
+            now(),
+            &ContainerTextures::empty(),
+        );
+    }
+
     fn click_first(screens: &mut ServerScreens) -> Outcome {
         let Some(Screen::Dialog(stack)) = &screens.screen else {
             panic!("no dialog")
@@ -2376,6 +2399,18 @@ mod tests {
         let out = click_first(&mut screens);
         assert!(out.send.is_empty());
         assert!(screens.prompt.is_some());
+        // Copy to Clipboard ends in the pause menu, as on the real client.
+        draw_after(&mut screens);
+        let copy = screens.prompt.as_ref().unwrap().buttons[1];
+        screens.press(
+            MouseButton::Left,
+            (copy.x + 2.0, copy.y + 2.0),
+            SIZE,
+            &lang(),
+            now(),
+        );
+        assert!(screens.prompt.is_none() && !screens.is_open());
+        assert!(screens.take_reopen_pause());
     }
 
     /// The warning button opens the note about custom screens (real frame `links_info`): Back returns
