@@ -449,50 +449,36 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
     // The gizmo sits on the window's centre; its lines are 2 px thick, with a 1 px black outline
     // along their sides but not at their ends (pixel grids of the real frames).
     let (cx, cy) = (width / 2.0, height / 2.0);
-    // The lines are depth tested: every step carries its distance along the view direction, and
-    // the farther steps are drawn first, so an axis pointing away from the camera hides under the
-    // fill and the black outline of the nearer ones (real frames, view angles d and e).
+    // Depth tested like the real gizmo: the axis whose tip is farther from the camera is drawn
+    // first, so it hides under the fill and the wider black outline of the nearer ones (the axes
+    // only meet at the centre, so ordering whole lines equals a per pixel depth test).
     let axes = [
         ([1.0f32, 0.0, 0.0], 0xff0000),
         ([0.0, 1.0, 0.0], 0x00ff00),
         ([0.0, 0.0, 1.0], 0x8080ff),
     ];
-    // (depth, x, y, width, height, colour); at most 3 axes x 11 steps x 2 parts.
-    let mut items = [(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0u32); 72];
-    let mut count = 0;
-    for (axis, color) in axes {
+    let mut lines = [(0.0f32, 0.0f32, 0.0f32, 0u32); 3];
+    for (slot, (axis, color)) in axes.into_iter().enumerate() {
         let dot = |v: [f32; 3]| axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
-        let (dx, dy) = (dot(right) * AXIS_REACH.0, -dot(up) * AXIS_REACH.1);
-        let steps = dx.abs().max(dy.abs()).round() as i32;
-        // Outline wider across the line than along it.
-        let (ow, oh) = if dx.abs() >= dy.abs() {
-            (2.0, 4.0)
-        } else {
-            (4.0, 2.0)
-        };
-        for step in 1..steps {
-            if count + 2 > items.len() {
-                break;
-            }
-            let t = step as f32 / steps as f32;
-            let depth = dot(forward) * t;
-            let (x, y) = ((dx * t).round(), (dy * t).round());
-            items[count] = (depth + 0.001, x, y, ow, oh, 0x000000);
-            items[count + 1] = (depth, x, y, 2.0, 2.0, color);
-            count += 2;
-        }
-    }
-    // Far to near; a stable sort keeps X, Y, Z order for equal depths.
-    items[..count].sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    for &(_, x, y, w, h, c) in &items[..count] {
-        ui.rect(
-            cx + (x - w / 2.0) * px,
-            cy + (y - h / 2.0) * px,
-            w * px,
-            h * px,
-            rgb(c),
-            0.0,
+        lines[slot] = (
+            dot(forward),
+            dot(right) * AXIS_REACH.0,
+            -dot(up) * AXIS_REACH.1,
+            color,
         );
+    }
+    // Far to near; stable for equal depths.
+    lines.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    for (_, dx, dy, color) in lines {
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1.0 {
+            continue;
+        }
+        // The capsule caps add one outline radius at each end; pull the tip back to compensate.
+        let k = ((len - 1.0) / len) * px;
+        let to = (cx + dx * k, cy + dy * k);
+        ui.line((cx, cy), to, 4.0 * px, rgb(0x000000));
+        ui.line((cx, cy), to, 2.0 * px, rgb(color));
     }
 }
 
