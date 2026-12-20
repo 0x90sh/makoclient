@@ -1,5 +1,6 @@
 {
  "wire": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -33,6 +34,19 @@
     2
    ],
    "state": "minecraft:frogspawn"
+  },
+  {
+   "from": [
+    0,
+    3,
+    2
+   ],
+   "to": [
+    0,
+    3,
+    2
+   ],
+   "state": "minecraft:water[level=0]"
   }
  ],
  "probe": [

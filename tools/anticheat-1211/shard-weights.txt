@@ -4,6 +4,7 @@ brand 8
 break-creative 13
 break-front 16
 break-instant 13
+break-nocube 14
 break-sweep 15
 break-under 14
 break-water 16
@@ -49,10 +50,12 @@ lava 16
 look-around 14
 packed-ice 15
 pillar 13
+place-door-bed 14
 place-hold-blocked 12
 place-replaceable 12
 place-slab-side 15
 place-sneak-chest 11
+place-torch-wall 12
 powder-snow 20
 respawn-death 25
 ride-horse 25
@@ -74,9 +77,9 @@ sprint-air-release 29
 sprint-hit-miss 31
 sprint-jump 13
 sprint-toggle 16
+stair-sneak 23
 stairs 15
 stairs-jump 16
-stair-sneak 23
 strafe-circle 13
 strafe-diagonal 19
 strafe-hit 30

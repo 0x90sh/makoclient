@@ -1,5 +1,6 @@
 {
  "wire": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,

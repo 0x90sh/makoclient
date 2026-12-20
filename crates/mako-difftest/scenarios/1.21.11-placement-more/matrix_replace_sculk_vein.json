@@ -1,5 +1,6 @@
 {
  "wire": true,
+ "loose": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -32,7 +33,7 @@
     4,
     2
    ],
-   "state": "minecraft:sculk_vein"
+   "state": "minecraft:sculk_vein[down=true]"
   }
  ],
  "probe": [
