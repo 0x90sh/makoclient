@@ -1767,7 +1767,7 @@ impl MobModel {
         }
         animate(&mut joints, self.parts, pose);
         attack_swing(&mut joints, self.parts, pose);
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "dev"))]
         {
             let names = self.parts.iter().map(|p| p.name);
             let short = self.name.strip_prefix("minecraft:").unwrap_or(self.name);

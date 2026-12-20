@@ -13,7 +13,7 @@
 use crate::player_model::Joint;
 
 /// Applies the override lines for `mob` in `state` to the joints; `names` gives the part names in joint order.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "dev"))]
 pub fn apply<'a>(
     mob: &str,
     state: &str,
@@ -98,6 +98,6 @@ pub fn apply<'a>(
     }
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, feature = "dev")))]
 #[inline(always)]
 pub fn apply<'a>(_: &str, _: &str, _: &mut [Joint], _: impl Iterator<Item = &'a str>) {}
