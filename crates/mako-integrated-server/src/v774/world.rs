@@ -398,6 +398,7 @@ fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
     }
 }
 
+#[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
 pub enum ServerWorld {
     Flat(FlatWorld),
     Generated(super::terrain::TerrainWorld),
