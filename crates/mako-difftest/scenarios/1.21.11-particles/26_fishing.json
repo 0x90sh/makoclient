@@ -1,0 +1,60 @@
+{
+ "name": "fishing_cast",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    3
+   ],
+   "to": [
+    8,
+    4,
+    30
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "record_particles": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:fishing_rod",
+   "count": 1
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 150,
+   "keys": ""
+  }
+ ]
+}
