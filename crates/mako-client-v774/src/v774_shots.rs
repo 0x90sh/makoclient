@@ -2934,6 +2934,33 @@ impl Shots {
                     },
                     copy_metadata: 0x03,
                 })));
+                // The End has chunks under the player in the real client; ours has the start
+                // column only, so the player is placed there with the command's height and look.
+                if dimension == "minecraft:the_end" {
+                    let tail: Vec<f64> = line
+                        .split(" run tp ")
+                        .nth(1)
+                        .map(|rest| {
+                            rest.split_whitespace()
+                                .skip(1)
+                                .filter_map(|w| w.parse().ok())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let [x, _, z] = self.start.position;
+                    out.push(PlayEvent::Position(play_cb::SyncPosition {
+                        teleport_id: TELEPORT_ID + 100,
+                        position: [
+                            x,
+                            tail.get(1).copied().unwrap_or(70.0) + f64::from(Y_SHIFT),
+                            z,
+                        ],
+                        motion: [0.0; 3],
+                        yaw: tail.get(3).copied().unwrap_or(0.0) as f32,
+                        pitch: tail.get(4).copied().unwrap_or(0.0) as f32,
+                        relative: 0,
+                    }));
+                }
             }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
