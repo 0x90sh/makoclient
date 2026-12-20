@@ -1,5 +1,5 @@
 {
- "name": "sm20_arms_e",
+ "name": "sm21_arms_b",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -79,7 +79,7 @@
   {
    "ticks": 30,
    "keys": "",
-   "screenshot": "sm20_arms_e"
+   "screenshot": "sm21_arms_b"
   }
  ],
  "hotbar": [
@@ -100,10 +100,10 @@
   }
  ],
  "harness_stand_arms": [
-  -15,
   0,
-  10,
-  -20,
+  0,
+  0,
+  0,
   0,
   -10
  ]
