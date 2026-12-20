@@ -97,7 +97,7 @@ jobs:
             MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" MAKO_SHOT_STATE="$STATE_DIR" \
               timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || echo "exit $?"
           done
-          ls -R out | head -50
+          find out -maxdepth 2 | sort | sed -n 1,50p
       - uses: actions/upload-artifact@v7
         if: always()
         with:

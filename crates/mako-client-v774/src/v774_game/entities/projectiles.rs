@@ -158,7 +158,7 @@ fn arrow_trails(
     {
         let count = if !stuck {
             FLYING_TRAIL_COUNT
-        } else if stuck_ticks % STUCK_TRAIL_EVERY == 0 {
+        } else if stuck_ticks.is_multiple_of(STUCK_TRAIL_EVERY) {
             1
         } else {
             0
