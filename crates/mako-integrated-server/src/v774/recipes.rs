@@ -1006,6 +1006,24 @@ mod tests {
     }
 
     #[test]
+    fn a_boat_unlocks_when_the_player_enters_water() {
+        let items = items();
+        let named = vec![(
+            "minecraft:torch".to_string(),
+            br###"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:coal"],"result":{"id":"minecraft:torch"}}"###.to_vec(),
+        )];
+        let advancement = br#"{"criteria":{"in_water":{"trigger":"minecraft:enter_block","conditions":{"block":"minecraft:water"}},"has_the_recipe":{"trigger":"minecraft:recipe_unlocked","conditions":{"recipe":"minecraft:torch"}}},"requirements":[["has_the_recipe","in_water"]],"rewards":{"recipes":["minecraft:torch"]}}"#.to_vec();
+        let book = RecipeBook::load_with_unlocks(&items, &named, &[advancement], &mut |_| None);
+        assert!(book.unlocked_by(&[false], UnlockEvent::Tick).is_empty());
+        assert!(
+            book.unlocked_by(&[false], UnlockEvent::Inventory(&[1, 2]))
+                .is_empty()
+        );
+        assert_eq!(book.unlocked_by(&[false], UnlockEvent::Water), vec![0]);
+        assert!(book.unlocked_by(&[true], UnlockEvent::Water).is_empty());
+    }
+
+    #[test]
     fn tag_loops_end_and_unknown_tags_are_empty() {
         let items = items();
         let looped = r###"{"type":"minecraft:crafting_shapeless","ingredients":["#minecraft:loop_a"],"result":{"id":"minecraft:torch"}}"###;

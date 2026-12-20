@@ -84,6 +84,7 @@ impl From<Outcome> for PauseAction {
             Outcome::Changed => Self::Options { save: false },
             Outcome::Saved | Outcome::Exit => Self::Options { save: true },
             Outcome::Packs => Self::Packs,
+            Outcome::OpenUrl(url) => Self::OpenUrl(url),
         }
     }
 }
