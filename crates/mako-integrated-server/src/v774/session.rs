@@ -3473,12 +3473,19 @@ mod tests {
 
     #[test]
     fn powder_snow_freezes_slows_and_hurts() {
-        let (mut session, mut world, _) = survival();
-        let snow = session
-            .config
-            .blocks
-            .default_state("minecraft:powder_snow")
-            .unwrap();
+        const SNOW_BLOCKS: &[u8] = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:powder_snow": {"states": [{"id": 1, "default": true}]}
+        }"#;
+        let blocks = BlockRegistry::from_blocks_report(SNOW_BLOCKS).unwrap();
+        let snow = blocks.default_state("minecraft:powder_snow").unwrap();
+        let mut session = Session::new(ServerConfig {
+            game_mode: GameMode::Survival,
+            blocks: Arc::new(blocks),
+            ..Default::default()
+        });
+        let mut world = world();
+        join(&mut session, &mut world);
         assert!(world.set_block(0, -60, 0, snow));
         let mut out = Output::default();
         for _ in 0..200 {

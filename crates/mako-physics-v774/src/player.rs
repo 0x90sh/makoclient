@@ -735,8 +735,12 @@ impl Player {
         self.push_apart(pushers);
         self.update_frozen(world, &start_box);
 
-        // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
-        let in_web = self.in_cobweb || self.in_powder_snow || self.touching_cobweb(world);
+        // A cobweb or powder snow the move ended in ends the fall on that tick (`cobweb_landing`,
+        // `powder_boots_wall`).
+        let in_web = self.in_cobweb
+            || self.in_powder_snow
+            || self.feet_in_powder_snow(world)
+            || self.touching_cobweb(world);
         // Vanilla `checkFallDamage`: on the ground the distance always resets.
         if self.on_ground {
             if self.fall_distance > 0.0
