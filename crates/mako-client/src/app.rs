@@ -1581,7 +1581,9 @@ impl App {
             menu: {
                 let mut menu = Menu::new(&options.name);
                 menu.set_direct_address(saved_address(&game_options.last_server));
-                menu.set_safe_mode_notice(crate::safe_mode::active());
+                if crate::safe_mode::active() {
+                    menu.show_notice(&crate::safe_mode::NOTICE);
+                }
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
                 }
@@ -1888,6 +1890,14 @@ impl App {
             info.driver,
             info.driver_info
         );
+        if info.device_type == wgpu::DeviceType::Cpu {
+            log::warn!(
+                "no graphics card in use: {} draws on the processor",
+                info.name
+            );
+            crate::crash::note_software_renderer();
+            self.menu.show_notice(&crate::software_renderer::NOTICE);
+        }
         self.tile_view = TileView::load(atlas, &renderer);
         match assets {
             Ok(assets) => {
