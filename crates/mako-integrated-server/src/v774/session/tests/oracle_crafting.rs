@@ -662,7 +662,6 @@ fn recipes_unlock_as_on_the_real_server() -> Result {
     let mut unlocked = vec![false; book.len()];
     let mut inventory: Vec<i32> = Vec::new();
     let mut checked = 0;
-    let mut stonecutting = 0;
     // The first tick unlocks what needs nothing (the crafting table).
     let apply = |event: UnlockEvent<'_>, unlocked: &mut Vec<bool>| -> Vec<String> {
         let hits = book.unlocked_by(unlocked, event);
@@ -702,8 +701,7 @@ fn recipes_unlock_as_on_the_real_server() -> Result {
         let ours = apply(UnlockEvent::Inventory(&inventory), &mut unlocked);
         // The real server answers within a few ticks of the give.
         let real = real_adds(tick, tick + 4)?;
-        // The real server also unlocks stonecutting recipes (cobblestone: stairs, slab, wall
-        // and similar), which this book does not hold; everything else must be identical.
+        // Everything the real server unlocked, stonecutting recipes included.
         let mut extra = real.clone();
         for entry in &ours {
             let at = extra
@@ -712,18 +710,41 @@ fn recipes_unlock_as_on_the_real_server() -> Result {
                 .unwrap_or_else(|| panic!("give {item}: {entry} is not in the real {real:?}"));
             extra.remove(at);
         }
-        stonecutting += extra.len();
-        if item != "minecraft:cobblestone" {
-            assert!(
-                extra.is_empty(),
-                "give {item} at tick {tick}: real has more: {extra:?}"
-            );
-        } else {
-            assert_eq!(extra.len(), 3, "cobblestone: stairs, slab and wall");
-        }
+        assert!(
+            extra.is_empty(),
+            "give {item} at tick {tick}: real has more: {extra:?}"
+        );
         checked += 1;
     }
     assert_eq!(checked, 10);
-    assert_eq!(stonecutting, 3);
+    // The stonecutter entries of the real packets (display, group, category, requirements)
+    // equal ours, field by field.
+    let mut compared = 0;
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for p in tick["packets"].as_array().into_iter().flatten() {
+            if p["type"] != "recv_recipe_book_add" {
+                continue;
+            }
+            let add = RealAdd::decode(&with_id(RealAdd::ID, p["wire"].as_str().unwrap()))?;
+            for real in add
+                .entries
+                .iter()
+                .filter(|e| matches!(e.display, RecipeDisplay::Stonecutter { .. }))
+            {
+                let ours = (0..book.len())
+                    .filter_map(|i| book.entry(i, 3))
+                    .find(|e| {
+                        matches!(e.display, RecipeDisplay::Stonecutter { .. })
+                            && format!("{:?}", e.display) == format!("{:?}", real.display)
+                    })
+                    .unwrap_or_else(|| panic!("no stonecutter entry like {:?}", real.display));
+                assert_eq!(ours.category, real.category, "{:?}", real.display);
+                assert_eq!(ours.group, real.group, "{:?}", real.display);
+                assert_eq!(ours.requirements, real.requirements, "{:?}", real.display);
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared >= 3, "compared {compared} stonecutter entries");
     Ok(())
 }

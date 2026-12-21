@@ -1241,6 +1241,8 @@ pub enum Outcome {
     Exit,
     /// Resource Packs... was pressed.
     Packs,
+    /// The Difficulty button was pressed in a world: the next difficulty.
+    Difficulty(u8),
     /// A button that asks to open this link (Attribution, Licenses).
     OpenUrl(&'static str),
 }
@@ -1626,6 +1628,10 @@ impl OptionsScreen {
             Hit::Item(Item::Plain(key, _), _) if key.ends_with(".credits") => {
                 self.open(Page::Roll, options);
                 Outcome::None
+            }
+            Hit::Item(Item::Difficulty, _) if self.singleplayer => {
+                // The real client cycles peaceful, easy, normal, hard and asks the server.
+                Outcome::Difficulty((self.difficulty + 1) % 4)
             }
             Hit::Item(Item::Plain(key, _), _) if key.ends_with(".attribution") => {
                 Outcome::OpenUrl(ATTRIBUTION_URL)
@@ -2382,6 +2388,24 @@ mod tests {
         let rect = rect_of(screen, item);
         let at = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         screen.press(MouseButton::Left, at, SIZE, options)
+    }
+
+    #[test]
+    fn the_difficulty_button_cycles_in_a_world_and_does_nothing_on_a_server() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Options);
+        screen.set_singleplayer(true);
+        screen.set_difficulty(2);
+        assert_eq!(
+            click(&mut screen, Item::Difficulty, &mut options),
+            Outcome::Difficulty(3)
+        );
+        screen.set_difficulty(3);
+        assert_eq!(
+            click(&mut screen, Item::Difficulty, &mut options),
+            Outcome::Difficulty(0),
+            "hard wraps to peaceful"
+        );
     }
 
     fn label(opt: Opt, options: &GameOptions) -> String {

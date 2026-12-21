@@ -823,18 +823,21 @@ const SCENE_POTIONS: [PotionLine; 3] = [
         amplifier: 1,
         ticks: 1780,
         sprite: None,
+        name: None,
     },
     PotionLine {
         id: 5,
         amplifier: 0,
         ticks: 610,
         sprite: None,
+        name: None,
     },
     PotionLine {
         id: 12,
         amplifier: 0,
         ticks: 5200,
         sprite: None,
+        name: None,
     },
 ];
 
@@ -2286,6 +2289,60 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
     Ok(())
 }
 
+fn firework_scene(renderer: &mut Renderer, world: &World, camera: &Camera, ticks: u32) {
+    use mako_particles::firework::{Explosion, Shape, burst};
+    let mut system = mako_particles::ParticleSystem::new(7);
+    let forward = camera.forward();
+    let right = forward.cross(Vec3::Y).normalize_or_zero();
+    let origin = camera.position + forward * 14.0 + Vec3::Y * 2.0;
+    let explosion = |shape, colour: u32, fade: Option<u32>, flicker, trail| Explosion {
+        shape,
+        flicker,
+        trail,
+        colours: vec![colour],
+        fades: fade.into_iter().collect(),
+    };
+    let shows = [
+        (
+            explosion(Shape::SmallBall, 0xb3312c, None, false, false),
+            -6.0,
+            0.0,
+        ),
+        (
+            explosion(Shape::LargeBall, 0x253192, Some(0xf0f0f0), false, false),
+            -3.0,
+            3.0,
+        ),
+        (
+            explosion(Shape::Star, 0xeb8844, None, false, false),
+            0.0,
+            0.0,
+        ),
+        (
+            explosion(Shape::Creeper, 0x41cd34, None, true, false),
+            3.0,
+            3.0,
+        ),
+        (
+            explosion(Shape::Burst, 0xf0f0f0, Some(0xb3312c), false, true),
+            6.0,
+            0.0,
+        ),
+    ];
+    for (explosion, x, y) in shows {
+        let at = origin + right * x + Vec3::Y * y;
+        burst(
+            &mut system,
+            [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
+            &[explosion],
+        );
+    }
+    for _ in 0..ticks {
+        system.tick(world);
+    }
+    system.fill(renderer.particle_batch_mut(), 0.5);
+}
+
 fn particle_scene(
     renderer: &mut Renderer,
     atlas: &mako_assets::BlockAtlas,
@@ -3680,6 +3737,15 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         for _ in 0..ticks {
             renderer.advance_block_animations(1.0 / mako_render::daylight::TICKS_PER_SECOND, true);
         }
+    }
+    if let Some(ticks) = scene
+        .name
+        .and_then(|n| n.strip_prefix("fireworks-"))
+        .and_then(|n| n.parse::<u32>().ok())
+    {
+        crate::app::load_particle_assets(&mut renderer, &atlas);
+        camera.pitch = 0.3;
+        firework_scene(&mut renderer, &world, &camera, ticks);
     }
     if scene.name == Some("particles") {
         crate::app::load_particle_assets(&mut renderer, &atlas);

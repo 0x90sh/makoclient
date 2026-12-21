@@ -1,0 +1,54 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "bob_view": true,
+ "name": "01_walk",
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "W",
+   "screenshot": "w12"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "w15"
+  },
+  {
+   "ticks": 3,
+   "keys": "W",
+   "screenshot": "w18"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "stop"
+  }
+ ]
+}

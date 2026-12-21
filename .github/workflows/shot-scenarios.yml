@@ -69,7 +69,7 @@ jobs:
           case "$STATE_RUN" in ''|*[!0-9]*) echo "state_run must be a number"; exit 1 ;; esac
           mkdir -p real
           gh run download "$STATE_RUN" -D real --repo "$GITHUB_REPOSITORY"
-          state="$(find real -name '*.state.json' | head -n 1)"
+          state="$(find real -name '*.state.json' -print -quit)"
           [ -n "$state" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=$(dirname "$state")" >> "$GITHUB_ENV"
       - name: Render

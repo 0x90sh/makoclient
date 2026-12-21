@@ -1,0 +1,266 @@
+{
+ "name": "crack_apple",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "food": 6,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:apple",
+   "count": 4
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f01"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f02"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f03"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f04"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f05"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f06"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f07"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f08"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f09"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f10"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f11"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f12"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f13"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f14"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f15"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f16"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f17"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f18"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f19"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f20"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f21"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f22"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f23"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f24"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f25"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f26"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f27"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f28"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f29"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f30"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f31"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f32"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f33"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f34"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f35"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f36"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f37"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f38"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f39"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f40"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f41"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f42"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f43"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f44"
+  },
+  {
+   "ticks": 1,
+   "keys": "U",
+   "screenshot": "f45"
+  }
+ ],
+ "harness_tick_clock": true
+}

@@ -341,6 +341,9 @@ public final class Oracle {
 			// Advancement, recipe and tutorial toasts would sit on top of the HUD in every frame.
 			mc.getToastManager().clear();
 		}
+		if (shots) {
+			mc.options.bobView().set(scenario != null && scenario.bobView);
+		}
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -476,7 +479,7 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
 							flying.add(riddenState(e));
 						}
 					}
@@ -756,6 +759,11 @@ public final class Oracle {
 		state.put("armor", p.getArmorValue());
 		state.put("frozen", p.getTicksFrozen());
 		state.put("selected", p.getInventory().getSelectedSlot());
+		// The walk phase and bob amount the hand and camera sway with (view bobbing on).
+		state.put("walk_dist_o", floatField(p, "walkDistO"));
+		state.put("walk_dist", floatField(p, "walkDist"));
+		state.put("bob_o", floatField(p, "bobO"));
+		state.put("bob", floatField(p, "bob"));
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -766,6 +774,12 @@ public final class Oracle {
 				state.put("jump_scale", (Float) findMethod(LocalPlayer.class, "getJumpRidingScale").invoke(p));
 			} catch (ReflectiveOperationException e) {
 				log("no jump bar value: " + e);
+			}
+			try {
+				// A camel resting from its dash draws the cooldown bar while this is above 0.
+				state.put("jump_cooldown", vehicle.getClass().getMethod("getJumpCooldown").invoke(vehicle));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// the mob has no dash rest
 			}
 		}
 		List<Map<String, Object>> effects = effectsState(p);
@@ -1078,6 +1092,13 @@ public final class Oracle {
 				player.addEffect(new MobEffectInstance(effectHolder(effect.effect), effect.duration,
 						effect.amplifier, false, false));
 			}
+			for (Scenario.Attribute spec : target.attributes) {
+				Holder<Attribute> attribute = attributeHolder(spec.name);
+				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
+						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
+				player.getAttribute(attribute).addTransientModifier(modifier);
+				modifiersAdded.add(new Object[] {attribute, modifier.id()});
+			}
 			if (player.containerMenu != player.inventoryMenu) {
 				player.closeContainer();
 			}
@@ -1304,16 +1325,7 @@ public final class Oracle {
 			}
 			if (event.attribute != null) {
 				Scenario.Attribute spec = event.attribute;
-				Holder<Attribute> attribute = switch (spec.name == null ? "" : spec.name) {
-					case "health" -> Attributes.MAX_HEALTH;
-					case "gravity" -> Attributes.GRAVITY;
-					case "jump_strength" -> Attributes.JUMP_STRENGTH;
-					case "step_height" -> Attributes.STEP_HEIGHT;
-					case "scale" -> Attributes.SCALE;
-					case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
-					case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
-					default -> Attributes.MOVEMENT_SPEED;
-				};
+				Holder<Attribute> attribute = attributeHolder(spec.name);
 				AttributeModifier modifier = new AttributeModifier(Identifier.fromNamespaceAndPath("mako",
 						"oracle-" + spec.uuid), spec.amount, operation(spec.operation));
 				server.execute(() -> {
@@ -1360,7 +1372,7 @@ public final class Oracle {
 			if (event.serverBlock != null) {
 				Scenario.ServerBlock block = event.serverBlock;
 				server.execute(() -> server.overworld().setBlock(new BlockPos(block.pos[0], block.pos[1], block.pos[2]),
-						parseState(block.state), Block.UPDATE_ALL));
+						parseState(block.state), block.silent ? 0 : Block.UPDATE_ALL));
 			}
 			if (event.ui != null) {
 				ui(mc, event.ui);
@@ -1411,6 +1423,22 @@ public final class Oracle {
 				});
 			}
 		}
+	}
+
+	private static Holder<Attribute> attributeHolder(String name) {
+		return switch (name == null ? "" : name) {
+			case "health" -> Attributes.MAX_HEALTH;
+			case "gravity" -> Attributes.GRAVITY;
+			case "jump_strength" -> Attributes.JUMP_STRENGTH;
+			case "step_height" -> Attributes.STEP_HEIGHT;
+			case "scale" -> Attributes.SCALE;
+			case "safe_fall_distance" -> Attributes.SAFE_FALL_DISTANCE;
+			case "sneaking_speed" -> Attributes.SNEAKING_SPEED;
+			case "block_break_speed" -> Attributes.BLOCK_BREAK_SPEED;
+			case "mining_efficiency" -> Attributes.MINING_EFFICIENCY;
+			case "submerged_mining_speed" -> Attributes.SUBMERGED_MINING_SPEED;
+			default -> Attributes.MOVEMENT_SPEED;
+		};
 	}
 
 	private static AttributeModifier.Operation operation(String name) {
@@ -1610,6 +1638,12 @@ public final class Oracle {
 		for (Scenario.Effect effect : scenario.effects) {
 			if (!mc.player.hasEffect(effectHolder(effect.effect))) {
 				return false;
+			}
+		}
+		for (Scenario.Attribute spec : scenario.attributes) {
+			AttributeInstance seen = mc.player.getAttribute(attributeHolder(spec.name));
+			if (seen == null || !seen.hasModifier(Identifier.fromNamespaceAndPath("mako", "oracle-" + spec.uuid))) {
+				return stuck("attribute " + spec.name + " has not arrived");
 			}
 		}
 		for (Scenario.Box box : scenario.blocks) {
@@ -2766,6 +2800,62 @@ public final class Oracle {
 		return out;
 	}
 
+	/** A float field of an object by name, searched up its class chain and then in the objects it holds (one level); NaN when there is none. */
+	private static float floatField(Object o, String name) {
+		Float direct = floatFieldIn(o, name);
+		if (direct != null) {
+			return direct;
+		}
+		StringBuilder names = new StringBuilder();
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()
+						|| !f.getType().getName().startsWith("net.minecraft.")) {
+					continue;
+				}
+				try {
+					f.setAccessible(true);
+					Object inner = f.get(o);
+					if (inner == null) {
+						continue;
+					}
+					Float found = floatFieldIn(inner, name);
+					if (found != null) {
+						return found;
+					}
+					if (inner.getClass().getSimpleName().contains("Avatar")) {
+						for (Class<?> ic = inner.getClass(); ic != null; ic = ic.getSuperclass()) {
+							for (java.lang.reflect.Field g : ic.getDeclaredFields()) {
+								if (g.getType() == float.class) {
+									names.append(inner.getClass().getSimpleName()).append('.').append(g.getName()).append(' ');
+								}
+							}
+						}
+					}
+				} catch (ReflectiveOperationException | RuntimeException e) {
+					// skip
+				}
+			}
+		}
+		log("no float field " + name + "; avatar floats: " + names);
+		return Float.NaN;
+	}
+
+	private static Float floatFieldIn(Object o, String name) {
+		for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+			try {
+				java.lang.reflect.Field f = c.getDeclaredField(name);
+				f.setAccessible(true);
+				return f.getFloat(o);
+			} catch (NoSuchFieldException e) {
+				// try the parent
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				return null;
+			}
+		}
+		return null;
+	}
+
 	/** The first-person hand: heights of both hands, the drawn items and the lagging view angles. */
 	private static Map<String, Object> handState(LocalPlayer p) {
 		Minecraft mc = Minecraft.getInstance();
@@ -2780,6 +2870,11 @@ public final class Oracle {
 		ItemStack off = hands.makoOffItem();
 		h.put("main_item", main.isEmpty() ? null : itemId(main.getItem()) + "*" + main.getCount());
 		h.put("off_item", off.isEmpty() ? null : itemId(off.getItem()) + "*" + off.getCount());
+		// The walk phase and the bob amount the view bobbing reads (by name, up the class chain).
+		h.put("walk_dist_o", floatBits(floatField(p, "walkDistO")));
+		h.put("walk_dist", floatBits(floatField(p, "walkDist")));
+		h.put("bob_o", floatBits(floatField(p, "bobO")));
+		h.put("bob", floatBits(floatField(p, "bob")));
 		h.put("x_bob_o", floatBits(bob.makoXBobO()));
 		h.put("x_bob", floatBits(bob.makoXBob()));
 		h.put("y_bob_o", floatBits(bob.makoYBobO()));

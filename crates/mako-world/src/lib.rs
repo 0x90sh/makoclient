@@ -30,9 +30,10 @@ pub use breaks::BlockBreaks;
 pub use dragon::{DragonTrail, MOB_ENDER_DRAGON};
 pub use entities::{
     EQUIPMENT_SLOTS, Entities, Entity, EntityKind, FLAG_BURNING, FixedPos, META_SLOTS, MetaValue,
-    NO_ENTITY, OBJECT_ARMOR_STAND, OBJECT_ITEM, OBJECT_ITEM_FRAME, PAINTING_TITLES, SKIN_PART_CAPE,
-    SKIN_PARTS_ALL, SLOT_BOOTS, SLOT_CHESTPLATE, SLOT_HELD, SLOT_HELMET, SLOT_LEGGINGS,
-    STAND_DEFAULT_POSE, STAND_PARTS, Worn, angle_degrees, painting_motive,
+    NO_ENTITY, OBJECT_ARMOR_STAND, OBJECT_FIREWORK, OBJECT_ITEM, OBJECT_ITEM_FRAME,
+    PAINTING_TITLES, SKIN_PART_CAPE, SKIN_PARTS_ALL, SLOT_BOOTS, SLOT_CHESTPLATE, SLOT_HELD,
+    SLOT_HELMET, SLOT_LEGGINGS, STAND_DEFAULT_POSE, STAND_PARTS, Worn, angle_degrees,
+    painting_motive,
 };
 pub use hanging::{HangingBox, OBJECT_LEASH_KNOT};
 pub use inventory::{Effect, Effects, Enchantment, Inventory, ItemStack};

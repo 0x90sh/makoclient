@@ -32,7 +32,7 @@ use crate::v774_player::ActiveEffect;
 use crate::widgets::Rect;
 
 /// The widgets that work from 1.21.11 data.
-pub const SUPPORTED: [&str; 19] = [
+pub const SUPPORTED: [&str; 20] = [
     mako_mods::KEYSTROKES,
     mako_mods::CPS,
     mako_mods::FPS,
@@ -52,11 +52,11 @@ pub const SUPPORTED: [&str; 19] = [
     mako_mods::ITEM_COUNTER,
     mako_mods::INVENTORY_HUD,
     mako_mods::BLOCK_INFO,
+    mako_mods::PAPER_DOLL,
 ];
 
 /// The effects the potion widget can name, in 1.8.9 id order (Minecraft
-/// Wiki, Status effect: Java Edition IDs). Newer effects are left out until
-/// the widget has 1.21.11 names.
+/// Wiki, Status effect: Java Edition IDs). Newer ones are in `MODERN_EFFECTS`.
 const LEGACY_EFFECTS: [&str; 23] = [
     "speed",
     "slowness",
@@ -82,6 +82,46 @@ const LEGACY_EFFECTS: [&str; 23] = [
     "absorption",
     "saturation",
 ];
+/// The effects added after 1.8.9 that the widget names from the language file (`effect.minecraft.*`),
+/// with an English name for a missing key.
+const MODERN_EFFECTS: [(&str, &str, &str); 16] = [
+    ("levitation", "effect.minecraft.levitation", "Levitation"),
+    ("glowing", "effect.minecraft.glowing", "Glowing"),
+    ("luck", "effect.minecraft.luck", "Luck"),
+    ("unluck", "effect.minecraft.unluck", "Bad Luck"),
+    (
+        "slow_falling",
+        "effect.minecraft.slow_falling",
+        "Slow Falling",
+    ),
+    (
+        "conduit_power",
+        "effect.minecraft.conduit_power",
+        "Conduit Power",
+    ),
+    (
+        "dolphins_grace",
+        "effect.minecraft.dolphins_grace",
+        "Dolphin's Grace",
+    ),
+    ("bad_omen", "effect.minecraft.bad_omen", "Bad Omen"),
+    (
+        "hero_of_the_village",
+        "effect.minecraft.hero_of_the_village",
+        "Hero of the Village",
+    ),
+    ("darkness", "effect.minecraft.darkness", "Darkness"),
+    ("trial_omen", "effect.minecraft.trial_omen", "Trial Omen"),
+    ("raid_omen", "effect.minecraft.raid_omen", "Raid Omen"),
+    (
+        "wind_charged",
+        "effect.minecraft.wind_charged",
+        "Wind Charged",
+    ),
+    ("weaving", "effect.minecraft.weaving", "Weaving"),
+    ("oozing", "effect.minecraft.oozing", "Oozing"),
+    ("infested", "effect.minecraft.infested", "Infested"),
+];
 const ENDLESS_TICKS: i32 = 32767;
 
 /// The potion widget's lines from the player's effects, with the 1.21.11
@@ -93,12 +133,17 @@ pub fn potion_lines<'a>(
     out.clear();
     for (name, effect) in effects {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        let Some(index) = LEGACY_EFFECTS.iter().position(|known| *known == short) else {
-            continue;
-        };
         let sprite = effect_icon(short).map(|(icon, _)| effect_src(icon));
+        let (id, modern) = match LEGACY_EFFECTS.iter().position(|known| *known == short) {
+            Some(index) => (index as u8 + 1, None),
+            None => match MODERN_EFFECTS.iter().find(|(known, _, _)| *known == short) {
+                Some((_, key, english)) => (0, Some((*key, *english))),
+                None => continue,
+            },
+        };
         out.push(PotionLine {
-            id: index as u8 + 1,
+            id,
+            name: modern,
             amplifier: effect.amplifier.clamp(0, i32::from(i8::MAX)) as i8,
             ticks: if effect.duration < 0 {
                 ENDLESS_TICKS
@@ -117,6 +162,20 @@ pub fn supported(id: &str) -> bool {
 }
 
 /// What the game knows this frame, in the widgets' terms.
+/// The paper doll turns this far (as mouse pixels) towards its side.
+const DOLL_TURN: f32 = 30.0;
+
+/// Where the paper doll's model stands this frame (from the last drawn layout).
+#[derive(Debug, Clone, Copy)]
+pub struct DollView {
+    /// The feet, in logical GUI pixels.
+    pub at: (f32, f32),
+    /// The mouse offset that turns the model.
+    pub look: (f32, f32),
+    /// Pixels per model block.
+    pub scale: f32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ModInput<'a> {
     pub fps: u32,
@@ -127,6 +186,8 @@ pub struct ModInput<'a> {
     pub yaw: f32,
     pub sprint: SprintState,
     pub sneak_toggled: bool,
+    /// The player is flying (the paper doll's "when active" setting).
+    pub flying: bool,
     /// Blocks per second: horizontal, vertical.
     pub speed: Option<(f32, f32)>,
     pub saturation: Option<f32>,
@@ -144,6 +205,7 @@ pub struct ModHud {
     use_held: bool,
     potions: Vec<PotionLine>,
     modern: ModernItems,
+    doll: bool,
 }
 
 fn empty_items() -> ItemIcons {
@@ -170,6 +232,7 @@ impl ModHud {
             inventory: Inventory::default(),
             lang: Translations::default(),
             layout: Vec::with_capacity(SUPPORTED.len()),
+            doll: false,
             started: now,
             attack_held: false,
             use_held: false,
@@ -285,7 +348,39 @@ impl ModHud {
         self.mods.active(mako_mods::PING)
     }
 
+    /// Where the paper doll's model stands this frame (from the last drawn layout): the feet in
+    /// logical GUI pixels, the mouse offset that turns it, and its pixels per block. `None` when
+    /// the doll is off or hidden.
+    pub fn doll_view(&self, pitch_degrees: f32) -> Option<DollView> {
+        if !self.mods.active(mako_mods::PAPER_DOLL) || !self.doll {
+            return None;
+        }
+        let (_, rect, scale) = self
+            .layout
+            .iter()
+            .find(|(id, ..)| *id == mako_mods::PAPER_DOLL)?;
+        let (x, y) = hud_mods::DOLL_FEET;
+        let left = self.mods.config.choice(mako_mods::PAPER_DOLL, "side") == 1;
+        let pitch = pitch_degrees.clamp(-75.0, 75.0).to_radians();
+        let side = rect.w - hud_mods::DOLL_SIZE.0 * scale;
+        Some(DollView {
+            at: (
+                rect.x + side / 2.0 + x * scale,
+                rect.y + side / 2.0 + y * scale,
+            ),
+            look: (
+                if left { DOLL_TURN } else { -DOLL_TURN },
+                (-pitch.tan() * 40.0).round(),
+            ),
+            scale: mako_render::player_model::INVENTORY_MODEL_SCALE * scale,
+        })
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, input: &ModInput<'_>, now: Instant) {
+        let doll = self.mods.active(mako_mods::PAPER_DOLL)
+            && (self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
+                || input.sprint != SprintState::Idle
+                || input.flying);
         let memory = if self.mods.active(mako_mods::MEMORY) {
             self.mods.memory.bytes(now)
         } else {
@@ -326,11 +421,12 @@ impl ModHud {
             speed: input.speed,
             saturation: input.saturation,
             action_bar: None,
-            doll: false,
+            doll,
             modern: Some(&self.modern),
             sample: false,
         };
         let mods = &self.mods;
+        self.doll = doll;
         hud_mods::draw_all(
             ui,
             &mods.config,
@@ -433,6 +529,111 @@ pub fn fill_items(
         }
         None => out.block.present = false,
     }
+    let held_id = inventory
+        .player_slots
+        .get(MENU_HOTBAR + usize::from(inventory.held_slot).min(8))
+        .map(|slot| slot.item_id);
+    let held_name = held_id.and_then(|id| lookups.item_name(id));
+    set_tool(out, lookups, target.map(|(name, _)| name), held_name);
+}
+
+const TIER_NAMES: [&str; 7] = [
+    "wooden",
+    "golden",
+    "stone",
+    "copper",
+    "iron",
+    "diamond",
+    "netherite",
+];
+/// The tier a tool of each name counts as: wood and gold 0, stone and copper 1, iron 2, diamond
+/// and netherite 3.
+const TIER_LEVEL: [u8; 7] = [0, 0, 1, 1, 2, 3, 3];
+const TOOL_CLASSES: [&str; 4] = ["pickaxe", "axe", "shovel", "hoe"];
+const MINEABLE: [&str; 4] = [
+    "minecraft:mineable/pickaxe",
+    "minecraft:mineable/axe",
+    "minecraft:mineable/shovel",
+    "minecraft:mineable/hoe",
+];
+/// The cheapest tool of each tier (wooden, stone, iron, diamond) and class: its item name.
+const TOOL_ITEMS: [[&str; 4]; 4] = [
+    [
+        "minecraft:wooden_pickaxe",
+        "minecraft:wooden_axe",
+        "minecraft:wooden_shovel",
+        "minecraft:wooden_hoe",
+    ],
+    [
+        "minecraft:stone_pickaxe",
+        "minecraft:stone_axe",
+        "minecraft:stone_shovel",
+        "minecraft:stone_hoe",
+    ],
+    [
+        "minecraft:iron_pickaxe",
+        "minecraft:iron_axe",
+        "minecraft:iron_shovel",
+        "minecraft:iron_hoe",
+    ],
+    [
+        "minecraft:diamond_pickaxe",
+        "minecraft:diamond_axe",
+        "minecraft:diamond_shovel",
+        "minecraft:diamond_hoe",
+    ],
+];
+
+/// Which tool the block wants (from the server's block tags: `mineable/<class>` and
+/// `needs_stone_tool`, `needs_iron_tool`, `needs_diamond_tool`) and whether the held item is
+/// one that works.
+fn set_tool(
+    out: &mut ModernItems,
+    lookups: &RegistryLookups,
+    block: Option<&str>,
+    held: Option<&str>,
+) {
+    out.tool_required = false;
+    out.tool_works = false;
+    let class_of = |block_id: i32| {
+        MINEABLE
+            .iter()
+            .position(|tag| lookups.block_in_tag(tag, block_id))
+    };
+    let Some(id) = block.and_then(|name| lookups.block_id(name)) else {
+        out.tool_item.clear();
+        return;
+    };
+    let id = id as i32;
+    let Some(class) = class_of(id) else {
+        out.tool_item.clear();
+        return;
+    };
+    let needed = if lookups.block_in_tag("minecraft:needs_diamond_tool", id) {
+        3
+    } else if lookups.block_in_tag("minecraft:needs_iron_tool", id) {
+        2
+    } else if lookups.block_in_tag("minecraft:needs_stone_tool", id) {
+        1
+    } else {
+        0
+    };
+    out.tool_required = needed > 0 || class == 0;
+    let best = TOOL_ITEMS[needed as usize][class];
+    if out.tool_item != best {
+        out.tool_item.clear();
+        out.tool_item.push_str(best);
+        out.tool_key.clear();
+        out.tool_key.push_str("item.");
+        out.tool_key.push_str(&best.replacen(':', ".", 1));
+    }
+    if let Some(held) = held.and_then(|name| name.strip_prefix("minecraft:"))
+        && let Some((tier, tool)) = held.split_once('_')
+        && tool == TOOL_CLASSES[class]
+        && let Some(index) = TIER_NAMES.iter().position(|name| *name == tier)
+    {
+        out.tool_works = TIER_LEVEL[index] >= needed;
+    }
 }
 
 /// The sprint line of the Toggle Sprint widget.
@@ -478,7 +679,6 @@ mod tests {
     #[test]
     fn item_and_server_widgets_stay_off() {
         for id in [
-            mako_mods::PAPER_DOLL,
             mako_mods::BOSS_BAR,
             mako_mods::SCOREBOARD,
             mako_mods::ACTION_BAR,
@@ -652,14 +852,66 @@ mod tests {
             .into_iter(),
             &mut lines,
         );
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 3);
         assert_eq!(
             (lines[0].id, lines[0].amplifier, lines[0].ticks),
             (1, 1, 600)
         );
-        assert_eq!(lines[1].id, 12);
-        assert_eq!(lines[1].ticks, ENDLESS_TICKS);
+        assert_eq!(lines[1].id, 0);
+        assert_eq!(
+            lines[1].name,
+            Some(("effect.minecraft.slow_falling", "Slow Falling"))
+        );
+        assert_eq!(lines[2].id, 12);
+        assert_eq!(lines[2].ticks, ENDLESS_TICKS);
         assert!(lines.iter().all(|line| line.sprite.is_some()));
+    }
+
+    #[test]
+    fn block_info_names_the_tool_from_the_block_tags() {
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:block",
+            &["minecraft:dirt".into(), "minecraft:iron_ore".into()],
+        );
+        lookups.set_names(
+            "minecraft:item",
+            &[
+                "minecraft:stone_pickaxe".into(),
+                "minecraft:iron_pickaxe".into(),
+                "minecraft:wooden_shovel".into(),
+            ],
+        );
+        lookups.set_tag("minecraft:block", "minecraft:mineable/shovel", &[0]);
+        lookups.set_tag("minecraft:block", "minecraft:mineable/pickaxe", &[1]);
+        lookups.set_tag("minecraft:block", "minecraft:needs_stone_tool", &[1]);
+        let mut out = ModernItems::default();
+        set_tool(
+            &mut out,
+            &lookups,
+            Some("minecraft:iron_ore"),
+            Some("minecraft:stone_pickaxe"),
+        );
+        assert_eq!(out.tool_item, "minecraft:stone_pickaxe");
+        assert_eq!(out.tool_key, "item.minecraft.stone_pickaxe");
+        assert!(out.tool_required && out.tool_works);
+        set_tool(
+            &mut out,
+            &lookups,
+            Some("minecraft:iron_ore"),
+            Some("minecraft:wooden_shovel"),
+        );
+        assert!(out.tool_required && !out.tool_works);
+        set_tool(
+            &mut out,
+            &lookups,
+            Some("minecraft:dirt"),
+            Some("minecraft:wooden_shovel"),
+        );
+        assert_eq!(out.tool_item, "minecraft:wooden_shovel");
+        assert!(!out.tool_required && out.tool_works);
+        set_tool(&mut out, &lookups, None, None);
+        assert!(out.tool_item.is_empty());
     }
 
     #[test]

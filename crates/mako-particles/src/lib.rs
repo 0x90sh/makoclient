@@ -1,4 +1,5 @@
 mod effects;
+pub mod firework;
 mod rng;
 pub mod spawn;
 mod spec;
@@ -149,6 +150,7 @@ const HUGE_EXPLOSION_TICKS: i32 = 8;
 const HUGE_EXPLOSION_CHILDREN: usize = 6;
 const HUGE_EXPLOSION_SPREAD: f64 = 4.0;
 const MAX_EMITTERS: usize = 64;
+const MAX_PENDING: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Emitter {
@@ -166,6 +168,9 @@ pub struct ParticleSystem {
     boxes: Vec<Aabb>,
     requests: Vec<SpawnRequest>,
     emitters: Vec<Emitter>,
+    spawned: Vec<Particle>,
+    pending: Vec<firework::Pending>,
+    scratch: Vec<[f64; 3]>,
 }
 
 impl ParticleSystem {
@@ -179,6 +184,9 @@ impl ParticleSystem {
             boxes: Vec::with_capacity(16),
             requests: Vec::with_capacity(32),
             emitters: Vec::new(),
+            spawned: Vec::with_capacity(64),
+            pending: Vec::new(),
+            scratch: Vec::with_capacity(400),
         }
     }
 
@@ -229,7 +237,26 @@ impl ParticleSystem {
         self.items.is_empty()
     }
 
+    pub(crate) fn queue_explosion(&mut self, pending: firework::Pending) {
+        if self.pending.len() < MAX_PENDING {
+            self.pending.push(pending);
+        }
+    }
+
+    fn tick_pending(&mut self) {
+        let mut pending = std::mem::take(&mut self.pending);
+        pending.retain_mut(|p| {
+            let due = p.tick();
+            if due {
+                p.fire(self);
+            }
+            !due
+        });
+        self.pending = pending;
+    }
+
     pub fn clear(&mut self) {
+        self.pending.clear();
         self.items.clear();
         self.emitters.clear();
         self.cursor = 0;
@@ -282,6 +309,7 @@ impl ParticleSystem {
     fn run(&mut self, world: &World, light: Option<&dyn Fn(i32, i32, i32) -> [u8; 2]>) {
         profiling::scope!("particles tick");
         self.tick_emitters();
+        self.tick_pending();
         let mut i = 0;
         while i < self.items.len() {
             let alive = step(&mut self.items[i], world, &mut self.boxes, &mut self.rng);
@@ -289,6 +317,10 @@ impl ParticleSystem {
                 self.requests.push(request);
             }
             if alive {
+                let p = self.items[i];
+                if firework::trails(&p) {
+                    self.spawned.push(firework::trail_spark(&p, &mut self.rng));
+                }
                 if let Some(light) = light {
                     let p = &mut self.items[i];
                     let [x, y, z] = p.pos.map(|v| v.floor() as i32);
@@ -301,6 +333,9 @@ impl ParticleSystem {
                     self.cursor = 0;
                 }
             }
+        }
+        while let Some(p) = self.spawned.pop() {
+            self.push(p);
         }
     }
 
@@ -318,6 +353,9 @@ impl ParticleSystem {
         // precision far from 0,0.
         let origin = batch.origin.as_dvec3().to_array();
         for p in &self.items {
+            if firework::twinkling_off(p) {
+                continue;
+            }
             let position: [f32; 3] = std::array::from_fn(|i| {
                 (p.prev[i] + (p.pos[i] - p.prev[i]) * t - origin[i]) as f32
             });

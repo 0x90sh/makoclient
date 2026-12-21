@@ -86,6 +86,9 @@ const COUNT_SIZE: f32 = 10.0;
 const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
+/// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
+pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
+pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
 /// The game's default glint strength option.
 pub const ITEM_GLINT_STRENGTH: f32 = 0.75;
 
@@ -155,6 +158,7 @@ pub fn slot_icon(
         return SlotIcon::EMPTY;
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
+        .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| potion_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
@@ -272,6 +276,38 @@ fn banner_slot_icon(
         count: slot.count,
         slot: found,
         glint: false,
+    })
+}
+
+/// A compass bound to a lodestone is asked for as `minecraft:compass|lode:<dimension>:<x>:<z>`
+/// so the icon can point at that block (the game picks the frame).
+fn lodestone_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use std::fmt::Write;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:compass" {
+        return None;
+    }
+    let target = slot.added.iter().find_map(|c| match c {
+        DataComponent::LodestoneTracker(tracker) => tracker.target.as_ref(),
+        _ => None,
+    })?;
+    let at = target.block_pos();
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
+        resolve(&key)
+    })?;
+    Some(SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count: slot.count,
+        slot: Some(found),
+        glint: true,
     })
 }
 
@@ -509,6 +545,8 @@ pub fn draw_inventory(
         draw_panel(ui, origin);
         draw_arrow(ui, origin.0 + INV_ARROW_X, origin.1 + INV_ARROW_Y);
     }
+    // The player model is drawn by the GPU between the panel and the slots.
+    ui.split_for_models();
     let hovered = inventory_slot_at(mouse, width, height);
     for (menu, icon) in icons.iter().enumerate() {
         let Some((x, y)) = inventory_slot_rect(origin, menu) else {

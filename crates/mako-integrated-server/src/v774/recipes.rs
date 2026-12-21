@@ -11,7 +11,7 @@ use mako_protocol::v774::recipe_book::{
     CATEGORY_BLAST_FURNACE_BLOCKS, CATEGORY_BLAST_FURNACE_MISC, CATEGORY_CRAFTING_BUILDING,
     CATEGORY_CRAFTING_EQUIPMENT, CATEGORY_CRAFTING_MISC, CATEGORY_CRAFTING_REDSTONE,
     CATEGORY_FURNACE_BLOCKS, CATEGORY_FURNACE_FOOD, CATEGORY_FURNACE_MISC, CATEGORY_SMOKER_FOOD,
-    RecipeBookEntry, RecipeDisplay,
+    CATEGORY_STONECUTTER, RecipeBookEntry, RecipeDisplay,
 };
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot, SuspiciousStewEffect};
 use mako_world_v774::ItemRegistry;
@@ -25,6 +25,7 @@ const RECIPE_TRANSMUTE: &str = "minecraft:crafting_transmute";
 const RECIPE_SMELTING: &str = "minecraft:smelting";
 const RECIPE_BLASTING: &str = "minecraft:blasting";
 const RECIPE_SMOKING: &str = "minecraft:smoking";
+const RECIPE_STONECUTTING: &str = "minecraft:stonecutting";
 const MAX_TAG_DEPTH: u32 = 8;
 const MAX_PATTERN: usize = 3;
 const MAX_INGREDIENTS: usize = 9;
@@ -341,7 +342,7 @@ impl Resolver<'_> {
                 input: self.ingredient(raw.input.as_ref()?)?,
                 material: self.ingredient(raw.material.as_ref()?)?,
             },
-            RECIPE_SMELTING | RECIPE_BLASTING | RECIPE_SMOKING => {
+            RECIPE_SMELTING | RECIPE_BLASTING | RECIPE_SMOKING | RECIPE_STONECUTTING => {
                 Shape::Cooking(self.ingredient(raw.ingredient.as_ref()?)?)
             }
             _ => return None,
@@ -377,6 +378,20 @@ impl Resolver<'_> {
                 result: result_display,
                 station: self.station.clone(),
             },
+            Shape::Cooking(ingredient) if raw.kind == RECIPE_STONECUTTING => {
+                RecipeDisplay::Stonecutter {
+                    // A composite of one, as in the real packets (cobblestone slab).
+                    ingredient: match &ingredient.1 {
+                        SlotDisplay::Composite(_) => ingredient.1.clone(),
+                        single => SlotDisplay::Composite(vec![single.clone()]),
+                    },
+                    result: result_display,
+                    station: self
+                        .items
+                        .index("minecraft:stonecutter")
+                        .map_or(SlotDisplay::Empty, |id| SlotDisplay::Item(i32::from(id))),
+                }
+            }
             Shape::Cooking(ingredient) => {
                 let (station, default_time) = match raw.kind.as_str() {
                     RECIPE_BLASTING => ("minecraft:blast_furnace", 100),
@@ -433,6 +448,7 @@ impl Resolver<'_> {
                         _ => CATEGORY_BLAST_FURNACE_MISC,
                     },
                     RECIPE_SMOKING => CATEGORY_SMOKER_FOOD,
+                    RECIPE_STONECUTTING => CATEGORY_STONECUTTER,
                     _ => category_of(raw.category.as_deref()),
                 },
                 requirements: Some(requirements),
@@ -737,6 +753,7 @@ impl RecipeBook {
                     RECIPE_SMELTING,
                     RECIPE_BLASTING,
                     RECIPE_SMOKING,
+                    RECIPE_STONECUTTING,
                 ]
                 .contains(&raw.kind.as_str())
             })
@@ -1184,7 +1201,7 @@ mod tests {
     #[test]
     fn special_and_broken_recipes_are_skipped() {
         let special = r#"{"type":"minecraft:crafting_special_firework_rocket","category":"misc"}"#;
-        let smelting = r#"{"type":"minecraft:stonecutting","ingredient":"minecraft:oak_log","result":{"id":"minecraft:charcoal"}}"#;
+        let smelting = r#"{"type":"minecraft:smithing_transform","ingredient":"minecraft:oak_log","result":{"id":"minecraft:charcoal"}}"#;
         let unknown_item = r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_log"],"result":{"id":"minecraft:bedrock_sword"}}"#;
         let missing_key = r###"{"type":"minecraft:crafting_shaped","key":{},"pattern":["#"],"result":{"id":"minecraft:torch"}}"###;
         let ragged = r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:coal"},"pattern":["##","#"],"result":{"id":"minecraft:torch"}}"###;

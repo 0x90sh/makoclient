@@ -12,6 +12,9 @@ use winit::keyboard::KeyCode;
 use crate::game_options::GameOptions;
 use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
 use crate::widgets::Rect;
+use mako_protocol::v774::hud::clientbound::StatisticEntry;
+use mako_world_v774::ReportNames;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 const TITLE_SIZE: f32 = 8.0;
 /// A full row is 204 wide: two 98 wide buttons and an 8 wide gap (measured on the real frame).
@@ -78,6 +81,8 @@ pub enum PauseAction {
     },
     /// Resource Packs... was pressed in Options.
     Packs,
+    /// The Difficulty button in a world: ask the server for this difficulty.
+    Difficulty(u8),
 }
 
 impl From<Outcome> for PauseAction {
@@ -87,6 +92,7 @@ impl From<Outcome> for PauseAction {
             Outcome::Changed => Self::Options { save: false },
             Outcome::Saved | Outcome::Exit => Self::Options { save: true },
             Outcome::Packs => Self::Packs,
+            Outcome::Difficulty(level) => Self::Difficulty(level),
             Outcome::OpenUrl(url) => Self::OpenCreditsUrl(url),
         }
     }
@@ -161,6 +167,115 @@ pub struct StatsData {
 pub struct StatRow {
     pub name: String,
     pub value: i32,
+}
+
+/// The registries an Award Statistics packet is named from.
+pub struct StatNames<'a> {
+    pub types: &'a ReportNames,
+    pub custom: &'a ReportNames,
+    pub blocks: &'a ReportNames,
+    pub items: &'a ReportNames,
+    pub entities: &'a ReportNames,
+}
+
+/// The three tabs of the Statistics screen from the entries of an Award Statistics packet: the
+/// `minecraft:custom` entries for General, the item and block types for Items and the entity
+/// types for Mobs. Anything the registries cannot name is left out. Item and mob rows come in the
+/// order the entries first name them (the real client lists them in the order of an identity hash
+/// set, which differs from run to run). The work per entry is constant.
+pub fn stats_from_entries(entries: &[StatisticEntry], names: &StatNames) -> StatsData {
+    const ITEM_IDS: usize = 4096;
+    let strip = |name: &str| name.strip_prefix("minecraft:").unwrap_or(name).to_string();
+    let mut general = Vec::new();
+    let mut id = 0;
+    while let Some(name) = names.custom.name(id) {
+        general.push(StatRow {
+            name: strip(name),
+            value: 0,
+        });
+        id += 1;
+    }
+    let mut item_ids: FxHashMap<&str, i32> = FxHashMap::default();
+    let mut block_names: FxHashSet<&str> = FxHashSet::default();
+    for id in 0..ITEM_IDS as i32 {
+        if let Some(name) = names.items.name(id) {
+            item_ids.entry(name).or_insert(id);
+        }
+        if let Some(name) = names.blocks.name(id) {
+            block_names.insert(name);
+        }
+    }
+    let mut item_rows: Vec<ItemStat> = Vec::new();
+    let mut item_at: FxHashMap<i32, usize> = FxHashMap::default();
+    let mut mob_rows: Vec<MobStat> = Vec::new();
+    let mut mob_at: FxHashMap<i32, usize> = FxHashMap::default();
+    for entry in entries {
+        let Some(kind) = names.types.name(entry.category_id) else {
+            continue;
+        };
+        let column = match kind {
+            "minecraft:custom" => {
+                if let Some(row) = usize::try_from(entry.statistic_id)
+                    .ok()
+                    .and_then(|index| general.get_mut(index))
+                {
+                    row.value = entry.value;
+                }
+                continue;
+            }
+            "minecraft:mined" => 0,
+            "minecraft:broken" => 1,
+            "minecraft:crafted" => 2,
+            "minecraft:used" => 3,
+            "minecraft:picked_up" => 4,
+            "minecraft:dropped" => 5,
+            "minecraft:killed" | "minecraft:killed_by" => {
+                if let Some(name) = names.entities.name(entry.statistic_id) {
+                    let at = *mob_at.entry(entry.statistic_id).or_insert_with(|| {
+                        mob_rows.push(MobStat {
+                            name: strip(name),
+                            killed: 0,
+                            killed_by: 0,
+                        });
+                        mob_rows.len() - 1
+                    });
+                    let row = &mut mob_rows[at];
+                    if kind == "minecraft:killed" {
+                        row.killed = entry.value;
+                    } else {
+                        row.killed_by = entry.value;
+                    }
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        let name = if column == 0 {
+            names.blocks.name(entry.statistic_id)
+        } else {
+            names.items.name(entry.statistic_id)
+        };
+        let Some(name) = name else {
+            continue;
+        };
+        let Some(&item_id) = item_ids.get(name) else {
+            continue;
+        };
+        let at = *item_at.entry(item_id).or_insert_with(|| {
+            item_rows.push(ItemStat {
+                name: strip(name),
+                is_block: block_names.contains(name),
+                values: [0; 6],
+            });
+            item_rows.len() - 1
+        });
+        item_rows[at].values[column] = entry.value;
+    }
+    StatsData {
+        general,
+        items: item_rows,
+        mobs: mob_rows,
+    }
 }
 
 /// Where Give Feedback and Report Bugs lead (the real client's links).
@@ -853,6 +968,131 @@ fn format_stat(name: &str, value: i32) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn statistics_rows_follow_the_packet_order() {
+        use super::{ItemStat, MobStat, StatNames, stats_from_entries};
+        use mako_protocol::v774::hud::clientbound::StatisticEntry as E;
+        use mako_world_v774::ReportNames;
+        let types = ReportNames::from_names([
+            "minecraft:mined",
+            "minecraft:broken",
+            "minecraft:crafted",
+            "minecraft:used",
+            "minecraft:picked_up",
+            "minecraft:dropped",
+            "minecraft:killed",
+            "minecraft:killed_by",
+            "minecraft:custom",
+            "minecraft:other",
+        ]);
+        let custom = ReportNames::from_names(["minecraft:jump", "minecraft:walk_one_cm"]);
+        let blocks = ReportNames::from_names(["minecraft:air", "minecraft:stone"]);
+        let items =
+            ReportNames::from_names(["minecraft:air", "minecraft:stone", "minecraft:stick"]);
+        let entities = ReportNames::from_names(["minecraft:zombie", "minecraft:cow"]);
+        let names = StatNames {
+            types: &types,
+            custom: &custom,
+            blocks: &blocks,
+            items: &items,
+            entities: &entities,
+        };
+        let e = |category_id, statistic_id, value| E {
+            category_id,
+            statistic_id,
+            value,
+        };
+        let data = stats_from_entries(
+            &[
+                e(3, 2, 5),
+                e(0, 1, 7),
+                e(2, 1, 9),
+                e(7, 1, 2),
+                e(6, 0, 3),
+                e(6, 1, 4),
+                e(8, 1, 11),
+                e(8, 9, 1),
+                e(8, -1, 1),
+                e(0, 5, 1),
+                e(3, 7, 1),
+                e(9, 0, 1),
+                e(99, 0, 1),
+                e(6, 5, 1),
+                e(7, 1, 6),
+            ],
+            &names,
+        );
+        assert_eq!(data.general[0].value, 0);
+        assert_eq!(data.general[1].name, "walk_one_cm");
+        assert_eq!(data.general[1].value, 11);
+        assert_eq!(
+            data.items,
+            vec![
+                ItemStat {
+                    name: "stick".into(),
+                    is_block: false,
+                    values: [0, 0, 0, 5, 0, 0],
+                },
+                ItemStat {
+                    name: "stone".into(),
+                    is_block: true,
+                    values: [7, 0, 9, 0, 0, 0],
+                },
+            ]
+        );
+        assert_eq!(
+            data.mobs,
+            vec![
+                MobStat {
+                    name: "cow".into(),
+                    killed: 4,
+                    killed_by: 6,
+                },
+                MobStat {
+                    name: "zombie".into(),
+                    killed: 3,
+                    killed_by: 0,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_large_repeated_statistics_list_stays_cheap() {
+        use super::{StatNames, stats_from_entries};
+        use mako_protocol::v774::hud::clientbound::StatisticEntry as E;
+        use mako_world_v774::ReportNames;
+        let names_list: Vec<String> = (0..4096).map(|i| format!("minecraft:item_{i}")).collect();
+        let items = ReportNames::from_names(names_list.iter().map(String::as_str));
+        let blocks = ReportNames::from_names(names_list.iter().take(100).map(String::as_str));
+        let types = ReportNames::from_names(["minecraft:mined", "minecraft:used"]);
+        let empty = ReportNames::default();
+        let names = StatNames {
+            types: &types,
+            custom: &empty,
+            blocks: &blocks,
+            items: &items,
+            entities: &empty,
+        };
+        let entries: Vec<E> = (0..2_000_000)
+            .map(|i| E {
+                category_id: i % 2,
+                statistic_id: (i / 2 * 7) % 4096,
+                value: i,
+            })
+            .collect();
+        let data = stats_from_entries(&entries, &names);
+        assert_eq!(data.items.len(), 4096);
+        assert_eq!(data.items[0].name, "item_0");
+        assert!(data.items[0].is_block);
+        assert!(!data.items[200].is_block);
+        let last = entries
+            .iter()
+            .rev()
+            .find(|e| e.category_id == 1 && e.statistic_id == 0);
+        assert_eq!(data.items[0].values[3], last.map_or(0, |e| e.value));
+    }
+
     #[test]
     fn statistics_values_are_formatted_like_the_list() {
         use super::format_stat;

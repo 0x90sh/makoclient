@@ -1,0 +1,23 @@
+# Place torches on the side of a stone wall (the face under the crosshair), then more on the row above and on the top.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 -101 203 69 -99 stone
+3
+chat /give Bot torch 64
+10
+chat /tp Bot 201.5 67 -99.5 -90 0
+40
+1 slot=0 pitch=0
+12 rclick=4
+1 pitch=-25
+12 rclick=4
+chat /tp Bot 201.5 67 -100.5 -90 0
+20
+1 slot=0 pitch=-25
+12 rclick=4
+1 pitch=-60
+12 rclick=4
+chat /fill 201 67 -102 204 71 -98 air
+10

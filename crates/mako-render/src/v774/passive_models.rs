@@ -2011,7 +2011,7 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         0.75,
     )
     .with_baby(Baby::Whole),
-    model("minecraft:polar_bear", 1.2, &BEAR_PARTS, bear_layers, 1.0).with_baby(Baby::Quad),
+    model("minecraft:polar_bear", 1.2, &BEAR_PARTS, bear_layers, 1.0).with_baby(Baby::Bear),
     model("minecraft:wolf", 1.0, &WOLF_PARTS_P, wolf_layers, 0.5).with_baby(Baby::Quad),
     model(
         "minecraft:snow_golem",

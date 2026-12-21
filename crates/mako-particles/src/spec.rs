@@ -154,6 +154,11 @@ pub enum Behaviour {
     Lava,
     Shovel,
     Spark,
+    Burst {
+        fade: Option<[f32; 3]>,
+        flicker: bool,
+        trail: bool,
+    },
     Portal {
         origin: [f64; 3],
     },
@@ -189,6 +194,8 @@ pub fn sheet_uv_rows(cell: [i32; 2], rows: i32) -> [f32; 4] {
     let v = cell[1].rem_euclid(rows) as f32 / rows as f32;
     [u, v, u + 1.0 / 16.0, v + 1.0 / rows as f32]
 }
+
+const BURST_FADE_RATE: f32 = 0.2;
 
 fn aged_out(p: &mut Particle) -> bool {
     let old = p.age;
@@ -616,6 +623,24 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             let dead = aged_out(p);
             if p.age > p.max_age / 2 {
                 p.alpha = 1.0 - (p.age - p.max_age / 2) as f32 / p.max_age as f32;
+            }
+            p.set_index(160 + fade_index(p));
+            p.vel[1] -= 0.004;
+            move_by(p, world, boxes);
+            scale_velocity(p, f64::from(0.91f32));
+            ground_friction(p);
+            !dead
+        }
+        Behaviour::Burst { fade, .. } => {
+            let dead = aged_out(p);
+            let half = p.max_age / 2;
+            if p.age > half {
+                p.alpha = 1.0 - (p.age - half) as f32 / p.max_age as f32;
+                if let Some(fade) = fade {
+                    for (c, f) in p.colour.iter_mut().zip(fade) {
+                        *c += (f - *c) * BURST_FADE_RATE;
+                    }
+                }
             }
             p.set_index(160 + fade_index(p));
             p.vel[1] -= 0.004;

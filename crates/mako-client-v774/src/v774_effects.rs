@@ -70,6 +70,11 @@ const TRACKING_TRIES: usize = 16;
 /// The totem burst runs 29 ticks, 30 rounds (recorded: 240 particles in ticks 11 to 39, 17 on the first).
 const TOTEM_TICKS: i32 = 29;
 const SWIRL_ONE_IN: u32 = 4;
+/// One tick in this many a flying spectral arrow leaves a ring (fitted from a real frame series).
+const ARROW_RING_ONE_IN: u32 = 3;
+/// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
+const ARROW_RING_RISE: [f64; 3] = [0.0, 0.05, 0.0];
+const ARROW_RING_LIFE: i32 = 18;
 const SPLASH_POTION_PIECES: usize = 8;
 const SPLASH_POTION_SPELLS: usize = 100;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
@@ -717,7 +722,48 @@ impl Effects {
         }
     }
 
-    /// One white effect ring at a flying spectral arrow, every tick (the real frames show a
+    /// A critical arrow's four crit particles of one tick: from `from` a quarter of its `motion`
+    /// apart, thrown back against it and a little up.
+    pub fn arrow_crit_trail(&mut self, from: [f64; 3], motion: [f64; 3]) {
+        for i in 0..4 {
+            let f = f64::from(i) / 4.0;
+            self.spawn_id(
+                ID_CRIT,
+                [
+                    from[0] + motion[0] * f,
+                    from[1] + motion[1] * f,
+                    from[2] + motion[2] * f,
+                ],
+                [-motion[0], -motion[1] + 0.2, -motion[2]],
+            );
+        }
+    }
+
+    /// The effect particles of a tipped arrow: `count` of them in its colour at random points of
+    /// its 0.5 by 0.5 box (`1.21.11-arrow-particles`: within 0.25 of the middle and from its feet
+    /// up to 0.5, nearly still).
+    pub fn tipped_arrow_trail(&mut self, feet: [f64; 3], colour: i32, count: u8) {
+        if !self.system.allowed() {
+            return;
+        }
+        let data = ParticleData::Spell {
+            color: colour,
+            power: 1.0,
+        };
+        for _ in 0..count {
+            let rng = &mut self.system.rng;
+            let pos = [
+                feet[0] + (rng.unit() - 0.5) * 0.5,
+                feet[1] + rng.unit() * 0.5,
+                feet[2] + (rng.unit() - 0.5) * 0.5,
+            ];
+            if let Some(particle) = more::make(More::Effect, pos, [0.0; 3], &data, None, rng) {
+                self.system.push(particle);
+            }
+        }
+    }
+
+    /// A white effect ring at a flying spectral arrow, now and then (the real frames show a
     /// hollow ring, which is the swirl sprite, not the instant-effect cross).
     pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
@@ -728,9 +774,14 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        if let Some(mut particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
-            // The real frames show one ring at the head, not a trail: a short life (not fitted).
-            particle.max_age = particle.max_age.min(3);
+        // Real frames (24 ticks, two arrows): three to six rings alive at once, each rising about
+        // 6 px a tick for 16 ticks or more: roughly one ring in three ticks, not one every tick.
+        if rng.below(ARROW_RING_ONE_IN) != 0 {
+            return;
+        }
+        if let Some(mut particle) = more::make(More::Effect, at, ARROW_RING_RISE, &data, None, rng)
+        {
+            particle.max_age = particle.max_age.max(ARROW_RING_LIFE);
             self.system.push(particle);
         }
     }
@@ -1365,6 +1416,21 @@ mod tests {
         effects.fill(&mut batch, 1.0);
         assert_eq!(batch.sheet.len(), 1);
         assert!(batch.blocks.is_empty());
+    }
+
+    #[test]
+    fn a_tipped_arrow_sheds_effect_particles_inside_its_box() {
+        // `1.21.11-arrow-particles`: within 0.25 of the middle, from its feet up to 0.5.
+        let mut effects = Effects::new(7);
+        let feet = [0.5, 5.5, 1.2];
+        effects.tipped_arrow_trail(feet, 0x0033_EBFF, 2);
+        effects.arrow_crit_trail(feet, [0.0, 0.0, 2.979]);
+        assert_eq!(effects.particles().len(), 6);
+        for p in effects.particles().iter().take(2) {
+            assert!((p.pos[0] - feet[0]).abs() <= 0.25);
+            assert!((0.0..=0.5).contains(&(p.pos[1] - feet[1])));
+            assert!((p.pos[2] - feet[2]).abs() <= 0.25);
+        }
     }
 
     #[test]

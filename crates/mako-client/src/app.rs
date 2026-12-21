@@ -104,7 +104,7 @@ use crate::options_menu::OptionsMenu;
 use crate::pack_browser::{BrowserAction, PackBrowser};
 use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackAction, PackEntry, PackMenu, PackPrompt};
 use crate::packs;
-use crate::particles::Particles;
+use crate::particles::{ParticleEvent, Particles};
 pub(crate) use crate::picking::{
     PLAYER_HEIGHT, attack_targets, block_outline, block_outline_where, crosshair_over_entity,
 };
@@ -2948,6 +2948,13 @@ impl App {
             return Err(anyhow::anyhow!(reason));
         }
         animate_batch(&mut self.animator, &self.world.entities, &changes);
+        for event in &mut changes.particles {
+            if let ParticleEvent::Firework { entity, at, .. } = event
+                && let Some(flown) = self.projectiles.position(*entity)
+            {
+                *at = flown;
+            }
+        }
         self.projectiles.sync(&self.world.entities);
         let own = net.own_entity_id();
         for &(id, event) in &changes.entity_events {
@@ -3146,6 +3153,9 @@ impl App {
         }
         self.particles.hit_style = self.mods.visual.hit_particles;
         self.particles.apply(&changes.particles, own, &self.world);
+        for cue in self.particles.drain_cues() {
+            self.sounds.named(cue.name, cue.at, cue.volume, cue.pitch);
+        }
         for (json, position) in &changes.chat {
             let mut pieces = chat::parse_styled(json, &self.lang);
             self.hud.server_ui.mask_chat(&mut pieces);
@@ -3787,6 +3797,9 @@ impl App {
                     world.breaks.tick();
                     world.tick_moving(broken);
                     particles.tick(world);
+                    for cue in particles.drain_cues() {
+                        sounds.named(cue.name, cue.at, cue.volume, cue.pitch);
+                    }
                     if local {
                         particles.own_potion = crate::particles::OwnPotion {
                             colour: crate::particles::potion_colour(&world.effects),
@@ -9048,6 +9061,9 @@ impl App {
         let viewer = [self.sim.player.x, self.sim.player.y, self.sim.player.z];
         for (object, at) in self.projectiles.drain_impacts() {
             self.particles.thrown_impact(viewer, object, at);
+        }
+        for (at, motion) in self.projectiles.drain_trails() {
+            self.particles.rocket_trail(viewer, at, motion);
         }
         if self.is_dead() {
             self.own_death = (self.own_death + dt * 20.0 / OWN_DEATH_TICKS).min(1.0);

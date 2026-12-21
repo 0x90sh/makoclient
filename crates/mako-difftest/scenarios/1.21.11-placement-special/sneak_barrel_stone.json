@@ -1,0 +1,75 @@
+{
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 36.7
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -3
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:barrel[facing=up,open=false]"
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ],
+  [
+   0,
+   5,
+   2
+  ]
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone",
+   "count": 16
+  }
+ ],
+ "predict": true,
+ "received_wire": true,
+ "held_state": true,
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "N"
+  },
+  {
+   "ticks": 1,
+   "keys": "NV"
+  },
+  {
+   "ticks": 9,
+   "keys": "N"
+  }
+ ],
+ "name": "sneak_barrel_stone"
+}

@@ -55,6 +55,7 @@ const MAX_PICKUP_FLIGHTS: usize = 64;
 const MAX_EVENTS_PER_POLL: usize = 4096;
 const MAX_CHAT_CHARS: usize = mako_protocol::play::serverbound::MAX_CHAT_CHARS;
 const MAX_PARTICLE_EVENTS: usize = 4096;
+const STATUS_FIREWORK_BURST: i8 = 17;
 const HARDCORE_FLAG: u8 = 8;
 const FLAG_SPRINTING: u8 = 0x08;
 
@@ -898,6 +899,17 @@ impl NetSession {
                 }
                 if status == STATUS_DEATH {
                     changes.entity_events.push((id, EntityEvent::Death));
+                }
+                if status == STATUS_FIREWORK_BURST
+                    && changes.particles.len() < MAX_PARTICLE_EVENTS
+                    && let Some(rocket) = world.entities.get(id)
+                {
+                    let (x, y, z) = rocket.pos.to_blocks();
+                    changes.particles.push(ParticleEvent::Firework {
+                        entity: id,
+                        at: [x, y, z],
+                        tag: rocket.firework.clone(),
+                    });
                 }
                 if matches!(status, 6 | 7 | 12 | 13 | 14 | 15 | 18 | 20)
                     && changes.particles.len() < MAX_PARTICLE_EVENTS

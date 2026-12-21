@@ -22,6 +22,9 @@ public final class ParticleProbe {
 	private static long joinedAt;
 	private static int attacksDone;
 	private static boolean written;
+	private static final int SAMPLE_EVERY = Integer.getInteger("mako.particles.sample", 0);
+	private static final java.util.List<Object[]> TRACKED = new java.util.ArrayList<>();
+	private static int seq;
 
 	private ParticleProbe() {
 	}
@@ -48,6 +51,57 @@ public final class ParticleProbe {
 			}
 		}
 		LOG.append(line).append('\n');
+		seq++;
+		if (SAMPLE_EVERY > 0 && seq % SAMPLE_EVERY == 0) {
+			TRACKED.add(new Object[] {particle, seq, -1});
+		}
+	}
+
+	public static void sound(net.minecraft.client.sound.SoundInstance sound) {
+		if (OUT == null) {
+			return;
+		}
+		MinecraftClient mc = MinecraftClient.getInstance();
+		long marker = mc.world == null ? -1 : mc.world.getLastUpdateTime();
+		LOG.append("S marker=").append(marker).append(" seq=").append(seq).append(" name=").append(sound.getIdentifier().getPath())
+			.append(" volume=").append(sound.getVolume()).append(" pitch=").append(sound.getPitch())
+			.append(" x=").append(sound.getX()).append(" y=").append(sound.getY()).append(" z=").append(sound.getZ()).append('\n');
+	}
+
+	private static String field(Object target, String name) {
+		for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
+			try {
+				Field f = c.getDeclaredField(name);
+				f.setAccessible(true);
+				return String.valueOf(f.get(target));
+			} catch (NoSuchFieldException e) {
+				continue;
+			} catch (IllegalAccessException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+		return "?";
+	}
+
+	private static void sample() {
+		for (java.util.Iterator<Object[]> it = TRACKED.iterator(); it.hasNext();) {
+			Object[] t = it.next();
+			Object p = t[0];
+			String age = field(p, "age");
+			boolean removed = field(p, "removed").equals("true");
+			if (age.equals(String.valueOf(t[2])) && !removed) {
+				continue;
+			}
+			t[2] = Integer.valueOf(age);
+			StringBuilder line = new StringBuilder("T seq=").append(t[1]).append(" class=").append(p.getClass().getSimpleName());
+			for (String name : new String[] {"age", "x", "y", "z", "velocityX", "velocityY", "velocityZ", "red", "green", "blue", "alpha", "scale", "textureIndex", "removed"}) {
+				line.append(' ').append(name).append('=').append(field(p, name));
+			}
+			LOG.append(line).append('\n');
+			if (removed) {
+				it.remove();
+			}
+		}
 	}
 
 	public static Map<String, Object> state(Particle particle, boolean spawn) {
@@ -120,6 +174,7 @@ public final class ParticleProbe {
 		if (OUT == null || mc.world == null || mc.player == null) {
 			return;
 		}
+		sample();
 		long now = System.currentTimeMillis();
 		if (joinedAt == 0) {
 			joinedAt = now;
