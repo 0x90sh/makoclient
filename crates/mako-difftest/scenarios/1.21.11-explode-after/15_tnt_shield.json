@@ -59,5 +59,6 @@
   "kill @e[type=minecraft:wind_charge]",
   "kill @e[type=minecraft:item]"
  ],
- "attrs": true
+ "attrs": true,
+ "received_wire": true
 }

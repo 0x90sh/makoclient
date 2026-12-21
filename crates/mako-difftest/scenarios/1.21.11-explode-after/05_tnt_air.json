@@ -58,5 +58,6 @@
   "kill @e[type=minecraft:item]"
  ],
  "attrs": true,
- "proven_ticks": 30
+ "proven_ticks": 30,
+ "received_wire": true
 }
