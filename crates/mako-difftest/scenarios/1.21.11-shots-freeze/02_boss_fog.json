@@ -24,66 +24,27 @@
   },
   {
    "from": [
-    -1,
+    -5,
     4,
-    20
+    5
    ],
    "to": [
-    1,
-    10,
-    20
+    -5,
+    12,
+    110
    ],
    "state": "minecraft:red_concrete"
   },
   {
    "from": [
-    -1,
+    5,
     4,
-    40
+    5
    ],
    "to": [
-    1,
-    10,
-    40
-   ],
-   "state": "minecraft:red_concrete"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    60
-   ],
-   "to": [
-    1,
-    10,
-    60
-   ],
-   "state": "minecraft:red_concrete"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    80
-   ],
-   "to": [
-    1,
-    10,
-    80
-   ],
-   "state": "minecraft:red_concrete"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    100
-   ],
-   "to": [
-    1,
-    10,
-    100
+    5,
+    12,
+    110
    ],
    "state": "minecraft:red_concrete"
   }
