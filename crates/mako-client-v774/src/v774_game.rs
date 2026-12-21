@@ -4151,12 +4151,15 @@ impl Game {
                     ),
                     scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
                 })
-            } else if let Some((at, look, model_scale)) = creative_model {
+            } else if let Some(model) = creative_model {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 Some(PreviewPlace {
-                    at,
-                    look: ((look.0 - mouse.0).round(), (look.1 - mouse.1).round()),
-                    scale: model_scale,
+                    at: model.feet,
+                    look: (
+                        (model.look.0 - mouse.0).round(),
+                        (model.look.1 - mouse.1).round(),
+                    ),
+                    scale: model.scale,
                 })
             } else if !self.inventory_open {
                 self.mod_hud

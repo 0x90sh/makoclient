@@ -161,6 +161,13 @@ const MODEL_FEET: (f32, f32) = (89.0, 47.0);
 const MODEL_LOOK: (f32, f32) = (89.0, 17.0);
 const MODEL_SCALE: f32 = 20.0;
 
+/// The player model's feet, the point it looks from and its pixels per block.
+pub struct PlayerModel {
+    pub feet: (f32, f32),
+    pub look: (f32, f32),
+    pub scale: f32,
+}
+
 fn origin(width: f32, height: f32) -> (f32, f32) {
     (
         ((width - PANEL_WIDTH) / 2.0).floor(),
@@ -450,16 +457,16 @@ impl Creative {
             })
     }
 
-    /// Where the survival inventory tab's player model goes on a screen of `size`: its feet,
-    /// the point it looks from and its pixels per block (measured on run 50561435637, cr12).
-    pub fn player_model(&self, size: (f32, f32)) -> Option<((f32, f32), (f32, f32), f32)> {
+    /// Where the survival inventory tab's player model goes on a screen of `size` (measured on
+    /// run 50561435637, cr12).
+    pub fn player_model(&self, size: (f32, f32)) -> Option<PlayerModel> {
         self.survival.then(|| {
             let (ox, oy) = origin(size.0, size.1);
-            (
-                (ox + MODEL_FEET.0, oy + MODEL_FEET.1),
-                (ox + MODEL_LOOK.0, oy + MODEL_LOOK.1),
-                MODEL_SCALE,
-            )
+            PlayerModel {
+                feet: (ox + MODEL_FEET.0, oy + MODEL_FEET.1),
+                look: (ox + MODEL_LOOK.0, oy + MODEL_LOOK.1),
+                scale: MODEL_SCALE,
+            }
         })
     }
 
