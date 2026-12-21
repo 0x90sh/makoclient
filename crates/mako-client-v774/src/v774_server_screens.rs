@@ -304,6 +304,8 @@ struct UrlPrompt {
     /// run 50552004375, scenario `links_copy`: the next screen is "Game Menu").
     copy_to_pause: bool,
     buttons: [Rect; 3],
+    /// The address wrapped for the screen width it was last drawn at.
+    wrapped: (f32, Vec<String>),
 }
 
 struct LinkEntry {
@@ -615,6 +617,7 @@ impl ServerScreens {
             trusted: true,
             copy_to_pause: false,
             buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+            wrapped: (0.0, Vec::new()),
         });
         true
     }
@@ -1164,6 +1167,7 @@ impl ServerScreens {
                         copy_to_pause: from_links,
                         then_close: apply_after,
                         buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+                        wrapped: (0.0, Vec::new()),
                     });
                     return;
                 }
@@ -1858,46 +1862,43 @@ fn draw_dialog(
     }
 }
 
-/// The note about custom screens (real frame `links_info`, oracle run 50527630411): the title from y 49,
-/// the text wrapped at about 366 and centred from y 66 with a blank row between paragraphs, and Disconnect
-/// and Back (150 wide, 4 apart) at y 171.
+/// The note about custom screens (real frames, oracle runs 50527630411 and 50912725382 in five
+/// languages): title, 8 px, the text wrapped 50 short of the screen, 24 px, Disconnect and Back (150
+/// wide, 4 apart), the whole column centred.
 fn draw_info(
     ui: &mut Ui,
     buttons: &mut [Rect; 2],
-    (w, _h): (f32, f32),
+    (w, h): (f32, f32),
     cursor: (f32, f32),
     lang: &Lang,
 ) {
     crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
+    let contents = translate(
+        lang,
+        "menu.custom_screen_info.contents",
+        "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
+    );
+    let lines = wrap_spans(ui, &[plain_span(contents)], w - 50.0);
+    let text_height = lines.len() as f32 * LINE;
+    let top = column_top(h, LINE + 8.0 + text_height + 24.0 + BUTTON_H);
     let title = translate(
         lang,
         "menu.custom_screen_info.title",
         "Note about custom screens",
     );
     let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
-    crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), 49.0, title, WHITE);
-    let contents = translate(
-        lang,
-        "menu.custom_screen_info.contents",
-        "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
-    );
-    let mut y = 65.0;
-    for paragraph in contents.split('\n') {
-        if paragraph.is_empty() {
-            y += LINE;
-            continue;
-        }
-        for line in wrap_spans(ui, &[plain_span(paragraph)], 367.0) {
-            let text: String = line.iter().map(|span| span.text.as_str()).collect();
-            let text = text.trim_end();
-            let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-            crate::v774_options::shadowed(ui, (cx - lw / 2.0).floor() + 1.0, y, text, WHITE);
-            y += LINE;
-        }
+    crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), top, title, WHITE);
+    let mut y = top + LINE + 8.0;
+    for line in &lines {
+        let text: String = line.iter().map(|span| span.text.as_str()).collect();
+        let text = text.trim_end();
+        let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        crate::v774_options::shadowed(ui, (cx - lw / 2.0).floor() + 1.0, y, text, WHITE);
+        y += LINE;
     }
-    buttons[0] = Rect::new(cx - 152.0, 171.0, 150.0, BUTTON_H);
-    buttons[1] = Rect::new(cx + 2.0, 171.0, 150.0, BUTTON_H);
+    buttons[0] = Rect::new(cx - 152.0, y + 24.0, 150.0, BUTTON_H);
+    buttons[1] = Rect::new(cx + 2.0, y + 24.0, 150.0, BUTTON_H);
     let labels = [
         translate(lang, "menu.disconnect", "Disconnect"),
         translate(lang, "gui.back", "Back"),
@@ -1907,6 +1908,11 @@ fn draw_info(
     }
 }
 
+/// Where a vertically centred column of widgets starts on a screen `h` high.
+fn column_top(h: f32, height: f32) -> f32 {
+    ((h - height) / 2.0).floor().max(0.0)
+}
+
 fn draw_prompt(
     ui: &mut Ui,
     prompt: &mut UrlPrompt,
@@ -1914,60 +1920,58 @@ fn draw_prompt(
     cursor: (f32, f32),
     lang: &Lang,
 ) {
-    // The real ConfirmLinkScreen (oracle run 50455189593, scenario `links_play`, 427 x 240 GUI):
-    // the menu shade over the blurred world, three centred lines 17 apart from y 75 (the url
-    // white, the warning pink 0xffcccc), and three 100 wide buttons 4 apart at y 144.
+    // The real ConfirmLinkScreen (oracle runs 50455189593, 50527630411 and 50912725382): one column
+    // centred on the screen, of the heading, 8 px, the address wrapped 50 short of the screen, 8 px,
+    // the warning (not for the pause menu's own links), 24 px and three 100 wide buttons 4 apart.
     crate::v774_pause::Pause::draw_shade(ui);
-    // The pause menu's own links (oracle run 50527630411, scenario `feedback_play`, widgets
-    // measured): two lines from y 85 and the buttons at y 135.
-    let top = if prompt.trusted { 85.0 } else { 75.0 };
-    let button_y = if prompt.trusted { 135.0 } else { 144.0 };
-    let lines = [
-        (
-            if prompt.trusted {
-                translate(
-                    lang,
-                    "chat.link.confirmTrusted",
-                    "Do you want to open this link or copy it to your clipboard?",
-                )
-            } else {
-                translate(
-                    lang,
-                    "chat.link.confirm",
-                    "Are you sure you want to open the following website?",
-                )
-            },
-            top,
-            WHITE,
-        ),
-        (prompt.url.as_str(), top + 17.0, WHITE),
-        (
-            translate(
-                lang,
-                "chat.link.warning",
-                "Never open links from people that you don't trust!",
-            ),
-            top + 34.0,
-            0xffcccc,
-        ),
-    ];
-    let shown = if prompt.trusted { 2 } else { 3 };
-    for &(text, y, color) in &lines[..shown] {
-        let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-        ui.set_clip(Some((8.0, y, w - 16.0, LINE)));
-        ui.text(
-            // The trusted prompt's heading starts 1 px left of the centre (real widget at x 64,
-            // oracle run 50610935430, frame diff 0 after the shift).
-            ((w - tw) / 2.0).max(8.0).floor() - if prompt.trusted && y == top { 1.0 } else { 0.0 },
-            y,
-            text,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(color),
-        );
-        ui.set_clip(None);
+    if prompt.wrapped.0 != w {
+        let lines = wrap_spans(ui, &[plain_span(&prompt.url)], w - 50.0)
+            .iter()
+            .map(|line| line.iter().map(|span| span.text.as_str()).collect())
+            .collect();
+        prompt.wrapped = (w, lines);
     }
-    let _ = h;
+    let url_height = prompt.wrapped.1.len() as f32 * LINE;
+    let warning_height = if prompt.trusted { 0.0 } else { 8.0 + LINE };
+    let height = LINE + 8.0 + url_height + warning_height + 24.0 + BUTTON_H;
+    let top = column_top(h, height);
+    let heading = if prompt.trusted {
+        translate(
+            lang,
+            "chat.link.confirmTrusted",
+            "Do you want to open this link or copy it to your clipboard?",
+        )
+    } else {
+        translate(
+            lang,
+            "chat.link.confirm",
+            "Are you sure you want to open the following website?",
+        )
+    };
+    let centred = |ui: &mut Ui, text: &str, y: f32, color: u32, nudge: f32| {
+        let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        let x = ((w - tw) / 2.0).max(8.0).floor() - nudge;
+        ui.set_clip(Some((8.0, y, w - 16.0, LINE + 1.0)));
+        crate::v774_options::shadowed(ui, x, y, text, color);
+        ui.set_clip(None);
+    };
+    // The trusted prompt's heading starts 1 px left of the centre (real widget at x 64, oracle run
+    // 50610935430, frame diff 0 after the shift).
+    let nudge = if prompt.trusted { 1.0 } else { 0.0 };
+    centred(ui, heading, top, WHITE, nudge);
+    let mut y = top + LINE + 8.0;
+    for line in &prompt.wrapped.1 {
+        centred(ui, line, y, WHITE, 0.0);
+        y += LINE;
+    }
+    if !prompt.trusted {
+        let warning = translate(
+            lang,
+            "chat.link.warning",
+            "Never open links from people that you don't trust!",
+        );
+        centred(ui, warning, y + 8.0, 0xffcccc, 0.0);
+    }
     let labels = if prompt.trusted {
         [
             translate(lang, "chat.link.open", "Open in Browser"),
@@ -1985,7 +1989,7 @@ fn draw_prompt(
     for (i, label) in labels.into_iter().enumerate() {
         let rect = Rect::new(
             left.floor() + i as f32 * (100.0 + GAP),
-            button_y,
+            top + height - BUTTON_H,
             100.0,
             BUTTON_H,
         );
@@ -2489,6 +2493,34 @@ mod tests {
             now(),
         );
         assert!(screens.take_disconnect());
+    }
+
+    /// The column is centred: the real widgets put the buttons of a one line address at y 143 and of
+    /// the pause menu's own links at y 135, and a longer address moves them down.
+    #[test]
+    fn the_confirm_screen_centres_its_column() {
+        let mut screens = ServerScreens::new();
+        let buttons_y = |screens: &mut ServerScreens| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            screens.draw(
+                &mut ui,
+                (0.0, 0.0),
+                &lang(),
+                now(),
+                &ContainerTextures::empty(),
+            );
+            screens.prompt.as_ref().map(|p| p.buttons[0].y)
+        };
+        assert!(screens.open_link_prompt("https://example.com/"));
+        assert_eq!(buttons_y(&mut screens), Some(135.0));
+        let prompt = screens.prompt.as_mut().unwrap();
+        prompt.trusted = false;
+        assert_eq!(buttons_y(&mut screens), Some(143.0));
+        let prompt = screens.prompt.as_mut().unwrap();
+        prompt.url = "a".repeat(200);
+        prompt.wrapped.0 = 0.0;
+        assert!(buttons_y(&mut screens) > Some(143.0));
     }
 
     #[test]
