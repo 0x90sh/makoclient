@@ -2325,6 +2325,18 @@ impl EntitiesV774Client {
             upside_down: flip,
             accessories: 0,
         };
+        if humanoid && SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            log::info!(
+                "swimdiag swim {:.3} swimming {} water {} pitch {:.1} limb {:.3} amount {:.3} id {}",
+                mob_pose.swim,
+                mob_pose.swimming,
+                mob_pose.swim_in_water,
+                mob_pose.head_pitch,
+                mob_pose.limb_swing,
+                mob_pose.limb_amount,
+                entity.id
+            );
+        }
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
         let mut wing_cell: Option<(u16, [u32; 2])> = None;
