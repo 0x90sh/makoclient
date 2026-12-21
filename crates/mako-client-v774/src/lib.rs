@@ -15,6 +15,7 @@ pub use mako_client_base::{
     ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 
+pub mod ride_ready;
 pub mod v774_advancements;
 pub mod v774_ambient;
 pub mod v774_bob;

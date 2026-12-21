@@ -94,6 +94,10 @@ pub struct Entity {
     pub equipment: FxHashMap<u8, Slot>,
     /// How many teleports this entity has had: a teleport moves it without making it walk.
     pub teleports: u32,
+    /// How many position or turn packets this entity has had: each one starts a new walk.
+    pub moves: u32,
+    /// How many times the server has set this entity's motion.
+    pub motions: u32,
 }
 
 impl Entity {
@@ -132,6 +136,8 @@ impl EntityStore {
                 metadata: FxHashMap::default(),
                 equipment: FxHashMap::default(),
                 teleports: 0,
+                moves: 0,
+                motions: 0,
             },
         );
     }
@@ -152,6 +158,7 @@ impl EntityStore {
         };
         e.position = moved(e.position, p.dx, p.dy, p.dz);
         e.on_ground = p.on_ground;
+        e.moves = e.moves.wrapping_add(1);
         true
     }
 
@@ -163,6 +170,7 @@ impl EntityStore {
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
+        e.moves = e.moves.wrapping_add(1);
         true
     }
 
@@ -173,6 +181,7 @@ impl EntityStore {
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
+        e.moves = e.moves.wrapping_add(1);
         true
     }
 
@@ -193,6 +202,8 @@ impl EntityStore {
         e.yaw = p.yaw;
         e.pitch = p.pitch;
         e.on_ground = p.on_ground;
+        e.moves = e.moves.wrapping_add(1);
+        e.motions = e.motions.wrapping_add(1);
         true
     }
 
@@ -229,6 +240,8 @@ impl EntityStore {
         };
         e.on_ground = p.on_ground;
         e.teleports = e.teleports.wrapping_add(1);
+        e.moves = e.moves.wrapping_add(1);
+        e.motions = e.motions.wrapping_add(1);
         true
     }
 
@@ -251,6 +264,8 @@ impl EntityStore {
         ];
         e.yaw = step.yaw;
         e.pitch = step.pitch;
+        e.moves = e.moves.wrapping_add(1);
+        e.motions = e.motions.wrapping_add(1);
         true
     }
 
@@ -259,6 +274,7 @@ impl EntityStore {
             return false;
         };
         e.velocity = p.velocity.0;
+        e.motions = e.motions.wrapping_add(1);
         true
     }
 

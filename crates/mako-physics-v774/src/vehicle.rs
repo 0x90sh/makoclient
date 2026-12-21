@@ -70,6 +70,31 @@ pub enum BoatStatus {
     InAir,
 }
 
+/// The steps a vehicle still has to walk toward the place the server last gave it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glide {
+    pub target: [f64; 3],
+    pub steps: u32,
+}
+
+impl Glide {
+    pub const NONE: Self = Self {
+        target: [0.0; 3],
+        steps: 0,
+    };
+
+    pub fn step(&mut self, position: &mut [f64; 3]) {
+        if self.steps == 0 {
+            return;
+        }
+        let delta = 1.0 / f64::from(self.steps);
+        for (p, t) in position.iter_mut().zip(self.target) {
+            *p += delta * (t - *p);
+        }
+        self.steps -= 1;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Boat {
     pub position: [f64; 3],
@@ -82,6 +107,9 @@ pub struct Boat {
     pub horizontal_collision: bool,
     /// `None` until the first tick: a boat that just appeared never splashes down.
     pub status: Option<BoatStatus>,
+    /// The walk the boat still has to finish toward the place the server gave it before the
+    /// rider sat down.
+    pub glide: Glide,
     water_level: f64,
     land_friction: f32,
     /// The rider's keys from the previous tick; the boat ticks before its rider.
@@ -100,6 +128,7 @@ impl Boat {
             on_ground: false,
             horizontal_collision: false,
             status: None,
+            glide: Glide::NONE,
             water_level: 0.0,
             land_friction: 0.0,
             keys: Input::default(),
@@ -168,6 +197,7 @@ impl Boat {
         let previous = self.status;
         let status = self.read_status(world);
         self.status = Some(status);
+        self.glide.step(&mut self.position);
         self.float(previous, status, world);
         let paddles = self.steer();
         self.travel(world);

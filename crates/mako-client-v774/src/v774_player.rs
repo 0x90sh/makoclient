@@ -39,6 +39,7 @@ use mako_world_v774::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
+use crate::ride_ready::Waiting;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldUse};
@@ -472,6 +473,8 @@ pub struct LocalPlayer {
     riding: Option<Riding>,
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
+    /// Vehicles near the player as the real client has them before anyone sits on them.
+    waiting: Vec<Waiting>,
     on_fire: bool,
     view_bob: ViewBob,
     hand_motion: HandMotion,
@@ -502,6 +505,8 @@ pub struct LocalPlayer {
 struct Riding {
     vehicle_id: i32,
     kind: RideKind,
+    /// How many times the server had set the vehicle's motion when this was last looked at.
+    motions: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -528,7 +533,7 @@ struct MountRide {
 
 impl MountRide {
     /// The server's mob at its place, with the motion the server last gave it.
-    fn new(at: &Mount<'_>, drive: &Drive) -> Self {
+    fn new(at: &Mount<'_>, drive: &Drive, waiting: Option<&Waiting>) -> Self {
         let mut mount = mako_physics_v774::Mount::new(
             drive.kind,
             at.position,
@@ -540,6 +545,9 @@ impl MountRide {
         );
         mount.on_ground = drive.on_ground;
         mount.set_cold(drive.cold.unwrap_or(false));
+        if let Some(waiting) = waiting {
+            waiting.carry_into(&mut mount);
+        }
         Self {
             mount,
             charge: JumpCharge::default(),
@@ -599,10 +607,15 @@ struct Mount<'a> {
     steers: bool,
     /// Set when the player steers a mob with its own physics.
     drive: Option<Drive>,
+    /// The motion the server last gave the vehicle and how many times it has.
+    velocity: [f64; 3],
+    motions: u32,
 }
 
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
+/// Boats and mobs this near on x or z are followed until the player sits on one.
+const WATCH_REACH: f64 = 8.0;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
 const LIVING_HEALTH: u8 = 9;
@@ -630,6 +643,48 @@ impl Default for LocalPlayer {
 }
 
 impl LocalPlayer {
+    /// Keeps what the real client does to a boat or a rideable mob near the player before the
+    /// player sits on it, so the first ridden tick starts from the same state.
+    fn watch_vehicles(&mut self, world: &World, names: &[String]) {
+        if self.riding.is_some() {
+            self.waiting.clear();
+            return;
+        }
+        let [px, _, pz] = self.player.position;
+        for waiting in &mut self.waiting {
+            waiting.seen = false;
+        }
+        for entity in world.entities.iter() {
+            let [x, _, z] = entity.position;
+            if entity.id == self.entity_id
+                || (x - px).abs() > WATCH_REACH
+                || (z - pz).abs() > WATCH_REACH
+            {
+                continue;
+            }
+            let Some(name) = world.registries.entity_type_name(entity.kind).or_else(|| {
+                names
+                    .get(usize::try_from(entity.kind).ok()?)
+                    .map(String::as_str)
+            }) else {
+                continue;
+            };
+            let boat = vehicle::is_boat(name);
+            if !boat && MountKind::of(name).is_none() {
+                continue;
+            }
+            match self
+                .waiting
+                .iter_mut()
+                .find(|waiting| waiting.id == entity.id)
+            {
+                Some(waiting) => waiting.observe(entity),
+                None => self.waiting.push(Waiting::new(entity, boat)),
+            }
+        }
+        self.waiting.retain(|waiting| waiting.seen);
+    }
+
     /// Collects the entities that push the player this frame: living mobs,
     /// players outside spectator mode whose teams collide, boats and
     /// minecarts, near the player. Nothing pushes a spectator or a rider.
@@ -641,6 +696,7 @@ impl LocalPlayer {
         self.vehicle_boxes.clear();
         self.rockets = 0;
         let names = std::mem::take(&mut self.entity_names);
+        self.watch_vehicles(world, &names);
         let mount = world
             .entities
             .iter()
@@ -658,6 +714,8 @@ impl LocalPlayer {
                     yaw: entity.yaw,
                     steers: entity.passengers.first() == Some(&self.entity_id),
                     drive: self.drive_of(world, entity, name),
+                    velocity: entity.velocity,
+                    motions: entity.motions,
                 })
             });
         self.update_mount(mount);
@@ -848,9 +906,19 @@ impl LocalPlayer {
         let drive = mount.drive.filter(|_| mount.steers);
         let kept = match &mut self.riding {
             Some(riding) if riding.vehicle_id == mount.id => match &mut riding.kind {
-                RideKind::Boat(_) => steered,
+                RideKind::Boat(boat) => {
+                    if mount.motions != riding.motions {
+                        riding.motions = mount.motions;
+                        boat.velocity = mount.velocity;
+                    }
+                    steered
+                }
                 RideKind::Mount(ride) => match drive {
                     Some(drive) if drive.kind == ride.mount.kind => {
+                        if mount.motions != riding.motions {
+                            riding.motions = mount.motions;
+                            ride.mount.velocity = mount.velocity;
+                        }
                         ride.follow(&drive);
                         true
                     }
@@ -864,16 +932,25 @@ impl LocalPlayer {
             _ => false,
         };
         if !kept {
+            let waiting = self
+                .waiting
+                .iter()
+                .position(|waiting| waiting.id == mount.id)
+                .map(|at| self.waiting.swap_remove(at));
             let kind = if steered {
-                RideKind::Boat(Box::new(Boat::new(mount.position, mount.yaw)))
+                RideKind::Boat(Box::new(match &waiting {
+                    Some(waiting) => waiting.boat(mount.yaw),
+                    None => Boat::new(mount.position, mount.yaw),
+                }))
             } else if let Some(drive) = drive {
-                RideKind::Mount(Box::new(MountRide::new(&mount, &drive)))
+                RideKind::Mount(Box::new(MountRide::new(&mount, &drive, waiting.as_ref())))
             } else {
                 RideKind::Passive { seat }
             };
             self.riding = Some(Riding {
                 vehicle_id: mount.id,
                 kind,
+                motions: mount.motions,
             });
         }
     }
@@ -1050,6 +1127,7 @@ impl LocalPlayer {
             vehicle_boxes: Vec::new(),
             riding: None,
             entity_names: Vec::new(),
+            waiting: Vec::new(),
             on_fire: false,
             view_bob: ViewBob::default(),
             hand_motion: HandMotion::default(),
@@ -2766,6 +2844,9 @@ impl LocalPlayer {
             self.ride_tick(input, world, moving, out);
         } else {
             self.hands_busy = false;
+            for waiting in &mut self.waiting {
+                waiting.tick(world);
+            }
             self.walk_tick(input, world, moving, out);
         }
         let [x, _, z] = self.player.position;
@@ -3383,6 +3464,8 @@ mod tests {
             yaw: 0.0,
             steers: true,
             drive: None,
+            velocity: [0.0; 3],
+            motions: 0,
         }));
         assert!(local.is_riding());
         let forward = Input {
@@ -3426,6 +3509,8 @@ mod tests {
             yaw: 0.0,
             steers,
             drive: None,
+            velocity: [0.0; 3],
+            motions: 0,
         }
     }
 
@@ -3493,6 +3578,8 @@ mod tests {
                 boost: None,
                 cold: None,
             }),
+            velocity: [0.0; 3],
+            motions: 0,
         }
     }
 
@@ -3569,6 +3656,8 @@ mod tests {
                     boost: Some(0),
                     cold: Some(cold),
                 }),
+                velocity: [0.0; 3],
+                motions: 0,
             }
         };
         let (mut cold_local, _) = joined();

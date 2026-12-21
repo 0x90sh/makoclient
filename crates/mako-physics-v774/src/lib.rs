@@ -49,4 +49,6 @@ pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
 pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,
 };
-pub use vehicle::{Boat, BoatStatus, PLAYER_RIDING_OFFSET, passenger_attachment, turn_with_boat};
+pub use vehicle::{
+    Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, passenger_attachment, turn_with_boat,
+};

@@ -159,6 +159,8 @@ mod tests {
             metadata: Default::default(),
             equipment: Default::default(),
             teleports: 0,
+            moves: 0,
+            motions: 0,
         }
     }
 

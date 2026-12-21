@@ -17,6 +17,7 @@ use crate::collision::{BlockKind, BlockPhysics, CollisionWorld, collide_swept};
 use crate::math::{cos, floor_double, sin};
 use crate::player::{Input, water_depth};
 use crate::projectile::{FLOW_PUSH, water_touch};
+use crate::vehicle::Glide;
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const GRAVITY: f64 = 0.08;
@@ -170,6 +171,9 @@ pub struct Mount {
     pub pitch: f32,
     pub on_ground: bool,
     pub horizontal_collision: bool,
+    /// The walk the mount still has to finish toward the place the server gave it before the
+    /// rider sat down.
+    pub glide: Glide,
     pub width: f32,
     pub height: f32,
     pub stats: MountStats,
@@ -203,6 +207,7 @@ impl Mount {
             pitch,
             on_ground: false,
             horizontal_collision: false,
+            glide: Glide::NONE,
             width: size.0,
             height: size.1,
             stats,
@@ -319,6 +324,7 @@ impl Mount {
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
         let (strafe, forward) = self.input();
+        self.glide.step(&mut self.position);
         // A slow drift stops dead: each part of the motion below 0.003 is dropped before the
         // mob moves (`ride_horse_walk`: the slide after the keys are let go ends at tick 77).
         for part in &mut self.velocity {
