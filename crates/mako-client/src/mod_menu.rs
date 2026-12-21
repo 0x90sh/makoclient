@@ -3139,7 +3139,7 @@ impl ModMenu {
         self.cursor = (x, y);
         self.drawer_hover = self.has_sidebar() && self.rail.contains(self.menu_point(view));
         if let Some((from, yaw)) = self.locker_drag {
-            self.locker_yaw = yaw + (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
+            self.locker_yaw = yaw - (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
             return;
         }
         self.paint(view, mods);
@@ -8969,9 +8969,24 @@ mod tests {
         let (x, y) = center_of(&menu, Hit::LockerStage);
         menu.cursor(x, y, VIEW, &mut mods, &frame);
         menu.press(MouseButton::Left, VIEW, &mut mods, &frame);
-        let start = menu.locker_yaw;
+        let near_side = |yaw: f32| {
+            use mako_render::player_model::{InventoryLook, inventory_matrix, root_matrix};
+            let look = InventoryLook {
+                body_yaw: yaw,
+                head_yaw: 0.0,
+                head_pitch: 0.0,
+                tilt: 0.0,
+            };
+            inventory_matrix(0.0, 0.0, 1.0, look) * root_matrix(glam::Vec3::ZERO, yaw, false)
+        };
+        let before = near_side(menu.locker_yaw);
+        // The point of the model closest to the viewer, who looks from +z.
+        let grabbed = before
+            .inverse()
+            .transform_point3(before.w_axis.truncate() + glam::Vec3::Z);
         menu.cursor(x + 40.0, y, VIEW, &mut mods, &frame);
-        assert!(menu.locker_yaw > start);
+        let after = near_side(menu.locker_yaw);
+        assert!(after.transform_point3(grabbed).x > before.transform_point3(grabbed).x);
         let turned = menu.locker_yaw;
         menu.advance(Some(1.0));
         assert_eq!(menu.locker_yaw, turned);

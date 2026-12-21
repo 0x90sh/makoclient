@@ -2071,7 +2071,7 @@ impl Game {
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
-        self.recipe_book.clear_ghost();
+        self.recipe_book.screen_closed();
         self.inventory_open = false;
     }
 
@@ -4285,6 +4285,10 @@ impl Game {
             input
                 .hotbar
                 .copy_from_slice(&icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END]);
+            input.off_hand = icons
+                .get(OFF_HAND_MENU_INDEX)
+                .copied()
+                .unwrap_or(SlotIcon::EMPTY);
             let mut tab_icons: Vec<SlotIcon> = Vec::new();
             let (carried, grid) = match (&self.creative, self.inventory_open) {
                 (Some(creative), true) => {
@@ -4534,7 +4538,17 @@ impl Game {
                         }
                     }
                     None => {
+                        let title = self
+                            .world
+                            .inventory
+                            .open_container
+                            .as_ref()
+                            .filter(|_| table.is_some())
+                            .map(|open| {
+                                crate::v774_containers::flat_text(&open.title, self.chat.lang())
+                            });
                         let backdrop = Backdrop {
+                            title: title.as_deref(),
                             layout: self.recipe_book.layout(ui.size().0),
                             textures: Some(&self.assets.containers),
                             language: Some(self.chat.lang()),
