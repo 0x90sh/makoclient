@@ -12,6 +12,7 @@ use mako_physics_v774::{
     pick_entity, raycast_pick_block, shield_blocks, sprint_change, view_vector,
 };
 use mako_protocol::Packet;
+use mako_protocol::v774::entities::clientbound::SetEntityMotion;
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, Interact, PlayerCommand,
 };
@@ -1546,6 +1547,42 @@ fn recorded_throw_delay(ticks: &[Value]) -> Option<usize> {
     slot.checked_sub(release).filter(|d| (1..=3).contains(d))
 }
 
+/// The server's Set Entity Motion for the player, by the tick that starts with it. A packet
+/// handled between two ticks is in no tick's list, only in the recorded traffic: it carries the
+/// tick before it.
+fn own_motion(trace: &Value) -> Result<HashMap<usize, [f64; 3]>> {
+    let ticks = trace["ticks"].as_array().ok_or("ticks")?;
+    let own_id = ticks.first().and_then(|t| t["entity_id"].as_i64());
+    let mut out = HashMap::new();
+    for packet in trace["traffic"].as_array().into_iter().flatten() {
+        if packet["name"].as_str() != Some("minecraft:set_entity_motion") {
+            continue;
+        }
+        let wire = packet["wire"].as_str().ok_or("wire")?;
+        let motion = SetEntityMotion::decode_body(&mut hex_bytes(wire)?.as_slice())?;
+        if Some(i64::from(motion.entity_id)) != own_id {
+            continue;
+        }
+        let tick = usize::try_from(int(&packet["tick"])?)?;
+        let in_tick = ticks.get(tick + 1).is_some_and(|t| {
+            t["packets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|p| p["wire"].as_str() == Some(wire))
+        });
+        out.insert(tick + usize::from(!in_tick), motion.velocity.0);
+    }
+    Ok(out)
+}
+
+fn hex_bytes(wire: &str) -> Result<Vec<u8>> {
+    Ok((0..wire.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&wire[i..i + 2], 16))
+        .collect::<std::result::Result<Vec<u8>, _>>()?)
+}
+
 fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
@@ -1644,7 +1681,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     let mut block_check = None;
     let attack_tick = server_attack_tick(&scenario)?;
     let mut explosion_done = false;
-    let mut exploded_last = false;
+    let own_motion = own_motion(&trace)?;
     for step in steps(&scenario)? {
         for n in 0..step.ticks {
             if proven_ticks.is_some_and(|limit| tick >= limit) {
@@ -1669,11 +1706,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                     continue;
                 }
                 let wire = packet["wire"].as_str().ok_or("wire")?;
-                let bytes = (0..wire.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&wire[i..i + 2], 16))
-                    .collect::<std::result::Result<Vec<u8>, _>>()?;
-                let explosion = Explosion::decode_body(&mut bytes.as_slice())?;
+                let explosion = Explosion::decode_body(&mut hex_bytes(wire)?.as_slice())?;
                 if let Some(push) = explosion.player_knockback {
                     for (v, add) in pushed.iter_mut().zip(push) {
                         *v += add;
@@ -1696,15 +1729,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 player.velocity = pushed;
                 explosion_done = true;
             }
-            // The tick after an explosion starts from the motion the real client had when it
-            // began (`motion_head`): it differs from the end of the explosion tick by up to
-            // 3e-5 for a reason the recording does not show (checklist row, Knockback).
-            if exploded_last && let Some(head) = want.get("motion_head").and_then(Value::as_array) {
-                for (axis, value) in player.velocity.iter_mut().enumerate() {
-                    *value = f64::from_bits(hex64(&head[axis])?);
-                }
+            if let Some(motion) = own_motion.get(&tick) {
+                player.velocity = *motion;
             }
-            exploded_last = exploded;
             if let Some(motion) = want.get("motion_after_packet").and_then(Value::as_array) {
                 player.velocity = [
                     f64::from_bits(hex64(&motion[0])?),
