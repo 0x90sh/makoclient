@@ -4121,6 +4121,13 @@ impl Game {
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
                 && !table_open(&self.world.inventory);
+            let creative_model = self
+                .creative
+                .as_ref()
+                .filter(|_| self.inventory_open)
+                .and_then(|creative| {
+                    creative.player_model((width as f32 / scale, height as f32 / scale))
+                });
             #[allow(unused_mut)]
             let mut preview_uuid = own_uuid;
             #[cfg(feature = "dev")]
@@ -4143,6 +4150,13 @@ impl Game {
                         (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - mouse.1).round(),
                     ),
                     scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
+                })
+            } else if let Some((at, look, model_scale)) = creative_model {
+                let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+                Some(PreviewPlace {
+                    at,
+                    look: ((look.0 - mouse.0).round(), (look.1 - mouse.1).round()),
+                    scale: model_scale,
                 })
             } else if !self.inventory_open {
                 self.mod_hud

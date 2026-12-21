@@ -157,6 +157,10 @@ fn stack(item_id: i32, count: i32) -> Slot {
     }
 }
 
+const MODEL_FEET: (f32, f32) = (89.0, 47.0);
+const MODEL_LOOK: (f32, f32) = (89.0, 17.0);
+const MODEL_SCALE: f32 = 20.0;
+
 fn origin(width: f32, height: f32) -> (f32, f32) {
     (
         ((width - PANEL_WIDTH) / 2.0).floor(),
@@ -444,6 +448,19 @@ impl Creative {
                 let (tx, ty) = self.tab_pos(tab);
                 inside((x, y), tx, ty, TAB_WIDTH, TAB_HEIGHT)
             })
+    }
+
+    /// Where the survival inventory tab's player model goes on a screen of `size`: its feet,
+    /// the point it looks from and its pixels per block (measured on run 50561435637, cr12).
+    pub fn player_model(&self, size: (f32, f32)) -> Option<((f32, f32), (f32, f32), f32)> {
+        self.survival.then(|| {
+            let (ox, oy) = origin(size.0, size.1);
+            (
+                (ox + MODEL_FEET.0, oy + MODEL_FEET.1),
+                (ox + MODEL_LOOK.0, oy + MODEL_LOOK.1),
+                MODEL_SCALE,
+            )
+        })
     }
 
     fn select_survival(&mut self) {
@@ -1054,8 +1071,7 @@ impl Creative {
     }
 
     /// The survival inventory tab: the player's armour, offhand, 27 slots and hotbar on the
-    /// `tab_inventory` sheet (positions measured on run 50561435637, frame cr12). The player
-    /// model in the black box is not drawn.
+    /// `tab_inventory` sheet (positions measured on run 50561435637, frame cr12).
     #[allow(clippy::too_many_arguments)]
     fn draw_survival(
         &self,
@@ -1068,6 +1084,8 @@ impl Creative {
         cursor: SlotIcon,
         sheet: bool,
     ) {
+        // The player model is drawn by the GPU between the panel and the slots.
+        ui.split_for_models();
         let slot = |ui: &mut Ui, x: f32, y: f32, icon: Option<&SlotIcon>, empty: Option<Sprite>| {
             let (x, y) = (ox + x, oy + y);
             if !sheet {
@@ -1107,7 +1125,6 @@ impl Creative {
                 None,
             );
         }
-        let _ = mouse;
         draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
 
