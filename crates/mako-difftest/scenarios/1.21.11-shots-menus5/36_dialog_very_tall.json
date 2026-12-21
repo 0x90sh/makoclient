@@ -1,0 +1,61 @@
+{
+ "name": "36_dialog_very_tall",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:notice",
+    "title": "Tall",
+    "body": [
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     },
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     },
+     {
+      "type": "minecraft:plain_message",
+      "contents": "This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does."
+     }
+    ],
+    "action": {
+     "label": "OK"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:notice\",title:\"Tall\",body:[{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"},{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"},{type:\"minecraft:plain_message\",contents:\"This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does. This is a long message that should wrap over several lines of the dialog so the layout of the body can be measured against the real client when it does.\"}],action:{label:\"OK\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

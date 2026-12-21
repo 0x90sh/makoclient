@@ -9,46 +9,7 @@
   "end_ticks": 170
  },
  {
-  "name": "options_online",
-  "stage": "play",
-  "config": [],
-  "script": [],
-  "steps": [
-   {
-    "tick": 120,
-    "do": "open",
-    "screen": "pause"
-   },
-   {
-    "tick": 145,
-    "do": "press",
-    "text": "Options"
-   },
-   {
-    "tick": 180,
-    "do": "probe",
-    "name": "options"
-   },
-   {
-    "tick": 182,
-    "do": "shot",
-    "name": "options_online"
-   }
-  ],
-  "end": 20000,
-  "end_ticks": 220
- },
- {
   "name": "warmup2",
-  "stage": "play",
-  "config": [],
-  "script": [],
-  "steps": [],
-  "end": 20000,
-  "end_ticks": 170
- },
- {
-  "name": "warmup3",
   "stage": "play",
   "config": [],
   "script": [],
@@ -92,7 +53,7 @@
   "end_ticks": 260
  },
  {
-  "name": "warmup4",
+  "name": "warmup3",
   "stage": "play",
   "config": [],
   "script": [],
@@ -101,7 +62,7 @@
   "end_ticks": 170
  },
  {
-  "name": "chat_settings_online",
+  "name": "packs_filter",
   "stage": "play",
   "config": [],
   "script": [],
@@ -119,24 +80,24 @@
    {
     "tick": 175,
     "do": "press",
-    "text": "Chat Settings"
+    "text": "Resource Packs"
    },
    {
-    "tick": 215,
-    "do": "probe",
-    "name": "chat"
+    "tick": 210,
+    "do": "type",
+    "text": "prog"
    },
    {
-    "tick": 217,
+    "tick": 225,
     "do": "shot",
-    "name": "chat_settings_online"
+    "name": "packs_filter"
    }
   ],
   "end": 20000,
-  "end_ticks": 260
+  "end_ticks": 270
  },
  {
-  "name": "warmup7",
+  "name": "warmup4",
   "stage": "play",
   "config": [],
   "script": [],
@@ -145,7 +106,7 @@
   "end_ticks": 170
  },
  {
-  "name": "credits_attr",
+  "name": "credits_cancel",
   "stage": "play",
   "config": [],
   "script": [],
@@ -171,21 +132,275 @@
     "text": "Attribution"
    },
    {
-    "tick": 240,
+    "tick": 215,
     "do": "probe",
-    "name": "attr"
+    "name": "attribution"
+   },
+   {
+    "tick": 225,
+    "do": "shot",
+    "name": "attribution_prompt"
+   },
+   {
+    "tick": 235,
+    "do": "press",
+    "text": "Cancel"
+   },
+   {
+    "tick": 265,
+    "do": "shot",
+    "name": "credits_cancel"
+   }
+  ],
+  "end": 20000,
+  "end_ticks": 320
+ },
+ {
+  "name": "warmup5",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "credits_roll",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [
+   {
+    "tick": 120,
+    "do": "open",
+    "screen": "pause"
+   },
+   {
+    "tick": 145,
+    "do": "press",
+    "text": "Options"
+   },
+   {
+    "tick": 175,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 200,
+    "do": "press",
+    "text": "Credits"
+   },
+   {
+    "tick": 202,
+    "do": "shot",
+    "name": "roll_000_t202"
+   },
+   {
+    "tick": 207,
+    "do": "shot",
+    "name": "roll_001_t207"
+   },
+   {
+    "tick": 212,
+    "do": "shot",
+    "name": "roll_002_t212"
+   },
+   {
+    "tick": 217,
+    "do": "shot",
+    "name": "roll_003_t217"
+   },
+   {
+    "tick": 222,
+    "do": "shot",
+    "name": "roll_004_t222"
+   },
+   {
+    "tick": 227,
+    "do": "shot",
+    "name": "roll_005_t227"
+   },
+   {
+    "tick": 232,
+    "do": "shot",
+    "name": "roll_006_t232"
+   },
+   {
+    "tick": 237,
+    "do": "shot",
+    "name": "roll_007_t237"
    },
    {
     "tick": 242,
     "do": "shot",
-    "name": "attr_prompt"
+    "name": "roll_008_t242"
+   },
+   {
+    "tick": 247,
+    "do": "shot",
+    "name": "roll_009_t247"
+   },
+   {
+    "tick": 252,
+    "do": "shot",
+    "name": "roll_010_t252"
+   },
+   {
+    "tick": 257,
+    "do": "shot",
+    "name": "roll_011_t257"
+   },
+   {
+    "tick": 262,
+    "do": "shot",
+    "name": "roll_012_t262"
+   },
+   {
+    "tick": 267,
+    "do": "shot",
+    "name": "roll_013_t267"
+   },
+   {
+    "tick": 272,
+    "do": "shot",
+    "name": "roll_014_t272"
+   },
+   {
+    "tick": 277,
+    "do": "shot",
+    "name": "roll_015_t277"
+   },
+   {
+    "tick": 282,
+    "do": "shot",
+    "name": "roll_016_t282"
+   },
+   {
+    "tick": 287,
+    "do": "shot",
+    "name": "roll_017_t287"
+   },
+   {
+    "tick": 292,
+    "do": "shot",
+    "name": "roll_018_t292"
+   },
+   {
+    "tick": 297,
+    "do": "shot",
+    "name": "roll_019_t297"
+   },
+   {
+    "tick": 302,
+    "do": "shot",
+    "name": "roll_020_t302"
+   },
+   {
+    "tick": 307,
+    "do": "shot",
+    "name": "roll_021_t307"
+   },
+   {
+    "tick": 312,
+    "do": "shot",
+    "name": "roll_022_t312"
+   },
+   {
+    "tick": 317,
+    "do": "shot",
+    "name": "roll_023_t317"
+   },
+   {
+    "tick": 322,
+    "do": "shot",
+    "name": "roll_024_t322"
+   },
+   {
+    "tick": 327,
+    "do": "shot",
+    "name": "roll_025_t327"
+   },
+   {
+    "tick": 332,
+    "do": "shot",
+    "name": "roll_026_t332"
+   },
+   {
+    "tick": 337,
+    "do": "shot",
+    "name": "roll_027_t337"
+   },
+   {
+    "tick": 342,
+    "do": "shot",
+    "name": "roll_028_t342"
+   },
+   {
+    "tick": 347,
+    "do": "shot",
+    "name": "roll_029_t347"
+   },
+   {
+    "tick": 352,
+    "do": "shot",
+    "name": "roll_030_t352"
+   },
+   {
+    "tick": 357,
+    "do": "shot",
+    "name": "roll_031_t357"
+   },
+   {
+    "tick": 362,
+    "do": "shot",
+    "name": "roll_032_t362"
+   },
+   {
+    "tick": 367,
+    "do": "shot",
+    "name": "roll_033_t367"
+   },
+   {
+    "tick": 372,
+    "do": "shot",
+    "name": "roll_034_t372"
+   },
+   {
+    "tick": 377,
+    "do": "shot",
+    "name": "roll_035_t377"
+   },
+   {
+    "tick": 382,
+    "do": "shot",
+    "name": "roll_036_t382"
+   },
+   {
+    "tick": 387,
+    "do": "shot",
+    "name": "roll_037_t387"
+   },
+   {
+    "tick": 392,
+    "do": "shot",
+    "name": "roll_038_t392"
+   },
+   {
+    "tick": 397,
+    "do": "shot",
+    "name": "roll_039_t397"
+   },
+   {
+    "tick": 402,
+    "do": "shot",
+    "name": "roll_040_t402"
    }
   ],
-  "end": 20000,
-  "end_ticks": 400
+  "end": 200000,
+  "end_ticks": 440
  },
  {
-  "name": "warmup8",
+  "name": "warmup6",
   "stage": "play",
   "config": [],
   "script": [],
@@ -220,21 +435,21 @@
     "text": "Licenses"
    },
    {
-    "tick": 240,
+    "tick": 215,
     "do": "probe",
-    "name": "lic"
+    "name": "licenses"
    },
    {
-    "tick": 242,
+    "tick": 225,
     "do": "shot",
-    "name": "lic_prompt"
+    "name": "licenses_prompt"
    }
   ],
   "end": 20000,
-  "end_ticks": 400
+  "end_ticks": 260
  },
  {
-  "name": "warmup9",
+  "name": "warmup7",
   "stage": "play",
   "config": [],
   "script": [],
@@ -243,7 +458,7 @@
   "end_ticks": 170
  },
  {
-  "name": "credits_roll",
+  "name": "credits_deep",
   "stage": "play",
   "config": [],
   "script": [],
@@ -264,32 +479,122 @@
     "text": "Credits"
    },
    {
-    "tick": 205,
+    "tick": 200,
     "do": "press",
     "text": "Credits"
    },
    {
+    "tick": 210,
+    "do": "scroll_field",
+    "value": 19921.5
+   },
+   {
+    "tick": 214,
+    "do": "shot",
+    "name": "deep_19632"
+   },
+   {
+    "tick": 218,
+    "do": "scroll_field",
+    "value": 20173.5
+   },
+   {
+    "tick": 222,
+    "do": "shot",
+    "name": "deep_19884"
+   },
+   {
+    "tick": 226,
+    "do": "scroll_field",
+    "value": 20509.5
+   },
+   {
     "tick": 230,
-    "do": "probe",
-    "name": "roll1"
+    "do": "shot",
+    "name": "deep_20220"
    },
    {
-    "tick": 232,
-    "do": "shot",
-    "name": "roll_a"
+    "tick": 234,
+    "do": "scroll_field",
+    "value": 21565.5
    },
    {
-    "tick": 330,
+    "tick": 238,
     "do": "shot",
-    "name": "roll_b"
+    "name": "deep_21276"
    },
    {
-    "tick": 450,
+    "tick": 242,
+    "do": "scroll_field",
+    "value": 22765.5
+   },
+   {
+    "tick": 246,
     "do": "shot",
-    "name": "roll_c"
+    "name": "deep_22476"
+   },
+   {
+    "tick": 250,
+    "do": "scroll_field",
+    "value": 23605.5
+   },
+   {
+    "tick": 254,
+    "do": "shot",
+    "name": "deep_23316"
+   },
+   {
+    "tick": 258,
+    "do": "scroll_field",
+    "value": 40261.5
+   },
+   {
+    "tick": 262,
+    "do": "shot",
+    "name": "deep_39972"
+   },
+   {
+    "tick": 266,
+    "do": "scroll_field",
+    "value": 47965.5
+   },
+   {
+    "tick": 270,
+    "do": "shot",
+    "name": "deep_47676"
+   },
+   {
+    "tick": 274,
+    "do": "scroll_field",
+    "value": 48225.5
+   },
+   {
+    "tick": 278,
+    "do": "shot",
+    "name": "deep_47936"
+   },
+   {
+    "tick": 282,
+    "do": "scroll_field",
+    "value": 48465.5
+   },
+   {
+    "tick": 286,
+    "do": "shot",
+    "name": "deep_48176"
+   },
+   {
+    "tick": 290,
+    "do": "scroll_field",
+    "value": 48705.5
+   },
+   {
+    "tick": 294,
+    "do": "shot",
+    "name": "deep_48416"
    }
   ],
-  "end": 20000,
-  "end_ticks": 520
+  "end": 200000,
+  "end_ticks": 358
  }
 ]

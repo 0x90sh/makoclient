@@ -1,0 +1,91 @@
+{
+ "name": "92_stats_mobs_content",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  },
+  {
+   "tick": 20,
+   "harness_statistics": [
+    [
+     "killed",
+     "minecraft:pig",
+     6
+    ],
+    [
+     "killed",
+     "minecraft:zombie",
+     9
+    ],
+    [
+     "killed_by",
+     "minecraft:zombie",
+     3
+    ]
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 125,
+    "y": 12
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "general"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "tab"
+  }
+ ]
+}

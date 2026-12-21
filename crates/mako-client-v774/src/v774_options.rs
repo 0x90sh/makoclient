@@ -81,6 +81,8 @@ pub enum Page {
     Accessibility,
     /// Credits & Attribution: three buttons (real frame `credits_screen`).
     Credits,
+    /// The credits roll behind the Credits button (no widgets; Esc goes back).
+    Roll,
 }
 
 impl Page {
@@ -98,7 +100,7 @@ impl Page {
             Self::Font => ("options.font.title", "Font Settings"),
             Self::Chat => ("options.chat.title", "Chat Settings"),
             Self::Accessibility => ("options.accessibility.title", "Accessibility Settings"),
-            Self::Credits => (
+            Self::Credits | Self::Roll => (
                 "credits_and_attribution.screen.title",
                 "Credits and Attribution",
             ),
@@ -120,7 +122,7 @@ impl Page {
             Self::Font => ("options.font", "Font Settings..."),
             Self::Chat => ("options.chat", "Chat Settings..."),
             Self::Accessibility => ("options.accessibility", "Accessibility Settings..."),
-            Self::Credits => (
+            Self::Credits | Self::Roll => (
                 "options.credits_and_attribution",
                 "Credits & Attribution...",
             ),
@@ -132,6 +134,7 @@ impl Page {
             Self::Options => None,
             Self::Mouse | Self::KeyBinds => Some(Self::Controls),
             Self::Font => Some(Self::Language),
+            Self::Roll => Some(Self::Credits),
             _ => Some(Self::Options),
         }
     }
@@ -149,7 +152,7 @@ impl Page {
             Self::Chat => CHAT,
             Self::Accessibility => ACCESSIBILITY,
             Self::Credits => CREDITS,
-            Self::KeyBinds | Self::Language => &[],
+            Self::KeyBinds | Self::Language | Self::Roll => &[],
         }
     }
 }
@@ -708,7 +711,7 @@ fn tr<'a>(lang: &'a Lang, key: &str, fallback: &'a str) -> &'a str {
 
 /// Fills a vanilla format string: `%s` and `%1$s` take the arguments,
 /// `%%` is a percent sign.
-fn compose(out: &mut String, pattern: &str, args: &[&str]) {
+pub(crate) fn compose(out: &mut String, pattern: &str, args: &[&str]) {
     let mut next = 0;
     let mut chars = pattern.char_indices().peekable();
     while let Some((_, c)) = chars.next() {
@@ -1273,6 +1276,8 @@ pub struct OptionsScreen {
     center_language: bool,
     /// 0 peaceful to 3 hard, from the server's Change Difficulty.
     difficulty: u8,
+    /// The credits roll while the Roll page is open.
+    roll: Option<crate::v774_credits::CreditsRoll>,
 }
 
 impl Default for OptionsScreen {
@@ -1290,6 +1295,7 @@ impl Default for OptionsScreen {
             singleplayer: false,
             center_language: false,
             difficulty: 2,
+            roll: None,
         }
     }
 }
@@ -1398,7 +1404,30 @@ impl OptionsScreen {
                     .position(|(code, _)| code.eq_ignore_ascii_case(&current));
                 self.center_language = true;
             }
-            _ => {}
+            Page::Roll => self.roll = Some(crate::v774_credits::CreditsRoll::open()),
+            _ => self.roll = None,
+        }
+    }
+
+    /// The roll's logo pieces get their icon slots (called once a frame while the roll is open).
+    pub fn resolve_roll_icons(
+        &mut self,
+        resolve: &mut dyn FnMut(&str, &mako_assets::Image) -> Option<u16>,
+    ) {
+        if let Some(roll) = &mut self.roll {
+            roll.resolve_icons(resolve);
+        }
+    }
+
+    /// The credits roll is the open page.
+    pub fn rolling(&self) -> bool {
+        self.page == Page::Roll
+    }
+
+    /// The shot harness: where the roll is, in GUI pixels.
+    pub fn set_roll_scroll(&mut self, scroll: f32) {
+        if let Some(roll) = &mut self.roll {
+            roll.set_scroll(scroll);
         }
     }
 
@@ -1479,6 +1508,7 @@ impl OptionsScreen {
         let left = Rect::new(x - 154.0, y, HALF_W, BUTTON_H);
         let right = Rect::new(x + 4.0, y, HALF_W, BUTTON_H);
         match self.page {
+            Page::Roll => [None, None],
             Page::KeyBinds => [Some((Hit::ResetKeys, left)), Some((Hit::Done, right))],
             Page::Language => [Some((Hit::FontSettings, left)), Some((Hit::Done, right))],
             _ => [
@@ -1595,6 +1625,10 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Packs, _) => Outcome::Packs,
+            Hit::Item(Item::Plain(key, _), _) if key.ends_with(".credits") => {
+                self.open(Page::Roll, options);
+                Outcome::None
+            }
             Hit::Item(Item::Difficulty, _) if self.singleplayer => {
                 // The real client cycles peaceful, easy, normal, hard and asks the server.
                 Outcome::Difficulty((self.difficulty + 1) % 4)
@@ -1706,6 +1740,12 @@ impl OptionsScreen {
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
         let (w, h) = ui.size();
+        if self.page == Page::Roll {
+            if let Some(roll) = &mut self.roll {
+                roll.draw(ui, std::time::Instant::now());
+            }
+            return;
+        }
         let x = (w / 2.0).floor();
         let (top, bottom) = list_bounds(self.page, h);
         let max = self.max_scroll(h);
@@ -2034,6 +2074,16 @@ pub struct ButtonSprites {
     pub handle: [[f32; 4]; 2],
     /// `dialog/warning_button`, `warning_button_highlighted`.
     pub warning: Option<[[f32; 4]; 2]>,
+    /// The Statistics screen's `statistics/header`, `block_mined`, `item_broken`, `item_crafted`,
+    /// `item_used`, `item_picked_up`, `item_dropped` and the item frame `container/slot`.
+    pub stats: Option<[[f32; 4]; 8]>,
+}
+
+/// The Statistics sprites, when the jar has them.
+pub fn stat_sprites() -> Option<[[f32; 4]; 8]> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .and_then(|sprites| sprites.stats)
 }
 
 /// Tells the menu drawing where the real widget sprites are.
@@ -2258,6 +2308,42 @@ mod tests {
         assert_eq!((key.x, key.w), (251.0, 75.0));
         assert_eq!((reset.x, reset.w), (331.0, 50.0));
         assert_eq!(screen(Page::KeyBinds).row_height(), BIND_ROW);
+    }
+
+    /// The three buttons of Credits and Attribution: Credits opens the roll (Esc leads back here),
+    /// Attribution and Licenses ask the real client's links (measured: oracle run 50607491669).
+    #[test]
+    fn the_credits_page_buttons_open_the_roll_and_the_two_links() {
+        let mut options = GameOptions::default();
+        let press = |screen: &mut OptionsScreen, options: &mut GameOptions, which: usize| {
+            let (_, button) = column(
+                Page::Credits,
+                CREDITS[which],
+                0,
+                (SIZE.0 / 2.0).floor(),
+                screen.row_y(which),
+            )
+            .unwrap();
+            screen.press(
+                MouseButton::Left,
+                (button.x + 5.0, button.y + 5.0),
+                SIZE,
+                options,
+            )
+        };
+        let mut screen = screen(Page::Credits);
+        assert_eq!(
+            press(&mut screen, &mut options, 1),
+            Outcome::OpenUrl("https://aka.ms/MinecraftJavaAttribution")
+        );
+        assert_eq!(
+            press(&mut screen, &mut options, 2),
+            Outcome::OpenUrl("https://aka.ms/MinecraftJavaLicenses")
+        );
+        assert_eq!(press(&mut screen, &mut options, 0), Outcome::None);
+        assert!(screen.rolling());
+        assert_eq!(screen.key(KeyCode::Escape, &mut options), Outcome::Saved);
+        assert_eq!(screen.page, Page::Credits);
     }
 
     #[test]

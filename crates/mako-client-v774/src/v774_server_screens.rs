@@ -1484,92 +1484,95 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
         layout_links(ui, d, (w, h));
         return;
     }
+    // Measured on the real 1.21.11 client (oracle run 50612411833, scenarios 31-38, 427 x 240
+    // GUI): the title and the 20 square warning button as one row at y 13 and 7; the content
+    // from y 63 (text 4 lower) when it fits, 10 apart, paragraphs 18 apart, the first widget 14
+    // under the last body line; check boxes 17 high with the label 4 lower, other widgets 20
+    // high, a text field's label 14 above its box; action buttons 150 wide 2 apart in rows 22
+    // apart; the footer button(s) 150 wide at y 214, 8 apart.
     let cx = (w / 2.0).floor();
-    let mut y = 0.0f32;
     let wrap = |ui: &mut Ui, lines: &[Vec<FlatSpan>], width: f32| -> Vec<Vec<FlatSpan>> {
         lines
             .iter()
             .flat_map(|l| wrap_spans(ui, l, width))
             .collect()
     };
-    d.title = wrap(ui, &d.title, 300.0);
-    d.title_y = y;
-    y += d.title.len() as f32 * LINE + 2.0 * GAP;
+    // The title stays one row, as the real client draws it.
+    let tw = d
+        .title
+        .first()
+        .map_or(0.0, |line| crate::v774_chat::spans_width(ui, line));
+    d.title.truncate(1);
+    let row = tw + 10.0 + BUTTON_H;
+    d.title_x = ((w - row) / 2.0).floor();
+    d.title_y = 13.0;
+    d.icon = Rect::new(d.title_x + tw + 10.0, 7.0, BUTTON_H, BUTTON_H);
+    let footer_y = h - 26.0;
+    let in_footer = matches!(
+        d.dialog.kind,
+        Kind::Confirmation { .. } | Kind::Notice { .. }
+    );
+    let top = 63.0f32;
+    let mut y = top;
     for (i, (lines, width)) in d.body.iter_mut().enumerate() {
         *lines = wrap(ui, lines, *width);
-        d.body_y[i] = y;
-        y += lines.len() as f32 * LINE + GAP;
+        d.body_y[i] = y + 4.0;
+        y += lines.len() as f32 * LINE + 4.0 + 14.0;
     }
     for input in &mut d.inputs {
         match input {
             InputState::Text { rect, label, .. } => {
                 *label = wrap(ui, label, 300.0);
-                y += label.len() as f32 * LINE;
+                y += label.len() as f32 * LINE + 4.0;
                 *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
-                y += BUTTON_H + GAP;
+                y += BUTTON_H + 10.0;
             }
-            InputState::Bool { rect, .. }
-            | InputState::Choice { rect, .. }
-            | InputState::Range { rect, .. } => {
+            InputState::Bool { rect, .. } => {
+                *rect = Rect::new(cx - 100.0, y, 17.0, 17.0);
+                y += 17.0 + 10.0;
+            }
+            InputState::Choice { rect, .. } | InputState::Range { rect, .. } => {
                 *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
-                y += BUTTON_H + GAP;
+                y += BUTTON_H + 10.0;
             }
         }
     }
-    let columns = match &d.dialog.kind {
-        Kind::MultiAction { columns, .. }
-        | Kind::ServerLinks { columns, .. }
-        | Kind::DialogList { columns, .. } => *columns,
-        Kind::Confirmation { .. } => 2,
-        Kind::Notice { .. } => 1,
-    };
-    let count = d.buttons.len();
-    let mut row_y = y;
-    let mut index = 0;
-    while index < count {
-        let take = columns.min(count - index);
-        let widths: f32 = d.buttons[index..index + take]
-            .iter()
-            .map(|b| b.width)
-            .sum::<f32>()
-            + GAP * (take as f32 - 1.0);
-        let mut x = cx - widths / 2.0;
-        for b in &mut d.buttons[index..index + take] {
-            b.rect = Rect::new(x, row_y, b.width, BUTTON_H);
-            x += b.width + GAP;
+    if in_footer {
+        let count = d.buttons.len() as f32;
+        let total: f32 =
+            d.buttons.iter().map(|b| b.width).sum::<f32>() + 8.0 * (count - 1.0).max(0.0);
+        let mut x = cx - total / 2.0;
+        for b in &mut d.buttons {
+            b.rect = Rect::new(x, footer_y, b.width, BUTTON_H);
+            x += b.width + 8.0;
         }
-        row_y += BUTTON_H + GAP;
-        index += take;
-    }
-    y = row_y;
-    if let Some(exit) = &mut d.exit {
-        exit.rect = Rect::new(cx - exit.width / 2.0, y + GAP, exit.width, BUTTON_H);
-        y += BUTTON_H + 2.0 * GAP;
-    }
-    // Centre the column vertically; it starts at the top when it is taller than the window.
-    let top = ((h - y) / 2.0).floor().max(4.0);
-    d.title_y += top;
-    for b in &mut d.body_y {
-        *b += top;
-    }
-    for input in &mut d.inputs {
-        let rect = match input {
-            InputState::Text { rect, label, .. } => {
-                let extra = label.len() as f32 * LINE;
-                let _ = extra;
-                rect
-            }
-            InputState::Bool { rect, .. }
-            | InputState::Choice { rect, .. }
-            | InputState::Range { rect, .. } => rect,
+    } else {
+        let columns = match &d.dialog.kind {
+            Kind::MultiAction { columns, .. }
+            | Kind::ServerLinks { columns, .. }
+            | Kind::DialogList { columns, .. } => *columns,
+            _ => 1,
         };
-        rect.y += top;
+        let count = d.buttons.len();
+        let mut index = 0;
+        while index < count {
+            let take = columns.min(count - index);
+            let widths: f32 = d.buttons[index..index + take]
+                .iter()
+                .map(|b| b.width)
+                .sum::<f32>()
+                + 2.0 * (take as f32 - 1.0);
+            let mut x = cx - widths / 2.0;
+            for b in &mut d.buttons[index..index + take] {
+                b.rect = Rect::new(x, y, b.width, BUTTON_H);
+                x += b.width + 2.0;
+            }
+            y += BUTTON_H + 2.0;
+            index += take;
+        }
     }
-    for b in &mut d.buttons {
-        b.rect.y += top;
-    }
-    if let Some(e) = &mut d.exit {
-        e.rect.y += top;
+    if let Some(exit) = &mut d.exit {
+        exit.rect = Rect::new(cx - exit.width / 2.0, footer_y, exit.width, BUTTON_H);
     }
     d.laid_out = Some((w, h));
 }
@@ -1712,18 +1715,14 @@ fn draw_dialog(
         draw_links(ui, d, size, cursor);
         return;
     }
-    let (w, h) = size;
-    ui.rect(0.0, 0.0, w, h, rgba(0x101010, 0.7), 0.0);
+    let (w, _h) = size;
+    // Real frames: the world is only blurred, nothing dims it (oracle run 50612411833).
     let cx = (w / 2.0).floor();
-    for (row, line) in d.title.iter().enumerate() {
-        let lw = crate::v774_chat::spans_width(ui, line);
-        draw_spans(
-            ui,
-            ((cx - lw / 2.0).floor(), d.title_y + row as f32 * LINE),
-            line,
-            1.0,
-            true,
-        );
+    if let Some(line) = d.title.first() {
+        draw_spans(ui, (d.title_x, d.title_y), line, 1.0, true);
+    }
+    if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
+        ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     }
     for (i, (lines, _)) in d.body.iter().enumerate() {
         for (row, line) in lines.iter().enumerate() {
@@ -1744,7 +1743,7 @@ fn draw_dialog(
                 for (row, line) in label.iter().enumerate() {
                     draw_spans(
                         ui,
-                        (rect.x, rect.y - (label.len() - row) as f32 * LINE),
+                        (rect.x, rect.y - 4.0 - (label.len() - row) as f32 * LINE),
                         line,
                         1.0,
                         true,
@@ -1786,17 +1785,32 @@ fn draw_dialog(
                 ui.set_clip(None);
             }
             (_, InputState::Bool { value, rect, label }) => {
-                draw_button(
-                    ui,
-                    Rect::new(rect.x, rect.y, 20.0, 20.0),
-                    if *value { "x" } else { "" },
-                    true,
-                    rect.contains(cursor),
-                    WHITE,
+                ui.rect(
+                    rect.x,
+                    rect.y,
+                    17.0,
+                    17.0,
+                    rgb(if rect.contains(cursor) {
+                        0xffffff
+                    } else {
+                        0x000000
+                    }),
+                    0.0,
                 );
+                ui.rect(rect.x + 1.0, rect.y + 1.0, 15.0, 15.0, rgb(0x2b2b2b), 0.0);
+                if *value {
+                    ui.text(
+                        rect.x + 4.0,
+                        rect.y + 4.0,
+                        "\u{2713}",
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(WHITE),
+                    );
+                }
                 ui.text(
-                    rect.x + 24.0,
-                    rect.y + 6.0,
+                    rect.x + 17.0 + 4.0,
+                    rect.y + 4.0,
                     label,
                     TEXT_SIZE,
                     Weight::Regular,
@@ -1942,7 +1956,9 @@ fn draw_prompt(
         let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         ui.set_clip(Some((8.0, y, w - 16.0, LINE)));
         ui.text(
-            ((w - tw) / 2.0).max(8.0).floor(),
+            // The trusted prompt's heading starts 1 px left of the centre (real widget at x 64,
+            // oracle run 50610935430, frame diff 0 after the shift).
+            ((w - tw) / 2.0).max(8.0).floor() - if prompt.trusted && y == top { 1.0 } else { 0.0 },
             y,
             text,
             TEXT_SIZE,
