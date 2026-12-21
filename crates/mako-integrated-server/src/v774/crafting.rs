@@ -3,6 +3,8 @@
 //! a crafting table. Both share one slot layout: slot 0 is the result, the
 //! grid follows, then the player's storage.
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::inventory::{
     CLICK_LEFT, CLICK_RIGHT, CRAFTING_TABLE_CRAFT_SLOTS, CRAFTING_TABLE_SLOTS, PLAYER_MENU_SLOTS,
@@ -12,6 +14,7 @@ use mako_world_v774::{InventoryState, ItemRegistry};
 
 use mako_protocol::v774::recipe_book::RecipeDisplay;
 
+use super::maps::MapStore;
 use super::recipes::{GridFill, RecipeBook};
 
 pub const MODE_PICKUP: i32 = 0;
@@ -42,6 +45,9 @@ pub struct PlaceOutcome {
 /// The open crafting menu, the player's own or a crafting table.
 #[derive(Debug, Default)]
 pub struct Crafting {
+    maps: Arc<Mutex<MapStore>>,
+    /// Maps made since the last `take_made_maps`.
+    made_maps: Vec<i32>,
     table: Option<Table>,
     last_id: i32,
     /// Book indexes of the recipes whose result was taken since the last `take_awarded`.
@@ -52,6 +58,8 @@ struct Menu<'a> {
     inventory: &'a mut InventoryState,
     table: Option<&'a mut Vec<Slot>>,
     awarded: &'a mut Vec<usize>,
+    maps: &'a Mutex<MapStore>,
+    made_maps: &'a mut Vec<i32>,
 }
 
 fn note(changes: &mut Vec<usize>, slot: usize) {
@@ -253,19 +261,41 @@ impl Menu<'_> {
         }
     }
 
+    /// A result as the player gets it: the scale flag of the map preview is spent on taking it,
+    /// and the taken map is a new one (oracle c15).
+    fn taken(&mut self, mut result: Slot) -> Slot {
+        let zoom = result
+            .added
+            .iter()
+            .any(|c| matches!(c, DataComponent::MapPostProcessing(1)));
+        result
+            .added
+            .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
+        if zoom {
+            for component in &mut result.added {
+                if let DataComponent::MapId(id) = component {
+                    let mut maps = self.maps.lock().unwrap_or_else(PoisonError::into_inner);
+                    *id = maps.zoom_out(*id);
+                    self.made_maps.push(*id);
+                }
+            }
+        }
+        result
+    }
+
     fn click_result(&mut self, recipes: &RecipeBook, items: &ItemRegistry) -> Vec<usize> {
         let mut changes = Vec::new();
-        let result = taken(self.get(RESULT).clone());
+        let result = self.get(RESULT).clone();
         if result.is_empty() {
             return changes;
         }
-        let cursor = &mut self.inventory.cursor;
+        let cursor = &self.inventory.cursor;
         if cursor.is_empty() {
-            *cursor = result;
+            self.inventory.cursor = self.taken(result);
         } else if same_kind(cursor, &result)
             && cursor.count + result.count <= max_stack_size(items, result.item_id)
         {
-            cursor.count += result.count;
+            self.inventory.cursor.count += result.count;
         } else {
             return changes;
         }
@@ -280,10 +310,11 @@ impl Menu<'_> {
         let mut changes = Vec::new();
         let order: Vec<usize> = self.main_slots().chain(self.hotbar_slots()).rev().collect();
         loop {
-            let result = taken(self.get(RESULT).clone());
-            if result.is_empty() {
+            let preview = self.get(RESULT).clone();
+            if preview.is_empty() {
                 break;
             }
+            let result = self.taken(preview);
             // A craft counts when any of it fits; what does not fit is lost (real server,
             // oracle scenario c06_shift_max_limited: the last craft is cut short).
             let left = self.insert(&order, result.clone(), items, &mut changes);
@@ -518,6 +549,8 @@ impl Crafting {
             inventory,
             table: self.table.as_mut().map(|table| &mut table.slots),
             awarded: &mut self.awarded,
+            maps: &self.maps,
+            made_maps: &mut self.made_maps,
         }
     }
 
@@ -525,6 +558,17 @@ impl Crafting {
     /// server's `awardRecipes`; oracle scenarios c02 to c08).
     pub fn take_awarded(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.awarded)
+    }
+
+    pub fn new(maps: Arc<Mutex<MapStore>>) -> Self {
+        Self {
+            maps,
+            ..Self::default()
+        }
+    }
+
+    pub fn take_made_maps(&mut self) -> Vec<i32> {
+        std::mem::take(&mut self.made_maps)
     }
 
     /// The container id clients use: 0 for the player menu.
@@ -640,15 +684,6 @@ impl Crafting {
         self.table = None;
         rest
     }
-}
-
-/// A result as the player gets it: the scale flag of the map preview is spent on taking it (the
-/// real server makes a new map then; this server holds no map data, so the id stays).
-fn taken(mut result: Slot) -> Slot {
-    result
-        .added
-        .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
-    result
 }
 
 #[cfg(test)]
