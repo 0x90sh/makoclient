@@ -1746,7 +1746,7 @@ impl Game {
         }
         if !renderer.write_entity_v774_texture(
             entities::shadow_slot(),
-            [16, 16],
+            [entities::SHADOW_CELL; 2],
             &entities::shadow_texture(),
         ) {
             log::warn!("the ground shadow texture was rejected");
@@ -4090,6 +4090,7 @@ impl Game {
                 let displays = DisplayScene {
                     world: &self.world,
                     camera: &self.view_cam,
+                    aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
                     dt,
                     light: &|sky, block| lighting.light(sky, block),

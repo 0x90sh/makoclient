@@ -947,6 +947,16 @@ pub struct HeldSprite {
     pub atlas: Image,
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
+    pub contexts: Box<ContextDisplays>,
+}
+
+/// The model's `ground`, `fixed`, `gui` and `thirdperson_lefthand` displays, for item displays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ContextDisplays {
+    pub ground: ItemDisplay,
+    pub fixed: ItemDisplay,
+    pub gui: ItemDisplay,
+    pub third_person_left: Option<ItemDisplay>,
 }
 
 /// An item drawn by a special renderer: what it draws and its display transforms for the contexts
@@ -1087,6 +1097,7 @@ fn bake_special_head(
             rgba: vec![0; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
         },
         first_person_left: None,
+        contexts: Box::default(),
     })
 }
 
@@ -1202,7 +1213,17 @@ fn bake_model_v774(
             keys.iter().find_map(|key| table.get(key))
         }))
     };
+    let contexts = Box::new(ContextDisplays {
+        ground: display(["ground", "ground"]),
+        fixed: display(["fixed", "fixed"]),
+        gui: display(["gui", "gui"]),
+        third_person_left: chain
+            .iter()
+            .find_map(|m| m.get("display")?.get("thirdperson_lefthand"))
+            .map(|value| ItemDisplay::from_json(Some(value))),
+    });
     Some(HeldSprite {
+        contexts,
         model: HeldModel {
             quads,
             block: elements.is_some(),
@@ -1311,6 +1332,7 @@ fn bake_state_v774(
         },
         special: None,
         first_person_left: None,
+        contexts: Box::default(),
     })
 }
 
