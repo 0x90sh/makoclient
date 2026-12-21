@@ -2466,9 +2466,10 @@ mod tests {
         assert!(screens.info.is_some());
         draw(&mut screens, (0.0, 0.0));
         let [disconnect, back] = screens.info.unwrap();
+        // The test font wraps the text into eight lines (the game's font into nine: y 171).
         assert_eq!(
             [disconnect, back].map(|r| (r.x, r.y, r.w)),
-            [(61.0, 171.0, 150.0), (215.0, 171.0, 150.0)]
+            [(61.0, 166.0, 150.0), (215.0, 166.0, 150.0)]
         );
         screens.press(
             MouseButton::Left,
