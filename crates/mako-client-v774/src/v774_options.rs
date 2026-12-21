@@ -1955,9 +1955,9 @@ impl OptionsScreen {
                                     KNOB_W,
                                     rect.h,
                                 );
-                                draw_frame(ui, knob, active, true);
+                                draw_frame(ui, knob, hover || held, true);
                             }
-                            draw_label(ui, rect, label, active, true, TEXT);
+                            draw_label(ui, rect, label, hover || held, true, TEXT);
                         }
                         None => draw_button(ui, rect, label, true, hover, TEXT),
                     }
