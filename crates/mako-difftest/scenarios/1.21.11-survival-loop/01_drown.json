@@ -107,13 +107,13 @@
    }
   },
   {
-   "tick": 560,
+   "tick": 620,
    "respawn": true
   }
  ],
  "steps": [
   {
-   "ticks": 600,
+   "ticks": 660,
    "keys": ""
   }
  ],
