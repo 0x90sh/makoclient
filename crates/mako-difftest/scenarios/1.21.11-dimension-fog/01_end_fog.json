@@ -1,0 +1,113 @@
+{
+ "name": "01_end_fog",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "effect give @a minecraft:resistance 1000 5 true",
+    "gamemode creative"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "execute as @a in minecraft:the_end run tp @s 0.5 70 40 180 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "kill @e[type=minecraft:ender_dragon]"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute in minecraft:the_end run fill -6 56 -110 -5 80 38 minecraft:red_concrete",
+    "execute in minecraft:the_end run fill 5 56 -110 6 80 38 minecraft:red_concrete"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "bossbar add mako:f {\"text\":\"Fog\",\"color\":\"white\"}",
+    "bossbar set mako:f color purple",
+    "bossbar set mako:f max 100",
+    "bossbar set mako:f value 100",
+    "bossbar set mako:f create_world_fog true",
+    "bossbar set mako:f players @a"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "bossbar remove mako:f"
+   ]
+  }
+ ],
+ "cleanup": [
+  "bossbar remove mako:f"
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "a00"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "on01"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "on02"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "on03"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "on04"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "on05"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "on06"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "on_hold"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "off01"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "off_hold"
+  }
+ ],
+ "received_wire": true,
+ "wire": true
+}
