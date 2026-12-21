@@ -324,6 +324,7 @@ impl Mount {
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
         let (strafe, forward) = self.input();
+        self.glide.step(&mut self.position);
         // A slow drift stops dead: each part of the motion below 0.003 is dropped before the
         // mob moves (`ride_horse_walk`: the slide after the keys are let go ends at tick 77).
         for part in &mut self.velocity {
@@ -347,8 +348,18 @@ impl Mount {
             }
             self.pending_jump = 0.0;
         }
+        let before = self.position;
         self.travel(world, strafe, forward);
-        self.glide.step(&mut self.position);
+        if self.glide.steps > 0 {
+            for (target, (now, was)) in self
+                .glide
+                .target
+                .iter_mut()
+                .zip(self.position.iter().zip(before))
+            {
+                *target += now - was;
+            }
+        }
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
         // after (`getJumpCooldown` in `1.21.11-ride-camel`).
         self.dash_cooldown = self.dash_cooldown.saturating_sub(1);
