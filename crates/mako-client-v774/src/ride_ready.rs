@@ -3,6 +3,7 @@ use mako_world_v774::Entity;
 
 const WALK_STEPS: u32 = 3;
 const IDLE_DRAG: f64 = 0.98;
+const MIN_MOTION: f64 = 0.003;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Waiting {
@@ -57,6 +58,13 @@ impl Waiting {
         if let Some(boat) = &mut self.boat {
             boat.position = self.position;
             boat.settle(world);
+        }
+        if self.boat.is_none() {
+            for part in &mut self.velocity {
+                if part.abs() < MIN_MOTION {
+                    *part = 0.0;
+                }
+            }
         }
         if self.glide.steps > 0 {
             self.glide.step(&mut self.position);

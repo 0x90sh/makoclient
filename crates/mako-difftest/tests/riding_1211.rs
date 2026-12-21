@@ -16,7 +16,7 @@ use mako_physics_v774::{
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
-    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, SetEntityMotion, SpawnEntity,
+    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, SetEntityMotion, SetPassengers, SpawnEntity,
     SyncEntityPosition,
 };
 use mako_protocol::v774::play::clientbound::SyncPosition;
@@ -663,6 +663,10 @@ fn apply_packets(store: &mut EntityStore, want: &Value) -> Result<Option<i32>> {
             ("recv_move_entity", "Rot") => {
                 let bytes = wire()?;
                 store.rotate(&MoveEntityRot::decode_body(&mut bytes.as_slice())?);
+            }
+            ("recv_set_passengers", _) => {
+                let bytes = wire()?;
+                store.set_passengers(&SetPassengers::decode_body(&mut bytes.as_slice())?);
             }
             ("recv_set_entity_motion", _) => {
                 let bytes = wire()?;
