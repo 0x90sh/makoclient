@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use mako_auth::CoinStatus;
 use mako_render::{Color, Renderer, Ui, Weight, rgb, rgba};
@@ -237,6 +238,11 @@ fn footer(entry: &Entry, confirm: bool, buy: &Buy, balance: Option<u64>) -> Foot
     }
 }
 
+/// Too soon after the question to be an answer to it.
+fn is_double_click(since_asked: Duration) -> bool {
+    since_asked < CONFIRM_GUARD
+}
+
 fn buy_message(buy: &Buy) -> Option<Cow<'static, str>> {
     match buy {
         Buy::NotEnough { price, balance } => Some(Cow::Owned(format!(
@@ -310,7 +316,9 @@ fn creator_links(links: &CreatorLinks) -> [(&'static str, Option<Arc<str>>); 4] 
 
 pub(super) const SLIDE_SECONDS: f32 = 5.0;
 const OK: u32 = 0x3fcf8e;
+const CONFIRM_GUARD: Duration = Duration::from_millis(500);
 const HERO_H: f32 = 112.0;
+const PRICE_SIZE: f32 = 10.0;
 const CAT_H: f32 = 52.0;
 const STRIP_H: f32 = 38.0;
 const COLLECTION_H: f32 = 36.0;
@@ -509,9 +517,13 @@ impl ModMenu {
             self.push(rect, hit);
             x += w + 17.0;
         }
-        let balance = crate::coins::balance().map_or_else(|| "-".to_owned(), crate::coins::label);
-        let balance = balance.as_str();
-        let text_w = ui.text_width(balance, size, Weight::SemiBold);
+        let coins = crate::coins::balance();
+        let balance = coins.map_or(Cow::Borrowed("Not signed in"), |coins| {
+            Cow::Owned(crate::coins::label(coins))
+        });
+        let balance_w = ui.text_width(&balance, size, Weight::SemiBold);
+        let plus_w = if coins.is_some() { 7.0 } else { 0.0 };
+        let text_w = balance_w + plus_w;
         let d = 8.0;
         let pill_w = d + text_w + 15.0;
         let pill = Rect::new(bar.x + bar.w - pill_w, bar.y, pill_w, bar.h);
@@ -526,11 +538,17 @@ impl ModMenu {
         ui.text(
             pill.x + 8.0 + d,
             pill.y + (pill.h - ui.line_height(size)) / 2.0,
-            balance,
+            &balance,
             size,
             Weight::SemiBold,
             rgb(TEXT),
         );
+        if coins.is_some() {
+            let (px, py) = (pill.x + 8.0 + d + balance_w + 5.5, pill.y + pill.h / 2.0);
+            let muted = self.palette.muted;
+            ui.line((px - 2.0, py), (px + 2.0, py), 0.9, muted);
+            ui.line((px, py - 2.0), (px, py + 2.0), 0.9, muted);
+        }
         if self.is_focused(hit) {
             super::outline(ui, pill, self.palette.accent, pill.h / 2.0);
         }
@@ -632,6 +650,14 @@ impl ModMenu {
         crate::coins::clear_buy();
     }
 
+    pub(super) fn cancel_store_buy(&mut self) {
+        self.store_confirm = None;
+    }
+
+    fn confirms(&self, index: usize) -> bool {
+        self.store_confirm.is_some_and(|(asked, _)| asked == index)
+    }
+
     pub(super) fn open_store_item(&mut self, index: usize) {
         self.enter_store(StoreView::Detail(index));
         self.reset_store_preview();
@@ -662,12 +688,12 @@ impl ModMenu {
         }
     }
 
-    /// The first press asks, the second one buys.
+    /// The first press asks, the second one buys. A double click only asks.
     pub(super) fn buy_store_item(&mut self, index: usize) {
         let Some(entry) = entry_at(&crate::store::items(), index) else {
             return;
         };
-        let confirm = self.store_confirm == Some(index);
+        let confirm = self.confirms(index);
         match footer(
             &entry,
             confirm,
@@ -676,9 +702,13 @@ impl ModMenu {
         ) {
             Footer::Buy(_) => {
                 crate::coins::clear_buy();
-                self.store_confirm = Some(index);
+                self.store_confirm = Some((index, Instant::now()));
             }
             Footer::Confirm(_) => {
+                let asked = self.store_confirm.map(|(_, at)| at.elapsed());
+                if asked.is_some_and(is_double_click) {
+                    return;
+                }
                 self.store_confirm = None;
                 crate::coins::request_buy(&entry.id);
             }
@@ -849,6 +879,10 @@ impl ModMenu {
         ui.rect(button.x, button.y, button.w, button.h, fill, 6.0);
         centered_text(ui, button, "View", 5.2, Weight::SemiBold, rgb(TEXT));
         self.push(button, hit);
+        if let Some(entry) = entry_at(items, index) {
+            let cy = button.y + button.h / 2.0;
+            self.draw_offer(ui, button.x + button.w + 6.0, cy, &entry);
+        }
         let h = hero.h - 8.0;
         let rect = Rect::new(
             hero.x + hero.w * 0.82 - h * 0.4,
@@ -1465,7 +1499,11 @@ impl ModMenu {
             return (Cow::Borrowed("Owned"), accent, PillIcon::Check);
         }
         match entry.offer {
-            Offer::Code => (Cow::Borrowed("Code"), self.palette.muted, PillIcon::Lock),
+            Offer::Code => (
+                Cow::Borrowed("Code only"),
+                self.palette.muted,
+                PillIcon::Lock,
+            ),
             Offer::Free => (Cow::Borrowed("Free"), accent, PillIcon::Check),
             Offer::Coins(amount) => (Cow::Owned(amount.to_string()), rgb(COIN), PillIcon::Coin),
         }
@@ -1490,6 +1528,11 @@ impl ModMenu {
             })
             .collect();
         entries.sort_by(|(_, a), (_, b)| self.store_sort.order(a, b));
+        let total = entries.len();
+        let home = self.store_view == StoreView::Home;
+        if home && chip == 0 && only.is_none() && self.store_query.is_empty() {
+            entries.truncate(columns);
+        }
         let shown = entries.len();
         if shown == 0 {
             let empty = Rect::new(view.x, y, view.w - 4.0, TILE_H);
@@ -1511,27 +1554,72 @@ impl ModMenu {
             if row.y + row.h < view.y || row.y > view.y + view.h {
                 continue;
             }
-            let (text, color, icon) = self.offer_pill(&entry);
-            let spec = CapeRow {
-                hit: Hit::StoreCard(n),
-                choice: entry.cape.unwrap_or(CapeChoice::NONE),
-                name: &entry.name,
-                status: &entry.sub,
-                status_color: alpha(self.palette.muted, 0.8),
-                pill: Some(Pill {
-                    text: &text,
-                    color,
-                    icon,
-                }),
-                hat: entry.hat.clone(),
-                selected: false,
-                equipped: entry.equipped,
-                open: entry.owned || entry.offer != Offer::Code,
-                phase: n as f32 * 1.7,
-            };
-            self.draw_cape_row(ui, row, view, &spec, gui_scale);
+            self.draw_store_card(ui, row, view, n, &entry, gui_scale);
         }
-        y + shown.div_ceil(columns) as f32 * (TILE_H + ROW_GAP) - ROW_GAP
+        let end = y + shown.div_ceil(columns) as f32 * (TILE_H + ROW_GAP) - ROW_GAP;
+        if shown == total {
+            return end;
+        }
+        let label = format!("See all {total}");
+        let size = 5.2;
+        let link_w = ui.text_width(&label, size, Weight::SemiBold) + 20.0;
+        let link = Rect::new(
+            view.x + (view.w - 4.0 - link_w) / 2.0,
+            end + ROW_GAP,
+            link_w,
+            SEARCH_H,
+        );
+        let hit = Hit::StoreAll;
+        let hot = self.is_hovered(hit);
+        ui.rect(link.x, link.y, link.w, link.h, tile(hot), 5.0);
+        centered_text(ui, link, &label, size, Weight::SemiBold, rgb(TEXT));
+        if self.is_focused(hit) {
+            super::outline(ui, link, self.palette.accent, 5.0);
+        }
+        self.push(link, hit);
+        link.y + link.h
+    }
+
+    fn draw_store_card(
+        &mut self,
+        ui: &mut Ui,
+        card: Rect,
+        view: Rect,
+        n: usize,
+        entry: &Entry,
+        gui_scale: f32,
+    ) {
+        let (text, color, icon) = self.offer_pill(entry);
+        let spec = CapeRow {
+            hit: Hit::StoreCard(n),
+            choice: entry.cape.unwrap_or(CapeChoice::NONE),
+            name: &entry.name,
+            status: &entry.sub,
+            status_color: alpha(self.palette.muted, 0.8),
+            pill: Some(Pill {
+                text: &text,
+                color,
+                icon,
+            }),
+            hat: entry.hat.clone(),
+            selected: false,
+            equipped: entry.equipped,
+            open: entry.owned || entry.offer != Offer::Code,
+            phase: n as f32 * 1.7,
+        };
+        self.draw_cape_row(ui, card, view, &spec, gui_scale);
+    }
+
+    /// The price or the state of an item as a pill that starts at `x`.
+    fn draw_offer(&self, ui: &mut Ui, x: f32, cy: f32, entry: &Entry) {
+        let (text, color, icon) = self.offer_pill(entry);
+        let pill = Pill {
+            text: &text,
+            color,
+            icon,
+        };
+        let right = x + pill_width(ui, &pill);
+        self.draw_pill(ui, right, cy, &pill);
     }
 
     fn back_link(&mut self, ui: &mut Ui, x: f32, y: f32) {
@@ -1630,19 +1718,17 @@ impl ModMenu {
         let sub = fit(ui, &item.sub, 5.0, Weight::Regular, w);
         ui.text(x, y, &sub, 5.0, Weight::Regular, self.palette.muted);
         y += ui.line_height(5.0) + 5.0;
-        let (text, color, icon) = self.offer_pill(&item);
-        let price = match (owned, item.offer) {
-            (false, Offer::Code) => "Code only",
-            _ => text.as_ref(),
-        };
-        let price_pill = Pill {
-            text: price,
-            color,
-            icon,
-        };
-        let pill_right = x + pill_width(ui, &price_pill);
-        self.draw_pill(ui, pill_right, y + 5.5, &price_pill);
-        y += 11.0 + 7.0;
+        if let (false, Offer::Coins(amount)) = (owned, item.offer) {
+            let price_h = ui.line_height(PRICE_SIZE);
+            coin(ui, (x + 5.0, y + price_h / 2.0), 10.0);
+            let price = crate::coins::label(u64::from(amount));
+            let color = rgb(COIN);
+            ui.text(x + 14.0, y, &price, PRICE_SIZE, Weight::SemiBold, color);
+            y += price_h + 6.0;
+        } else {
+            self.draw_offer(ui, x, y + 5.5, &item);
+            y += 11.0 + 7.0;
+        }
 
         let foot = view.y + view.h - STORE_BUTTON_H - 8.0;
         let content_end = foot - ui.line_height(5.0) - 11.0;
@@ -1689,10 +1775,11 @@ impl ModMenu {
         }
         y += 6.0;
 
-        let more_h = 14.0 + 26.0;
+        let columns = (((w + ROW_GAP) / (TILE_W + ROW_GAP)).floor() as usize).min(4);
+        let head = ui.line_height(5.4) + 4.0;
         let mut shown = 0;
         for other in 0..entry_total(items) {
-            if shown >= 4 || y + more_h > content_end {
+            if shown >= columns || y + head + TILE_H > content_end {
                 break;
             }
             if other == index {
@@ -1707,19 +1794,9 @@ impl ModMenu {
             if shown == 0 {
                 ui.text(x, y, "More like this", 5.4, Weight::SemiBold, rgb(TEXT));
             }
-            let cell = Rect::new(x + shown as f32 * 34.0, y + 14.0, 22.0, 26.0);
-            let zone = Rect::new(cell.x - 4.0, cell.y - 1.0, cell.w + 8.0, cell.h + 2.0);
-            let hit = Hit::StoreCard(other);
-            if self.is_hovered(hit) {
-                ui.rect(zone.x, zone.y, zone.w, zone.h, alpha(rgb(TEXT), 0.06), 5.0);
-            }
-            let phase = 2.1 + shown as f32;
-            if let Some(hat) = &entry.hat {
-                self.hat_thumb(ui, hat, cell, view, (phase, false), gui_scale);
-            } else if let Some(cape) = entry.cape {
-                self.cape_thumb(ui, cape, cell);
-            }
-            self.push(zone, hit);
+            let at = x + shown as f32 * (TILE_W + ROW_GAP);
+            let card = Rect::new(at, y + head, TILE_W, TILE_H);
+            self.draw_store_card(ui, card, view, other, &entry, gui_scale);
             shown += 1;
         }
 
@@ -1728,7 +1805,7 @@ impl ModMenu {
 
     fn draw_store_footer(&mut self, ui: &mut Ui, button: Rect, item: &Entry, index: usize) {
         let buy = crate::coins::buy_state();
-        let confirm = self.store_confirm == Some(index);
+        let confirm = self.confirms(index);
         let state = footer(item, confirm, &buy, crate::coins::balance());
         let price = |amount: u32| crate::coins::label(u64::from(amount));
         let line_h = ui.line_height(5.0);
@@ -1763,9 +1840,21 @@ impl ModMenu {
                 self.button(ui, button, Hit::StoreBuy(index), &label, true);
             }
             Footer::Confirm(amount) => {
-                let label = format!("Yes, spend {} coins", price(*amount));
-                self.button(ui, button, Hit::StoreBuy(index), &label, true);
-                note(self, ui, above, "Coins you spend do not come back.", None);
+                let cancel = Rect::new(button.x, button.y, button.w * 0.3, button.h);
+                self.button(ui, cancel, Hit::StoreBuyCancel, "Cancel", false);
+                let left = cancel.w + 6.0;
+                let spend = Rect::new(button.x + left, button.y, button.w - left, button.h);
+                let label = format!("Spend {} coins", price(*amount));
+                self.button(ui, spend, Hit::StoreBuy(index), &label, true);
+                let rest = crate::coins::balance()
+                    .unwrap_or(0)
+                    .saturating_sub(u64::from(*amount));
+                let text = format!(
+                    "You will have {} {} left. Coins you spend do not come back.",
+                    crate::coins::label(rest),
+                    if rest == 1 { "coin" } else { "coins" }
+                );
+                note(self, ui, above, &text, None);
             }
             Footer::Short {
                 price: amount,
@@ -1956,6 +2045,13 @@ mod tests {
         assert_eq!(footer(&owned, true, &done, Some(0)), Footer::Equip);
         let code = entry(Offer::Code, false);
         assert_eq!(footer(&code, true, &Buy::Idle, Some(9_999)), Footer::Redeem);
+    }
+
+    #[test]
+    fn a_double_click_on_the_price_does_not_buy() {
+        assert!(is_double_click(Duration::ZERO));
+        assert!(is_double_click(Duration::from_millis(499)));
+        assert!(!is_double_click(Duration::from_millis(500)));
     }
 
     #[test]
