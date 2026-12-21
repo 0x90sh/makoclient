@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI, TAU};
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
@@ -663,6 +663,9 @@ static PLAYER_PARTS: [MobPart; 9] = [
 const CAPE_REST: f32 = 0.1;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
+// A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
+const WING_SNEAK_X: f32 = 0.1981;
+const WING_SNEAK_Z: f32 = 0.7854;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
 const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
@@ -1295,6 +1298,10 @@ pub struct MobPose {
     pub upside_down: f32,
     /// Bit 0: a cape hangs on the back; bit 1: an elytra is worn (folded wings).
     pub accessories: u8,
+    /// How far the cape swings back and to the side beyond its rest, in radians.
+    pub cape: [f32; 2],
+    /// Flying with an elytra: the body lies along the look direction.
+    pub gliding: bool,
 }
 
 impl Default for MobPose {
@@ -1323,6 +1330,8 @@ impl Default for MobPose {
             stand_poses: None,
             upside_down: 0.0,
             accessories: 0,
+            cape: [0.0; 2],
+            gliding: false,
         }
     }
 }
@@ -1505,7 +1514,11 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
-                    a.x = CAPE_REST;
+                    a.x = CAPE_REST + pose.cape[0];
+                    a.z = pose.cape[1];
+                } else if pose.sneaking {
+                    a.x = WING_SNEAK_X;
+                    a.z = side * WING_SNEAK_Z;
                 } else {
                     a.x = WING_REST_X;
                     a.z = side * WING_REST_Z;
@@ -1523,6 +1536,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     deg[2].to_radians(),
                 );
             }
+        }
+        if pose.gliding && part.name == "head" {
+            joints[i].angles.x = -FRAC_PI_4;
         }
         if pose.riding && !pose.sneaking {
             let joint = &mut joints[i];
@@ -1618,6 +1634,11 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
 /// the body turns from upright toward lying along the ground (crawling) or along the look
 /// direction (in water) by the swim amount.
 fn swim_lean(pose: &MobPose) -> Mat4 {
+    if pose.gliding {
+        let lean = (SWIM_LEAN_DEGREES - pose.head_pitch).to_radians();
+        return Mat4::from_rotation_x(lean)
+            * Mat4::from_translation(Vec3::new(0.0, SWIM_SHIFT[0], SWIM_SHIFT[1]));
+    }
     if pose.swim <= 0.0 {
         return Mat4::IDENTITY;
     }
