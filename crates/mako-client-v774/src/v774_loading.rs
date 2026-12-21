@@ -60,6 +60,7 @@ impl LoadingBackdrop {
 pub struct LoadingScreen {
     since: Option<Instant>,
     waiting_since: Option<Instant>,
+    placed_in_air: Option<bool>,
     backdrop: LoadingBackdrop,
 }
 
@@ -68,6 +69,7 @@ impl LoadingScreen {
     pub fn begin(&mut self, now: Instant, backdrop: LoadingBackdrop) {
         self.since = Some(now);
         self.waiting_since = None;
+        self.placed_in_air = None;
         self.backdrop = backdrop;
     }
 
@@ -84,6 +86,22 @@ impl LoadingScreen {
 
     pub fn is_open(&self) -> bool {
         self.since.is_some()
+    }
+
+    /// The server's first position after the screen opened. `in_air` says the player's chunk was
+    /// already in and its 16 block section there has no blocks: nothing has to be built for it.
+    pub fn placed(&mut self, in_air: bool) {
+        if self.is_open() {
+            self.placed_in_air.get_or_insert(in_air);
+        }
+    }
+
+    pub fn waits_for_placement(&self) -> bool {
+        self.is_open() && self.placed_in_air.is_none()
+    }
+
+    pub fn placed_in_air(&self) -> bool {
+        self.placed_in_air == Some(true)
     }
 
     /// Once the server has said the chunks are coming, closes the screen when `ready` (the terrain
@@ -125,6 +143,16 @@ impl LoadingScreen {
     }
 }
 
+/// The eight chunk columns around `(cx, cz)` are in, which the real client needs to build the
+/// player's section. The player's own column is not one of them (recorded: `square_join`,
+/// `cross_join`, `square_late`, `centre_late` in `traces/1.21.11-server-play/loading_chunks.json`).
+pub fn neighbours_loaded(cx: i32, cz: i32, loaded: impl Fn(i32, i32) -> bool) -> bool {
+    (-1..=1)
+        .flat_map(|dx| (-1..=1).map(move |dz| (dx, dz)))
+        .filter(|&offset| offset != (0, 0))
+        .all(|(dx, dz)| loaded(cx.saturating_add(dx), cz.saturating_add(dz)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,6 +175,27 @@ mod tests {
         let closed = screen.update(start + Duration::from_millis(250), true);
         assert_eq!(closed, Some(Duration::from_millis(250)));
         assert!(!screen.is_open());
+    }
+
+    #[test]
+    fn the_screen_needs_the_eight_columns_around_the_player() {
+        let square = |x: i32, z: i32| x.abs() <= 1 && z.abs() <= 1;
+        assert!(neighbours_loaded(0, 0, square));
+        assert!(neighbours_loaded(0, 0, |x, z| square(x, z) && (x, z) != (0, 0)));
+        assert!(!neighbours_loaded(0, 0, |x, z| square(x, z) && x.abs() + z.abs() <= 1));
+        assert!(!neighbours_loaded(1, 0, square));
+    }
+
+    #[test]
+    fn only_the_first_position_decides_whether_the_player_is_in_air() {
+        let mut screen = LoadingScreen::default();
+        screen.placed(true);
+        assert!(!screen.placed_in_air());
+        screen.begin(Instant::now(), LoadingBackdrop::Plain);
+        assert!(screen.waits_for_placement());
+        screen.placed(false);
+        screen.placed(true);
+        assert!(!screen.placed_in_air());
     }
 
     #[test]
