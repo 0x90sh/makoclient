@@ -3,6 +3,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
 
+use super::swim_stroke;
 pub use crate::mob_parts::MAX_PARTS;
 use crate::mob_parts::{Cube, NO_PARENT, c};
 use crate::player_model::{Joint, MODEL_LIFT, PIXEL, PartKind, SkinBox, box_faces};
@@ -1413,6 +1414,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         ((stride + PI / 2.0).sin() * 0.4).abs() * amount,
         ((stride + PI * 1.5).sin() * 0.4).abs() * amount,
     ];
+    let swim_amount = if pose.swim_in_water {
+        pose.swim.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let swim = (swim_amount > 0.0).then(|| swim_stroke::stroke(pose.limb_swing));
     for (i, part) in parts.iter().enumerate() {
         let a = &mut joints[i].angles;
         match part.anim {
@@ -1524,6 +1531,15 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 );
             }
         }
+        if let Some(stroke) = &swim {
+            swim_stroke_part(
+                part,
+                &mut joints[i].angles,
+                stroke,
+                swim_amount,
+                pose.head_pitch,
+            );
+        }
         if pose.riding && !pose.sneaking {
             let joint = &mut joints[i];
             match part.name {
@@ -1555,6 +1571,27 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
         }
     }
+}
+
+fn swim_stroke_part(
+    part: &MobPart,
+    angles: &mut Vec3,
+    stroke: &swim_stroke::Stroke,
+    amount: f32,
+    head_pitch: f32,
+) {
+    let target = match (part.name, part.anim) {
+        ("right_arm", PartAnim::Arm { .. }) => stroke.right_arm,
+        ("left_arm", PartAnim::Arm { .. }) => stroke.left_arm,
+        ("right_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.right_leg, 0.0, 0.0),
+        ("left_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.left_leg, 0.0, 0.0),
+        ("head", PartAnim::Look) => {
+            angles.x = swim_stroke::head_pitch(head_pitch, amount);
+            return;
+        }
+        _ => return,
+    };
+    *angles = swim_stroke::blend(*angles, target, amount);
 }
 
 /// The attack swing of the humanoid models (players, mannequins, zombies, skeletons and the
@@ -2657,6 +2694,77 @@ mod tests {
                 .sum::<f32>()
         };
         assert!((arm_x(0.5) - arm_x(0.0)).abs() > 0.05);
+    }
+
+    fn swim_joints(pose: &MobPose) -> [Joint; MAX_PARTS] {
+        let model = mob_model("minecraft:player").unwrap();
+        let mut joints = [Joint {
+            pivot: Vec3::ZERO,
+            angles: Vec3::ZERO,
+        }; MAX_PARTS];
+        animate(&mut joints, model.parts, pose);
+        joints
+    }
+
+    #[test]
+    fn a_swimmer_strokes_only_in_water_and_blends_with_the_amount() {
+        let base = MobPose {
+            limb_swing: 5.0,
+            limb_amount: 0.8,
+            ..pose()
+        };
+        let upright = swim_joints(&base);
+        let wet = |swim: f32| {
+            swim_joints(&MobPose {
+                swim,
+                swimming: true,
+                swim_in_water: true,
+                ..base
+            })
+        };
+        let on_land = swim_joints(&MobPose {
+            swim: 1.0,
+            swimming: true,
+            ..base
+        });
+        assert_eq!(upright, on_land);
+        assert_eq!(upright, wet(0.0));
+        let model = mob_model("minecraft:player").unwrap();
+        let arm = model.part_index("right_arm").unwrap();
+        let leg = model.part_index("left_leg").unwrap();
+        let full = wet(1.0);
+        let half = wet(0.5);
+        assert_ne!(full[arm].angles, upright[arm].angles);
+        assert_ne!(full[leg].angles, upright[leg].angles);
+        let middle = (full[arm].angles + upright[arm].angles) * 0.5;
+        assert!((half[arm].angles - middle).abs().max_element() < 1e-5);
+        let stroke = swim_stroke::stroke(5.0);
+        assert!((full[arm].angles - stroke.right_arm).abs().max_element() < 1e-5);
+        assert!((full[leg].angles.x - stroke.left_leg).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_swimmer_who_attacks_keeps_the_swing_on_top_of_the_stroke() {
+        let model = mob_model("minecraft:player").unwrap();
+        let arm = model.part_index("right_arm").unwrap();
+        let wet = MobPose {
+            limb_swing: 5.0,
+            limb_amount: 0.8,
+            swim: 1.0,
+            swimming: true,
+            swim_in_water: true,
+            ..pose()
+        };
+        let mut idle = [Joint {
+            pivot: Vec3::ZERO,
+            angles: Vec3::ZERO,
+        }; MAX_PARTS];
+        let mut hitting = idle;
+        animate(&mut idle, model.parts, &wet);
+        let swinging = MobPose { swing: 0.4, ..wet };
+        animate(&mut hitting, model.parts, &swinging);
+        attack_swing(&mut hitting, model.parts, &swinging);
+        assert_ne!(idle[arm].angles, hitting[arm].angles);
     }
 
     #[test]
