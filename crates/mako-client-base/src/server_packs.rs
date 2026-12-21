@@ -132,10 +132,12 @@ impl Flow {
     }
 
     /// The connection is in play state from now on. A download that the configuration state
-    /// left unfinished starts again.
+    /// left unfinished starts again. A question it left unanswered is gone and never answered
+    /// (recorded: `quick_finish_then_second` in `traces/1.21.11-server-play/config_packs.json`).
     pub fn enter_play(&mut self) -> Vec<Step> {
         self.play = true;
         self.running = None;
+        self.entries.retain(|entry| entry.state != State::Asking);
         let mut steps = Vec::new();
         self.start_next(&mut steps);
         steps
@@ -599,6 +601,15 @@ mod tests {
         flow.downloaded(3, Ok(pack()));
         assert!(flow.pop(Some(4)).contains(&Step::Reload));
         assert_eq!(replies(&flow.reloaded(true)), [LOADED; 3]);
+    }
+
+    #[test]
+    fn a_question_left_over_from_configuration_is_dropped() {
+        let mut flow = Flow::new();
+        flow.push(numbered(1));
+        assert!(flow.enter_play().is_empty());
+        assert!(matches!(flow.push(numbered(2)).as_slice(), [Step::Ask(_)]));
+        assert_eq!(replies(&flow.answer(2, true)), [ACCEPTED]);
     }
 
     #[test]
