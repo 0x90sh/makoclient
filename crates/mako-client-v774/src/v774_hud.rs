@@ -596,6 +596,20 @@ const HOTBAR: Sprite = Sprite::new(
     182,
     22,
 );
+const HOTBAR_OFFHAND_LEFT: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png",
+    310,
+    0,
+    29,
+    24,
+);
+const HOTBAR_OFFHAND_RIGHT: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_right.png",
+    340,
+    0,
+    29,
+    24,
+);
 const HOTBAR_SELECTION: Sprite = Sprite::new(
     "assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png",
     184,
@@ -901,6 +915,8 @@ const JUMP_BAR_COOLDOWN: Sprite = Sprite::new(
 const SPRITES: &[Sprite] = &[
     HOTBAR,
     HOTBAR_SELECTION,
+    HOTBAR_OFFHAND_LEFT,
+    HOTBAR_OFFHAND_RIGHT,
     CROSSHAIR,
     CROSSHAIR_ATTACK_FULL,
     CROSSHAIR_ATTACK_BACKGROUND,
@@ -1431,6 +1447,8 @@ pub struct HudInput {
     pub grabbed: bool,
     pub freecam: bool,
     pub hotbar: [SlotIcon; 9],
+    /// The off hand's stack: it gets a slot beside the hotbar, on the side away from the main hand.
+    pub off_hand: SlotIcon,
     pub attack_strength: f32,
     /// The charge is full and the crosshair is on a living entity.
     pub attack_ready: bool,
@@ -1505,6 +1523,7 @@ impl HudInput {
             grabbed,
             freecam,
             hotbar: [SlotIcon::EMPTY; 9],
+            off_hand: SlotIcon::EMPTY,
             attack_strength: player.attack_strength(),
             attack_ready: false,
             attack_indicator: AttackIndicator::default(),
@@ -1713,6 +1732,15 @@ impl Hud {
         ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
         for (index, icon) in input.hotbar.iter().enumerate() {
             draw_stack(ui, x + 3.0 + index as f32 * SLOT_STEP, y + 3.0, *icon);
+        }
+        if !input.off_hand.is_empty() {
+            let (sprite, box_x, item_x) = if input.left_handed {
+                (HOTBAR_OFFHAND_RIGHT, HOTBAR_WIDTH, HOTBAR_WIDTH + 10.0)
+            } else {
+                (HOTBAR_OFFHAND_LEFT, -29.0, -26.0)
+            };
+            ui.sprite(x + box_x, y - 1.0, 29.0, 24.0, sprite.src(), tint);
+            draw_stack(ui, x + item_x, y + 3.0, input.off_hand);
         }
         if input.attack_indicator == AttackIndicator::Hotbar {
             hotbar_attack_indicator(ui, width, height, input);
@@ -2102,6 +2130,22 @@ mod tests {
         assert_eq!(quads(&off, 427, 240, 1.0), full);
         assert_eq!(AttackIndicator::from_option(2), AttackIndicator::Hotbar);
         assert_eq!(AttackIndicator::from_option(0), AttackIndicator::Off);
+    }
+
+    #[test]
+    fn an_off_hand_stack_adds_its_slot_and_icon() {
+        let mut input = HudInput {
+            off_hand: SlotIcon {
+                slot: Some(0),
+                count: 1,
+                ..SlotIcon::EMPTY
+            },
+            ..input()
+        };
+        let empty = quads(&input(), 427, 240, 1.0);
+        assert_eq!(quads(&input, 427, 240, 1.0), empty + 2);
+        input.left_handed = true;
+        assert_eq!(quads(&input, 427, 240, 1.0), empty + 2);
     }
 
     #[test]
