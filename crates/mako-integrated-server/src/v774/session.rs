@@ -28,7 +28,7 @@ use mako_protocol::v774::entities::serverbound::{
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
-use mako_protocol::v774::metadata::{EntityDataValue, MetadataEntry};
+use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
@@ -674,7 +674,7 @@ impl Session {
     fn send_frozen(&self, out: &mut Output) -> Result<(), SessionError> {
         out.send(&SetEntityData {
             entity_id: self.entity_id,
-            entries: vec![MetadataEntry {
+            entries: vec![EntityDataEntry {
                 index: FROZEN_TICKS_INDEX,
                 value: EntityDataValue::Int(self.frozen),
             }],
