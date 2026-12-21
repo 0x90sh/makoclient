@@ -36,8 +36,9 @@ fn f64_of(v: &Value) -> Result<f64> {
     )?))
 }
 
-/// The scenario's stone and water. The water on the floor has spread out of its pool: one level
-/// lower for every block of distance, up to seven.
+/// The scenario's stone and water. The pool has spread: its upper layers pour over the edge, so
+/// the ring around it holds falling water, and from there the floor gets one level lower for every
+/// block of distance, up to seven.
 struct Pool {
     stone: HashMap<(i32, i32, i32), bool>,
     water: HashMap<(i32, i32, i32), FluidState>,
@@ -72,14 +73,23 @@ impl Pool {
             }
         }
         let floor = 4;
+        let falling = FluidState {
+            amount: 8,
+            falling: true,
+        };
         let mut edge: Vec<_> = water.keys().filter(|c| c.1 == floor).copied().collect();
-        for level in 1..=7 {
+        for distance in 0u8..=7 {
             let mut next = Vec::new();
             for (x, y, z) in edge {
                 for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     let cell = (x + dx, y, z + dz);
                     if !stone.contains_key(&cell) && !water.contains_key(&cell) {
-                        water.insert(cell, FluidState::from_level(level));
+                        let state = if distance == 0 {
+                            falling
+                        } else {
+                            FluidState::from_level(distance)
+                        };
+                        water.insert(cell, state);
                         next.push(cell);
                     }
                 }
