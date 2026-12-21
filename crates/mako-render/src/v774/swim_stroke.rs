@@ -64,8 +64,10 @@ fn arm(phase: f32) -> Vec3 {
     )
 }
 
+pub(super) const SWIM_HEAD_PITCH: f32 = -45.0;
+
 pub(super) fn head_pitch(pitch_degrees: f32, amount: f32) -> f32 {
-    (pitch_degrees - amount * (90.0 + pitch_degrees)).to_radians()
+    (pitch_degrees + amount * (SWIM_HEAD_PITCH - pitch_degrees)).to_radians()
 }
 
 pub(super) fn blend(from: Vec3, to: Vec3, amount: f32) -> Vec3 {
@@ -124,10 +126,10 @@ mod tests {
     }
 
     #[test]
-    fn the_head_keeps_its_pitch_at_zero_and_looks_along_the_swim_at_one() {
+    fn the_head_keeps_its_pitch_at_zero_and_turns_to_the_measured_angle_at_one() {
         assert!((head_pitch(30.0, 0.0) - 30f32.to_radians()).abs() < 1e-6);
-        assert!((head_pitch(30.0, 1.0) + 90f32.to_radians()).abs() < 1e-6);
-        assert!(head_pitch(30.0, 0.5) < head_pitch(30.0, 0.0));
+        assert!((head_pitch(30.0, 1.0) + 45f32.to_radians()).abs() < 1e-6);
+        assert!((head_pitch(30.0, 0.5) + 7.5f32.to_radians()).abs() < 1e-6);
     }
 
     #[test]
