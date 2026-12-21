@@ -1514,7 +1514,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
-                    a.x = CAPE_REST + pose.cape[0];
+                    // Turned half round, so the hem goes back on a negative pitch.
+                    a.x = -(CAPE_REST + pose.cape[0]);
                     a.z = pose.cape[1];
                 } else if pose.sneaking {
                     a.x = WING_SNEAK_X;
@@ -1554,6 +1555,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         if pose.sneaking {
             let joint = &mut joints[i];
             match part.name {
+                // On the leaning body's back.
+                "cloak" => {
+                    joint.pivot.y = part.pivot[1] + 2.2;
+                    joint.pivot.z = part.pivot[2] - 0.25;
+                    joint.angles.x -= 0.5;
+                }
                 "head" => joint.pivot.y = part.pivot[1] + 4.2,
                 "body" => {
                     joint.pivot.y = part.pivot[1] + 3.2;
@@ -2719,6 +2726,31 @@ mod tests {
         assert_eq!(count(0), (0, 0));
         assert!(count(1).0 > 0 && count(1).1 == 0);
         assert!(count(2).0 == 0 && count(2).1 > 0);
+    }
+
+    #[test]
+    fn a_capes_hem_hangs_behind_the_back_and_further_when_crouching() {
+        let hem = |sneaking: bool| {
+            let pose = MobPose {
+                accessories: 1,
+                sneaking,
+                ..pose()
+            };
+            let mut quads = Vec::new();
+            mob_model("minecraft:player")
+                .unwrap()
+                .quads_into(&pose, &mut quads);
+            let cloak = quads.iter().filter(|q| q.part == "cloak");
+            let lowest = cloak
+                .flat_map(|q| q.corners)
+                .map(|c| c - pose.position)
+                .min_by(|a, b| a.y.total_cmp(&b.y))
+                .unwrap();
+            // Yaw 0 faces +Z, so behind is -Z.
+            -lowest.z
+        };
+        assert!(hem(false) > 0.15, "{}", hem(false));
+        assert!(hem(true) > hem(false) + 0.2);
     }
 
     #[test]

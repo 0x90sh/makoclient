@@ -65,5 +65,5 @@ steps = scen["steps"]
 o = {k: v for k, v in scen.items() if k not in ("events", "steps", "remote_motion")}
 o["harness_tick_clock"] = True
 o["events"] = evs
-o["steps"] = [dict(steps[0], ticks=off + 10)] + steps[1:]
+o["steps"] = [dict(steps[0], ticks=off + steps[0]["ticks"])] + steps[1:]
 json.dump(o, open(out_path, "w"), indent=1)
