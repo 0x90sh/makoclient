@@ -5591,6 +5591,10 @@ impl Game {
         if let Some(menu) = frame.menu {
             self.open_shot_menu(&menu);
         }
+        if let Some(notches) = frame.wheel {
+            let (size, _) = self.gui_geometry();
+            self.pause.scroll(notches, size);
+        }
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);

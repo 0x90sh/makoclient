@@ -49,7 +49,6 @@ const HALF_W: f32 = 150.0;
 const WIDE_W: f32 = 310.0;
 const DONE_W: f32 = 200.0;
 const KNOB_W: f32 = 8.0;
-const SCROLL_STEP: f32 = ROW / 2.0;
 
 /// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
 const LIST_SHADE: f32 = 112.0 / 255.0;
@@ -1495,7 +1494,8 @@ impl OptionsScreen {
 
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
         let max = self.max_scroll(size.1);
-        self.scroll = (self.scroll - notches as f32 * SCROLL_STEP).clamp(0.0, max);
+        // A wheel notch moves a list half a row.
+        self.scroll = (self.scroll - notches as f32 * self.row_height() / 2.0).clamp(0.0, max);
     }
 
     fn footer(&self, (w, h): (f32, f32)) -> [Option<(Hit, Rect)>; 2] {
