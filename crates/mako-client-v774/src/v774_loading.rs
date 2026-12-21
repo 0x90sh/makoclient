@@ -11,7 +11,9 @@ use mako_render::{Ui, Weight, rgb};
 
 use crate::v774_options::Lang;
 
-/// The longest the screen stays when the terrain never comes (a server that sends no chunks).
+/// The longest the screen waits for the terrain after the server said it is on its way (game event
+/// 13). Without that event the real client stays on the screen (recorded: `never` and
+/// `no_wait_event` in `traces/1.21.11-server-play/loading.json`).
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 const TITLE_SIZE: f32 = 8.0;
@@ -57,6 +59,7 @@ impl LoadingBackdrop {
 #[derive(Debug, Default)]
 pub struct LoadingScreen {
     since: Option<Instant>,
+    waiting_since: Option<Instant>,
     backdrop: LoadingBackdrop,
 }
 
@@ -64,7 +67,15 @@ impl LoadingScreen {
     /// A Join Game or a Respawn: the screen opens.
     pub fn begin(&mut self, now: Instant, backdrop: LoadingBackdrop) {
         self.since = Some(now);
+        self.waiting_since = None;
         self.backdrop = backdrop;
+    }
+
+    /// Game event 13, "start waiting for level chunks".
+    pub fn chunks_coming(&mut self, now: Instant) {
+        if self.is_open() {
+            self.waiting_since.get_or_insert(now);
+        }
     }
 
     pub fn backdrop(&self) -> LoadingBackdrop {
@@ -75,14 +86,15 @@ impl LoadingScreen {
         self.since.is_some()
     }
 
-    /// Closes the screen when the terrain around the player is in, or after the timeout. Returns
-    /// how long it was open when it closes this call.
-    pub fn update(&mut self, now: Instant, terrain_ready: bool) -> Option<Duration> {
+    /// Once the server has said the chunks are coming, closes the screen when `ready` (the terrain
+    /// around the player is in, the player is dead or outside the world) or after the timeout.
+    /// Returns how long it was open when it closes this call.
+    pub fn update(&mut self, now: Instant, ready: bool) -> Option<Duration> {
         let since = self.since?;
-        let open = now.saturating_duration_since(since);
-        if terrain_ready || open >= TIMEOUT {
+        let waiting = now.saturating_duration_since(self.waiting_since?);
+        if ready || waiting >= TIMEOUT {
             self.since = None;
-            return Some(open);
+            return Some(now.saturating_duration_since(since));
         }
         None
     }
@@ -125,6 +137,8 @@ mod tests {
         assert_eq!(screen.update(start, true), None);
         screen.begin(start, LoadingBackdrop::Plain);
         assert!(screen.is_open());
+        assert_eq!(screen.update(start, true), None);
+        screen.chunks_coming(start);
         assert_eq!(
             screen.update(start + Duration::from_millis(100), false),
             None
@@ -140,11 +154,13 @@ mod tests {
         let start = Instant::now();
         let mut screen = LoadingScreen::default();
         screen.begin(start, LoadingBackdrop::Plain);
+        assert_eq!(screen.update(start + TIMEOUT * 2, false), None);
+        screen.chunks_coming(start + TIMEOUT * 2);
         assert_eq!(
-            screen.update(start + TIMEOUT - Duration::from_millis(1), false),
+            screen.update(start + TIMEOUT * 3 - Duration::from_millis(1), false),
             None
         );
-        assert_eq!(screen.update(start + TIMEOUT, false), Some(TIMEOUT));
+        assert_eq!(screen.update(start + TIMEOUT * 3, false), Some(TIMEOUT * 3));
     }
 
     #[test]
@@ -152,7 +168,9 @@ mod tests {
         let start = Instant::now();
         let mut screen = LoadingScreen::default();
         screen.begin(start, LoadingBackdrop::Plain);
+        screen.chunks_coming(start);
         screen.begin(start + Duration::from_secs(20), LoadingBackdrop::End);
+        screen.chunks_coming(start + Duration::from_secs(20));
         assert_eq!(screen.update(start + Duration::from_secs(40), false), None);
     }
 

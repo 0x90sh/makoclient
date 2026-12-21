@@ -3168,6 +3168,7 @@ impl Shots {
                     },
                     copy_metadata: 0x03,
                 })));
+                out.push(Self::event(13, 0.0));
                 // The End has chunks under the player in the real client; ours has the start
                 // column only, so the player is placed there with the command's height and look.
                 if dimension == "minecraft:the_end" {

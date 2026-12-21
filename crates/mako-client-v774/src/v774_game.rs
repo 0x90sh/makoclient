@@ -2584,6 +2584,9 @@ impl Game {
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
+                if event.reason == GAME_EVENT_WAIT_FOR_CHUNKS {
+                    self.loading.chunks_coming(Instant::now());
+                }
                 self.weather.on_game_event(event.reason, event.value);
             }
             PlayEvent::SpawnEntity(spawn) => {
@@ -3485,10 +3488,14 @@ impl Game {
         let ready = !held && self.local.is_positioned() && {
             let at = self.local.position();
             let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
-            // The real screen stayed 6 to 14 ticks after the chunks arrived (the oracle's
-            // renderer): here it waits for the column under the player and its meshes.
-            self.world.column(cx, cz).is_some()
-                && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
+            let bottom = f64::from(self.world.dimension.min_y);
+            let outside = at[1] < bottom || at[1] >= bottom + f64::from(self.world.dimension.height);
+            // A dead player and one above or below the world wait for no chunk (recorded: `dead`
+            // and `above_world`); everybody else for the column under them and its meshes.
+            self.local.is_dead()
+                || outside
+                || (self.world.column(cx, cz).is_some()
+                    && (self.gfx.is_none() || !self.dirty.has_column(cx, cz)))
         };
         if let Some(open) = self.loading.update(now, ready) {
             // Player Loaded goes out ahead of this tick's movement, as in the real client.
