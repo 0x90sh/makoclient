@@ -1527,7 +1527,7 @@ impl ChatOverlay {
         if scale != 1.0 {
             // Glyph edges that fall on a pixel centre round down on screen, as in the real client.
             let centre = 1.0 / 64.0 / ui.scale() / (1.0 - scale);
-            ui.scale_since(first_vertex, (0.0, centre), (scale, scale));
+            ui.scale_since(first_vertex, (centre, centre), (scale, scale));
         }
         self.hover = hovered;
         let bar_alpha = self.action_bar.as_ref().map_or(0.0, |bar| {
