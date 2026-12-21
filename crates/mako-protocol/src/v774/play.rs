@@ -3202,15 +3202,23 @@ pub(crate) mod tests {
                 }
             }
         }
-        let decoded_ids = [0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x27, 0x79, 0x7c, 0x85, 0x86];
-        for id in decoded_ids {
-            let mut bytes = Vec::new();
-            write_var_int(&mut bytes, id);
-            // Even an empty body must be an error or `Other`, never a panic.
-            assert!(matches!(
-                cb::decode(&bytes),
-                Err(_) | Ok(PlayPacket::Other(_))
-            ));
+        // The client acts on none of these ten, so no body of theirs may end the connection.
+        let ignored = [0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x27, 0x79, 0x7c, 0x85, 0x86];
+        for id in ignored {
+            for len in 0..64 {
+                for _ in 0..200 {
+                    let mut bytes = Vec::new();
+                    write_var_int(&mut bytes, id);
+                    for _ in 0..len {
+                        bytes.push(next() as u8);
+                    }
+                    assert!(cb::decode(&bytes).is_ok(), "id {id:#x}: {bytes:x?}");
+                }
+                let mut huge = Vec::new();
+                write_var_int(&mut huge, id);
+                huge.resize(huge.len() + len, 0xff);
+                assert!(cb::decode(&huge).is_ok(), "id {id:#x}: {huge:x?}");
+            }
         }
     }
 
