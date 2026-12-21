@@ -6,7 +6,8 @@ use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::{
-    DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result, VersionJar,
+    Blockstate, DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result,
+    VersionJar, bake_variants, blockstate_path,
 };
 
 pub const ICON: u32 = 16;
@@ -1223,6 +1224,124 @@ fn bake_model_v774(
     })
 }
 
+/// A block state (`blockstates/<name>.json`, its variants or parts picked by `properties`) baked
+/// like a held item, with the turns the block state gives its models.
+fn bake_state_v774(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    block: &str,
+    properties: &[(&str, &str)],
+) -> Option<HeldSprite> {
+    let block = without_namespace(block);
+    if !safe_name(block) {
+        return None;
+    }
+    let state = Blockstate::parse(&read(&blockstate_path(block))?)?;
+    let baked = bake_variants(read, &state.resolve(properties))?;
+    let tint = default_block_tint(block, properties);
+    let mut wanted: Vec<(&str, bool)> = Vec::new();
+    for quad in &baked.quads {
+        let key = (quad.texture.as_str(), quad.tint_index >= 0);
+        if !wanted.contains(&key) {
+            wanted.push(key);
+        }
+    }
+    if wanted.is_empty() || wanted.len() > (HELD_COLUMNS * HELD_COLUMNS) as usize {
+        return None;
+    }
+    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
+    let mut icons = Vec::with_capacity(wanted.len());
+    for (index, &(name, tinted)) in wanted.iter().enumerate() {
+        let image = safe_name(name)
+            .then(|| read(&format!("assets/minecraft/textures/block/{name}.png")))
+            .flatten()
+            .and_then(|bytes| crate::decode_png(&bytes).ok())
+            .filter(|image| image.width > 0 && image.height >= image.width);
+        let Some(mut image) = image else {
+            icons.push(None);
+            continue;
+        };
+        if let Some(colour) = tint.filter(|_| tinted) {
+            for texel in image.rgba.as_chunks_mut::<4>().0 {
+                for (channel, factor) in texel.iter_mut().zip(colour) {
+                    *channel = (u16::from(*channel) * u16::from(factor) / 255) as u8;
+                }
+            }
+        }
+        let x0 = (index as u32 % HELD_COLUMNS) * CELL;
+        let y0 = (index as u32 / HELD_COLUMNS) * CELL;
+        blit_padded(&mut rgba, HELD_ATLAS, &image, x0, y0);
+        icons.push(Some([(x0 + 1) as f32, (y0 + 1) as f32]));
+    }
+    let quads: Vec<HeldQuad> = baked
+        .quads
+        .iter()
+        .filter_map(|quad| {
+            let key = (quad.texture.as_str(), quad.tint_index >= 0);
+            let icon = (*icons.get(wanted.iter().position(|w| *w == key)?)?)?;
+            let d = quad.normal.normal();
+            // The held quads go round the other way from the block baker's.
+            let order = [0, 3, 2, 1];
+            Some(HeldQuad {
+                corners: order.map(|i| quad.positions[i].map(|v| v / 16.0)),
+                uv: order.map(|i| {
+                    let [u, v] = quad.uvs[i].map(|c| c.clamp(0.0, 16.0) / 16.0 * ICON as f32);
+                    [icon[0] + u, icon[1] + v]
+                }),
+                normal: d,
+                tint: TINT_NONE,
+            })
+        })
+        .collect();
+    if quads.is_empty() {
+        return None;
+    }
+    Some(HeldSprite {
+        model: HeldModel {
+            quads,
+            block: true,
+            frame_turned: false,
+            third_person: ItemDisplay::default(),
+            first_person: ItemDisplay::default(),
+            head: ItemDisplay::default(),
+        },
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba,
+        },
+        special: None,
+        first_person_left: None,
+    })
+}
+
+/// The colour a tinted face has away from any biome, the colours of the block's inventory icon
+/// (Minecraft Wiki, "Block colors").
+fn default_block_tint(block: &str, properties: &[(&str, &str)]) -> Option<[u8; 3]> {
+    Some(match block {
+        "grass_block" | "short_grass" | "tall_grass" | "fern" | "large_fern" | "potted_fern"
+        | "sugar_cane" | "bush" => [0x7c, 0xbd, 0x6b],
+        "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "vine"
+        | "mangrove_leaves" => [0x48, 0xb5, 0x18],
+        "birch_leaves" => [0x80, 0xa7, 0x55],
+        "spruce_leaves" => [0x61, 0x99, 0x61],
+        "lily_pad" => [0x20, 0x80, 0x30],
+        "redstone_wire" => {
+            let power = properties
+                .iter()
+                .find(|(key, _)| *key == "power")
+                .and_then(|(_, value)| value.parse::<u8>().ok())
+                .unwrap_or(0)
+                .min(15);
+            let f = f32::from(power) / 15.0;
+            let red = f * 0.6 + if power > 0 { 0.4 } else { 0.3 };
+            let green = (f * f * 0.7 - 0.5).clamp(0.0, 1.0);
+            let blue = (f * f * 0.6 - 0.7).clamp(0.0, 1.0);
+            [red, green, blue].map(|c| (c * 255.0).round() as u8)
+        }
+        _ => return None,
+    })
+}
+
 /// The shield is drawn by its own renderer, not from a model file: a plate and a handle with the
 /// texture's layout (the plate's front and back faces side by side, the handle's net after them).
 /// Only the base shield texture is used, without banner patterns.
@@ -1335,6 +1454,14 @@ fn push_box(origin: Vec3, size: Vec3, uv: [f32; 2], out: &mut Vec<HeldQuad>) {
 impl VersionJar {
     /// The first-person model of a 1.21 item (`minecraft:apple` or `apple`),
     /// or `None` for items drawn by special renderers and unknown items.
+    pub fn held_state_v774(
+        &mut self,
+        block: &str,
+        properties: &[(&str, &str)],
+    ) -> Option<HeldSprite> {
+        bake_state_v774(&mut |path| self.read(path).ok(), block, properties)
+    }
+
     pub fn held_item_v774(&mut self, item: &str) -> Option<HeldSprite> {
         bake_held_v774(&mut |path| self.read(path).ok(), item)
     }
@@ -1348,6 +1475,52 @@ impl VersionJar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_block_state_takes_its_variant_and_turns_it() {
+        let files = [
+            (
+                "assets/minecraft/blockstates/oak_slab.json",
+                r#"{"variants":{"type=bottom":{"model":"block/slab"},"type=top":{"model":"block/slab","x":180}}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/slab.json",
+                r##"{"textures":{"all":"block/oak_planks"},"elements":[{"from":[0,0,0],"to":[16,8,16],"faces":{"up":{"texture":"#all"}}}]}"##,
+            ),
+        ];
+        let png = crate::encode_png(&Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        })
+        .unwrap();
+        let mut read = |path: &str| {
+            if path == "assets/minecraft/textures/block/oak_planks.png" {
+                return Some(png.clone());
+            }
+            files
+                .iter()
+                .find(|(name, _)| *name == path)
+                .map(|(_, json)| json.as_bytes().to_vec())
+        };
+        let face = |sprite: HeldSprite| {
+            let quad = &sprite.model.quads[0];
+            (quad.corners[0][1], quad.normal[1])
+        };
+        let bottom = bake_state_v774(&mut read, "oak_slab", &[("type", "bottom")]).unwrap();
+        let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")]).unwrap();
+        assert_eq!(face(bottom), (0.5, 1.0));
+        assert_eq!(face(top), (0.5, -1.0));
+    }
+
+    #[test]
+    fn redstone_dust_is_tinted_by_its_power() {
+        let off = default_block_tint("redstone_wire", &[("power", "0")]);
+        let full = default_block_tint("redstone_wire", &[("power", "15")]);
+        assert_eq!(off, Some([77, 0, 0]));
+        assert_eq!(full, Some([255, 51, 0]));
+        assert_eq!(default_block_tint("stone", &[]), None);
+    }
 
     fn sub(a: Vec3, b: Vec3) -> Vec3 {
         [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
