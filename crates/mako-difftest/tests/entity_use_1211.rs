@@ -782,6 +782,15 @@ fn probed_entity(state: &Value, entities: &mut EntityStore) -> Result {
             value,
         });
     }
+    // Health equal to the data's default (1) is left out of the changed values.
+    if let Some(health) = state["health"].as_f64()
+        && entries.iter().all(|entry| entry.index != 9)
+    {
+        entries.push(EntityDataEntry {
+            index: 9,
+            value: EntityDataValue::Float(health as f32),
+        });
+    }
     entities.apply_metadata(&decoded(&SetEntityData {
         entity_id: 1000,
         entries,
