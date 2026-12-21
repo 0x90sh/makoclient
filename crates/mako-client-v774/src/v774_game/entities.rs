@@ -626,13 +626,13 @@ pub fn default_skin_path(index: usize) -> String {
 }
 
 /// The cape's extra swing back and to the side (radians) while its wearer is `lag` blocks ahead
-/// of the point it trails toward: 33 degrees a block forward and 8 a block downward (fitted on
+/// of the point it trails toward: 30 degrees a block forward and 8 a block downward (fitted on
 /// real frames, `1.21.11-shots-cape`).
 fn cape_swing(lag: [f32; 3], body_yaw: f32) -> [f32; 2] {
     let (sin, cos) = body_yaw.to_radians().sin_cos();
     let forward = -sin * lag[0] + cos * lag[2];
     let right = -cos * lag[0] - sin * lag[2];
-    let lift = (forward * 33.0).clamp(0.0, 90.0) + (-lag[1] * 8.0).clamp(-6.0, 32.0);
+    let lift = (forward * 30.0).clamp(0.0, 90.0) + (-lag[1] * 8.0).clamp(-6.0, 32.0);
     let side = (right * 16.0).clamp(-20.0, 20.0);
     [lift.to_radians(), side.to_radians()]
 }
@@ -2587,8 +2587,8 @@ mod tests {
     fn a_cape_swings_back_when_walking_and_stays_down_when_rising() {
         let degrees = |lag, yaw| cape_swing(lag, yaw).map(f32::to_degrees);
         // South is yaw 0: ahead of the point along +Z swings it back.
-        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 33.0).abs() < 1e-3);
-        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 33.0).abs() < 1e-3);
+        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 30.0).abs() < 1e-3);
+        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 30.0).abs() < 1e-3);
         assert_eq!(degrees([0.0, 0.0, -1.0], 0.0)[0], 0.0);
         assert!((degrees([0.0, 3.0, 0.0], 0.0)[0] + 6.0).abs() < 1e-3);
         assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
