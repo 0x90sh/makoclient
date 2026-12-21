@@ -626,6 +626,9 @@ public final class Oracle {
 			mc.setScreen(null);
 		}
 		restoreOptions(mc);
+		if (scenario.entityUseProbe) {
+			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
+		}
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
