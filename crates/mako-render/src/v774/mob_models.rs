@@ -1555,12 +1555,6 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         if pose.sneaking {
             let joint = &mut joints[i];
             match part.name {
-                // On the leaning body's back.
-                "cloak" => {
-                    joint.pivot.y = part.pivot[1] + 2.2;
-                    joint.pivot.z = part.pivot[2] - 0.25;
-                    joint.angles.x -= 0.5;
-                }
                 "head" => joint.pivot.y = part.pivot[1] + 4.2,
                 "body" => {
                     joint.pivot.y = part.pivot[1] + 3.2;

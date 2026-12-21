@@ -2318,7 +2318,14 @@ impl EntitiesV774Client {
             } else {
                 pose.head_yaw
             },
-            head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
+            head_pitch: if upside_down {
+                -pose.pitch
+            } else if gliding && model.name == "minecraft:mannequin" {
+                // A gliding mannequin summoned with pitch 45 lies flat in the real client.
+                0.0
+            } else {
+                pose.pitch
+            },
             limb_swing: pose.limb_swing,
             limb_amount: pose.limb_amount,
             age: pose.age,
