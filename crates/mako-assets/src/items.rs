@@ -1026,7 +1026,41 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
         return Some(sprite);
     }
     let model = without_namespace(definition_model(&definition, 0)?).to_string();
-    bake_model_v774(read, &model)
+    let mut sprite = bake_model_v774(read, &model)?;
+    tint_map_layers(&mut sprite.atlas, &definition);
+    Some(sprite)
+}
+
+/// A filled map's markings layer is grey in the jar: the item definition gives its map colour.
+/// Layer `n` of a flat item sits in atlas cell `n`.
+fn tint_map_layers(atlas: &mut Image, definition: &Value) {
+    let tints = definition
+        .pointer("/model/tints")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for (layer, tint) in (0..HELD_COLUMNS * HELD_COLUMNS).zip(tints) {
+        let kind = tint.get("type").and_then(Value::as_str);
+        let Some(colour) = tint.get("default").and_then(Value::as_i64) else {
+            continue;
+        };
+        if kind.map(without_namespace) != Some("map_color") {
+            continue;
+        }
+        let (x0, y0) = (layer % HELD_COLUMNS * CELL, layer / HELD_COLUMNS * CELL);
+        let [_, red, green, blue] = (colour as u32).to_be_bytes();
+        for y in y0..y0 + CELL {
+            for x in x0..x0 + CELL {
+                let at = (y * atlas.width + x) as usize * 4;
+                let Some(pixel) = atlas.rgba.get_mut(at..at + 3) else {
+                    continue;
+                };
+                for (channel, by) in pixel.iter_mut().zip([red, green, blue]) {
+                    *channel = (u32::from(*channel) * u32::from(by) / 255) as u8;
+                }
+            }
+        }
+    }
 }
 
 /// A skull item (`type: special` with a `head` or `player_head` model): no quads, the display
@@ -1647,6 +1681,34 @@ mod tests {
         assert_eq!(definition_model(&cases, 0), Some("item/a"));
         let special = parse(r#"{"model":{"type":"minecraft:special","base":"item/chest"}}"#);
         assert_eq!(definition_model(&special, 0), None);
+    }
+
+    #[test]
+    fn a_dropped_or_carried_maps_markings_take_the_map_colour() {
+        let mut map = files(&[
+            (
+                "assets/minecraft/items/filled_map.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:item/filled_map","tints":[{"type":"minecraft:constant","value":-1},{"type":"minecraft:map_color","default":4603950}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/filled_map.json",
+                r#"{"parent":"builtin/generated","textures":{"layer0":"item/filled_map","layer1":"item/filled_map_markings"}}"#,
+            ),
+        ]);
+        let white = png(16, 16, &[255; 16 * 16 * 4]);
+        for name in ["filled_map", "filled_map_markings"] {
+            map.insert(
+                format!("assets/minecraft/textures/item/{name}.png"),
+                white.clone(),
+            );
+        }
+        let sprite = bake(&map, "filled_map").expect("a map bakes");
+        let pixel = |cell: u32| {
+            let at = ((sprite.atlas.width + cell * CELL + 1) * 4) as usize;
+            sprite.atlas.rgba[at..at + 4].to_vec()
+        };
+        assert_eq!(pixel(0), [255; 4]);
+        assert_eq!(pixel(1), [0x46, 0x40, 0x2e, 255]);
     }
 
     #[test]
