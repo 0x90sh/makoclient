@@ -2071,7 +2071,7 @@ impl Game {
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
-        self.recipe_book.clear_ghost();
+        self.recipe_book.screen_closed();
         self.inventory_open = false;
     }
 
@@ -4534,7 +4534,17 @@ impl Game {
                         }
                     }
                     None => {
+                        let title = self
+                            .world
+                            .inventory
+                            .open_container
+                            .as_ref()
+                            .filter(|_| table.is_some())
+                            .map(|open| {
+                                crate::v774_containers::flat_text(&open.title, self.chat.lang())
+                            });
                         let backdrop = Backdrop {
+                            title: title.as_deref(),
                             layout: self.recipe_book.layout(ui.size().0),
                             textures: Some(&self.assets.containers),
                             language: Some(self.chat.lang()),
