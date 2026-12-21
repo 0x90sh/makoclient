@@ -2746,6 +2746,8 @@ public final class Oracle {
 				hurt.put("death_time", living.deathTime);
 				t.put("hurt", hurt);
 				walkAnimation(living, t);
+				t.put("body_yaw", floatBits(living.yBodyRot));
+				t.put("head_yaw", floatBits(living.yHeadRot));
 			}
 			m.put("typed", t);
 			out.add(m);
