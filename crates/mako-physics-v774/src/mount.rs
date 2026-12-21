@@ -15,7 +15,7 @@ use mako_protocol::v774::play::serverbound::MoveVehicle;
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, BlockPhysics, CollisionWorld, collide_swept};
 use crate::math::{cos, floor_double, sin};
-use crate::player::{Input, water_depth};
+use crate::player::{Input, fluid_height_of, water_depth};
 use crate::projectile::{FLOW_PUSH, water_touch};
 use crate::vehicle::Glide;
 
@@ -588,6 +588,10 @@ impl Mount {
             floor_double(self.position[2]),
         );
         if world.block_physics(x, y, z).kind != BlockKind::Lava {
+            return;
+        }
+        let surface = f64::from(y) + f64::from(fluid_height_of(world, true, x, y, z));
+        if surface < self.position[1] + 0.001 {
             return;
         }
         if self.position[1] > f64::from(y) + LAVA_FLOOR - 1.0e-5

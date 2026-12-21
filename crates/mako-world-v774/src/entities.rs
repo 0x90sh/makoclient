@@ -101,6 +101,12 @@ pub struct Entity {
 }
 
 impl Entity {
+    fn count_move(&mut self) {
+        if self.passengers.is_empty() {
+            self.moves = self.moves.wrapping_add(1);
+        }
+    }
+
     pub fn is_invisible(&self) -> bool {
         matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x20 != 0)
     }
@@ -158,7 +164,7 @@ impl EntityStore {
         };
         e.position = moved(e.position, p.dx, p.dy, p.dz);
         e.on_ground = p.on_ground;
-        e.moves = e.moves.wrapping_add(1);
+        e.count_move();
         true
     }
 
@@ -170,7 +176,7 @@ impl EntityStore {
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
-        e.moves = e.moves.wrapping_add(1);
+        e.count_move();
         true
     }
 
@@ -181,7 +187,7 @@ impl EntityStore {
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
-        e.moves = e.moves.wrapping_add(1);
+        e.count_move();
         true
     }
 
@@ -198,12 +204,10 @@ impl EntityStore {
             return false;
         };
         e.position = p.position;
-        e.velocity = p.motion;
         e.yaw = p.yaw;
         e.pitch = p.pitch;
         e.on_ground = p.on_ground;
-        e.moves = e.moves.wrapping_add(1);
-        e.motions = e.motions.wrapping_add(1);
+        e.count_move();
         true
     }
 
@@ -240,7 +244,7 @@ impl EntityStore {
         };
         e.on_ground = p.on_ground;
         e.teleports = e.teleports.wrapping_add(1);
-        e.moves = e.moves.wrapping_add(1);
+        e.count_move();
         e.motions = e.motions.wrapping_add(1);
         true
     }
@@ -264,7 +268,7 @@ impl EntityStore {
         ];
         e.yaw = step.yaw;
         e.pitch = step.pitch;
-        e.moves = e.moves.wrapping_add(1);
+        e.count_move();
         e.motions = e.motions.wrapping_add(1);
         true
     }
