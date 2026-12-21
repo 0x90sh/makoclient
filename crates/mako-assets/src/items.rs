@@ -1420,6 +1420,7 @@ fn bake_shield(
         },
         special: None,
         first_person_left: display("firstperson_lefthand").map(|v| ItemDisplay::from_json(Some(v))),
+        contexts: Box::default(),
     })
 }
 
