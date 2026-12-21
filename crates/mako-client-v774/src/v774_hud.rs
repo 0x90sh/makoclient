@@ -2037,6 +2037,7 @@ mod tests {
             grabbed: true,
             freecam: false,
             hotbar: [SlotIcon::EMPTY; 9],
+            off_hand: SlotIcon::EMPTY,
             attack_strength: 1.0,
             attack_ready: false,
             attack_indicator: AttackIndicator::Crosshair,
@@ -2134,7 +2135,7 @@ mod tests {
 
     #[test]
     fn an_off_hand_stack_adds_its_slot_and_icon() {
-        let mut input = HudInput {
+        let mut held = HudInput {
             off_hand: SlotIcon {
                 slot: Some(0),
                 count: 1,
@@ -2143,9 +2144,9 @@ mod tests {
             ..input()
         };
         let empty = quads(&input(), 427, 240, 1.0);
-        assert_eq!(quads(&input, 427, 240, 1.0), empty + 2);
-        input.left_handed = true;
-        assert_eq!(quads(&input, 427, 240, 1.0), empty + 2);
+        assert_eq!(quads(&held, 427, 240, 1.0), empty + 2);
+        held.left_handed = true;
+        assert_eq!(quads(&held, 427, 240, 1.0), empty + 2);
     }
 
     #[test]

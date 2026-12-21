@@ -71,6 +71,7 @@
   }
  ],
  "options": {
+  "chatVisibility": 0,
   "mainHand": 0
  }
 }
