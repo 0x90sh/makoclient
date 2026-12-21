@@ -243,13 +243,14 @@ mod tests {
             })
             .unwrap();
         assert!(worker.join().is_err());
-        let files: Vec<_> = std::fs::read_dir(&reports)
+        // The panic hook is global, so other tests that panic on purpose can add reports here.
+        let texts: Vec<_> = std::fs::read_dir(&reports)
             .unwrap()
-            .map(|entry| entry.unwrap().path())
+            .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+            .filter(|text| text.contains("Thread: mako-test-worker"))
             .collect();
-        assert_eq!(files.len(), 1);
-        let text = std::fs::read_to_string(&files[0]).unwrap();
-        assert!(text.contains("Thread: mako-test-worker"));
+        assert_eq!(texts.len(), 1);
+        let text = &texts[0];
         assert!(text.contains("Message: worker exploded"));
         assert!(text.contains("Backtrace:"));
     }
