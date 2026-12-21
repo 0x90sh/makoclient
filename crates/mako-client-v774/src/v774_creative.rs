@@ -992,18 +992,19 @@ impl Creative {
             textures.highlight_front(ui, x, y, hovered);
         }
         self.draw_bar(ui, ox, oy, textures);
-        if let Hit::Grid(index) = hit {
-            if !self.hotbars && !self.resolved {
-                let entry = &self.entries[self.shown[index]];
-                // A variant shows its kind beside the item's name (the real client builds the
-                // full name from the components, which the list does not carry yet).
-                match &entry.variant {
-                    Some(kind) => {
-                        let label = format!("{} ({})", entry.label, kind.replace('_', " "));
-                        self.draw_tooltip(ui, mouse, &label);
-                    }
-                    None => self.draw_tooltip(ui, mouse, &entry.label),
+        if let Hit::Grid(index) = hit
+            && !self.hotbars
+            && !self.resolved
+        {
+            let entry = &self.entries[self.shown[index]];
+            // A variant shows its kind beside the item's name (the real client builds the
+            // full name from the components, which the list does not carry yet).
+            match &entry.variant {
+                Some(kind) => {
+                    let label = format!("{} ({})", entry.label, kind.replace('_', " "));
+                    self.draw_tooltip(ui, mouse, &label);
                 }
+                None => self.draw_tooltip(ui, mouse, &entry.label),
             }
         }
         draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
