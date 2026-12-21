@@ -961,10 +961,12 @@ impl LocalPlayer {
             Some(Riding {
                 vehicle_id,
                 kind: RideKind::Boat(boat),
+                ..
             }) => Some((*vehicle_id, boat.position, boat.yaw)),
             Some(Riding {
                 vehicle_id,
                 kind: RideKind::Mount(ride),
+                ..
             }) => Some((*vehicle_id, ride.mount.position, ride.mount.yaw)),
             _ => None,
         }
