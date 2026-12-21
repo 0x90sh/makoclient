@@ -195,19 +195,60 @@ fn thin_shape(
             _ => px(out, at, [6.5, 0.0, 6.5], [9.5, 16.0, 9.5]),
         },
         "end_rod" | "lightning_rod" => px(out, at, [6.0, 0.0, 6.0], [10.0, 16.0, 10.0]),
-        // From the wiki's collision shape; the real run's anvil fell to the floor, so it is not
-        // measured.
         "anvil" | "chipped_anvil" | "damaged_anvil" => {
             px(out, at, [2.0, 0.0, 2.0], [14.0, 4.0, 14.0]);
             if matches!(prop(info, "facing"), Some("east" | "west")) {
-                px(out, at, [4.0, 4.0, 3.0], [12.0, 5.0, 13.0]);
-                px(out, at, [6.0, 5.0, 4.0], [10.0, 10.0, 12.0]);
-                px(out, at, [3.0, 10.0, 0.0], [13.0, 16.0, 16.0]);
-            } else {
                 px(out, at, [3.0, 4.0, 4.0], [13.0, 5.0, 12.0]);
                 px(out, at, [4.0, 5.0, 6.0], [12.0, 10.0, 10.0]);
                 px(out, at, [0.0, 10.0, 3.0], [16.0, 16.0, 13.0]);
+            } else {
+                px(out, at, [4.0, 4.0, 3.0], [12.0, 5.0, 13.0]);
+                px(out, at, [6.0, 5.0, 4.0], [10.0, 10.0, 12.0]);
+                px(out, at, [3.0, 10.0, 0.0], [13.0, 16.0, 16.0]);
             }
+        }
+        "brewing_stand" => {
+            px(out, at, [1.0, 0.0, 1.0], [15.0, 2.0, 15.0]);
+            px(out, at, [7.0, 0.0, 7.0], [9.0, 14.0, 9.0]);
+        }
+        "lectern" => {
+            px(out, at, [0.0, 0.0, 0.0], [16.0, 2.0, 16.0]);
+            px(out, at, [4.0, 2.0, 4.0], [12.0, 14.0, 12.0]);
+        }
+        // Only the floor forms of these two are measured.
+        "grindstone" if prop(info, "face") == Some("floor") => {
+            if matches!(prop(info, "facing"), Some("east" | "west")) {
+                px(out, at, [2.0, 4.0, 4.0], [14.0, 16.0, 12.0]);
+            } else {
+                px(out, at, [4.0, 4.0, 2.0], [12.0, 16.0, 14.0]);
+            }
+        }
+        "bell" if prop(info, "attachment") == Some("floor") => {
+            if matches!(prop(info, "facing"), Some("east" | "west")) {
+                px(out, at, [4.0, 0.0, 0.0], [12.0, 16.0, 16.0]);
+            } else {
+                px(out, at, [0.0, 0.0, 4.0], [16.0, 16.0, 12.0]);
+            }
+        }
+        "cake" => {
+            let bites = prop(info, "bites").and_then(|b| b.parse::<u8>().ok());
+            let west = 1.0 + 2.0 * f64::from(bites.unwrap_or(0));
+            px(out, at, [west, 0.0, 1.0], [15.0, 8.0, 15.0]);
+        }
+        // Fewer than four candles are not measured.
+        "candle" if prop(info, "candles") == Some("4") => {
+            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
+        }
+        _ if short.ends_with("_candle") && prop(info, "candles") == Some("4") => {
+            px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
+        }
+        "conduit" => px(out, at, [5.0, 5.0, 5.0], [11.0, 11.0, 11.0]),
+        "dragon_egg" | "decorated_pot" | "cactus" => {
+            px(out, at, [1.0, 0.0, 1.0], [15.0, 16.0, 15.0])
+        }
+        "heavy_core" => px(out, at, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0]),
+        "turtle_egg" if prop(info, "eggs") != Some("1") => {
+            px(out, at, [1.0, 0.0, 1.0], [15.0, 7.0, 15.0])
         }
         "flower_pot" => px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 11.0]),
         _ if short.ends_with("_skull") || short.ends_with("_head") => {

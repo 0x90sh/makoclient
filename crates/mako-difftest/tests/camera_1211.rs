@@ -588,6 +588,26 @@ fn check_sleeping_position(name: &str, tick: &Value, world: &WorldCollider<'_>) 
     Ok(())
 }
 
+/// The scenario with the blocks its `setblock` commands place (the sleep scenarios put the bed
+/// down that way) added to its block list.
+fn with_set_blocks(mut scenario: Value) -> Result<Value> {
+    let mut placed = Vec::new();
+    for event in scenario["events"].as_array().into_iter().flatten() {
+        for command in event["commands"].as_array().into_iter().flatten() {
+            let words: Vec<&str> = command.as_str().unwrap_or("").split_whitespace().collect();
+            if let ["setblock", x, y, z, state] = words[..] {
+                let at = [x.parse::<i64>()?, y.parse()?, z.parse()?];
+                placed.push(json!({"from": at, "to": at, "state": state}));
+            }
+        }
+    }
+    scenario["blocks"]
+        .as_array_mut()
+        .ok_or("blocks")?
+        .extend(placed);
+    Ok(scenario)
+}
+
 /// The first person camera of a sleeping player looks 180 degrees from the direction the bed
 /// faces (real client, `1.21.11-camera-sleep`): ours takes it from `bed_facing_yaw`.
 #[test]
@@ -611,7 +631,7 @@ fn a_sleeping_camera_looks_from_the_bed_like_the_real_client() -> Result {
                 .join(format!("{name}.json")),
         )?)?;
         let trace: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
-        let built = build_world(&scenario, &name)?;
+        let built = build_world(&with_set_blocks(scenario)?, &name)?;
         let collider = WorldCollider::new(&built.world, &built.blocks).with_table(&built.physics);
         let ticks = trace["ticks"].as_array().ok_or("ticks")?;
         let settled = ticks
