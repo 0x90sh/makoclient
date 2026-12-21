@@ -558,6 +558,36 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
     Ok(())
 }
 
+fn check_sleeping_position(name: &str, tick: &Value, world: &WorldCollider<'_>) -> Result {
+    let eye = [
+        double(&tick["x"])?,
+        double(&tick["y"])? + f64::from(float(&tick["eye_height"])?),
+        double(&tick["z"])?,
+    ];
+    let want: Vec<f64> = tick["camera_pos"]
+        .as_array()
+        .ok_or("camera_pos")?
+        .iter()
+        .map(double)
+        .collect::<Result<_>>()?;
+    let ours = if tick["camera_type"].as_str() == Some("FIRST_PERSON") {
+        let lift = mako_client_v774::v774_view::SLEEPING_CAMERA_LIFT;
+        [eye[0], eye[1] + lift, eye[2]]
+    } else {
+        let collider = CameraWorld(*world);
+        let (yaw, pitch) = (float(&tick["yaw"])?, float(&tick["pitch"])?);
+        let mut boxes = Vec::new();
+        view_for(Perspective::Back, &collider, eye, yaw, pitch, &mut boxes).eye
+    };
+    for axis in 0..3 {
+        assert!(
+            (ours[axis] - want[axis]).abs() < 1e-3,
+            "{name}: sleeping camera ours {ours:?} real {want:?}"
+        );
+    }
+    Ok(())
+}
+
 /// The first person camera of a sleeping player looks 180 degrees from the direction the bed
 /// faces (real client, `1.21.11-camera-sleep`): ours takes it from `bed_facing_yaw`.
 #[test]
@@ -583,8 +613,15 @@ fn a_sleeping_camera_looks_from_the_bed_like_the_real_client() -> Result {
         let trace: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
         let built = build_world(&scenario, &name)?;
         let collider = WorldCollider::new(&built.world, &built.blocks).with_table(&built.physics);
-        for t in trace["ticks"].as_array().ok_or("ticks")? {
-            if t["pose"].as_str() != Some("SLEEPING") {
+        let ticks = trace["ticks"].as_array().ok_or("ticks")?;
+        let settled = ticks
+            .iter()
+            .rev()
+            .find(|t| t["pose"].as_str() == Some("SLEEPING"))
+            .ok_or("never slept")?;
+        check_sleeping_position(&name, settled, &collider)?;
+        for t in ticks {
+            if t["pose"].as_str() != Some("SLEEPING") || !name.ends_with("_first") {
                 continue;
             }
             let feet = [double(&t["x"])?, double(&t["y"])?, double(&t["z"])?];

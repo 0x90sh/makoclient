@@ -78,12 +78,14 @@ fn panel(out: &mut Vec<Aabb>, at: [i32; 3], side: &str) {
     }
 }
 
+/// How far above a sleeping player's eye the first person camera sits (same recording).
+pub const SLEEPING_CAMERA_LIFT: f64 = 0.3;
+
 /// The yaw of the direction a bed faces (south 0, west 90, north 180, east 270) for the bed at
-/// the block holding `feet`, `None` when that block is no bed. A sleeping player's camera takes
-/// its look from the bed, not from the mouse: the first person camera looks 180 degrees from
-/// this yaw and the back camera along it, with the pitch level (measured with the real client,
-/// `1.21.11-camera-sleep`: bed facing south, west, north and east give first person camera yaws
-/// -180, -90, 0 and 90; the back camera for south looks along +z, yaw 0).
+/// the block holding `feet`, `None` when that block is no bed. A sleeping player's first person
+/// camera looks 180 degrees from this yaw with the pitch level (measured with the real client,
+/// `1.21.11-camera-sleep`: beds facing south, west, north and east give camera yaws -180, -90, 0
+/// and 90). The F5 views keep the player's own yaw.
 pub fn bed_facing_yaw(world: &WorldCollider<'_>, feet: [f64; 3]) -> Option<f32> {
     let at = feet.map(|v| v.floor() as i32);
     let state = world.world.block(at[0], at[1], at[2])?;
