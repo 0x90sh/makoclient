@@ -973,7 +973,7 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
         MenuKind::Grindstone => frame(Background::Grindstone, LEFT),
         MenuKind::Loom => frame(Background::Loom, Title::At(8.0, 4.0)),
         MenuKind::Smithing => frame(Background::Smithing, Title::At(44.0, 15.0)),
-        MenuKind::CartographyTable => frame(Background::CartographyTable, LEFT),
+        MenuKind::CartographyTable => frame(Background::CartographyTable, Title::At(8.0, 4.0)),
         MenuKind::Stonecutter => frame(Background::Stonecutter, Title::At(8.0, 5.0)),
         MenuKind::Merchant => Frame {
             width: 276.0,
