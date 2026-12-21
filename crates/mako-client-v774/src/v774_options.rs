@@ -1134,6 +1134,19 @@ enum BindRow {
     },
 }
 
+/// The Debug category's own order (real frames `keybinds_rows`): the overlay and its modifier
+/// first, the charts last, the rest by name.
+fn debug_place(which: BindRef) -> u8 {
+    match which {
+        BindRef::Modern(ModernBind::DebugOverlay) => 0,
+        BindRef::Modern(ModernBind::DebugModifier) => 1,
+        BindRef::Modern(ModernBind::DebugProfilingChart) => 3,
+        BindRef::Modern(ModernBind::DebugFpsCharts) => 4,
+        BindRef::Modern(ModernBind::DebugNetworkCharts) => 5,
+        _ => 2,
+    }
+}
+
 /// Every 1.21.11 bind: category order of the Key Binds screen, names sorted
 /// within a category by their translated text.
 fn bind_rows(lang: &Lang) -> Vec<BindRow> {
@@ -1168,7 +1181,16 @@ fn bind_rows(lang: &Lang) -> Vec<BindRow> {
         ));
     }
     let order = |c: BindCategory| BindCategory::ALL.iter().position(|x| *x == c);
-    entries.sort_by(|x, y| order(x.0).cmp(&order(y.0)).then_with(|| x.1.cmp(&y.1)));
+    let place = |row: &BindRow| match row {
+        BindRow::Bind { which, .. } => debug_place(*which),
+        BindRow::Header(_) => 0,
+    };
+    entries.sort_by(|x, y| {
+        order(x.0)
+            .cmp(&order(y.0))
+            .then_with(|| place(&x.2).cmp(&place(&y.2)))
+            .then_with(|| x.1.cmp(&y.1))
+    });
     let mut rows = Vec::with_capacity(entries.len() + BindCategory::ALL.len());
     let mut last = None;
     for (category, _, row) in entries {
@@ -1186,16 +1208,20 @@ fn bind_conflicts(which: BindRef, options: &GameOptions) -> bool {
     if bind == Bind::None || which.category() == BindCategory::Debug {
         return false;
     }
+    // Spectator binds work only while spectating: the real client does not mark the middle button
+    // shared by Pick Block and Select On Hotbar (real frames `keybinds_rows`).
+    let spectator = which.category() == BindCategory::Spectator;
+    let clashes = |other: BindCategory| {
+        other != BindCategory::Debug && (other == BindCategory::Spectator) == spectator
+    };
     let shared = Action::ALL.iter().any(|a| {
         BindRef::Shared(*a) != which
-            && v774_settings::shared_category(*a).is_some()
+            && v774_settings::shared_category(*a).is_some_and(clashes)
             && options.keys.get(*a) == bind
     });
     shared
         || ModernBind::ALL.iter().any(|b| {
-            BindRef::Modern(*b) != which
-                && b.category() != BindCategory::Debug
-                && options.modern.bind(*b) == bind
+            BindRef::Modern(*b) != which && clashes(b.category()) && options.modern.bind(*b) == bind
         })
 }
 
@@ -2529,6 +2555,16 @@ mod tests {
         screen.release();
         screen.drag((rect.x + rect.w, y), SIZE, &mut options);
         assert_eq!(options.render_distance, 2, "no drag after release");
+    }
+
+    #[test]
+    fn the_default_binds_conflict_nowhere() {
+        let options = GameOptions::default();
+        for row in bind_rows(&Lang::new()) {
+            if let BindRow::Bind { which, key, .. } = row {
+                assert!(!bind_conflicts(which, &options), "{key}");
+            }
+        }
     }
 
     #[test]

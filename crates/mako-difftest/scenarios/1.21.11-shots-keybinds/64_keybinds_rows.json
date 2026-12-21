@@ -76,6 +76,12 @@
    "ui": {
     "scroll": -16
    }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "scroll": -16
+   }
   }
  ],
  "steps": [
@@ -127,6 +133,11 @@
    "ticks": 6,
    "keys": "",
    "screenshot": "rows7"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rows8"
   }
  ]
 }
