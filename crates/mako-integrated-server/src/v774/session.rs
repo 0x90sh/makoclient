@@ -18,7 +18,7 @@ use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    AcknowledgeBlockChange, HurtAnimation, OpenScreen, SetEntityMotion,
+    AcknowledgeBlockChange, EntityEvent, OpenScreen, SetEntityMotion,
 };
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
@@ -26,6 +26,8 @@ use mako_protocol::v774::entities::serverbound::{
 };
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
@@ -49,11 +51,12 @@ use thiserror::Error;
 
 use super::chests::{BlockKey, CHEST_SLOTS, ChestStore, MENU_CHEST, storage_title};
 use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
+use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
 use super::save::SaveTarget;
-use super::vitals::{Vitals, VitalsChange};
+use super::vitals::{Hazard, Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::GameMode;
 
@@ -109,6 +112,17 @@ const LOADOUT_ITEMS: [&str; 9] = [
     "minecraft:oak_leaves",
 ];
 const STARTING_LOADOUT_COUNT: i32 = 64;
+const COMMAND_STOP_SLEEPING: i32 = 0;
+const DATA_FLAGS: u8 = 0;
+const DATA_AIR: u8 = 1;
+const DATA_SCORE: u8 = 18;
+/// Entity event of a drowning hit (the recording), with its bubbles.
+const EVENT_DROWN: i8 = 67;
+const SOUND_CATEGORY_PLAYERS: i32 = 7;
+/// A mob is credited with a death for this long after it last hurt the player.
+const KILL_CREDIT_TICKS: u64 = 100;
+/// Falls longer than this are "fell from a high place" (the Wiki's death messages).
+const LONG_FALL: f64 = 5.0;
 const CRAFTING_TABLE: &str = "crafting_table";
 const CRAFTING_TITLE: &str = "Crafting";
 
@@ -187,6 +201,12 @@ impl Phase {
     }
 }
 
+#[cfg(test)]
+mod bed_tests;
+mod beds;
+
+pub use beds::SleepConditions;
+
 #[derive(Debug, Default)]
 pub struct Output {
     pub own: Vec<Vec<u8>>,
@@ -195,6 +215,10 @@ pub struct Output {
     pub drops: Vec<ItemDrop>,
     /// A `/difficulty` the player ran; the server applies it.
     pub difficulty: Option<super::mobs::Difficulty>,
+    /// A bed the player used; the server knows the time and the monsters.
+    pub bed: Option<BlockPos>,
+    /// Something hurt a sleeping player, who has to get up.
+    pub woken: bool,
 }
 
 impl Output {
@@ -233,8 +257,11 @@ pub struct Session {
     config: ServerConfig,
     /// The world's difficulty, for the join stream.
     difficulty: u8,
-    /// Entity type name of whatever deals the next damage (`zombie`), for the death message.
-    killer: Option<&'static str>,
+    /// The mob that last hurt the player (entity type name, such as `zombie`) and when.
+    attacker: Option<(&'static str, u64)>,
+    score: i32,
+    sleep: Option<beds::Sleep>,
+    bed_spawn: Option<[i32; 3]>,
     phase: Phase,
     uuid: u128,
     name: String,
@@ -278,52 +305,145 @@ pub struct Session {
 impl Session {
     /// Names the mob behind the damage that follows, for the death message.
     pub fn set_killer(&mut self, killer: Option<&'static str>) {
-        self.killer = killer;
+        if let Some(name) = killer {
+            self.attacker = Some((name, self.ticks));
+        }
     }
 
-    /// The message of the death screen, by the damage type (the keys of the language file:
-    /// `death.attack.mob`, `.arrow`, `.explosion.player`, `death.fell.accident.generic`).
-    fn death_message(&self, damage_type: Option<i32>) -> Nbt {
-        use super::mobs::{
-            DAMAGE_EXPLOSION, DAMAGE_FALL, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE,
-        };
+    /// The message of the death screen (the language file resolves the keys). A mob that hurt
+    /// the player in the last five seconds is named even when something else kills.
+    fn death_message(&self, cause: i32, fall: f64) -> Nbt {
+        use super::mobs::{DAMAGE_EXPLOSION, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE};
         let text = |value: &str| Nbt::Compound(vec![("text".into(), Nbt::String(value.into()))]);
         let victim = text(&self.name);
-        let killer = self.killer.map(|name| {
-            Nbt::Compound(vec![(
-                "translate".into(),
-                Nbt::String(format!("entity.minecraft.{name}")),
-            )])
-        });
-        let (key, with) = match (damage_type, killer) {
-            (Some(DAMAGE_MOB_ATTACK), Some(killer)) => ("death.attack.mob", vec![victim, killer]),
-            (Some(DAMAGE_MOB_PROJECTILE), Some(killer)) => {
-                ("death.attack.arrow", vec![victim, killer])
+        let killer = self
+            .attacker
+            .filter(|&(_, at)| self.ticks.saturating_sub(at) <= KILL_CREDIT_TICKS)
+            .map(|(name, _)| {
+                Nbt::Compound(vec![(
+                    "translate".into(),
+                    Nbt::String(format!("entity.minecraft.{name}")),
+                )])
+            });
+        let hazard = [
+            Hazard::Fall,
+            Hazard::Drown,
+            Hazard::Lava,
+            Hazard::InFire,
+            Hazard::OnFire,
+            Hazard::Starve,
+            Hazard::Cactus,
+            Hazard::InWall,
+            Hazard::Void,
+        ]
+        .into_iter()
+        .find(|hazard| hazard.damage_type() == cause);
+        let (mut key, mob_cause) = match cause {
+            DAMAGE_MOB_ATTACK => ("death.attack.mob".to_string(), true),
+            DAMAGE_MOB_PROJECTILE => ("death.attack.arrow".to_string(), true),
+            DAMAGE_EXPLOSION if killer.is_some() => {
+                ("death.attack.explosion.player".to_string(), true)
             }
-            (Some(DAMAGE_EXPLOSION), Some(killer)) => {
-                ("death.attack.explosion.player", vec![victim, killer])
+            DAMAGE_EXPLOSION => ("death.attack.explosion".to_string(), false),
+            _ => {
+                let key = match hazard {
+                    Some(Hazard::Fall) if fall > LONG_FALL => "death.fell.accident.generic",
+                    Some(Hazard::Fall) => "death.attack.fall",
+                    Some(Hazard::Drown) => "death.attack.drown",
+                    Some(Hazard::Lava) => "death.attack.lava",
+                    Some(Hazard::InFire) => "death.attack.inFire",
+                    Some(Hazard::OnFire) => "death.attack.onFire",
+                    Some(Hazard::Starve) => "death.attack.starve",
+                    Some(Hazard::Cactus) => "death.attack.cactus",
+                    Some(Hazard::InWall) => "death.attack.inWall",
+                    Some(Hazard::Void) => "death.attack.outOfWorld",
+                    None => "death.attack.generic",
+                };
+                (key.to_string(), false)
             }
-            (Some(DAMAGE_EXPLOSION), None) => ("death.attack.explosion", vec![victim]),
-            (Some(DAMAGE_FALL), _) => ("death.fell.accident.generic", vec![victim]),
-            _ => ("death.attack.generic", vec![victim]),
         };
+        let mut with = vec![victim];
+        if let Some(killer) = killer {
+            if !mob_cause {
+                key = match key.as_str() {
+                    "death.fell.accident.generic" => "death.fell.assist".to_string(),
+                    _ => format!("{key}.player"),
+                };
+            }
+            with.push(killer);
+        }
         Nbt::Compound(vec![
-            ("translate".into(), Nbt::String(key.into())),
+            ("translate".into(), Nbt::String(key)),
             ("with".into(), Nbt::List(with)),
         ])
     }
 
-    fn send_death(
-        &mut self,
-        damage_type: Option<i32>,
-        out: &mut Output,
-    ) -> Result<(), SessionError> {
+    fn send_death(&mut self, cause: i32, fall: f64, out: &mut Output) -> Result<(), SessionError> {
+        let message = self.death_message(cause, fall);
         out.send(&mako_protocol::v774::hud::clientbound::PlayerCombatKill {
             player_id: self.entity_id,
-            message: self.death_message(damage_type),
+            message: message.clone(),
         })?;
-        self.killer = None;
+        out.send_all(&play_cb::SystemChat {
+            content: message,
+            action_bar: false,
+        })?;
+        self.attacker = None;
         Ok(())
+    }
+
+    /// The player's entity data: burning (flag 0x01), air (index 1) and score (index 18).
+    fn send_data(
+        &mut self,
+        index: u8,
+        value: EntityDataValue,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let packet = SetEntityData {
+            entity_id: self.entity_id,
+            entries: vec![EntityDataEntry { index, value }],
+        };
+        out.send_all(&packet)
+    }
+
+    /// Water, lava, fire, cactus, walls and the void, once a tick.
+    pub fn environment_tick(
+        &mut self,
+        world: &mut ServerWorld,
+        raining: bool,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if !self.vulnerable() {
+            return Ok(());
+        }
+        let around =
+            super::environment::surroundings(world, &self.config.blocks, self.position, raining);
+        let (points, toughness) = self.armour();
+        let tick = self.vitals.environment(around, |hazard, amount| {
+            if hazard.armoured() {
+                super::mobs::armour_reduction(amount, points, toughness)
+            } else {
+                amount
+            }
+        });
+        if tick.air_changed {
+            self.send_data(DATA_AIR, EntityDataValue::Int(self.vitals.air), out)?;
+        }
+        let burning = self.vitals.fire > 0;
+        if tick.burning_changed {
+            self.send_data(DATA_FLAGS, EntityDataValue::Byte(i8::from(burning)), out)?;
+        }
+        if tick.extinguished {
+            self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
+        }
+        let Some((hazard, change)) = tick.damage else {
+            return Ok(());
+        };
+        if matches!(hazard, Hazard::Lava) {
+            let pitch = 2.0 + self.rng.unit() as f32 * 0.4;
+            self.play_sound(SOUND_BURN, 0.4, pitch, out);
+        }
+        self.send_hurt(hazard, change, 0.0, out)
     }
 
     pub fn set_difficulty(&mut self, difficulty: u8) {
@@ -334,7 +454,10 @@ impl Session {
         Self {
             config,
             difficulty: 2,
-            killer: None,
+            attacker: None,
+            score: 0,
+            sleep: None,
+            bed_spawn: None,
             phase: Phase::Handshake,
             uuid: 0,
             name: String::new(),
@@ -458,6 +581,14 @@ impl Session {
         !self.on_ground && self.vitals.fall_distance > 0.0
     }
 
+    pub fn bed_spawn(&self) -> Option<[i32; 3]> {
+        self.bed_spawn
+    }
+
+    pub fn score(&self) -> i32 {
+        self.score
+    }
+
     pub fn experience_total(&self) -> i32 {
         self.xp_total
     }
@@ -478,6 +609,8 @@ impl Session {
         if !change.damaged {
             return Ok(());
         }
+        out.woken |= self.sleep.is_some();
+        let cause = event.map_or(super::mobs::DAMAGE_GENERIC, |e| e.source_type_id);
         if let Some(event) = event {
             out.send_all(&event)?;
         }
@@ -491,10 +624,22 @@ impl Session {
             self.send_health(out)?;
         }
         if change.died {
-            self.send_death(event.map(|e| e.source_type_id), out)?;
+            self.send_death(cause, 0.0, out)?;
             self.drop_inventory(out)?;
         }
         Ok(())
+    }
+
+    fn play_sound(&mut self, id: i32, volume: f32, pitch: f32, out: &mut Output) {
+        let seed = (self.rng.unit() * f64::from(u32::MAX)) as i64;
+        out.broadcast.extend(super::mobs::sound_payload(
+            id,
+            SOUND_CATEGORY_PLAYERS,
+            self.position,
+            volume,
+            pitch,
+            seed,
+        ));
     }
 
     /// Runs a typed command (without the slash). Only `difficulty <level>` exists.
@@ -588,6 +733,8 @@ impl Session {
             .xp_total
             .saturating_add(points.max(0))
             .min(i32::MAX / 2);
+        self.score = self.score.saturating_add(points.max(0));
+        self.send_data(DATA_SCORE, EntityDataValue::Int(self.score), out)?;
         self.send_experience(out)
     }
 
@@ -616,8 +763,14 @@ impl Session {
         if self.phase != Phase::Play || self.config.game_mode != GameMode::Survival {
             return Ok(());
         }
-        let change = self.vitals.tick();
-        self.send_vitals_change(change, None, out)
+        let change = self.vitals.tick(self.difficulty);
+        if change.damaged {
+            self.send_hurt(Hazard::Starve, change, 0.0, out)
+        } else if change.vitals_changed {
+            self.send_health(out)
+        } else {
+            Ok(())
+        }
     }
 
     pub fn handle(
@@ -806,7 +959,9 @@ impl Session {
         }
         if self.config.game_mode == GameMode::Survival {
             self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
+            self.score = data.score.max(0);
         }
+        self.bed_spawn = data.bed;
         for slot in &data.inventory {
             let Ok(slot_index) = i32::try_from(slot.slot) else {
                 continue;
@@ -1064,6 +1219,12 @@ impl Session {
         })?;
         if self.config.game_mode == GameMode::Survival {
             self.send_health(out)?;
+            if self.score > 0 {
+                self.send_data(DATA_SCORE, EntityDataValue::Int(self.score), out)?;
+            }
+            if self.vitals.air < super::vitals::MAX_AIR {
+                self.send_data(DATA_AIR, EntityDataValue::Int(self.vitals.air), out)?;
+            }
             self.send_experience(out)?;
         }
         self.send_inventory(out)?;
@@ -1137,30 +1298,43 @@ impl Session {
         Ok(())
     }
 
-    fn send_vitals_change(
+    /// What the real server sends when the world hurts a player.
+    fn send_hurt(
         &mut self,
+        hazard: Hazard,
         change: VitalsChange,
-        damage_type: Option<i32>,
+        fall: f64,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        if change.damaged {
-            out.send_all(&HurtAnimation {
-                entity_id: self.entity_id,
-                yaw: self.yaw,
-            })?;
-            // Every hurt marks the player, and the server then sends its own motion for the
-            // player: the real client's walk stops dead on the tick after a fall damage
-            // (`1.21.11-fall`).
+        out.send_all(&hud_cb::DamageEvent {
+            entity_id: self.entity_id,
+            source_type_id: hazard.damage_type(),
+            source_cause_id: None,
+            source_direct_id: None,
+            source_position: None,
+        })?;
+        // Every hurt but drowning marks the player, and the server then sends its own motion
+        // for the player: the real client's walk stops dead on the tick after a fall damage
+        // (`1.21.11-fall`).
+        if hazard != Hazard::Drown {
+            let velocity = if hazard == Hazard::Lava {
+                super::vitals::LAVA_HURT_MOTION
+            } else {
+                super::vitals::HURT_MOTION
+            };
             out.send(&SetEntityMotion {
                 entity_id: self.entity_id,
-                velocity: LpVec3(super::vitals::HURT_MOTION),
+                velocity: LpVec3(velocity),
+            })?;
+        } else {
+            out.send_all(&EntityEvent {
+                entity_id: self.entity_id,
+                status: EVENT_DROWN,
             })?;
         }
-        if change.vitals_changed {
-            self.send_health(out)?;
-        }
+        self.send_health(out)?;
         if change.died {
-            self.send_death(damage_type, out)?;
+            self.send_death(hazard.damage_type(), fall, out)?;
             self.drop_inventory(out)?;
         }
         Ok(())
@@ -1173,8 +1347,9 @@ impl Session {
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
         self.xp_total = 0;
-        self.position = world.spawn_point();
-        self.yaw = 0.0;
+        self.score = 0;
+        self.attacker = None;
+        (self.position, self.yaw) = self.respawn_place(world, out)?;
         self.pitch = 0.0;
         self.center = (
             (self.position[0].floor() as i32) >> 4,
@@ -1297,10 +1472,13 @@ impl Session {
             if let Some(from) = self.last_move {
                 let resets_fall = self.resetting_block(world, position);
                 let scale = self.landing_scale(world, position);
+                let fall = self.vitals.fall_distance + (from[1] - position[1]).max(0.0);
                 let change =
                     self.vitals
                         .on_move_scaled(from, position, on_ground, resets_fall, scale);
-                self.send_vitals_change(change, Some(super::mobs::DAMAGE_FALL), out)?;
+                if change.damaged {
+                    self.send_hurt(Hazard::Fall, change, fall, out)?;
+                }
             }
             self.last_move = Some(position);
         }
@@ -1452,6 +1630,7 @@ impl Session {
             PlayerCommand::ID => {
                 let command = PlayerCommand::decode(payload)?;
                 match command.action {
+                    COMMAND_STOP_SLEEPING => self.wake(world, out)?,
                     COMMAND_START_SPRINTING => self.sprinting = true,
                     COMMAND_STOP_SPRINTING => self.sprinting = false,
                     _ => {}
@@ -2121,6 +2300,15 @@ impl Session {
         {
             self.close_chest(out);
             self.open_crafting_table(out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
+        let bed = clicked
+            .and_then(|state| self.config.blocks.short_name(state))
+            .is_some_and(|name| name.ends_with("_bed"));
+        if bed && self.within_reach(action.location) {
+            out.bed = Some(action.location);
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
@@ -3354,9 +3542,9 @@ mod tests {
         let hurt = out
             .broadcast
             .iter()
-            .find(|p| packet_id(p).unwrap() == HurtAnimation::ID)
+            .find(|p| packet_id(p).unwrap() == hud_cb::DamageEvent::ID)
             .unwrap();
-        assert_eq!(HurtAnimation::decode(hurt).unwrap().entity_id, 1);
+        assert_eq!(hud_cb::DamageEvent::decode(hurt).unwrap().entity_id, 1);
         assert!((session.vitals().fall_distance - 0.0).abs() < 1.0e-6);
     }
 

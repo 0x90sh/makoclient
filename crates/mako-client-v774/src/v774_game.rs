@@ -2354,7 +2354,13 @@ impl Game {
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
-        if self.local.apply_event(&event, &mut self.outgoing) {
+        let slept = self.local.sleeping();
+        let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        if slept != self.local.sleeping() && !self.pause.is_open() && !self.death.screen_open() {
+            // The cursor is free for the "Leave Bed" button.
+            self.set_grab(slept);
+        }
+        if consumed {
             return;
         }
         match event {
@@ -4712,7 +4718,11 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             crate::v774_options::set_button_sprites(button_sprites);
+            self.death.set_score(self.local.score());
             self.death.draw(ui, self.local.hardcore(), cursor);
+            if self.local.sleeping() {
+                crate::v774_death::draw_bed(ui, cursor);
+            }
             self.advancements
                 .draw_toasts(ui, now, &self.assets.containers);
             self.advancements
@@ -6410,6 +6420,10 @@ impl Game {
         }
     }
 
+    fn leave_bed(&mut self) {
+        self.outgoing.extend(self.local.leave_bed());
+    }
+
     fn respawn_key(&mut self) {
         if let Some(command) = self.death.perform_respawn(self.local.hardcore()) {
             self.outgoing.push(Outgoing::Command(command));
@@ -6613,6 +6627,15 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.local.sleeping() && !self.grabbed && !self.pause.is_open() {
+                    if pressed && button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        if crate::v774_death::bed_button(size.0, size.1).contains(cursor) {
+                            self.leave_bed();
+                        }
+                    }
+                    return;
+                }
                 if self.death.screen_open() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -6739,7 +6762,9 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if pressed && code == KeyCode::Escape {
-                    if self.inventory_open {
+                    if self.local.sleeping() {
+                        self.leave_bed();
+                    } else if self.inventory_open {
                         if !self.creative.as_mut().is_some_and(Creative::stop_typing) {
                             self.close_inventory();
                             self.set_grab(true);

@@ -2,6 +2,7 @@ mod announce;
 mod chests;
 mod crafting;
 mod drops;
+mod environment;
 mod items;
 mod mob_path;
 mod mob_sounds;
@@ -16,6 +17,7 @@ mod special;
 mod tcp;
 mod terrain;
 mod vitals;
+mod weather;
 mod world;
 
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
