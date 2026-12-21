@@ -1822,9 +1822,12 @@ impl Player {
         mut dz: f64,
         world: &impl CollisionWorld,
     ) -> (f64, f64) {
-        let base = self.aabb();
-        let drop = -self.attributes.step_height - 0.01;
-        while dx != 0.0 && !has_collision(&base.offset(dx, drop, 0.0), world) {
+        // Only what is under the feet holds the player: a wall beside the body at foot level
+        // does not (`1.21.11-sneak-edge`).
+        let mut base = self.aabb();
+        base.max_y = base.min_y;
+        base.min_y -= self.attributes.step_height + 0.01;
+        while dx != 0.0 && !has_collision(&base.offset(dx, 0.0, 0.0), world) {
             if dx.abs() <= SNEAK_EDGE_STEP {
                 dx = 0.0;
             } else if dx > 0.0 {
@@ -1833,7 +1836,7 @@ impl Player {
                 dx += SNEAK_EDGE_STEP;
             }
         }
-        while dz != 0.0 && !has_collision(&base.offset(0.0, drop, dz), world) {
+        while dz != 0.0 && !has_collision(&base.offset(0.0, 0.0, dz), world) {
             if dz.abs() <= SNEAK_EDGE_STEP {
                 dz = 0.0;
             } else if dz > 0.0 {
@@ -1842,7 +1845,7 @@ impl Player {
                 dz += SNEAK_EDGE_STEP;
             }
         }
-        while dx != 0.0 && dz != 0.0 && !has_collision(&base.offset(dx, drop, dz), world) {
+        while dx != 0.0 && dz != 0.0 && !has_collision(&base.offset(dx, 0.0, dz), world) {
             dx = if dx.abs() <= SNEAK_EDGE_STEP {
                 0.0
             } else if dx > 0.0 {
