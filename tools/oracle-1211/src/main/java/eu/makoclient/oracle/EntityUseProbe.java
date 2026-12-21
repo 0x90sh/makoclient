@@ -10,6 +10,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -31,9 +33,12 @@ import net.minecraft.world.phys.Vec3;
  * swings, S: the server swings, N: none); F is a fail from Interact.
  */
 final class EntityUseProbe {
-	private static final String[] VARIANTS = {"adult", "baby", "tamed", "owned", "baby_tamed", "baby_owned",
-			"saddled", "baby_saddled", "tamed_saddled", "body", "owned_body", "tamed_body", "leashed", "hurt",
-			"tamed_hurt", "owned_hurt", "baby_hurt", "sheared", "brown"};
+	private static final String[] VARIANTS = {"adult", "baby", "tamed", "tame_other", "owned", "baby_tamed",
+			"baby_tame_other", "baby_owned", "saddled", "baby_saddled", "tamed_saddled", "body", "owned_body",
+			"tamed_body", "leashed", "leashed_other", "baby_leashed", "tamed_leashed", "owned_leashed",
+			"saddled_leashed", "hurt", "tamed_hurt", "tame_other_hurt", "owned_hurt", "baby_hurt", "sheared",
+			"brown", "ridden", "ridden_two", "saddled_ridden", "tamed_ridden", "chested", "tamed_chested",
+			"holding", "angry", "owned_angry", "lying", "weathered", "dancing", "no_pumpkin"};
 
 	private EntityUseProbe() {
 	}
@@ -52,6 +57,7 @@ final class EntityUseProbe {
 		stacks.add(named);
 
 		Map<String, Object> results = new LinkedHashMap<>();
+		Map<String, Object> states = new LinkedHashMap<>();
 		List<String> probed = new ArrayList<>();
 		ItemStack heldMain = player.getMainHandItem().copy();
 		ItemStack heldOff = player.getOffhandItem().copy();
@@ -67,9 +73,11 @@ final class EntityUseProbe {
 			}
 			probed.add(typeName);
 			for (String variant : VARIANTS) {
-				if (create(mc, type, variant) == null) {
+				Entity sample = create(mc, type, variant);
+				if (sample == null) {
 					continue;
 				}
+				states.put(typeName + "|" + variant, describe(sample, player));
 				for (boolean sneak : new boolean[] {false, true}) {
 					Map<String, String> main = new LinkedHashMap<>();
 					for (InteractionHand hand : InteractionHand.values()) {
@@ -79,7 +87,7 @@ final class EntityUseProbe {
 							if (entity == null) {
 								entity = create(mc, type, variant);
 							}
-							player.setShiftKeyDown(sneak);
+							sneak(player, sneak);
 							player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 							player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 							player.setItemInHand(hand, stacks.get(i).copy());
@@ -93,7 +101,7 @@ final class EntityUseProbe {
 						}
 						// The empty hand.
 						entity = create(mc, type, variant);
-						player.setShiftKeyDown(sneak);
+						sneak(player, sneak);
 						player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 						player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 						String code = probe(player, entity, hand);
@@ -117,7 +125,7 @@ final class EntityUseProbe {
 			}
 			System.out.println("[mako-oracle] entity use probe " + typeName + " done");
 		}
-		player.setShiftKeyDown(false);
+		sneak(player, false);
 		player.setItemInHand(InteractionHand.MAIN_HAND, heldMain);
 		player.setItemInHand(InteractionHand.OFF_HAND, heldOff);
 		Map<String, Object> out = new LinkedHashMap<>();
@@ -125,6 +133,7 @@ final class EntityUseProbe {
 		out.put("items", names.size());
 		out.put("types", String.join(" ", probed));
 		out.put("results", results);
+		out.put("states", states);
 		return out;
 	}
 
@@ -160,6 +169,9 @@ final class EntityUseProbe {
 		if (variant.contains("tamed") && !call(entity, "setTamed", true)) {
 			return null;
 		}
+		if (variant.contains("tame_other") && !call(entity, "setTame", true, false)) {
+			return null;
+		}
 		if (variant.contains("owned")) {
 			if (!call(entity, "setTame", true, false)) {
 				return null;
@@ -186,11 +198,53 @@ final class EntityUseProbe {
 			}
 			mob.setItemSlot(EquipmentSlot.BODY, stack(body));
 		}
-		if (variant.equals("leashed")) {
+		if (variant.contains("leashed")) {
 			if (!(entity instanceof Leashable leashable)) {
 				return null;
 			}
-			leashable.setLeashedTo(player, false);
+			Entity holder = player;
+			if (variant.equals("leashed_other")) {
+				holder = EntityType.ZOMBIE.create(mc.level, EntitySpawnReason.COMMAND);
+				holder.setId(1_900_000);
+				holder.setPos(player.getX(), player.getY(), player.getZ() + 3.0);
+			}
+			leashable.setLeashedTo(holder, false);
+		}
+		if (variant.contains("ridden")) {
+			int riders = variant.equals("ridden_two") ? 2 : 1;
+			for (int i = 0; i < riders; i++) {
+				Entity rider = EntityType.ZOMBIE.create(mc.level, EntitySpawnReason.COMMAND);
+				rider.setId(1_900_001 + i);
+				rider.startRiding(entity, true, false);
+			}
+			if (entity.getPassengers().size() != riders) {
+				return null;
+			}
+		}
+		if (variant.contains("chested") && !call(entity, "setChest", true)) {
+			return null;
+		}
+		if (variant.equals("holding")) {
+			if (!(entity instanceof Mob mob)) {
+				return null;
+			}
+			mob.setItemSlot(EquipmentSlot.MAINHAND, stack("apple"));
+		}
+		if (variant.contains("angry") && !call(entity, "setPersistentAngerEndTime", 1_000_000_000L)
+				&& !call(entity, "setRemainingPersistentAngerTime", 600)) {
+			return null;
+		}
+		if (variant.equals("lying") && !call(entity, "setOnBack", true)) {
+			return null;
+		}
+		if (variant.equals("weathered") && !callEnum(entity, "setWeatherState", "WEATHERED")) {
+			return null;
+		}
+		if (variant.equals("dancing") && !call(entity, "setDancing", true)) {
+			return null;
+		}
+		if (variant.equals("no_pumpkin") && !call(entity, "setPumpkin", false)) {
+			return null;
 		}
 		if (variant.contains("hurt")) {
 			if (!(entity instanceof LivingEntity living)) {
@@ -206,6 +260,43 @@ final class EntityUseProbe {
 		}
 		entity.refreshDimensions();
 		return entity;
+	}
+
+	private static void sneak(LocalPlayer player, boolean sneak) {
+		player.setShiftKeyDown(sneak);
+		player.input.keyPresses = new Input(false, false, false, false, false, sneak, false);
+		if (player.isSecondaryUseActive() != sneak) {
+			throw new IllegalStateException("cannot set the sneak key");
+		}
+	}
+
+	/** The synced entity data that differs from the defaults, the equipment and the passenger count. */
+	private static Map<String, Object> describe(Entity entity, LocalPlayer player) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		List<String> data = new ArrayList<>();
+		List<SynchedEntityData.DataValue<?>> values = entity.getEntityData().getNonDefaultValues();
+		if (values != null) {
+			for (SynchedEntityData.DataValue<?> value : values) {
+				data.add(value.id() + "=" + value.value().getClass().getSimpleName() + ":" + value.value());
+			}
+		}
+		out.put("data", data);
+		if (entity instanceof LivingEntity living) {
+			List<String> equipment = new ArrayList<>();
+			for (EquipmentSlot slot : EquipmentSlot.values()) {
+				if (!living.getItemBySlot(slot).isEmpty()) {
+					equipment.add(slot.getName() + "=" + BuiltInRegistries.ITEM.getKey(living.getItemBySlot(slot).getItem()).getPath());
+				}
+			}
+			out.put("equipment", equipment);
+			out.put("health", living.getHealth());
+			out.put("max_health", living.getMaxHealth());
+		}
+		out.put("passengers", entity.getPassengers().size());
+		if (entity instanceof Leashable leashable && leashable.getLeashHolder() != null) {
+			out.put("leash", leashable.getLeashHolder() == player ? "player" : "other");
+		}
+		return out;
 	}
 
 	private static ItemStack stack(String name) {
