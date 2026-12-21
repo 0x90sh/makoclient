@@ -227,6 +227,8 @@ pub struct Frame {
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
+    pub scrolls: Vec<i32>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
     /// opened it, which a scenario states with `harness_cursor`.
     pub cursor: Option<(f32, f32)>,
@@ -315,6 +317,8 @@ struct Timed {
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>)>,
+    /// `ui.scroll`: wheel notches for the open server screen.
+    scroll: Option<i32>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -861,6 +865,7 @@ impl Shots {
                     .and_then(glfw_key)
                     .map(|k| (k, None))
             };
+            let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -954,6 +959,7 @@ impl Shots {
                 || click.is_some()
                 || hover.is_some()
                 || key.is_some()
+                || scroll.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
@@ -964,6 +970,7 @@ impl Shots {
                     click_right,
                     hover,
                     key,
+                    scroll,
                     commands,
                     blocks,
                     block_events,
@@ -1448,6 +1455,9 @@ impl Shots {
             }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
+            }
+            if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
+                frame.scrolls.push(notches);
             }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {

@@ -291,6 +291,12 @@ struct DialogScreen {
     scroll: f32,
     icon: Rect,
     title_x: f32,
+    scrolls: bool,
+    content_h: f32,
+    applied: f32,
+    bar_x: f32,
+    start: f32,
+    bar_drag: Option<(f32, f32)>,
 }
 
 struct UrlPrompt {
@@ -488,6 +494,12 @@ impl DialogScreen {
             scroll: 0.0,
             icon: Rect::new(0.0, 0.0, 0.0, 0.0),
             title_x: 0.0,
+            scrolls: false,
+            content_h: 0.0,
+            applied: 0.0,
+            bar_x: 0.0,
+            start: FIT_TOP,
+            bar_drag: None,
         }
     }
 }
@@ -635,14 +647,25 @@ impl ServerScreens {
                 if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })))
     }
 
-    /// Mouse wheel over the Server Links list (a notch is half a row).
+    pub fn takes_wheel(&self) -> bool {
+        matches!(&self.screen, Some(Screen::Dialog(_)))
+    }
+
+    /// Mouse wheel over a dialog (a notch is half a row on the Server Links list).
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
+        if self.prompt.is_some() || self.info.is_some() {
+            return;
+        }
         if let Some(Screen::Dialog(stack)) = &mut self.screen
             && let Some(top) = stack.last_mut()
-            && matches!(top.dialog.kind, Kind::ServerLinks { .. })
         {
-            top.scroll -= notches as f32 * LINKS_ROW / 2.0;
-            place_links(top, size);
+            if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
+                top.scroll -= notches as f32 * LINKS_ROW / 2.0;
+                place_links(top, size);
+            } else {
+                top.scroll -= notches as f32 * WHEEL_STEP;
+                place_scroll(top);
+            }
         }
     }
 
@@ -902,6 +925,9 @@ impl ServerScreens {
                         .position(|n| Some(*n) == top.focus)
                         .map(|p| texts[(p + 1) % texts.len()])
                         .or_else(|| texts.first().copied());
+                    if let Some(index) = top.focus {
+                        reveal_input(top, index);
+                    }
                     return out;
                 }
                 if code == KeyCode::Escape && top.dialog.can_close_with_escape {
@@ -1016,9 +1042,31 @@ impl ServerScreens {
             return out;
         }
         top.focus = None;
+        if button == MouseButton::Left
+            && let Some(track) = bar_track(top)
+            && track.contains(cursor)
+        {
+            if let Some(thumb) = bar_thumb(top) {
+                let on_thumb = thumb.contains(cursor);
+                let grab = if on_thumb {
+                    cursor.1
+                } else {
+                    thumb.y + thumb.h / 2.0
+                };
+                top.bar_drag = Some((grab, top.scroll));
+                if !on_thumb {
+                    drag_bar(top, cursor.1);
+                }
+            }
+            return out;
+        }
+        let visible = content_visible(top, cursor);
         let mut action = None;
         let mut close_after = false;
         for (index, input) in top.inputs.iter_mut().enumerate() {
+            if !visible {
+                break;
+            }
             match input {
                 InputState::Text { rect, .. } if rect.contains(cursor) => {
                     top.focus = Some(index);
@@ -1047,8 +1095,14 @@ impl ServerScreens {
         if let Some(index) = top.dragging {
             set_range(top, index, cursor.0);
         }
-        let in_list = !matches!(top.dialog.kind, Kind::ServerLinks { .. })
-            || links_area(size).contains(cursor);
+        if let Some(index) = top.focus {
+            reveal_input(top, index);
+        }
+        let in_list = if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
+            links_area(size).contains(cursor)
+        } else {
+            visible || footer_kind(top)
+        };
         if button == MouseButton::Left {
             let hit = top
                 .buttons
@@ -1078,9 +1132,12 @@ impl ServerScreens {
     pub fn drag(&mut self, cursor: (f32, f32)) {
         if let Some(Screen::Dialog(stack)) = &mut self.screen
             && let Some(top) = stack.last_mut()
-            && let Some(index) = top.dragging
         {
-            set_range(top, index, cursor.0);
+            if top.bar_drag.is_some() {
+                drag_bar(top, cursor.1);
+            } else if let Some(index) = top.dragging {
+                set_range(top, index, cursor.0);
+            }
         }
     }
 
@@ -1089,6 +1146,7 @@ impl ServerScreens {
             && let Some(top) = stack.last_mut()
         {
             top.dragging = None;
+            top.bar_drag = None;
         }
     }
 
@@ -1574,7 +1632,151 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     if let Some(exit) = &mut d.exit {
         exit.rect = Rect::new(cx - exit.width / 2.0, footer_y, exit.width, BUTTON_H);
     }
+    let mut right = d
+        .body
+        .iter()
+        .map(|(_, width)| cx + width / 2.0)
+        .fold(cx, f32::max);
+    if !d.inputs.is_empty() {
+        right = right.max(cx + 100.0);
+    }
+    if !in_footer {
+        right = d
+            .buttons
+            .iter()
+            .map(|b| b.rect.x + b.rect.w)
+            .fold(right, f32::max);
+    }
+    d.bar_x = right + 4.0;
+    d.content_h = y - FIT_TOP;
+    d.scrolls = d.content_h > h - BOTTOM_SLACK - AREA_TOP;
+    d.start = (h - BOTTOM_SLACK - d.content_h).clamp(AREA_TOP, FIT_TOP);
+    d.applied = 0.0;
     d.laid_out = Some((w, h));
+    place_scroll(d);
+}
+
+/// Real 1.21.11 frames (oracle runs 50612411833 scenario 36 and 50908762194 scenarios 39 to 44,
+/// 427 x 240 GUI): the content starts at y 63; one that is too tall starts higher, with its end
+/// fixed at 217 (14 lines start at 63, 16 at 55, 18 at 37), and from 19 lines on it starts at
+/// y 33 and scrolls between the title (above y 33) and the footer (from y 207). The 217 is
+/// measured at 240 high only; the scaling with the window height is an estimate.
+const BOTTOM_SLACK: f32 = 23.0;
+const AREA_TOP: f32 = 33.0;
+const FIT_TOP: f32 = 63.0;
+const WHEEL_STEP: f32 = 10.0;
+const BAR_W: f32 = 6.0;
+
+fn dialog_area((w, h): (f32, f32)) -> Rect {
+    Rect::new(0.0, AREA_TOP, w, h - 2.0 * AREA_TOP)
+}
+
+fn scroll_max(d: &DialogScreen) -> f32 {
+    let Some(size) = d.laid_out else {
+        return 0.0;
+    };
+    if d.scrolls {
+        (d.content_h - dialog_area(size).h).max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn footer_kind(d: &DialogScreen) -> bool {
+    matches!(
+        d.dialog.kind,
+        Kind::Confirmation { .. } | Kind::Notice { .. }
+    )
+}
+
+/// Clamps the scroll and moves the content widgets to where it leaves them.
+fn place_scroll(d: &mut DialogScreen) {
+    d.scroll = d.scroll.clamp(0.0, scroll_max(d));
+    let target = d.start - FIT_TOP - d.scroll;
+    let dy = target - d.applied;
+    if dy == 0.0 {
+        return;
+    }
+    for y in &mut d.body_y {
+        *y += dy;
+    }
+    for input in &mut d.inputs {
+        match input {
+            InputState::Text { rect, .. }
+            | InputState::Bool { rect, .. }
+            | InputState::Choice { rect, .. }
+            | InputState::Range { rect, .. } => rect.y += dy,
+        }
+    }
+    if !footer_kind(d) {
+        for b in &mut d.buttons {
+            b.rect.y += dy;
+        }
+    }
+    d.applied = target;
+}
+
+fn bar_track(d: &DialogScreen) -> Option<Rect> {
+    let size = d.laid_out?;
+    (d.scrolls && scroll_max(d) > 0.0).then(|| {
+        let area = dialog_area(size);
+        Rect::new(d.bar_x, area.y, BAR_W, area.h)
+    })
+}
+
+fn bar_handle(d: &DialogScreen) -> f32 {
+    let track = bar_track(d).map_or(0.0, |r| r.h);
+    (track * track / d.content_h.max(1.0))
+        .floor()
+        .clamp(32.0, (track - 8.0).max(32.0))
+}
+
+fn bar_thumb(d: &DialogScreen) -> Option<Rect> {
+    let track = bar_track(d)?;
+    let handle = bar_handle(d);
+    let y = track.y + ((track.h - handle) * d.scroll / scroll_max(d)).floor();
+    Some(Rect::new(track.x, y, BAR_W, handle))
+}
+
+fn drag_bar(d: &mut DialogScreen, cursor_y: f32) {
+    let Some((start_y, start_scroll)) = d.bar_drag else {
+        return;
+    };
+    let Some(track) = bar_track(d) else {
+        return;
+    };
+    let room = (track.h - bar_handle(d)).max(1.0);
+    d.scroll = start_scroll + (cursor_y - start_y) * scroll_max(d) / room;
+    place_scroll(d);
+}
+
+/// Scrolls so that the span `top..bottom` (in current coordinates) is inside the visible area.
+fn reveal(d: &mut DialogScreen, top: f32, bottom: f32) {
+    let Some(size) = d.laid_out.filter(|_| d.scrolls) else {
+        return;
+    };
+    let area = dialog_area(size);
+    if top < area.y {
+        d.scroll -= area.y - top;
+    } else if bottom > area.y + area.h {
+        d.scroll += bottom - (area.y + area.h);
+    }
+    place_scroll(d);
+}
+
+fn reveal_input(d: &mut DialogScreen, index: usize) {
+    let Some(InputState::Text { rect, label, .. }) = d.inputs.get(index) else {
+        return;
+    };
+    let top = rect.y - 4.0 - label.len() as f32 * LINE;
+    let bottom = rect.y + rect.h;
+    reveal(d, top, bottom);
+}
+
+fn content_visible(d: &DialogScreen, cursor: (f32, f32)) -> bool {
+    !d.scrolls
+        || d.laid_out
+            .is_some_and(|size| dialog_area(size).contains(cursor))
 }
 
 /// The Server Links screen as the real 1.21.11 client lays it out (oracle pack server mode,
@@ -1724,6 +1926,8 @@ fn draw_dialog(
     if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
         ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     }
+    let area = d.laid_out.filter(|_| d.scrolls).map(dialog_area);
+    ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
     for (i, (lines, _)) in d.body.iter().enumerate() {
         for (row, line) in lines.iter().enumerate() {
             let lw = crate::v774_chat::spans_width(ui, line);
@@ -1760,7 +1964,13 @@ fn draw_dialog(
                 );
                 ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x000000), 0.0);
                 let text = edit.text();
-                ui.set_clip(Some((rect.x + 2.0, rect.y, rect.w - 4.0, rect.h)));
+                let field = Rect::new(rect.x + 2.0, rect.y, rect.w - 4.0, rect.h);
+                let field = area.map_or(field, |a| {
+                    let top = field.y.max(a.y);
+                    let bottom = (field.y + field.h).min(a.y + a.h);
+                    Rect::new(field.x, top, field.w, (bottom - top).max(0.0))
+                });
+                ui.set_clip(Some((field.x, field.y, field.w, field.h)));
                 ui.text(
                     rect.x + 4.0,
                     rect.y + 6.0,
@@ -1782,7 +1992,7 @@ fn draw_dialog(
                         rgb(0xe0e0e0),
                     );
                 }
-                ui.set_clip(None);
+                ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
             }
             (_, InputState::Bool { value, rect, label }) => {
                 ui.rect(
@@ -1846,12 +2056,37 @@ fn draw_dialog(
         }
     }
     let mut tip: Option<&Vec<Vec<FlatSpan>>> = None;
-    for b in d.buttons.iter().chain(d.exit.iter()) {
-        let hover = b.rect.contains(cursor);
+    let fixed = footer_kind(d);
+    let reach = area.is_none_or(|a| a.contains(cursor));
+    for (b, fixed) in d
+        .buttons
+        .iter()
+        .map(|b| (b, fixed))
+        .chain(d.exit.iter().map(|b| (b, true)))
+    {
+        if fixed {
+            ui.set_clip(None);
+        }
+        let hover = b.rect.contains(cursor) && (fixed || reach);
         draw_button(ui, b.rect, &b.label, !d.waiting, hover, WHITE);
         if hover && !b.tooltip.is_empty() {
             tip = Some(&b.tooltip);
         }
+    }
+    ui.set_clip(None);
+    if let Some(track) = bar_track(d)
+        && let Some(thumb) = bar_thumb(d)
+    {
+        ui.rect(track.x, track.y, track.w, track.h, rgb(0x000000), 0.0);
+        ui.rect(thumb.x, thumb.y, thumb.w, thumb.h, rgb(0x808080), 0.0);
+        ui.rect(
+            thumb.x,
+            thumb.y,
+            thumb.w - 1.0,
+            thumb.h - 1.0,
+            rgb(0xc0c0c0),
+            0.0,
+        );
     }
     if let Some(lines) = tip {
         draw_tooltip(ui, lines, cursor);
@@ -2543,5 +2778,331 @@ mod tests {
             .map(|b| format!("{b:02x}"))
             .collect();
         assert_eq!(hex, REAL_UPDATE_SIGN);
+    }
+
+    fn plain(text: &str) -> Nbt {
+        c(vec![("type", s("plain_message")), ("contents", s(text))])
+    }
+
+    fn custom(id: &str) -> Nbt {
+        c(vec![("type", s("custom")), ("id", s(id))])
+    }
+
+    fn tall_notice() -> Nbt {
+        c(vec![
+            ("type", s("notice")),
+            ("title", s("Tall")),
+            (
+                "body",
+                Nbt::List((0..20).map(|i| plain(&format!("Line {i}"))).collect()),
+            ),
+            ("action", c(vec![("label", s("OK"))])),
+        ])
+    }
+
+    fn many_actions(count: usize) -> Nbt {
+        c(vec![
+            ("type", s("multi_action")),
+            ("title", s("Many")),
+            (
+                "actions",
+                Nbt::List(
+                    (0..count)
+                        .map(|i| {
+                            c(vec![
+                                ("label", s(&format!("A{i}"))),
+                                ("action", custom(&format!("t:{i}"))),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            ("columns", Nbt::Int(1)),
+            ("exit_action", c(vec![("label", s("Close"))])),
+        ])
+    }
+
+    fn draw_sized(screens: &mut ServerScreens, size: (f32, f32)) {
+        let mut ui = Ui::new();
+        ui.begin((size.0 * 2.0) as u32, (size.1 * 2.0) as u32, 2.0);
+        screens.draw(
+            &mut ui,
+            (0.0, 0.0),
+            &lang(),
+            now(),
+            &ContainerTextures::empty(),
+        );
+    }
+
+    fn top_of(screens: &mut ServerScreens) -> &mut DialogScreen {
+        let Some(Screen::Dialog(stack)) = &mut screens.screen else {
+            panic!("no dialog")
+        };
+        stack.last_mut().unwrap()
+    }
+
+    #[test]
+    fn a_dialog_that_fits_does_not_scroll() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(3));
+        screens.scroll(-5, SIZE);
+        let top = top_of(&mut screens);
+        assert!(!top.scrolls);
+        assert_eq!(top.scroll, 0.0);
+        assert_eq!(top.buttons[0].rect.y, 63.0);
+        assert_eq!(top.buttons[1].rect.y, 85.0);
+        assert_eq!(top.exit.as_ref().unwrap().rect.y, 214.0);
+        assert!(bar_track(top).is_none());
+    }
+
+    fn notice_with_bodies(count: usize) -> Nbt {
+        c(vec![
+            ("type", s("notice")),
+            ("title", s("Bodies")),
+            (
+                "body",
+                Nbt::List((0..count).map(|i| plain(&format!("Line {i}"))).collect()),
+            ),
+            ("action", c(vec![("label", s("OK"))])),
+        ])
+    }
+
+    #[test]
+    fn a_dialog_a_little_too_tall_starts_higher_without_scrolling() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(5));
+        assert_eq!(top_of(&mut screens).body_y[0], 67.0);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(6));
+        let top = top_of(&mut screens);
+        assert!(!top.scrolls);
+        assert_eq!(top.body_y[0], 59.0);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(6));
+        screens.scroll(-5, SIZE);
+        assert_eq!(top_of(&mut screens).body_y[0], 59.0);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &notice_with_bodies(7));
+        let top = top_of(&mut screens);
+        assert!(top.scrolls);
+        assert_eq!(top.body_y[0], 37.0);
+    }
+
+    #[test]
+    fn a_tall_dialog_keeps_its_footer_inside_the_window() {
+        for size in [(427.0, 240.0), (320.0, 240.0)] {
+            let mut screens = ServerScreens::new();
+            open(&mut screens, &tall_notice());
+            draw_sized(&mut screens, size);
+            let top = top_of(&mut screens);
+            assert!(top.scrolls);
+            let ok = top.buttons[0].rect;
+            assert_eq!(ok.y, size.1 - 26.0);
+            assert!(ok.x >= 0.0 && ok.x + ok.w <= size.0);
+            assert!(ok.y + ok.h <= size.1);
+            let track = bar_track(top).unwrap();
+            assert_eq!((track.y, track.h), (33.0, size.1 - 66.0));
+            assert!(track.x + track.w <= size.0);
+            assert_eq!(top.body_y[0], 37.0);
+        }
+    }
+
+    #[test]
+    fn the_wheel_stops_at_both_ends() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        screens.scroll(1, SIZE);
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+        screens.scroll(-1, SIZE);
+        assert_eq!(top_of(&mut screens).scroll, WHEEL_STEP);
+        screens.scroll(-1000, SIZE);
+        let top = top_of(&mut screens);
+        let max = scroll_max(top);
+        assert!(max > 0.0);
+        assert_eq!(top.scroll, max);
+        assert_eq!(top.content_h - dialog_area(SIZE).h, max);
+        assert!(top.body_y[19] + LINE <= 207.0);
+        screens.scroll(1000, SIZE);
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+    }
+
+    #[test]
+    fn a_hidden_button_cannot_be_clicked_and_a_scrolled_one_is() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(14));
+        let top = top_of(&mut screens);
+        assert!(top.scrolls);
+        let x = top.buttons[0].rect.x + 5.0;
+        top.scroll = 10.0;
+        place_scroll(top);
+        assert_eq!(top.buttons[0].rect.y, 23.0);
+        let out = screens.press(MouseButton::Left, (x, 28.0), SIZE, &lang(), now());
+        assert!(out.send.is_empty());
+        let out = screens.press(MouseButton::Left, (x, 40.0), SIZE, &lang(), now());
+        assert_eq!(
+            out.send,
+            vec![ScreenSend::Custom(CustomClickAction {
+                id: "t:0".into(),
+                payload: None,
+            })]
+        );
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(14));
+        let top = top_of(&mut screens);
+        top.scroll = 66.0;
+        place_scroll(top);
+        assert_eq!(top.buttons[3].rect.y, 33.0);
+        let x = top.buttons[3].rect.x + 5.0;
+        let out = screens.press(MouseButton::Left, (x, 40.0), SIZE, &lang(), now());
+        assert_eq!(
+            out.send,
+            vec![ScreenSend::Custom(CustomClickAction {
+                id: "t:3".into(),
+                payload: None,
+            })]
+        );
+    }
+
+    #[test]
+    fn the_footer_button_works_while_the_content_is_scrolled() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &many_actions(14));
+        screens.scroll(-1000, SIZE);
+        let exit = top_of(&mut screens).exit.as_ref().unwrap().rect;
+        assert_eq!(exit.y, 214.0);
+        let out = screens.press(
+            MouseButton::Left,
+            (exit.x + 5.0, exit.y + 5.0),
+            SIZE,
+            &lang(),
+            now(),
+        );
+        assert!(out.closed);
+    }
+
+    #[test]
+    fn dragging_the_bar_moves_the_content_and_stops_at_the_ends() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        let top = top_of(&mut screens);
+        let thumb = bar_thumb(top).unwrap();
+        let track = bar_track(top).unwrap();
+        assert_eq!(thumb.y, track.y);
+        let at = (thumb.x + 2.0, thumb.y + 5.0);
+        screens.press(MouseButton::Left, at, SIZE, &lang(), now());
+        screens.drag((at.0, at.1 + 1000.0));
+        let top = top_of(&mut screens);
+        assert_eq!(top.scroll, scroll_max(top));
+        let thumb = bar_thumb(top).unwrap();
+        assert_eq!(thumb.y + thumb.h, track.y + track.h);
+        screens.drag((at.0, at.1 - 1000.0));
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+        screens.release();
+        assert!(top_of(&mut screens).bar_drag.is_none());
+    }
+
+    #[test]
+    fn a_resize_clamps_the_scroll() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        screens.scroll(-1000, SIZE);
+        let small = top_of(&mut screens).scroll;
+        draw_sized(&mut screens, (427.0, 400.0));
+        let top = top_of(&mut screens);
+        assert!(top.scroll <= scroll_max(top));
+        assert!(top.scroll < small);
+        draw_sized(&mut screens, (427.0, 2000.0));
+        let top = top_of(&mut screens);
+        assert!(!top.scrolls);
+        assert_eq!(top.scroll, 0.0);
+        assert_eq!(top.body_y[0], 67.0);
+    }
+
+    #[test]
+    fn a_new_dialog_starts_at_the_top() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tall_notice());
+        screens.scroll(-1000, SIZE);
+        assert!(top_of(&mut screens).scroll > 0.0);
+        open(&mut screens, &tall_notice());
+        assert_eq!(top_of(&mut screens).scroll, 0.0);
+    }
+
+    #[test]
+    fn tab_scrolls_the_focused_text_field_into_view() {
+        let mut inputs = Vec::new();
+        for i in 0..8 {
+            inputs.push(c(vec![
+                ("type", s("text")),
+                ("key", s(&format!("k{i}"))),
+                ("label", s("Field")),
+            ]));
+        }
+        let tag = c(vec![
+            ("type", s("multi_action")),
+            ("title", s("Form")),
+            ("inputs", Nbt::List(inputs)),
+            ("actions", Nbt::List(vec![c(vec![("label", s("Go"))])])),
+        ]);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tag);
+        assert!(top_of(&mut screens).scrolls);
+        for _ in 0..8 {
+            screens.key(KeyCode::Tab, None, false, false, &lang(), now());
+        }
+        let top = top_of(&mut screens);
+        assert_eq!(top.focus, Some(7));
+        let InputState::Text { rect, .. } = &top.inputs[7] else {
+            panic!("not a text input")
+        };
+        let area = dialog_area(SIZE);
+        assert!(rect.y >= area.y && rect.y + rect.h <= area.y + area.h);
+        assert!(top.scroll > 0.0);
+        screens.key(KeyCode::Tab, None, false, false, &lang(), now());
+        let top = top_of(&mut screens);
+        assert_eq!(top.focus, Some(0));
+        assert_eq!(top.scroll, 0.0);
+    }
+
+    #[test]
+    fn a_scrolled_check_box_still_toggles() {
+        let mut inputs = Vec::new();
+        for i in 0..9 {
+            inputs.push(c(vec![
+                ("type", s("boolean")),
+                ("key", s(&format!("b{i}"))),
+                ("label", s("Box")),
+            ]));
+        }
+        let tag = c(vec![
+            ("type", s("notice")),
+            ("title", s("Checks")),
+            ("inputs", Nbt::List(inputs)),
+            ("action", c(vec![("label", s("OK"))])),
+        ]);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tag);
+        screens.scroll(-1000, SIZE);
+        let top = top_of(&mut screens);
+        let InputState::Bool { rect, .. } = top.inputs[8] else {
+            panic!("not a check box")
+        };
+        assert!(rect.y + rect.h <= 207.0);
+        screens.press(
+            MouseButton::Left,
+            (rect.x + 3.0, rect.y + 3.0),
+            SIZE,
+            &lang(),
+            now(),
+        );
+        let top = top_of(&mut screens);
+        assert!(matches!(
+            top.inputs[8],
+            InputState::Bool { value: true, .. }
+        ));
+        assert!(matches!(
+            top.inputs[0],
+            InputState::Bool { value: false, .. }
+        ));
     }
 }
