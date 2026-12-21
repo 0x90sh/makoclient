@@ -18,7 +18,8 @@ use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    AcknowledgeBlockChange, HurtAnimation, OpenScreen, SetEntityMotion,
+    AcknowledgeBlockChange, AttributeModifier, EntityAttribute, HurtAnimation, OpenScreen,
+    SetEntityMotion, UpdateAttributes,
 };
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
@@ -26,6 +27,8 @@ use mako_protocol::v774::entities::serverbound::{
 };
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::metadata::{EntityDataValue, MetadataEntry};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
@@ -111,6 +114,14 @@ const LOADOUT_ITEMS: [&str; 9] = [
 const STARTING_LOADOUT_COUNT: i32 = 64;
 const CRAFTING_TABLE: &str = "crafting_table";
 const CRAFTING_TITLE: &str = "Crafting";
+
+const FREEZE_TICKS: i32 = 140;
+const FREEZE_DAMAGE_PERIOD: u64 = 40;
+const FROZEN_TICKS_INDEX: u8 = 7;
+/// The 1.21.11 registry ids of the `movement_speed` attribute and the `freeze` damage type, as
+/// in the real server's packets.
+const MOVEMENT_SPEED_ATTRIBUTE: i32 = 22;
+const DAMAGE_FREEZE: i32 = 17;
 
 #[derive(Debug, Error)]
 pub enum SessionError {
@@ -271,6 +282,8 @@ pub struct Session {
     world_age: i64,
     time_of_day: i64,
     ticks: u64,
+    /// Ticks spent freezing in powder snow, 0 to 140 (entity data 7).
+    frozen: i32,
     digging: Option<(BlockPos, u64)>,
     rng: Rng,
 }
@@ -367,6 +380,7 @@ impl Session {
             world_age: 0,
             time_of_day: 1000,
             ticks: 0,
+            frozen: 0,
             digging: None,
             rng: Rng::new(0),
         }
@@ -618,6 +632,102 @@ impl Session {
         }
         let change = self.vitals.tick();
         self.send_vitals_change(change, None, out)
+    }
+
+    /// One tick of freezing, after [`Self::tick`]: the counter rises in powder snow and drains
+    /// by 2 outside it, slows the walk through the movement speed attribute, and hurts every 40
+    /// ticks once full. Any piece of leather armour keeps it at 0. Counter, modifier and damage
+    /// packets are the real server's (`1.21.11-freeze-edge`).
+    pub fn tick_freezing(
+        &mut self,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if self.phase != Phase::Play || self.vitals.dead {
+            return Ok(());
+        }
+        let frozen = if !self.wears_leather() && self.touches_powder_snow(world) {
+            (self.frozen + 1).min(FREEZE_TICKS)
+        } else {
+            (self.frozen - 2).max(0)
+        };
+        if frozen != self.frozen {
+            self.frozen = frozen;
+            self.send_frozen(out)?;
+        }
+        if frozen == FREEZE_TICKS
+            && self.ticks.is_multiple_of(FREEZE_DAMAGE_PERIOD)
+            && self.vulnerable()
+        {
+            let event = hud_cb::DamageEvent {
+                entity_id: self.entity_id,
+                source_type_id: DAMAGE_FREEZE,
+                source_cause_id: None,
+                source_direct_id: None,
+                source_position: None,
+            };
+            self.take_damage(1.0, Some(event), Some(super::vitals::HURT_MOTION), out)?;
+        }
+        Ok(())
+    }
+
+    fn send_frozen(&self, out: &mut Output) -> Result<(), SessionError> {
+        out.send(&SetEntityData {
+            entity_id: self.entity_id,
+            entries: vec![MetadataEntry {
+                index: FROZEN_TICKS_INDEX,
+                value: EntityDataValue::Int(self.frozen),
+            }],
+        })?;
+        let modifiers = (self.frozen > 0)
+            .then(|| AttributeModifier {
+                id: "minecraft:powder_snow".into(),
+                amount: f64::from(-0.05f32 * (self.frozen as f32 / FREEZE_TICKS as f32)),
+                operation: 0,
+            })
+            .into_iter()
+            .collect();
+        out.send(&UpdateAttributes {
+            entity_id: self.entity_id,
+            attributes: vec![EntityAttribute {
+                id: MOVEMENT_SPEED_ATTRIBUTE,
+                base: f64::from(0.1f32),
+                modifiers,
+            }],
+        })
+    }
+
+    fn wears_leather(&self) -> bool {
+        self.inventory.player_slots[5..9].iter().any(|slot| {
+            !slot.is_empty()
+                && u16::try_from(slot.item_id)
+                    .ok()
+                    .and_then(|id| self.config.items.name(id))
+                    .is_some_and(|name| {
+                        name.trim_start_matches("minecraft:")
+                            .starts_with("leather_")
+                    })
+        })
+    }
+
+    /// Whether the body (0.6 wide, 1.8 tall) is inside a powder snow block.
+    fn touches_powder_snow(&self, world: &mut ServerWorld) -> bool {
+        const EPS: f64 = 1.0e-5;
+        let [x, y, z] = self.position;
+        let span = |low: f64, high: f64| (low + EPS).floor() as i32..=(high - EPS).floor() as i32;
+        for by in span(y, y + 1.8) {
+            for bz in span(z - 0.3, z + 0.3) {
+                for bx in span(x - 0.3, x + 0.3) {
+                    let name = world
+                        .block(bx, by, bz)
+                        .and_then(|state| self.config.blocks.block_name(state));
+                    if name == Some("minecraft:powder_snow") {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     pub fn handle(
@@ -1172,6 +1282,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
+        self.frozen = 0;
         self.xp_total = 0;
         self.position = world.spawn_point();
         self.yaw = 0.0;
@@ -3358,6 +3469,48 @@ mod tests {
             .unwrap();
         assert_eq!(HurtAnimation::decode(hurt).unwrap().entity_id, 1);
         assert!((session.vitals().fall_distance - 0.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn powder_snow_freezes_slows_and_hurts() {
+        let (mut session, mut world, _) = survival();
+        let snow = session
+            .config
+            .blocks
+            .default_state("minecraft:powder_snow")
+            .unwrap();
+        assert!(world.set_block(0, -60, 0, snow));
+        let mut out = Output::default();
+        for _ in 0..200 {
+            session.tick(&mut out).unwrap();
+            session.tick_freezing(&mut world, &mut out).unwrap();
+        }
+        assert_eq!(session.frozen, FREEZE_TICKS);
+        // Full from tick 140; damage on ticks 160 and 200.
+        assert_eq!(session.vitals().health, 18.0);
+        let slow = out
+            .own
+            .iter()
+            .rfind(|p| packet_id(p).unwrap() == UpdateAttributes::ID)
+            .map(|p| UpdateAttributes::decode(p).unwrap())
+            .unwrap();
+        assert_eq!(
+            slow.attributes[0].modifiers[0].amount.to_bits(),
+            0xbfa9_9999_a000_0000
+        );
+        assert!(world.set_block(0, -60, 0, 0));
+        let mut out = Output::default();
+        for _ in 0..70 {
+            session.tick_freezing(&mut world, &mut out).unwrap();
+        }
+        assert_eq!(session.frozen, 0);
+        let last = out
+            .own
+            .iter()
+            .rfind(|p| packet_id(p).unwrap() == UpdateAttributes::ID)
+            .map(|p| UpdateAttributes::decode(p).unwrap())
+            .unwrap();
+        assert!(last.attributes[0].modifiers.is_empty());
     }
 
     #[test]

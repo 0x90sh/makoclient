@@ -983,7 +983,12 @@ impl State {
         let mut drops = Vec::new();
         for (id, peer) in &mut self.peers {
             let mut out = Output::default();
-            if peer.session.tick(&mut out).is_err() {
+            if peer.session.tick(&mut out).is_err()
+                || peer
+                    .session
+                    .tick_freezing(&mut self.world, &mut out)
+                    .is_err()
+            {
                 continue;
             }
             if !out.own.is_empty() {
