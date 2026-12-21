@@ -4121,6 +4121,13 @@ impl Game {
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
                 && !table_open(&self.world.inventory);
+            let creative_model = self
+                .creative
+                .as_ref()
+                .filter(|_| self.inventory_open)
+                .and_then(|creative| {
+                    creative.player_model((width as f32 / scale, height as f32 / scale))
+                });
             #[allow(unused_mut)]
             let mut preview_uuid = own_uuid;
             #[cfg(feature = "dev")]
@@ -4144,6 +4151,16 @@ impl Game {
                     ),
                     scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
                 })
+            } else if let Some(model) = creative_model {
+                let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+                Some(PreviewPlace {
+                    at: model.feet,
+                    look: (
+                        (model.look.0 - mouse.0).round(),
+                        (model.look.1 - mouse.1).round(),
+                    ),
+                    scale: model.scale,
+                })
             } else if !self.inventory_open {
                 self.mod_hud
                     .doll_view(self.local.pitch())
@@ -4155,6 +4172,20 @@ impl Game {
             } else {
                 None
             };
+            // The model holds the selected item, which needs its texture cell like a mob's.
+            let held = place
+                .and_then(|_| {
+                    let menu = 36 + usize::from(self.world.inventory.held_slot).min(8);
+                    self.world.inventory.player_slots.get(menu)
+                })
+                .filter(|stack| !stack.is_empty())
+                .and_then(|stack| self.world.item_name(stack.item_id));
+            if let Some(name) = held {
+                self.entities.item_icon_origin(name, &mut |name| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                });
+            }
             refresh_player_preview(
                 PreviewInput {
                     place,
