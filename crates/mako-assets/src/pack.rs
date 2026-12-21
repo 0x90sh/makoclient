@@ -32,6 +32,7 @@ enum Source {
 struct PackFiles {
     source: Source,
     names: HashSet<String>,
+    size: u64,
 }
 
 #[derive(Clone)]
@@ -139,6 +140,7 @@ impl ResourcePack {
                 PackFiles {
                     source: Source::Folder(root),
                     names,
+                    size: 0,
                 },
             )
         } else if is_zip(path) {
@@ -152,6 +154,14 @@ impl ResourcePack {
             Err(Error::InvalidResourcePack(
                 "expected a ZIP archive or folder",
             ))
+        }
+    }
+
+    /// The size of the ZIP archive held in memory; 0 for a folder.
+    pub fn archive_size(&self) -> u64 {
+        match self.files.source {
+            Source::Zip(_) => self.files.size,
+            Source::Folder(_) => 0,
         }
     }
 
@@ -178,6 +188,7 @@ impl ResourcePack {
             PackFiles {
                 source: Source::Zip(Mutex::new(archive)),
                 names,
+                size,
             },
         )
     }

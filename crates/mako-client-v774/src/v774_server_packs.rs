@@ -61,14 +61,16 @@ pub struct PlayPacks {
 impl PlayPacks {
     /// Continues from the packs the configuration state accepted, if any.
     pub fn new(mut flow: Flow) -> Self {
-        flow.enter_play();
+        let steps = flow.enter_play();
         let (sender, done) = channel();
-        Self {
+        let mut packs = Self {
             flow,
             done,
             sender,
             cancelled: Arc::new(AtomicBool::new(false)),
-        }
+        };
+        packs.run(steps);
+        packs
     }
 
     pub fn push(&mut self, offer: Offer) -> PackEffects {
@@ -119,7 +121,10 @@ impl PlayPacks {
                 Step::Ask(offer) => effects.ask = Some(offer),
                 Step::Download(offer) => {
                     let sender = self.sender.clone();
-                    let cancelled = self.cancelled.clone();
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    self.cancelled = cancelled.clone();
+                    let failed = self.sender.clone();
+                    let uuid = offer.uuid;
                     let spawned = std::thread::Builder::new()
                         .name("v774-resource-pack".into())
                         .spawn(move || {
@@ -128,11 +133,16 @@ impl PlayPacks {
                         });
                     if let Err(error) = spawned {
                         log::warn!("cannot start the resource pack download: {error}");
+                        let _ = failed.send((uuid, Err(error.to_string())));
                     }
                 }
                 Step::Reload => effects.reload = true,
                 Step::Disconnect(reason) => effects.disconnect = Some(reason),
             }
+        }
+        if self.flow.download_abandoned() {
+            self.cancelled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
         }
         effects
     }
@@ -178,6 +188,7 @@ struct ConfigState {
     flow: Flow,
     replies: Option<PackReplies>,
     disconnect: Option<String>,
+    cancelled: Arc<AtomicBool>,
 }
 
 /// Configuration-state handling of server packs; see the module comment.
@@ -200,6 +211,7 @@ impl ConfigPacks {
                 flow: Flow::new(),
                 replies: None,
                 disconnect: None,
+                cancelled: Arc::new(AtomicBool::new(false)),
             })),
         }
     }
@@ -222,15 +234,24 @@ impl ConfigPacks {
                 Step::Ask(offer) => self.ask(offer),
                 Step::Download(offer) => {
                     let this = self.clone();
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    self.state
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .cancelled = cancelled.clone();
+                    let uuid = offer.uuid;
                     let spawned = std::thread::Builder::new()
                         .name("v774-config-pack".into())
                         .spawn(move || {
-                            let result = fetch(&offer, &AtomicBool::new(false));
+                            let result = fetch(&offer, &cancelled);
                             let steps = this.with_flow(|flow| flow.downloaded(offer.uuid, result));
                             this.run(steps);
                         });
                     if let Err(error) = spawned {
                         log::warn!("cannot start the resource pack download: {error}");
+                        let steps =
+                            self.with_flow(|flow| flow.downloaded(uuid, Err(error.to_string())));
+                        self.run(steps);
                     }
                 }
                 Step::Reload => {
@@ -252,6 +273,12 @@ impl ConfigPacks {
                         .disconnect = Some(reason);
                 }
             }
+        }
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.flow.download_abandoned() {
+            state
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
