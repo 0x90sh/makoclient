@@ -1,0 +1,60 @@
+{
+ "name": "33_dialog_one_input",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:notice",
+    "title": "Name",
+    "body": {
+     "type": "minecraft:plain_message",
+     "contents": "Type it."
+    },
+    "inputs": [
+     {
+      "type": "minecraft:text",
+      "key": "n",
+      "label": "Your name",
+      "initial": "Alex",
+      "max_length": 20
+     }
+    ],
+    "action": {
+     "label": "OK"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:notice\",title:\"Name\",body:{type:\"minecraft:plain_message\",contents:\"Type it.\"},inputs:[{type:\"minecraft:text\",key:\"n\",label:\"Your name\",initial:\"Alex\",max_length:20}],action:{label:\"OK\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

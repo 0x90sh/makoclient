@@ -1,0 +1,54 @@
+{
+ "name": "screen_dialog_confirm",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:confirmation",
+    "title": "Leave the lobby?",
+    "body": {
+     "type": "minecraft:plain_message",
+     "contents": "You can come back any time."
+    },
+    "yes": {
+     "label": "Leave"
+    },
+    "no": {
+     "label": "Stay"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:confirmation\",title:\"Leave the lobby?\",body:{type:\"minecraft:plain_message\",contents:\"You can come back any time.\"},yes:{label:\"Leave\"},no:{label:\"Stay\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "confirm"
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "name": "credits_prompt",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "credits"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 0,
+    "y": 101
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "attribution_prompt"
+  }
+ ]
+}

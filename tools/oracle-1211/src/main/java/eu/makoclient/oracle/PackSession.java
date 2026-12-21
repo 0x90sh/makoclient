@@ -19,6 +19,7 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -203,7 +204,9 @@ final class PackSession {
 			switch (action) {
 				case "open" -> openScreen(mc, (String) step.get("screen"));
 				case "press" -> pressText(mc.screen, (String) step.get("text"));
+				case "type" -> typeText(mc.screen, (String) step.get("text"));
 				case "hover" -> hoverText(mc, (String) step.get("text"));
+				case "scroll_field" -> setScrollField(mc.screen, ((Number) step.get("value")).doubleValue());
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
@@ -308,6 +311,34 @@ final class PackSession {
 			}
 		}
 		throw new IllegalStateException("no button with text " + text);
+	}
+
+	/** Sets the number field named "scroll" of the open screen (the credits roll's position) and logs the fields. */
+	private static void setScrollField(Screen screen, double value) throws Exception {
+		StringBuilder names = new StringBuilder();
+		for (Field field : screen.getClass().getDeclaredFields()) {
+			names.append(field.getType().getSimpleName()).append(' ').append(field.getName()).append(", ");
+		}
+		log("fields of " + screen.getClass().getName() + ": " + names);
+		Field field = screen.getClass().getDeclaredField("scroll");
+		field.setAccessible(true);
+		if (field.getType() == float.class) {
+			field.setFloat(screen, (float) value);
+		} else {
+			field.setDouble(screen, value);
+		}
+	}
+
+	/** Types into the first text box of the screen (the pack search box). */
+	private static void typeText(Screen screen, String text) throws Exception {
+		for (AbstractWidget widget : widgets(screen)) {
+			if (widget instanceof EditBox box) {
+				box.setFocused(true);
+				box.insertText(text);
+				return;
+			}
+		}
+		throw new IllegalStateException("no text box on the screen");
 	}
 
 	/** Logs and stores the screen's class, title, Component fields and widgets with their text and rectangle. */

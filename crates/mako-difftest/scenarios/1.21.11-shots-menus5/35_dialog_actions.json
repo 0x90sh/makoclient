@@ -1,0 +1,69 @@
+{
+ "name": "35_dialog_actions",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:multi_action",
+    "title": "Actions",
+    "body": {
+     "type": "minecraft:plain_message",
+     "contents": "Choose."
+    },
+    "actions": [
+     {
+      "label": "One"
+     },
+     {
+      "label": "Two"
+     },
+     {
+      "label": "Three"
+     },
+     {
+      "label": "Four"
+     },
+     {
+      "label": "Five"
+     }
+    ],
+    "columns": 2,
+    "exit_action": {
+     "label": "Close"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:multi_action\",title:\"Actions\",body:{type:\"minecraft:plain_message\",contents:\"Choose.\"},actions:[{label:\"One\"},{label:\"Two\"},{label:\"Three\"},{label:\"Four\"},{label:\"Five\"}],columns:2,exit_action:{label:\"Close\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

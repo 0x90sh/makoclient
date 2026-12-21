@@ -256,6 +256,16 @@ final class Scenario {
 		Boolean trade;
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
+		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
+		@SerializedName("award_stats")
+		List<StatAward> awardStats;
+	}
+
+	/** kind: mined, crafted, used, broken, picked_up, dropped (items and blocks), killed, killed_by (entity types). */
+	static final class StatAward {
+		String kind;
+		String id;
+		int count = 1;
 	}
 
 	static final class BlockEventSpec {

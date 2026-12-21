@@ -1,0 +1,70 @@
+{
+ "name": "chat_default",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options": {},
+ "events": [
+  {
+   "tick": 12,
+   "commands": [
+    "tellraw @a {\"text\": \"Chat line 1\"}",
+    "tellraw @a {\"text\": \"Chat line 2\"}",
+    "tellraw @a {\"text\": \"Chat line 3\"}",
+    "tellraw @a {\"text\": \"Chat line 4\"}",
+    "tellraw @a {\"text\": \"Chat line 5\"}",
+    "tellraw @a {\"text\": \"Chat line 6\"}",
+    "tellraw @a {\"text\": \"Chat line 7\"}",
+    "tellraw @a {\"text\": \"Chat line 8\"}",
+    "tellraw @a {\"text\": \"Chat line 9\"}",
+    "tellraw @a {\"text\": \"Chat line 10\"}",
+    "tellraw @a {\"text\": \"Chat line 11\"}",
+    "tellraw @a {\"text\": \"Chat line 12\"}",
+    "tellraw @a {\"text\": \"Chat line 13\"}",
+    "tellraw @a {\"text\": \"Chat line 14\"}",
+    "tellraw @a {\"text\": \"Chat line 15\"}",
+    "tellraw @a {\"text\": \"Chat line 16\"}",
+    "tellraw @a {\"text\": \"Chat line 17\"}",
+    "tellraw @a {\"text\": \"Chat line 18\"}",
+    "tellraw @a {\"text\": \"A long line of chat that has to wrap around when the chat is narrow, with enough words to need three rows at half width: alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "base"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "closed"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "open",
+   "chat": true
+  }
+ ]
+}

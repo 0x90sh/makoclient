@@ -1,0 +1,58 @@
+{
+ "name": "38_dialog_list",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:dialog_list",
+    "title": "Pick a dialog",
+    "dialogs": [
+     {
+      "type": "minecraft:notice",
+      "title": "A"
+     },
+     {
+      "type": "minecraft:notice",
+      "title": "B"
+     }
+    ],
+    "columns": 1,
+    "exit_action": {
+     "label": "Back"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:dialog_list\",title:\"Pick a dialog\",dialogs:[{type:\"minecraft:notice\",title:\"A\"},{type:\"minecraft:notice\",title:\"B\"}],columns:1,exit_action:{label:\"Back\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

@@ -1,0 +1,86 @@
+{
+ "name": "34_dialog_checks",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:notice",
+    "title": "Checks",
+    "inputs": [
+     {
+      "type": "minecraft:boolean",
+      "key": "a",
+      "label": "First",
+      "initial": true
+     },
+     {
+      "type": "minecraft:boolean",
+      "key": "b",
+      "label": "Second",
+      "initial": false
+     },
+     {
+      "type": "minecraft:single_option",
+      "key": "c",
+      "label": "Pick",
+      "options": [
+       {
+        "id": "x",
+        "display": "Ex",
+        "initial": true
+       },
+       {
+        "id": "y",
+        "display": "Why"
+       }
+      ]
+     },
+     {
+      "type": "minecraft:number_range",
+      "key": "n",
+      "label": "Amount",
+      "start": 0.0,
+      "end": 10.0,
+      "initial": 4.0,
+      "step": 1.0
+     }
+    ],
+    "action": {
+     "label": "OK"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:notice\",title:\"Checks\",inputs:[{type:\"minecraft:boolean\",key:\"a\",label:\"First\",initial:true},{type:\"minecraft:boolean\",key:\"b\",label:\"Second\",initial:false},{type:\"minecraft:single_option\",key:\"c\",label:\"Pick\",options:[{id:\"x\",display:\"Ex\",initial:true},{id:\"y\",display:\"Why\"}]},{type:\"minecraft:number_range\",key:\"n\",label:\"Amount\",start:0.0f,end:10.0f,initial:4.0f,step:1.0f}],action:{label:\"OK\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}
