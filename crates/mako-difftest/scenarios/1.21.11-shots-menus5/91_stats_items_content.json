@@ -1,0 +1,133 @@
+{
+ "name": "91_stats_items_content",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "award_stats": [
+    {
+     "kind": "mined",
+     "id": "minecraft:stone",
+     "count": 12
+    },
+    {
+     "kind": "mined",
+     "id": "minecraft:dirt",
+     "count": 7
+    },
+    {
+     "kind": "crafted",
+     "id": "minecraft:crafting_table",
+     "count": 1
+    },
+    {
+     "kind": "crafted",
+     "id": "minecraft:stick",
+     "count": 4
+    },
+    {
+     "kind": "used",
+     "id": "minecraft:wooden_pickaxe",
+     "count": 20
+    },
+    {
+     "kind": "picked_up",
+     "id": "minecraft:cobblestone",
+     "count": 12
+    },
+    {
+     "kind": "dropped",
+     "id": "minecraft:dirt",
+     "count": 2
+    },
+    {
+     "kind": "broken",
+     "id": "minecraft:wooden_pickaxe",
+     "count": 1
+    },
+    {
+     "kind": "killed",
+     "id": "minecraft:zombie",
+     "count": 3
+    },
+    {
+     "kind": "killed",
+     "id": "minecraft:pig",
+     "count": 2
+    },
+    {
+     "kind": "killed_by",
+     "id": "minecraft:zombie",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  },
+  {
+   "tick": 20,
+   "harness_statistics": true
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "key": 258,
+    "ctrl": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "general"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "tab"
+  }
+ ]
+}
