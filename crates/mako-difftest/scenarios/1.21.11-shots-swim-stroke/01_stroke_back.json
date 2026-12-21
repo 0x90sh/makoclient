@@ -1,0 +1,170 @@
+{
+ "name": "01_stroke_back",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_hold_player": true,
+ "swim": true,
+ "fall": true,
+ "camera_pos": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    9,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    9,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    6,
+    43
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    9,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    44
+   ],
+   "to": [
+    4,
+    9,
+    44
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w00"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w01"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w02"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w03"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w04"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w05"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w06"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w07"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w08"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w09"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w10"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR",
+   "f5": 1,
+   "screenshot": "w11"
+  }
+ ]
+}
