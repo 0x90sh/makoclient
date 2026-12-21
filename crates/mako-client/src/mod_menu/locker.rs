@@ -74,6 +74,18 @@ pub(super) fn count(tab: usize) -> usize {
     }
 }
 
+/// How many items of a kind the player can wear.
+fn owned_count(tab: usize) -> usize {
+    if tab == 0 {
+        let owned =
+            |choice: &&CapeChoice| **choice != CapeChoice::NONE && cosmetics::unlocked(**choice);
+        items(0).iter().filter(owned).count()
+    } else {
+        let hats = crate::model_cosmetics::items();
+        hats.iter().filter(|hat| hat_unlocked(&hat.item)).count()
+    }
+}
+
 fn items(tab: usize) -> Arc<[CapeChoice]> {
     match tab {
         0 => CapeChoice::visible(),
@@ -315,8 +327,8 @@ impl ModMenu {
         } else if !open {
             let locked = item.map_or_else(|| Arc::<str>::from(""), |item| item.locked.clone());
             (locked, alpha(muted, 0.8))
-        } else if let Some(item) = item {
-            (item.hint.clone(), alpha(muted, 0.8))
+        } else if item.is_some() {
+            (Arc::<str>::from("Owned"), alpha(muted, 0.8))
         } else {
             (Arc::<str>::from("Wear no hat"), alpha(muted, 0.8))
         };
@@ -422,11 +434,11 @@ impl ModMenu {
         } else {
             self.cape_thumb(ui, spec.choice, thumb);
         }
-        if !spec.open {
+        if !spec.open && spec.pill.is_none() {
             lock_icon(
                 ui,
-                (well.x + well.w - 5.0, well.y + 5.5),
-                1.5,
+                (well.x + well.w - 8.0, well.y + 8.0),
+                2.4,
                 rgba(0xffffff, 0.7),
             );
         }
@@ -506,7 +518,7 @@ impl ModMenu {
             category_icon(ui, kind, (row.x + 9.0, row.y + row.h / 2.0), 4.6, color);
             let ty = row.y + (row.h - ui.line_height(5.8)) / 2.0;
             ui.text(row.x + 18.0, ty, label, 5.8, Weight::SemiBold, color);
-            let number = count(i).saturating_sub(1).to_string();
+            let number = owned_count(i).to_string();
             let w = ui.text_width(&number, 4.8, Weight::Regular);
             let ny = row.y + (row.h - ui.line_height(4.8)) / 2.0;
             ui.text(

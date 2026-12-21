@@ -753,6 +753,8 @@ enum Hit {
     StoreSearchClear,
     StoreSort,
     StoreBuy(usize),
+    StoreBuyCancel,
+    StoreAll,
     FilterChip(usize),
     PreviewZoom(i8),
     PreviewReset,
@@ -896,6 +898,8 @@ impl Hit {
                 | Self::StoreSearchClear
                 | Self::StoreSort
                 | Self::StoreBuy(_)
+                | Self::StoreBuyCancel
+                | Self::StoreAll
                 | Self::PreviewZoom(_)
                 | Self::PreviewReset
                 | Self::ClaimSend
@@ -1135,7 +1139,8 @@ pub struct ModMenu {
     store_query: String,
     store_field: StoreField,
     store_trail: Vec<(StoreView, f32)>,
-    store_confirm: Option<usize>,
+    /// The item whose price the player was asked to confirm, and when.
+    store_confirm: Option<(usize, Instant)>,
     avatar_slots: Vec<(Arc<str>, u16)>,
     player_name: String,
     player_skin: Option<u16>,
@@ -3938,6 +3943,8 @@ impl ModMenu {
                 self.store_back();
             }
             Hit::StoreBuy(i) => self.buy_store_item(i),
+            Hit::StoreBuyCancel => self.cancel_store_buy(),
+            Hit::StoreAll => self.enter_store(StoreView::Explore),
             Hit::PreviewZoom(step) => {
                 self.store_zoom = (self.store_zoom + f32::from(step) * 0.2).clamp(0.6, 1.8);
             }
@@ -4457,10 +4464,11 @@ impl ModMenu {
         };
         let mut x = left + PAD;
         if !sidebar {
-            let (_, brand_h) = brand::lockup_size(ui, BRAND_SIZE, true);
+            let (client_w, brand_h) = brand::lockup_size(ui, BRAND_SIZE, true);
             let at = (x, p.y + (HEADER_H - brand_h) / 2.0);
             x += if self.page == Page::Store {
-                brand::lockup_store(ui, at, BRAND_SIZE, self.palette.brand)
+                // As wide as the other name, so the tabs stay in place between the pages.
+                brand::lockup_store(ui, at, BRAND_SIZE, self.palette.brand).max(client_w)
             } else {
                 brand::lockup(ui, at, BRAND_SIZE, true, self.palette.brand)
             } + 16.0;
@@ -5162,7 +5170,7 @@ impl ModMenu {
             LABEL.centered(ui, button, "Wait", self.palette.muted);
         } else {
             let main = !self.shop_frame() || !self.claim.is_empty();
-            self.button(ui, button, Hit::ClaimSend, "Claim", main);
+            self.button(ui, button, Hit::ClaimSend, "Redeem", main);
         }
         let (text, color) = match &state {
             Claim::Idle => ("", self.palette.muted),
