@@ -305,7 +305,12 @@ mod tests {
         let fx = fixture();
         let boxes = shape(&fx, 4);
         assert_eq!(boxes.len(), 1);
-        let [min, max] = boxes[0];
+        let [mut min, mut max] = boxes[0];
+        // At the origin the seed is zero, which shifts a flower a quarter block north-west.
+        for axis in [0, 2] {
+            min[axis] += 0.25;
+            max[axis] += 0.25;
+        }
         assert!(min[0] > 0.1 && min[0] < 0.3 && max[0] > 0.7 && max[0] < 0.9);
         assert!(min[2] > 0.1 && min[2] < 0.3 && max[2] > 0.7 && max[2] < 0.9);
         assert_eq!((min[1], max[1]), (0.0, 1.0));
