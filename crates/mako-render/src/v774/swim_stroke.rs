@@ -6,7 +6,7 @@ pub(super) const STROKE_PERIOD: f32 = 26.0;
 /// The walk position at which the descent of the arms (the 0.06 knot) starts, read from the real
 /// frames of a player who starts swimming from rest (see the checklist; another recording of a
 /// player who started 22 ticks later gives 17 units, so the offset is only known to about 5).
-pub(super) const PHASE_ORIGIN: f32 = 3.5;
+pub(super) const PHASE_ORIGIN: f32 = 6.5;
 pub(super) const KICK_RATE: f32 = 1.0 / 3.0;
 pub(super) const KICK_SWING: f32 = 0.3;
 
