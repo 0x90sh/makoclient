@@ -20,7 +20,9 @@ configuration, "script" events sent "at" milliseconds after the player position,
 run time in milliseconds. An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
 {"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
-{"kind": "disconnect", "text"}. The same file drives the oracle (PackSession), whose "steps"
+{"kind": "disconnect", "text"}, {"kind": "chunk"} (the empty chunk at 0,0) or
+{"kind": "respawn", "keep": mask}. "no_chunk", "no_wait_event", "y", "game_mode" change the join, and
+"all_frames" keeps the client's movement and tick packets. The same file drives the oracle (PackSession), whose "steps"
 (tick since the world appeared; open, press, probe, shot) are ignored here.
 """
 import argparse
@@ -250,6 +252,17 @@ def empty_chunk(x, z):
     return frame(0x2C, body)
 
 
+def position_frame(y):
+    return frame(0x46, varint(1) + struct.pack(">dddddd", 0.5, y, 0.5, 0, 0, 0) + struct.pack(">ff", 0.0, 0.0) + struct.pack(">i", 0))
+
+
+def respawn_frames(event, dimension_index):
+    """Respawn into the overworld with a data-kept mask, then the teleport and the wait event."""
+    body = varint(dimension_index) + string("minecraft:overworld") + struct.pack(">q", 0)
+    body += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63) + bytes([event.get("keep", 0)])
+    return frame(0x50, body) + position_frame(event.get("y", 4.0)) + frame(0x26, bytes([13]) + struct.pack(">f", 0.0))
+
+
 def join_play(sock, scenario, join_path, url, sha1, log, t0):
     """Configuration (registries replayed from a recorded real join) and the start of play."""
     traffic = json.load(open(join_path))["traffic"]
@@ -263,7 +276,7 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
         return int((time.monotonic() - t0) * 1000)
 
     def note(packet_id, data, state):
-        if state == "play" and packet_id in NOISE:
+        if state == "play" and packet_id in NOISE and not scenario.get("all_frames"):
             return
         log["frames"].append({"ms": ms(), "state": state, "id": packet_id, "hex": data.hex()})
         if state == "config" and packet_id == 0x06 and len(data) >= 17 or state == "play" and packet_id == 0x30:
@@ -313,17 +326,19 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
     login = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     login += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
     login += varint(dimension_index) + string("minecraft:overworld") + struct.pack(">q", 0)
-    login += struct.pack(">bBBB", 0, 255, 0, 0) + b"\x00" + varint(0) + varint(63)
+    login += struct.pack(">bBBB", scenario.get("game_mode", 0), 255, 0, 0) + b"\x00" + varint(0) + varint(63)
     # The Login packet ends with the server's enforces-secure-chat flag (default on).
     login += b"\x01" if scenario.get("enforce_secure_chat", True) else b"\x00"
     sock.sendall(frame(0x30, login))
-    sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
+    if not scenario.get("no_wait_event"):
+        sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
     sock.sendall(frame(0x5C, varint(0) + varint(0)))
-    sock.sendall(frame(0x0C))
-    sock.sendall(empty_chunk(0, 0))
-    sock.sendall(frame(0x0B, varint(1)))
-    position = varint(1) + struct.pack(">dddddd", 0.5, 4.0, 0.5, 0, 0, 0) + struct.pack(">ff", 0.0, 0.0) + struct.pack(">i", 0)
-    sock.sendall(frame(0x46, position))
+    if not scenario.get("no_chunk"):
+        sock.sendall(frame(0x0C))
+        sock.sendall(empty_chunk(0, 0))
+        sock.sendall(frame(0x0B, varint(1)))
+    sock.sendall(position_frame(scenario.get("y", 4.0)))
+    log["dimension_index"] = dimension_index
     return t0, note
 
 
@@ -341,7 +356,12 @@ def run_play_scenario(sock, scenario, url, sha1, join_path):
             now_ms = int((time.monotonic() - t0) * 1000)
             while script and script[0]["at"] <= now_ms:
                 event = script.pop(0)
-                packet = event_frame(event, True, url, sha1)
+                if event["kind"] == "chunk":
+                    packet = frame(0x0C) + empty_chunk(0, 0) + frame(0x0B, varint(1))
+                elif event["kind"] == "respawn":
+                    packet = respawn_frames(event, log["dimension_index"])
+                else:
+                    packet = event_frame(event, True, url, sha1)
                 sock.sendall(packet)
                 log["sent"].append({"ms": now_ms, "kind": event["kind"]})
             if time.monotonic() - last_keepalive > 10:
