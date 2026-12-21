@@ -468,9 +468,11 @@ pig|1|-|C beetroot carrot potato|P saddle
 pig|8|C|N beetroot carrot lead potato spawn_egg
 pig|40000|-|C shears
 pig|80000|C|N spawn_egg
+pig|9|P|C beetroot carrot name_tag+name potato shears|N lead spawn_egg
 pig|48|P|C name_tag+name|N beetroot carrot lead potato spawn_egg
 pig|8001|-|C saddle|N beetroot carrot potato
 pig|10008|P|C name_tag+name|N beetroot carrot lead potato spawn_egg
+pig|10009|-|C beetroot carrot potato
 pig|90008|C|N spawn_egg
 piglin|0|P|C gold_ingot name_tag+name|N lead spawn_egg
 piglin|1|-|P gold_ingot
@@ -628,9 +630,11 @@ strider|1|-|C warped_fungus|P saddle
 strider|8|C|N lead spawn_egg warped_fungus
 strider|40000|-|C shears
 strider|80000|C|N spawn_egg
+strider|9|P|C name_tag+name shears warped_fungus|N lead spawn_egg
 strider|48|P|C name_tag+name|N lead spawn_egg warped_fungus
 strider|8001|-|C saddle|N warped_fungus
 strider|10008|P|C name_tag+name|N lead spawn_egg warped_fungus
+strider|10009|-|C warped_fungus
 strider|90008|C|N spawn_egg
 tadpole|0|P|C name_tag+name slime_ball water_bucket|N lead spawn_egg
 tadpole|8|-|C shears

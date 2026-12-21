@@ -916,7 +916,7 @@ state camel|400 {"data":["9=Float:32.0"],"equipment":["mainhand=apple"],"health"
 camel|400|N|C name_tag+name saddle
 state camel|2000 {"data":["6=Pose:SLEEPING","9=Float:32.0","14=Optional:Optional[BlockPos{x=0, y=4, z=2}]"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|2000|N|C name_tag+name saddle
-state camel|4000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-23"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
+state camel|4000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-42"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|4000|N|C name_tag+name saddle
 state camel|8000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|8000|N|C name_tag+name saddle
@@ -930,6 +930,8 @@ state camel|80000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"leash":
 camel|80000|C|N spawn_egg
 state camel|3 {"data":["9=Float:32.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|3|N|C name_tag+name
+state camel|9 {"data":["9=Float:32.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
+camel|9|N|C name_tag+name shears
 state camel|a {"data":["9=Float:32.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
 camel|a|N|C name_tag+name shears
 state camel|21 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":32.0,"passengers":0}
@@ -962,7 +964,7 @@ state camel|10400 {"data":["9=Float:32.0"],"equipment":["mainhand=apple"],"healt
 camel|10400|C|N lead spawn_egg
 state camel|12000 {"data":["6=Pose:SLEEPING","9=Float:32.0","14=Optional:Optional[BlockPos{x=0, y=4, z=2}]"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|12000|C|N lead spawn_egg
-state camel|14000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-23"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
+state camel|14000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-42"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|14000|C|N lead spawn_egg
 state camel|18000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|18000|C|N lead spawn_egg
@@ -984,6 +986,8 @@ state camel|a0000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"leash":
 camel|a0000|C|N spawn_egg
 state camel|10003 {"data":["9=Float:32.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel|10003|N|C name_tag+name
+state camel|10009 {"data":["9=Float:32.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
+camel|10009|N|C name_tag+name
 state camel|1000a {"data":["9=Float:32.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
 camel|1000a|C|N lead spawn_egg
 state camel|10021 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":32.0,"passengers":0}
@@ -1028,7 +1032,7 @@ state camel_husk|400 {"data":["9=Float:32.0"],"equipment":["mainhand=apple"],"he
 camel_husk|400|N|C name_tag+name saddle
 state camel_husk|2000 {"data":["6=Pose:SLEEPING","9=Float:32.0","14=Optional:Optional[BlockPos{x=0, y=4, z=2}]"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|2000|N|C name_tag+name saddle
-state camel_husk|4000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-23"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
+state camel_husk|4000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-42"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|4000|N|C name_tag+name saddle
 state camel_husk|8000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|8000|N|C name_tag+name saddle
@@ -1042,6 +1046,8 @@ state camel_husk|80000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"le
 camel_husk|80000|C|N spawn_egg
 state camel_husk|3 {"data":["9=Float:32.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|3|N|C name_tag+name
+state camel_husk|9 {"data":["9=Float:32.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
+camel_husk|9|N|C name_tag+name shears
 state camel_husk|a {"data":["9=Float:32.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|a|N|C name_tag+name shears
 state camel_husk|21 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":32.0,"passengers":0}
@@ -1074,7 +1080,7 @@ state camel_husk|10400 {"data":["9=Float:32.0"],"equipment":["mainhand=apple"],"
 camel_husk|10400|C|N lead spawn_egg
 state camel_husk|12000 {"data":["6=Pose:SLEEPING","9=Float:32.0","14=Optional:Optional[BlockPos{x=0, y=4, z=2}]"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|12000|C|N lead spawn_egg
-state camel_husk|14000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-23"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
+state camel_husk|14000 {"data":["6=Pose:SITTING","9=Float:32.0","19=Long:-42"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|14000|C|N lead spawn_egg
 state camel_husk|18000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|18000|C|N lead spawn_egg
@@ -1096,6 +1102,8 @@ state camel_husk|a0000 {"data":["9=Float:32.0"],"equipment":[],"health":32.0,"le
 camel_husk|a0000|C|N spawn_egg
 state camel_husk|10003 {"data":["9=Float:32.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|10003|N|C name_tag+name
+state camel_husk|10009 {"data":["9=Float:32.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
+camel_husk|10009|N|C name_tag+name
 state camel_husk|1000a {"data":["9=Float:32.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":32.0,"max_health":32.0,"passengers":0}
 camel_husk|1000a|C|N lead spawn_egg
 state camel_husk|10021 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":32.0,"passengers":0}
@@ -1154,7 +1162,7 @@ state cat|80000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"p
 cat|80000|C|N spawn_egg
 state cat|3 {"data":["9=Float:10.0","16=Boolean:true","17=Byte:4"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|3|P|C cod name_tag+name salmon|N lead spawn_egg
-state cat|6 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
+state cat|6 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|6|C|N cod lead salmon spawn_egg
 state cat|9 {"data":["9=Float:10.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":10.0,"max_health":10.0,"passengers":0}
 cat|9|P|C cod name_tag+name salmon shears|N lead spawn_egg
@@ -1202,15 +1210,15 @@ state cat|90000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"p
 cat|90000|C|N spawn_egg
 state cat|a0000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
 cat|a0000|C|N spawn_egg
-state cat|7 {"data":["9=Float:10.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
+state cat|7 {"data":["9=Float:10.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|7|C|N lead spawn_egg
-state cat|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":10.0,"passengers":0}
+state cat|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":10.0,"passengers":0}
 cat|26|C|N lead spawn_egg
-state cat|8006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
+state cat|8006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|8006|C|N cod lead salmon spawn_egg
 state cat|10003 {"data":["9=Float:10.0","16=Boolean:true","17=Byte:4"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|10003|P|C cod name_tag+name salmon|N lead spawn_egg
-state cat|10006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
+state cat|10006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|10006|C|N cod lead salmon spawn_egg
 state cat|10009 {"data":["9=Float:10.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":10.0,"max_health":10.0,"passengers":0}
 cat|10009|P|C cod name_tag+name salmon|N lead spawn_egg
@@ -1226,7 +1234,7 @@ state cat|18001 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"max_healt
 cat|18001|P|C cod name_tag+name salmon|N lead spawn_egg
 state cat|18008 {"data":["9=Float:10.0"],"equipment":["saddle=saddle"],"health":10.0,"max_health":10.0,"passengers":0}
 cat|18008|P|C cod name_tag+name salmon|N lead spawn_egg
-state cat|80006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
+state cat|80006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
 cat|80006|C|N spawn_egg
 state cat|90001 {"data":["9=Float:10.0","16=Boolean:true"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
 cat|90001|C|N spawn_egg
@@ -1236,13 +1244,13 @@ state cat|98000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"p
 cat|98000|C|N spawn_egg
 state cat|b0000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
 cat|b0000|C|N spawn_egg
-state cat|10007 {"data":["9=Float:10.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
+state cat|10007 {"data":["9=Float:10.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|10007|C|N lead spawn_egg
-state cat|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":10.0,"passengers":0}
+state cat|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":10.0,"passengers":0}
 cat|10026|C|N lead spawn_egg
-state cat|18006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
+state cat|18006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"max_health":10.0,"passengers":0}
 cat|18006|C|N cod lead salmon spawn_egg
-state cat|90006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
+state cat|90006 {"data":["9=Float:10.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
 cat|90006|C|N spawn_egg
 state cave_spider|0 {"data":["9=Float:12.0"],"equipment":[],"health":12.0,"max_health":12.0,"passengers":0}
 cave_spider|0|P|C name_tag+name|N lead spawn_egg
@@ -2070,8 +2078,6 @@ state donkey|80000 {"data":["9=Float:53.0"],"equipment":[],"health":53.0,"leash"
 donkey|80000|C|N spawn_egg
 state donkey|3 {"data":["9=Float:53.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":53.0,"max_health":53.0,"passengers":0}
 donkey|3|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
-state donkey|a {"data":["9=Float:53.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":53.0,"max_health":53.0,"passengers":0}
-donkey|a|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
 state donkey|21 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
 donkey|21|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat|P empty empty_off
 state donkey|22 {"data":["17=Byte:2"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
@@ -2114,8 +2120,6 @@ state donkey|a0000 {"data":["9=Float:53.0"],"equipment":[],"health":53.0,"leash"
 donkey|a0000|C|N spawn_egg
 state donkey|10003 {"data":["9=Float:53.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":53.0,"max_health":53.0,"passengers":0}
 donkey|10003|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
-state donkey|1000a {"data":["9=Float:53.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":53.0,"max_health":53.0,"passengers":0}
-donkey|1000a|C|N lead spawn_egg
 state donkey|10021 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
 donkey|10021|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat|P empty empty_off
 state donkey|10022 {"data":["17=Byte:2"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
@@ -4262,8 +4266,6 @@ state mule|80000 {"data":["9=Float:53.0"],"equipment":[],"health":53.0,"leash":"
 mule|80000|C|N spawn_egg
 state mule|3 {"data":["9=Float:53.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":53.0,"max_health":53.0,"passengers":0}
 mule|3|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
-state mule|a {"data":["9=Float:53.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":53.0,"max_health":53.0,"passengers":0}
-mule|a|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
 state mule|21 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
 mule|21|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat|P empty empty_off
 state mule|22 {"data":["17=Byte:2"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
@@ -4306,8 +4308,6 @@ state mule|a0000 {"data":["9=Float:53.0"],"equipment":[],"health":53.0,"leash":"
 mule|a0000|C|N spawn_egg
 state mule|10003 {"data":["9=Float:53.0","16=Boolean:true","17=Byte:2"],"equipment":[],"health":53.0,"max_health":53.0,"passengers":0}
 mule|10003|P|C chest name_tag+name|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat
-state mule|1000a {"data":["9=Float:53.0","17=Byte:2"],"equipment":["saddle=saddle"],"health":53.0,"max_health":53.0,"passengers":0}
-mule|1000a|C|N lead spawn_egg
 state mule|10021 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
 mule|10021|C|N apple carrot enchanted_golden_apple golden_apple golden_carrot hay_block lead spawn_egg sugar wheat|P empty empty_off
 state mule|10022 {"data":["17=Byte:2"],"equipment":[],"health":1.0,"max_health":53.0,"passengers":0}
@@ -4358,7 +4358,7 @@ state nautilus|80000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leas
 nautilus|80000|C|N spawn_egg
 state nautilus|3 {"data":["9=Float:15.0","16=Boolean:true","17=Byte:4"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|3|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
-state nautilus|6 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|6 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|6|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
 state nautilus|21 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 nautilus|21|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
@@ -4398,17 +4398,17 @@ state nautilus|90000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leas
 nautilus|90000|C|N spawn_egg
 state nautilus|a0000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 nautilus|a0000|C|N spawn_egg
-state nautilus|7 {"data":["9=Float:15.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|7 {"data":["9=Float:15.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|7|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
-state nautilus|16 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|16 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|16|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
-state nautilus|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
+state nautilus|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 nautilus|26|C|N lead spawn_egg
-state nautilus|8006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|8006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|8006|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
 state nautilus|10003 {"data":["9=Float:15.0","16=Boolean:true","17=Byte:4"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|10003|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
-state nautilus|10006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|10006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|10006|C|N lead spawn_egg
 state nautilus|10021 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 nautilus|10021|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
@@ -4418,7 +4418,7 @@ state nautilus|100c0 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"max_
 nautilus|100c0|P|C name_tag+name|N lead pufferfish pufferfish_bucket spawn_egg
 state nautilus|18001 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|18001|P|C name_tag+name|N lead pufferfish pufferfish_bucket spawn_egg
-state nautilus|80006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
+state nautilus|80006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 nautilus|80006|C|N spawn_egg
 state nautilus|90001 {"data":["9=Float:15.0","16=Boolean:true"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 nautilus|90001|C|N spawn_egg
@@ -4426,15 +4426,15 @@ state nautilus|98000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leas
 nautilus|98000|C|N spawn_egg
 state nautilus|b0000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 nautilus|b0000|C|N spawn_egg
-state nautilus|10007 {"data":["9=Float:15.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|10007 {"data":["9=Float:15.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|10007|P|C cod cod_bucket cooked_cod cooked_salmon name_tag+name pufferfish pufferfish_bucket salmon salmon_bucket tropical_fish tropical_fish_bucket|N lead spawn_egg
-state nautilus|10016 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|10016 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|10016|C|N lead spawn_egg
-state nautilus|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
+state nautilus|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 nautilus|10026|C|N lead spawn_egg
-state nautilus|18006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state nautilus|18006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 nautilus|18006|C|N lead spawn_egg
-state nautilus|90006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
+state nautilus|90006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 nautilus|90006|C|N spawn_egg
 state oak_boat|0 {"data":[],"passengers":0}
 oak_boat|0|C|N lead
@@ -4886,7 +4886,7 @@ state parrot|40000 {"data":["9=Float:6.0"],"equipment":[],"health":6.0,"leash":"
 parrot|40000|P|C beetroot_seeds cookie melon_seeds name_tag+name pitcher_pod pumpkin_seeds shears torchflower_seeds wheat_seeds|N lead spawn_egg
 state parrot|80000 {"data":["9=Float:6.0"],"equipment":[],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
 parrot|80000|C|N spawn_egg
-state parrot|6 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
+state parrot|6 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
 parrot|6|P|C cookie name_tag+name|N lead spawn_egg
 state parrot|22 {"data":["17=Byte:4"],"equipment":[],"health":1.0,"max_health":6.0,"passengers":0}
 parrot|22|P|C cookie name_tag+name|N lead spawn_egg
@@ -4926,11 +4926,11 @@ state parrot|90000 {"data":["9=Float:6.0"],"equipment":[],"health":6.0,"leash":"
 parrot|90000|C|N spawn_egg
 state parrot|a0000 {"data":["9=Float:6.0"],"equipment":[],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
 parrot|a0000|C|N spawn_egg
-state parrot|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":6.0,"passengers":0}
+state parrot|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":6.0,"passengers":0}
 parrot|26|P|C cookie name_tag+name|N lead spawn_egg
-state parrot|8006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
+state parrot|8006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
 parrot|8006|P|C cookie name_tag+name|N lead spawn_egg
-state parrot|10006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
+state parrot|10006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
 parrot|10006|P|C cookie name_tag+name|N lead spawn_egg
 state parrot|10022 {"data":["17=Byte:4"],"equipment":[],"health":1.0,"max_health":6.0,"passengers":0}
 parrot|10022|P|C cookie name_tag+name|N lead spawn_egg
@@ -4942,7 +4942,7 @@ state parrot|18001 {"data":["9=Float:6.0"],"equipment":[],"health":6.0,"max_heal
 parrot|18001|P|C beetroot_seeds cookie melon_seeds name_tag+name pitcher_pod pumpkin_seeds torchflower_seeds wheat_seeds|N lead spawn_egg
 state parrot|18008 {"data":["9=Float:6.0"],"equipment":["saddle=saddle"],"health":6.0,"max_health":6.0,"passengers":0}
 parrot|18008|P|C beetroot_seeds cookie melon_seeds name_tag+name pitcher_pod pumpkin_seeds torchflower_seeds wheat_seeds|N lead spawn_egg
-state parrot|80006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
+state parrot|80006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
 parrot|80006|C|N spawn_egg
 state parrot|90008 {"data":["9=Float:6.0"],"equipment":["saddle=saddle"],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
 parrot|90008|C|N spawn_egg
@@ -4950,11 +4950,11 @@ state parrot|98000 {"data":["9=Float:6.0"],"equipment":[],"health":6.0,"leash":"
 parrot|98000|C|N spawn_egg
 state parrot|b0000 {"data":["9=Float:6.0"],"equipment":[],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
 parrot|b0000|C|N spawn_egg
-state parrot|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":6.0,"passengers":0}
+state parrot|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":6.0,"passengers":0}
 parrot|10026|P|C cookie name_tag+name|N lead spawn_egg
-state parrot|18006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
+state parrot|18006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":6.0,"max_health":6.0,"passengers":0}
 parrot|18006|P|C cookie name_tag+name|N lead spawn_egg
-state parrot|90006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
+state parrot|90006 {"data":["9=Float:6.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":6.0,"leash":"player","max_health":6.0,"passengers":0}
 parrot|90006|C|N spawn_egg
 state phantom|0 {"data":["9=Float:20.0"],"equipment":[],"health":20.0,"max_health":20.0,"passengers":0}
 phantom|0|P|C name_tag+name|N lead spawn_egg
@@ -5048,6 +5048,8 @@ state pig|40000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"o
 pig|40000|P|C name_tag+name saddle shears|N beetroot carrot lead potato spawn_egg
 state pig|80000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
 pig|80000|C|N spawn_egg
+state pig|9 {"data":["9=Float:10.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":10.0,"max_health":10.0,"passengers":0}
+pig|9|P|C beetroot carrot name_tag+name potato shears|N lead spawn_egg
 state pig|21 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":10.0,"passengers":0}
 pig|21|P|C beetroot carrot name_tag+name potato|N lead spawn_egg
 state pig|48 {"data":["9=Float:10.0"],"equipment":["saddle=saddle"],"health":10.0,"max_health":10.0,"passengers":1}
@@ -5086,6 +5088,8 @@ state pig|90000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"p
 pig|90000|C|N spawn_egg
 state pig|a0000 {"data":["9=Float:10.0"],"equipment":[],"health":10.0,"leash":"player","max_health":10.0,"passengers":0}
 pig|a0000|C|N spawn_egg
+state pig|10009 {"data":["9=Float:10.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":10.0,"max_health":10.0,"passengers":0}
+pig|10009|P|C beetroot carrot name_tag+name potato|N lead spawn_egg
 state pig|10021 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":10.0,"passengers":0}
 pig|10021|P|C beetroot carrot name_tag+name potato|N lead spawn_egg
 state pig|10048 {"data":["9=Float:10.0"],"equipment":["saddle=saddle"],"health":10.0,"max_health":10.0,"passengers":1}
@@ -6696,6 +6700,8 @@ state strider|40000 {"data":["9=Float:20.0"],"equipment":[],"health":20.0,"leash
 strider|40000|P|C name_tag+name saddle shears|N lead spawn_egg warped_fungus
 state strider|80000 {"data":["9=Float:20.0"],"equipment":[],"health":20.0,"leash":"player","max_health":20.0,"passengers":0}
 strider|80000|C|N spawn_egg
+state strider|9 {"data":["9=Float:20.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":20.0,"max_health":20.0,"passengers":0}
+strider|9|P|C name_tag+name shears warped_fungus|N lead spawn_egg
 state strider|21 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":20.0,"passengers":0}
 strider|21|P|C name_tag+name warped_fungus|N lead spawn_egg
 state strider|48 {"data":["9=Float:20.0"],"equipment":["saddle=saddle"],"health":20.0,"max_health":20.0,"passengers":1}
@@ -6734,6 +6740,8 @@ state strider|90000 {"data":["9=Float:20.0"],"equipment":[],"health":20.0,"leash
 strider|90000|C|N spawn_egg
 state strider|a0000 {"data":["9=Float:20.0"],"equipment":[],"health":20.0,"leash":"player","max_health":20.0,"passengers":0}
 strider|a0000|C|N spawn_egg
+state strider|10009 {"data":["9=Float:20.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":20.0,"max_health":20.0,"passengers":0}
+strider|10009|P|C name_tag+name warped_fungus|N lead spawn_egg
 state strider|10021 {"data":["16=Boolean:true"],"equipment":[],"health":1.0,"max_health":20.0,"passengers":0}
 strider|10021|P|C name_tag+name warped_fungus|N lead spawn_egg
 state strider|10048 {"data":["9=Float:20.0"],"equipment":["saddle=saddle"],"health":20.0,"max_health":20.0,"passengers":1}
@@ -7772,7 +7780,7 @@ state wolf|80000 {"data":["9=Float:8.0"],"equipment":[],"health":8.0,"leash":"pl
 wolf|80000|C|N spawn_egg
 state wolf|3 {"data":["9=Float:8.0","16=Boolean:true","17=Byte:4"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|3|P|C beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon mutton name_tag+name porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon tropical_fish|N lead spawn_egg
-state wolf|6 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]","21=Long:1000000000"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|6 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]","21=Long:1000000000"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|6|C|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish|P red_dye
 state wolf|9 {"data":["9=Float:8.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|9|P|C beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon mutton name_tag+name porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon tropical_fish|N lead spawn_egg
@@ -7822,17 +7830,17 @@ state wolf|90000 {"data":["9=Float:8.0"],"equipment":[],"health":8.0,"leash":"pl
 wolf|90000|C|N spawn_egg
 state wolf|a0000 {"data":["9=Float:8.0"],"equipment":[],"health":8.0,"leash":"player","max_health":8.0,"passengers":0}
 wolf|a0000|C|N spawn_egg
-state wolf|7 {"data":["9=Float:8.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|7 {"data":["9=Float:8.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|7|C|N lead spawn_egg|P red_dye
-state wolf|16 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":["body=wolf_armor"],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|16 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":["body=wolf_armor"],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|16|C|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish|P red_dye
-state wolf|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":8.0,"passengers":0}
+state wolf|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":8.0,"passengers":0}
 wolf|26|C|N lead spawn_egg|P red_dye
-state wolf|8006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|8006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|8006|C|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish|P red_dye
 state wolf|10003 {"data":["9=Float:8.0","16=Boolean:true","17=Byte:4"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|10003|P|C beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon mutton name_tag+name porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon tropical_fish|N lead spawn_egg
-state wolf|10006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]","21=Long:1000000000"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|10006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]","21=Long:1000000000"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|10006|C|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish|P red_dye
 state wolf|10009 {"data":["9=Float:8.0","16=Boolean:true"],"equipment":["saddle=saddle"],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|10009|P|C beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon mutton name_tag+name porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon tropical_fish|N lead spawn_egg
@@ -7848,7 +7856,7 @@ state wolf|18001 {"data":["9=Float:8.0"],"equipment":[],"health":8.0,"max_health
 wolf|18001|P|C name_tag+name|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish
 state wolf|18008 {"data":["9=Float:8.0"],"equipment":["saddle=saddle"],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|18008|P|C name_tag+name|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish
-state wolf|80006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":8.0,"leash":"player","max_health":8.0,"passengers":0}
+state wolf|80006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":8.0,"leash":"player","max_health":8.0,"passengers":0}
 wolf|80006|C|N spawn_egg
 state wolf|90001 {"data":["9=Float:8.0","16=Boolean:true"],"equipment":[],"health":8.0,"leash":"player","max_health":8.0,"passengers":0}
 wolf|90001|C|N spawn_egg
@@ -7858,15 +7866,15 @@ state wolf|98000 {"data":["9=Float:8.0"],"equipment":[],"health":8.0,"leash":"pl
 wolf|98000|C|N spawn_egg
 state wolf|b0000 {"data":["9=Float:8.0"],"equipment":[],"health":8.0,"leash":"player","max_health":8.0,"passengers":0}
 wolf|b0000|C|N spawn_egg
-state wolf|10007 {"data":["9=Float:8.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|10007 {"data":["9=Float:8.0","16=Boolean:true","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|10007|C|N lead spawn_egg|P red_dye
-state wolf|10016 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":["body=wolf_armor"],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|10016 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":["body=wolf_armor"],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|10016|C|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish|P red_dye
-state wolf|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":8.0,"passengers":0}
+state wolf|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":8.0,"passengers":0}
 wolf|10026|C|N lead spawn_egg|P red_dye
-state wolf|18006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
+state wolf|18006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":8.0,"max_health":8.0,"passengers":0}
 wolf|18006|C|N beef chicken cod cooked_beef cooked_chicken cooked_cod cooked_mutton cooked_porkchop cooked_rabbit cooked_salmon lead mutton porkchop pufferfish rabbit rabbit_stew rotten_flesh salmon spawn_egg tropical_fish|P red_dye
-state wolf|90006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":8.0,"leash":"player","max_health":8.0,"passengers":0}
+state wolf|90006 {"data":["9=Float:8.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":8.0,"leash":"player","max_health":8.0,"passengers":0}
 wolf|90006|C|N spawn_egg
 state zoglin|0 {"data":["9=Float:40.0"],"equipment":[],"health":40.0,"max_health":40.0,"passengers":0}
 zoglin|0|P|C name_tag+name|N lead spawn_egg
@@ -8182,7 +8190,7 @@ state zombie_nautilus|40000 {"data":["9=Float:15.0"],"equipment":[],"health":15.
 zombie_nautilus|40000|P|C name_tag+name shears|N lead pufferfish pufferfish_bucket spawn_egg
 state zombie_nautilus|80000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 zombie_nautilus|80000|C|N spawn_egg
-state zombie_nautilus|6 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|6 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|6|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
 state zombie_nautilus|22 {"data":["17=Byte:4"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|22|C|N lead spawn_egg
@@ -8216,13 +8224,13 @@ state zombie_nautilus|90000 {"data":["9=Float:15.0"],"equipment":[],"health":15.
 zombie_nautilus|90000|C|N spawn_egg
 state zombie_nautilus|a0000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 zombie_nautilus|a0000|C|N spawn_egg
-state zombie_nautilus|16 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|16 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|16|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
-state zombie_nautilus|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|26 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|26|C|N lead spawn_egg
-state zombie_nautilus|8006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|8006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|8006|C|N cod cod_bucket cooked_cod cooked_salmon lead pufferfish pufferfish_bucket salmon salmon_bucket spawn_egg tropical_fish tropical_fish_bucket
-state zombie_nautilus|10006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|10006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|10006|C|N lead spawn_egg
 state zombie_nautilus|10022 {"data":["17=Byte:4"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|10022|C|N lead spawn_egg
@@ -8230,19 +8238,19 @@ state zombie_nautilus|100c0 {"data":["9=Float:15.0"],"equipment":[],"health":15.
 zombie_nautilus|100c0|P|C name_tag+name|N lead pufferfish pufferfish_bucket spawn_egg
 state zombie_nautilus|18001 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|18001|P|C name_tag+name|N lead pufferfish pufferfish_bucket spawn_egg
-state zombie_nautilus|80006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
+state zombie_nautilus|80006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 zombie_nautilus|80006|C|N spawn_egg
 state zombie_nautilus|98000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 zombie_nautilus|98000|C|N spawn_egg
 state zombie_nautilus|b0000 {"data":["9=Float:15.0"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 zombie_nautilus|b0000|C|N spawn_egg
-state zombie_nautilus|10016 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|10016 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":["body=iron_nautilus_armor"],"health":15.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|10016|C|N lead spawn_egg
-state zombie_nautilus|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|10026 {"data":["17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":1.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|10026|C|N lead spawn_egg
-state zombie_nautilus|18006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
+state zombie_nautilus|18006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"max_health":15.0,"passengers":0}
 zombie_nautilus|18006|C|N lead spawn_egg
-state zombie_nautilus|90006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@5d196360]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
+state zombie_nautilus|90006 {"data":["9=Float:15.0","17=Byte:4","18=Optional:Optional[net.minecraft.world.entity.EntityReference@121245a2]"],"equipment":[],"health":15.0,"leash":"player","max_health":15.0,"passengers":0}
 zombie_nautilus|90006|C|N spawn_egg
 state zombie_villager|0 {"data":["9=Float:20.0"],"equipment":[],"health":20.0,"max_health":20.0,"passengers":0}
 zombie_villager|0|P|C name_tag+name|N golden_apple lead spawn_egg
