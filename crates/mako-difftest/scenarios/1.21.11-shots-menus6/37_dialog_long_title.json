@@ -1,0 +1,54 @@
+{
+ "name": "37_dialog_long_title",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:confirmation",
+    "title": "A very long dialog title that goes on and on and on past any sensible width",
+    "body": {
+     "type": "minecraft:plain_message",
+     "contents": "Body."
+    },
+    "yes": {
+     "label": "Yes"
+    },
+    "no": {
+     "label": "No"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:confirmation\",title:\"A very long dialog title that goes on and on and on past any sensible width\",body:{type:\"minecraft:plain_message\",contents:\"Body.\"},yes:{label:\"Yes\"},no:{label:\"No\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

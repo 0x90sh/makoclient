@@ -444,13 +444,8 @@ impl CloudRenderer {
             view_proj: (*view_proj * Mat4::from_translation(eye - uniforms.origin()))
                 .to_cols_array_2d(),
             color: [color[0], color[1], color[2], ALPHA],
-            fog: [env.fog[0], env.fog[1], env.fog[2], env.far * env.fog_scale],
-            offset: [
-                origin.x,
-                origin.y,
-                origin.z,
-                env.far * env.fog_scale * env.fog_start,
-            ],
+            fog: [env.fog[0], env.fog[1], env.fog[2], env.far],
+            offset: [origin.x, origin.y, origin.z, env.far * env.fog_start],
         };
         uniforms.set(Slot::Clouds, bytemuck::bytes_of(&uniform));
     }

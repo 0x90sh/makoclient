@@ -430,7 +430,8 @@ fn two_packs_asked_together_answer_like_the_real_client() {
     assert!(matches!(asked.as_slice(), [Step::Ask(_)]));
     sink.take(flow.answer(first.uuid, true));
     let cancelled = AtomicBool::new(false);
-    for offer in std::mem::take(&mut sink.downloads) {
+    while !sink.downloads.is_empty() {
+        let offer = sink.downloads.remove(0);
         let result = download(&offer.url, &offer.hash, None, &cancelled)
             .map_err(|error| format!("{error:#}"));
         sink.take(flow.downloaded(offer.uuid, result));

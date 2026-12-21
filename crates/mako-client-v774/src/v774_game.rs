@@ -674,23 +674,6 @@ struct Gfx {
 /// back is slower (estimated from the first frames of the next scenario of run 50532798736).
 const BOSS_DARKEN_RATE: f32 = 1.5;
 const BOSS_LIGHTEN_RATE: f32 = 0.5;
-/// The boss bar world fog flag eases at the same rates (an estimate until fitted) and brings the
-/// fog distances to this fraction of the normal ones (an estimate).
-const BOSS_FOG_RATE: f32 = 1.5;
-const BOSS_FOG_RELEASE_RATE: f32 = 0.5;
-const BOSS_FOG_SCALE: f32 = 0.7;
-
-fn boss_ease(current: f32, active: bool, dt: f32, rise: f32, fall: f32) -> f32 {
-    if active {
-        (current + dt * rise).min(1.0)
-    } else {
-        (current - dt * fall).max(0.0)
-    }
-}
-
-fn boss_fog_scale(amount: f32) -> f32 {
-    1.0 - (1.0 - BOSS_FOG_SCALE) * amount.clamp(0.0, 1.0)
-}
 
 pub struct Game {
     target_name: String,
@@ -722,8 +705,6 @@ pub struct Game {
     dimension_name: String,
     /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
     boss_darken: f32,
-    /// The boss bar world fog, 0 to 1, easing toward the bars' `create_world_fog` flag.
-    boss_fog: f32,
     /// The processor line of the debug screen, read once.
     cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
@@ -838,6 +819,8 @@ pub struct Game {
     server_packs: PlayPacks,
     consent: Option<Consent>,
     pack_screen: Option<PackScreen>,
+    /// The open link prompt came from the Credits page: its end leads back there.
+    credits_link: bool,
     pack_disconnect: Option<String>,
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
@@ -997,7 +980,6 @@ impl Game {
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
             boss_darken: 0.0,
-            boss_fog: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
@@ -1089,6 +1071,7 @@ impl Game {
             server_packs: PlayPacks::new(pack_flow),
             consent: None,
             pack_screen: None,
+            credits_link: false,
             pack_disconnect: None,
             frame_stats: FrameStats::from_env(),
             #[cfg(feature = "dev")]
@@ -1415,52 +1398,47 @@ fn load_language(
     }
 }
 
-/// The General statistics of an Award Statistics packet: the entries of the `minecraft:custom`
-/// type, named from the registries report. Anything the report cannot name is left out.
-fn general_statistics(
+/// The three tabs of the Statistics screen from an Award Statistics packet: the entries of the
+/// `minecraft:custom` type for General, the item and block types for Items and the entity types
+/// for Mobs, named from the registries report. Anything the report cannot name is left out.
+fn statistics_data(
     packet: &mako_protocol::v774::hud::clientbound::Statistics,
-) -> Vec<crate::v774_pause::StatRow> {
-    const REGISTRIES: [&str; 2] = ["minecraft:stat_type", "minecraft:custom_stat"];
+) -> crate::v774_pause::StatsData {
+    use crate::v774_pause::StatsData;
+    const REGISTRIES: [&str; 5] = [
+        "minecraft:stat_type",
+        "minecraft:custom_stat",
+        "minecraft:block",
+        "minecraft:item",
+        "minecraft:entity_type",
+    ];
     let Some(path) = mako_assets::MinecraftDir::locate()
         .ok()
         .and_then(|dir| dir.registries_report_path(VERSION_ID))
     else {
         log::warn!("no registries report: the statistics stay unnamed");
-        return Vec::new();
+        return StatsData::default();
     };
     let names = match mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) {
         Ok(names) => names,
         Err(error) => {
             log::warn!("cannot read the statistic names: {error}");
-            return Vec::new();
+            return StatsData::default();
         }
     };
-    let [types, custom] = names.as_slice() else {
-        return Vec::new();
+    let [types, custom, blocks, items, entities] = names.as_slice() else {
+        return StatsData::default();
     };
-    // The real screen lists every statistic of the type, zero when the server sent none.
-    let mut rows = Vec::new();
-    let mut id = 0;
-    while let Some(name) = custom.name(id) {
-        rows.push(crate::v774_pause::StatRow {
-            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
-            value: 0,
-        });
-        id += 1;
-    }
-    for entry in packet
-        .entries
-        .iter()
-        .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
-    {
-        if let Some(row) = usize::try_from(entry.statistic_id)
-            .ok()
-            .and_then(|index| rows.get_mut(index))
-        {
-            row.value = entry.value;
-        }
-    }
-    rows
+    crate::v774_pause::stats_from_entries(
+        &packet.entries,
+        &crate::v774_pause::StatNames {
+            types,
+            custom,
+            blocks,
+            items,
+            entities,
+        },
+    )
 }
 
 /// The entity type names in id order from the game's registries report: a vanilla server does
@@ -2841,8 +2819,8 @@ impl Game {
                 }
             }
             PlayEvent::Statistics(packet) => {
-                let rows = general_statistics(&packet);
-                self.pause.set_statistics(&rows);
+                let data = statistics_data(&packet);
+                self.pause.set_statistics(&data);
             }
             PlayEvent::ChangeDifficulty(packet) => {
                 self.pause
@@ -3667,13 +3645,11 @@ impl Game {
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
             // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
             let boss_dt = raw_dt.min(1.0);
-            self.boss_darken = boss_ease(
-                self.boss_darken,
-                darkening,
-                boss_dt,
-                BOSS_DARKEN_RATE,
-                BOSS_LIGHTEN_RATE,
-            );
+            self.boss_darken = if darkening {
+                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
+            } else {
+                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
+            };
             let darken = self.boss_darken;
             // Sky and fog colours at full darkening, fitted on the same frames.
             let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
@@ -3692,13 +3668,6 @@ impl Game {
             } else {
                 (biome_sky, biome_fog)
             };
-            self.boss_fog = boss_ease(
-                self.boss_fog,
-                fogging,
-                boss_dt,
-                BOSS_FOG_RATE,
-                BOSS_FOG_RELEASE_RATE,
-            );
             let biome_fog = if fogging {
                 biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
             } else {
@@ -3722,7 +3691,6 @@ impl Game {
                 modern_water_fog: true,
                 biome_sky,
                 biome_fog,
-                fog_scale: boss_fog_scale(self.boss_fog),
                 ..SkyState::default()
             });
             gfx.renderer.set_water_view(water_view);
@@ -4200,6 +4168,14 @@ impl Game {
                 &mut gfx.renderer,
             );
             let renderer = &gfx.renderer;
+            if self.pause.is_open() {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                self.pause.resolve_roll_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             if let Some(screen) = &mut self.pack_screen {
                 let icons = &mut self.assets.icons;
                 let mut upload =
@@ -4293,6 +4269,7 @@ impl Game {
                     None => icon_cache.slot(name, &mut upload),
                 }
             };
+            self.pause.resolve_stat_icons(&mut resolve);
             let icons = menu_icons(
                 &self.world.inventory,
                 &self.world.registries,
@@ -6064,7 +6041,11 @@ impl Game {
             self.chat.open(&text, Instant::now());
         }
         if self.server_screens.take_reopen_pause() {
-            self.pause.open();
+            if std::mem::take(&mut self.credits_link) {
+                self.pause.open_credits(&self.options);
+            } else {
+                self.pause.open();
+            }
         }
         if out.closed {
             self.set_grab(true);
@@ -6095,11 +6076,18 @@ impl Game {
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
-        if menu == "packs" {
+        if menu == "packs" || menu == "packs_prog" {
             // The pack list over the blurred world (the pause menu stays open under it for the blur).
             self.open_pause();
             if let Ok(dir) = MinecraftDir::locate() {
-                self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+                let mut screen = PackScreen::open(&dir, &self.options);
+                if menu == "packs_prog" {
+                    // The search box with "prog" typed into it.
+                    for c in ["p", "r", "o", "g"] {
+                        screen.key(KeyCode::KeyA, Some(c));
+                    }
+                }
+                self.pack_screen = Some(screen);
             }
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -6136,6 +6124,18 @@ impl Game {
             warning: at(S::DialogWarningButton)
                 .zip(at(S::DialogWarningButtonHighlighted))
                 .map(|(plain, lit)| [plain, lit]),
+            stats: (|| {
+                Some([
+                    at(S::StatHeader)?,
+                    at(S::StatBlockMined)?,
+                    at(S::StatItemBroken)?,
+                    at(S::StatItemCrafted)?,
+                    at(S::StatItemUsed)?,
+                    at(S::StatItemPickedUp)?,
+                    at(S::StatItemDropped)?,
+                    at(S::ContainerSlot)?,
+                ])
+            })(),
         })
     }
 
@@ -6245,7 +6245,8 @@ impl Game {
                     },
                 ));
             }
-            PauseAction::OpenUrl(url) => {
+            PauseAction::OpenUrl(url) | PauseAction::OpenCreditsUrl(url) => {
+                self.credits_link = matches!(action, PauseAction::OpenCreditsUrl(_));
                 if self.server_screens.open_link_prompt(url) {
                     self.screen_opened();
                 }
@@ -6921,31 +6922,6 @@ mod vignette_tests {
         assert!(lit < 0.01, "{lit}");
         let step = vignette_next(1.0, 15, 0.05);
         assert!((step - 0.99).abs() < 1e-4, "{step}");
-    }
-}
-
-#[cfg(test)]
-mod boss_fog_tests {
-    use super::{BOSS_FOG_SCALE, boss_ease, boss_fog_scale};
-
-    #[test]
-    fn the_boss_fog_eases_in_and_returns_exactly_to_normal() {
-        assert_eq!(boss_fog_scale(0.0), 1.0);
-        assert!((boss_fog_scale(1.0) - BOSS_FOG_SCALE).abs() < 1e-6);
-        let mut amount = 0.0;
-        amount = boss_ease(amount, true, 0.1, 1.5, 0.5);
-        assert!(amount > 0.0 && amount < 1.0);
-        let half = boss_fog_scale(amount);
-        assert!(half < 1.0 && half > BOSS_FOG_SCALE);
-        for _ in 0..100 {
-            amount = boss_ease(amount, true, 0.1, 1.5, 0.5);
-        }
-        assert_eq!(boss_fog_scale(amount), BOSS_FOG_SCALE);
-        for _ in 0..100 {
-            amount = boss_ease(amount, false, 0.1, 1.5, 0.5);
-        }
-        assert_eq!(amount, 0.0);
-        assert_eq!(boss_fog_scale(amount), 1.0);
     }
 }
 

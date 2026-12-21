@@ -81,12 +81,31 @@ fn append_text(tag: &Nbt, out: &mut String, depth: usize) {
     }
 }
 
+/// The most memory, counted in bytes, that one root NBT value may take once decoded. A packet is
+/// at most 8 MiB. The densest content is a list of one-byte values: each wire byte costs
+/// NODE_COST (24 bytes on 64-bit), so about 2.7 MiB of it passes.
+const MAX_NBT_COST: usize = 64 * 1024 * 1024;
+const NODE_COST: usize = size_of::<Nbt>();
+const ENTRY_COST: usize = size_of::<(String, Nbt)>();
+
+fn charge(budget: &mut usize, cost: usize) -> Result<()> {
+    *budget = budget
+        .checked_sub(cost)
+        .ok_or(Error::InvalidNbt("NBT value too large"))?;
+    Ok(())
+}
+
 pub fn read_network_nbt(r: &mut &[u8]) -> Result<Nbt> {
+    read_nbt_with_budget(r, MAX_NBT_COST)
+}
+
+fn read_nbt_with_budget(r: &mut &[u8], mut budget: usize) -> Result<Nbt> {
     let tag = read_u8(r)?;
     if tag == TAG_END {
         return Err(Error::InvalidNbt("missing root tag"));
     }
-    read_payload(r, tag, 0)
+    charge(&mut budget, NODE_COST)?;
+    read_payload(r, tag, 0, &mut budget)
 }
 
 pub fn read_optional_network_nbt(r: &mut &[u8]) -> Result<Option<Nbt>> {
@@ -109,9 +128,10 @@ fn check_remaining(r: &[u8], len: usize, element: usize) -> Result<()> {
     }
 }
 
-fn read_nbt_string(r: &mut &[u8]) -> Result<String> {
+fn read_nbt_string(r: &mut &[u8], budget: &mut usize) -> Result<String> {
     let len = usize::from(read_u16(r)?);
     check_remaining(r, len, 1)?;
+    charge(budget, len)?;
     let (bytes, rest) = r.split_at(len);
     *r = rest;
     Ok(decode_modified_utf8(bytes))
@@ -147,7 +167,7 @@ fn decode_modified_utf8(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-fn read_payload(r: &mut &[u8], tag: u8, depth: usize) -> Result<Nbt> {
+fn read_payload(r: &mut &[u8], tag: u8, depth: usize, budget: &mut usize) -> Result<Nbt> {
     if depth > MAX_NBT_DEPTH {
         return Err(Error::NbtTooDeep);
     }
@@ -161,11 +181,12 @@ fn read_payload(r: &mut &[u8], tag: u8, depth: usize) -> Result<Nbt> {
         TAG_BYTE_ARRAY => {
             let len = read_len(r)?;
             check_remaining(r, len, 1)?;
+            charge(budget, len)?;
             let mut buf = vec![0; len];
             r.read_exact(&mut buf)?;
             Nbt::ByteArray(buf)
         }
-        TAG_STRING => Nbt::String(read_nbt_string(r)?),
+        TAG_STRING => Nbt::String(read_nbt_string(r, budget)?),
         TAG_LIST => {
             let element = read_u8(r)?;
             let len = read_len(r)?;
@@ -176,9 +197,10 @@ fn read_payload(r: &mut &[u8], tag: u8, depth: usize) -> Result<Nbt> {
                 return Err(Error::InvalidNbt("list of end tags"));
             }
             check_remaining(r, len, 1)?;
+            charge(budget, len.saturating_mul(NODE_COST))?;
             let mut items = Vec::with_capacity(len);
             for _ in 0..len {
-                items.push(read_payload(r, element, depth + 1)?);
+                items.push(read_payload(r, element, depth + 1, budget)?);
             }
             Nbt::List(items)
         }
@@ -189,14 +211,16 @@ fn read_payload(r: &mut &[u8], tag: u8, depth: usize) -> Result<Nbt> {
                 if tag == TAG_END {
                     break;
                 }
-                let name = read_nbt_string(r)?;
-                entries.push((name, read_payload(r, tag, depth + 1)?));
+                charge(budget, ENTRY_COST)?;
+                let name = read_nbt_string(r, budget)?;
+                entries.push((name, read_payload(r, tag, depth + 1, budget)?));
             }
             Nbt::Compound(entries)
         }
         TAG_INT_ARRAY => {
             let len = read_len(r)?;
             check_remaining(r, len, 4)?;
+            charge(budget, len.saturating_mul(4))?;
             let mut values = Vec::with_capacity(len);
             for _ in 0..len {
                 values.push(read_i32(r)?);
@@ -206,6 +230,7 @@ fn read_payload(r: &mut &[u8], tag: u8, depth: usize) -> Result<Nbt> {
         TAG_LONG_ARRAY => {
             let len = read_len(r)?;
             check_remaining(r, len, 8)?;
+            charge(budget, len.saturating_mul(8))?;
             let mut values = Vec::with_capacity(len);
             for _ in 0..len {
                 values.push(read_i64(r)?);
@@ -373,6 +398,65 @@ mod tests {
     fn oversized_nbt_strings_are_refused_on_write() {
         let long = Nbt::String("x".repeat(70_000));
         assert!(write_network_nbt(&mut Vec::new(), &long).is_err());
+    }
+
+    fn within(nbt: &Nbt, budget: usize) -> bool {
+        let mut bytes = Vec::new();
+        write_network_nbt(&mut bytes, nbt).unwrap();
+        let mut r = bytes.as_slice();
+        matches!(read_nbt_with_budget(&mut r, budget), Ok(read) if &read == nbt)
+    }
+
+    #[test]
+    fn the_budget_counts_nodes_strings_arrays_and_names() {
+        let cases = [
+            (Nbt::Int(1), NODE_COST),
+            (Nbt::String("abc".into()), NODE_COST + 3),
+            (Nbt::ByteArray(vec![7; 100]), NODE_COST + 100),
+            (Nbt::IntArray(vec![7; 10]), NODE_COST + 40),
+            (Nbt::LongArray(vec![7; 3]), NODE_COST + 24),
+            (Nbt::List(vec![Nbt::Byte(1); 5]), NODE_COST * 6),
+            (
+                Nbt::Compound(vec![("ab".into(), Nbt::Int(1))]),
+                NODE_COST + ENTRY_COST + 2,
+            ),
+        ];
+        for (nbt, cost) in cases {
+            assert!(within(&nbt, cost), "{nbt:?}");
+            assert!(within(&nbt, cost + 1), "{nbt:?}");
+            assert!(!within(&nbt, cost - 1), "{nbt:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_list_is_refused_before_it_is_allocated() {
+        let count = 100_000usize;
+        let mut bytes = vec![TAG_LIST, TAG_COMPOUND];
+        bytes.extend_from_slice(&(count as i32).to_be_bytes());
+        bytes.resize(bytes.len() + count, TAG_END);
+        let exact = NODE_COST * (count + 1);
+        let mut r = bytes.as_slice();
+        assert!(read_nbt_with_budget(&mut r, exact).is_ok());
+        let mut r = bytes.as_slice();
+        assert!(matches!(
+            read_nbt_with_budget(&mut r, exact - 1),
+            Err(Error::InvalidNbt(_))
+        ));
+        let mut r = bytes.as_slice();
+        assert!(read_nbt_with_budget(&mut r, 1024 * 1024).is_err());
+    }
+
+    #[test]
+    fn large_valid_values_fit_the_default_budget() {
+        let book = Nbt::List(vec![Nbt::String("p".repeat(1024)); 4096]);
+        let mut bytes = Vec::new();
+        write_network_nbt(&mut bytes, &book).unwrap();
+        assert_eq!(read_network_nbt(&mut bytes.as_slice()).unwrap(), book);
+
+        let dense = Nbt::List(vec![Nbt::Byte(1); 500_000]);
+        let mut bytes = Vec::new();
+        write_network_nbt(&mut bytes, &dense).unwrap();
+        assert_eq!(read_network_nbt(&mut bytes.as_slice()).unwrap(), dense);
     }
 
     #[test]

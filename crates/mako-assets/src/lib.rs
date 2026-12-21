@@ -414,34 +414,14 @@ impl VersionJar {
             .find(|dir| names.iter().any(|n| texture_stem(n, dir).is_some()))
             .ok_or_else(|| Error::MissingFile(BLOCK_TEXTURE_DIRS[0].to_string()))?;
 
-        let mut raw = Vec::new();
-        for name in &names {
-            let Some(stem) = texture_stem(name, dir) else {
-                continue;
-            };
-            let bytes = self.read(name)?;
-            raw.push((name.clone(), stem.to_string(), bytes));
-        }
-        let decoded: Vec<(String, String, Result<Image>)> = raw
-            .into_par_iter()
-            .map(|(name, stem, bytes)| (name, stem, decode_png(&bytes)))
-            .collect();
-        let mut tiles = Vec::with_capacity(decoded.len());
-        let mut texture_bytes = 0;
-        for (name, stem, res) in decoded {
-            match res {
-                Ok(image) => {
-                    texture_bytes += image.rgba.len();
-                    if texture_bytes > 256 * 1024 * 1024 {
-                        return Err(Error::InvalidResourcePack(
-                            "terrain texture budget exceeded",
-                        ));
-                    }
-                    tiles.push((stem, image));
-                }
-                Err(e) => log::warn!("skipping texture {name}: {e}"),
-            }
-        }
+        let files = names.iter().filter_map(|name| {
+            let stem = texture_stem(name, dir)?;
+            Some(
+                self.read(name)
+                    .map(|bytes| (name.clone(), stem.to_string(), bytes)),
+            )
+        });
+        let tiles = decode_textures(files, TEXTURE_BUDGET, DECODE_BATCH_COST)?;
         Ok(DecodedBlocks { dir, tiles })
     }
 
@@ -1224,6 +1204,80 @@ fn decode_png_limited(bytes: &[u8], max_edge: u32) -> Result<Image> {
     })
 }
 
+const TEXTURE_BUDGET: usize = 256 * 1024 * 1024;
+const DECODE_BATCH_COST: u64 = 128 * 1024 * 1024;
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
+type TextureFile = (String, String, Vec<u8>);
+
+fn png_decode_cost(bytes: &[u8]) -> u64 {
+    let be = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .and_then(|b| <[u8; 4]>::try_from(b).ok())
+            .map(u32::from_be_bytes)
+    };
+    if !bytes.starts_with(&PNG_SIGNATURE) {
+        return 0;
+    }
+    match (be(16), be(20)) {
+        (Some(w), Some(h)) if w <= MAX_IMAGE_SIZE && h <= MAX_IMAGE_SIZE => {
+            u64::from(w) * u64::from(h) * 8
+        }
+        _ => 0,
+    }
+}
+
+fn decode_textures(
+    files: impl Iterator<Item = Result<TextureFile>>,
+    budget: usize,
+    batch_limit: u64,
+) -> Result<Vec<(String, Image)>> {
+    let mut tiles = Vec::new();
+    let mut used = 0;
+    let mut batch = Vec::new();
+    let mut batch_cost: u64 = 0;
+    for file in files {
+        let file = file?;
+        let cost = png_decode_cost(&file.2).saturating_add(file.2.len() as u64);
+        if !batch.is_empty() && batch_cost.saturating_add(cost) > batch_limit {
+            decode_batch(std::mem::take(&mut batch), &mut tiles, &mut used, budget)?;
+            batch_cost = 0;
+        }
+        batch_cost = batch_cost.saturating_add(cost);
+        batch.push(file);
+    }
+    decode_batch(batch, &mut tiles, &mut used, budget)?;
+    Ok(tiles)
+}
+
+fn decode_batch(
+    batch: Vec<TextureFile>,
+    tiles: &mut Vec<(String, Image)>,
+    used: &mut usize,
+    budget: usize,
+) -> Result<()> {
+    let decoded: Vec<(String, String, Result<Image>)> = batch
+        .into_par_iter()
+        .map(|(name, stem, bytes)| (name, stem, decode_png(&bytes)))
+        .collect();
+    for (name, stem, result) in decoded {
+        match result {
+            Ok(image) => {
+                *used += image.rgba.len();
+                if *used > budget {
+                    return Err(Error::InvalidResourcePack(
+                        "terrain texture budget exceeded",
+                    ));
+                }
+                tiles.push((stem, image));
+            }
+            Err(e) => log::warn!("skipping texture {name}: {e}"),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -1426,6 +1480,88 @@ mod tests {
             &vec![0; 4097],
         );
         assert!(matches!(decode_png(&big), Err(Error::UnsupportedImage(_))));
+    }
+
+    fn tile(edge: u32) -> Vec<u8> {
+        encode(
+            edge,
+            edge,
+            png::ColorType::Rgba,
+            png::BitDepth::Eight,
+            None,
+            &vec![9; (edge * edge * 4) as usize],
+        )
+    }
+
+    fn files(count: usize, edge: u32) -> impl Iterator<Item = Result<TextureFile>> {
+        (0..count).map(move |i| Ok((format!("t{i}.png"), format!("t{i}"), tile(edge))))
+    }
+
+    fn stems(tiles: &[(String, Image)]) -> Vec<&str> {
+        tiles.iter().map(|(stem, _)| stem.as_str()).collect()
+    }
+
+    #[test]
+    fn textures_decode_in_order_across_batches_and_skip_broken_files() {
+        let mut list: Vec<TextureFile> = files(5, 4).map(|file| file.unwrap()).collect();
+        list.insert(2, ("bad.png".into(), "bad".into(), b"not a png".to_vec()));
+        for batch_limit in [1, 4 * 4 * 8 * 2, u64::MAX] {
+            let tiles =
+                decode_textures(list.iter().cloned().map(Ok), usize::MAX, batch_limit).unwrap();
+            assert_eq!(stems(&tiles), ["t0", "t1", "t2", "t3", "t4"]);
+        }
+    }
+
+    #[test]
+    fn the_texture_budget_counts_decoded_bytes() {
+        let each = 4 * 4 * 4;
+        assert_eq!(decode_textures(files(3, 4), each * 3, 1).unwrap().len(), 3);
+        assert!(matches!(
+            decode_textures(files(3, 4), each * 3 - 1, 1),
+            Err(Error::InvalidResourcePack(_))
+        ));
+        assert!(matches!(
+            decode_textures(files(3, 4), each * 3 - 1, u64::MAX),
+            Err(Error::InvalidResourcePack(_))
+        ));
+    }
+
+    #[test]
+    fn decoding_stops_reading_once_the_budget_is_exceeded() {
+        let read = std::cell::Cell::new(0);
+        let counted = files(50, 4).inspect(|_| read.set(read.get() + 1));
+        let result = decode_textures(counted, 4 * 4 * 4 * 2, 1);
+        assert!(matches!(result, Err(Error::InvalidResourcePack(_))));
+        assert_eq!(read.get(), 4);
+    }
+
+    #[test]
+    fn broken_files_count_toward_the_batch_limit() {
+        let broken = (0..10).map(|i| -> Result<TextureFile> {
+            Ok((format!("bad{i}.png"), format!("bad{i}"), vec![0u8; 1 << 20]))
+        });
+        let read = std::cell::Cell::new(0);
+        let counted = files(3, 4)
+            .chain(broken)
+            .inspect(|_| read.set(read.get() + 1));
+        let result = decode_textures(counted, 4 * 4 * 4 * 2, 4 << 20);
+        assert!(matches!(result, Err(Error::InvalidResourcePack(_))));
+        assert_eq!(read.get(), 7);
+    }
+
+    #[test]
+    fn a_batch_is_limited_by_the_size_in_the_png_header() {
+        assert_eq!(png_decode_cost(&tile(4)), 4 * 4 * 8);
+        assert_eq!(png_decode_cost(b"not a png"), 0);
+        let big = encode(
+            4097,
+            1,
+            png::ColorType::Grayscale,
+            png::BitDepth::Eight,
+            None,
+            &vec![0; 4097],
+        );
+        assert_eq!(png_decode_cost(&big), 0);
     }
 
     #[test]
