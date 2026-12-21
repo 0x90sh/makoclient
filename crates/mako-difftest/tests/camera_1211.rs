@@ -640,7 +640,11 @@ fn a_sleeping_camera_looks_from_the_bed_like_the_real_client() -> Result {
             .find(|t| t["pose"].as_str() == Some("SLEEPING"))
             .ok_or("never slept")?;
         check_sleeping_position(&name, settled, &collider)?;
-        for t in ticks {
+        // A run can begin with the player still in the bed of the scenario before it.
+        let fresh = ticks
+            .iter()
+            .skip_while(|t| t["pose"].as_str() == Some("SLEEPING"));
+        for t in fresh {
             if t["pose"].as_str() != Some("SLEEPING") || !name.ends_with("_first") {
                 continue;
             }

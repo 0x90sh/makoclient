@@ -242,6 +242,7 @@ fn thin_shape(
         _ if short.ends_with("_candle") && prop(info, "candles") == Some("4") => {
             px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
         }
+        "daylight_detector" => px(out, at, [0.0, 0.0, 0.0], [16.0, 6.0, 16.0]),
         "conduit" => px(out, at, [5.0, 5.0, 5.0], [11.0, 11.0, 11.0]),
         "dragon_egg" | "decorated_pot" | "cactus" => {
             px(out, at, [1.0, 0.0, 1.0], [15.0, 16.0, 15.0])
