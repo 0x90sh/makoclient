@@ -213,6 +213,8 @@ pub struct Player {
     pub has_glider: bool,
     /// Leather boots on the feet: powder snow holds the player up and lets them climb out.
     pub wears_leather_boots: bool,
+    /// Any piece of leather armour on the body: it keeps the freeze counter at 0.
+    pub wears_leather_armour: bool,
     /// The sneak key was down at the start of this tick (powder snow lets go of a sneaking walker).
     descending: bool,
     /// The creative flight toggle fired this tick and used up the jump press.
@@ -302,6 +304,7 @@ impl Player {
             fall_flying: false,
             has_glider: false,
             wears_leather_boots: false,
+            wears_leather_armour: false,
             descending: false,
             flight_toggled: false,
             flight_landed: false,
@@ -881,7 +884,7 @@ impl Player {
     /// `powder_route_bare` against the real client): the counter drains by 2 unless the body
     /// touched powder snow where the last tick ended or a server value arrived; then it counts
     /// 1 for that touch and 1 more when the move took the body into a powder snow block it was
-    /// not in before. Leather boots stop both. It tops out at 140.
+    /// not in before. Leather armour stops both. It tops out at 140.
     fn update_frozen(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let touched_before = self.powder_touched;
         let (touched, entered) = powder_contact(world, start, &self.aabb());
@@ -891,7 +894,7 @@ impl Player {
             ticks = (ticks - 2).max(0);
         }
         self.frozen_set = false;
-        if !self.wears_leather_boots {
+        if !self.wears_leather_armour {
             ticks += i32::from(touched_before) + i32::from(entered);
             ticks = ticks.min(FREEZE_TICKS.max(self.ticks_frozen));
         }

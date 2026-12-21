@@ -62,6 +62,7 @@ const SETS: &[&str] = &[
     "1.21.11-dimension-lava",
     "1.21.11-lava-more",
     "1.21.11-freeze-more",
+    "1.21.11-freeze-edge",
     "1.21.11-dimension-lava-more",
 ];
 
@@ -1603,6 +1604,15 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
         .any(|slot| {
             slot["slot"].as_i64() == Some(0)
                 && slot["item"].as_str() == Some("minecraft:leather_boots")
+        });
+    player.wears_leather_armour = scenario["armor"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|slot| {
+            slot["item"]
+                .as_str()
+                .is_some_and(|item| item.starts_with("minecraft:leather_"))
         });
     let spin_targets: Vec<SpinTarget> = combat
         .targets
