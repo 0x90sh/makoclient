@@ -3,6 +3,10 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use glam::Vec3;
 
 pub(super) const STROKE_PERIOD: f32 = 26.0;
+/// The walk position at which the descent of the arms (the 0.06 knot) starts, read from the real
+/// frames of a player who starts swimming from rest (see the checklist; another recording of a
+/// player who started 22 ticks later gives 17 units, so the offset is only known to about 5).
+pub(super) const PHASE_ORIGIN: f32 = 6.5;
 pub(super) const KICK_RATE: f32 = 1.0 / 3.0;
 pub(super) const KICK_SWING: f32 = 0.3;
 
@@ -34,7 +38,7 @@ pub(super) struct Stroke {
 }
 
 pub(super) fn stroke(limb_swing: f32) -> Stroke {
-    let phase = limb_swing.rem_euclid(STROKE_PERIOD) / STROKE_PERIOD;
+    let phase = (limb_swing - PHASE_ORIGIN).rem_euclid(STROKE_PERIOD) / STROKE_PERIOD;
     let right_arm = arm(phase);
     Stroke {
         right_arm,
@@ -102,13 +106,13 @@ mod tests {
     #[test]
     fn the_arms_hit_the_measured_angles_at_the_measured_phases() {
         for (fraction, pitch, splay) in ARM_KNOTS {
-            let at = stroke(fraction * STROKE_PERIOD).right_arm;
+            let at = stroke(fraction * STROKE_PERIOD + PHASE_ORIGIN).right_arm;
             assert!((at.x - pitch).abs() < 2e-3, "{fraction}: {at:?}");
             assert!((at.z - splay).abs() < 2e-3, "{fraction}: {at:?}");
         }
-        let sideways = stroke(0.8 * STROKE_PERIOD).right_arm;
+        let sideways = stroke(0.8 * STROKE_PERIOD + PHASE_ORIGIN).right_arm;
         assert!((sideways.z - FRAC_PI_2).abs() < 1e-6 && sideways.x == 0.0);
-        let forward = stroke(0.354 * STROKE_PERIOD).right_arm;
+        let forward = stroke(0.354 * STROKE_PERIOD + PHASE_ORIGIN).right_arm;
         assert!((forward.x + FRAC_PI_2).abs() < 2e-3);
     }
 

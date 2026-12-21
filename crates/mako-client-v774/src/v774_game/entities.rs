@@ -1177,6 +1177,7 @@ pub struct EntitiesV774Client {
     flames: bool,
     lighting: LightingState,
     display_motion: crate::v774_displays::Interpolator,
+    frame_dt: f32,
 }
 
 struct LightingState(mako_render::Lighting);
@@ -1754,6 +1755,7 @@ impl EntitiesV774Client {
         } else {
             scene.dt
         };
+        self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
         let mut left = dt;
         while left > 0.4 {
@@ -2043,7 +2045,12 @@ impl EntitiesV774Client {
             exact: true,
             ..motion_rules("minecraft:player")
         });
-        own.motions.advance(scene.dt, &own.store);
+        let own_dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            self.frame_dt
+        } else {
+            scene.dt
+        };
+        own.motions.advance(own_dt, &own.store);
         if let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.motions.sample(own.id))
         {
             if let Some(yaw) = own.ride_yaw {
@@ -2325,18 +2332,6 @@ impl EntitiesV774Client {
             upside_down: flip,
             accessories: 0,
         };
-        if humanoid && SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
-            log::info!(
-                "swimdiag swim {:.3} swimming {} water {} pitch {:.1} limb {:.3} amount {:.3} id {}",
-                mob_pose.swim,
-                mob_pose.swimming,
-                mob_pose.swim_in_water,
-                mob_pose.head_pitch,
-                mob_pose.limb_swing,
-                mob_pose.limb_amount,
-                entity.id
-            );
-        }
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
         let mut wing_cell: Option<(u16, [u32; 2])> = None;
