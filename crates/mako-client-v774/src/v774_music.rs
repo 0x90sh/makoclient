@@ -25,6 +25,7 @@ const TOAST_TAIL: f32 = 8.0;
 const TOAST_BORDER: f32 = 4.0;
 const TOAST_TEXT_SIZE: f32 = 8.0;
 const TOAST_TEXT_COLOR: u32 = 0xd1d1d1;
+const TOAST_SHADOW_COLOR: u32 = 0x343434;
 const ICON_AT: f32 = 7.0;
 const ICON_SIZE: f32 = 16.0;
 const ICON_FRAMES: u128 = 8;
@@ -471,14 +472,17 @@ impl Music {
                 rgb(note_color(millis)),
             );
         }
-        ui.text(
-            x + TOAST_PAD,
-            (TOAST_HEIGHT - TOAST_TEXT_SIZE) / 2.0,
-            &toast.text,
-            TOAST_TEXT_SIZE,
-            Weight::Regular,
-            rgb(TOAST_TEXT_COLOR),
-        );
+        let top = (TOAST_HEIGHT - TOAST_TEXT_SIZE) / 2.0;
+        for (shift, color) in [(1.0, TOAST_SHADOW_COLOR), (0.0, TOAST_TEXT_COLOR)] {
+            ui.text(
+                x + TOAST_PAD + shift,
+                top + shift,
+                &toast.text,
+                TOAST_TEXT_SIZE,
+                Weight::Regular,
+                rgb(color),
+            );
+        }
     }
 }
 
