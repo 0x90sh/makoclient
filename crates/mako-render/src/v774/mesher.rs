@@ -526,24 +526,31 @@ impl MesherV774 {
                     let Some(primary) = models.model(state) else {
                         continue;
                     };
-                    // A chest whose lid swings as an entity is meshed without it.
-                    let primary = if world.is_lidless([
+                    let at = [
                         pos.x * 16 + x as i32,
                         pos.y * 16 + y as i32,
                         pos.z * 16 + z as i32,
-                    ]) {
+                    ];
+                    // A chest whose lid swings as an entity is meshed without it.
+                    let primary = if world.is_lidless(at) {
                         models.lidless_model(state).unwrap_or(primary)
                     } else {
                         primary
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
+                    let shift = models
+                        .offset(registry, state, at)
+                        .map(|blocks| (blocks * MODEL_UNITS as f32).round() as i32);
                     let own = cells.flat_light(i);
                     let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
 
                     // A waterlogged block or a water plant is drawn with the water that fills its cell.
-                    for model in std::iter::once(primary).chain(models.water_model(state)) {
-                        let water_overlay = !std::ptr::eq(model, primary);
+                    let placed = models.placed_models(state, at);
+                    let single = placed.is_none().then_some(primary);
+                    let water = models.water_model(state).map(|model| (model, true));
+                    let block = single.into_iter().chain(placed.into_iter().flatten());
+                    for (model, water_overlay) in block.map(|model| (model, false)).chain(water) {
                         let pass = if !fancy && model.is_leaves {
                             PASS_OPAQUE
                         } else {
@@ -627,10 +634,18 @@ impl MesherV774 {
                                     }
                                     None => flat,
                                 };
+                                let place = |axis: usize| {
+                                    let corner = base[axis] + u32::from(corner[axis]);
+                                    if water_overlay {
+                                        corner
+                                    } else {
+                                        corner.saturating_add_signed(shift[axis])
+                                    }
+                                };
                                 list.push(PackedVertex::pack_model(ModelVertexFields {
-                                    x: base[0] + u32::from(corner[0]),
-                                    y: base[1] + u32::from(corner[1]),
-                                    z: base[2] + u32::from(corner[2]),
+                                    x: place(0),
+                                    y: place(1),
+                                    z: place(2),
                                     u: u32::from(uv[0]),
                                     v: u32::from(uv[1]),
                                     tile: u32::from(quad.tile),

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
+use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState};
 
 use super::block_entities;
@@ -91,8 +92,26 @@ impl Fluid {
     }
 }
 
+/// One part of a model that differs with the block's position: the models it picks between,
+/// each with the sum of the weights up to it.
+#[derive(Debug)]
+struct Choice {
+    upto: Box<[(i32, u32)]>,
+}
+
+/// A state whose blocks don't all look alike.
+#[derive(Debug)]
+struct Placed {
+    /// Multipart states seed every part with one number drawn from the position's.
+    reseed: bool,
+    parts: Box<[Choice]>,
+}
+
 #[derive(Debug)]
 pub struct ModelSetV774 {
+    placed: HashMap<u32, Placed>,
+    /// States whose model and outline shift inside the cell with the position.
+    shifted: Vec<bool>,
     quads: Vec<V774Quad>,
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
@@ -118,6 +137,8 @@ impl Default for ModelSetV774 {
 impl ModelSetV774 {
     pub fn empty() -> Self {
         Self {
+            placed: Default::default(),
+            shifted: Vec::new(),
             quads: Vec::new(),
             boxes: Vec::new(),
             models: Vec::new(),
@@ -132,6 +153,8 @@ impl ModelSetV774 {
 
     pub fn build(registry: &BlockRegistry, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
         let mut set = Self {
+            placed: Default::default(),
+            shifted: vec![false; registry.state_count()],
             quads: Vec::new(),
             boxes: Vec::new(),
             models: Vec::new(),
@@ -185,6 +208,16 @@ impl ModelSetV774 {
             };
             if let Some(idx) = model_idx {
                 set.state_to_model[state_id as usize] = idx;
+            }
+            set.shifted[state_id as usize] = block_offset(&entry.short_name, 0, 0) != [0.0; 3];
+            if let Some(placed) = builder.placed_model(
+                &mut set,
+                read,
+                &entry.short_name,
+                entry.render_class,
+                &info.properties,
+            ) {
+                set.placed.insert(state_id, placed);
             }
             // Waterlogged blocks and the plants that always grow in water hold a water source.
             let holds_water = entry.render_class != BlockRenderClass::Liquid
@@ -251,6 +284,36 @@ impl ModelSetV774 {
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
         let slot = *self.state_to_model.get(state as usize)?;
         self.models.get(slot as usize)
+    }
+
+    /// The models a block of this state at `at` is made of, when they depend on where it is;
+    /// otherwise [`ModelSetV774::model`] is the whole block.
+    pub fn placed_models(
+        &self,
+        state: BlockState,
+        at: [i32; 3],
+    ) -> Option<impl Iterator<Item = &V774Model>> {
+        let placed = self.placed.get(&state)?;
+        let mut seed = position_seed(at[0], at[1], at[2]);
+        if placed.reseed {
+            seed = JavaRandom::new(seed).next_long();
+        }
+        Some(placed.parts.iter().filter_map(move |part| {
+            let total = part.upto.last()?.0;
+            let pick = JavaRandom::new(seed).next_int(total);
+            let (_, model) = part.upto.iter().find(|(upto, _)| pick < *upto)?;
+            self.models.get(*model as usize)
+        }))
+    }
+
+    /// How far a block of this state at `at` sits from the middle of its cell, in blocks.
+    pub fn offset(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) -> [f32; 3] {
+        if !self.shifted.get(state as usize).copied().unwrap_or(false) {
+            return [0.0; 3];
+        }
+        registry.block(state).map_or([0.0; 3], |entry| {
+            block_offset(&entry.short_name, at[0], at[2]).map(|v| v as f32)
+        })
     }
 
     /// The model of a chest state with its lid left out, `None` for other states.
@@ -549,8 +612,25 @@ impl Builder {
         render_class: BlockRenderClass,
         properties: &[(Box<str>, Box<str>)],
     ) -> Option<u32> {
-        let blockstate = self
-            .states
+        let blockstate = self.blockstate(read, short_name)?;
+        let prop_refs: Vec<(&str, &str)> = properties
+            .iter()
+            .map(|(k, v)| (k.as_ref(), v.as_ref()))
+            .collect();
+        let resolved: Vec<Variant> = blockstate
+            .resolve(&prop_refs)
+            .into_iter()
+            .cloned()
+            .collect();
+        self.bake(set, read, short_name, render_class, resolved)
+    }
+
+    fn blockstate(
+        &mut self,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        short_name: &str,
+    ) -> Option<&Blockstate> {
+        self.states
             .entry(short_name.to_string())
             .or_insert_with(|| {
                 let parsed = read(&blockstate_path(short_name)).and_then(|b| Blockstate::parse(&b));
@@ -559,24 +639,71 @@ impl Builder {
                 }
                 parsed
             })
-            .as_ref()?;
+            .as_ref()
+    }
+
+    /// The choices of a state whose blockstate lists more than one model for a part.
+    fn placed_model(
+        &mut self,
+        set: &mut ModelSetV774,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        short_name: &str,
+        render_class: BlockRenderClass,
+        properties: &[(Box<str>, Box<str>)],
+    ) -> Option<Placed> {
+        if render_class == BlockRenderClass::Liquid {
+            return None;
+        }
+        let blockstate = self.states.get(short_name)?.as_ref()?;
         let prop_refs: Vec<(&str, &str)> = properties
             .iter()
             .map(|(k, v)| (k.as_ref(), v.as_ref()))
             .collect();
-        let resolved = blockstate.resolve(&prop_refs);
-        if resolved.is_empty() {
+        let reseed = blockstate.is_multipart();
+        let choices: Vec<Vec<(u32, Variant)>> = blockstate
+            .choices(&prop_refs)?
+            .into_iter()
+            .map(|part| part.into_iter().map(|(w, v)| (w, v.clone())).collect())
+            .collect();
+        let parts = choices
+            .into_iter()
+            .map(|part| {
+                let mut total = 0i32;
+                let upto = part
+                    .into_iter()
+                    .filter_map(|(weight, variant)| {
+                        total = total.saturating_add(i32::try_from(weight).unwrap_or(1));
+                        let model =
+                            self.bake(set, read, short_name, render_class, vec![variant])?;
+                        Some((total, model))
+                    })
+                    .collect();
+                Choice { upto }
+            })
+            .collect();
+        Some(Placed { reseed, parts })
+    }
+
+    fn bake(
+        &mut self,
+        set: &mut ModelSetV774,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        short_name: &str,
+        render_class: BlockRenderClass,
+        variants: Vec<Variant>,
+    ) -> Option<u32> {
+        if variants.is_empty() {
             return None;
         }
-        let variants_owned: Vec<Variant> = resolved.iter().map(|v| (*v).clone()).collect();
         let key = BakeKey {
             short_name: short_name.to_string(),
             render_class: render_class as u8,
-            variants: variants_owned,
+            variants,
         };
         if let Some(found) = self.baked.get(&key) {
             return *found;
         }
+        let resolved: Vec<&Variant> = key.variants.iter().collect();
         let baked = bake_variants(read, &resolved);
         let built = baked.map(|baked_model| {
             let start = set.quads.len() as u32;
