@@ -13,8 +13,6 @@ use crate::mods::Mods;
 use crate::store::{CAPE_H, CAPE_W, Offer};
 use crate::widgets::Rect;
 
-use super::shop::corner_accents;
-
 pub(super) const TABS: [(&str, Glyph); 2] = [("Capes", Glyph::Locker), ("Hats", Glyph::Locker)];
 const TAB_ICONS: [usize; 2] = [0, 2];
 pub(super) const START_YAW: f32 = 155.0;
@@ -61,26 +59,12 @@ pub(super) fn hat_unlocked(item: &str) -> bool {
     cosmetics::owned().is_none_or(|owned| owned.has(item))
 }
 
-pub(super) const EDGE: Color = [0.62, 0.72, 0.84, 0.16];
+pub(super) fn tile(hot: bool) -> Color {
+    rgba(0xffffff, if hot { 0.11 } else { 0.05 })
+}
 
 pub(super) fn glass(hot: bool) -> Color {
     rgba(0x0b1426, if hot { 0.6 } else { 0.45 })
-}
-
-const BACKDROPS: [(u32, u32); 6] = [
-    (0x173d4a, 0x2b2358),
-    (0x0f3157, 0x1a5b8f),
-    (0x3b2a0a, 0x7a5a12),
-    (0x151b2b, 0x2c3650),
-    (0x3a3010, 0x6d5a1a),
-    (0x3d1420, 0x7a2a3a),
-];
-
-pub(super) fn backdrop(name: &str) -> (u32, u32) {
-    let hash = name.bytes().fold(7_u32, |acc, byte| {
-        acc.wrapping_mul(31).wrapping_add(u32::from(byte))
-    });
-    BACKDROPS[hash as usize % BACKDROPS.len()]
 }
 
 pub(super) fn count(tab: usize) -> usize {
@@ -425,24 +409,10 @@ impl ModMenu {
             row.y,
             row.w,
             row.h,
-            glass(hot || spec.selected),
+            tile(hot || spec.selected || spec.equipped),
             TILE_RADIUS,
         );
-        ui.stroke(row.x, row.y, row.w, row.h, EDGE, TILE_RADIUS, 0.5);
         let well = Rect::new(row.x, row.y, row.w, row.h * 0.7);
-        if hot || spec.selected {
-            corner_accents(ui, row, accent);
-        } else if spec.equipped {
-            ui.stroke(
-                row.x,
-                row.y,
-                row.w,
-                row.h,
-                alpha(accent, 0.5),
-                TILE_RADIUS,
-                0.7,
-            );
-        }
         if self.is_focused(spec.hit) {
             outline(ui, row, accent, TILE_RADIUS);
         }
@@ -521,14 +491,6 @@ impl ModMenu {
             let active = self.locker_tab == i;
             if active {
                 ui.rect(row.x, row.y, row.w, row.h, self.palette.control, 5.0);
-                ui.rect(
-                    row.x,
-                    row.y + 4.0,
-                    1.8,
-                    row.h - 8.0,
-                    self.palette.accent,
-                    0.9,
-                );
             } else if self.is_hovered(hit) {
                 ui.rect(row.x, row.y, row.w, row.h, self.palette.card_hover, 5.0);
             }
@@ -749,7 +711,7 @@ impl ModMenu {
         );
         let center_x = model.x + model.w / 2.0;
         let room = if self.preview_hat.is_some() {
-            0.78
+            0.68
         } else {
             0.9
         };
