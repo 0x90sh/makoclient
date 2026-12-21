@@ -424,7 +424,7 @@ impl ModMenu {
             tile(hot || spec.selected || spec.equipped),
             TILE_RADIUS,
         );
-        let well = Rect::new(row.x, row.y, row.w, row.h * 0.7);
+        let well = Rect::new(row.x, row.y, row.w, row.h * 0.66);
         if self.is_focused(spec.hit) {
             outline(ui, row, accent, TILE_RADIUS);
         }
@@ -448,7 +448,8 @@ impl ModMenu {
         let text_w = (row.w - 12.0).max(0.0);
         let mut y = well.y + well.h + 3.0;
         let name = fit(ui, spec.name, name_size, Weight::SemiBold, text_w);
-        let name_color = if spec.open { rgb(TEXT) } else { rgb(0xc7d2e4) };
+        let bright = spec.open || spec.pill.is_some();
+        let name_color = if bright { rgb(TEXT) } else { rgb(0xc7d2e4) };
         ui.text(text_x, y, &name, name_size, Weight::SemiBold, name_color);
         y += ui.line_height(name_size) + 3.0;
         let mut right = row.x + row.w - 6.0;
