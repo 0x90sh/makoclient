@@ -4534,7 +4534,17 @@ impl Game {
                         }
                     }
                     None => {
+                        let title = self
+                            .world
+                            .inventory
+                            .open_container
+                            .as_ref()
+                            .filter(|_| table.is_some())
+                            .map(|open| {
+                                crate::v774_containers::flat_text(&open.title, self.chat.lang())
+                            });
                         let backdrop = Backdrop {
+                            title: title.as_deref(),
                             layout: self.recipe_book.layout(ui.size().0),
                             textures: Some(&self.assets.containers),
                             language: Some(self.chat.lang()),

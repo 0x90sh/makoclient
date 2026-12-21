@@ -484,6 +484,8 @@ pub struct Backdrop<'a> {
     pub layout: f32,
     pub textures: Option<&'a ContainerTextures>,
     pub language: Option<&'a HashMap<String, String>>,
+    /// The title the server gave the open crafting table.
+    pub title: Option<&'a str>,
 }
 
 impl Backdrop<'_> {
@@ -492,6 +494,7 @@ impl Backdrop<'_> {
             layout,
             textures: None,
             language: None,
+            title: None,
         }
     }
 
@@ -504,7 +507,13 @@ impl Backdrop<'_> {
             return false;
         }
         let empty = HashMap::new();
-        ContainerTextures::draw_crafting_labels(ui, table, origin, self.language.unwrap_or(&empty));
+        ContainerTextures::draw_crafting_labels(
+            ui,
+            table,
+            origin,
+            self.language.unwrap_or(&empty),
+            self.title,
+        );
         true
     }
 
