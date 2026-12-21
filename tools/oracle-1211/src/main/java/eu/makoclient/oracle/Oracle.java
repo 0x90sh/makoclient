@@ -181,6 +181,7 @@ public final class Oracle {
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
 	private ItemStack lastHeld;
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
+	private Entity serverVehicle;
 	private Vec3 motionAfterPacket;
 	/** The motion the player had when the tick began, before this tick's packets and input. */
 	private Vec3 motionHead;
@@ -464,6 +465,24 @@ public final class Oracle {
 				if (mounted != null && mc.player.getVehicle() != mounted) {
 					state.put("left_vehicle", vehicleState(mounted));
 				}
+				if (serverVehicle != null) {
+					Entity seen = mc.level.getEntity(serverVehicle.getId());
+					if (seen != null) {
+						Map<String, Object> extra = vehicleState(seen);
+						extra.put("id", seen.getId());
+						extra.put("fall_distance", bits(seen.fallDistance));
+						extra.put("riding", mc.player.getVehicle() == seen);
+						String status = fieldText(seen, "status");
+						if (status != null) {
+							extra.put("status", status);
+						}
+						String old = fieldText(seen, "oldStatus");
+						if (old != null) {
+							extra.put("old_status", old);
+						}
+						state.put("client_vehicle", extra);
+					}
+				}
 				if (scenario.recordTargets) {
 					List<Map<String, Object>> states = new ArrayList<>();
 					for (Entity target : targets) {
@@ -629,6 +648,7 @@ public final class Oracle {
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
+		serverVehicle = null;
 		if (!scenario.cleanup.isEmpty()) {
 			runCommands(mc, scenario.cleanup);
 		}
@@ -1343,6 +1363,31 @@ public final class Oracle {
 					}
 				});
 			}
+			if (event.serverVehicle != null) {
+				Scenario.Mount m = event.serverVehicle;
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(m.name));
+					Entity entity = type.create(player.level(), EntitySpawnReason.COMMAND);
+					if (entity == null) {
+						throw new IllegalStateException("cannot create server vehicle " + m.name);
+					}
+					entity.setPos(m.x, m.y, m.z);
+					entity.setYRot(m.yaw);
+					entity.setXRot(0.0F);
+					configureMount(entity, m);
+					player.level().addFreshEntity(entity);
+					serverVehicle = entity;
+				});
+			}
+			if (Boolean.TRUE.equals(event.serverRide)) {
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					if (serverVehicle == null || !player.startRiding(serverVehicle)) {
+						log("the server refused to seat the player on its vehicle");
+					}
+				});
+			}
 			if (Boolean.TRUE.equals(event.serverDismount)) {
 				server.execute(() -> serverPlayer(mc).stopRiding());
 			}
@@ -1935,6 +1980,19 @@ public final class Oracle {
 			mc.level.removeEntity(mounted.getId(), Entity.RemovalReason.DISCARDED);
 			mounted = null;
 		}
+	}
+
+	private static String fieldText(Object target, String name) {
+		for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+			try {
+				Field field = type.getDeclaredField(name);
+				field.setAccessible(true);
+				return String.valueOf(field.get(target));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// Try the superclass.
+			}
+		}
+		return null;
 	}
 
 	private static Map<String, Object> vehicleState(Entity e) {

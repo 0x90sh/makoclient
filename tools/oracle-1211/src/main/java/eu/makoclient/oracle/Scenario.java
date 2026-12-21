@@ -217,6 +217,12 @@ final class Scenario {
 		/** The integrated server takes the player off its vehicle. */
 		@SerializedName("server_dismount")
 		Boolean serverDismount;
+		/** The integrated server spawns this vehicle without seating anyone, to be ridden later by server_ride. */
+		@SerializedName("server_vehicle")
+		Mount serverVehicle;
+		/** The integrated server seats the player on the vehicle from server_vehicle. */
+		@SerializedName("server_ride")
+		Boolean serverRide;
 		@SerializedName("server_motion")
 		double[] serverMotion;
 		@SerializedName("server_mob")
@@ -499,6 +505,9 @@ final class Scenario {
 			}
 			if (event.serverMount != null && (event.serverMount.name == null || event.serverMount.name.isEmpty())) {
 				throw new IllegalStateException(file + ": event server_mount needs an entity type name");
+			}
+			if (event.serverVehicle != null && (event.serverVehicle.name == null || event.serverVehicle.name.isEmpty())) {
+				throw new IllegalStateException(file + ": event server_vehicle needs an entity type name");
 			}
 			if (event.serverMob != null && (event.serverMob.name == null || event.serverMob.name.isEmpty())) {
 				throw new IllegalStateException(file + ": event server_mob needs an entity type name");
