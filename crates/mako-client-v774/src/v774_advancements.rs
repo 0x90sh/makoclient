@@ -39,6 +39,16 @@ const TOAST_W: f32 = 160.0;
 const TOAST_H: f32 = 32.0;
 const TOAST_SHOWN: Duration = Duration::from_millis(5300);
 const TOAST_SLIDE: Duration = Duration::from_millis(600);
+/// The "Chat messages can't be verified" toast (real 1.21.11 frames, oracle run 50614914693):
+/// 230x56 GUI pixels of `toast/system`, a nine-sliced 160x64 sprite (its mcmeta borders), the
+/// title and the message wrapped at 200 pixels, 12 pixels a line. It takes two toast rows.
+const NOTICE_W: f32 = 230.0;
+const NOTICE_WRAP: f32 = 200.0;
+const NOTICE_SHOWN: Duration = Duration::from_millis(10_000);
+const NOTICE_ROWS: usize = 2;
+const NOTICE_SOURCE: (f32, f32) = (160.0, 64.0);
+/// Left, top, right, bottom.
+const NOTICE_BORDER: [f32; 4] = [17.0, 30.0, 4.0, 4.0];
 const MAX_TOASTS: usize = 16;
 const WINDOW_W: f32 = 252.0;
 const WINDOW_H: f32 = 140.0;
@@ -132,6 +142,36 @@ struct Toast {
     shown: Instant,
 }
 
+struct Notice {
+    title: String,
+    message: String,
+    /// The message's lines, wrapped on the first draw.
+    lines: Vec<Vec<FlatSpan>>,
+    shown: Instant,
+}
+
+/// The nine pieces of a `w` by `h` box: each is its place in the box and in the sprite, as
+/// `[x, y, width, height]`.
+fn nine_slice(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
+    let [left, top, right, bottom] = NOTICE_BORDER;
+    let (sw, sh) = NOTICE_SOURCE;
+    let columns = [
+        (0.0, left, 0.0, left),
+        (left, w - left - right, left, sw - left - right),
+        (w - right, right, sw - right, right),
+    ];
+    let rows = [
+        (0.0, top, 0.0, top),
+        (top, h - top - bottom, top, sh - top - bottom),
+        (h - bottom, bottom, sh - bottom, bottom),
+    ];
+    std::array::from_fn(|i| {
+        let (x, width, u, source_width) = columns[i % 3];
+        let (y, height, v, source_height) = rows[i / 3];
+        ([x, y, width, height], [u, v, source_width, source_height])
+    })
+}
+
 struct Hover {
     node: usize,
     /// The title, wrapped; the description, wrapped; the `done/all` text of a node with more than
@@ -147,6 +187,7 @@ pub struct Advancements {
     index: HashMap<String, usize>,
     selected: Option<String>,
     toasts: VecDeque<Toast>,
+    notice: Option<Notice>,
     open: bool,
     scroll: (f32, f32),
     drag: Option<(f32, f32)>,
@@ -300,6 +341,26 @@ impl Advancements {
         });
     }
 
+    /// The server joined does not enforce secure chat.
+    pub fn unverified_chat(&mut self, lang: &Lang, now: Instant) {
+        self.notice = Some(Notice {
+            title: tr(
+                lang,
+                "multiplayer.unsecureserver.toast.title",
+                "Chat messages can't be verified",
+            )
+            .to_owned(),
+            message: tr(
+                lang,
+                "multiplayer.unsecureserver.toast",
+                "Messages sent on this server may be modified and might not reflect the original message",
+            )
+            .to_owned(),
+            lines: Vec::new(),
+            shown: now,
+        });
+    }
+
     /// Select Advancements Tab from the server.
     pub fn select(&mut self, packet: &SelectAdvancementsTab) {
         match &packet.id {
@@ -419,9 +480,13 @@ impl Advancements {
     /// `1 - p^2` of its 600 ms slide (fitted to the real client's frames) and leaves on `q^2`
     /// 5.9 s after the slide in began (measured on the exit series).
     fn toast_offset(age: Duration) -> f32 {
+        Self::slide_offset(age, TOAST_SHOWN)
+    }
+
+    fn slide_offset(age: Duration, shown: Duration) -> f32 {
         let slide = TOAST_SLIDE.as_secs_f32();
         let t = age.as_secs_f32();
-        let shown_until = slide + TOAST_SHOWN.as_secs_f32();
+        let shown_until = slide + shown.as_secs_f32();
         if t > shown_until {
             // Out it speeds up: the offset is the progress squared.
             let q = ((t - shown_until) / slide).clamp(0.0, 1.0);
@@ -439,10 +504,11 @@ impl Advancements {
             self.toasts.pop_front();
         }
         let (w, _) = ui.size();
-        for (row, toast) in self.toasts.iter().take(5).enumerate() {
+        let first = self.draw_notice(ui, now, textures);
+        for (row, toast) in self.toasts.iter().take(5 - first).enumerate() {
             let age = now.saturating_duration_since(toast.shown);
             let x = w - TOAST_W + TOAST_W * Self::toast_offset(age);
-            let y = row as f32 * TOAST_H;
+            let y = (first + row) as f32 * TOAST_H;
             match textures.sprite(Sprite::ToastAdvancement) {
                 Some(src) => ui.sprite(x, y, TOAST_W, TOAST_H, src, rgb(0xffffff)),
                 None => ui.rect(x, y, TOAST_W, TOAST_H, rgb(0x2b2b2b), 0.0),
@@ -465,6 +531,63 @@ impl Advancements {
                 draw_item(ui, x + 8.0, y + 8.0, icon);
             }
         }
+    }
+
+    /// Draws the unverified chat toast; returns how many toast rows it takes.
+    fn draw_notice(&mut self, ui: &mut Ui, now: Instant, textures: &ContainerTextures) -> usize {
+        let total = NOTICE_SHOWN + TOAST_SLIDE + TOAST_SLIDE;
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|n| now.saturating_duration_since(n.shown) > total)
+        {
+            self.notice = None;
+        }
+        let Some(notice) = &mut self.notice else {
+            return 0;
+        };
+        if notice.lines.is_empty() {
+            let message = [FlatSpan {
+                events: None,
+                text: notice.message.clone(),
+                color: 0xffffff,
+                bold: false,
+                marks: 0,
+            }];
+            notice.lines = wrap_spans(ui, &message, NOTICE_WRAP);
+        }
+        let age = now.saturating_duration_since(notice.shown);
+        let (screen, _) = ui.size();
+        let x = screen - NOTICE_W + NOTICE_W * Self::slide_offset(age, NOTICE_SHOWN);
+        let h = 20.0 + notice.lines.len().max(1) as f32 * 12.0;
+        match textures.sprite(Sprite::ToastSystem) {
+            Some([u0, v0, u1, v1]) => {
+                let (sw, sh) = NOTICE_SOURCE;
+                let (du, dv) = ((u1 - u0) / sw, (v1 - v0) / sh);
+                for ([px, py, pw, ph], [u, v, uw, vh]) in nine_slice(NOTICE_W, h) {
+                    let src = [
+                        u0 + u * du,
+                        v0 + v * dv,
+                        u0 + (u + uw) * du,
+                        v0 + (v + vh) * dv,
+                    ];
+                    ui.sprite(x + px, py, pw, ph, src, rgb(0xffffff));
+                }
+            }
+            None => ui.rect(x, 0.0, NOTICE_W, h, rgb(0x2b2b2b), 0.0),
+        }
+        ui.text(
+            x + 18.0,
+            7.0,
+            &notice.title,
+            TEXT_SIZE,
+            Weight::Regular,
+            rgb(0xffff00),
+        );
+        for (row, line) in notice.lines.iter().enumerate() {
+            draw_spans(ui, (x + 18.0, 18.0 + row as f32 * 12.0), line, 1.0, false);
+        }
+        NOTICE_ROWS
     }
 
     /// The blurred world behind the screen.
@@ -1020,6 +1143,27 @@ mod tests {
                 obtained: Some(1),
             }],
         }
+    }
+
+    #[test]
+    fn the_unverified_chat_toast_is_sliced_to_230_by_56() {
+        let pieces = nine_slice(NOTICE_W, 56.0);
+        assert_eq!(pieces[0], ([0.0, 0.0, 17.0, 30.0], [0.0, 0.0, 17.0, 30.0]));
+        assert_eq!(
+            pieces[4],
+            ([17.0, 30.0, 209.0, 22.0], [17.0, 30.0, 139.0, 30.0])
+        );
+        assert_eq!(
+            pieces[8],
+            ([226.0, 52.0, 4.0, 4.0], [156.0, 60.0, 4.0, 4.0])
+        );
+        let mut advancements = Advancements::default();
+        advancements.unverified_chat(&Lang::default(), Instant::now());
+        assert!(!advancements.has_toasts(), "no icons to resolve");
+        assert_eq!(
+            advancements.notice.unwrap().title,
+            "Chat messages can't be verified"
+        );
     }
 
     #[test]

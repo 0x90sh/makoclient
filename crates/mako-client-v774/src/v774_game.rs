@@ -2361,6 +2361,16 @@ impl Game {
             PlayEvent::Joined(login) => {
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+                let mut unverified = !self.singleplayer && !login.enforces_secure_chat;
+                #[cfg(feature = "dev")]
+                {
+                    unverified |= self.shots.as_ref().is_some_and(|s| s.unverified_toast());
+                }
+                if unverified {
+                    self.advancements
+                        .unverified_chat(self.chat.lang(), Instant::now());
+                }
                 log::info!(
                     "joined {}: entity {}, view distance {}",
                     self.target_name,
