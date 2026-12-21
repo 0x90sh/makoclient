@@ -1516,7 +1516,7 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 if bit == 0 {
                     // Turned half round, so the hem goes back on a negative pitch.
                     a.x = -(CAPE_REST + pose.cape[0]);
-                    a.z = pose.cape[1];
+                    a.z = -pose.cape[1];
                 } else if pose.sneaking {
                     a.x = WING_SNEAK_X;
                     a.z = side * WING_SNEAK_Z;
@@ -2726,6 +2726,28 @@ mod tests {
         assert_eq!(count(0), (0, 0));
         assert!(count(1).0 > 0 && count(1).1 == 0);
         assert!(count(2).0 == 0 && count(2).1 > 0);
+    }
+
+    #[test]
+    fn a_cape_swung_for_a_step_to_the_right_trails_to_the_left() {
+        let pose = MobPose {
+            accessories: 1,
+            cape: [0.0, 0.3],
+            ..pose()
+        };
+        let mut quads = Vec::new();
+        mob_model("minecraft:player")
+            .unwrap()
+            .quads_into(&pose, &mut quads);
+        let corners = || {
+            quads
+                .iter()
+                .filter(|q| q.part == "cloak")
+                .flat_map(|q| q.corners)
+        };
+        let lowest = corners().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        // Yaw 0 faces +Z, so the left side is +X.
+        assert!(lowest.x - pose.position.x > 0.0, "{lowest}");
     }
 
     #[test]
