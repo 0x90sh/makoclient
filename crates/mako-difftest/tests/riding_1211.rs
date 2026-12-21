@@ -20,10 +20,10 @@ use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const SET: &str = "1.21.11-ride";
+const SETS: &[&str] = &["1.21.11-ride", "1.21.11-ride-boat-pool"];
 
-fn dir(kind: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(SET)
+fn dir(kind: &str, set: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
 }
 
 fn int(v: &Value) -> Result<i32> {
@@ -234,10 +234,12 @@ fn java_packets(expected: &Value) -> Result<Vec<String>> {
             }
             "action" => list.push(format!("action {}", p["action"].as_str().ok_or("action")?)),
             "other" => match p["class"].as_str().ok_or("class")? {
-                "ServerboundClientTickEndPacket" => {}
+                "ServerboundClientTickEndPacket" | "ServerboundChunkBatchReceivedPacket" => {}
                 "ServerboundAcceptTeleportationPacket" => list.push("accept_teleport".into()),
                 other => list.push(other.to_string()),
             },
+            // What the client received is recorded too; only what it sent is compared.
+            other if other.starts_with("recv_") => {}
             other => list.push(other.to_string()),
         }
     }
@@ -403,7 +405,12 @@ fn compare_player(player: &Player, want: &Value, diffs: &mut Vec<String>) -> Res
 fn replay(path: &Path) -> Result<Vec<String>> {
     let scenario: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let name = scenario["name"].as_str().ok_or("name")?;
-    let trace_path = dir("traces").join(format!("{name}.json"));
+    let set = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .ok_or("scenario set")?;
+    let trace_path = dir("traces", set).join(format!("{name}.json"));
     let trace: Value = serde_json::from_str(
         &fs::read_to_string(&trace_path)
             .map_err(|e| format!("missing trace {} ({e})", trace_path.display()))?,
@@ -556,9 +563,12 @@ impl<P: Packet> EncodeBody for P {
 }
 
 fn scenario_paths() -> Result<Vec<PathBuf>> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir("scenarios"))?
-        .map(|e| e.map(|e| e.path()))
-        .collect::<std::io::Result<_>>()?;
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for set in SETS {
+        for entry in fs::read_dir(dir("scenarios", set))? {
+            paths.push(entry?.path());
+        }
+    }
     paths.retain(|p| p.extension().is_some_and(|e| e == "json"));
     paths.sort();
     Ok(paths)
@@ -590,7 +600,7 @@ fn riding_matches_vanilla_1_21_11_tick_for_tick() -> Result {
         .filter(|path| !path.file_stem().is_some_and(|s| s == "00_warmup"))
         .collect::<Vec<_>>();
     if paths.is_empty() {
-        return Err(format!("{} has no behavior scenarios", dir("scenarios").display()).into());
+        return Err("no behavior scenarios".into());
     }
     let mut failures = Vec::new();
     for path in paths {

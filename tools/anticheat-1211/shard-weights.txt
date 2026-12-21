@@ -10,6 +10,7 @@ break-under 14
 break-water 16
 bridge-back 17
 bridge-sprint-jump 18
+bridge-stairs 17
 bubble-column 21
 cobweb 13
 crawl 17
@@ -51,12 +52,14 @@ lava-shaft 20
 look-around 14
 packed-ice 15
 pillar 13
+place-directional 20
 place-hold-blocked 12
 place-replaceable 12
 place-slab-side 15
 place-sneak-chest 11
 powder-snow 20
 respawn-death 25
+ride-boat 20
 ride-camel 20
 ride-camel-dash 25
 ride-horse 25
