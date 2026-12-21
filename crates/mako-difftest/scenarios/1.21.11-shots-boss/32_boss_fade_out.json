@@ -1,5 +1,6 @@
 {
  "name": "boss_fade_out",
+ "harness_tick_clock": true,
  "start": {
   "x": 0.5,
   "y": 4.0,
