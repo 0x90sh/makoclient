@@ -625,10 +625,11 @@ impl PackScreen {
                 ui.rect(x, y, panel_w, 1.0, rgba(color, alpha), 0.0);
             }
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
-            let at = (Self::row_x(size, column) + COLUMN_W / 2.0 - 1.0 - width / 2.0).floor();
+            let at = (Self::row_x(size, column) + COLUMN_W / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
+            ui.rect(at, 62.0, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
             ui.text(at + 1.0, 54.0, title, SIZE, Weight::SemiBold, rgb(0x3f3f3f));
             ui.text(at, 53.0, title, SIZE, Weight::SemiBold, rgb(WHITE));
-            ui.rect(at, 61.0, width, 1.0, rgba(0xffffff, 1.0), 0.0);
+            ui.rect(at - 1.0, 61.0, width + 1.0, 1.0, rgba(0xffffff, 1.0), 0.0);
             ui.set_clip(Some((x, 49.0, COLUMN_W, LIST_BOTTOM - 49.0)));
             let len = self.display_len(column);
             for row in 0..(visible + 1).min(len.saturating_sub(self.scroll[column])) {
