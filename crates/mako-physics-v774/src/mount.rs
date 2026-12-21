@@ -174,6 +174,7 @@ pub struct Mount {
     /// The walk the mount still has to finish toward the place the server gave it before the
     /// rider sat down.
     pub glide: Glide,
+    in_lava_at_start: bool,
     pub width: f32,
     pub height: f32,
     pub stats: MountStats,
@@ -208,6 +209,7 @@ impl Mount {
             on_ground: false,
             horizontal_collision: false,
             glide: Glide::NONE,
+            in_lava_at_start: false,
             width: size.0,
             height: size.1,
             stats,
@@ -324,6 +326,7 @@ impl Mount {
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
         let (strafe, forward) = self.input();
+        self.in_lava_at_start = self.kind == MountKind::Strider && self.lava_at(world);
         self.glide.step(&mut self.position);
         // A slow drift stops dead: each part of the motion below 0.003 is dropped before the
         // mob moves (`ride_horse_walk`: the slide after the keys are let go ends at tick 77).
@@ -593,6 +596,9 @@ impl Mount {
     /// A strider in lava stands on the half block floor when its feet are above it, and is
     /// pushed up when it sank below.
     fn float_on_lava(&mut self, world: &impl CollisionWorld) {
+        if !self.in_lava_at_start {
+            return;
+        }
         let (x, y, z) = (
             floor_double(self.position[0]),
             floor_double(self.position[1]),
@@ -601,17 +607,7 @@ impl Mount {
         if world.block_physics(x, y, z).kind != BlockKind::Lava {
             return;
         }
-        let surface = f64::from(y) + f64::from(fluid_height_of(world, true, x, y, z));
-        if surface < self.position[1] + 0.001 {
-            return;
-        }
-        let floor = f64::from(y) + LAVA_FLOOR;
-        if self.position[1] > floor + 1.0e-5
-            && world.block_physics(x, y + 1, z).kind != BlockKind::Lava
-        {
-            return;
-        }
-        if self.position[1] > floor - 1.0e-5
+        if self.position[1] > f64::from(y) + LAVA_FLOOR - 1.0e-5
             && world.block_physics(x, y + 1, z).kind != BlockKind::Lava
         {
             self.on_ground = true;
@@ -621,6 +617,17 @@ impl Mount {
             }
             self.velocity[1] += 0.05;
         }
+    }
+
+    fn lava_at(&self, world: &impl CollisionWorld) -> bool {
+        let (x, y, z) = (
+            floor_double(self.position[0]),
+            floor_double(self.position[1]),
+            floor_double(self.position[2]),
+        );
+        world.block_physics(x, y, z).kind == BlockKind::Lava
+            && f64::from(y) + f64::from(fluid_height_of(world, true, x, y, z))
+                >= self.position[1] + 0.001
     }
 
     fn move_relative(&mut self, speed: f64, strafe: f32, forward: f32) {
