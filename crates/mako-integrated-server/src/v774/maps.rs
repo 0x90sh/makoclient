@@ -19,9 +19,16 @@ const MAX_SCALE: i8 = 4;
 pub struct MapStore {
     next_id: i32,
     scales: BTreeMap<i32, i8>,
+    #[serde(skip)]
+    full_logged: bool,
 }
 
 impl MapStore {
+    /// A map at the largest scale cannot be zoomed out again.
+    pub fn can_zoom_out(&self, id: i32) -> bool {
+        self.scale(id).unwrap_or(0) < MAX_SCALE
+    }
+
     /// The id of a new map one scale larger than `from`.
     pub fn zoom_out(&mut self, from: i32) -> i32 {
         let scale = self
@@ -33,6 +40,9 @@ impl MapStore {
         self.next_id = id.saturating_add(1);
         if self.scales.len() < MAX_MAPS {
             self.scales.insert(id, scale);
+        } else if !self.full_logged {
+            self.full_logged = true;
+            log::warn!("over {MAX_MAPS} zoomed maps: the scale of further ones is not kept");
         }
         id
     }

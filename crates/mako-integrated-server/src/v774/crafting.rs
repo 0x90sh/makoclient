@@ -143,7 +143,9 @@ impl Menu<'_> {
                     removed,
                 }
             }
-            None => special.unwrap_or_else(Slot::empty),
+            None => special
+                .filter(|result| self.can_zoom(result))
+                .unwrap_or_else(Slot::empty),
         };
         if *self.get(RESULT) != result {
             *self.get_mut(RESULT) = result;
@@ -264,10 +266,7 @@ impl Menu<'_> {
     /// A result as the player gets it: the scale flag of the map preview is spent on taking it,
     /// and the taken map is a new one (oracle c15).
     fn taken(&mut self, mut result: Slot) -> Slot {
-        let zoom = result
-            .added
-            .iter()
-            .any(|c| matches!(c, DataComponent::MapPostProcessing(1)));
+        let zoom = zooms(&result);
         result
             .added
             .retain(|c| !matches!(c, DataComponent::MapPostProcessing(_)));
@@ -281,6 +280,18 @@ impl Menu<'_> {
             }
         }
         result
+    }
+
+    fn can_zoom(&self, result: &Slot) -> bool {
+        !zooms(result)
+            || result.added.iter().all(|c| match c {
+                DataComponent::MapId(id) => self
+                    .maps
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .can_zoom_out(*id),
+                _ => true,
+            })
     }
 
     fn click_result(&mut self, recipes: &RecipeBook, items: &ItemRegistry) -> Vec<usize> {
@@ -312,6 +323,10 @@ impl Menu<'_> {
         loop {
             let preview = self.get(RESULT).clone();
             if preview.is_empty() {
+                break;
+            }
+            // A new map takes a slot of its own: without one there is no craft and no id.
+            if zooms(&preview) && order.iter().all(|&slot| !self.get(slot).is_empty()) {
                 break;
             }
             let result = self.taken(preview);
@@ -536,6 +551,14 @@ impl Menu<'_> {
         self.refresh_result(recipes, changes);
         true
     }
+}
+
+/// Whether a result is the preview of a map about to be zoomed out.
+fn zooms(result: &Slot) -> bool {
+    result
+        .added
+        .iter()
+        .any(|c| matches!(c, DataComponent::MapPostProcessing(1)))
 }
 
 fn remainder_of(items: &ItemRegistry, item_id: i32) -> Option<i32> {
@@ -792,6 +815,76 @@ mod tests {
             (8, f.stack("minecraft:wheat", 2)),
             (9, f.stack("minecraft:wheat", 2)),
         ]
+    }
+
+    /// A table with a filled map in the middle of eight paper.
+    fn map_table() -> (Fixture, Slot) {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:stick": {}, "minecraft:paper": {},
+                "minecraft:map": {}, "minecraft:filled_map": {}}"#,
+        )
+        .unwrap();
+        let files = vec![br#"{"type":"minecraft:crafting_special_mapextending"}"#.to_vec()];
+        let recipes = RecipeBook::load(&items, &files, &mut |_| None);
+        let mut crafting = Crafting::default();
+        crafting.open_table();
+        let mut f = Fixture {
+            items,
+            recipes,
+            inventory: InventoryState::default(),
+            crafting,
+        };
+        let map = Slot {
+            added: vec![DataComponent::MapId(100)],
+            ..f.stack("minecraft:filled_map", 1)
+        };
+        (f, map)
+    }
+
+    fn fill_map_grid(f: &mut Fixture, map: &Slot) {
+        let paper = f.stack("minecraft:paper", 2);
+        let cells: Vec<(usize, Slot)> = (1..=9)
+            .map(|cell| {
+                (
+                    cell,
+                    if cell == 5 {
+                        map.clone()
+                    } else {
+                        paper.clone()
+                    },
+                )
+            })
+            .collect();
+        f.put_grid(&cells);
+    }
+
+    #[test]
+    fn shift_clicking_a_zoomed_map_into_a_full_inventory_makes_no_map() {
+        let (mut f, map) = map_table();
+        let stick = f.stack("minecraft:stick", 64);
+        f.inventory.player_slots = vec![stick; PLAYER_MENU_SLOTS];
+        fill_map_grid(&mut f, &map);
+        f.click(0, CLICK_LEFT, MODE_QUICK_MOVE);
+        assert!(f.crafting.take_made_maps().is_empty());
+        assert_eq!(*f.crafting.maps.lock().unwrap(), MapStore::default());
+        assert!(!f.grid(0).is_empty(), "the preview stays");
+    }
+
+    #[test]
+    fn a_map_at_the_largest_scale_offers_no_zoom() {
+        let (mut f, map) = map_table();
+        let mut id = 100;
+        for _ in 0..4 {
+            id = f.crafting.maps.lock().unwrap().zoom_out(id);
+        }
+        fill_map_grid(&mut f, &map);
+        assert!(!f.grid(0).is_empty());
+        let largest = Slot {
+            added: vec![DataComponent::MapId(id)],
+            ..map
+        };
+        fill_map_grid(&mut f, &largest);
+        assert!(f.grid(0).is_empty());
     }
 
     #[test]
