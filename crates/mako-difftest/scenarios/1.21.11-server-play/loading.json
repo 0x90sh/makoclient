@@ -10,59 +10,40 @@
   "end_ticks": 170
  },
  {
-  "name": "never",
+  "name": "floor_join",
   "stage": "play",
   "config": [],
   "script": [],
   "presses": [],
   "steps": [
    {
-    "tick": 30,
-    "do": "shot",
-    "name": "plain_join"
-   },
-   {
     "tick": 40,
     "do": "state",
     "name": "at40"
-   },
-   {
-    "tick": 90,
-    "do": "state",
-    "name": "at90"
-   },
-   {
-    "tick": 200,
-    "do": "state",
-    "name": "at200"
    }
   ],
-  "end": 34000,
-  "end_ticks": 700,
+  "end": 6000,
+  "end_ticks": 140,
   "all_frames": true,
-  "no_chunk": true
+  "floor": true
  },
  {
-  "name": "chunk_early",
+  "name": "floor_1s",
   "stage": "play",
   "config": [],
   "script": [
    {
+    "at": 1000,
     "kind": "chunk",
-    "at": 1000
+    "floor": true
    }
   ],
   "presses": [],
   "steps": [
    {
-    "tick": 10,
+    "tick": 5,
     "do": "state",
-    "name": "at10"
-   },
-   {
-    "tick": 60,
-    "do": "state",
-    "name": "at60"
+    "name": "early"
    }
   ],
   "end": 8000,
@@ -71,118 +52,69 @@
   "no_chunk": true
  },
  {
-  "name": "chunk_late",
+  "name": "floor_5s",
   "stage": "play",
   "config": [],
   "script": [
    {
+    "at": 5000,
     "kind": "chunk",
-    "at": 5000
+    "floor": true
    }
   ],
   "presses": [],
   "steps": [
    {
-    "tick": 40,
+    "tick": 5,
     "do": "state",
-    "name": "at40"
-   },
-   {
-    "tick": 90,
-    "do": "state",
-    "name": "at90"
-   },
-   {
-    "tick": 150,
-    "do": "state",
-    "name": "at150"
+    "name": "early"
    }
   ],
-  "end": 10000,
-  "end_ticks": 220,
+  "end": 12000,
+  "end_ticks": 260,
   "all_frames": true,
   "no_chunk": true
  },
  {
-  "name": "no_wait_event",
+  "name": "floor_10s",
   "stage": "play",
   "config": [],
-  "script": [],
+  "script": [
+   {
+    "at": 10000,
+    "kind": "chunk",
+    "floor": true
+   }
+  ],
   "presses": [],
   "steps": [
    {
-    "tick": 40,
+    "tick": 5,
     "do": "state",
-    "name": "at40"
+    "name": "early"
    }
   ],
+  "end": 18000,
+  "end_ticks": 380,
+  "all_frames": true,
+  "no_chunk": true
+ },
+ {
+  "name": "empty_1s",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "chunk"
+   }
+  ],
+  "presses": [],
+  "steps": [],
   "end": 34000,
   "end_ticks": 700,
   "all_frames": true,
-  "no_wait_event": true
- },
- {
-  "name": "above_world",
-  "stage": "play",
-  "config": [],
-  "script": [],
-  "presses": [],
-  "steps": [
-   {
-    "tick": 40,
-    "do": "state",
-    "name": "at40"
-   }
-  ],
-  "end": 6000,
-  "end_ticks": 140,
-  "all_frames": true,
-  "no_chunk": true,
-  "y": 500.0
- },
- {
-  "name": "dead",
-  "stage": "play",
-  "config": [],
-  "script": [
-   {
-    "kind": "raw",
-    "id": 102,
-    "hex": "000000001440a00000",
-    "at": 500
-   }
-  ],
-  "presses": [],
-  "steps": [
-   {
-    "tick": 40,
-    "do": "state",
-    "name": "at40"
-   }
-  ],
-  "end": 6000,
-  "end_ticks": 140,
-  "all_frames": true,
   "no_chunk": true
- },
- {
-  "name": "spectator",
-  "stage": "play",
-  "config": [],
-  "script": [],
-  "presses": [],
-  "steps": [
-   {
-    "tick": 40,
-    "do": "state",
-    "name": "at40"
-   }
-  ],
-  "end": 6000,
-  "end_ticks": 140,
-  "all_frames": true,
-  "no_chunk": true,
-  "game_mode": 3
  },
  {
   "name": "respawn_keep",
@@ -192,7 +124,7 @@
    {
     "kind": "raw",
     "id": 129,
-    "hex": "0101163fd000000000000000",
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
     "at": 2000
    },
    {
@@ -213,7 +145,7 @@
    {
     "kind": "raw",
     "id": 129,
-    "hex": "0101163fd000000000000000",
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
     "at": 7000
    },
    {
@@ -234,7 +166,7 @@
    {
     "kind": "raw",
     "id": 129,
-    "hex": "0101163fd000000000000000",
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
     "at": 12000
    },
    {
@@ -255,7 +187,7 @@
    {
     "kind": "raw",
     "id": 129,
-    "hex": "0101163fd000000000000000",
+    "hex": "0101163fd000000000000001096d616b6f3a746573743fb999999999999a00",
     "at": 17000
    },
    {

@@ -244,7 +244,19 @@ def registry_index(wire, wanted):
     raise ValueError(wanted)
 
 
-def empty_chunk(x, z):
+def floor_section():
+    """Section y 0 to 15 with stone in its bottom four layers: the player stands at y 4 inside it."""
+    blocks = b"\x04\x02\x00\x01" + b"\x11" * 8 * 64 + bytes(8 * 192)
+    return struct.pack(">h", 1024) + blocks + b"\x00\x00"
+
+
+def empty_chunk(x, z, floor=False):
+    if floor:
+        section = struct.pack(">h", 0) + b"\x00\x00" + b"\x00\x00"
+        data = section * 4 + floor_section() + section * 19
+        body = struct.pack(">ii", x, z) + varint(0) + varint(len(data)) + data + varint(0)
+        body += varint(0) * 4 + varint(0) * 2
+        return frame(0x2C, body)
     section = b"\x00\x00" + b"\x00\x00\x00" + b"\x00\x00\x00"
     data = section * 24
     body = struct.pack(">ii", x, z) + varint(0) + varint(len(data)) + data + varint(0)
@@ -335,7 +347,7 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
     sock.sendall(frame(0x5C, varint(0) + varint(0)))
     if not scenario.get("no_chunk"):
         sock.sendall(frame(0x0C))
-        sock.sendall(empty_chunk(0, 0))
+        sock.sendall(empty_chunk(0, 0, scenario.get("floor", False)))
         sock.sendall(frame(0x0B, varint(1)))
     sock.sendall(position_frame(scenario.get("y", 4.0)))
     log["dimension_index"] = dimension_index
@@ -357,7 +369,7 @@ def run_play_scenario(sock, scenario, url, sha1, join_path):
             while script and script[0]["at"] <= now_ms:
                 event = script.pop(0)
                 if event["kind"] == "chunk":
-                    packet = frame(0x0C) + empty_chunk(0, 0) + frame(0x0B, varint(1))
+                    packet = frame(0x0C) + empty_chunk(0, 0, event.get("floor", False)) + frame(0x0B, varint(1))
                 elif event["kind"] == "respawn":
                     packet = respawn_frames(event, log["dimension_index"])
                 else:
