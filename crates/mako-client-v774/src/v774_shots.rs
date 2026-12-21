@@ -3817,8 +3817,18 @@ impl Shots {
                 if raw_type.ends_with("block_display")
                     && let Some(at) = line.find("block_state:{Name:\"")
                 {
-                    let name = line[at + 19..].split('"').next().unwrap_or("");
-                    if let Some(state) = Self::state_id(blocks, name) {
+                    let mut name = line[at + 19..].split('"').next().unwrap_or("").to_string();
+                    // Properties:{facing:"east",half:"top"}
+                    if let Some(at) = line.find("Properties:{") {
+                        let list = line[at + 12..].split('}').next().unwrap_or("");
+                        let list: String = list
+                            .chars()
+                            .filter(|&c| c != '"')
+                            .map(|c| if c == ':' { '=' } else { c })
+                            .collect();
+                        name = format!("{name}[{list}]");
+                    }
+                    if let Some(state) = Self::state_id(blocks, &name) {
                         meta.push(EntityDataEntry {
                             index: mako_world_v774::display::META_BLOCK_STATE,
                             value: EntityDataValue::BlockState(state as i32),
