@@ -754,10 +754,8 @@ impl Creative {
         text_of: &dyn Fn(&Slot) -> String,
     ) {
         for entry in &mut self.entries {
-            let (Some(variant), Some(kind)) = (&entry.variant, entry.kind.as_deref()) else {
-                continue;
-            };
-            let component = match kind {
+            let variant = entry.variant.as_deref().unwrap_or_default();
+            let component = match entry.kind.as_deref().unwrap_or_default() {
                 "potion" | "splash_potion" | "lingering_potion" | "tipped_arrow" => lookups
                     .id("minecraft:potion", &format!("minecraft:{variant}"))
                     .map(|id| {
@@ -808,15 +806,22 @@ impl Creative {
                 _ => None,
             };
             entry.components = component.into_iter().collect();
-            if !entry.components.is_empty() {
-                // The real search matches the whole tooltip text of a stack.
-                let slot = Slot {
-                    count: 1,
-                    item_id: entry.id,
-                    added: entry.components.clone(),
-                    removed: Vec::new(),
-                };
-                entry.search = text_of(&slot).to_lowercase();
+            if entry.id == 0 || entry.label.is_empty() {
+                continue;
+            }
+            // The real search matches the whole tooltip text of a stack, so a music disc is
+            // found by its song.
+            let slot = Slot {
+                count: 1,
+                item_id: entry.id,
+                added: entry.components.clone(),
+                removed: Vec::new(),
+            };
+            let text = text_of(&slot).to_lowercase();
+            if entry.components.is_empty() {
+                entry.search = format!("{} {text}", entry.search);
+            } else {
+                entry.search = text;
             }
         }
         self.resolved = true;
