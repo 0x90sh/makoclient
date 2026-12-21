@@ -217,7 +217,7 @@ impl Entry {
             name: pack.name.clone(),
             description: pack.description.clone(),
             builtin: None,
-            icon: pack.icon.clone(),
+            icon: pack.full_icon().map(sheet_icon),
             key: format!("pack:{}", pack.name),
             slot: None,
         }
@@ -283,6 +283,28 @@ const BUILTIN_PACKS: [(&str, &str, &str); 2] = [
 const GAME_VERSION: &str = "1.21.11";
 const USER_ICON: u32 = 0x808080;
 
+/// The icon sheet takes 128 pixel squares only; a `pack.png` may be any size.
+const SHEET_ICON: u32 = 128;
+
+fn sheet_icon(image: Image) -> Arc<Image> {
+    if image.width == SHEET_ICON && image.height == SHEET_ICON {
+        return Arc::new(image);
+    }
+    let mut rgba = Vec::with_capacity((SHEET_ICON * SHEET_ICON * 4) as usize);
+    for y in 0..SHEET_ICON {
+        for x in 0..SHEET_ICON {
+            let at = (y * image.height / SHEET_ICON) * image.width + x * image.width / SHEET_ICON;
+            let at = at as usize * 4;
+            rgba.extend_from_slice(image.rgba.get(at..at + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    Arc::new(Image {
+        width: SHEET_ICON,
+        height: SHEET_ICON,
+        rgba,
+    })
+}
+
 /// One row of a list as drawn: a pack, or the Default row.
 struct Shown<'a> {
     name: &'a str,
@@ -335,7 +357,8 @@ impl PackScreen {
             let icon = store
                 .as_ref()
                 .and_then(|store| v774_packs::builtin_pack(store, id))
-                .and_then(|pack| pack.icon);
+                .and_then(|pack| pack.full_icon())
+                .map(sheet_icon);
             available.push(Entry {
                 name: name.to_string(),
                 description: description.to_string(),
@@ -365,7 +388,7 @@ impl PackScreen {
                 .ok()
                 .and_then(|mut jar| jar.read(name).ok())
                 .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-                .map(Arc::new)
+                .map(sheet_icon)
         };
         Self {
             available,
@@ -802,6 +825,19 @@ mod tests {
         assert_eq!(screen.display_len(0), 4);
         screen.key(KeyCode::KeyA, Some("def"));
         assert_eq!(screen.display_len(1), 1, "Default matches by name");
+    }
+
+    #[test]
+    fn a_pack_icon_of_any_size_fits_the_sheet() {
+        for side in [1, 32, 64, 128, 256] {
+            let icon = sheet_icon(Image {
+                width: side,
+                height: side,
+                rgba: vec![7; (side * side * 4) as usize],
+            });
+            assert_eq!((icon.width, icon.height), (SHEET_ICON, SHEET_ICON));
+            assert_eq!(icon.rgba.len(), (SHEET_ICON * SHEET_ICON * 4) as usize);
+        }
     }
 
     #[test]
