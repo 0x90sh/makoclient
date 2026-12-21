@@ -310,7 +310,17 @@ impl Flow {
             self.finish_download(uuid, result, &mut steps);
         }
         self.start_next(&mut steps);
+        self.reload_when_downloaded(&mut steps);
         steps
+    }
+
+    /// One reload brings in everything that was asked for together: it waits for the last download.
+    fn reload_when_downloaded(&mut self, steps: &mut Vec<Step>) {
+        let waits = |state| self.entries.iter().any(|entry| entry.state == state);
+        if !self.reloading && waits(State::Applying) && !waits(State::Downloading) {
+            self.reloading = true;
+            steps.push(Step::Reload);
+        }
     }
 
     fn finish_download(
@@ -343,10 +353,6 @@ impl Flow {
                 self.entries[i].pack = Some(pack);
                 self.entries[i].state = State::Applying;
                 steps.push(Step::Reply(uuid, DOWNLOADED));
-                if !self.reloading {
-                    self.reloading = true;
-                    steps.push(Step::Reload);
-                }
             }
             Err(_) => {
                 let offer = self.entries.remove(i).offer;
@@ -355,17 +361,21 @@ impl Flow {
         }
     }
 
-    /// The assets were rebuilt. `ok` is false when the reload failed.
+    /// The assets were rebuilt. `ok` is false when the reload failed. After a reload the flow asked
+    /// for, the real client reports every pack on the stack as loaded, the ones that already were
+    /// too (recorded: `settled_then_second` in `traces/1.21.11-server-play/config_packs.json`).
     pub fn reloaded(&mut self, ok: bool) -> Vec<Step> {
         let mut steps = Vec::new();
-        self.reloading = false;
-        let applying: Vec<u128> = self
+        let asked = std::mem::take(&mut self.reloading);
+        let loaded: Vec<u128> = self
             .entries
             .iter()
-            .filter(|entry| entry.state == State::Applying)
+            .filter(|entry| {
+                entry.state == State::Applying || (asked && ok && entry.state == State::Active)
+            })
             .map(|entry| entry.offer.uuid)
             .collect();
-        for id in applying {
+        for id in loaded {
             let Some(i) = self.position(id) else { continue };
             if ok {
                 self.entries[i].state = State::Active;
@@ -395,17 +405,10 @@ impl Flow {
             }
         }
         if self.active().len() != before {
-            // The reload brings the remaining packs in again and the real client reports each of
-            // them as loaded once more (recorded: `play_two_packs`, status 0 for the second pack
-            // after the first was removed).
-            for entry in &mut self.entries {
-                if entry.state == State::Active {
-                    entry.state = State::Applying;
-                }
-            }
             self.reloading = true;
             steps.push(Step::Reload);
         }
+        self.reload_when_downloaded(&mut steps);
         steps
     }
 }
@@ -579,6 +582,23 @@ mod tests {
         assert_eq!(downloads(&steps), [2]);
         assert_eq!(downloads(&flow.downloaded(2, Err("x".into()))), [3]);
         assert!(downloads(&flow.downloaded(3, Ok(pack()))).is_empty());
+    }
+
+    #[test]
+    fn packs_asked_for_together_are_loaded_by_one_reload() {
+        let mut flow = allowed(Flow::new());
+        flow.push(numbered(1));
+        flow.push(numbered(2));
+        assert!(!flow.downloaded(1, Ok(pack())).contains(&Step::Reload));
+        assert!(flow.downloaded(2, Ok(pack())).contains(&Step::Reload));
+        assert_eq!(replies(&flow.reloaded(true)), [LOADED, LOADED]);
+        // A reload the player caused answers nothing.
+        assert!(flow.reloaded(true).is_empty());
+        flow.push(numbered(3));
+        flow.push(numbered(4));
+        flow.downloaded(3, Ok(pack()));
+        assert!(flow.pop(Some(4)).contains(&Step::Reload));
+        assert_eq!(replies(&flow.reloaded(true)), [LOADED; 3]);
     }
 
     #[test]
