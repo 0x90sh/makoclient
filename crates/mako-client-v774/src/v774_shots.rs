@@ -1125,7 +1125,10 @@ impl Shots {
                 let mut text = String::new();
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
                     if let Some(number) = value.as_f64() {
-                        text.push_str(&format!("{key}:{number}\n"));
+                        match key.as_str() {
+                            "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
+                            _ => text.push_str(&format!("{key}:{number}\n")),
+                        }
                     }
                 }
                 if let Some(yaw) = json["harness_vex_wing_yaw"].as_f64() {
