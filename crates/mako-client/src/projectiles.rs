@@ -10,6 +10,7 @@ use crate::sim::TICK_SECONDS;
 
 const MAX_CATCH_UP_TICKS: u32 = 10;
 const MAX_IMPACTS: usize = 256;
+const MAX_TRAILS: usize = 256;
 const PLAYER_HALF_EYE: f64 = 0.81;
 const OBJECT_ARROW: u8 = 60;
 const OBJECT_BOBBER: u8 = 90;
@@ -18,6 +19,7 @@ const OBJECT_MINECART: u8 = 10;
 const OBJECT_TNT: u8 = 50;
 const OBJECT_CRYSTAL: u8 = 51;
 const OBJECT_FALLING_BLOCK: u8 = 70;
+const OBJECT_FIREWORK: u8 = 76;
 const MOB_DRAGON: u8 = 63;
 
 fn simulated_kind(entity: &Entity) -> Option<u8> {
@@ -221,6 +223,7 @@ pub struct Projectiles {
     scratch: Vec<Aabb>,
     boxes: Vec<HitBox>,
     impacts: Vec<(u8, [f64; 3])>,
+    trails: Vec<([f64; 3], [f64; 3])>,
 }
 
 impl Projectiles {
@@ -228,11 +231,16 @@ impl Projectiles {
         self.by_id.clear();
         self.drops.clear();
         self.impacts.clear();
+        self.trails.clear();
         self.accumulator = 0.0;
     }
 
     pub fn drain_impacts(&mut self) -> std::vec::Drain<'_, (u8, [f64; 3])> {
         self.impacts.drain(..)
+    }
+
+    pub fn drain_trails(&mut self) -> std::vec::Drain<'_, ([f64; 3], [f64; 3])> {
+        self.trails.drain(..)
     }
 
     pub fn sync(&mut self, entities: &Entities) {
@@ -264,6 +272,10 @@ impl Projectiles {
                 self.drops.insert(*id, TrackedDrop::new(entity));
             }
         }
+    }
+
+    pub fn position(&self, id: i32) -> Option<[f64; 3]> {
+        self.by_id.get(&id).map(|t| t.projectile.position())
     }
 
     /// Where the client-side simulation has the dropped item `id` right now (after its last tick).
@@ -302,6 +314,10 @@ impl Projectiles {
                     && self.impacts.len() < MAX_IMPACTS
                 {
                     self.impacts.push((tracked.object, at));
+                }
+                if tracked.object == OBJECT_FIREWORK && self.trails.len() < MAX_TRAILS {
+                    self.trails
+                        .push((tracked.projectile.position(), tracked.projectile.motion()));
                 }
             }
             for tracked in self.drops.values_mut() {
@@ -370,6 +386,7 @@ mod tests {
         assert_eq!(kind(66, 1), Some(66));
         assert_eq!(kind(50, 1), Some(50));
         assert_eq!(kind(70, 1), Some(70));
+        assert_eq!(kind(OBJECT_FIREWORK, 0), Some(OBJECT_FIREWORK));
         assert_eq!(kind(71, 0), None);
         let zombie = Entity::new(
             EntityKind::Mob { kind: 54 },
@@ -408,6 +425,25 @@ mod tests {
         );
         projectiles.sync(&entities);
         assert_eq!(projectiles.get(1).unwrap().position()[0], 3.0);
+    }
+
+    #[test]
+    fn a_rocket_flies_on_between_server_updates_and_leaves_a_trail_each_tick() {
+        let world = World::default();
+        let mut entities = Entities::default();
+        entities.spawn(1, object(OBJECT_FIREWORK, 0, [0.5, 80.0, 0.5], [0; 3]));
+        let mut projectiles = Projectiles::default();
+        projectiles.sync(&entities);
+        projectiles.advance(TICK_SECONDS as f32 * 2.5, &world, None, None);
+        let trail: Vec<_> = projectiles.drain_trails().collect();
+        assert_eq!(trail.len(), 2);
+        assert!((trail[0].0[1] - 80.09).abs() < 1e-9);
+        assert!((trail[1].0[1] - 80.22).abs() < 1e-9);
+        assert!((trail[1].1[1] - 0.13).abs() < 1e-9);
+        assert_eq!(projectiles.drain_trails().count(), 0);
+        entities.move_relative(1, [0, 64, 0], false);
+        projectiles.sync(&entities);
+        assert!((projectiles.get(1).unwrap().position()[1] - 82.0).abs() < 1e-9);
     }
 
     #[test]

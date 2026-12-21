@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use mako_mods::HitParticles;
+use mako_particles::firework;
 use mako_particles::spawn::{BLOCK_CRACK, BLOCK_DUST, ITEM_CRACK, SLIME, SNOWBALL};
 use mako_particles::{BlockTexture, ParticleSystem, Setting, Sprite};
 use mako_physics::Player;
@@ -17,6 +18,8 @@ use crate::items::{ItemIcons, ParticleIcon};
 
 const ANIMATION_CRITICAL: u8 = 4;
 const ANIMATION_MAGIC_CRITICAL: u8 = 5;
+const FIREWORK_VOLUME: f32 = 20.0;
+const FIREWORK_FAR_SQUARED: f64 = 256.0;
 const CRITICAL_EMITTER_CAP: usize = 256;
 const OWN_HIT_SLOTS: usize = 4;
 const OWN_HIT_TICKS: u8 = 20;
@@ -53,6 +56,19 @@ pub enum ParticleEvent {
         position: [i32; 3],
         note: u8,
     },
+    Firework {
+        entity: i32,
+        at: [f64; 3],
+        tag: Option<Arc<[u8]>>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FireworkCue {
+    pub name: &'static str,
+    pub at: [f64; 3],
+    pub volume: f32,
+    pub pitch: f32,
 }
 
 const META_POTION_COLOUR: usize = 7;
@@ -143,6 +159,8 @@ pub struct Particles {
     own_wet: Option<bool>,
     wet: HashMap<i32, bool>,
     eating: HashMap<i32, Eating>,
+    cues: Vec<FireworkCue>,
+    delayed: Vec<(u32, FireworkCue)>,
 }
 
 fn block_tint(world: &World, at: [i32; 3], state: BlockState) -> [f32; 3] {
@@ -301,6 +319,8 @@ impl Particles {
             own_wet: None,
             wet: HashMap::new(),
             eating: HashMap::new(),
+            cues: Vec::new(),
+            delayed: Vec::new(),
         }
     }
 
@@ -481,9 +501,69 @@ impl Particles {
         self.wet.clear();
         self.eating.clear();
         self.own_potion = OwnPotion::default();
+        self.cues.clear();
+        self.delayed.clear();
+    }
+
+    pub fn drain_cues(&mut self) -> std::vec::Drain<'_, FireworkCue> {
+        self.cues.drain(..)
+    }
+
+    pub fn rocket_trail(&mut self, viewer: [f64; 3], at: [f64; 3], motion: [f64; 3]) {
+        if ParticleSystem::in_range(viewer, at, false) {
+            mako_particles::firework::rocket_trail(&mut self.system, at, motion);
+        }
+    }
+
+    fn firework(&mut self, at: [f64; 3], tag: Option<&[u8]>, eye: [f64; 3]) {
+        if !ParticleSystem::in_range(eye, at, true) {
+            return;
+        }
+        let explosions = tag.map(firework::explosions).unwrap_or_default();
+        if explosions.is_empty() {
+            return;
+        }
+        firework::burst(&mut self.system, at, &explosions);
+        let far = (0..3).map(|i| (eye[i] - at[i]).powi(2)).sum::<f64>() >= FIREWORK_FAR_SQUARED;
+        let name = match (firework::has_large_ball(&explosions), far) {
+            (false, false) => "fireworks.blast",
+            (false, true) => "fireworks.blast_far",
+            (true, false) => "fireworks.largeBlast",
+            (true, true) => "fireworks.largeBlast_far",
+        };
+        let pitch = 0.95 + self.system.rng.unit() as f32 * 0.1;
+        self.cues.push(FireworkCue {
+            name,
+            at,
+            volume: FIREWORK_VOLUME,
+            pitch,
+        });
+        if let Some(delay) = firework::twinkle_delay(&explosions) {
+            let cue = FireworkCue {
+                name: if far {
+                    "fireworks.twinkle_far"
+                } else {
+                    "fireworks.twinkle"
+                },
+                at,
+                volume: FIREWORK_VOLUME,
+                pitch: 0.95 + self.system.rng.unit() as f32 * 0.1,
+            };
+            self.delayed.push((delay, cue));
+        }
     }
 
     pub fn tick(&mut self, world: &World) {
+        let mut i = 0;
+        while i < self.delayed.len() {
+            self.delayed[i].0 -= 1;
+            if self.delayed[i].0 == 0 {
+                let (_, cue) = self.delayed.swap_remove(i);
+                self.cues.push(cue);
+            } else {
+                i += 1;
+            }
+        }
         self.system.tick(world);
         self.critical_hits.retain_mut(|hit| {
             hit.remaining -= 1;
@@ -662,6 +742,7 @@ impl Particles {
                 ParticleEvent::Note { position, note } => {
                     mako_particles::note(&mut self.system, *position, *note);
                 }
+                ParticleEvent::Firework { at, tag, .. } => self.firework(*at, tag.as_deref(), eye),
                 ParticleEvent::Animation { entity, kind } => match *kind {
                     ANIMATION_CRITICAL => self.server_critical(world, *entity, false),
                     ANIMATION_MAGIC_CRITICAL => self.server_critical(world, *entity, true),
@@ -674,6 +755,110 @@ impl Particles {
 
 #[cfg(test)]
 mod tests {
+    fn rocket_tag(explosions: Vec<mako_protocol::nbt::Nbt>) -> Arc<[u8]> {
+        use mako_protocol::nbt::Nbt;
+        let root = Nbt::Compound(vec![(
+            "Fireworks".to_owned(),
+            Nbt::Compound(vec![("Explosions".to_owned(), Nbt::List(explosions))]),
+        )]);
+        let mut raw = Vec::new();
+        mako_protocol::nbt::write_root(&mut raw, Some(&root));
+        Arc::from(raw)
+    }
+
+    fn explosion(kind: i8, flicker: i8) -> mako_protocol::nbt::Nbt {
+        use mako_protocol::nbt::Nbt;
+        Nbt::Compound(vec![
+            ("Type".to_owned(), Nbt::Byte(kind)),
+            ("Flicker".to_owned(), Nbt::Byte(flicker)),
+            ("Colors".to_owned(), Nbt::Ints(vec![0xb3312c])),
+        ])
+    }
+
+    fn firework_event(tag: Option<Arc<[u8]>>) -> [ParticleEvent; 1] {
+        [ParticleEvent::Firework {
+            entity: 3,
+            at: [0.0, 80.0, 0.0],
+            tag,
+        }]
+    }
+
+    #[test]
+    fn a_firework_burst_spawns_its_stars_and_one_blast_sound() {
+        let mut particles = Particles::new();
+        let world = World::new();
+        let tag = rocket_tag(vec![explosion(0, 0)]);
+        particles.apply(&firework_event(Some(tag)), [0.0, 70.0, 0.0], &world);
+        particles.tick(&world);
+        assert_eq!(particles.system.len(), 98);
+        let cues: Vec<_> = particles.drain_cues().collect();
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].name, "fireworks.blast");
+        assert_eq!(cues[0].at, [0.0, 80.0, 0.0]);
+        assert!((0.95..1.05).contains(&cues[0].pitch));
+    }
+
+    #[test]
+    fn only_large_balls_use_the_large_blast_and_distance_picks_the_far_sound() {
+        let mut particles = Particles::new();
+        let world = World::new();
+        let large = rocket_tag(vec![explosion(1, 0)]);
+        let star = rocket_tag(vec![explosion(2, 0)]);
+        particles.apply(
+            &firework_event(Some(large.clone())),
+            [0.0, 70.0, 0.0],
+            &world,
+        );
+        particles.apply(&firework_event(Some(large)), [40.0, 70.0, 0.0], &world);
+        particles.apply(&firework_event(Some(star)), [0.0, 70.0, 0.0], &world);
+        let names: Vec<_> = particles.drain_cues().map(|cue| cue.name).collect();
+        assert_eq!(
+            names,
+            [
+                "fireworks.largeBlast",
+                "fireworks.largeBlast_far",
+                "fireworks.blast"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rocket_without_stars_makes_nothing_and_a_twinkle_follows_sixteen_ticks_later() {
+        let mut particles = Particles::new();
+        let world = World::new();
+        particles.apply(&firework_event(None), [0.0, 70.0, 0.0], &world);
+        particles.tick(&world);
+        assert!(particles.system.is_empty());
+        assert_eq!(particles.drain_cues().count(), 0);
+        let tag = rocket_tag(vec![explosion(0, 1)]);
+        particles.apply(&firework_event(Some(tag)), [0.0, 70.0, 0.0], &world);
+        assert_eq!(particles.drain_cues().count(), 1);
+        for _ in 0..15 {
+            particles.tick(&world);
+        }
+        assert_eq!(particles.drain_cues().count(), 0);
+        particles.tick(&world);
+        let cues: Vec<_> = particles.drain_cues().collect();
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].name, "fireworks.twinkle");
+    }
+
+    #[test]
+    fn bursts_out_of_range_make_nothing() {
+        let mut particles = Particles::new();
+        particles.apply(&firework_event(None), [0.0, 70.0, 400.0], &World::new());
+        assert!(particles.system.is_empty());
+        assert_eq!(particles.drain_cues().count(), 0);
+    }
+
+    #[test]
+    fn a_flying_rocket_drops_sparks_only_near_the_viewer() {
+        let mut particles = Particles::new();
+        particles.rocket_trail([0.0; 3], [1.0, 2.0, 1.0], [0.0, 0.3, 0.0]);
+        particles.rocket_trail([0.0; 3], [100.0, 2.0, 1.0], [0.0, 0.3, 0.0]);
+        assert_eq!(particles.system.len(), 1);
+    }
+
     use super::*;
     use mako_particles::Sprite;
     use mako_world::{

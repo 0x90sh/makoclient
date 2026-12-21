@@ -70,6 +70,11 @@ const TRACKING_TRIES: usize = 16;
 /// The totem burst runs 29 ticks, 30 rounds (recorded: 240 particles in ticks 11 to 39, 17 on the first).
 const TOTEM_TICKS: i32 = 29;
 const SWIRL_ONE_IN: u32 = 4;
+/// One tick in this many a flying spectral arrow leaves a ring (fitted from a real frame series).
+const ARROW_RING_ONE_IN: u32 = 3;
+/// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
+const ARROW_RING_RISE: [f64; 3] = [0.0, 0.05, 0.0];
+const ARROW_RING_LIFE: i32 = 18;
 const SPLASH_POTION_PIECES: usize = 8;
 const SPLASH_POTION_SPELLS: usize = 100;
 const EXPLOSION_EMITTER_TICKS: i32 = 8;
@@ -758,7 +763,7 @@ impl Effects {
         }
     }
 
-    /// One white effect ring at a flying spectral arrow, every tick (the real frames show a
+    /// A white effect ring at a flying spectral arrow, now and then (the real frames show a
     /// hollow ring, which is the swirl sprite, not the instant-effect cross).
     pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
@@ -769,9 +774,14 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        if let Some(mut particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
-            // The real frames show one ring at the head, not a trail: a short life (not fitted).
-            particle.max_age = particle.max_age.min(3);
+        // Real frames (24 ticks, two arrows): three to six rings alive at once, each rising about
+        // 6 px a tick for 16 ticks or more: roughly one ring in three ticks, not one every tick.
+        if rng.below(ARROW_RING_ONE_IN) != 0 {
+            return;
+        }
+        if let Some(mut particle) = more::make(More::Effect, at, ARROW_RING_RISE, &data, None, rng)
+        {
+            particle.max_age = particle.max_age.max(ARROW_RING_LIFE);
             self.system.push(particle);
         }
     }

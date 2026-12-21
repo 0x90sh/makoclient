@@ -1,0 +1,68 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]",
+  "gamerule random_tick_speed 3",
+  "difficulty normal",
+  "time set 6000",
+  "fill -8 4 -8 8 30 60 minecraft:air"
+ ],
+ "name": "dispense_items",
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "setblock 4 4 6 minecraft:dispenser[facing=up]{Items:[{Slot:0b,id:\"minecraft:wind_charge\",count:3}]}",
+    "setblock -4 4 6 minecraft:dispenser[facing=up]{Items:[{Slot:0b,id:\"minecraft:firework_rocket\",count:3}]}",
+    "setblock 0 4 10 minecraft:dispenser[facing=up]{Items:[{Slot:0b,id:\"minecraft:splash_potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}]}"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "setblock 4 5 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "setblock -4 5 6 minecraft:redstone_block"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "setblock 0 5 10 minecraft:redstone_block"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ]
+}

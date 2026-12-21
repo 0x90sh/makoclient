@@ -288,6 +288,7 @@ impl Potions {
             amplifier,
             ticks,
             sprite: None,
+            name: None,
         };
         match self.timers.iter_mut().find(|t| t.line.id == id) {
             Some(timer) => *timer = Timer { line, since: now },
@@ -316,6 +317,7 @@ impl Potions {
                     amplifier: effect.amplifier,
                     ticks: 0,
                     sprite: None,
+                    name: None,
                 },
             };
             self.lines.push(line);

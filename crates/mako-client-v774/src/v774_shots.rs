@@ -235,6 +235,9 @@ pub struct Frame {
     pub menu: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
+    /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
+    /// `walkDist`, `bobO`, `bob`), for the shots that keep View Bobbing on.
+    pub bob: Option<[f32; 4]>,
     /// The camel's dash rest the real client reported for this frame (0 when it is not resting).
     pub jump_cooldown: i64,
     /// The real client's game time at this frame, moved to our world's height (banners wave by
@@ -366,6 +369,8 @@ struct BossBar {
     value: f32,
     max: f32,
     shown: bool,
+    /// Boss event flags: 1 darken the sky, 2 play boss music, 4 create world fog.
+    flags: u8,
 }
 
 #[derive(Default)]
@@ -478,6 +483,7 @@ pub struct Shots {
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
     jump_scale: Option<f32>,
+    bob: Option<[f32; 4]>,
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
@@ -1214,6 +1220,7 @@ impl Shots {
             }),
             mount_id: None,
             jump_scale: None,
+            bob: None,
             jump_cooldown: 0,
             game_time: None,
             real_time: None,
@@ -1463,6 +1470,7 @@ impl Shots {
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
+        frame.bob = self.bob;
         frame.jump_cooldown = self.jump_cooldown;
         frame.game_time = self.game_time;
         frame.real_time = self.real_time;
@@ -2060,6 +2068,15 @@ impl Shots {
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
+        self.bob = match (
+            state["walk_dist_o"].as_f64(),
+            state["walk_dist"].as_f64(),
+            state["bob_o"].as_f64(),
+            state["bob"].as_f64(),
+        ) {
+            (Some(a), Some(b), Some(c), Some(d)) => Some([a as f32, b as f32, c as f32, d as f32]),
+            _ => None,
+        };
         self.jump_scale = state["jump_scale"]
             .as_f64()
             .filter(|_| jumps)
@@ -2707,6 +2724,35 @@ impl Shots {
                     }));
                 }
             }
+            // `rawmove <n> dx dy dz [yaw pitch]`: a relative-move packet exactly as the server sent it
+            // (dx/dy/dz in 1/4096 blocks, yaw/pitch as 1/256 turns), so our own smoothing runs once
+            // like the real client's. Read from the oracle trace's `recv_move_entity` wire bytes.
+            ("rawmove", n) => {
+                let int = |i: usize| word(i).parse::<i32>().unwrap_or(0);
+                if let Some(&(id, ..)) = n.parse::<usize>().ok().and_then(|n| self.summoned.get(n))
+                {
+                    let (dx, dy, dz) = (int(2) as i16, int(3) as i16, int(4) as i16);
+                    if words.len() > 6 {
+                        out.push(PlayEvent::MoveEntityPosRot(entity_cb::MoveEntityPosRot {
+                            entity_id: id,
+                            dx,
+                            dy,
+                            dz,
+                            yaw: int(5) as i8,
+                            pitch: int(6) as i8,
+                            on_ground: false,
+                        }));
+                    } else {
+                        out.push(PlayEvent::MoveEntityPos(entity_cb::MoveEntityPos {
+                            entity_id: id,
+                            dx,
+                            dy,
+                            dz,
+                            on_ground: false,
+                        }));
+                    }
+                }
+            }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
                 for (id, .., tags) in &self.summoned {
@@ -3053,6 +3099,9 @@ impl Shots {
             // `execute as @a in <dimension> run tp ...`: the server sends a Respawn for the new
             // dimension. The real client's loading screen never closed in the oracle's empty
             // worlds, so the harness keeps ours open too.
+            // `execute in <dimension> run fill ...`: the oracle builds terrain in the End; ours
+            // draws the scenario's `blocks` instead.
+            ("execute", _) if line.contains(" run fill ") => {}
             ("execute", _) if line.contains(" run tp ") => {
                 let dimension = line
                     .split(" in ")
@@ -3063,7 +3112,21 @@ impl Shots {
                 // closes; the other dimensions stay empty in the oracle and stay held.
                 self.hold_loading = dimension != "minecraft:the_end";
                 // The End's dragon shows its bar with the music and fog flags (the oracle's run).
-                if dimension == "minecraft:the_end" {
+                // (only near the main island, as in the real End; far out there is no fight).
+                let near_island = line
+                    .split(" run tp ")
+                    .nth(1)
+                    .map(|rest| {
+                        let n: Vec<f64> = rest
+                            .split_whitespace()
+                            .skip(1)
+                            .filter_map(|w| w.parse().ok())
+                            .collect();
+                        n.first().is_none_or(|x| x.abs() < 300.0)
+                            && n.get(2).is_none_or(|z| z.abs() < 300.0)
+                    })
+                    .unwrap_or(true);
+                if dimension == "minecraft:the_end" && near_island {
                     out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
                         uuid: 0x64_72_61_67_6f_6e,
                         action: hud_cb::BossBarAction::Add {
@@ -4049,7 +4112,7 @@ impl Shots {
                 health: (bar.value / bar.max.max(1.0)).clamp(0.0, 1.0),
                 color: bar.colour,
                 dividers: bar.dividers,
-                flags: 0,
+                flags: bar.flags,
             },
         }))
     }
@@ -4070,6 +4133,7 @@ impl Shots {
                         value: 0.0,
                         max: 100.0,
                         shown: false,
+                        flags: 0,
                     },
                 );
             }
@@ -4088,6 +4152,18 @@ impl Shots {
                 match word(3) {
                     "color" => bar.colour = bar_colour(word(4)),
                     "style" => bar.dividers = bar_style(word(4)),
+                    flag @ ("darken_screen" | "play_boss_music" | "create_world_fog") => {
+                        let bit = match flag {
+                            "darken_screen" => 1,
+                            "play_boss_music" => 2,
+                            _ => 4,
+                        };
+                        if word(4) == "true" {
+                            bar.flags |= bit;
+                        } else {
+                            bar.flags &= !bit;
+                        }
+                    }
                     "max" => bar.max = word(4).parse()?,
                     "value" => bar.value = word(4).parse()?,
                     "name" => {

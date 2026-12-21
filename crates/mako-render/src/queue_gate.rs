@@ -86,6 +86,8 @@ enum Write {
 }
 
 const MAX_OWNED_SPARES: usize = 4;
+/// Loading textures needs far more than a normal frame, so a larger buffer is freed after use.
+const MAX_SPARE_BYTES: usize = 8 << 20;
 
 #[derive(Default)]
 pub struct Writes {
@@ -96,7 +98,7 @@ pub struct Writes {
 
 fn recycle_owned(spares: &mut Vec<Vec<u8>>, mut data: Vec<u8>) {
     data.clear();
-    if spares.len() < MAX_OWNED_SPARES {
+    if spares.len() < MAX_OWNED_SPARES && data.capacity() <= MAX_SPARE_BYTES {
         spares.push(data);
     }
 }
@@ -154,7 +156,12 @@ impl Writes {
                 ),
             }
         }
+        self.clear_bytes();
+    }
+
+    fn clear_bytes(&mut self) {
         self.bytes.clear();
+        self.bytes.shrink_to(MAX_SPARE_BYTES);
     }
 }
 
@@ -317,5 +324,22 @@ mod tests {
         assert!(owned.is_empty());
         assert!(fresh.capacity() >= 128);
         assert_eq!(writes.owned_spares.len(), MAX_OWNED_SPARES - 1);
+    }
+
+    #[test]
+    fn a_large_upload_does_not_keep_its_memory() {
+        let mut writes = Writes::default();
+        writes.push_bytes(&vec![1; 1024]);
+        let normal = writes.bytes.capacity();
+        writes.clear_bytes();
+        assert_eq!(writes.bytes.capacity(), normal);
+
+        writes.push_bytes(&vec![1; MAX_SPARE_BYTES * 2]);
+        writes.clear_bytes();
+        assert!(writes.bytes.is_empty());
+        assert!(writes.bytes.capacity() <= MAX_SPARE_BYTES);
+
+        recycle_owned(&mut writes.owned_spares, vec![1; MAX_SPARE_BYTES * 2]);
+        assert!(writes.owned_spares.is_empty());
     }
 }

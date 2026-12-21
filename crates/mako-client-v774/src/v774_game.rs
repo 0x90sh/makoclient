@@ -324,16 +324,25 @@ fn fake_loom_result(world: &mut World, containers: &ContainerScreen) {
     }
 }
 
+/// Where the GUI player model stands and how it looks: the inventory's preview or the paper doll.
+#[derive(Clone, Copy)]
+struct PreviewPlace {
+    /// The feet, in logical GUI pixels.
+    at: (f32, f32),
+    /// The mouse's offset from the look point, in whole GUI pixels (what turns the model).
+    look: (f32, f32),
+    /// Pixels per model block.
+    scale: f32,
+}
+
 struct PreviewInput {
-    shown: bool,
-    origin: (f32, f32),
-    mouse: (f32, f32),
+    place: Option<PreviewPlace>,
     uuid: u128,
 }
 
-/// Keeps the inventory's player model current. It is a GPU model drawn with the GUI
-/// projection (the world's own player mesh); its quads are rebuilt only when the skin, the
-/// armour or the mouse (to a whole GUI pixel) change, and nothing is drawn otherwise.
+/// Keeps the GUI player model current (inventory preview, paper doll). It is a GPU model drawn
+/// with the GUI projection (the world's own player mesh); its quads are rebuilt only when the
+/// skin, the armour, the look or the scale change, and nothing is drawn otherwise.
 fn refresh_player_preview(
     input: PreviewInput,
     world: &World,
@@ -342,30 +351,22 @@ fn refresh_player_preview(
     renderer: &mut Renderer,
 ) {
     use std::hash::{Hash, Hasher};
-    if !input.shown {
+    let Some(place) = input.place else {
         if *last != 0 {
             *last = 0;
             renderer.set_gui_v774_at(None);
             renderer.gui_v774_mut().clear();
         }
         return;
-    }
-    let origin = input.origin;
-    let at = (
-        origin.0 + crate::v774_hud::INV_PREVIEW_FEET.0,
-        origin.1 + crate::v774_hud::INV_PREVIEW_FEET.1,
-    );
-    let look = (
-        (origin.0 + crate::v774_hud::INV_PREVIEW_LOOK.0 - input.mouse.0).round(),
-        (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - input.mouse.1).round(),
-    );
+    };
     let (slot, model) = entities.own_skin(world, input.uuid);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (
         slot,
         model == mako_world::SkinModel::Slim,
-        look.0 as i32,
-        look.1 as i32,
+        place.look.0 as i32,
+        place.look.1 as i32,
+        place.scale.to_bits(),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain(std::iter::once(
@@ -380,18 +381,13 @@ fn refresh_player_preview(
             .hash(&mut hasher);
     }
     let key = hasher.finish() | 1;
-    renderer.set_gui_v774_at(Some(at));
+    renderer.set_gui_v774_at(Some(place.at));
     if key == *last {
         return;
     }
     *last = key;
-    let tilt = mako_render::player_model::InventoryLook::new(look.0, look.1);
-    let matrix = mako_render::player_model::inventory_matrix(
-        0.0,
-        0.0,
-        mako_render::player_model::INVENTORY_MODEL_SCALE,
-        tilt,
-    );
+    let tilt = mako_render::player_model::InventoryLook::new(place.look.0, place.look.1);
+    let matrix = mako_render::player_model::inventory_matrix(0.0, 0.0, place.scale, tilt);
     entities.fill_inventory_player(world, input.uuid, tilt, matrix, renderer.gui_v774_mut());
 }
 
@@ -2327,6 +2323,13 @@ impl Game {
 
     fn apply(&mut self, event: PlayEvent) {
         self.apply_hurt(&event);
+        if let PlayEvent::PlayerCombatKill(kill) = &event {
+            let text: String = crate::v774_chat::flatten(&kill.message, self.chat.lang())
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect();
+            self.death.set_message(text);
+        }
         if self.death.apply_event(&event) {
             // The death screen takes the mouse: no inventory may stay open over it.
             self.inventory_open = false;
@@ -4113,15 +4116,37 @@ impl Game {
             if self.shots.is_some() {
                 preview_uuid = 0;
             }
-            let preview_origin = crate::v774_hud::inventory_origin(
-                self.recipe_book.layout(width as f32 / scale),
-                height as f32 / scale,
-            );
+            let place = if preview_shown {
+                let origin = crate::v774_hud::inventory_origin(
+                    self.recipe_book.layout(width as f32 / scale),
+                    height as f32 / scale,
+                );
+                let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+                Some(PreviewPlace {
+                    at: (
+                        origin.0 + crate::v774_hud::INV_PREVIEW_FEET.0,
+                        origin.1 + crate::v774_hud::INV_PREVIEW_FEET.1,
+                    ),
+                    look: (
+                        (origin.0 + crate::v774_hud::INV_PREVIEW_LOOK.0 - mouse.0).round(),
+                        (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - mouse.1).round(),
+                    ),
+                    scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
+                })
+            } else if !self.inventory_open {
+                self.mod_hud
+                    .doll_view(self.local.pitch())
+                    .map(|view| PreviewPlace {
+                        at: view.at,
+                        look: view.look,
+                        scale: view.scale,
+                    })
+            } else {
+                None
+            };
             refresh_player_preview(
                 PreviewInput {
-                    shown: preview_shown,
-                    origin: preview_origin,
-                    mouse: (self.cursor.0 / scale, self.cursor.1 / scale),
+                    place,
                     // The real client's inventory shows the skin of its session uuid (0 in the
                     // oracle: slim Alex), not of the offline uuid the server knows it by.
                     uuid: preview_uuid,
@@ -4154,8 +4179,9 @@ impl Game {
                     .advance(needle_ticks, target, dynamic::CLOCK_SPRING);
                 Some(dynamic::clock_frame(angle))
             } else {
+                // Measured (run 50613421111, 80 ticks in the Nether and the End): frame 0.
                 self.clock_needle.reset();
-                None
+                Some(0)
             };
             let [player_x, _, player_z] = self.local.position();
             let compass_target = self
@@ -4173,10 +4199,13 @@ impl Game {
                     Some(dynamic::compass_frame(angle))
                 }
                 None => {
+                    // No spawn in this dimension: measured at frame 8 for 80 ticks (same run).
                     self.compass_needle.reset();
-                    None
+                    Some(8)
                 }
             };
+            let dimension_now = self.dimension_name.as_str();
+            let player_yaw = self.local.yaw();
             let mut resolve = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
@@ -4185,8 +4214,23 @@ impl Game {
                     "minecraft:compass" => compass_frame,
                     _ => None,
                 };
-                if let Some(texture) =
-                    frame.and_then(|frame| crate::v774_dynamic_icons::frame_texture(name, frame))
+                let lodestone = crate::v774_dynamic_icons::parse_lodestone_key(name)
+                    .filter(|(dimension, ..)| *dimension == dimension_now)
+                    .map(|(_, x, z)| {
+                        dynamic::compass_frame(dynamic::compass_angle(
+                            (player_x, player_z),
+                            player_yaw,
+                            (x, z),
+                        ))
+                    });
+                let item = if lodestone.is_some() {
+                    "minecraft:compass"
+                } else {
+                    name
+                };
+                if let Some(texture) = lodestone
+                    .or(frame)
+                    .and_then(|frame| crate::v774_dynamic_icons::frame_texture(item, frame))
                 {
                     return icon_cache.slot_with(&texture.clone(), &mut upload, |read| {
                         crate::v774_icons::build_frame_icon(read, &texture)
@@ -4404,6 +4448,7 @@ impl Game {
                         self.local.crouching(),
                     ),
                     sneak_toggled: self.controls.sneak_toggled(),
+                    flying: self.local.flying(),
                     speed: Some((
                         (flat * TICKS_PER_SECOND) as f32,
                         (rise * TICKS_PER_SECOND) as f32,
@@ -5440,6 +5485,9 @@ impl Game {
             );
         }
         self.shot_jump = frame.jump_scale;
+        if let Some([walked_o, walked, amount_o, amount]) = frame.bob {
+            self.local.set_view_bob(walked_o, walked, amount_o, amount);
+        }
         self.shot_jump_rest = frame.jump_cooldown > 0;
         self.shot_game_time = frame.game_time;
         // The real client's texture animations count world ticks, so a shot that carries the
@@ -6162,6 +6210,13 @@ impl Game {
             PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
             PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
             PauseAction::Options { save } => self.apply_options(save),
+            PauseAction::Difficulty(level) => {
+                self.outgoing.push(Outgoing::Difficulty(
+                    mako_protocol::v774::hud::serverbound::ChangeDifficulty {
+                        difficulty: i32::from(level),
+                    },
+                ));
+            }
             PauseAction::Packs => {
                 if let Ok(dir) = MinecraftDir::locate() {
                     self.pack_screen = Some(PackScreen::open(&dir, &self.options));

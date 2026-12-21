@@ -27,6 +27,11 @@ const YELLOW: u32 = 0xffff55;
 const LIGHT_PURPLE: u32 = 0xff55ff;
 const ENCHANTED_BOOK: u16 = 403;
 const GOLDEN_APPLE: u16 = 322;
+const DRAGON_EGG: u16 = 122;
+const BEACON: u16 = 138;
+const EXPERIENCE_BOTTLE: u16 = 384;
+const SKULL: u16 = 397;
+const NETHER_STAR: u16 = 399;
 const FIRST_MUSIC_DISC: u16 = 2256;
 const LAST_MUSIC_DISC: u16 = 2267;
 const MAX_STORED_ENCHANTMENTS: usize = 32;
@@ -760,13 +765,21 @@ impl Rarity {
 }
 
 fn rarity(stack: &ItemStack, stored_enchantments: bool) -> Rarity {
-    match stack.item {
+    let base = match stack.item {
+        DRAGON_EGG => Rarity::Epic,
         GOLDEN_APPLE if stack.damage == 0 => Rarity::Rare,
         GOLDEN_APPLE => Rarity::Epic,
-        FIRST_MUSIC_DISC..=LAST_MUSIC_DISC => Rarity::Rare,
+        BEACON | FIRST_MUSIC_DISC..=LAST_MUSIC_DISC => Rarity::Rare,
+        EXPERIENCE_BOTTLE | SKULL | NETHER_STAR => Rarity::Uncommon,
         ENCHANTED_BOOK if stored_enchantments => Rarity::Uncommon,
-        _ if !stack.enchantments.is_empty() => Rarity::Rare,
         _ => Rarity::Common,
+    };
+    if stack.enchantments.is_empty() {
+        return base;
+    }
+    match base {
+        Rarity::Common | Rarity::Uncommon => Rarity::Rare,
+        Rarity::Rare | Rarity::Epic => Rarity::Epic,
     }
 }
 
@@ -1038,6 +1051,19 @@ mod tests {
             rarity(&ItemStack::new(322, 1, 1), false).color(),
             LIGHT_PURPLE
         );
+        assert_eq!(
+            rarity(&ItemStack::new(122, 1, 0), false).color(),
+            LIGHT_PURPLE
+        );
+        assert_eq!(rarity(&ItemStack::new(138, 1, 0), false).color(), AQUA);
+        assert_eq!(rarity(&ItemStack::new(384, 1, 0), false).color(), YELLOW);
+        assert_eq!(rarity(&ItemStack::new(397, 1, 0), false).color(), YELLOW);
+        assert_eq!(rarity(&ItemStack::new(397, 1, 4), false).color(), YELLOW);
+        assert_eq!(rarity(&ItemStack::new(399, 1, 0), false).color(), YELLOW);
+        assert_eq!(rarity(&enchanted(138, 0), false).color(), LIGHT_PURPLE);
+        assert_eq!(rarity(&enchanted(322, 0), false).color(), LIGHT_PURPLE);
+        assert_eq!(rarity(&enchanted(322, 1), false).color(), LIGHT_PURPLE);
+        assert_eq!(rarity(&enchanted(399, 0), false).color(), AQUA);
         assert_eq!(rarity(&ItemStack::new(2256, 1, 0), false).color(), AQUA);
         assert_eq!(rarity(&ItemStack::new(2267, 1, 0), false).color(), AQUA);
         assert_eq!(rarity(&ItemStack::new(2268, 1, 0), false).color(), WHITE);

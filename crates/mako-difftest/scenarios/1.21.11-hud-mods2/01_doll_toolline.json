@@ -1,0 +1,50 @@
+{
+ "name": "doll_toolline",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "selected": 0,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone_pickaxe"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:wooden_shovel"
+  }
+ ],
+ "events": [],
+ "cleanup": [],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "screenshot": "sprint"
+  }
+ ]
+}

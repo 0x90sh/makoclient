@@ -91,6 +91,15 @@ impl Needle {
     }
 }
 
+/// Reads a `minecraft:compass|lode:<dimension>:<x>:<z>` icon key: the target's dimension and
+/// block column.
+pub fn parse_lodestone_key(key: &str) -> Option<(&str, i32, i32)> {
+    let rest = key.strip_prefix("minecraft:compass|lode:")?;
+    let (rest, z) = rest.rsplit_once(':')?;
+    let (dimension, x) = rest.rsplit_once(':')?;
+    Some((dimension, x.parse().ok()?, z.parse().ok()?))
+}
+
 /// The texture of frame `frame` of `item` (`minecraft:clock` or `minecraft:compass`), as the
 /// icon key and texture id.
 pub fn frame_texture(item: &str, frame: usize) -> Option<String> {
@@ -191,6 +200,15 @@ mod tests {
             last = needle.advance(1.0, 0.05, COMPASS_SPRING);
         }
         assert!((last - 0.05).abs() < 1e-3, "{last}");
+    }
+
+    #[test]
+    fn lodestone_keys_parse() {
+        assert_eq!(
+            parse_lodestone_key("minecraft:compass|lode:minecraft:overworld:-20:7"),
+            Some(("minecraft:overworld", -20, 7))
+        );
+        assert_eq!(parse_lodestone_key("minecraft:compass"), None);
     }
 
     #[test]

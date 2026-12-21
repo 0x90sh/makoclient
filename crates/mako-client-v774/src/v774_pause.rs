@@ -75,6 +75,8 @@ pub enum PauseAction {
     },
     /// Resource Packs... was pressed in Options.
     Packs,
+    /// The Difficulty button in a world: ask the server for this difficulty.
+    Difficulty(u8),
 }
 
 impl From<Outcome> for PauseAction {
@@ -84,6 +86,7 @@ impl From<Outcome> for PauseAction {
             Outcome::Changed => Self::Options { save: false },
             Outcome::Saved | Outcome::Exit => Self::Options { save: true },
             Outcome::Packs => Self::Packs,
+            Outcome::Difficulty(level) => Self::Difficulty(level),
             Outcome::OpenUrl(url) => Self::OpenUrl(url),
         }
     }

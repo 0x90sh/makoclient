@@ -39,16 +39,23 @@ const RESPAWN_ROW: f32 = 72.0;
 // what vanilla 1.21.11 sends while dead; the frozen input follows from the
 // screen owning the input devices, and Azalea (MIT) treats "dead" the same
 // way (0 health, respawn through Client Command action 0).
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Death {
     dead: bool,
     sent: bool,
     dead_for: f32,
+    /// The server's death message (Player Combat Kill), under the title.
+    message: String,
 }
 
 impl Death {
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// Keeps the death message of the server; hostile text is cut to a screen's worth.
+    pub fn set_message(&mut self, text: String) {
+        self.message = text.chars().take(256).collect();
     }
 
     pub fn is_dead(&self) -> bool {
@@ -73,6 +80,7 @@ impl Death {
                 }
                 self.dead = false;
                 self.sent = false;
+                self.message.clear();
             }
             PlayEvent::Respawn(_) | PlayEvent::Joined(_) => self.reset(),
             _ => {}
@@ -147,6 +155,18 @@ impl Death {
         let title_width = ui.text_width(title, TITLE_SIZE, Weight::Regular);
         let x = (w / 2.0 - title_width / 2.0).floor();
         ui.text(x, TITLE_Y, title, TITLE_SIZE, Weight::Regular, rgb(WHITE));
+        if !self.message.is_empty() {
+            let width = ui.text_width(&self.message, LABEL_SIZE, Weight::Regular);
+            let x = (w / 2.0 - width / 2.0).floor();
+            ui.text(
+                x,
+                TITLE_Y + 24.0,
+                &self.message,
+                LABEL_SIZE,
+                Weight::Regular,
+                rgb(WHITE),
+            );
+        }
         if hardcore {
             return;
         }
@@ -222,6 +242,16 @@ mod tests {
                 source_position: None,
             },
         ))
+    }
+
+    #[test]
+    fn the_death_message_waits_for_the_screen_and_clears_on_revival() {
+        let mut death = Death::default();
+        death.set_message("Tester was slain by Zombie".into());
+        death.apply_event(&health(0.0));
+        assert_eq!(death.message, "Tester was slain by Zombie");
+        death.apply_event(&health(20.0));
+        assert!(death.message.is_empty());
     }
 
     #[test]

@@ -10,7 +10,7 @@ use crate::vertex::{FACE_CROSS, MODEL_BIAS, ModelVertexFields, PackedVertex};
 use super::biome_tint::{
     BIOME_REGISTRY_NAME as BIOME_REGISTRY, BiomeTints, BiomeVisual, Source, pack_rgb,
 };
-use super::models::{ModelSetV774, TintKind};
+use super::models::{Fluid, ModelSetV774, TintKind};
 
 const SECTION_SIZE: usize = 16;
 const PAD: usize = SECTION_SIZE + 2;
@@ -551,6 +551,19 @@ impl MesherV774 {
                         };
                         let mut block_tint: Option<u8> = None;
 
+                        if model.is_liquid {
+                            if let Some(fluid) = models.fluid(state) {
+                                let tint = if model.tint_kind == TintKind::None {
+                                    0
+                                } else {
+                                    self.tinter
+                                        .tint(model.tint_kind, world, biome_tints, [x, y, z])
+                                };
+                                emit_fluid(&cells, &mut self.lists[pass], i, fluid, base, tint);
+                            }
+                            continue;
+                        }
+
                         for quad in models.quads(model) {
                             let cull = usize::from(quad.cull);
                             let neighbour =
@@ -770,6 +783,209 @@ impl MesherV774 {
     }
 }
 
+/// Weight of a cell in a fluid corner's height: nearly full cells pull the corner up hard.
+fn add_corner_height(height: f32, sum: &mut f32, weight: &mut f32) {
+    if height >= 0.8 {
+        *sum += height * 10.0;
+        *weight += 10.0;
+    } else if height >= 0.0 {
+        *sum += height;
+        *weight += 1.0;
+    }
+}
+
+const FLUID_FULL: f32 = 1.0;
+const FLUID_SOURCE: f32 = 8.0 / 9.0;
+
+/// Fluid surfaces: corner heights from the cell and its neighbours, the flowing texture turned
+/// with the flow on sloped tops and on the sides, the still texture on flat tops and the bottom.
+fn emit_fluid(
+    cells: &Cells,
+    lists: &mut [Vec<PackedVertex>; FACE_SLOTS],
+    i: usize,
+    fluid: Fluid,
+    base: [u32; 3],
+    tint: u8,
+) {
+    let at = |dx: isize, dy: isize, dz: isize| {
+        i.wrapping_add_signed(dx + dz * PAD as isize + dy * PAD_LAYER as isize)
+    };
+    let same = |n: usize| {
+        cells
+            .models
+            .fluid(cells.padded[n])
+            .filter(|f| f.lava == fluid.lava)
+    };
+    let solid = |n: usize| cells.is_solid(cells.padded[n]);
+    // -1 for a solid cell, which takes no part in the average.
+    let height = |dx: isize, dz: isize| -> f32 {
+        let n = at(dx, 0, dz);
+        match same(n) {
+            Some(_) if same(at(dx, 1, dz)).is_some() => FLUID_FULL,
+            Some(f) => f.own_height(),
+            None if solid(n) => -1.0,
+            None => 0.0,
+        }
+    };
+    let above_same = same(at(0, 1, 0)).is_some();
+    let own = if above_same {
+        FLUID_FULL
+    } else {
+        fluid.own_height()
+    };
+    let corner = |sx: isize, sz: isize| -> f32 {
+        if above_same {
+            return FLUID_FULL;
+        }
+        let side_x = height(sx, 0);
+        let side_z = height(0, sz);
+        if side_x >= FLUID_FULL || side_z >= FLUID_FULL {
+            return FLUID_FULL;
+        }
+        let (mut sum, mut weight) = (0.0, 0.0);
+        if side_x > 0.0 || side_z > 0.0 {
+            let diagonal = height(sx, sz);
+            if diagonal >= FLUID_FULL {
+                return FLUID_FULL;
+            }
+            add_corner_height(diagonal, &mut sum, &mut weight);
+        }
+        add_corner_height(own, &mut sum, &mut weight);
+        add_corner_height(side_x, &mut sum, &mut weight);
+        add_corner_height(side_z, &mut sum, &mut weight);
+        if weight == 0.0 { own } else { sum / weight }
+    };
+    let tops = [
+        [corner(-1, -1), corner(-1, 1)],
+        [corner(1, -1), corner(1, 1)],
+    ];
+
+    let mut flow = [0.0f32; 2];
+    for (dx, dz) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1)] {
+        let n = at(dx, 0, dz);
+        let diff = match same(n) {
+            Some(f) => fluid.own_height() - f.own_height(),
+            None if !solid(n) => match same(at(dx, -1, dz)) {
+                Some(f) => fluid.own_height() - (f.own_height() - FLUID_SOURCE),
+                None => continue,
+            },
+            None => continue,
+        };
+        flow[0] += dx as f32 * diff;
+        flow[1] += dz as f32 * diff;
+    }
+
+    let [still, flowing] = cells.models.fluid_tiles(fluid.lava);
+    let own_light = cells.flat_light(i);
+    let above_light = cells.flat_light(at(0, 1, 0));
+    let light = VertexLight {
+        sky: own_light.sky.max(above_light.sky),
+        block: own_light.block.max(above_light.block),
+        ao: 0,
+    };
+    let unit = |h: f32| (h * MODEL_UNITS as f32).round() as u32;
+    let push = |list: &mut Vec<PackedVertex>,
+                [x, y, z]: [u32; 3],
+                [u, v]: [f32; 2],
+                tile: u16,
+                shade: u32,
+                light: VertexLight| {
+        list.push(PackedVertex::pack_model(ModelVertexFields {
+            x: base[0] + MODEL_BIAS + x,
+            y: base[1] + MODEL_BIAS + y,
+            z: base[2] + MODEL_BIAS + z,
+            u: u32::from(crate::block_models::quantise_uv(u)),
+            v: u32::from(crate::block_models::quantise_uv(v)),
+            tile: u32::from(tile),
+            tint: u32::from(tint),
+            shade,
+            sky: light.sky,
+            block: light.block,
+            ao: light.ao,
+        }));
+    };
+
+    let top_visible =
+        !above_same && !(solid(at(0, 1, 0)) && tops.iter().flatten().all(|&h| h >= FLUID_FULL));
+    if top_visible {
+        let moving = flow[0] != 0.0 || flow[1] != 0.0;
+        let (tile, (sin, cos)) = if moving {
+            (
+                flowing,
+                (flow[1].atan2(flow[0]) - std::f32::consts::FRAC_PI_2).sin_cos(),
+            )
+        } else {
+            (still, (0.0, 1.0))
+        };
+        let scale = if moving { 4.0 } else { 8.0 };
+        let corners = FACE_CORNERS[0];
+        let mut quad = [([0u32; 3], [0.0f32; 2]); 4];
+        for (slot, c) in quad.iter_mut().zip(corners) {
+            let ox = if c[0] == 0 { -1.0 } else { 1.0 };
+            let oz = if c[2] == 0 { -1.0 } else { 1.0 };
+            let h = tops[c[0] as usize][c[2] as usize];
+            *slot = (
+                [c[0] * MODEL_UNITS, unit(h), c[2] * MODEL_UNITS],
+                [
+                    8.0 + scale * (ox * cos + oz * sin),
+                    8.0 + scale * (oz * cos - ox * sin),
+                ],
+            );
+        }
+        let list = &mut lists[FACE_CROSS as usize];
+        for (pos, uv) in quad {
+            push(list, pos, uv, tile, 0, light);
+        }
+        // Seen from inside the fluid too.
+        for (pos, uv) in quad.into_iter().rev() {
+            push(list, pos, uv, tile, 0, light);
+        }
+    }
+
+    let below = at(0, -1, 0);
+    if same(below).is_none() && !solid(below) {
+        let below_light = cells.flat_light(below);
+        let list = &mut lists[1];
+        for c in FACE_CORNERS[1] {
+            push(
+                list,
+                [c[0] * MODEL_UNITS, 0, c[2] * MODEL_UNITS],
+                [c[0] as f32 * 16.0, c[2] as f32 * 16.0],
+                still,
+                1,
+                below_light,
+            );
+        }
+    }
+
+    for face in 2..6 {
+        let n = i.wrapping_add_signed(FACE_OFFSETS[face]);
+        if same(n).is_some() || solid(n) {
+            continue;
+        }
+        let along = if face < 4 { 0 } else { 2 };
+        let list = &mut lists[face];
+        for c in FACE_CORNERS[face] {
+            let h = if c[1] == 1 {
+                tops[c[0] as usize][c[2] as usize]
+            } else {
+                0.0
+            };
+            push(
+                list,
+                [c[0] * MODEL_UNITS, unit(h), c[2] * MODEL_UNITS],
+                [
+                    c[along] as f32 * 8.0,
+                    if c[1] == 1 { (1.0 - h) * 8.0 } else { 8.0 },
+                ],
+                flowing,
+                face as u32,
+                light,
+            );
+        }
+    }
+}
+
 fn same_block(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
     match (registry.block(a), registry.block(b)) {
         (Some(ba), Some(bb)) => ba.short_name == bb.short_name,
@@ -985,6 +1201,7 @@ mod tests {
 
         assert_eq!(mesh.counts[PASS_OPAQUE], 9 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 6 * 4);
+        // A lone water source: the top from both sides, the bottom and four sides.
         assert_eq!(mesh.counts[PASS_TRANSLUCENT], 7 * 4);
         assert!(mesh.vertices.iter().all(|v| v.is_model()));
         assert!(mesh.connectivity.connects(0, 1));
@@ -1001,6 +1218,85 @@ mod tests {
         let columns = mesh_column(&mut mesher, &world, &reg, &models, 0, 0);
         assert_eq!(columns.len(), 1);
         assert_eq!(columns[0].0, bottom);
+    }
+
+    const FLUID_REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+        "minecraft:water": {"states": [
+            {"id": 2, "default": true, "properties": {"level": "0"}},
+            {"id": 3, "properties": {"level": "3"}},
+            {"id": 4, "properties": {"level": "8"}}
+        ]}
+    }"#;
+
+    fn fluid_vertices(blocks: &[([i32; 3], u32)]) -> (ModelSetV774, Vec<ModelVertexFields>) {
+        let reg = BlockRegistry::from_blocks_report(FLUID_REPORT).unwrap();
+        let assets = sample_assets();
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        for &([x, y, z], state) in blocks {
+            assert!(world.set_block(x, y, z, state));
+        }
+        let mut mesher = MesherV774::with_settings(TerrainSettings {
+            smooth_lighting: 0,
+            fancy: true,
+            ..TerrainSettings::default()
+        });
+        let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
+        let start = (mesh.counts[PASS_OPAQUE] + mesh.counts[PASS_CUTOUT]) as usize;
+        let end = start + mesh.counts[PASS_TRANSLUCENT] as usize;
+        let vertices = mesh.vertices[start..end]
+            .iter()
+            .map(|v| v.unpack_model())
+            .collect();
+        (models, vertices)
+    }
+
+    fn edge(cell: u32) -> u32 {
+        cell * MODEL_UNITS + MODEL_BIAS
+    }
+
+    #[test]
+    fn flowing_water_slopes_down_from_the_source_with_the_flow_tile() {
+        let (models, vertices) = fluid_vertices(&[
+            ([5, -63, 5], 1),
+            ([6, -63, 5], 1),
+            ([5, -62, 5], 2),
+            ([6, -62, 5], 3),
+        ]);
+        let [_, flowing] = models.fluid_tiles(false);
+        let tops: Vec<_> = vertices.iter().filter(|v| v.shade == 0).collect();
+        assert!(tops.iter().all(|v| v.tile == u32::from(flowing)));
+        let height = |x: u32| {
+            tops.iter()
+                .filter(|v| v.x == x)
+                .map(|v| v.y - edge(2))
+                .max()
+                .unwrap()
+        };
+        let (source_side, flowing_side) = (height(edge(5)), height(edge(7)));
+        assert!(flowing_side < source_side, "{flowing_side} {source_side}");
+        assert!(source_side <= MODEL_UNITS * 8 / 9 + 1);
+        let sides: Vec<_> = vertices.iter().filter(|v| v.shade >= 2).collect();
+        assert!(!sides.is_empty());
+        assert!(sides.iter().all(|v| v.tile == u32::from(flowing)));
+    }
+
+    #[test]
+    fn falling_water_under_more_water_fills_its_cell() {
+        let (_, vertices) = fluid_vertices(&[([5, -62, 5], 4), ([5, -61, 5], 2)]);
+        let column: Vec<_> = vertices
+            .iter()
+            .filter(|v| v.shade >= 2 && v.y <= edge(3) && v.y >= edge(2))
+            .collect();
+        assert!(column.iter().any(|v| v.y == edge(3)));
+        assert!(
+            !vertices
+                .iter()
+                .any(|v| v.shade == 0 && v.y > edge(2) && v.y < edge(3))
+        );
     }
 
     #[test]

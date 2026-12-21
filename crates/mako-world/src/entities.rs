@@ -31,6 +31,8 @@ pub const STAND_PARTS: usize = 6;
 pub const OBJECT_ITEM: u8 = 2;
 pub const OBJECT_ARMOR_STAND: u8 = 78;
 pub const OBJECT_ITEM_FRAME: u8 = 71;
+pub const OBJECT_FIREWORK: u8 = 76;
+const META_FIREWORK_ITEM: usize = 8;
 pub const DEFAULT_HEALTH: f32 = 20.0;
 pub const STAND_DEFAULT_POSE: [[f32; 3]; STAND_PARTS] = [
     [0.0, 0.0, 0.0],
@@ -141,6 +143,7 @@ pub struct Entity {
     /// gets a new number, also when the id is reused. Lets the client start
     /// fresh animation state for a respawned entity.
     pub spawn: u32,
+    pub firework: Option<Arc<[u8]>>,
 }
 
 impl Entity {
@@ -172,6 +175,7 @@ impl Entity {
             owner: None,
             smooth: Smoothed::at(pos, yaw, pitch),
             spawn: 0,
+            firework: None,
         }
     }
 
@@ -525,6 +529,19 @@ impl Entities {
                     } => index == 8,
                     _ => false,
                 };
+                if matches!(
+                    e.kind,
+                    EntityKind::Object {
+                        kind: OBJECT_FIREWORK,
+                        ..
+                    }
+                ) && index == META_FIREWORK_ITEM
+                {
+                    e.firework = stack
+                        .as_ref()
+                        .and_then(|s| s.raw_tag.as_deref())
+                        .map(Arc::from);
+                }
                 if held {
                     e.equipment[SLOT_HELD] = stack.as_ref().map(Worn::from_stack);
                     e.count = stack.as_ref().map_or(1, |s| s.count.max(1));
@@ -614,6 +631,31 @@ impl Entities {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rockets_item_tag_is_kept_for_its_burst() {
+        let mut entities = Entities::default();
+        let rocket = Entity::new(
+            EntityKind::Object {
+                kind: OBJECT_FIREWORK,
+                data: 0,
+            },
+            FixedPos { x: 0, y: 0, z: 0 },
+            0,
+            0,
+        );
+        entities.spawn(1, rocket);
+        let mut stack = ItemStack::new(401, 1, 0);
+        stack.raw_tag = Some(vec![10, 0, 0, 0].into_boxed_slice());
+        entities.apply_meta(1, 8, MetaValue::Slot(Some(stack.clone())));
+        assert_eq!(
+            entities.get(1).unwrap().firework.as_deref(),
+            Some(&[10, 0, 0, 0][..])
+        );
+        entities.apply_meta(1, 7, MetaValue::Slot(Some(stack)));
+        entities.apply_meta(1, 8, MetaValue::Slot(None));
+        assert_eq!(entities.get(1).unwrap().firework, None);
+    }
+
     use super::*;
 
     fn zombie_at(x: i32, y: i32, z: i32) -> Entity {

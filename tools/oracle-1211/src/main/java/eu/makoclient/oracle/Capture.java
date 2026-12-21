@@ -102,6 +102,16 @@ public final class Capture {
 		LAST.set(s);
 	}
 
+	/** A sound queued to start `ticks` ticks from now (the late sounds of far away events). */
+	public static void soundQueued(SoundInstance sound, int ticks) {
+		sound(sound);
+		Map<String, Object> s = LAST.get();
+		LAST.remove();
+		if (s != null) {
+			s.put("queued", ticks);
+		}
+	}
+
 	private static final ThreadLocal<Map<String, Object>> LAST = new ThreadLocal<>();
 
 	/** After the engine resolved the instance: the sound file it picked, its weight and attenuation distance. */

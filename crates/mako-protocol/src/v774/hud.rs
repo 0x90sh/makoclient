@@ -1874,6 +1874,29 @@ pub mod serverbound {
     use super::super::configuration::serverbound::ClientInformation as ConfigClientInfo;
     use super::*;
 
+    /// The Options page's Difficulty button in a world: the new difficulty (0 peaceful to 3 hard).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct ChangeDifficulty {
+        pub difficulty: i32,
+    }
+
+    impl Packet for ChangeDifficulty {
+        const ID: i32 = 0x03;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.difficulty);
+            Ok(())
+        }
+
+        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+            whole_body(r, |s| {
+                Ok(Self {
+                    difficulty: read_var_int(s)?,
+                })
+            })
+        }
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct ChatAck {
         pub offset: i32,

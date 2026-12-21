@@ -1,0 +1,58 @@
+{
+ "wire": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]",
+  "fill -8 4 -8 8 30 60 minecraft:air"
+ ],
+ "name": "vault_far",
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "setblock 0 4 14 minecraft:vault{config:{loot_table:\"minecraft:chests/trial_chambers/reward\",activation_range:20.0,deactivation_range:22.0}}",
+    "setblock 0 4 40 minecraft:vault{config:{loot_table:\"minecraft:chests/trial_chambers/reward\",activation_range:3.0,deactivation_range:4.0}}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p 0.5 4 30.5"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 0.5 4 0.5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 160,
+   "keys": ""
+  }
+ ]
+}

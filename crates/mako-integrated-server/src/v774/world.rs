@@ -398,6 +398,7 @@ fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
     }
 }
 
+#[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
 pub enum ServerWorld {
     Flat(FlatWorld),
     Generated(super::terrain::TerrainWorld),
@@ -521,14 +522,61 @@ pub fn encode_chunk(
     sections: &[Section],
     opacity: &dyn Fn(BlockState) -> u8,
 ) -> ChunkData {
+    encode_chunk_biomes(dimension, cx, cz, sections, opacity, &|_, _| 0)
+}
+
+/// Biome container of one section: `biome_at(cell x, cell z)` gives the biome (registry index) of
+/// each 4 x 4 column cell (cell = block / 4, absolute); a section with one biome writes a single
+/// value.
+fn write_biome_container(out: &mut Vec<u8>, cx: i32, cz: i32, biome_at: &dyn Fn(i32, i32) -> u8) {
+    let mut columns = [0u8; 16];
+    for cell_z in 0..4 {
+        for cell_x in 0..4 {
+            columns[cell_z * 4 + cell_x] = biome_at(cx * 4 + cell_x as i32, cz * 4 + cell_z as i32);
+        }
+    }
+    let mut palette: Vec<u8> = Vec::new();
+    for &biome in &columns {
+        if !palette.contains(&biome) {
+            palette.push(biome);
+        }
+    }
+    if palette.len() == 1 {
+        write_u8(out, 0);
+        write_var_int(out, i32::from(palette[0]));
+        return;
+    }
+    let bits = bits_for(palette.len() - 1);
+    write_u8(out, bits);
+    write_var_int(out, palette.len() as i32);
+    for &biome in &palette {
+        write_var_int(out, i32::from(biome));
+    }
+    // 64 cells, y slowest, then z, then x; the biome is the same at every height.
+    let index = |column: usize| {
+        palette
+            .iter()
+            .position(|&b| b == columns[column])
+            .unwrap_or(0) as u64
+    };
+    write_packed(out, bits, (0..64).map(|cell| index(cell & 15)), 64);
+}
+
+pub fn encode_chunk_biomes(
+    dimension: Dimension,
+    cx: i32,
+    cz: i32,
+    sections: &[Section],
+    opacity: &dyn Fn(BlockState) -> u8,
+    biome_at: &dyn Fn(i32, i32) -> u8,
+) -> ChunkData {
     let mut data = Vec::new();
     for section in sections {
         let mut blocks = Vec::new();
         let non_air = write_block_container(&mut blocks, section);
         write_i16(&mut data, non_air);
         data.extend_from_slice(&blocks);
-        write_u8(&mut data, 0);
-        write_var_int(&mut data, 0);
+        write_biome_container(&mut data, cx, cz, biome_at);
     }
     let tops = column_tops(dimension, sections);
     let surface = heightmap(dimension, &tops);
