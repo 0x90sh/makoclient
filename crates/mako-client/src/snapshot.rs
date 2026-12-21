@@ -4280,6 +4280,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 | "title-winter"
                 | "title-import"
                 | "title-safe-mode"
+                | "title-software-renderer"
         )
     ) || (scene.name == Some("title-panorama") && !panorama_ready)
     {
@@ -4563,6 +4564,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "title-winter"
         | "title-import"
         | "title-safe-mode"
+        | "title-software-renderer"
         | "servers"
         | "servers-drag"
         | "servers-hover"
@@ -4596,7 +4598,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 crate::importer::OFFER.replace("{label}", "Lunar Client"),
             ));
         }
-        title.set_safe_mode_notice(name == "title-safe-mode");
+        if name == "title-safe-mode" {
+            title.show_notice(&crate::safe_mode::NOTICE);
+        }
+        if name == "title-software-renderer" {
+            title.show_notice(&crate::software_renderer::NOTICE);
+        }
         if name == "title-hover"
             && let Some((x, y)) =
                 title.button_center((width as f32 / scale, height as f32 / scale), "Mods")
