@@ -1,0 +1,57 @@
+{
+ "name": "32_dialog_two_bodies",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:notice",
+    "title": "Two",
+    "body": [
+     {
+      "type": "minecraft:plain_message",
+      "contents": "First paragraph."
+     },
+     {
+      "type": "minecraft:plain_message",
+      "contents": "Second paragraph, a bit longer than the first one."
+     }
+    ],
+    "action": {
+     "label": "OK"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:notice\",title:\"Two\",body:[{type:\"minecraft:plain_message\",contents:\"First paragraph.\"},{type:\"minecraft:plain_message\",contents:\"Second paragraph, a bit longer than the first one.\"}],action:{label:\"OK\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d"
+  }
+ ]
+}

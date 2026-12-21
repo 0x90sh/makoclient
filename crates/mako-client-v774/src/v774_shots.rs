@@ -353,6 +353,9 @@ enum ScreenEvent {
     },
     /// `harness_statistics`: the Award Statistics answer of a fresh player (no entries).
     Statistics,
+    /// `harness_statistics` as a list of `[kind, name, value]` with kind one of mined, broken, crafted,
+    /// used, picked_up, dropped, killed, killed_by: the packet's entries in that order.
+    StatisticsOf(Value),
 }
 
 struct Start {
@@ -369,6 +372,8 @@ struct BossBar {
     value: f32,
     max: f32,
     shown: bool,
+    /// Boss event flags: 1 darken the sky, 2 play boss music, 4 create world fog.
+    flags: u8,
 }
 
 #[derive(Default)]
@@ -819,19 +824,21 @@ impl Shots {
             let menu = event["ui"]["open"]
                 .as_str()
                 .filter(|name| {
-                    matches!(
-                        *name,
-                        "pause"
-                            | "options"
-                            | "options_online"
-                            | "chat_options"
-                            | "language"
-                            | "controls"
-                            | "keybinds"
-                            | "credits"
-                            | "packs"
-                            | "advancements"
-                    )
+                    name.starts_with("credits_roll_")
+                        || matches!(
+                            *name,
+                            "pause"
+                                | "options"
+                                | "options_online"
+                                | "chat_options"
+                                | "language"
+                                | "controls"
+                                | "keybinds"
+                                | "credits"
+                                | "packs"
+                                | "packs_prog"
+                                | "advancements"
+                        )
                 })
                 .map(str::to_string)
                 .or_else(|| {
@@ -885,6 +892,11 @@ impl Shots {
             }
             if event["harness_statistics"].as_bool() == Some(true) {
                 screens.push(ScreenEvent::Statistics);
+            }
+            if event["harness_statistics"].is_array() {
+                screens.push(ScreenEvent::StatisticsOf(
+                    event["harness_statistics"].clone(),
+                ));
             }
             if let Some(offer) = event["harness_pack_offer"].as_object() {
                 screens.push(ScreenEvent::PackOffer {
@@ -2285,6 +2297,11 @@ impl Shots {
                     links,
                 }))]
             }
+            ScreenEvent::StatisticsOf(spec) => vec![PlayEvent::Statistics(
+                mako_protocol::v774::hud::clientbound::Statistics {
+                    entries: harness_statistic_entries(&spec),
+                },
+            )],
             ScreenEvent::Statistics => vec![PlayEvent::Statistics(
                 mako_protocol::v774::hud::clientbound::Statistics {
                     entries: Vec::new(),
@@ -3097,6 +3114,9 @@ impl Shots {
             // `execute as @a in <dimension> run tp ...`: the server sends a Respawn for the new
             // dimension. The real client's loading screen never closed in the oracle's empty
             // worlds, so the harness keeps ours open too.
+            // `execute in <dimension> run fill ...`: the oracle builds terrain in the End; ours
+            // draws the scenario's `blocks` instead.
+            ("execute", _) if line.contains(" run fill ") => {}
             ("execute", _) if line.contains(" run tp ") => {
                 let dimension = line
                     .split(" in ")
@@ -3107,7 +3127,21 @@ impl Shots {
                 // closes; the other dimensions stay empty in the oracle and stay held.
                 self.hold_loading = dimension != "minecraft:the_end";
                 // The End's dragon shows its bar with the music and fog flags (the oracle's run).
-                if dimension == "minecraft:the_end" {
+                // (only near the main island, as in the real End; far out there is no fight).
+                let near_island = line
+                    .split(" run tp ")
+                    .nth(1)
+                    .map(|rest| {
+                        let n: Vec<f64> = rest
+                            .split_whitespace()
+                            .skip(1)
+                            .filter_map(|w| w.parse().ok())
+                            .collect();
+                        n.first().is_none_or(|x| x.abs() < 300.0)
+                            && n.get(2).is_none_or(|z| z.abs() < 300.0)
+                    })
+                    .unwrap_or(true);
+                if dimension == "minecraft:the_end" && near_island {
                     out.push(PlayEvent::BossEvent(Box::new(hud_cb::BossEvent {
                         uuid: 0x64_72_61_67_6f_6e,
                         action: hud_cb::BossBarAction::Add {
@@ -4093,7 +4127,7 @@ impl Shots {
                 health: (bar.value / bar.max.max(1.0)).clamp(0.0, 1.0),
                 color: bar.colour,
                 dividers: bar.dividers,
-                flags: 0,
+                flags: bar.flags,
             },
         }))
     }
@@ -4114,6 +4148,7 @@ impl Shots {
                         value: 0.0,
                         max: 100.0,
                         shown: false,
+                        flags: 0,
                     },
                 );
             }
@@ -4132,6 +4167,18 @@ impl Shots {
                 match word(3) {
                     "color" => bar.colour = bar_colour(word(4)),
                     "style" => bar.dividers = bar_style(word(4)),
+                    flag @ ("darken_screen" | "play_boss_music" | "create_world_fog") => {
+                        let bit = match flag {
+                            "darken_screen" => 1,
+                            "play_boss_music" => 2,
+                            _ => 4,
+                        };
+                        if word(4) == "true" {
+                            bar.flags |= bit;
+                        } else {
+                            bar.flags &= !bit;
+                        }
+                    }
                     "max" => bar.max = word(4).parse()?,
                     "value" => bar.value = word(4).parse()?,
                     "name" => {
@@ -4984,6 +5031,57 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             out.push(entry(16, EntityDataValue::Byte(1)));
         }
         _ => {}
+    }
+    out
+}
+
+/// The packet entries of a `harness_statistics` object, named through the registries report.
+fn harness_statistic_entries(
+    spec: &Value,
+) -> Vec<mako_protocol::v774::hud::clientbound::StatisticEntry> {
+    const REGISTRIES: [&str; 4] = [
+        "minecraft:stat_type",
+        "minecraft:block",
+        "minecraft:item",
+        "minecraft:entity_type",
+    ];
+    let Some(path) = mako_assets::MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.registries_report_path(crate::v774_game::VERSION_ID))
+    else {
+        return Vec::new();
+    };
+    let Ok(names) = mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) else {
+        return Vec::new();
+    };
+    let [types, blocks, items, entities] = names.as_slice() else {
+        return Vec::new();
+    };
+    let find = |table: &mako_world_v774::ReportNames, wanted: &str| {
+        (0..4096).find(|id| table.name(*id) == Some(wanted))
+    };
+    let mut out = Vec::new();
+    for triple in spec.as_array().into_iter().flatten() {
+        let (Some(kind), Some(name), Some(value)) =
+            (triple[0].as_str(), triple[1].as_str(), triple[2].as_i64())
+        else {
+            continue;
+        };
+        let Some(category_id) = find(types, &format!("minecraft:{kind}")) else {
+            continue;
+        };
+        let table = match kind {
+            "mined" => blocks,
+            "killed" | "killed_by" => entities,
+            _ => items,
+        };
+        if let Some(statistic_id) = find(table, name) {
+            out.push(mako_protocol::v774::hud::clientbound::StatisticEntry {
+                category_id,
+                statistic_id,
+                value: value as i32,
+            });
+        }
     }
     out
 }

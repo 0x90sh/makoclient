@@ -1152,6 +1152,25 @@ public final class Oracle {
 		});
 	}
 
+	/** Awards statistics to the first player, the way playing would, so the Statistics tabs have content. */
+	private static void awardStats(IntegratedServer server, List<Scenario.StatAward> awards) {
+		ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+		for (Scenario.StatAward award : awards) {
+			Identifier id = Identifier.parse(award.id);
+			switch (award.kind) {
+				case "mined" -> player.awardStat(net.minecraft.stats.Stats.BLOCK_MINED.get(BuiltInRegistries.BLOCK.getValue(id)), award.count);
+				case "crafted" -> player.awardStat(net.minecraft.stats.Stats.ITEM_CRAFTED.get(BuiltInRegistries.ITEM.getValue(id)), award.count);
+				case "used" -> player.awardStat(net.minecraft.stats.Stats.ITEM_USED.get(BuiltInRegistries.ITEM.getValue(id)), award.count);
+				case "broken" -> player.awardStat(net.minecraft.stats.Stats.ITEM_BROKEN.get(BuiltInRegistries.ITEM.getValue(id)), award.count);
+				case "picked_up" -> player.awardStat(net.minecraft.stats.Stats.ITEM_PICKED_UP.get(BuiltInRegistries.ITEM.getValue(id)), award.count);
+				case "dropped" -> player.awardStat(net.minecraft.stats.Stats.ITEM_DROPPED.get(BuiltInRegistries.ITEM.getValue(id)), award.count);
+				case "killed" -> player.awardStat(net.minecraft.stats.Stats.ENTITY_KILLED.get(BuiltInRegistries.ENTITY_TYPE.getValue(id)), award.count);
+				case "killed_by" -> player.awardStat(net.minecraft.stats.Stats.ENTITY_KILLED_BY.get(BuiltInRegistries.ENTITY_TYPE.getValue(id)), award.count);
+				default -> throw new IllegalStateException("unknown stat kind " + award.kind);
+			}
+		}
+	}
+
 	private static final EquipmentSlot[] ARMOR_SLOTS = {
 			EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
@@ -1163,6 +1182,10 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
+			}
+			if (event.awardStats != null) {
+				List<Scenario.StatAward> awards = event.awardStats;
+				server.execute(() -> awardStats(server, awards));
 			}
 			if (event.serverFakePlayer != null) {
 				Scenario.FakePlayerSpec fake = event.serverFakePlayer;
