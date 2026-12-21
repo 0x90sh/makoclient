@@ -1946,8 +1946,8 @@ impl OptionsScreen {
                     let label = self.texts.out.as_str();
                     match opt.slider(options) {
                         Some(t) => {
-                            let active = hover || self.dragging == Some(opt);
-                            if !draw_slider_widget(ui, rect, t, active) {
+                            let held = self.dragging == Some(opt);
+                            if !draw_slider_widget(ui, rect, t, hover || held, held) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
                                     rect.x + t * (rect.w - KNOB_W),
@@ -2136,13 +2136,15 @@ fn button_sprites(rect: Rect) -> Option<[[f32; 4]; 3]> {
 }
 
 /// A slider of the real client: the dark track and the 8 wide handle at `t` (0 to 1).
-fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, active: bool) -> bool {
+/// The pointer over a slider lights only its handle; the track lights while it is held (real
+/// frame `slider_hover`).
+fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) -> bool {
     let Some(sprites) = sprites_for(rect) else {
         return false;
     };
-    let which = usize::from(active);
-    crate::v774_containers::draw_button(ui, sprites.slider[which], rect.x, rect.y, rect.w);
-    let [u, v, _, _] = sprites.handle[which];
+    let track = sprites.slider[usize::from(held)];
+    crate::v774_containers::draw_button(ui, track, rect.x, rect.y, rect.w);
+    let [u, v, _, _] = sprites.handle[usize::from(lit)];
     ui.sprite(
         rect.x + (t * (rect.w - KNOB_W)).floor(),
         rect.y,
