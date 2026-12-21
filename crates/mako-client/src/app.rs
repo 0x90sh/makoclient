@@ -1812,6 +1812,7 @@ impl App {
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
+        let mut early_error = None;
         if let Some(early) = self.early_gpu.take() {
             match early.attach(
                 window.clone(),
@@ -1820,7 +1821,10 @@ impl App {
                 refresh_millihertz(&window),
             ) {
                 Ok(gpu) => opened = Some(gpu),
-                Err(error) => log::warn!("the early graphics device cannot be used: {error}"),
+                Err(error) => {
+                    log::warn!("the early graphics device cannot be used: {error}");
+                    early_error = Some(error);
+                }
             }
         }
         let candidates = if opened.is_some() {
@@ -1829,6 +1833,9 @@ impl App {
             self.options.backends.clone()
         };
         for (attempt, &backends) in candidates.iter().enumerate() {
+            if !EarlyGpu::worth_retrying(backends, early_error.as_ref()) {
+                continue;
+            }
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
                     backends,
@@ -1870,6 +1877,7 @@ impl App {
                 }
             }
         }
+        let failure = failure.or_else(|| early_error.map(anyhow::Error::new));
         let gpu = match (opened, failure) {
             (Some(gpu), _) => gpu,
             (None, Some(error)) => return Err(error),

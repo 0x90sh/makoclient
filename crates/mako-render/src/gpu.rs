@@ -238,6 +238,7 @@ pub struct Renderer {
 impl Drop for Renderer {
     fn drop(&mut self) {
         self.worker = None;
+        crate::deferred::renderer_closed();
     }
 }
 
@@ -817,6 +818,11 @@ impl EarlyGpu {
             .map(Self)
     }
 
+    /// Whether `backends` can still open after the early attempt ended with `error`.
+    pub fn worth_retrying(backends: wgpu::Backends, error: Option<&RenderError>) -> bool {
+        backends != wgpu::Backends::DX12 || !matches!(error, Some(RenderError::Adapter(_)))
+    }
+
     pub fn attach(
         self,
         window: impl Into<wgpu::SurfaceTarget<'static>>,
@@ -964,6 +970,7 @@ impl Renderer {
             adapter_info,
             multi_draw,
         } = gpu;
+        crate::deferred::renderer_opened(adapter_info.backend);
         let gpu_timer = GpuTimer::new(&device, queue.get_timestamp_period());
         let gate = Arc::new(Gate::default());
         let queue = GatedQueue::new(queue, gate.clone());
@@ -3112,6 +3119,25 @@ mod tests {
             preferred_backends(Some(Backends::VULKAN), true),
             [Backends::VULKAN]
         );
+    }
+
+    #[test]
+    fn directx_12_is_not_tried_again_after_finding_no_adapter() {
+        use wgpu::Backends;
+
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: Backends::empty(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let missing = pollster::block_on(instance.request_adapter(&Default::default()))
+            .map(drop)
+            .map_err(RenderError::Adapter)
+            .expect_err("an instance without backends has no adapter");
+        assert!(!EarlyGpu::worth_retrying(Backends::DX12, Some(&missing)));
+        assert!(EarlyGpu::worth_retrying(Backends::all(), Some(&missing)));
+        let surface = RenderError::UnsupportedSurface;
+        assert!(EarlyGpu::worth_retrying(Backends::DX12, Some(&surface)));
+        assert!(EarlyGpu::worth_retrying(Backends::DX12, None));
     }
 
     #[test]
