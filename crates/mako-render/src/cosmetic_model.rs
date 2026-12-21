@@ -716,7 +716,10 @@ mod tests {
                 assert!(high.y < -8.5, "{name} {high}");
                 continue;
             }
-            assert!(high.y >= -5.5, "{name} sits on the head, not over it: {high}");
+            assert!(
+                high.y >= -5.5,
+                "{name} sits on the head, not over it: {high}"
+            );
             assert!(low.x < -4.5 && high.x > 4.5, "{name} cuts into the head");
             assert!(low.z < -4.5 && high.z > 4.5, "{name} cuts into the head");
             let front = model
@@ -725,7 +728,10 @@ mod tests {
                 .filter(|quad| quad.corners.iter().all(|at| at.z < -4.0))
                 .flat_map(|quad| quad.corners.map(|at| at.y))
                 .fold(f32::MIN, f32::max);
-            assert!((-8.0..=-4.0).contains(&front), "{name} at the front: {front}");
+            assert!(
+                (-8.0..=-4.0).contains(&front),
+                "{name} at the front: {front}"
+            );
         }
     }
 }
