@@ -369,6 +369,8 @@ pub struct RecipeBookUi {
     ghost_icons: [SlotIcon; GRID_TABLE * GRID_TABLE],
     /// The open recipe overlay of a collection with several recipes.
     overlay: Option<Overlay>,
+    /// The book button was the last thing clicked: it stays highlighted until another click.
+    button_focused: bool,
 }
 
 impl Default for RecipeBookUi {
@@ -512,6 +514,7 @@ impl RecipeBookUi {
             ghost: None,
             ghost_icons: [SlotIcon::EMPTY; GRID_TABLE * GRID_TABLE],
             overlay: None,
+            button_focused: false,
         }
     }
 
@@ -531,6 +534,7 @@ impl RecipeBookUi {
         self.select(screen);
         self.focused = self.open;
         self.ghost = None;
+        self.button_focused = false;
     }
 
     /// Moves to the book of `screen`: each book keeps its own open and filter settings.
@@ -723,8 +727,10 @@ impl RecipeBookUi {
         });
     }
 
-    pub fn clear_ghost(&mut self) {
+    /// The screen with the book closed.
+    pub fn screen_closed(&mut self) {
         self.ghost = None;
+        self.button_focused = false;
     }
 
     fn pages(&self) -> usize {
@@ -1091,6 +1097,7 @@ impl RecipeBookUi {
         }
         let hit = self.hit(point, size, screen);
         self.focused = self.open && hit == Some(Hit::Search);
+        self.button_focused = hit == Some(Hit::Toggle);
         let Some(hit) = hit else {
             return Press::Ignored;
         };
@@ -1304,7 +1311,7 @@ impl RecipeBookUi {
         let size = ui.size();
         let panel = self.panel(size);
         let (bx, by) = screen.button();
-        let button = if self.hit(mouse, size, screen) == Some(Hit::Toggle) {
+        let button = if self.button_focused || self.hit(mouse, size, screen) == Some(Hit::Toggle) {
             Sprite::BookButtonHighlighted
         } else {
             Sprite::BookButton
