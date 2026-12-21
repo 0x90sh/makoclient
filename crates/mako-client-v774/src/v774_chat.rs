@@ -864,6 +864,14 @@ impl ChatLook {
     }
 }
 
+/// A rectangle of the scaled chat, with its edges on whole screen pixels.
+fn scaled_rect(ui: &mut Ui, scale: f32, (x, y, w, h): (f32, f32, f32, f32), color: Color) {
+    let pixels = ui.scale();
+    let snap = |v: f32| (v * scale * pixels + 0.5).floor() / pixels;
+    let (left, top) = (snap(x), snap(y));
+    ui.rect(left, top, snap(x + w) - left, snap(y + h) - top, color, 0.0);
+}
+
 fn push_bounded(queue: &mut VecDeque<Message>, message: Message) {
     queue.push_back(message);
     while queue.len() > MAX_MESSAGES {
@@ -1437,14 +1445,6 @@ impl ChatOverlay {
         let Some((_, label)) = &self.queue_label else {
             return;
         };
-        ui.rect(
-            QUEUE_LEFT,
-            bottom,
-            (self.look.width / self.look.scale.max(MIN_SCALE)).floor() + 6.0,
-            LINE,
-            rgba(0x000000, self.look.background_alpha),
-            0.0,
-        );
         let alpha = QUEUE_ALPHA * self.look.text_alpha;
         Self::draw_piece(ui, TEXT_ORIGIN, bottom + 1.0, label, alpha);
     }
@@ -1463,7 +1463,6 @@ impl ChatOverlay {
         };
         // The lines are laid out at full size and then scaled; the cursor goes the other way.
         let scale = look.scale.max(MIN_SCALE);
-        let first_vertex = ui.vertex_count();
         let line_cursor = (cursor.0 / scale, cursor.1 / scale);
         // The real client keeps the lines at the same height with the chat open or closed, and
         // rounds it down to a whole chat pixel (real frame at text size 0.75).
@@ -1471,31 +1470,33 @@ impl ChatOverlay {
         // Real frames (oracle `chat_default`, `chat_scale`, `chat_size`): the row backgrounds end
         // 12 chat pixels past the chat width, whatever the text size.
         let chat_width = (look.width / scale).floor() + BACKGROUND_EXTRA;
+        // The backgrounds are placed on whole screen pixels before the text is scaled: a scaled soft
+        // edge would leave seams between the rows.
         for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
             let y = bottom - (row + 1) as f32 * look.line_height;
-            ui.rect(
-                0.0,
-                y,
-                chat_width,
-                look.line_height,
-                rgba(0x000000, look.background_alpha * fade),
-                0.0,
-            );
+            let color = rgba(0x000000, look.background_alpha * fade);
+            scaled_rect(ui, scale, (0.0, y, chat_width, look.line_height), color);
             if line.server {
                 // Real frames (oracle `chat_fade`): a 2 px bar of 0xd0d0d0 at the left edge, as high as the
                 // row, fading with the line.
-                ui.rect(
-                    0.0,
-                    y,
-                    TAG_BAR_WIDTH,
-                    look.line_height,
-                    rgba(0xd0d0d0, fade),
-                    0.0,
-                );
+                let bar = (0.0, y, TAG_BAR_WIDTH, look.line_height);
+                scaled_rect(ui, scale, bar, rgba(0xd0d0d0, fade));
             }
+        }
+        let show_queue = !self.delayed.is_empty() && limit > 0;
+        if show_queue {
+            let area = (QUEUE_LEFT, bottom, (look.width / scale).floor() + 6.0, LINE);
+            scaled_rect(ui, scale, area, rgba(0x000000, look.background_alpha));
+        }
+        let first_vertex = ui.vertex_count();
+        for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
+            let Some(fade) = Self::fade_alpha(line.at, open, now) else {
+                continue;
+            };
+            let y = bottom - (row + 1) as f32 * look.line_height;
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
@@ -1515,7 +1516,7 @@ impl ChatOverlay {
             }
         }
         self.queue_rect = None;
-        if !self.delayed.is_empty() && limit > 0 {
+        if show_queue {
             self.draw_queue(ui, bottom);
             if open && self.prompt.is_none() {
                 self.queue_rect = Some(
@@ -1524,7 +1525,9 @@ impl ChatOverlay {
             }
         }
         if scale != 1.0 {
-            ui.scale_since(first_vertex, (0.0, 0.0), (scale, scale));
+            // Glyph edges that fall on a pixel centre round down on screen, as in the real client.
+            let centre = 1.0 / 64.0 / ui.scale() / (1.0 - scale);
+            ui.scale_since(first_vertex, (0.0, centre), (scale, scale));
         }
         self.hover = hovered;
         let bar_alpha = self.action_bar.as_ref().map_or(0.0, |bar| {
@@ -1871,7 +1874,6 @@ fn wrap_spans_with(
     wrap_width: f32,
     keep_space: bool,
 ) -> Vec<Vec<FlatSpan>> {
-    let space_width = ui.text_width(" ", TEXT_SIZE, Weight::Regular);
     let mut lines: Vec<Vec<FlatSpan>> = vec![Vec::new()];
     let mut width = 0.0f32;
     let mut at_line_start = true;
@@ -1904,8 +1906,8 @@ fn wrap_spans_with(
                 *width = 0.0;
                 *at_line_start = true;
                 if keep_space {
+                    // The indent does not count against the chat width (real frame `chat_size`).
                     piece.push(' ');
-                    *width = space_width;
                     *at_line_start = false;
                 }
             }
@@ -2773,8 +2775,8 @@ mod tests {
         options.chat_scale = 0.75;
         let three_quarters = draw_text(&options, " ");
         assert!(
-            // The rectangle's soft edge adds 0.25.
-            (three_quarters[1] + three_quarters[3] - 199.75).abs() < 0.1,
+            // 266 chat pixels are screen pixel 598.5, snapped to 599, plus the soft edge.
+            (three_quarters[1] + three_quarters[3] - 200.0).abs() < 0.1,
             "{three_quarters:?}"
         );
         options.chat_scale = 0.0;
