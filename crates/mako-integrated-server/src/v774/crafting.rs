@@ -828,7 +828,7 @@ mod tests {
         let recipes = RecipeBook::load(&items, &files, &mut |_| None);
         let mut crafting = Crafting::default();
         crafting.open_table();
-        let mut f = Fixture {
+        let f = Fixture {
             items,
             recipes,
             inventory: InventoryState::default(),
