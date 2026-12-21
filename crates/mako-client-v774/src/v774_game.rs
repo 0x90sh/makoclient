@@ -2071,7 +2071,7 @@ impl Game {
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
-        self.recipe_book.clear_ghost();
+        self.recipe_book.screen_closed();
         self.inventory_open = false;
     }
 
