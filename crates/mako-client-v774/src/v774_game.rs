@@ -4169,6 +4169,20 @@ impl Game {
             } else {
                 None
             };
+            // The model holds the selected item, which needs its texture cell like a mob's.
+            let held = place
+                .and_then(|_| {
+                    let menu = 36 + usize::from(self.world.inventory.held_slot).min(8);
+                    self.world.inventory.player_slots.get(menu)
+                })
+                .filter(|stack| !stack.is_empty())
+                .and_then(|stack| self.world.item_name(stack.item_id));
+            if let Some(name) = held {
+                self.entities.item_icon_origin(name, &mut |name| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                });
+            }
             refresh_player_preview(
                 PreviewInput {
                     place,
