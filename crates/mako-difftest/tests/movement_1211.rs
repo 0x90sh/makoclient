@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use mako_integrated_server::v774::{HURT_MOTION, Vitals, fall_damage_scale, resets_fall};
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, FluidState, Input, InteractionPacket,
-    Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND, PickTarget, Player, Pose,
-    Pusher, SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS, TickOutput, UseAction,
-    UseContext, UseEffects, UseKey, attack_knocks_back, entity_hit_point, movement_flags,
-    pick_entity, raycast_pick_block, shield_blocks, sprint_change, view_vector,
+    Aabb, BlockKind, BlockPhysics, CollisionWorld, EntityUse, EntityUseState, FluidState, Input,
+    InteractionPacket, Interactor, ItemCooldowns, ItemUser, MAIN_HAND, MovePacket, OFF_HAND,
+    PickTarget, Player, Pose, Pusher, SentState, SpinTarget, StairShape, TRIDENT_MIN_HOLD_TICKS,
+    TickOutput, UseAction, UseContext, UseEffects, UseKey, attack_knocks_back, entity_hit_point,
+    movement_flags, pick_entity, raycast_pick_block, shield_blocks, sprint_change, view_vector,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::serverbound::{
@@ -1289,7 +1289,11 @@ impl Combat {
             (point[1] - feet[1]) as f32,
             (point[2] - feet[2]) as f32,
         ];
-        Some((index, location, EntityUse::of(name)))
+        Some((
+            index,
+            location,
+            EntityUse::of_state(name, &EntityUseState::default(), "empty"),
+        ))
     }
 
     /// A Use Item packet for `hand`: its bytes when the recording lets us compare them.

@@ -2620,6 +2620,9 @@ impl Game {
             PlayEvent::Passengers(p) => {
                 self.world.entities.set_passengers(&p);
             }
+            PlayEvent::AttachEntity(p) => {
+                self.world.entities.attach(&p);
+            }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
             PlayEvent::Attributes(p) => {
                 self.world.entities.update_attributes(&p);
@@ -3882,6 +3885,7 @@ impl Game {
                 .as_ref()
                 .and_then(|session| parse_uuid(&session.uuid))
                 .unwrap_or(own_default_uuid);
+            self.local.set_uuid(own_uuid);
             let boat_yaw = self
                 .local
                 .controlled_vehicle()
