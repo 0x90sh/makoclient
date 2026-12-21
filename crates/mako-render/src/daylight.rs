@@ -60,6 +60,9 @@ pub struct SkyState {
     pub biome_sky: Option<[f32; 3]>,
     /// The base fog colour of the biome around the camera; `None` is the overworld default.
     pub biome_fog: Option<[f32; 3]>,
+    /// Multiplies the fog distances (1 leaves them alone); a boss bar with the world fog flag
+    /// brings the fog closer.
+    pub fog_scale: f32,
 }
 
 impl Default for SkyState {
@@ -82,6 +85,7 @@ impl Default for SkyState {
             modern_water_fog: false,
             biome_sky: None,
             biome_fog: None,
+            fog_scale: 1.0,
         }
     }
 }
@@ -448,6 +452,7 @@ pub struct Environment {
     pub shape: FogShape,
     pub bodies_hidden: bool,
     pub fog_start: f32,
+    pub fog_scale: f32,
     /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
     /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
     pub void_drop: f32,
@@ -559,6 +564,7 @@ impl Environment {
             shape,
             bodies_hidden: hidden,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
+            fog_scale: state.fog_scale.clamp(0.0, 1.0),
             void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
         }
     }
@@ -577,9 +583,16 @@ impl Environment {
 
     pub fn fog_uniform_to(&self, eye: Vec3, far: f32) -> FogUniform {
         match self.shape {
-            FogShape::Distance => FogUniform::new(self.fog, eye, far * self.fog_start, far),
+            FogShape::Distance => FogUniform::new(
+                self.fog,
+                eye,
+                far * self.fog_scale * self.fog_start,
+                far * self.fog_scale,
+            ),
             FogShape::Exponential(density) => FogUniform::exponential(self.fog, eye, density),
-            FogShape::Linear { start, end } => FogUniform::new(self.fog, eye, start, end),
+            FogShape::Linear { start, end } => {
+                FogUniform::new(self.fog, eye, start * self.fog_scale, end * self.fog_scale)
+            }
         }
     }
 }
@@ -992,6 +1005,27 @@ mod tests {
         let west = sunset([-1.0, 0.0, 0.0]);
         let east = sunset([1.0, 0.0, 0.0]);
         assert!(west.fog[0] > east.fog[0]);
+    }
+
+    #[test]
+    fn the_fog_scale_moves_the_distances_and_one_leaves_them() {
+        let at = |fog_scale| {
+            Environment::new(
+                SkyState {
+                    fog_scale,
+                    ..SkyState::default()
+                },
+                Some(12),
+            )
+            .fog_uniform(Vec3::ZERO)
+        };
+        let normal = at(1.0);
+        let default = Environment::new(SkyState::default(), Some(12)).fog_uniform(Vec3::ZERO);
+        assert_eq!(normal.eye_start, default.eye_start);
+        assert_eq!(normal.color_end, default.color_end);
+        let near = at(0.5);
+        assert!((near.eye_start[3] - normal.eye_start[3] * 0.5).abs() < 1e-3);
+        assert!((near.color_end[3] - normal.color_end[3] * 0.5).abs() < 1e-3);
     }
 
     #[test]

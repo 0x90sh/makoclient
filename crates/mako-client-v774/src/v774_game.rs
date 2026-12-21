@@ -23,7 +23,7 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
+use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
 use mako_render::v774::biome_tint;
 use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
@@ -175,6 +175,8 @@ pub struct Assets {
     underwater: Option<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
+    /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
+    freeze_overlay: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -672,6 +674,23 @@ struct Gfx {
 /// back is slower (estimated from the first frames of the next scenario of run 50532798736).
 const BOSS_DARKEN_RATE: f32 = 1.5;
 const BOSS_LIGHTEN_RATE: f32 = 0.5;
+/// The boss bar world fog flag eases at the same rates (an estimate until fitted) and brings the
+/// fog distances to this fraction of the normal ones (an estimate).
+const BOSS_FOG_RATE: f32 = 1.5;
+const BOSS_FOG_RELEASE_RATE: f32 = 0.5;
+const BOSS_FOG_SCALE: f32 = 0.7;
+
+fn boss_ease(current: f32, active: bool, dt: f32, rise: f32, fall: f32) -> f32 {
+    if active {
+        (current + dt * rise).min(1.0)
+    } else {
+        (current - dt * fall).max(0.0)
+    }
+}
+
+fn boss_fog_scale(amount: f32) -> f32 {
+    1.0 - (1.0 - BOSS_FOG_SCALE) * amount.clamp(0.0, 1.0)
+}
 
 pub struct Game {
     target_name: String,
@@ -703,6 +722,8 @@ pub struct Game {
     dimension_name: String,
     /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
     boss_darken: f32,
+    /// The boss bar world fog, 0 to 1, easing toward the bars' `create_world_fog` flag.
+    boss_fog: f32,
     /// The processor line of the debug screen, read once.
     cpu_line: Option<String>,
     /// The current dimension type's `ultrawarm` flag (lava push), given to the player on join.
@@ -976,6 +997,7 @@ impl Game {
             loading: LoadingScreen::default(),
             dimension_name: String::new(),
             boss_darken: 0.0,
+            boss_fog: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
             hud_hidden: false,
@@ -1277,6 +1299,11 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let freeze_overlay = jar
+        .read("assets/minecraft/textures/misc/powder_snow_outline.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the freeze overlay, it is not drawn: {error}"))
+        .ok();
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1308,6 +1335,7 @@ pub fn load_assets_with(
         weather_textures,
         underwater,
         vignette,
+        freeze_overlay,
         label_font,
         text_font,
         fire,
@@ -1782,6 +1810,9 @@ impl Game {
             None,
             self.assets.vignette.clone(),
         ]);
+        if let Some(freeze) = &self.assets.freeze_overlay {
+            renderer.set_freeze_overlay_texture(freeze);
+        }
         self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
@@ -3636,11 +3667,13 @@ impl Game {
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
             // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
             let boss_dt = raw_dt.min(1.0);
-            self.boss_darken = if darkening {
-                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
-            } else {
-                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
-            };
+            self.boss_darken = boss_ease(
+                self.boss_darken,
+                darkening,
+                boss_dt,
+                BOSS_DARKEN_RATE,
+                BOSS_LIGHTEN_RATE,
+            );
             let darken = self.boss_darken;
             // Sky and fog colours at full darkening, fitted on the same frames.
             let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
@@ -3659,6 +3692,13 @@ impl Game {
             } else {
                 (biome_sky, biome_fog)
             };
+            self.boss_fog = boss_ease(
+                self.boss_fog,
+                fogging,
+                boss_dt,
+                BOSS_FOG_RATE,
+                BOSS_FOG_RELEASE_RATE,
+            );
             let biome_fog = if fogging {
                 biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
             } else {
@@ -3682,6 +3722,7 @@ impl Game {
                 modern_water_fog: true,
                 biome_sky,
                 biome_fog,
+                fog_scale: boss_fog_scale(self.boss_fog),
                 ..SkyState::default()
             });
             gfx.renderer.set_water_view(water_view);
@@ -3749,6 +3790,8 @@ impl Game {
                     alpha: FIRE_ALPHA,
                 }),
                 vignette: vignette_shown.then_some(self.vignette),
+                freeze: Some(freeze_alpha(self.local.frozen_ticks()))
+                    .filter(|alpha| vignette_shown && *alpha > 0.0),
                 ..OverlayView::default()
             });
             self.map_draw.begin_frame();
@@ -6878,6 +6921,31 @@ mod vignette_tests {
         assert!(lit < 0.01, "{lit}");
         let step = vignette_next(1.0, 15, 0.05);
         assert!((step - 0.99).abs() < 1e-4, "{step}");
+    }
+}
+
+#[cfg(test)]
+mod boss_fog_tests {
+    use super::{BOSS_FOG_SCALE, boss_ease, boss_fog_scale};
+
+    #[test]
+    fn the_boss_fog_eases_in_and_returns_exactly_to_normal() {
+        assert_eq!(boss_fog_scale(0.0), 1.0);
+        assert!((boss_fog_scale(1.0) - BOSS_FOG_SCALE).abs() < 1e-6);
+        let mut amount = 0.0;
+        amount = boss_ease(amount, true, 0.1, 1.5, 0.5);
+        assert!(amount > 0.0 && amount < 1.0);
+        let half = boss_fog_scale(amount);
+        assert!(half < 1.0 && half > BOSS_FOG_SCALE);
+        for _ in 0..100 {
+            amount = boss_ease(amount, true, 0.1, 1.5, 0.5);
+        }
+        assert_eq!(boss_fog_scale(amount), BOSS_FOG_SCALE);
+        for _ in 0..100 {
+            amount = boss_ease(amount, false, 0.1, 1.5, 0.5);
+        }
+        assert_eq!(amount, 0.0);
+        assert_eq!(boss_fog_scale(amount), 1.0);
     }
 }
 

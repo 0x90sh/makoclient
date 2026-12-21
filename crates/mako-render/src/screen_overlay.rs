@@ -386,12 +386,7 @@ impl ScreenOverlay {
         }
     }
 
-    pub fn set_freeze_texture(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &GatedQueue,
-        image: &Image,
-    ) {
+    pub fn set_freeze_texture(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) {
         if valid_image(image, 1, 1) {
             self.freeze = Some(self.group(device, queue, image, &self.linear));
         }
@@ -448,8 +443,11 @@ impl ScreenOverlay {
                 .copy_from_slice(&full_screen(view.alpha, 1.0, rows));
         }
         if let Some(alpha) = self.view.sleep {
-            vertices[SLEEP_START..FREEZE_START]
-                .copy_from_slice(&full_screen(alpha, 1.0, (0.0, 1.0)));
+            vertices[SLEEP_START..FREEZE_START].copy_from_slice(&full_screen(
+                alpha,
+                1.0,
+                (0.0, 1.0),
+            ));
         }
         if let Some(alpha) = self.view.freeze {
             vertices[FREEZE_START..].copy_from_slice(&full_screen(alpha, 1.0, (0.0, 1.0)));
