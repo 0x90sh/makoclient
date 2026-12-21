@@ -85,6 +85,8 @@ use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 
+/// The game event "start waiting for level chunks".
+const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 /// A loyalty trident starting back plays this sound at volume 10, on the client
 /// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
@@ -3489,7 +3491,8 @@ impl Game {
             let at = self.local.position();
             let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
             let bottom = f64::from(self.world.dimension.min_y);
-            let outside = at[1] < bottom || at[1] >= bottom + f64::from(self.world.dimension.height);
+            let outside =
+                at[1] < bottom || at[1] >= bottom + f64::from(self.world.dimension.height);
             // A dead player and one above or below the world wait for no chunk (recorded: `dead`
             // and `above_world`); everybody else for the column under them and its meshes.
             self.local.is_dead()

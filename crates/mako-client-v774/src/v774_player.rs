@@ -17,7 +17,7 @@ use mako_physics_v774::{
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
-    RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
+    EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
@@ -455,6 +455,9 @@ pub struct LocalPlayer {
     dig_effects: DigEffects,
     armor: f32,
     max_health: f32,
+    /// The attribute base values the server set, by attribute id: a Respawn keeps them even when
+    /// it drops the modifiers.
+    attribute_bases: BTreeMap<i32, f64>,
     absorption: f32,
     air: i32,
     eyes_in_water: bool,
@@ -1036,6 +1039,7 @@ impl LocalPlayer {
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
+            attribute_bases: BTreeMap::new(),
             pushers: Vec::new(),
             spin_targets: Vec::new(),
             rockets: 0,
@@ -1103,7 +1107,9 @@ impl LocalPlayer {
 
     /// A Respawn packet: a new player in the new dimension. `kept` is the packet's data-kept mask
     /// (protocol wiki, Respawn): bit 0 keeps the attributes, bit 1 keeps the entity data. What a
-    /// bit does not keep starts over, as `join` does. Bits above those two mean nothing.
+    /// bit does not keep starts over, as `join` does, except that attribute base values always
+    /// survive (recorded: `respawn_keep` in `traces/1.21.11-server-play/loading.json`). Bits above
+    /// those two mean nothing.
     pub fn respawn(&mut self, entity_id: i32, game_mode: i8, hardcore: bool, kept: u8) {
         let attributes = (kept & KEEP_ATTRIBUTES != 0).then_some({
             (
@@ -1125,7 +1131,19 @@ impl LocalPlayer {
                 self.player.fall_flying,
             )
         });
+        let bases = std::mem::take(&mut self.attribute_bases);
         self.join(entity_id, game_mode, hardcore);
+        self.apply_attributes(&UpdateAttributes {
+            entity_id,
+            attributes: bases
+                .into_iter()
+                .map(|(id, base)| EntityAttribute {
+                    id,
+                    base,
+                    modifiers: Vec::new(),
+                })
+                .collect(),
+        });
         if let Some((attributes, armor, max_health, break_speed, efficiency, submerged)) =
             attributes
         {
@@ -1581,6 +1599,7 @@ impl LocalPlayer {
             let Some(name) = self.dig_data.attributes.name(attribute.id) else {
                 continue;
             };
+            self.attribute_bases.insert(attribute.id, attribute.base);
             let instance = AttributeInstance {
                 base: attribute.base,
                 modifiers: attribute

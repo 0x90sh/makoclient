@@ -20,7 +20,7 @@ configuration, "script" events sent "at" milliseconds after the player position,
 run time in milliseconds. An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
 {"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
-{"kind": "disconnect", "text"}, {"kind": "chunk"} (the empty chunk at 0,0) or
+{"kind": "disconnect", "text"}, {"kind": "chunk", "chunks", "floor"} (by default the empty chunk at 0,0) or
 {"kind": "respawn", "keep": mask}. "no_chunk", "no_wait_event", "y", "game_mode" change the join, and
 "all_frames" keeps the client's movement and tick packets. The same file drives the oracle (PackSession), whose "steps"
 (tick since the world appeared; open, press, probe, shot) are ignored here.
@@ -244,6 +244,15 @@ def registry_index(wire, wanted):
     raise ValueError(wanted)
 
 
+def chunk_batch(spec):
+    """The chunks of a join or a "chunk" event: "chunks" (offsets, default just 0,0) with "floor"."""
+    offsets = spec.get("chunks", [[0, 0]])
+    body = frame(0x0C)
+    for x, z in offsets:
+        body += empty_chunk(x, z, spec.get("floor", False))
+    return body + frame(0x0B, varint(len(offsets)))
+
+
 def floor_section():
     """Section y 0 to 15 with stone in its bottom four layers: the player stands at y 4 inside it."""
     blocks = b"\x04\x02\x00\x01" + b"\x11" * 8 * 64 + bytes(8 * 192)
@@ -346,9 +355,7 @@ def join_play(sock, scenario, join_path, url, sha1, log, t0):
         sock.sendall(frame(0x26, bytes([13]) + struct.pack(">f", 0.0)))
     sock.sendall(frame(0x5C, varint(0) + varint(0)))
     if not scenario.get("no_chunk"):
-        sock.sendall(frame(0x0C))
-        sock.sendall(empty_chunk(0, 0, scenario.get("floor", False)))
-        sock.sendall(frame(0x0B, varint(1)))
+        sock.sendall(chunk_batch(scenario))
     sock.sendall(position_frame(scenario.get("y", 4.0)))
     log["dimension_index"] = dimension_index
     return t0, note
@@ -369,7 +376,7 @@ def run_play_scenario(sock, scenario, url, sha1, join_path):
             while script and script[0]["at"] <= now_ms:
                 event = script.pop(0)
                 if event["kind"] == "chunk":
-                    packet = frame(0x0C) + empty_chunk(0, 0, event.get("floor", False)) + frame(0x0B, varint(1))
+                    packet = chunk_batch(event)
                 elif event["kind"] == "respawn":
                     packet = respawn_frames(event, log["dimension_index"])
                 else:
