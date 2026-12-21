@@ -3557,7 +3557,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let mut renderer = pollster::block_on(Renderer::offscreen(&instance, (width, height), &atlas))?;
-    crate::cosmetics::install_hd(&mut renderer);
+    crate::cosmetics::install_hd(&mut renderer, crate::cosmetics::decode_hd());
     // `MAKO_SNAPSHOT_GLINT_TIME=<seconds>` sets the glint clock for world glints, to compare two shots of one scene.
     if let Some(seconds) = std::env::var("MAKO_SNAPSHOT_GLINT_TIME")
         .ok()

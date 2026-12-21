@@ -2,7 +2,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use glam::{IVec3, Vec3};
-use mako_assets::{BlockAtlas, MinecraftDir, UnicodeFont, banner_slot_origin, tile_banner_rect};
+use mako_assets::{
+    BlockAtlas, MinecraftDir, TileSheet, UnicodeFont, banner_slot_origin, tile_banner_rect,
+};
 use mako_render::tile_mesh::spawner_transform;
 use mako_render::{
     EntityMesh, MobInstance, MobLook, Renderer, StaticMesh, TileBuilder, TileVertex, mob_kind,
@@ -86,28 +88,36 @@ fn near(at: [i32; 3], eye: [f32; 3]) -> bool {
     dx * dx + dy * dy + dz * dz <= MODEL_RANGE * MODEL_RANGE
 }
 
+/// The tile entity textures of the plain 1.8.9 jar, without resource packs.
+pub fn load_sheet(atlas: &BlockAtlas) -> Option<TileSheet> {
+    let load = || -> anyhow::Result<_> {
+        Ok(MinecraftDir::locate()?
+            .version("1.8.9")?
+            .tile_sheet(Some(atlas))?)
+    };
+    load()
+        .map_err(|error| {
+            log::warn!("cannot load tile entity textures, they are not drawn: {error}");
+        })
+        .ok()
+}
+
 impl TileView {
     pub fn load(atlas: &BlockAtlas, renderer: &Renderer) -> Self {
-        let load = || -> anyhow::Result<_> {
-            Ok(MinecraftDir::locate()?
-                .version("1.8.9")?
-                .tile_sheet(Some(atlas))?)
+        Self::new(load_sheet(atlas), renderer)
+    }
+
+    pub fn new(sheet: Option<TileSheet>, renderer: &Renderer) -> Self {
+        let Some(sheet) = sheet else {
+            return Self::default();
         };
-        match load() {
-            Ok(sheet) => {
-                if !renderer.set_tile_sheet(&sheet.image) {
-                    log::warn!("cannot upload the tile entity textures");
-                    return Self::default();
-                }
-                Self {
-                    builder: Some(TileBuilder::new(sheet)),
-                    ..Self::default()
-                }
-            }
-            Err(error) => {
-                log::warn!("cannot load tile entity textures, they are not drawn: {error}");
-                Self::default()
-            }
+        if !renderer.set_tile_sheet(&sheet.image) {
+            log::warn!("cannot upload the tile entity textures");
+            return Self::default();
+        }
+        Self {
+            builder: Some(TileBuilder::new(sheet)),
+            ..Self::default()
         }
     }
 

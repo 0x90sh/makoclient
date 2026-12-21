@@ -7,6 +7,7 @@ use glam::{IVec3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::player_model::entity_shade;
@@ -341,10 +342,15 @@ impl Batch {
     }
 }
 
+struct Pipelines {
+    opaque: wgpu::RenderPipeline,
+    translucent: wgpu::RenderPipeline,
+    hand: wgpu::RenderPipeline,
+    glint: wgpu::RenderPipeline,
+}
+
 pub struct EntitiesV774 {
-    pipeline: wgpu::RenderPipeline,
-    translucent_pipeline: wgpu::RenderPipeline,
-    hand_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     sheet: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     hand_bind_group: wgpu::BindGroup,
@@ -353,7 +359,6 @@ pub struct EntitiesV774 {
     world: Batch,
     translucent: Batch,
     glint: Batch,
-    glint_pipeline: wgpu::RenderPipeline,
     hand: Batch,
     gui: Batch,
 }
@@ -469,71 +474,79 @@ impl EntitiesV774 {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let pipeline = |cull_mode: Option<wgpu::Face>,
-                        depth_write: bool,
-                        fragment: &'static str,
-                        blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("v774 entities"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
+                let pipeline = |cull_mode: Option<wgpu::Face>,
+                                depth_write: bool,
+                                fragment: &'static str,
+                                blend: wgpu::BlendState| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("v774 entities"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4
+                                ],
+                            })],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(depth_write),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let alpha = wgpu::BlendState::ALPHA_BLENDING;
+                let add = wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                };
+                Pipelines {
+                    opaque: pipeline(None, true, "fs_main", alpha),
+                    translucent: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha),
+                    hand: pipeline(None, true, "fs_main", alpha),
+                    glint: pipeline(
+                        None,
+                        false,
+                        "fs_glint",
+                        wgpu::BlendState {
+                            color: add,
+                            alpha: add,
+                        },
+                    ),
+                }
             })
         };
-        let alpha = wgpu::BlendState::ALPHA_BLENDING;
-        let add = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        };
         Self {
-            pipeline: pipeline(None, true, "fs_main", alpha),
-            translucent_pipeline: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha),
-            hand_pipeline: pipeline(None, true, "fs_main", alpha),
-            glint_pipeline: pipeline(
-                None,
-                false,
-                "fs_glint",
-                wgpu::BlendState {
-                    color: add,
-                    alpha: add,
-                },
-            ),
+            pipelines,
             glint: Batch::EMPTY,
             sheet,
             bind_group,
@@ -664,7 +677,7 @@ impl EntitiesV774 {
         if self.gui.index_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.gui_bind_group, &[]);
         self.gui.draw(pass);
     }
@@ -682,15 +695,15 @@ impl EntitiesV774 {
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
         if self.world.index_count > 0 {
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
         }
         if self.translucent.index_count > 0 {
-            pass.set_pipeline(&self.translucent_pipeline);
+            pass.set_pipeline(&self.pipelines.translucent);
             self.translucent.draw(pass);
         }
         if self.glint.index_count > 0 {
-            pass.set_pipeline(&self.glint_pipeline);
+            pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
         }
     }
@@ -699,7 +712,7 @@ impl EntitiesV774 {
         if self.hand.index_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.hand_bind_group, &[]);
         self.hand.draw(pass);
     }

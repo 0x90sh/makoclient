@@ -13,6 +13,7 @@ pub mod crack;
 mod cull;
 pub mod custom_sky;
 pub mod daylight;
+mod deferred;
 pub mod entities;
 pub mod first_person;
 pub mod frame_arena;
@@ -73,8 +74,9 @@ pub use entities::{
 };
 pub use frustum::{Frustum, OriginFrustum};
 pub use gpu::{
-    OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot, backend_candidates,
-    backend_candidates_preferring, gpu_timing_requested, instance_flags, request_gpu_timing,
+    EarlyGpu, OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot,
+    backend_candidates, backend_candidates_preferring, gpu_timing_requested, instance_flags,
+    request_gpu_timing,
 };
 pub use gpu_timing::{GpuFrame, GpuTimings, PASSES, SECTIONS, SectionTiming, TimingMode};
 pub use lod::LodStats;

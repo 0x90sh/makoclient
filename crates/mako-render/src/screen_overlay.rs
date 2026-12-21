@@ -2,6 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use mako_assets::Image;
 
+use crate::deferred::Deferred;
 use crate::queue_gate::GatedQueue;
 use crate::sky::{body_texture, valid_image};
 
@@ -164,12 +165,16 @@ fn full_screen(alpha: f32, tint: f32, rows: (f32, f32)) -> [Vertex; QUAD_VERTICE
     )
 }
 
+struct Pipelines {
+    blend: wgpu::RenderPipeline,
+    shade: wgpu::RenderPipeline,
+}
+
 pub struct ScreenOverlay {
     layout: wgpu::BindGroupLayout,
     nearest: wgpu::Sampler,
     linear: wgpu::Sampler,
-    blend: wgpu::RenderPipeline,
-    shade: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     vertices: wgpu::Buffer,
     fire: Option<(wgpu::BindGroup, u64)>,
     pumpkin: Option<wgpu::BindGroup>,
@@ -212,70 +217,78 @@ impl ScreenOverlay {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("screen_overlay.wgsl"));
-        let pipeline = |label: &'static str, fragment: &'static str, blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x4,
-                            1 => Float32x2,
-                            2 => Float32,
-                            3 => Float32,
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::COLOR,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader =
+                    device.create_shader_module(wgpu::include_wgsl!("screen_overlay.wgsl"));
+                let pipeline =
+                    |label: &'static str, fragment: &'static str, blend: wgpu::BlendState| {
+                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                            label: Some(label),
+                            layout: Some(&pipeline_layout),
+                            vertex: wgpu::VertexState {
+                                module: &shader,
+                                entry_point: Some("vs_main"),
+                                compilation_options: Default::default(),
+                                buffers: &[Some(wgpu::VertexBufferLayout {
+                                    array_stride: std::mem::size_of::<Vertex>() as u64,
+                                    step_mode: wgpu::VertexStepMode::Vertex,
+                                    attributes: &wgpu::vertex_attr_array![
+                                        0 => Float32x4,
+                                        1 => Float32x2,
+                                        2 => Float32,
+                                        3 => Float32,
+                                    ],
+                                })],
+                            },
+                            primitive: Default::default(),
+                            depth_stencil: Some(wgpu::DepthStencilState {
+                                format: depth_format,
+                                depth_write_enabled: Some(false),
+                                depth_compare: Some(wgpu::CompareFunction::Always),
+                                stencil: Default::default(),
+                                bias: Default::default(),
+                            }),
+                            multisample: Default::default(),
+                            fragment: Some(wgpu::FragmentState {
+                                module: &shader,
+                                entry_point: Some(fragment),
+                                compilation_options: Default::default(),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format: color_format,
+                                    blend: Some(blend),
+                                    write_mask: wgpu::ColorWrites::COLOR,
+                                })],
+                            }),
+                            multiview_mask: None,
+                            cache: None,
+                        })
+                    };
+                let blend = pipeline(
+                    "screen overlay",
+                    "fs_main",
+                    wgpu::BlendState::ALPHA_BLENDING,
+                );
+                let shade = pipeline(
+                    "screen overlay vignette",
+                    "fs_vignette",
+                    wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    },
+                );
+                Pipelines { blend, shade }
             })
         };
-        let blend = pipeline(
-            "screen overlay",
-            "fs_main",
-            wgpu::BlendState::ALPHA_BLENDING,
-        );
-        let shade = pipeline(
-            "screen overlay vignette",
-            "fs_vignette",
-            wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            },
-        );
         let sampler = |filter: wgpu::FilterMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("screen overlay"),
@@ -285,8 +298,7 @@ impl ScreenOverlay {
             })
         };
         Self {
-            blend,
-            shade,
+            pipelines,
             nearest: sampler(wgpu::FilterMode::Nearest),
             linear: sampler(wgpu::FilterMode::Linear),
             vertices: device.create_buffer(&wgpu::BufferDescriptor {
@@ -445,26 +457,51 @@ impl ScreenOverlay {
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(group) = self.atlas.as_ref().filter(|_| self.shows(Layer::Block)) {
-            self.layer(pass, &self.blend, group, BLOCK_START..VIGNETTE_START);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                BLOCK_START..VIGNETTE_START,
+            );
         }
         if let Some((group, _)) = self.fire.as_ref().filter(|_| self.shows(Layer::Fire)) {
-            self.layer(pass, &self.blend, group, 0..FIRE_VERTICES);
+            self.layer(pass, &self.pipelines.blend, group, 0..FIRE_VERTICES);
         }
         if let Some(group) = self
             .vignette
             .as_ref()
             .filter(|_| self.shows(Layer::Vignette))
         {
-            self.layer(pass, &self.shade, group, VIGNETTE_START..PORTAL_START);
+            self.layer(
+                pass,
+                &self.pipelines.shade,
+                group,
+                VIGNETTE_START..PORTAL_START,
+            );
         }
         if let Some(group) = self.pumpkin.as_ref().filter(|_| self.shows(Layer::Pumpkin)) {
-            self.layer(pass, &self.blend, group, PUMPKIN_START..BLOCK_START);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                PUMPKIN_START..BLOCK_START,
+            );
         }
         if let Some((group, _)) = self.portal.as_ref().filter(|_| self.shows(Layer::Portal)) {
-            self.layer(pass, &self.blend, group, PORTAL_START..SLEEP_START);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                PORTAL_START..SLEEP_START,
+            );
         }
         if let Some(group) = self.sleep.as_ref().filter(|_| self.shows(Layer::Sleep)) {
-            self.layer(pass, &self.blend, group, SLEEP_START..MAX_VERTICES);
+            self.layer(
+                pass,
+                &self.pipelines.blend,
+                group,
+                SLEEP_START..MAX_VERTICES,
+            );
         }
     }
 }

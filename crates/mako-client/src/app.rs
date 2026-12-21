@@ -35,11 +35,11 @@ use mako_render::shadows::{
     SHADOW_RADIUS, XP_ORB_SHADOW, distance_strength, mob_radius, object_shadow,
 };
 use mako_render::{
-    Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
-    HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
-    MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer,
-    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas,
-    mesh_sections_with, name_tag_anchor, rgb, rgba,
+    Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EarlyGpu, EntityMesh,
+    FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard,
+    MapCardIcon, MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance,
+    PlayerPose, Renderer, Shadows, SkyState, StandInstance, TerrainSettings, WeatherState,
+    checker_atlas, mesh_sections_with, name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
 use mako_world::entities::META_ALWAYS_NAME;
@@ -493,6 +493,7 @@ pub struct App {
     peakstone_job: Option<std::sync::mpsc::Receiver<crate::peakstone_mods::Done>>,
     held_codes: Vec<i32>,
     assets: Option<std::thread::JoinHandle<LoadedAssets>>,
+    early_gpu: Option<EarlyGpu>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -797,6 +798,7 @@ fn gui_assets(
 
 struct ClientAssets {
     atlas: BlockAtlas,
+    tile_sheet: Option<mako_assets::TileSheet>,
     gui: Vec<u8>,
     icons: ItemIcons,
     skins: (Image, Image),
@@ -912,9 +914,11 @@ impl ClientAssets {
                 log::warn!("cannot load 1.8.9 panorama textures, the theme wallpaper is used: {e}")
             })
             .ok();
+        let tile_sheet = crate::tile_view::load_sheet(&atlas);
         crate::startup::mark("assets: particles, animations and extra textures read");
         Ok(Self {
             atlas,
+            tile_sheet,
             gui,
             icons,
             skins,
@@ -1423,6 +1427,7 @@ struct LoadedAssets {
     local_packs: Vec<ResourcePack>,
     assets: mako_assets::Result<ClientAssets>,
     fallback: Option<BlockAtlas>,
+    hd_capes: crate::cosmetics::DecodedHd,
 }
 
 fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets {
@@ -1440,10 +1445,13 @@ fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets
         ClientAssets::load(Vec::new(), checker, code)
     });
     let fallback = assets.is_err().then(|| load_atlas(checker));
+    let hd_capes = crate::cosmetics::decode_hd();
+    crate::startup::mark("assets: capes decoded");
     LoadedAssets {
         local_packs,
         assets,
         fallback,
+        hd_capes,
     }
 }
 
@@ -1477,6 +1485,23 @@ impl App {
             benchmark.apply(&mut game_options);
         }
         crate::tooltip::set_advanced(game_options.advanced_item_tooltips);
+        let frame_stats = options
+            .benchmark
+            .as_ref()
+            .map(|b| {
+                crate::framestats::FrameStats::benchmark(
+                    b.warmup,
+                    b.seconds,
+                    Some(b.size),
+                    b.fullscreen,
+                )
+            })
+            .or_else(crate::framestats::FrameStats::from_env);
+        let perf_env = crate::perfrec::env_enabled();
+        mako_render::request_gpu_timing(
+            frame_stats.is_some() || game_options.perf_record || perf_env,
+        );
+        let early_gpu = options.backends.first().copied().and_then(EarlyGpu::start);
         let assets = {
             let names = game_options.resource_packs.clone();
             let code = game_options.lang.clone();
@@ -1688,20 +1713,9 @@ impl App {
             background: false,
             loose_ahead: 0.0,
             turn_trace: crate::turn_trace::TurnTrace::from_env(),
-            frame_stats: options
-                .benchmark
-                .as_ref()
-                .map(|b| {
-                    crate::framestats::FrameStats::benchmark(
-                        b.warmup,
-                        b.seconds,
-                        Some(b.size),
-                        b.fullscreen,
-                    )
-                })
-                .or_else(crate::framestats::FrameStats::from_env),
+            frame_stats,
             perf: None,
-            perf_env: crate::perfrec::env_enabled(),
+            perf_env,
             perf_failed: false,
             world_start: None,
             difficulty: None,
@@ -1732,6 +1746,7 @@ impl App {
             peakstone_job: None,
             held_codes: Vec::new(),
             assets,
+            early_gpu,
         }
     }
 
@@ -1797,10 +1812,22 @@ impl App {
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
-        let candidates = self.options.backends.clone();
-        mako_render::request_gpu_timing(
-            self.frame_stats.is_some() || self.game_options.perf_record || self.perf_env,
-        );
+        if let Some(early) = self.early_gpu.take() {
+            match early.attach(
+                window.clone(),
+                (size.width, size.height),
+                self.options.vsync && self.game_options.vsync,
+                refresh_millihertz(&window),
+            ) {
+                Ok(gpu) => opened = Some(gpu),
+                Err(error) => log::warn!("the early graphics device cannot be used: {error}"),
+            }
+        }
+        let candidates = if opened.is_some() {
+            Vec::new()
+        } else {
+            self.options.backends.clone()
+        };
         for (attempt, &backends) in candidates.iter().enumerate() {
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
@@ -1853,6 +1880,7 @@ impl App {
             local_packs,
             assets,
             fallback,
+            hd_capes,
         } = self.loaded_assets();
         crate::startup::mark("client assets ready");
         self.local_packs = local_packs;
@@ -1868,7 +1896,7 @@ impl App {
             .set_tiles(mako_render::BlockTiles::new(atlas));
         let mut renderer = Renderer::from_opened(gpu, atlas)?;
         crate::startup::mark("renderer ready");
-        crate::cosmetics::install_hd(&mut renderer);
+        crate::cosmetics::install_hd(&mut renderer, hd_capes);
         if self.frame_stats.is_some() {
             renderer.track_presents();
             renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
@@ -1888,15 +1916,16 @@ impl App {
             info.driver,
             info.driver_info
         );
-        self.tile_view = TileView::load(atlas, &renderer);
         match assets {
-            Ok(assets) => {
+            Ok(mut assets) => {
+                self.tile_view = TileView::new(assets.tile_sheet.take(), &renderer);
                 self.apply_assets(assets, &mut renderer);
                 if !self.local_packs.is_empty() {
                     self.reload_pack_audio(self.local_packs.clone());
                 }
             }
             Err(_) => {
+                self.tile_view = TileView::load(atlas, &renderer);
                 if let Some((gui, icons)) = load_gui_atlas() {
                     renderer.set_gui_atlas(&gui);
                     self.font = BitmapFont::from_atlas(&gui)
@@ -2079,7 +2108,7 @@ impl App {
     }
 
     fn reload_packs(&mut self, packs: Vec<ResourcePack>) -> Result<()> {
-        let assets =
+        let mut assets =
             ClientAssets::load(packs.clone(), self.options.checker, &self.game_options.lang)?;
         let Some(mut gfx) = self.gfx.take() else {
             bail!("graphics are unavailable");
@@ -2088,7 +2117,7 @@ impl App {
         if upload.is_ok() {
             self.particles
                 .set_tiles(mako_render::BlockTiles::new(&assets.atlas));
-            self.tile_view = TileView::load(&assets.atlas, &gfx.renderer);
+            self.tile_view = TileView::new(assets.tile_sheet.take(), &gfx.renderer);
             self.apply_assets(assets, &mut gfx.renderer);
             self.reload_pack_audio(packs);
         }
