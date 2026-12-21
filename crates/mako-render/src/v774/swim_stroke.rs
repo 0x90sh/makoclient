@@ -1,10 +1,29 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::Vec3;
 
-pub(super) const STROKE_PERIOD: f32 = 20.0;
+pub(super) const STROKE_PERIOD: f32 = 26.0;
 pub(super) const KICK_RATE: f32 = 1.0 / 3.0;
 pub(super) const KICK_SWING: f32 = 0.3;
+
+/// Arm pitch and outward splay (radians) at points of the cycle (fraction of
+/// `STROKE_PERIOD`), read off real 1.21.11 frames two ticks apart, see the checklist.
+pub(super) const ARM_KNOTS: [(f32, f32, f32); 14] = [
+    (0.0, 0.0, FRAC_PI_2),
+    (0.06, -0.35, FRAC_PI_2),
+    (0.12, -0.70, FRAC_PI_2),
+    (0.18, -0.96, FRAC_PI_2),
+    (0.24, -1.22, FRAC_PI_2),
+    (0.295, -1.48, 0.8),
+    (0.354, -FRAC_PI_2, 0.4),
+    (0.413, -0.8, 0.2),
+    (0.472, -0.15, 0.2),
+    (0.53, -0.05, 0.7),
+    (0.59, 0.0, 1.2),
+    (0.647, 0.0, FRAC_PI_2),
+    (0.9, 0.0, FRAC_PI_2),
+    (1.0, 0.0, FRAC_PI_2),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Stroke {
@@ -26,13 +45,18 @@ pub(super) fn stroke(limb_swing: f32) -> Stroke {
 }
 
 fn arm(phase: f32) -> Vec3 {
-    let turn = phase.rem_euclid(1.0) * TAU;
-    let half = (1.0 - turn.cos()) * 0.5;
-    let pull = half * half;
+    let phase = phase.rem_euclid(1.0);
+    let next = ARM_KNOTS
+        .iter()
+        .position(|knot| knot.0 > phase)
+        .unwrap_or(ARM_KNOTS.len() - 1);
+    let (from, to) = (ARM_KNOTS[next - 1], ARM_KNOTS[next]);
+    let t = ((phase - from.0) / (to.0 - from.0)).clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
     Vec3::new(
-        -FRAC_PI_2 * pull,
+        from.1 + (to.1 - from.1) * eased,
         0.0,
-        FRAC_PI_2 - (FRAC_PI_2 - FRAC_PI_8) * pull,
+        from.2 + (to.2 - from.2) * eased,
     )
 }
 
@@ -73,6 +97,19 @@ mod tests {
             last = now;
             at += step;
         }
+    }
+
+    #[test]
+    fn the_arms_hit_the_measured_angles_at_the_measured_phases() {
+        for (fraction, pitch, splay) in ARM_KNOTS {
+            let at = stroke(fraction * STROKE_PERIOD).right_arm;
+            assert!((at.x - pitch).abs() < 2e-3, "{fraction}: {at:?}");
+            assert!((at.z - splay).abs() < 2e-3, "{fraction}: {at:?}");
+        }
+        let sideways = stroke(0.8 * STROKE_PERIOD).right_arm;
+        assert!((sideways.z - FRAC_PI_2).abs() < 1e-6 && sideways.x == 0.0);
+        let forward = stroke(0.354 * STROKE_PERIOD).right_arm;
+        assert!((forward.x + FRAC_PI_2).abs() < 2e-3);
     }
 
     #[test]
