@@ -831,15 +831,26 @@ impl ContainerTextures {
     /// An item in a slot of the sheet backgrounds, with the vanilla hover
     /// highlight around it. `(x, y)` is the item's corner.
     pub fn draw_slot(&self, ui: &mut Ui, x: f32, y: f32, icon: SlotIcon, hovered: bool) {
+        self.highlight_back(ui, x, y, hovered);
+        draw_item(ui, x, y, icon);
+        self.highlight_front(ui, x, y, hovered);
+    }
+
+    /// The part of the hover highlight under the item at `(x, y)`.
+    pub fn highlight_back(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
         if hovered && let Some(src) = self.sprite(Sprite::HighlightBack) {
             ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE));
         }
-        draw_item(ui, x, y, icon);
-        if hovered {
-            match self.sprite(Sprite::HighlightFront) {
-                Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
-                None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
-            }
+    }
+
+    /// The part of the hover highlight over the item at `(x, y)`.
+    pub fn highlight_front(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
+        if !hovered {
+            return;
+        }
+        match self.sprite(Sprite::HighlightFront) {
+            Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
+            None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
         }
     }
 

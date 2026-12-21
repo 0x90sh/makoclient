@@ -19,10 +19,12 @@ const PANEL_HEIGHT: f32 = 136.0;
 const CELL: f32 = 18.0;
 const COLUMNS: usize = 9;
 const ROWS: usize = 5;
+/// Where the item of the first slot sits. A slot's frame starts one pixel before its item.
 const GRID_X: f32 = 9.0;
 const GRID_Y: f32 = 18.0;
 const GRID_HEIGHT: f32 = ROWS as f32 * CELL;
 const HOTBAR_Y: f32 = 112.0;
+const TRASH: (f32, f32) = (173.0, 112.0);
 const BAR_X: f32 = 175.0;
 const BAR_WIDTH: f32 = 14.0;
 const BAR_HEIGHT: f32 = 112.0;
@@ -79,7 +81,7 @@ const TAB_WIDTH: f32 = 26.0;
 /// The part of a tab that shows outside the panel.
 const TAB_HEIGHT: f32 = 28.0;
 const TAB_STEP: f32 = 27.0;
-const EXTRA_TOP_X: f32 = 143.0;
+const EXTRA_TOP_X: f32 = 142.0;
 const EXTRA_BOTTOM_X: f32 = 169.0;
 const TOP_ROW_TABS: usize = 5;
 const SEARCH_ICON: &str = "minecraft:compass";
@@ -572,6 +574,7 @@ impl Creative {
         if inside((x, y), BAR_X, GRID_Y, BAR_WIDTH, BAR_HEIGHT) {
             return Hit::Bar;
         }
+        let (x, y) = (x + 1.0, y + 1.0);
         let column = ((x - GRID_X) / CELL).floor();
         if (0.0..COLUMNS as f32).contains(&column) {
             if inside((x, y), GRID_X, GRID_Y, COLUMNS as f32 * CELL, GRID_HEIGHT) {
@@ -905,6 +908,7 @@ impl Creative {
             Background::CreativeItems
         };
         let sheet = textures.sheet(panel);
+        self.draw_tabs(ui, ox, oy, tab_icons, textures, false);
         match sheet {
             Some(src) => ui.sprite(ox, oy, PANEL_WIDTH, PANEL_HEIGHT, src, rgb(0xffffff)),
             None => {
@@ -920,7 +924,7 @@ impl Creative {
                 );
             }
         }
-        self.draw_tabs(ui, ox, oy, tab_icons, textures);
+        self.draw_tabs(ui, ox, oy, tab_icons, textures, true);
         if self.survival {
             self.draw_survival(
                 ui,
@@ -969,9 +973,12 @@ impl Creative {
                 if sheet.is_none() {
                     draw_cell(ui, x, y);
                 }
+                let hovered = slot_hovered(mouse, x, y);
+                textures.highlight_back(ui, x, y, hovered);
                 if let Some(icon) = grid.get(row * COLUMNS + column) {
-                    draw_stack(ui, x + 1.0, y + 1.0, *icon);
+                    draw_stack(ui, x, y, *icon);
                 }
+                textures.highlight_front(ui, x, y, hovered);
             }
         }
         for (column, icon) in hotbar.iter().take(HOTBAR_SLOTS).enumerate() {
@@ -979,19 +986,13 @@ impl Creative {
             if sheet.is_none() {
                 draw_cell(ui, x, y);
             }
-            draw_stack(ui, x + 1.0, y + 1.0, *icon);
-            if hit == Hit::Hotbar(column) {
-                ui.rect(x, y, CELL, CELL, rgba(0xffffff, 0.35), 0.0);
-            }
+            let hovered = slot_hovered(mouse, x, y);
+            textures.highlight_back(ui, x, y, hovered);
+            draw_stack(ui, x, y, *icon);
+            textures.highlight_front(ui, x, y, hovered);
         }
         self.draw_bar(ui, ox, oy, textures);
         if let Hit::Grid(index) = hit {
-            let cell = index - self.scroll * COLUMNS;
-            let (x, y) = (
-                ox + GRID_X + (cell % COLUMNS) as f32 * CELL,
-                oy + GRID_Y + (cell / COLUMNS) as f32 * CELL,
-            );
-            ui.rect(x, y, CELL, CELL, rgba(0xffffff, 0.35), 0.0);
             if !self.hotbars && !self.resolved {
                 let entry = &self.entries[self.shown[index]];
                 // A variant shows its kind beside the item's name (the real client builds the
@@ -1008,6 +1009,7 @@ impl Creative {
         draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
 
+    /// Draws the selected tab or the others: those go under the panel, the selected one over it.
     fn draw_tabs(
         &self,
         ui: &mut Ui,
@@ -1015,11 +1017,15 @@ impl Creative {
         oy: f32,
         icons: &[SlotIcon],
         textures: &ContainerTextures,
+        selected: bool,
     ) {
         let all = (0..self.tabs.len()).map(Some).chain(std::iter::once(None));
         for (position, tab) in all.enumerate() {
             if self.tabs.is_empty() {
                 break;
+            }
+            if (self.tab == tab && !self.hotbars && !self.survival) != selected {
+                continue;
             }
             let (x, y) = self.tab_pos(tab);
             let top_row = y < 0.0;
@@ -1030,7 +1036,6 @@ impl Creative {
                     ui.sprite(ox + x, oy + sprite_y, src[2], src[3], src, rgb(0xffffff));
                 }
                 None => {
-                    let selected = self.tab == tab;
                     let shade = if selected { 0x2e2e2e } else { 0x161616 };
                     ui.rect(
                         ox + x,
@@ -1058,10 +1063,11 @@ impl Creative {
         } else {
             Sprite::TabTopUnselected6
         };
-        for (extra, sprite, x, y) in [
-            (count, top, EXTRA_TOP_X, -TAB_HEIGHT),
+        for (extra, open, sprite, x, y) in [
+            (count, self.hotbars, top, EXTRA_TOP_X, -TAB_HEIGHT),
             (
                 count + 1,
+                self.survival,
                 if self.survival {
                     Sprite::TabBottomSelected7
                 } else {
@@ -1071,6 +1077,9 @@ impl Creative {
                 PANEL_HEIGHT,
             ),
         ] {
+            if open != selected {
+                continue;
+            }
             if let Some(src) = textures.sprite(sprite) {
                 let sprite_y = if y < 0.0 { y } else { y - 4.0 };
                 ui.sprite(ox + x, oy + sprite_y, src[2], src[3], src, rgb(0xffffff));
@@ -1103,20 +1112,23 @@ impl Creative {
             if !sheet {
                 draw_cell(ui, x, y);
             }
+            let hovered = slot_hovered(mouse, x, y);
+            textures.highlight_back(ui, x, y, hovered);
             match icon {
-                Some(icon) if !icon.is_empty() => draw_stack(ui, x + 1.0, y + 1.0, *icon),
+                Some(icon) if !icon.is_empty() => draw_stack(ui, x, y, *icon),
                 _ => {
                     if let Some(src) = empty.and_then(|s| textures.sprite(s)) {
-                        ui.sprite(x + 1.0, y + 1.0, 16.0, 16.0, src, rgb(0xffffff));
+                        ui.sprite(x, y, 16.0, 16.0, src, rgb(0xffffff));
                     }
                 }
             }
+            textures.highlight_front(ui, x, y, hovered);
         };
         for (menu_slot, x, y, sprite) in [
             (5, 54.0, 6.0, Sprite::EmptyHelmet),
-            (6, 54.0, 27.0, Sprite::EmptyChestplate),
+            (6, 54.0, 33.0, Sprite::EmptyChestplate),
             (7, 108.0, 6.0, Sprite::EmptyLeggings),
-            (8, 108.0, 27.0, Sprite::EmptyBoots),
+            (8, 108.0, 33.0, Sprite::EmptyBoots),
             (45, 35.0, 20.0, Sprite::EmptyShield),
         ] {
             slot(ui, x, y, menu.get(menu_slot), Some(sprite));
@@ -1137,6 +1149,7 @@ impl Creative {
                 None,
             );
         }
+        slot(ui, TRASH.0, TRASH.1, None, None);
         draw_stack(ui, mouse.0 - 8.0, mouse.1 - 8.0, cursor);
     }
 
@@ -1212,7 +1225,14 @@ fn hotbar_menu(column: usize) -> i16 {
     (MENU_HOTBAR_FIRST + column) as i16
 }
 
+/// Whether the mouse is on the slot whose item sits at `(x, y)`.
+fn slot_hovered(mouse: (f32, f32), x: f32, y: f32) -> bool {
+    inside(mouse, x - 1.0, y - 1.0, CELL, CELL)
+}
+
+/// The frame of a slot, for when the game's own panel is missing.
 fn draw_cell(ui: &mut Ui, x: f32, y: f32) {
+    let (x, y) = (x - 1.0, y - 1.0);
     ui.rect(x, y, CELL, CELL, rgba(0x1e1e1e, 0.92), 0.0);
     ui.stroke(x, y, CELL, CELL, rgba(0x3a3a3a, 0.9), 0.0, 1.0);
 }
@@ -1532,6 +1552,21 @@ mod tests {
         creative.release();
         creative.drag(bottom, SIZE);
         assert_eq!(creative.scroll, 0, "a released bar ignores the mouse");
+    }
+
+    #[test]
+    fn a_slot_is_hit_from_its_frame_one_pixel_around_the_item() {
+        let (creative, _) = creative(100);
+        let (ox, oy) = origin(SIZE.0, SIZE.1);
+        let (x, y) = (ox + GRID_X, oy + GRID_Y);
+        assert_eq!(creative.hit((x - 1.0, y - 1.0), SIZE), Hit::Grid(0));
+        assert_eq!(creative.hit((x + 16.9, y + 16.9), SIZE), Hit::Grid(0));
+        assert_eq!(creative.hit((x + 17.0, y), SIZE), Hit::Grid(1));
+        assert_eq!(creative.hit((x - 1.1, y), SIZE), Hit::Panel);
+        let hotbar = oy + HOTBAR_Y;
+        assert_eq!(creative.hit((x - 1.0, hotbar - 1.0), SIZE), Hit::Hotbar(0));
+        assert!(slot_hovered((x + 16.9, y - 1.0), x, y));
+        assert!(!slot_hovered((x + 17.0, y), x, y));
     }
 
     #[test]
