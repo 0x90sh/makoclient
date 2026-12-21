@@ -7,7 +7,7 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
- "settle": 20,
+ "settle": 300,
  "blocks": [
   {
    "from": [
@@ -53,6 +53,5 @@
   "kill @e[type=minecraft:wind_charge]",
   "kill @e[type=minecraft:item]"
  ],
- "attrs": true,
- "received_wire": true
+ "attrs": true
 }
