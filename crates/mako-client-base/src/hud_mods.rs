@@ -184,6 +184,9 @@ pub struct ModernItems {
     pub counter: ModernStack,
     pub counted: i32,
     pub block: ModernBlock,
+    /// The cooldown widget's icons.
+    pub pearl: ModernStack,
+    pub apple: ModernStack,
     pub block_name: String,
     /// The tool the looked-at block wants, as an item name (`minecraft:stone_pickaxe`); empty
     /// when no tool class mines it faster.
@@ -205,6 +208,8 @@ impl Default for ModernItems {
             counter: ModernStack::EMPTY,
             counted: 0,
             block: ModernBlock::default(),
+            pearl: ModernStack::EMPTY,
+            apple: ModernStack::EMPTY,
             block_name: String::new(),
             tool_item: String::new(),
             tool_key: String::new(),
@@ -833,7 +838,17 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 let Some(seconds) = seconds else {
                     continue;
                 };
-                p.item(0.0, y, &ItemStack::new(item, 1, 0));
+                match frame.modern.filter(|_| !frame.sample) {
+                    Some(items) => {
+                        let icon = if item == mako_mods::ENDER_PEARL {
+                            &items.pearl
+                        } else {
+                            &items.apple
+                        };
+                        p.modern_item(0.0, y, icon);
+                    }
+                    None => p.item(0.0, y, &ItemStack::new(item, 1, 0)),
+                }
                 let mut buffer = itoa::Buffer::new();
                 let x = p.text(19.0, y + 4.0, buffer.format(seconds), p.ink);
                 p.text(19.0 + x + 1.0, y + 4.0, "s", p.label);
@@ -1888,6 +1903,17 @@ pub fn layout(
     out: &mut Vec<(&'static str, Rect, f32)>,
 ) {
     out.clear();
+    collect(config, active, frame, (screen, base), out);
+    shift_conflicting_defaults(config, screen, out);
+}
+
+fn collect(
+    config: &ModConfig,
+    active: impl Fn(&str) -> bool,
+    frame: &HudFrame,
+    (screen, base): ((f32, f32), f32),
+    out: &mut Vec<(&'static str, Rect, f32)>,
+) {
     for id in hud_ids() {
         if !active(id) {
             continue;
@@ -1909,7 +1935,6 @@ pub fn layout(
         let placement = Placement { scale, ..placement };
         out.push((id, element_rect(placement, size, screen), scale));
     }
-    shift_conflicting_defaults(config, screen, out);
 }
 
 pub fn draw_one(ui: &mut Ui, id: &str, config: &ModConfig, frame: &HudFrame) {
@@ -1929,7 +1954,28 @@ pub fn draw_all(
     frame: &HudFrame,
     scratch: &mut Vec<(&'static str, Rect, f32)>,
 ) {
-    layout(config, active, frame, (ui.size(), ui.scale()), scratch);
+    draw_all_around(ui, config, active, frame, &[], scratch);
+}
+
+/// `draw_all` for a client that draws the boss bars and the sidebar itself: `server` is where
+/// they are, so widgets left at their default place move out of the way.
+pub fn draw_all_around(
+    ui: &mut Ui,
+    config: &ModConfig,
+    active: impl Fn(&str) -> bool,
+    frame: &HudFrame,
+    server: &[(&'static str, Rect, f32)],
+    scratch: &mut Vec<(&'static str, Rect, f32)>,
+) {
+    let screen = (ui.size(), ui.scale());
+    scratch.clear();
+    collect(config, active, frame, screen, scratch);
+    for entry in server {
+        if !scratch.iter().any(|(id, ..)| *id == entry.0) {
+            scratch.push(*entry);
+        }
+    }
+    shift_conflicting_defaults(config, screen.0, scratch);
     for &(id, rect, scale) in scratch.iter() {
         if !is_server_widget(id) && scale > 0.0 {
             let size = ((rect.w / scale).round(), (rect.h / scale).round());
