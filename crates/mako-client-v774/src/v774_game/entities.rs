@@ -2081,7 +2081,8 @@ impl EntitiesV774Client {
         let current = self.display_motion.current(entity.id, &base);
         let brightness = match base.brightness {
             Some((block, sky)) => self.light_levels(sky, block).0,
-            None => self.brightness(world, absolute.as_vec3()),
+            // A display is lit by the cell it is in, not the one above its feet.
+            None => self.light_at(world, absolute.as_vec3(), 0.0).0,
         };
         let pose = Mat4::from_translation(position)
             * crate::v774_displays::billboard_rotation(
