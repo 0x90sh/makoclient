@@ -1236,15 +1236,15 @@ fn decode_textures(
     let mut tiles = Vec::new();
     let mut used = 0;
     let mut batch = Vec::new();
-    let mut batch_cost = 0;
+    let mut batch_cost: u64 = 0;
     for file in files {
         let file = file?;
-        let cost = png_decode_cost(&file.2);
-        if !batch.is_empty() && batch_cost + cost > batch_limit {
+        let cost = png_decode_cost(&file.2).saturating_add(file.2.len() as u64);
+        if !batch.is_empty() && batch_cost.saturating_add(cost) > batch_limit {
             decode_batch(std::mem::take(&mut batch), &mut tiles, &mut used, budget)?;
             batch_cost = 0;
         }
-        batch_cost += cost;
+        batch_cost = batch_cost.saturating_add(cost);
         batch.push(file);
     }
     decode_batch(batch, &mut tiles, &mut used, budget)?;
@@ -1533,6 +1533,20 @@ mod tests {
         let result = decode_textures(counted, 4 * 4 * 4 * 2, 1);
         assert!(matches!(result, Err(Error::InvalidResourcePack(_))));
         assert_eq!(read.get(), 4);
+    }
+
+    #[test]
+    fn broken_files_count_toward_the_batch_limit() {
+        let broken = (0..10).map(|i| -> Result<TextureFile> {
+            Ok((format!("bad{i}.png"), format!("bad{i}"), vec![0u8; 1 << 20]))
+        });
+        let read = std::cell::Cell::new(0);
+        let counted = files(3, 4)
+            .chain(broken)
+            .inspect(|_| read.set(read.get() + 1));
+        let result = decode_textures(counted, 4 * 4 * 4 * 2, 4 << 20);
+        assert!(matches!(result, Err(Error::InvalidResourcePack(_))));
+        assert_eq!(read.get(), 7);
     }
 
     #[test]

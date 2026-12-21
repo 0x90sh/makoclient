@@ -82,9 +82,8 @@ fn append_text(tag: &Nbt, out: &mut String, depth: usize) {
 }
 
 /// The most memory, counted in bytes, that one root NBT value may take once decoded. A packet is
-/// at most 8 MiB, and the densest content (a node every few bytes) costs about 14 times its wire
-/// size, so this lets about 4.5 MiB of the densest valid NBT through and anything made of
-/// strings or arrays far more.
+/// at most 8 MiB. The densest content is a list of one-byte values: each wire byte costs
+/// NODE_COST (24 bytes on 64-bit), so about 2.7 MiB of it passes.
 const MAX_NBT_COST: usize = 64 * 1024 * 1024;
 const NODE_COST: usize = size_of::<Nbt>();
 const ENTRY_COST: usize = size_of::<(String, Nbt)>();

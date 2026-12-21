@@ -274,7 +274,7 @@ impl ConfigPacks {
                 }
             }
         }
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.flow.download_abandoned() {
             state
                 .cancelled
