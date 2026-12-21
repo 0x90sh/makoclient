@@ -769,6 +769,7 @@ pub struct Game {
     shot_last_tick: u32,
     /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
     shot_hurt_seconds: f32,
+    shot_boss_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
@@ -1039,6 +1040,7 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
             shot_hurt_seconds: 0.0,
+            shot_boss_seconds: 0.0,
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
@@ -3649,8 +3651,9 @@ impl Game {
             // The `darken` flag of any boss bar (a wither) dims the world.
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
             // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
+            // The shot harness's tick clock counts the ticks that ran, not the wall time.
             let boss_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
-                dt
+                std::mem::take(&mut self.shot_boss_seconds)
             } else {
                 raw_dt.min(1.0)
             };
@@ -5499,6 +5502,7 @@ impl Game {
                 self.shot_last_tick = frame.tick;
             }
             self.shot_hurt_seconds += behind as f32 * 0.05;
+            self.shot_boss_seconds += behind as f32 * 0.05;
             self.shot_particle_ticks += behind.min(400);
             self.shot_local_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
