@@ -62,6 +62,10 @@ final class Scenario {
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
 	@SerializedName("net_fixtures")
 	boolean netFixtures;
+
+	/** Writes `debug-fixtures.json`: vanilla's encoding of the debug, game test and report packets. */
+	@SerializedName("debug_fixtures")
+	boolean debugFixtures;
 	boolean riptide;
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
