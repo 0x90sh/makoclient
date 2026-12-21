@@ -152,7 +152,7 @@ struct Notice {
 
 /// The nine pieces of a `w` by `h` box: each is its place in the box and in the sprite, as
 /// `[x, y, width, height]`.
-fn nine_slice(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
+fn toast_slices(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
     let [left, top, right, bottom] = NOTICE_BORDER;
     let (sw, sh) = NOTICE_SOURCE;
     let columns = [
@@ -564,7 +564,7 @@ impl Advancements {
             Some([u0, v0, u1, v1]) => {
                 let (sw, sh) = NOTICE_SOURCE;
                 let (du, dv) = ((u1 - u0) / sw, (v1 - v0) / sh);
-                for ([px, py, pw, ph], [u, v, uw, vh]) in nine_slice(NOTICE_W, h) {
+                for ([px, py, pw, ph], [u, v, uw, vh]) in toast_slices(NOTICE_W, h) {
                     let src = [
                         u0 + u * du,
                         v0 + v * dv,
@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn the_unverified_chat_toast_is_sliced_to_230_by_56() {
-        let pieces = nine_slice(NOTICE_W, 56.0);
+        let pieces = toast_slices(NOTICE_W, 56.0);
         assert_eq!(pieces[0], ([0.0, 0.0, 17.0, 30.0], [0.0, 0.0, 17.0, 30.0]));
         assert_eq!(
             pieces[4],
