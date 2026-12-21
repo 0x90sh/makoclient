@@ -561,16 +561,9 @@ impl Advancements {
         let x = screen - NOTICE_W + NOTICE_W * Self::slide_offset(age, NOTICE_SHOWN);
         let h = 20.0 + notice.lines.len().max(1) as f32 * 12.0;
         match textures.sprite(Sprite::ToastSystem) {
-            Some([u0, v0, u1, v1]) => {
-                let (sw, sh) = NOTICE_SOURCE;
-                let (du, dv) = ((u1 - u0) / sw, (v1 - v0) / sh);
+            Some([u0, v0, _, _]) => {
                 for ([px, py, pw, ph], [u, v, uw, vh]) in toast_slices(NOTICE_W, h) {
-                    let src = [
-                        u0 + u * du,
-                        v0 + v * dv,
-                        u0 + (u + uw) * du,
-                        v0 + (v + vh) * dv,
-                    ];
+                    let src = [u0 + u, v0 + v, uw, vh];
                     ui.sprite(x + px, py, pw, ph, src, rgb(0xffffff));
                 }
             }
