@@ -252,11 +252,10 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
-    /// The client's own freeze counter (`ticks_frozen`, entity data 7): it counts up in powder
-    /// snow and down outside it, and the server's value replaces it whenever one arrives.
+    /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
+    /// and the server's value replaces it. Only the server drains it: every decrease in the
+    /// recordings came with a packet.
     pub ticks_frozen: i32,
-    /// A server value reached the counter since the last tick: the drain is skipped then.
-    frozen_set: bool,
     /// Whether the body touched powder snow where the last tick ended.
     powder_touched: bool,
     pub on_climbable: bool,
@@ -325,7 +324,6 @@ impl Player {
             in_powder_snow: false,
             powder_last_tick: false,
             ticks_frozen: 0,
-            frozen_set: false,
             powder_touched: false,
             on_climbable: false,
             fall_distance: 0.0,
@@ -865,7 +863,6 @@ impl Player {
     /// The server's freeze counter (entity data 7) replaces the client's.
     pub fn set_ticks_frozen(&mut self, ticks: i32) {
         self.ticks_frozen = ticks;
-        self.frozen_set = true;
     }
 
     /// Notes whether the body already touches powder snow (a player placed into the world or
@@ -881,19 +878,14 @@ impl Player {
     }
 
     /// One tick of the freeze counter after the move (`freeze_stand`, `freeze_walk_out`,
-    /// `powder_route_bare` against the real client): the counter drains by 2 unless the body
-    /// touched powder snow where the last tick ended or a server value arrived; then it counts
-    /// 1 for that touch and 1 more when the move took the body into a powder snow block it was
-    /// not in before. Leather armour stops both. It tops out at 140.
+    /// `powder_route_bare` against the real client): it counts 1 when the body touched powder
+    /// snow where the last tick ended and 1 more when the move took the body into a powder snow
+    /// block it was not in before. Leather armour stops both. It tops out at 140.
     fn update_frozen(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let touched_before = self.powder_touched;
         let (touched, entered) = powder_contact(world, start, &self.aabb());
         self.powder_touched = touched;
         let mut ticks = self.ticks_frozen;
-        if !touched_before && !self.frozen_set {
-            ticks = (ticks - 2).max(0);
-        }
-        self.frozen_set = false;
         if !self.wears_leather_armour {
             ticks += i32::from(touched_before) + i32::from(entered);
             ticks = ticks.min(FREEZE_TICKS.max(self.ticks_frozen));
