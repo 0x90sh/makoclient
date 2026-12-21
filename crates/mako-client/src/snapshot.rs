@@ -4516,6 +4516,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
         hud.set_cursor(8.0, ui.size().1 - 44.0);
     }
+    if scene.name == Some("chat-closed") {
+        for text in ["<Steve> anyone here?", "<Harbor> yes, this line shows"] {
+            let message = serde_json::json!({ "text": text });
+            let pieces = crate::chat::parse_styled(&message.to_string(), &lang);
+            hud.push_chat_styled(&pieces, 0, Instant::now());
+        }
+    }
     if scene.name == Some("sign-editor") {
         let lines = [
             "Mako".to_string(),
@@ -4548,6 +4555,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.editing_layout = mod_scene.as_ref().is_some_and(|(_, menu)| menu.is_some());
         let crosshair = mod_scene.as_ref().and_then(|(mods, _)| mods.crosshair);
         hud.draw(ui, &info, &inventory, Instant::now(), crosshair, None);
+        hud.draw_chat_overlay(ui, Instant::now());
     }
     let mut health_preview = None;
     let mut locker_preview = None;
