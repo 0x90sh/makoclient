@@ -38,7 +38,8 @@ final class EntityUseProbe {
 			"tamed_body", "leashed", "leashed_other", "baby_leashed", "tamed_leashed", "owned_leashed",
 			"saddled_leashed", "hurt", "tamed_hurt", "tame_other_hurt", "owned_hurt", "baby_hurt", "sheared",
 			"brown", "ridden", "ridden_two", "saddled_ridden", "tamed_ridden", "chested", "tamed_chested",
-			"holding", "angry", "owned_angry", "lying", "weathered", "dancing", "no_pumpkin"};
+			"holding", "angry", "owned_angry", "lying", "weathered", "dancing", "no_pumpkin", "sleeping", "sitting", "creative", "creative_baby", "creative_tamed",
+			"creative_owned", "creative_saddled", "creative_leashed", "other_leash", "other_leash_leashed"};
 
 	private EntityUseProbe() {
 	}
@@ -78,6 +79,16 @@ final class EntityUseProbe {
 					continue;
 				}
 				states.put(typeName + "|" + variant, describe(sample, player));
+				player.getAbilities().instabuild = variant.startsWith("creative");
+				Entity led = null;
+				if (variant.startsWith("other_leash")) {
+					Mob cow = (Mob) EntityType.COW.create(mc.level, EntitySpawnReason.COMMAND);
+					cow.setId(1_900_010);
+					cow.setPos(player.getX() + 1.0, player.getY(), player.getZ() + 2.0);
+					mc.level.addEntity(cow);
+					cow.setLeashedTo(player, false);
+					led = cow;
+				}
 				for (boolean sneak : new boolean[] {false, true}) {
 					Map<String, String> main = new LinkedHashMap<>();
 					for (InteractionHand hand : InteractionHand.values()) {
@@ -122,6 +133,10 @@ final class EntityUseProbe {
 						}
 					}
 				}
+				if (led != null) {
+					mc.level.removeEntity(led.getId(), Entity.RemovalReason.DISCARDED);
+				}
+				player.getAbilities().instabuild = false;
 			}
 			System.out.println("[mako-oracle] entity use probe " + typeName + " done");
 		}
@@ -251,6 +266,15 @@ final class EntityUseProbe {
 				return null;
 			}
 			living.setHealth(1.0F);
+		}
+		if (variant.equals("sleeping")) {
+			if (!(entity instanceof LivingEntity living)) {
+				return null;
+			}
+			living.startSleeping(entity.blockPosition());
+		}
+		if (variant.equals("sitting") && !call(entity, "setInSittingPose", true) && !call(entity, "sitDown")) {
+			return null;
 		}
 		if (variant.equals("sheared") && !call(entity, "setSheared", true)) {
 			return null;
