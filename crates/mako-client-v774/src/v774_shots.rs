@@ -27,8 +27,10 @@ use crate::v774_server_hud::uuid_string;
 use anyhow::{Context, Result, bail};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::clientbound as entity_cb;
-use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound as hud_cb;
+use mako_protocol::v774::hud::{
+    ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
+};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -1679,6 +1681,26 @@ fn painting_size(name: &str) -> (i32, i32) {
     read().unwrap_or((1, 1))
 }
 
+/// What a server sends for its console's `say`.
+fn say(message: &str) -> hud_cb::DisguisedChat {
+    let decoration = ChatDecoration {
+        translation_key: "chat.type.announcement".to_string(),
+        parameters: vec![0, 2],
+        style: Nbt::Compound(Vec::new()),
+    };
+    hud_cb::DisguisedChat {
+        message: Nbt::String(message.to_string()),
+        chat_type: ChatTypeBound {
+            chat_type: ChatTypeHolder::Direct(Box::new(DirectChatType {
+                chat: decoration.clone(),
+                narration: decoration,
+            })),
+            name: Nbt::String("Server".to_string()),
+            target_name: None,
+        },
+    }
+}
+
 fn plain(json: &Value) -> String {
     match json {
         Value::String(s) => s.clone(),
@@ -2823,6 +2845,7 @@ impl Shots {
                 self.time_pin = Some(time_of_day);
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
+            ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
