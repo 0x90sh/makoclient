@@ -12,8 +12,12 @@ chat /tp Bot 200.5 67 -140.5 -90 0
 30
 chat /summon minecraft:strider 200.5 67 -140.5 {equipment:{saddle:{id:"minecraft:saddle",count:1}}}
 10
+chat /grim debug Bot
+3
 chat /ride Bot mount @e[type=minecraft:strider,limit=1,sort=nearest]
 30
+chat /grim debug Bot
+3
 20
 100 forward
 20

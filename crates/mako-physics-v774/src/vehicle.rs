@@ -141,6 +141,19 @@ impl Boat {
         )
     }
 
+    pub fn report(&self) -> String {
+        format!(
+            "boat pos {:?} vel {:?} yaw {} on_ground {} status {:?} water_level {} turn {}",
+            self.position,
+            self.velocity,
+            self.yaw,
+            self.on_ground,
+            self.status,
+            self.water_level,
+            self.delta_rotation
+        )
+    }
+
     pub fn move_packet(&self) -> MoveVehicle {
         MoveVehicle {
             position: self.position,

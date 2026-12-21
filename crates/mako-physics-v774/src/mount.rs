@@ -226,6 +226,21 @@ impl Mount {
         self.keys = keys;
     }
 
+    pub fn report(&self) -> String {
+        format!(
+            "{:?} pos {:?} vel {:?} yaw {} on_ground {} cold {} boost {:?} speed {} ridden {}",
+            self.kind,
+            self.position,
+            self.velocity,
+            self.yaw,
+            self.on_ground,
+            self.cold,
+            self.boost.map(|boost| (boost.time, boost.total)),
+            self.stats.speed,
+            self.ridden_speed()
+        )
+    }
+
     pub fn move_packet(&self) -> MoveVehicle {
         MoveVehicle {
             position: self.position,

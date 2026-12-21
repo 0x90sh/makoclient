@@ -30,8 +30,12 @@ chat /tp Bot 458.5 67 472.5 -90 0
 30
 chat /summon minecraft:oak_boat 462.5 67 472.5 {Rotation:[-90f,0f]}
 10
+chat /grim debug Bot
+3
 chat /ride Bot mount @e[type=minecraft:oak_boat,limit=1,sort=nearest]
 30
+chat /grim debug Bot
+3
 20
 60 forward
 20 forward left
