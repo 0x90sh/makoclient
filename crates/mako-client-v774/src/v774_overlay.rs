@@ -27,11 +27,11 @@ fn contains(outer: &Box3, inner: &Box3) -> bool {
 }
 
 /// The models the block at `at` is drawn with.
-fn drawn_models<'a>(
-    models: &'a ModelSetV774,
+fn drawn_models(
+    models: &ModelSetV774,
     state: BlockState,
     at: [i32; 3],
-) -> impl Iterator<Item = &'a V774Model> {
+) -> impl Iterator<Item = &V774Model> {
     let placed = models.placed_models(state, at);
     let single = placed.is_none().then(|| models.model(state)).flatten();
     single.into_iter().chain(placed.into_iter().flatten())
