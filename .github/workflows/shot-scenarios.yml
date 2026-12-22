@@ -97,7 +97,9 @@ jobs:
             done
           done
           find real -mindepth 2 -name '*.state.json' -exec cp {} real/state/ \;
-          [ -n "$(find real/state -name '*.state.json' -print -quit)" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
+          # The 1.8.9 recorder names its state files <scenario>-<step>.json.
+          find real -mindepth 2 -name '*-view.json' -exec cp {} real/state/ \;
+          [ -n "$(find real/state -name '*.json' -print -quit)" ] || { echo "no state file in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=real/state" >> "$GITHUB_ENV"
       - name: Render
         if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
