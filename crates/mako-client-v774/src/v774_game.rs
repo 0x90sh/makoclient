@@ -53,7 +53,8 @@ use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::Death;
-use crate::v774_debug::{self, DebugScreen};
+use crate::v774_debug::{self, DebugAction, DebugScreen};
+use crate::v774_debug_world;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{Hand, HandItem, HandScene};
@@ -129,6 +130,7 @@ const MAX_PITCH_DEGREES: f32 = 89.999;
 const TICKS_PER_SECOND: f64 = 20.0;
 const DEFAULT_RENDER_DISTANCE: u32 = 8;
 const GAME_MODE_CREATIVE: i8 = 1;
+const GAME_MODE_SPECTATOR: i8 = 3;
 const PARTICLE_TICK: f32 = 0.05;
 const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
@@ -699,6 +701,22 @@ fn takes_mouse(focused: bool, screens_open: impl IntoIterator<Item = bool>) -> b
     focused && !screens_open.into_iter().any(|open| open)
 }
 
+/// The combinations F3+Q lists: the ones that work here.
+const HELP_KEYS: [&str; 12] = [
+    "debug.reload_chunks.help",
+    "debug.show_hitboxes.help",
+    "debug.copy_location.help",
+    "debug.clear_chat.help",
+    "debug.chunk_boundaries.help",
+    "debug.advanced_tooltips.help",
+    "debug.inspect.help",
+    "debug.creative_spectator.help",
+    "debug.pause_focus.help",
+    "debug.help.help",
+    "debug.reload_resourcepacks.help",
+    "debug.version.help",
+];
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -738,6 +756,7 @@ pub struct Game {
     vignette: f32,
     fov_scale: f32,
     screenshot_pending: bool,
+    mode_before_spectator: &'static str,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1025,6 +1044,7 @@ impl Game {
             vignette: 1.0,
             fov_scale: 1.0,
             screenshot_pending: false,
+            mode_before_spectator: "creative",
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -3837,6 +3857,17 @@ impl Game {
             self.effects.fill(batch, partial);
             self.particles.fill(batch, partial);
             gfx.renderer.set_outline_boxes(&outline);
+            let boxes = gfx.renderer.boxes_mut();
+            v774_debug_world::begin(boxes, self.view_cam.render_origin());
+            if self.debug.chunk_borders {
+                let dimension = &self.world.dimension;
+                let ceiling = dimension.min_y.saturating_add_unsigned(dimension.height);
+                let feet = self.local.position();
+                v774_debug_world::chunk_borders(boxes, feet, dimension.min_y, ceiling);
+            }
+            if self.debug.hitboxes {
+                v774_debug_world::hitboxes(boxes, &self.world, self.local.entity_id());
+            }
             let (cube, faces) = match &crack {
                 Some(v774_overlay::BlockCrack::Cube(cube)) => (Some(*cube), None),
                 Some(v774_overlay::BlockCrack::Faces(faces)) => (None, Some(faces.clone())),
@@ -4812,6 +4843,15 @@ impl Game {
                     self.chat.lang(),
                 );
                 let mut lines = lines;
+                if self.options.advanced_item_tooltips {
+                    crate::v774_tooltip::advanced_lines(
+                        &stack,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                        &mut lines,
+                    );
+                }
                 if !lines.is_empty() {
                     let tabs = creative
                         .hovered_tabs((self.cursor.0 / scale, self.cursor.1 / scale), ui.size());
@@ -4890,6 +4930,15 @@ impl Game {
                             .and_then(|id| self.maps.get(id))
                             .map(|entry| entry.locked);
                         crate::v774_tooltip::map_lines(stack, locked, self.chat.lang(), &mut lines);
+                    }
+                    if self.options.advanced_item_tooltips {
+                        crate::v774_tooltip::advanced_lines(
+                            stack,
+                            &self.world.registries,
+                            &self.assets.items,
+                            self.chat.lang(),
+                            &mut lines,
+                        );
                     }
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
@@ -5605,6 +5654,117 @@ impl Game {
         return self.shots.is_some();
         #[cfg(not(feature = "dev"))]
         false
+    }
+
+    /// Does what an F3 combination asks and says so in chat.
+    fn debug_action(&mut self, action: DebugAction) {
+        let now = Instant::now();
+        let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
+        match action {
+            DebugAction::ReloadChunks => {
+                let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+                for (x, z) in columns {
+                    self.mark_column(x, z);
+                }
+                say(&mut self.chat, "debug.reload_chunks.message");
+            }
+            DebugAction::Hitboxes => {
+                self.debug.hitboxes = !self.debug.hitboxes;
+                let key = if self.debug.hitboxes {
+                    "debug.show_hitboxes.on"
+                } else {
+                    "debug.show_hitboxes.off"
+                };
+                say(&mut self.chat, key);
+            }
+            DebugAction::ChunkBorders => {
+                self.debug.chunk_borders = !self.debug.chunk_borders;
+                let key = if self.debug.chunk_borders {
+                    "debug.chunk_boundaries.on"
+                } else {
+                    "debug.chunk_boundaries.off"
+                };
+                say(&mut self.chat, key);
+            }
+            DebugAction::AdvancedTooltips => {
+                self.options.advanced_item_tooltips ^= true;
+                let key = if self.options.advanced_item_tooltips {
+                    "debug.advanced_tooltips.on"
+                } else {
+                    "debug.advanced_tooltips.off"
+                };
+                say(&mut self.chat, key);
+                self.apply_options(true);
+            }
+            DebugAction::FocusPause => {
+                self.options.pause_on_lost_focus ^= true;
+                let key = if self.options.pause_on_lost_focus {
+                    "debug.pause_focus.on"
+                } else {
+                    "debug.pause_focus.off"
+                };
+                say(&mut self.chat, key);
+                self.apply_options(true);
+            }
+            DebugAction::ClearChat => self.chat.clear_messages(),
+            DebugAction::CopyLocation => {
+                let [x, y, z] = self.local.position();
+                let (yaw, pitch) = (self.local.yaw(), self.local.pitch());
+                let dimension = &self.dimension_name;
+                self.chat.copy(&format!(
+                    "/execute in {dimension} run tp @s {x:.2} {y:.2} {z:.2} {yaw:.2} {pitch:.2}"
+                ));
+                say(&mut self.chat, "debug.copy_location.message");
+            }
+            DebugAction::CopyData => {
+                let target = self.crosshair_hit().map(|hit| hit.pos);
+                if let Some(target) = self.debug_snapshot(target).target {
+                    let [x, y, z] = target.block;
+                    self.chat
+                        .copy(&format!("/setblock {x} {y} {z} {}", target.state_name));
+                    say(&mut self.chat, "debug.inspect.client.block");
+                }
+            }
+            DebugAction::Spectate => {
+                let spectating = self.local.game_mode() == GAME_MODE_SPECTATOR;
+                let mode = if spectating {
+                    self.mode_before_spectator
+                } else {
+                    self.mode_before_spectator = match self.local.game_mode() {
+                        0 => "survival",
+                        2 => "adventure",
+                        _ => "creative",
+                    };
+                    "spectator"
+                };
+                self.send_command(format!("gamemode {mode}"));
+            }
+            DebugAction::Help => {
+                say(&mut self.chat, "debug.help.message");
+                for key in HELP_KEYS {
+                    let text = self.chat.lang().get(key).map_or(key, String::as_str);
+                    let text = text.to_string();
+                    self.chat.local_message(&text, now);
+                }
+            }
+            DebugAction::VersionInfo => {
+                say(&mut self.chat, "debug.version.header");
+                self.chat.local_message(v774_debug::VERSION, now);
+                self.chat.local_message("Protocol: 774", now);
+            }
+            DebugAction::ReloadPacks => {
+                self.reload_packs();
+                say(&mut self.chat, "debug.reload_resourcepacks.message");
+            }
+        }
+    }
+
+    fn send_command(&mut self, command: String) {
+        if let Some(net) = &self.net
+            && let Err(error) = crate::v774_chat::Send::Command(command).deliver(&net.sender)
+        {
+            log::warn!("cannot send a command: {error}");
+        }
     }
 
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
@@ -6339,6 +6499,14 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "f3_hitboxes" {
+            self.debug_action(DebugAction::Hitboxes);
+            return;
+        }
+        if menu == "f3_chunk_borders" {
+            self.debug_action(DebugAction::ChunkBorders);
+            return;
+        }
         if menu == "quill" {
             self.open_book_editor(0);
             return;
@@ -6728,7 +6896,7 @@ impl ApplicationHandler for Game {
                 self.controls.clear();
                 self.debug.release_keys();
                 // Vanilla pauses when the window loses focus while in the world.
-                if self.playing() {
+                if self.playing() && self.options.pause_on_lost_focus {
                     self.open_pause();
                 } else {
                     self.set_grab(false);
@@ -7077,6 +7245,9 @@ impl ApplicationHandler for Game {
                     .debug
                     .key(code, pressed, event.repeat, &self.options.modern)
                 {
+                    if let Some(action) = self.debug.take_action() {
+                        self.debug_action(action);
+                    }
                     return;
                 }
                 if pressed

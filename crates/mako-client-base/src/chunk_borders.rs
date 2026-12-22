@@ -32,7 +32,18 @@ impl ChunkBorders {
         }
     }
 
-    pub fn lines(&self, feet: [f64; 3], mut line: impl FnMut(Vec3, Vec3, u32)) {
+    pub fn lines(&self, feet: [f64; 3], line: impl FnMut(Vec3, Vec3, u32)) {
+        self.lines_between(feet, 0, HEIGHT, line);
+    }
+
+    /// `lines` for a world from height `floor` to `ceiling`.
+    pub fn lines_between(
+        &self,
+        feet: [f64; 3],
+        floor: i32,
+        ceiling: i32,
+        mut line: impl FnMut(Vec3, Vec3, u32),
+    ) {
         if !feet.iter().all(|v| v.is_finite()) {
             return;
         }
@@ -44,7 +55,8 @@ impl ChunkBorders {
         let (x0, z0) = (cx * CHUNK, cz * CHUNK);
         let mut vertical = |x: i32, z: i32, color: u32| {
             let (x, z) = (x as f32, z as f32);
-            line(Vec3::new(x, 0.0, z), Vec3::new(x, HEIGHT as f32, z), color);
+            let (low, high) = (floor as f32, ceiling as f32);
+            line(Vec3::new(x, low, z), Vec3::new(x, high, z), color);
         };
         let step = if self.grid { GRID } else { CHUNK };
         for i in (0..CHUNK).step_by(step as usize) {
@@ -63,9 +75,9 @@ impl ChunkBorders {
             }
         }
         if self.grid {
-            let y = block(feet[1]).clamp(0, HEIGHT);
-            let low = (y - GRID_REACH).max(0).div_euclid(GRID) * GRID;
-            let high = (y + GRID_REACH).min(HEIGHT);
+            let y = block(feet[1]).clamp(floor, ceiling);
+            let low = (y - GRID_REACH).max(floor).div_euclid(GRID) * GRID;
+            let high = (y + GRID_REACH).min(ceiling);
             let (x0, z0, x1, z1) = (
                 x0 as f32,
                 z0 as f32,

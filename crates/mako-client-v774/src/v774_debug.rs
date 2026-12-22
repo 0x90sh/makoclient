@@ -294,7 +294,55 @@ pub struct DebugScreen {
     /// The overlay key is held.
     overlay_down: bool,
     combo: bool,
+    action: Option<DebugAction>,
+    /// F3+B and F3+G, which stay on with the screen closed.
+    pub hitboxes: bool,
+    pub chunk_borders: bool,
     pub frames: FpsCounter,
+}
+
+/// What a key pressed with the debug modifier asks the game to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugAction {
+    ReloadChunks,
+    Hitboxes,
+    ClearChat,
+    CopyLocation,
+    ChunkBorders,
+    AdvancedTooltips,
+    CopyData,
+    Spectate,
+    FocusPause,
+    Help,
+    VersionInfo,
+    ReloadPacks,
+}
+
+/// Each action with the bind that starts it.
+const ACTIONS: [(ModernBind, DebugAction); 11] = [
+    (ModernBind::DebugReloadChunk, DebugAction::ReloadChunks),
+    (ModernBind::DebugShowHitboxes, DebugAction::Hitboxes),
+    (ModernBind::DebugClearChat, DebugAction::ClearChat),
+    (ModernBind::DebugCopyLocation, DebugAction::CopyLocation),
+    (ModernBind::DebugShowChunkBorders, DebugAction::ChunkBorders),
+    (
+        ModernBind::DebugAdvancedTooltips,
+        DebugAction::AdvancedTooltips,
+    ),
+    (ModernBind::DebugCopyData, DebugAction::CopyData),
+    (ModernBind::DebugSpectate, DebugAction::Spectate),
+    (ModernBind::DebugFocusPause, DebugAction::FocusPause),
+    (ModernBind::DebugDumpVersion, DebugAction::VersionInfo),
+    (ModernBind::DebugReloadPacks, DebugAction::ReloadPacks),
+];
+
+fn action_for(code: KeyCode, binds: &ModernOptions) -> Option<DebugAction> {
+    let key = Bind::Key(code);
+    ACTIONS
+        .iter()
+        .find(|(bind, _)| binds.bind(*bind) == key)
+        .map(|&(_, action)| action)
+        .or((code == KeyCode::KeyQ).then_some(DebugAction::Help))
 }
 
 /// Keys that count as combo keys whatever the debug binds say: the vanilla F3 combo keys that
@@ -370,9 +418,16 @@ impl DebugScreen {
         }
         if self.modifier_down && pressed && is_combo_key(code, binds) {
             self.combo = true;
+            if !repeat {
+                self.action = action_for(code, binds);
+            }
             return true;
         }
         false
+    }
+
+    pub fn take_action(&mut self) -> Option<DebugAction> {
+        self.action.take()
     }
 
     pub fn release_keys(&mut self) {

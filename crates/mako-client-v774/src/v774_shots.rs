@@ -843,7 +843,10 @@ impl Shots {
                     name.starts_with("credits_roll_")
                         || matches!(
                             *name,
-                            "pause"
+                            // F3+B and F3+G, which the real client's recording cannot press.
+                            "f3_hitboxes"
+                                | "f3_chunk_borders"
+                                | "pause"
                                 | "options"
                                 | "options_online"
                                 | "chat_options"
