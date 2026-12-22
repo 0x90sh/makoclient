@@ -586,13 +586,13 @@ impl Effects {
         self.spawn_from_client(id, pos, vel, data, false);
     }
 
-    /// Like `spawn_id` for what the game marks as always visible (bubble columns).
     /// An entity effect swirl of `colour` (0xRRGGBB).
     pub fn entity_effect(&mut self, id: i32, pos: [f64; 3], colour: i32) {
         let data = ParticleData::Color(colour | 0xFF00_0000u32 as i32);
         self.spawn_id_with(id, pos, [0.0; 3], &data);
     }
 
+    /// Like `spawn_id` for what the game marks as always visible (bubble columns).
     pub fn spawn_id_always(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3]) {
         self.spawn_from_client(id, pos, vel, &ParticleData::None, true);
     }

@@ -195,7 +195,7 @@ mod tests {
             &inventory,
             &RegistryLookups::empty(),
             &ItemRegistry::empty(),
-            &mut |_| None,
+            &mut |_: &str| None,
         );
         assert_eq!(icons[0].count, 4);
         assert_eq!(icons[3].count, 1);
@@ -212,12 +212,16 @@ mod tests {
             count: 4,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let cursor = SlotIcon {
             rgb: 0x909090,
             count: 1,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
