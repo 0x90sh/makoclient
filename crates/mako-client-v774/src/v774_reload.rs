@@ -1,8 +1,9 @@
 //! A resource reload while the game runs: the assets are built on their own thread while the old
 //! ones stay in use, under the overlay the real client puts over everything meanwhile.
 //!
-//! Geometry and timing were measured on real 1.21.11 frames at 854x480, GUI scale 2
-//! (`1.21.11-pack-overlay`, run 50950374815). Other sizes scale them with the screen's height.
+//! Geometry and timing come from real 1.21.11 frames at GUI scale 2, one a tick
+//! (`1.21.11-measure-reload`): 1280x480, 640x480, 800x1000 (runs 51050072890, 51052406522) and
+//! 640x960 (51052406522).
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -15,15 +16,15 @@ use crate::v774_game::{Assets, load_assets_with};
 use crate::v774_packs::Stamp;
 
 const BACKGROUND: u32 = 0xef323d;
-/// The background with the "Monochrome Logo" setting on (Minecraft Wiki, "Options").
+/// The background with the "Monochrome Logo" setting on: black (Minecraft Wiki, "Options";
+/// frames of `small`).
 const MONOCHROME: u32 = 0x000000;
 const WHITE: u32 = 0xffffff;
+/// The screen takes half a second to turn solid and a second to leave.
 const FADE_IN: f32 = 0.5;
-/// From the new assets being in place to the overlay starting to leave.
-const HOLD: f32 = 1.0;
 const FADE_OUT: f32 = 1.0;
-/// When the bar starts to leave, counted from the new assets being in place.
-const BAR_LEAVES: f32 = 0.15;
+/// Between the new assets being in place and the screen starting to leave, the bar fades out.
+const HOLD: f32 = 1.0;
 
 pub struct Job {
     result: Receiver<Result<Assets>>,
@@ -122,16 +123,13 @@ impl Overlay {
     }
 
     fn bar_alpha(&self, now: Instant) -> f32 {
-        let left = 1.0 - (self.since_done(now) - BAR_LEAVES) / (HOLD - BAR_LEAVES);
-        left.clamp(0.0, 1.0) * self.alpha(now)
+        // Solid from the first frame, while the screen behind it is still fading in.
+        (1.0 - self.since_done(now) / HOLD).clamp(0.0, 1.0)
     }
 
     pub fn draw(&self, ui: &mut Ui, monochrome: bool, now: Instant) {
         let alpha = self.alpha(now);
         let (w, h) = ui.size();
-        // The real screen centres on a whole GUI pixel.
-        let centre = (w / 2.0).floor();
-        let scale = (w * 0.75).min(h) / 240.0;
         let background = if monochrome { MONOCHROME } else { BACKGROUND };
         ui.rect(0.0, 0.0, w, h, rgba(background, alpha), 0.0);
         let bar = self.bar_alpha(now);
@@ -139,8 +137,7 @@ impl Overlay {
             return;
         }
         let white = rgba(WHITE, bar);
-        let (left, width) = (centre - 120.0 * scale, 240.0 * scale);
-        let top = (h * 0.83).floor() - 5.0;
+        let (left, top, width) = bar_box((w, h));
         ui.rect(left + 1.0, top, width - 2.0, 1.0, white, 0.0);
         ui.rect(left + 1.0, top + 9.0, width - 2.0, 1.0, white, 0.0);
         ui.rect(left, top, 1.0, 10.0, white, 0.0);
@@ -148,6 +145,14 @@ impl Overlay {
         let fill = ((width - 4.0) * self.progress(now)).floor();
         ui.rect(left + 2.0, top + 2.0, fill, 6.0, white, 0.0);
     }
+}
+
+/// The bar's left edge, top and width: as wide as the screen is high, at most three quarters of
+/// its width, centred, and a sixth of the height and 6 more above the bottom.
+fn bar_box((w, h): (f32, f32)) -> (f32, f32, f32) {
+    let width = h.min((w * 3.0 / 4.0).floor());
+    let left = (w / 2.0).floor() - (width / 2.0).floor();
+    (left, h - (h / 6.0).floor() - 6.0, width)
 }
 
 #[cfg(test)]
@@ -182,6 +187,8 @@ mod tests {
         overlay.finish(at(start, 1.3));
         assert!(overlay.progress(at(start, 1.8)) > early);
         assert_eq!(overlay.progress(at(start, 2.3)), 1.0);
+        assert_eq!(overlay.bar_alpha(start), 1.0);
+        assert!((overlay.bar_alpha(at(start, 1.8)) - 0.5).abs() < 1e-3);
         assert_eq!(overlay.bar_alpha(at(start, 2.3)), 0.0);
     }
 
@@ -196,6 +203,20 @@ mod tests {
         assert!((overlay.alpha(at(start, 4.5)) - 0.5).abs() < 1e-3);
         assert_eq!(overlay.alpha(at(start, 4.75)), 1.0);
         assert!(!overlay.is_over(at(start, 30.0)));
+    }
+
+    #[test]
+    fn the_bar_sits_where_the_real_frames_have_it() {
+        for (screen, bar) in [
+            ((427.0, 240.0), (93.0, 194.0, 240.0)),
+            ((640.0, 240.0), (200.0, 194.0, 240.0)),
+            ((640.0, 360.0), (140.0, 294.0, 360.0)),
+            ((320.0, 240.0), (40.0, 194.0, 240.0)),
+            ((320.0, 480.0), (40.0, 394.0, 240.0)),
+            ((400.0, 500.0), (50.0, 411.0, 300.0)),
+        ] {
+            assert_eq!(bar_box(screen), bar);
+        }
     }
 
     #[test]

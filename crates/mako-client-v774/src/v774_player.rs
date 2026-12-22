@@ -100,6 +100,8 @@ const EFFECT_FLAG_AMBIENT: u8 = 0x01;
 const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 const EFFECT_FLAG_ICON: u8 = 0x04;
 const EFFECT_FLAG_PARTICLES: u8 = 0x02;
+/// The effect's screen distortion eases in (protocol documentation, Update Mob Effect).
+const EFFECT_FLAG_BLEND: u8 = 0x08;
 const EFFECT_INFINITE: i32 = -1;
 
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
@@ -192,6 +194,8 @@ struct DigData {
     effects: ReportNames,
     /// Items worn in the chest slot that glide (`glider` and a chest `equippable`).
     gliders: FxHashSet<Box<str>>,
+    /// Armour that draws a picture over the view by default: its slot and the texture id.
+    camera_overlays: FxHashMap<Box<str>, (&'static str, Box<str>)>,
     /// The `max_damage` of durable items.
     max_damage: FxHashMap<Box<str>, i32>,
 }
@@ -254,6 +258,7 @@ impl DigData {
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
         let mut gliders = FxHashSet::default();
+        let mut camera_overlays = FxHashMap::default();
         let mut max_damage = FxHashMap::default();
         let mut block_items = FxHashSet::default();
         for index in 0..items.item_count() {
@@ -279,6 +284,15 @@ impl DigData {
                     == Some("chest")
             {
                 gliders.insert(item.name.as_str().into());
+            }
+            if let Some(equippable) = item.components.get("minecraft:equippable")
+                && let Some(texture) = equippable.get("camera_overlay").and_then(Value::as_str)
+                && let Some(slot) = equippable
+                    .get("slot")
+                    .and_then(Value::as_str)
+                    .and_then(|slot| ARMOUR_SLOT_NAMES.iter().find(|name| **name == slot))
+            {
+                camera_overlays.insert(item.name.as_str().into(), (*slot, texture.into()));
             }
             if let Some(max) = item
                 .components
@@ -324,6 +338,7 @@ impl DigData {
             mount_attributes,
             effects,
             gliders,
+            camera_overlays,
             max_damage,
         }
     }
@@ -463,6 +478,21 @@ const BODY_TICKS: u8 = 20;
 const KEEP_ATTRIBUTES: u8 = 0x01;
 const KEEP_METADATA: u8 = 0x02;
 
+/// The armour slots in the order of the menu's slots 5 to 8.
+const ARMOUR_SLOT_NAMES: [&str; 4] = ["head", "chest", "legs", "feet"];
+/// How fast the distortions build and the portal's fades, per tick.
+const PORTAL_GAIN: f32 = 1.0 / 80.0;
+const PORTAL_FADE: f32 = 1.0 / 20.0;
+const NAUSEA_GAIN: f32 = 1.0 / 150.0;
+const NAUSEA_FADE: f32 = 1.0 / 20.0;
+/// Nausea fades once this many ticks or fewer are left.
+const NAUSEA_LAST_TICKS: i32 = 60;
+/// How far the view distortion turns per tick, degrees.
+const PORTAL_TURN: f32 = 20.0;
+const NAUSEA_TURN: f32 = 7.0;
+/// The wire id of the `equippable` component.
+const EQUIPPABLE_COMPONENT: i32 = 32;
+
 /// A block changed by the tool in the own hand: the level event whose particles show it,
 /// its sound and the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -494,6 +524,15 @@ fn tool_use(item: &str, block: &str) -> Option<(Option<i32>, &'static str)> {
 }
 
 pub struct LocalPlayer {
+    /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
+    portal: [f32; 2],
+    nausea: [f32; 2],
+    /// The angle of the distortion's turning axis, degrees, `[last tick, this tick]`.
+    turn: [f32; 2],
+    /// Ticks since joining, which turns the distortion.
+    screen_ticks: u32,
+    /// The first-person camera is in use, as the game last said (the spyglass zooms only then).
+    first_person: bool,
     entity_id: i32,
     /// The player's own uuid, which tamed animals name as their owner.
     uuid: u128,
@@ -1097,6 +1136,11 @@ impl LocalPlayer {
 
     pub fn new() -> Self {
         Self {
+            portal: [0.0; 2],
+            nausea: [0.0; 2],
+            turn: [0.0; 2],
+            screen_ticks: 0,
+            first_person: true,
             entity_id: -1,
             uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
@@ -1655,13 +1699,161 @@ impl LocalPlayer {
         }
         target *= self.bow_fov_scale();
         target = 1.0 + (target - 1.0) * self.fov_effects;
+        // A spyglass shows a tenth of the field of view, whatever else changes it.
+        if self.first_person && self.scoping() {
+            target = 0.1;
+        }
         self.fov[0] = self.fov[1];
         self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
+    }
+
+    /// What the view narrows to with the camera under water: 6/7 (FOV 70 draws as 60), blended
+    /// by FOV Effects (real frames at 0.5 and 1, `1.21.11-shots-underfov`).
+    pub fn water_fov_scale(&self) -> f32 {
+        1.0 - self.fov_effects / 7.0
     }
 
     /// The FOV Effects option, from 0 to 1.
     pub fn set_fov_effects(&mut self, scale: f32) {
         self.fov_effects = scale;
+    }
+
+    /// The texture ids of the pictures the worn armour draws over the view (a carved pumpkin's
+    /// blur, or any `equippable` camera overlay), bottom one first: feet up to head.
+    pub fn camera_overlays<'a>(&'a self, world: &'a World) -> [Option<&'a str>; 4] {
+        std::array::from_fn(|from_feet| {
+            let index = ARMOUR_SLOT_NAMES.len() - 1 - from_feet;
+            // Menu slots 5 to 8 are head, chest, legs, feet.
+            let stack = world.inventory.player_slots.get(5 + index)?;
+            if stack.is_empty() {
+                return None;
+            }
+            let patched = stack.added.iter().find_map(|component| match component {
+                DataComponent::Equippable(equippable) => Some(equippable),
+                _ => None,
+            });
+            if let Some(equippable) = patched {
+                // Equipment slot ids: feet 1, legs 2, chest 3, head 4 (the `equippable` component
+                // in the protocol documentation, minecraft.wiki Java_Edition_protocol/Slot_data).
+                let worn = equippable.slot == 4 - index as i32;
+                return equippable.camera_overlay.as_deref().filter(|_| worn);
+            }
+            if stack.removed.contains(&EQUIPPABLE_COMPONENT) {
+                return None;
+            }
+            let name = self.dig_data.item_name(stack.item_id, &world.registries)?;
+            let (slot, texture) = self.dig_data.camera_overlays.get(name)?;
+            (*slot == ARMOUR_SLOT_NAMES[index]).then_some(&**texture)
+        })
+    }
+
+    pub fn set_first_person(&mut self, first_person: bool) {
+        self.first_person = first_person;
+    }
+
+    /// Looking through a spyglass.
+    pub fn scoping(&self) -> bool {
+        self.item_user.is_using() && self.active_use().spyglass
+    }
+
+    /// The hand an item is in use in (`true`: the off hand), for the player's own model.
+    pub fn use_hand(&self) -> Option<bool> {
+        self.item_user.is_using().then_some(self.using_offhand)
+    }
+
+    /// The portal and nausea strengths and the turning of the distortion (Minecraft Wiki,
+    /// Nausea and Nether portal; real client, `1.21.11-shots-overlay-measure`).
+    fn tick_distortion(&mut self, world: &impl CollisionWorld) {
+        self.screen_ticks = self.screen_ticks.wrapping_add(1);
+        let step = if self.in_nether_portal(world) {
+            PORTAL_GAIN
+        } else {
+            -PORTAL_FADE
+        };
+        self.portal = [self.portal[1], (self.portal[1] + step).clamp(0.0, 1.0)];
+        let left = self
+            .status_effects()
+            .find_map(|(name, effect)| (name == "minecraft:nausea").then_some(effect.duration));
+        self.nausea = match left {
+            None => [0.0; 2],
+            Some(left) => {
+                let step = if left == EFFECT_INFINITE || left > NAUSEA_LAST_TICKS {
+                    NAUSEA_GAIN
+                } else {
+                    -NAUSEA_FADE
+                };
+                [self.nausea[1], (self.nausea[1] + step).clamp(0.0, 1.0)]
+            }
+        };
+        // Each distortion turns at its own speed, both together by the mean of the two
+        // weighted by strength. The angle is kept when they end.
+        let (portal, nausea) = (self.portal[1], self.nausea[1]);
+        let both = portal + nausea;
+        let speed = if both > 0.0 {
+            (PORTAL_TURN * portal + NAUSEA_TURN * nausea) / both
+        } else {
+            0.0
+        };
+        let before = self.turn[1] % 360.0;
+        self.turn = [before, before + speed];
+    }
+
+    /// Whether the player's box reaches into a nether portal's pane.
+    fn in_nether_portal(&self, world: &impl CollisionWorld) -> bool {
+        let Some(view) = world.dig_world() else {
+            return false;
+        };
+        let feet = self.feet();
+        let [x, y, z] = feet;
+        let (lo, hi) = ([x - 0.3, y, z - 0.3], [x + 0.3, y + 1.8, z + 0.3]);
+        let cells = |axis: usize| lo[axis].floor() as i32..=hi[axis].floor() as i32;
+        cells(0).any(|bx| {
+            cells(1).any(|by| {
+                cells(2).any(|bz| {
+                    view.world.block(bx, by, bz).is_some_and(|state| {
+                        view.registry.block_name(state) == Some("minecraft:nether_portal")
+                            // The pane is a quarter block thick, across the other axis.
+                            && {
+                                let across = if view.registry.property(state, "axis") == Some("z") {
+                                    (0, bx)
+                                } else {
+                                    (2, bz)
+                                };
+                                let start = f64::from(across.1);
+                                lo[across.0] < start + 0.625 && hi[across.0] > start + 0.375
+                            }
+                    })
+                })
+            })
+        })
+    }
+
+    /// The portal distortion this frame, 0 to 1.
+    pub fn portal_intensity(&self) -> f32 {
+        let [before, after] = self.portal;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The nausea distortion this frame, 0 to 1.
+    pub fn nausea_intensity(&self) -> f32 {
+        let [before, after] = self.nausea;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The angle of the distortion's turning axis this frame, degrees.
+    pub fn distortion_angle(&self) -> f32 {
+        let [before, after] = self.turn;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The player's ticks with the part of this one, for what the screen moves by frame.
+    pub fn screen_time(&self) -> f32 {
+        self.screen_ticks as f32 + self.tick_fraction()
+    }
+
+    /// Ticks since the player appeared, which the portal texture animates by.
+    pub fn screen_ticks(&self) -> u32 {
+        self.screen_ticks
     }
 
     /// The field of view this frame as a multiple of the option.
@@ -1947,6 +2139,11 @@ impl LocalPlayer {
                 show_particles: packet.flags & EFFECT_FLAG_PARTICLES != 0,
             },
         );
+        if packet.flags & EFFECT_FLAG_BLEND == 0
+            && self.dig_data.effects.name(packet.effect_id) == Some("minecraft:nausea")
+        {
+            self.nausea = [1.0; 2];
+        }
         if let Some(slot) = self.effect_slot(packet.effect_id) {
             *slot = level;
         }
@@ -2989,6 +3186,7 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.tick_fov();
+        self.tick_distortion(world);
         self.dead_ticks = if self.dead {
             self.dead_ticks.saturating_add(1)
         } else {

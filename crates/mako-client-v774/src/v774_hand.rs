@@ -175,6 +175,8 @@ pub struct HandScene<'a> {
     /// The bare arms are not drawn.
     pub invisible: bool,
     pub brightness: f32,
+    /// The colour of the light at the eyes, over the brightness.
+    pub tint: [f32; 3],
     pub yaw: f32,
     pub pitch: f32,
     pub bobbing: Bobbing,
@@ -251,6 +253,7 @@ impl Hand {
         mesh: &mut EntityMeshV774,
     ) -> (Mat4, Option<HandUpload>) {
         mesh.clear();
+        mesh.set_light_tint(Some(scene.tint));
         self.quads.clear();
         let pose = HandPose {
             left: scene.left_handed,
@@ -305,6 +308,7 @@ impl Hand {
         mesh: &mut EntityMeshV774,
     ) -> [Option<HandUpload>; 2] {
         mesh.clear();
+        mesh.set_light_tint(Some(scene.tint));
         let mut uploads = [None, None];
         let only = only_hand(scene);
         // The off hand first: it is drawn behind the main hand.
@@ -458,6 +462,7 @@ mod tests {
             skin: (3, SkinModel::Classic),
             invisible: false,
             brightness: 1.0,
+            tint: [1.0; 3],
             yaw: 0.0,
             pitch: 0.0,
             bobbing: Bobbing::default(),
