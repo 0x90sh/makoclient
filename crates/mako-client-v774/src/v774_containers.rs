@@ -380,9 +380,11 @@ pub enum Sprite {
     StatItemPickedUp,
     StatItemDropped,
     ContainerSlot,
+    WorldJoin,
+    WorldJoinHighlighted,
 }
 
-const SPRITES: [(&str, u32, u32); 163] = [
+const SPRITES: [(&str, u32, u32); 165] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -582,6 +584,8 @@ const SPRITES: [(&str, u32, u32); 163] = [
     ("statistics/item_picked_up", 18, 18),
     ("statistics/item_dropped", 18, 18),
     ("container/slot", 18, 18),
+    ("world_list/join", 32, 32),
+    ("world_list/join_highlighted", 32, 32),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";

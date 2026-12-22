@@ -4441,6 +4441,9 @@ impl Game {
                 }
             };
             self.pause.resolve_stat_icons(&mut resolve);
+            if let Some(worlds) = &mut self.worlds {
+                worlds.resolve_icons(&mut resolve);
+            }
             let icons = menu_icons(
                 &self.world.inventory,
                 &self.world.registries,
@@ -4611,7 +4614,8 @@ impl Game {
                     self.cursor.0 / scale.max(1.0),
                     self.cursor.1 / scale.max(1.0),
                 );
-                worlds.draw(ui, cursor);
+                crate::v774_options::set_button_sprites(button_sprites);
+                worlds.draw(ui, cursor, self.chat.lang(), &self.assets.containers);
                 gfx.renderer.render(&self.camera);
                 return;
             }
