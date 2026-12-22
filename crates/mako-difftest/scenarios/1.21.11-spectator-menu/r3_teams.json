@@ -1,5 +1,5 @@
 {
- "name": "q2_wheel",
+ "name": "r3_teams",
  "spectator": true,
  "spectator_state": true,
  "all_packets": true,
@@ -31,13 +31,25 @@
   {
    "tick": 0,
    "commands": [
-    "team add red",
-    "team modify red color red",
-    "team add blue",
-    "team modify blue color aqua",
-    "team modify blue prefix {\"text\":\"[B] \",\"color\":\"gold\"}",
-    "team add empty",
-    "team add plain"
+    "team add Team1",
+    "team add zz",
+    "team add abc",
+    "team add Q",
+    "team add lorem",
+    "team add ipsum",
+    "team add dolor",
+    "team add sit",
+    "team add amet",
+    "team add consect",
+    "team add adipis",
+    "team add elit",
+    "team add sed",
+    "team add eius",
+    "team modify Team1 displayName {\"text\":\"The First\",\"color\":\"light_purple\"}",
+    "team modify Team1 color dark_blue",
+    "team modify zz color dark_red",
+    "team modify abc color gray",
+    "team modify Team1 prefix {\"text\":\"[1] \",\"color\":\"gold\"}"
    ]
   },
   {
@@ -203,219 +215,116 @@
   {
    "tick": 4,
    "commands": [
-    "tp Bob 10 4 20 0 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp carol 13 4 23 10 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp alice 16 4 26 20 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp Dave 19 4 29 30 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp mallory 22 4 32 40 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp Zed 25 4 35 50 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp anna 28 4 38 60 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp AAron 31 4 41 70 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp _under 34 4 44 80 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp 9nine 37 4 47 90 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp bob2 40 4 50 100 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp Z_z 43 4 53 110 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp eve 46 4 56 120 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp Frank 49 4 59 130 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp yuri 52 4 62 140 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp Xavier 55 4 65 150 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp oscar 58 4 68 160 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp Peggy 61 4 71 170 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp trent 64 4 74 180 0"
-   ]
-  },
-  {
-   "tick": 4,
-   "commands": [
-    "tp Victor 67 4 77 190 0"
+    "tp Bob 10 4 20",
+    "tp carol 12 4 22",
+    "tp alice 14 4 24",
+    "tp Dave 16 4 26",
+    "tp mallory 18 4 28",
+    "tp Zed 20 4 30",
+    "tp anna 22 4 32",
+    "tp AAron 24 4 34",
+    "tp _under 26 4 36",
+    "tp 9nine 28 4 38",
+    "tp bob2 30 4 40",
+    "tp Z_z 32 4 42",
+    "tp eve 34 4 44",
+    "tp Frank 36 4 46",
+    "tp yuri 38 4 48",
+    "tp Xavier 40 4 50",
+    "tp oscar 42 4 52",
+    "tp Peggy 44 4 54",
+    "tp trent 46 4 56",
+    "tp Victor 48 4 58"
    ]
   },
   {
    "tick": 6,
    "commands": [
-    "gamemode spectator alice",
-    "team join red Bob",
-    "team join red carol",
-    "team join blue Dave",
-    "team join blue alice",
-    "team join plain mallory"
+    "team join Team1 Bob",
+    "team join Team1 carol",
+    "team join Team1 anna",
+    "team join Team1 AAron",
+    "team join Team1 Dave",
+    "team join zz anna",
+    "team join abc AAron",
+    "team join Q _under",
+    "team join lorem 9nine",
+    "team join ipsum bob2",
+    "team join dolor Z_z",
+    "team join sit eve",
+    "team join amet Frank",
+    "team join consect yuri",
+    "team join adipis Xavier",
+    "team join elit oscar",
+    "team join sed Peggy",
+    "team join eius trent"
    ]
   },
   {
-   "tick": 30,
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Dave",
+    "update": true,
+    "list_name": "{\"text\": \"Dave the Great\", \"color\": \"green\"}"
+   }
+  },
+  {
+   "tick": 140,
    "ui": {
     "press": [
-     53
+     50
     ],
     "lift": [
-     53
+     50
     ]
    }
   },
   {
-   "tick": 36,
+   "tick": 146,
    "ui": {
-    "wheel": -1
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
    }
   },
   {
-   "tick": 42,
+   "tick": 152,
    "ui": {
-    "wheel": -1
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
    }
   },
   {
-   "tick": 48,
+   "tick": 160,
    "ui": {
-    "wheel": -1
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
    }
   },
   {
-   "tick": 54,
+   "tick": 166,
    "ui": {
-    "wheel": -1
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
    }
   },
   {
-   "tick": 60,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 66,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 72,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 78,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 84,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 90,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 96,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 102,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 108,
+   "tick": 174,
    "ui": {
     "press": [
      49
@@ -426,7 +335,66 @@
    }
   },
   {
-   "tick": 114,
+   "tick": 180,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 193,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 198,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 203,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 208,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 213,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 218,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 223,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 228,
    "ui": {
     "buttons_press": [
      2
@@ -437,177 +405,234 @@
    }
   },
   {
-   "tick": 122,
+   "tick": 236,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 128,
+   "tick": 241,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 134,
+   "tick": 246,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 140,
+   "tick": 251,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 146,
+   "tick": 256,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 152,
+   "tick": 261,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 158,
+   "tick": 266,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 164,
+   "tick": 271,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 277,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 283,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 289,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 295,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 303,
    "ui": {
     "wheel": -1
-   }
-  },
-  {
-   "tick": 170,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 176,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 182,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 188,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 194,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 200,
-   "ui": {
-    "wheel": 1
-   }
-  },
-  {
-   "tick": 206,
-   "ui": {
-    "wheel": -2
-   }
-  },
-  {
-   "tick": 212,
-   "ui": {
-    "wheel": -0.5
-   }
-  },
-  {
-   "tick": 218,
-   "ui": {
-    "wheel": -0.5
    }
   }
  ],
  "steps": [
   {
-   "ticks": 30,
+   "ticks": 140,
    "keys": ""
   },
   {
    "ticks": 6,
-   "keys": "",
-   "screenshot": "open"
+   "keys": ""
   },
   {
    "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
    "keys": "",
-   "screenshot": "d1"
+   "screenshot": "teams"
   },
   {
    "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
    "keys": "",
-   "screenshot": "d2"
+   "screenshot": "teams2"
   },
   {
    "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
    "keys": "",
-   "screenshot": "d3"
+   "screenshot": "teams1"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n1"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n2"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n3"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n4"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n6"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "n7"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m1"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m2"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m3"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m4"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m6"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "m7"
   },
   {
    "ticks": 6,
-   "keys": "",
-   "screenshot": "d4"
+   "keys": ""
   },
   {
    "ticks": 6,
-   "keys": "",
-   "screenshot": "d5"
+   "keys": ""
   },
   {
    "ticks": 6,
-   "keys": "",
-   "screenshot": "d6"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "u1"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "u2"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "u3"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "u4"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "u5"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "u6"
+   "keys": ""
   },
   {
    "ticks": 6,
@@ -621,94 +646,24 @@
   {
    "ticks": 6,
    "keys": "",
-   "screenshot": "pd1"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd2"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd3"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd4"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd5"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd6"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd7"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd8"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd9"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd10"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd11"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pu1"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pu2"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pu3"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "pd_two"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "half1"
-  },
-  {
-   "ticks": 6,
-   "keys": "",
-   "screenshot": "half2"
+   "screenshot": "name1"
   }
  ],
  "cleanup": [
-  "team remove red",
-  "team remove blue",
-  "team remove empty",
-  "team remove plain",
+  "team remove Team1",
+  "team remove zz",
+  "team remove abc",
+  "team remove Q",
+  "team remove lorem",
+  "team remove ipsum",
+  "team remove dolor",
+  "team remove sit",
+  "team remove amet",
+  "team remove consect",
+  "team remove adipis",
+  "team remove elit",
+  "team remove sed",
+  "team remove eius",
   "gamemode spectator @p"
  ]
 }

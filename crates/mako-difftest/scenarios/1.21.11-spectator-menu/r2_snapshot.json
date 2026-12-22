@@ -1,5 +1,5 @@
 {
- "name": "q6_close",
+ "name": "r2_snapshot",
  "spectator": true,
  "spectator_state": true,
  "all_packets": true,
@@ -136,7 +136,7 @@
    ]
   },
   {
-   "tick": 30,
+   "tick": 140,
    "ui": {
     "press": [
      49
@@ -147,7 +147,30 @@
    }
   },
   {
-   "tick": 70,
+   "tick": 148,
+   "server_fake_player": {
+    "name": "Bob",
+    "remove": true
+   }
+  },
+  {
+   "tick": 148,
+   "server_fake_player": {
+    "name": "Newcomer",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "gamemode spectator carol",
+    "gamemode survival alice",
+    "team add late",
+    "team join late Zed"
+   ]
+  },
+  {
+   "tick": 168,
    "ui": {
     "press": [
      49
@@ -158,13 +181,24 @@
    }
   },
   {
-   "tick": 180,
+   "tick": 174,
    "ui": {
     "press": [
      49
     ],
     "lift": [
      49
+    ]
+   }
+  },
+  {
+   "tick": 182,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
     ]
    }
   },
@@ -172,20 +206,45 @@
    "tick": 188,
    "ui": {
     "press": [
-     49
+     57
     ],
     "lift": [
-     49
+     57
     ]
    }
   },
   {
    "tick": 194,
-   "gamemode": "creative"
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
   },
   {
-   "tick": 204,
-   "gamemode": "spectator"
+   "tick": 200,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 206,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
   },
   {
    "tick": 214,
@@ -199,196 +258,69 @@
    }
   },
   {
-   "tick": 222,
-   "ui": {
-    "buttons_press": [
-     2
-    ],
-    "buttons_lift": [
-     2
-    ]
-   }
-  },
-  {
-   "tick": 230,
-   "ui": {
-    "buttons_press": [
-     2
-    ],
-    "buttons_lift": [
-     2
-    ]
-   }
-  },
-  {
-   "tick": 238,
+   "tick": 220,
    "ui": {
     "press": [
-     49
+     50
     ],
     "lift": [
-     49
+     50
     ]
-   }
-  },
-  {
-   "tick": 244,
-   "ui": {
-    "press": [
-     84
-    ],
-    "lift": [
-     84
-    ]
-   }
-  },
-  {
-   "tick": 254,
-   "ui": {
-    "press": [
-     49
-    ],
-    "lift": [
-     49
-    ]
-   }
-  },
-  {
-   "tick": 260,
-   "ui": {
-    "press": [
-     256
-    ],
-    "lift": [
-     256
-    ]
-   }
-  },
-  {
-   "tick": 270,
-   "ui": {
-    "press": [
-     290
-    ],
-    "lift": [
-     290
-    ]
-   }
-  },
-  {
-   "tick": 280,
-   "ui": {
-    "press": [
-     290
-    ],
-    "lift": [
-     290
-    ]
-   }
-  },
-  {
-   "tick": 290,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 370,
-   "ui": {
-    "wheel": -1
    }
   }
  ],
  "steps": [
   {
-   "ticks": 30,
+   "ticks": 140,
    "keys": ""
-  },
-  {
-   "ticks": 40,
-   "keys": ""
-  },
-  {
-   "ticks": 70,
-   "keys": "",
-   "screenshot": "sel_after_2s"
-  },
-  {
-   "ticks": 40,
-   "keys": "",
-   "screenshot": "faded_gone"
   },
   {
    "ticks": 8,
    "keys": "",
-   "screenshot": "reopen"
+   "screenshot": "open"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
   },
   {
    "ticks": 6,
    "keys": ""
   },
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "creative"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "back"
-  },
-  {
    "ticks": 8,
    "keys": "",
-   "screenshot": "after_back"
-  },
-  {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "mid_nothing"
-  },
-  {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "mid_again"
+   "screenshot": "players"
   },
   {
    "ticks": 6,
    "keys": ""
   },
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "chat"
+   "ticks": 6,
+   "keys": ""
   },
   {
    "ticks": 6,
-   "keys": "",
-   "screenshot": "chat_key"
+   "keys": ""
   },
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "chat_closed"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "f1"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "f1_off"
-  },
-  {
-   "ticks": 80,
+   "ticks": 6,
    "keys": ""
   },
   {
    "ticks": 8,
    "keys": "",
-   "screenshot": "wheel_after_wait"
+   "screenshot": "teams"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "members"
   }
  ],
  "cleanup": [
@@ -396,6 +328,7 @@
   "team remove blue",
   "team remove empty",
   "team remove plain",
+  "team remove late",
   "gamemode spectator @p"
  ]
 }

@@ -1,5 +1,5 @@
 {
- "name": "q3_alone",
+ "name": "r1_alone",
  "spectator": true,
  "spectator_state": true,
  "all_packets": true,
@@ -29,7 +29,7 @@
  ],
  "events": [
   {
-   "tick": 30,
+   "tick": 140,
    "ui": {
     "press": [
      49
@@ -40,7 +40,7 @@
    }
   },
   {
-   "tick": 38,
+   "tick": 148,
    "ui": {
     "press": [
      49
@@ -51,7 +51,7 @@
    }
   },
   {
-   "tick": 46,
+   "tick": 156,
    "ui": {
     "press": [
      49
@@ -62,47 +62,47 @@
    }
   },
   {
-   "tick": 54,
-   "ui": {
-    "press": [
-     50
-    ],
-    "lift": [
-     50
-    ]
-   }
-  },
-  {
-   "tick": 62,
-   "ui": {
-    "press": [
-     50
-    ],
-    "lift": [
-     50
-    ]
-   }
-  },
-  {
-   "tick": 70,
+   "tick": 164,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 78,
+   "tick": 172,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 86,
+   "tick": 180,
    "ui": {
     "wheel": -1
    }
   },
   {
-   "tick": 94,
+   "tick": 188,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 196,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 204,
    "ui": {
     "buttons_press": [
      2
@@ -115,7 +115,7 @@
  ],
  "steps": [
   {
-   "ticks": 30,
+   "ticks": 140,
    "keys": ""
   },
   {
@@ -136,16 +136,6 @@
   {
    "ticks": 8,
    "keys": "",
-   "screenshot": "sel2"
-  },
-  {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "act2"
-  },
-  {
-   "ticks": 8,
-   "keys": "",
    "screenshot": "w1"
   },
   {
@@ -157,6 +147,16 @@
    "ticks": 8,
    "keys": "",
    "screenshot": "w3"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "sel2"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "act2"
   },
   {
    "ticks": 8,
