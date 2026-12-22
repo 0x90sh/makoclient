@@ -1272,6 +1272,8 @@ pub struct OwnView<'a> {
     pub burning: bool,
     pub invisible: bool,
     pub left_handed: bool,
+    /// The displayed skin parts of the options, as the client information packet sends them.
+    pub skin_parts: u8,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1455,6 +1457,10 @@ impl EntitiesV774Client {
         entity
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
+        entity.metadata.insert(
+            META_PLAYER_SKIN_PARTS,
+            EntityDataValue::Byte(view.skin_parts as i8),
+        );
         entity.metadata.insert(
             AVATAR_MAIN_HAND,
             EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
@@ -2797,6 +2803,31 @@ mod tests {
         assert!(alpha(0.4, 0.6) < 0.03);
         assert_eq!(alpha(5.0, 0.6), 1.0);
         assert_eq!(alpha(1.0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn the_own_body_carries_its_pose_and_displayed_skin_parts() {
+        let empty = Slot::default();
+        let mut client = EntitiesV774Client::default();
+        client.set_own(Some(OwnView {
+            id: 7,
+            uuid: 0,
+            feet: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            pose: mako_physics_v774::Pose::FallFlying,
+            burning: false,
+            invisible: false,
+            left_handed: false,
+            skin_parts: 0x7e,
+            equipment: [&empty; 6],
+        }));
+        let entity = client.own.store.get(7).unwrap();
+        assert_eq!(
+            mako_physics_v774::pose::remote_pose(entity),
+            mako_physics_v774::Pose::FallFlying
+        );
+        assert!(!model_shows_cape("minecraft:player", entity));
     }
 
     #[test]
