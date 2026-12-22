@@ -9,6 +9,10 @@ use mako_protocol::v774::play::{
 const MAX_VISITS: usize = 512;
 const MAX_DEPTH: usize = 64;
 const SHOWN: usize = 10;
+/// `minecraft:gamemode` in the parser ids of the wiki's Command Data page. The real client
+/// knows these words itself and asks the server nothing (recorded packets).
+const GAMEMODE_PARSER: i32 = 42;
+const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
 
 pub struct CommandTree {
     nodes: Vec<CommandNode>,
@@ -91,6 +95,13 @@ impl CommandTree {
                 COMMAND_NODE_ARGUMENT => match argument_length(child, rest) {
                     Some(length) => {
                         self.walk(index, line, at + length + 1, depth + 1, visits, next);
+                    }
+                    None if child.parser == Some(GAMEMODE_PARSER) && child.suggestion.is_none() => {
+                        let words = GAMEMODES.iter().filter(|word| word.starts_with(rest));
+                        for word in words {
+                            next.start = at;
+                            next.literals.push((*word).to_string());
+                        }
                     }
                     None => {
                         next.start = at + rest.rfind(' ').map_or(0, |space| space + 1);
@@ -192,6 +203,17 @@ impl SuggestList {
     }
 
     /// Moves the selection, wrapping, and keeps it in view.
+    /// Whether there is something to show: a single entry that is what already stands there
+    /// opens no list (recorded: a fully typed `/gamemode creative`, with or without Tab).
+    pub fn offers(&self) -> bool {
+        let units = self
+            .original
+            .encode_utf16()
+            .skip(self.start)
+            .take(self.length);
+        !(self.items.len() == 1 && units.eq(self.items[0].encode_utf16()))
+    }
+
     pub fn select(&mut self, step: isize) {
         let len = self.items.len() as isize;
         self.selected = (self.selected as isize + step).rem_euclid(len) as usize;
@@ -289,6 +311,30 @@ mod tests {
         for parser in [18, 19, 21, 22, 23] {
             assert_eq!(next(parser).literals, ["loud"], "parser {parser}");
         }
+    }
+
+    #[test]
+    fn game_modes_are_completed_without_the_server() {
+        let tree = CommandTree::new(
+            vec![
+                node(COMMAND_NODE_ROOT, "", None, &[1]),
+                node(COMMAND_NODE_LITERAL, "gamemode", None, &[2]),
+                node(COMMAND_NODE_ARGUMENT, "gamemode", Some(42), &[]),
+            ],
+            0,
+        );
+        let next = tree.next("/gamemode ");
+        assert_eq!(next.literals.len(), 4);
+        assert_eq!((next.start, next.ask), (10, false));
+        assert_eq!(tree.next("/gamemode s").literals, ["spectator", "survival"]);
+    }
+
+    #[test]
+    fn a_word_that_is_already_typed_opens_no_list() {
+        let list =
+            |line: &str, length| SuggestList::new(line.into(), 10, length, vec!["creative".into()]);
+        assert!(!list("/gamemode creative", 8).offers());
+        assert!(list("/gamemode c", 1).offers());
     }
 
     #[test]

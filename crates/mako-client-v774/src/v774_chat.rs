@@ -802,10 +802,12 @@ fn word_list(players: &[String], custom: &[String], input: &InputState) -> Optio
         .collect();
     matches.sort_by_key(|entry| entry.to_lowercase());
     matches.dedup();
-    (!matches.is_empty()).then(|| {
-        let start = units_of(&before[..word_start]);
-        SuggestList::new(input.edit.text(), start, units_of(word), matches)
-    })
+    (!matches.is_empty())
+        .then(|| {
+            let start = units_of(&before[..word_start]);
+            SuggestList::new(input.edit.text(), start, units_of(word), matches)
+        })
+        .filter(SuggestList::offers)
 }
 
 /// Writes the selected entry into the line.
@@ -1312,7 +1314,8 @@ impl ChatOverlay {
         }
         let matches: Vec<String> = packet.matches.iter().map(|m| m.text.clone()).collect();
         if !matches.is_empty() {
-            input.list = Some(SuggestList::new(input.edit.text(), start, length, matches));
+            input.list = Some(SuggestList::new(input.edit.text(), start, length, matches))
+                .filter(SuggestList::offers);
         }
     }
 
@@ -1354,7 +1357,8 @@ impl ChatOverlay {
                     let start = units_of(&before[..next.start]);
                     let length = units_of(&before[next.start..]);
                     let text = input.edit.text();
-                    input.list = Some(SuggestList::new(text, start, length, next.literals));
+                    input.list = Some(SuggestList::new(text, start, length, next.literals))
+                        .filter(SuggestList::offers);
                 }
             }
             None if !tab => {}
