@@ -243,6 +243,15 @@ fn push(out: &mut Vec<Sent>, writes: Writes) {
     }
 }
 
+/// The components of a hashed stack are a map; their order on the wire says
+/// nothing.
+fn sort_components(click: &mut ContainerClick) {
+    let changed = click.changed_slots.iter_mut().map(|(_, stack)| stack);
+    for stack in changed.chain([&mut click.cursor]).flatten() {
+        stack.components.sort_unstable();
+    }
+}
+
 fn recorded(tick: &Value) -> Result<Vec<Sent>> {
     let mut out = Vec::new();
     for p in tick["packets"].as_array().ok_or("packets")? {
@@ -255,6 +264,7 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
                 let mut packet = body::<ContainerClick>(p["wire"].as_str().ok_or("wire")?)?;
                 // The server's counter, sent before the recording starts.
                 packet.state_id = 0;
+                sort_components(&mut packet);
                 out.push(Sent::Click(Box::new(packet)));
             }
             "swing" => out.push(Sent::Swing),
@@ -431,6 +441,7 @@ impl Player<'_> {
         let mut out = Vec::new();
         for mut click in clicks {
             click.state_id = 0;
+            sort_components(&mut click);
             if swings(&click) {
                 out.push(Sent::Swing);
             }

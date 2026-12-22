@@ -1071,6 +1071,18 @@ impl Creative {
         inventory: &mut InventoryState,
         items: &ItemRegistry,
     ) -> Writes {
+        // Bound to nothing else, the middle button over the item grid takes one
+        // off the stack on the cursor; as pick block it leaves it alone.
+        if button == 2
+            && !input.pick
+            && !inventory.cursor.is_empty()
+            && let Some(Target::Grid(index)) = self.target(&self.hit(point, size))
+        {
+            if !pressed {
+                self.click_grid(index, BUTTON_RIGHT, shift, inventory, items);
+            }
+            return Writes::new();
+        }
         // The middle button with a stack on the cursor works whatever it is bound to.
         let middle = button == 2 && !inventory.cursor.is_empty();
         if input.pick || middle {
@@ -1109,20 +1121,31 @@ impl Creative {
             return None;
         }
         let swap = input.swap.filter(|_| inventory.cursor.is_empty());
-        let Some(key) = swap else {
-            if input.pick && self.clone_key(target, inventory, items) {
-                return Some(Vec::new());
-            }
-            if input.drop {
-                return Some(self.drop_key(target, control, inventory, items));
-            }
-            return Some(Vec::new());
+        // A hotbar key does not use the key up: pick block or drop bound to it
+        // too then act on what the slot holds.
+        let mut writes = match swap {
+            Some(key) => self.swap_key(target, key, inventory, items),
+            None => Writes::new(),
         };
+        let picked = input.pick && self.clone_key(target, inventory, items);
+        if !picked && input.drop {
+            writes.extend(self.drop_key(target, control, inventory, items));
+        }
+        Some(writes)
+    }
+
+    fn swap_key(
+        &mut self,
+        target: Target,
+        key: SlotKey,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
         let button = match key {
             SlotKey::Hotbar(column) => column as i8,
             SlotKey::Offhand => OFFHAND_BUTTON,
         };
-        Some(match target {
+        match target {
             Target::Menu(menu) => self.run_all(
                 vec![ClickOp {
                     slot: menu as i16,
@@ -1143,8 +1166,8 @@ impl Creative {
                 inventory.player_slots[to] = self.entry_slot(entry, max);
                 inventory.creative_changes()
             }
-            _ => Vec::new(),
-        })
+            _ => Writes::new(),
+        }
     }
 
     /// The pick block key: a full stack of what is under the mouse goes to an
