@@ -668,12 +668,18 @@ struct Gfx {
     renderer: Renderer,
 }
 
-/// How fast the boss bar world darkening eases in and out, per second.
-/// How fast the boss darkening rises (per second): the real wither frames reach the full effect
-/// about 14 ticks after the bar arrives (runs 50563124007, 12 frames 10 ticks apart); the way
-/// back is slower (estimated from the first frames of the next scenario of run 50532798736).
-const BOSS_DARKEN_RATE: f32 = 1.5;
-const BOSS_LIGHTEN_RATE: f32 = 0.5;
+/// The boss bar world darkening, per second: 0.05 of the full effect each tick while a bar asks
+/// for it and 0.0125 back (real wither frames every 2 ticks, run 50914065702).
+const BOSS_DARKEN_RATE: f32 = 1.0;
+const BOSS_LIGHTEN_RATE: f32 = 0.25;
+
+fn boss_darkening(level: f32, wanted: bool, seconds: f32) -> f32 {
+    if wanted {
+        (level + seconds * BOSS_DARKEN_RATE).min(1.0)
+    } else {
+        (level - seconds * BOSS_LIGHTEN_RATE).max(0.0)
+    }
+}
 
 pub struct Game {
     target_name: String,
@@ -763,6 +769,7 @@ pub struct Game {
     shot_last_tick: u32,
     /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
     shot_hurt_seconds: f32,
+    shot_boss_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
@@ -1033,6 +1040,7 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
             shot_hurt_seconds: 0.0,
+            shot_boss_seconds: 0.0,
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
@@ -2361,6 +2369,16 @@ impl Game {
             PlayEvent::Joined(login) => {
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
+                let mut unverified = !self.singleplayer && !login.enforces_secure_chat;
+                #[cfg(feature = "dev")]
+                {
+                    unverified |= self.shots.as_ref().is_some_and(|s| s.unverified_toast());
+                }
+                if unverified {
+                    self.advancements
+                        .unverified_chat(self.chat.lang(), Instant::now());
+                }
                 log::info!(
                     "joined {}: entity {}, view distance {}",
                     self.target_name,
@@ -2682,7 +2700,7 @@ impl Game {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
             PlayEvent::DamageEvent(p) => {
-                self.entities.event(p.entity_id, MotionEvent::Hurt);
+                self.entities.event(p.entity_id, MotionEvent::Damage);
             }
             PlayEvent::TakeItemEntity(take) => {
                 if let Some(entity) = self.world.entities.get(take.item_entity_id) {
@@ -3258,10 +3276,11 @@ impl Game {
     /// The camera tilt starts when the server says the player was hurt.
     fn apply_hurt(&mut self, event: &PlayEvent) {
         let own = self.local.entity_id();
-        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own)
-            || matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own)
-        {
+        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own) {
             self.entities.own_event(MotionEvent::Hurt);
+        }
+        if matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own) {
+            self.entities.own_event(MotionEvent::Damage);
         }
         match event {
             PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
@@ -3519,6 +3538,8 @@ impl Game {
             if let Some(bed) = sleeping {
                 self.view_cam.yaw = (-bed).to_radians();
                 self.view_cam.pitch = 0.0;
+                let lift = DVec3::Y * crate::v774_view::SLEEPING_CAMERA_LIFT;
+                self.view_cam.set_eye(self.camera.eye() + lift);
             }
             return;
         }
@@ -3530,7 +3551,7 @@ impl Game {
             self.perspective,
             &collider,
             eye.to_array(),
-            sleeping.unwrap_or(self.local.yaw()),
+            self.local.yaw(),
             if sleeping.is_some() {
                 0.0
             } else {
@@ -3640,16 +3661,16 @@ impl Game {
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
-            // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
-            // about half a unit a second (estimated from the real client's fade frames).
+            // The `darken` flag of any boss bar (a wither) dims the world.
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
             // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
-            let boss_dt = raw_dt.min(1.0);
-            self.boss_darken = if darkening {
-                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
+            // The shot harness's tick clock counts the ticks that ran, not the wall time.
+            let boss_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+                std::mem::take(&mut self.shot_boss_seconds)
             } else {
-                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
+                raw_dt.min(1.0)
             };
+            self.boss_darken = boss_darkening(self.boss_darken, darkening, boss_dt);
             let darken = self.boss_darken;
             // Sky and fog colours at full darkening, fitted on the same frames.
             let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
@@ -3792,6 +3813,7 @@ impl Game {
                         name: name(off.visible),
                         lowered: off.lowered,
                     },
+                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
                     brightness,
@@ -3898,10 +3920,15 @@ impl Game {
                 })
                 .map(|v| v.2);
             self.entities.set_own_ride_yaw(boat_yaw);
-            self.entities.set_own(
-                third_person
-                    .then(|| Self::own_view(&self.local, &self.world, own_uuid, &self.empty_slot)),
-            );
+            self.entities.set_own(third_person.then(|| {
+                Self::own_view(
+                    &self.local,
+                    &self.world,
+                    own_uuid,
+                    &self.empty_slot,
+                    self.options.modern.int(Setting::MainHand) == 0,
+                )
+            }));
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.view_cam,
@@ -4921,6 +4948,7 @@ impl Game {
         world: &'a World,
         uuid: u128,
         empty: &'a Slot,
+        left_handed: bool,
     ) -> entities::OwnView<'a> {
         let inventory = &world.inventory;
         let slot = |index: usize| inventory.player_slots.get(index).unwrap_or(empty);
@@ -4933,6 +4961,7 @@ impl Game {
             pose: local.physics().pose,
             burning: local.fire_overlay(),
             invisible: local.has_effect("minecraft:invisibility") || local.game_mode() == 3,
+            left_handed,
             equipment: [
                 inventory.held_item(),
                 inventory.offhand_item(),
@@ -5539,6 +5568,7 @@ impl Game {
                 self.shot_last_tick = frame.tick;
             }
             self.shot_hurt_seconds += behind as f32 * 0.05;
+            self.shot_boss_seconds += behind as f32 * 0.05;
             self.shot_particle_ticks += behind.min(400);
             self.shot_local_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
@@ -5636,6 +5666,10 @@ impl Game {
         if let Some(menu) = frame.menu {
             self.open_shot_menu(&menu);
         }
+        if let Some(notches) = frame.wheel {
+            let (size, _) = self.gui_geometry();
+            self.pause.scroll(notches, size);
+        }
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
@@ -5716,6 +5750,10 @@ impl Game {
                     .press(MouseButton::Left, cursor, size, &mut self.options);
                 self.pause_action(action, event_loop);
                 self.pause.release();
+            } else if self.chat.is_open() {
+                let (_, cursor) = self.gui_geometry();
+                let outcome = self.chat.press(cursor);
+                self.chat_clicked(outcome);
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -6949,6 +6987,23 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod boss_darkening_tests {
+    use super::boss_darkening;
+
+    #[test]
+    fn the_boss_darkening_takes_20_ticks_to_come_and_80_to_go() {
+        let after = |start, wanted, ticks: u32| {
+            (0..ticks).fold(start, |level, _| boss_darkening(level, wanted, 0.05))
+        };
+        assert!((after(0.0, true, 10) - 0.5).abs() < 1e-5);
+        assert!((after(0.0, true, 20) - 1.0).abs() < 1e-5);
+        assert_eq!(after(0.0, true, 30), 1.0);
+        assert!((after(1.0, false, 40) - 0.5).abs() < 1e-5);
+        assert!(after(1.0, false, 80) < 1e-5);
+    }
 }
 
 #[cfg(test)]

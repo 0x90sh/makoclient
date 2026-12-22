@@ -126,7 +126,10 @@ pub struct RawMotion {
 pub enum MotionEvent {
     Swing,
     SwingOffHand,
+    /// The red flash alone (Hurt Animation).
     Hurt,
+    /// A Damage Event: the flash and a kick of the limbs.
+    Damage,
 }
 
 impl MotionEvent {
@@ -742,32 +745,71 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
     }
 }
 
+/// The limb swing a Damage Event starts, which then dies away like a walk that stopped
+/// (`hurt` trace: 0.9, 0.54, 0.324 over the next ticks).
+const DAMAGE_LIMB_AMOUNT: f32 = 1.5;
+
 /// Entity types whose swing the real client never counts down (measured: after an Animate
-/// packet `swingTime` stays -1; `swing_types` and `swing_empty_hands` traces). All 29 hostile
-/// types measured (zombie, husk, drowned, skeletons, creeper, spiders, enderman, witch, illagers,
-/// vex, blaze, piglins, warden, ...) do count down, so a type missing from here does too.
+/// packet `swingTime` stays -1; the `swing_types`, `swing_empty_hands` and `swing_rest` traces).
+/// Every other living type was measured too and does count down.
 const STILL_SWING_TYPES: &[&str] = &[
     "minecraft:allay",
+    "minecraft:armadillo",
     "minecraft:armor_stand",
+    "minecraft:axolotl",
     "minecraft:bat",
+    "minecraft:bee",
+    "minecraft:camel",
+    "minecraft:camel_husk",
     "minecraft:cat",
     "minecraft:chicken",
+    "minecraft:cod",
+    "minecraft:copper_golem",
     "minecraft:cow",
+    "minecraft:dolphin",
+    "minecraft:donkey",
+    "minecraft:ender_dragon",
+    "minecraft:fox",
+    "minecraft:frog",
     "minecraft:ghast",
+    "minecraft:glow_squid",
+    "minecraft:goat",
+    "minecraft:happy_ghast",
     "minecraft:hoglin",
     "minecraft:horse",
     "minecraft:iron_golem",
+    "minecraft:llama",
     "minecraft:magma_cube",
     "minecraft:mannequin",
+    "minecraft:mooshroom",
+    "minecraft:mule",
+    "minecraft:nautilus",
+    "minecraft:ocelot",
+    "minecraft:panda",
+    "minecraft:parrot",
     "minecraft:phantom",
     "minecraft:pig",
+    "minecraft:polar_bear",
+    "minecraft:pufferfish",
     "minecraft:rabbit",
+    "minecraft:salmon",
     "minecraft:sheep",
+    "minecraft:shulker",
+    "minecraft:skeleton_horse",
     "minecraft:slime",
+    "minecraft:sniffer",
     "minecraft:snow_golem",
+    "minecraft:squid",
+    "minecraft:strider",
+    "minecraft:tadpole",
+    "minecraft:trader_llama",
+    "minecraft:tropical_fish",
+    "minecraft:turtle",
     "minecraft:villager",
     "minecraft:wandering_trader",
     "minecraft:wolf",
+    "minecraft:zombie_horse",
+    "minecraft:zombie_nautilus",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1002,6 +1044,10 @@ impl Motion {
                 }
             }
             MotionEvent::Hurt => self.hurt_time = HURT_TICKS,
+            MotionEvent::Damage => {
+                self.hurt_time = HURT_TICKS;
+                self.limb_amount = DAMAGE_LIMB_AMOUNT;
+            }
         }
     }
 
@@ -1125,6 +1171,12 @@ impl Motion {
         let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
+        // The legs of the dead stop where they started (`hurt` trace).
+        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
+        {
+            self.limb_amount = 0.0;
+            self.limb_swing = 0.0;
+        }
 
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
@@ -1213,6 +1265,11 @@ impl Motion {
             ticks: self.swing_ticks,
             off_hand: self.swing_off_hand,
         }
+    }
+
+    /// How hard the limbs swing and how far through their cycle they are, as of this tick.
+    pub fn walk(&self) -> (f32, f32) {
+        (self.limb_amount, self.limb_swing)
     }
 
     pub fn hurt_time(&self) -> i32 {
