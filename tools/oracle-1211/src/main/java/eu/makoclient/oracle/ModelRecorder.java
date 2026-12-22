@@ -1,5 +1,8 @@
 package eu.makoclient.oracle;
 
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.object.equipment.ElytraModel;
+import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.reflect.Field;
@@ -39,6 +42,7 @@ public final class ModelRecorder {
 	private static final Map<Integer, Integer> COUNTS = new HashMap<>();
 	private static final Map<Integer, String> LAST = new HashMap<>();
 	private static boolean on;
+	private static ElytraModel elytra;
 
 	private ModelRecorder() {
 	}
@@ -79,8 +83,23 @@ public final class ModelRecorder {
 		Map<String, Object> parts = new TreeMap<>();
 		parts(model.root(), "", parts);
 		frame.put("parts", parts);
+		if (state instanceof HumanoidRenderState humanoid) {
+			frame.put("wings", wings(humanoid));
+		}
 		frame.put("matrix", columns(pose.last().pose()));
 		FRAMES.add(frame);
+	}
+
+	/** The elytra's two wings as its model poses them for this state, worn or not. */
+	private static Map<String, Object> wings(HumanoidRenderState state) {
+		if (elytra == null) {
+			elytra = new ElytraModel(Minecraft.getInstance().getEntityModels().bakeLayer(ModelLayers.ELYTRA));
+		}
+		elytra.resetPose();
+		elytra.setupAnim(state);
+		Map<String, Object> out = new TreeMap<>();
+		parts(elytra.root(), "", out);
+		return out;
 	}
 
 	static List<Map<String, Object>> take() {
