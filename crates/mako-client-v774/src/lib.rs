@@ -77,6 +77,7 @@ pub mod v774_shots;
 mod v774_shots_snbt;
 pub mod v774_sign_text;
 pub mod v774_sounds;
+pub mod v774_spectator_menu;
 pub mod v774_titles;
 pub mod v774_toasts;
 pub mod v774_tooltip;

@@ -212,6 +212,8 @@ pub struct Player {
     pub pose: Pose,
     pub sprinting: bool,
     pub crouching: bool,
+    /// Spectator mode: always flying, through every block and fluid.
+    pub spectator: bool,
     pub swimming: bool,
     pub fall_flying: bool,
     /// A worn glider (elytra) that still has durability, from the equipment.
@@ -314,6 +316,7 @@ impl Player {
             descending: false,
             flight_toggled: false,
             flight_landed: false,
+            spectator: false,
             fly_timer: 0,
             fly_jump_down: false,
             spin_attack: false,
@@ -615,10 +618,27 @@ impl Player {
         pushers: &[Pusher],
         spin_targets: &[SpinTarget],
     ) -> TickOutput {
+        if self.spectator {
+            self.abilities.flying = true;
+            self.tick_in(input, &Void(world), pushers, spin_targets)
+        } else {
+            self.tick_in(input, world, pushers, spin_targets)
+        }
+    }
+
+    fn tick_in(
+        &mut self,
+        input: Input,
+        world: &impl CollisionWorld,
+        pushers: &[Pusher],
+        spin_targets: &[SpinTarget],
+    ) -> TickOutput {
         // The game ticks the camera before the player: it eases toward the pose of the last tick.
         self.ease_camera_eye();
         self.descending = input.shift;
-        self.update_flight_toggle(input);
+        if !self.spectator {
+            self.update_flight_toggle(input);
+        }
         let chunk_x = floor_double(self.position[0]) >> 4;
         let chunk_z = floor_double(self.position[2]) >> 4;
         let wire_bits = input.to_wire_bits();
@@ -2203,6 +2223,21 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
 /// falling body (fall distance above 2.5) lands on its top 0.9 and a walker in leather boots
 /// stands on a full block when its feet are above that block and it is not sneaking
 /// (`powder_fall_far`, `powder_walk_boots`).
+/// The world a spectator moves in: loaded where the real one is, and empty.
+struct Void<'a, W: CollisionWorld>(&'a W);
+
+impl<W: CollisionWorld> CollisionWorld for Void<'_, W> {
+    fn block_physics(&self, _: i32, _: i32, _: i32) -> crate::collision::BlockPhysics {
+        crate::collision::BlockPhysics::AIR
+    }
+
+    fn block_boxes(&self, _: i32, _: i32, _: i32, _: &mut Vec<Aabb>) {}
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.0.is_loaded(chunk_x, chunk_z)
+    }
+}
+
 struct PowderView<'a, W: CollisionWorld> {
     inner: &'a W,
     feet_y: f64,

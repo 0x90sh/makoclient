@@ -22,6 +22,7 @@ use mako_protocol::v774::entities::clientbound::{
     EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
+use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -1500,6 +1501,13 @@ impl LocalPlayer {
         abilities.walking_speed = walking_speed;
     }
 
+    /// The wheel in spectator mode, positive away from the user. Nothing is sent; the next
+    /// abilities packet of the server replaces the speed.
+    pub fn scroll_flying_speed(&mut self, notches: i32) {
+        let speed = &mut self.player.abilities.flying_speed;
+        *speed = scrolled_flying_speed(*speed, notches);
+    }
+
     pub fn apply_velocity(&mut self, entity_id: i32, velocity: [f64; 3]) {
         if entity_id == self.entity_id {
             self.player.velocity = velocity;
@@ -2152,6 +2160,21 @@ impl LocalPlayer {
         if self.dead || self.item_user.is_using() {
             return;
         }
+        // A spectator attacks an entity (the server then puts the camera in it) without a
+        // swing, and nothing else: no dig, no swing at a block or at air (measured).
+        if self.game_mode == GAME_MODE_SPECTATOR {
+            if self.positioned {
+                let hit = self.crosshair_hit(world);
+                if let Some(entity) = self.crosshair_entity(hit.as_ref(), targets) {
+                    out.push(Outgoing::Interact(InteractionPacket::Attack(Interact {
+                        target: entity.id,
+                        kind: InteractKind::Attack,
+                        sneaking: self.player.crouching,
+                    })));
+                }
+            }
+            return;
+        }
         self.attack_held = true;
         if !self.positioned {
             return;
@@ -2543,6 +2566,16 @@ impl LocalPlayer {
         let (yaw, pitch) = (self.player.yaw, self.player.pitch);
         if let Some(target) = self.entity_to_use(world, hit.as_ref()) {
             self.use_on_entity(world, target, out);
+            return;
+        }
+        // A spectator's click on a block is one Use Item On, and one on air is nothing
+        // (measured).
+        if self.game_mode == GAME_MODE_SPECTATOR {
+            if let Some(hit) = &hit {
+                out.push(Outgoing::Interact(
+                    self.interactor.use_item_on_in(MAIN_HAND, hit),
+                ));
+            }
             return;
         }
         let context = UseContext {
@@ -3160,6 +3193,7 @@ impl LocalPlayer {
         } else {
             input
         };
+        self.player.spectator = self.game_mode == GAME_MODE_SPECTATOR;
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
@@ -3325,6 +3359,11 @@ impl LocalPlayer {
             out.push(Outgoing::Abilities(PlayerAbilities { flags: 0 }));
         }
     }
+}
+
+/// The flying speed after `notches` of the wheel: 0.005 a notch, from 0 to 0.2 (measured).
+pub fn scrolled_flying_speed(speed: f32, notches: i32) -> f32 {
+    (speed + notches as f32 * 0.005).clamp(0.0, 0.2)
 }
 
 /// Blocks with a screen of their own, as the real client's spectator crosshair shows them.

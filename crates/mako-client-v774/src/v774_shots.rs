@@ -272,6 +272,35 @@ pub struct FrameContext<'a> {
     pub chunks: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GameInput {
+    /// A number key, 0 for the 1 key.
+    Hotbar(u8),
+    /// Wheel notches, positive away from the user; fractions add up.
+    Wheel(f64),
+    /// The middle mouse button went down.
+    Middle,
+}
+
+fn game_inputs(ui: &Value) -> Vec<GameInput> {
+    let codes = |key: &str| {
+        ui[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_i64)
+    };
+    let mut inputs: Vec<GameInput> = codes("press")
+        .filter_map(|code| u8::try_from(code - 49).ok().filter(|slot| *slot < 9))
+        .map(GameInput::Hotbar)
+        .collect();
+    inputs.extend(ui["wheel"].as_f64().map(GameInput::Wheel));
+    if codes("buttons_press").any(|button| button == 2) {
+        inputs.push(GameInput::Middle);
+    }
+    inputs
+}
+
 /// What the game has to do this frame.
 #[derive(Default)]
 pub struct Frame {
@@ -305,6 +334,9 @@ pub struct Frame {
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
     pub scrolls: Vec<i32>,
+    /// Game input with no screen open (the oracle's `ui.press` of the number keys, `ui.wheel`
+    /// and `ui.buttons_press`).
+    pub inputs: Vec<GameInput>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
     /// opened it, which a scenario states with `harness_cursor`.
     pub cursor: Option<(f32, f32)>,
@@ -437,6 +469,7 @@ struct Timed {
     key: Option<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
     scroll: Option<i32>,
+    inputs: Vec<GameInput>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -1049,6 +1082,7 @@ impl Shots {
                     .map(|k| (k, None, mods))
             };
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
+            let inputs = game_inputs(&event["ui"]);
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -1159,6 +1193,7 @@ impl Shots {
                     hover,
                     key,
                     scroll,
+                    inputs,
                     commands,
                     blocks,
                     block_events,
@@ -1685,6 +1720,9 @@ impl Shots {
             if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
                 frame.scrolls.push(notches);
             }
+            frame
+                .inputs
+                .append(&mut self.events[self.next_event - 1].inputs);
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
