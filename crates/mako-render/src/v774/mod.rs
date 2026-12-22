@@ -17,8 +17,8 @@ mod swim_stroke;
 pub mod vehicles;
 
 pub use entities::{
-    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, SHEET_HEIGHT,
-    SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, glint_scroll, sheet_uv,
+    CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, GlintClock,
+    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{DEFAULT_BIOME_BLEND, MesherV774, mesh_column, tint_rgb};
