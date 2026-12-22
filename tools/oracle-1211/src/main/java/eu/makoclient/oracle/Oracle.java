@@ -76,6 +76,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
+import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -348,6 +350,7 @@ public final class Oracle {
 			mc.options.bobView().set(scenario != null && scenario.bobView);
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
+		mc.options.glintSpeed().set(scenario != null && scenario.glintSpeed != null ? scenario.glintSpeed : 0.5);
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -1282,6 +1285,11 @@ public final class Oracle {
 	private static final EquipmentSlot[] ARMOR_SLOTS = {
 			EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
+	private static RegistryFriendlyByteBuf body(Minecraft mc, String hex) {
+		return new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(java.util.HexFormat.of().parseHex(hex)),
+				mc.level.registryAccess());
+	}
+
 	private void runEvents(Minecraft mc) {
 		for (Scenario.Event event : scenario.events) {
 			if (event.tick != tick) {
@@ -1290,6 +1298,12 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
+			}
+			for (String hex : event.clientWaypoint) {
+				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
+			}
+			for (String hex : event.clientExperience) {
+				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
 			if (event.levelEvent != null) {
 				Scenario.LevelEventSpec spec = event.levelEvent;
@@ -3451,6 +3465,11 @@ public final class Oracle {
 
 	/** Drives the real screen the way the mouse and keyboard handlers do. */
 	private void ui(Minecraft mc, Scenario.Ui action) {
+		if (action.window != null) {
+			org.lwjgl.glfw.GLFW.glfwSetWindowSize(org.lwjgl.glfw.GLFW.glfwGetCurrentContext(), action.window[0],
+					action.window[1]);
+			return;
+		}
 		if ("inventory".equals(action.open)) {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;
