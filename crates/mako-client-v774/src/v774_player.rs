@@ -2064,8 +2064,11 @@ impl LocalPlayer {
                 .is_some_and(spectator_opens_entity),
             None => block
                 .and_then(|hit| world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
-                .and_then(|state| registry.block_name(state))
-                .is_some_and(spectator_opens_block),
+                .is_some_and(|state| {
+                    registry.block_name(state).is_some_and(|name| {
+                        spectator_opens_block(name, registry.property(state, "has_book"))
+                    })
+                }),
         }
     }
 
@@ -3123,9 +3126,10 @@ impl LocalPlayer {
 }
 
 /// Blocks with a screen of their own, as the real client's spectator crosshair shows them.
-fn spectator_opens_block(name: &str) -> bool {
+fn spectator_opens_block(name: &str, has_book: Option<&str>) -> bool {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    name.ends_with("shulker_box")
+    (name == "lectern" && has_book == Some("true"))
+        || name.ends_with("shulker_box")
         || name.ends_with("copper_chest")
         || name.ends_with("anvil")
         || matches!(
@@ -3365,24 +3369,32 @@ mod tests {
 
     #[test]
     fn a_spectator_crosshair_needs_something_to_open() {
-        // What the real 1.21.11 client showed and hid (scenarios `1.21.11-shots-spectator`).
+        // What the real 1.21.11 client showed and hid (scenarios `1.21.11-shots-spectator`);
+        // the stonecutter there was below the view ray.
+        let opens = |block: &str| spectator_opens_block(&format!("minecraft:{block}"), None);
         for block in [
             "anvil",
             "barrel",
             "beacon",
+            "blast_furnace",
             "brewing_stand",
+            "cartography_table",
             "chest",
+            "crafter",
             "crafting_table",
+            "dispenser",
             "dropper",
             "enchanting_table",
             "furnace",
+            "grindstone",
             "hopper",
+            "loom",
             "shulker_box",
+            "smithing_table",
+            "smoker",
+            "trapped_chest",
         ] {
-            assert!(
-                spectator_opens_block(&format!("minecraft:{block}")),
-                "{block}"
-            );
+            assert!(opens(block), "{block}");
         }
         for block in [
             "stone",
@@ -3392,14 +3404,30 @@ mod tests {
             "lectern",
             "oak_sign",
             "spawner",
+            "bell",
+            "cauldron",
+            "composter",
+            "chiseled_bookshelf",
+            "decorated_pot",
         ] {
+            assert!(!opens(block), "{block}");
+        }
+        assert!(spectator_opens_block("minecraft:lectern", Some("true")));
+        for entity in ["chest_minecart", "hopper_minecart", "oak_chest_boat"] {
             assert!(
-                !spectator_opens_block(&format!("minecraft:{block}")),
-                "{block}"
+                spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
             );
         }
-        assert!(spectator_opens_entity("minecraft:chest_minecart"));
-        for entity in ["cow", "villager", "armor_stand", "end_crystal", "oak_boat"] {
+        for entity in [
+            "cow",
+            "villager",
+            "armor_stand",
+            "end_crystal",
+            "oak_boat",
+            "minecart",
+            "tnt_minecart",
+        ] {
             assert!(
                 !spectator_opens_entity(&format!("minecraft:{entity}")),
                 "{entity}"
