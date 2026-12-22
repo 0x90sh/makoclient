@@ -2,6 +2,8 @@
 //! block states of a box after every step of the `1.21.11-relight-dimension` scenarios, with the
 //! sky and block light the client had worked out for them. Ours must be equal cell for cell.
 
+#![allow(clippy::expect_used, clippy::type_complexity)]
+
 use mako_protocol::Packet;
 use mako_protocol::v774::chunk::ChunkData;
 use mako_world_v774::{Dimension, World};
