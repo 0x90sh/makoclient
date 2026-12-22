@@ -1,8 +1,9 @@
 //! The bundle the pointer is on: hands the wheel, clicks and pointer moves to
 //! the bundle rules and sends their `Select Bundle Item` packets.
 
-use mako_protocol::v774::slot::serverbound::SelectBundleItem;
+use mako_protocol::v774::slot::serverbound::{ContainerClick, SelectBundleItem};
 use mako_world_v774::bundle::{self, Selection};
+use mako_world_v774::menu_click::{MODE_QUICK_MOVE, MODE_SWAP};
 
 use super::*;
 
@@ -62,6 +63,14 @@ impl Game {
     pub(super) fn bundle_unselect(&mut self) {
         let selection = bundle::unselect(&mut self.world.inventory);
         self.send_selection(selection);
+    }
+
+    /// A click that moves the whole stack unselects first.
+    pub(super) fn bundle_before_click(&mut self, click: &ContainerClick) {
+        if matches!(click.mode, MODE_QUICK_MOVE | MODE_SWAP) {
+            let selection = bundle::before_move(&mut self.world.inventory, Some(click.slot));
+            self.send_selection(selection);
+        }
     }
 
     pub(super) fn bundle_follow_pointer(&mut self) {

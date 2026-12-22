@@ -64,8 +64,7 @@ fn weight_at(items: &ItemRegistry, held: &[Slot], depth: u8) -> u64 {
     held.iter()
         .filter(|stack| !stack.is_empty())
         .map(|stack| {
-            unit_weight(items, stack, depth)
-                .saturating_mul(u64::try_from(stack.count).unwrap_or(0))
+            unit_weight(items, stack, depth).saturating_mul(u64::try_from(stack.count).unwrap_or(0))
         })
         .fold(0, u64::saturating_add)
 }
