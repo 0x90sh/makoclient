@@ -48,7 +48,17 @@ use serde_json::Value;
 use crate::v774_edit::Mods;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
-pub const WINDOW: (u32, u32) = (854, 480);
+const WINDOW: (u32, u32) = (854, 480);
+
+/// The window of the shot run: the oracle's 854x480, or `MAKO_SHOT_WINDOW` (`1280x720`).
+pub fn window() -> (u32, u32) {
+    let given = std::env::var("MAKO_SHOT_WINDOW").ok();
+    given
+        .as_deref()
+        .and_then(|size| size.split_once('x'))
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .unwrap_or(WINDOW)
+}
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
@@ -355,6 +365,9 @@ pub struct Frame {
     pub f5: u32,
     /// The resource packs are loaded again (the step's `reload`), as after a pack change.
     pub reload: bool,
+    /// The download toast says this from now on (the step's `download`: a percentage of one
+    /// pack, or -1 for a failed one).
+    pub download: Option<i64>,
 }
 
 /// A saved world of a `worlds` scenario.
@@ -402,6 +415,7 @@ struct Step {
     strafe: [bool; 3],
     f5: u32,
     reload: bool,
+    download: Option<i64>,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -853,6 +867,7 @@ impl Shots {
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 jump: step["keys"].as_str().is_some_and(|k| k.contains('J')),
                 reload: step["reload"].as_bool() == Some(true),
+                download: step["download"].as_i64(),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
@@ -1382,7 +1397,9 @@ impl Shots {
                     }
                 }
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
-                    if let Some(number) = value.as_f64() {
+                    if let Some(on) = value.as_bool() {
+                        text.push_str(&format!("{key}:{on}\n"));
+                    } else if let Some(number) = value.as_f64() {
                         match key.as_str() {
                             "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
                             _ => text.push_str(&format!("{key}:{number}\n")),
@@ -1668,7 +1685,7 @@ impl Shots {
             frame.wheel = self.events[self.next_event - 1].wheel;
             frame.dropped = std::mem::take(&mut self.events[self.next_event - 1].dropped);
             let centered = self.events[self.next_event - 1].centered;
-            let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            let middle = window().0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
                 if self.window_opened {
                     // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
@@ -1750,6 +1767,7 @@ impl Shots {
             self.begin_pending = false;
             frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
             frame.reload = self.steps.get(self.step).is_some_and(|step| step.reload);
+            frame.download = self.steps.get(self.step).and_then(|step| step.download);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;

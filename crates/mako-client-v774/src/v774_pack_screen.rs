@@ -310,6 +310,8 @@ pub struct PackScreen {
     /// The question's message as the last draw wrapped it, for the button row.
     lines: std::cell::Cell<usize>,
     folder: PathBuf,
+    /// A dropped pack could not be copied and nothing has said so yet.
+    copy_failed: bool,
     started_with: Vec<String>,
     /// What the search box holds: only packs whose name or description contains it are listed.
     query: String,
@@ -483,6 +485,7 @@ impl PackScreen {
             dialog: None,
             lines: std::cell::Cell::new(1),
             folder: dir.resource_pack_dir(),
+            copy_failed: false,
             started_with,
             query: String::new(),
             default_icon: read("pack.png"),
@@ -548,6 +551,11 @@ impl PackScreen {
         self.dialog.take().is_some()
     }
 
+    /// The folder to name, once, after a dropped pack could not be copied into it.
+    pub fn take_copy_failure(&mut self) -> Option<String> {
+        std::mem::take(&mut self.copy_failed).then(|| self.folder.display().to_string())
+    }
+
     /// A file dropped on the window; the files of one drop arrive one by one.
     pub fn dropped(&mut self, path: PathBuf) {
         match &mut self.dialog {
@@ -575,13 +583,17 @@ impl PackScreen {
                 continue;
             };
             let target = self.folder.join(name);
+            // The real screen says so in a toast when a pack of that name is there already
+            // (run 51052633005, `copyfail`).
             if target.exists() {
                 log::warn!("resource pack {} is in the folder already", pack.name);
+                self.copy_failed = true;
                 continue;
             }
             let mut files = 0;
             if let Err(error) = copy_pack(path, &target, 0, &mut files) {
                 log::warn!("cannot copy the resource pack {}: {error}", pack.name);
+                self.copy_failed = true;
                 continue;
             }
             self.available.push(Entry::folder(&pack));
@@ -623,6 +635,8 @@ impl PackScreen {
             return None;
         }
         let view = Self::bottom(size) - 49.0;
+        // The shown part's share of the track, at least 32 and at most 8 short of it (runs
+        // 51050048165, `wheel`, and 51052633005, `barely`).
         let height = (view * view / (view + most))
             .floor()
             .clamp(32.0, view - 8.0);
@@ -1039,9 +1053,11 @@ impl Dialog {
         let lines = lines as f32;
         let centre = (size.0 / 2.0).floor();
         if matches!(self, Self::Rejected(_)) {
-            let y = (90.0 + lines * LINE_H + 12.0)
-                .max((size.1 / 6.0).floor() + 96.0)
-                .min(size.1 - 24.0);
+            // Back is a sixth of the height and 96 more from the top (run 51052633005, at 240
+            // and 360 high). A list of names long enough to reach it pushes it down.
+            let y = ((size.1 / 6.0).floor() + 96.0)
+                .max(90.0 + lines * LINE_H + 8.0)
+                .min(size.1 - BUTTON_H - 2.0);
             return Layout {
                 title: (70.0, title),
                 message: 90.0,
@@ -1154,6 +1170,7 @@ mod tests {
             dialog: None,
             lines: std::cell::Cell::new(1),
             folder: PathBuf::new(),
+            copy_failed: false,
             started_with: selected.iter().map(|name| (*name).to_string()).collect(),
             query: String::new(),
             default_icon: None,
@@ -1299,6 +1316,13 @@ mod tests {
         assert_eq!(layout.buttons[0].0.y, 136.0);
         assert!(screen.escape());
         assert!(!screen.escape());
+        assert_eq!(screen.take_copy_failure(), None);
+        // The same pack again: it is there already.
+        screen.dropped(from.join("Folder pack"));
+        let yes = screen.dialog.as_ref().unwrap().layout(SIZE, 1).buttons[0].0;
+        screen.press((yes.x + 1.0, yes.y + 1.0), SIZE);
+        assert!(screen.take_copy_failure().is_some());
+        assert_eq!(screen.take_copy_failure(), None);
     }
 
     #[test]

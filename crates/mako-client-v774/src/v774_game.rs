@@ -101,7 +101,7 @@ use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
-use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
+use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
@@ -1925,7 +1925,7 @@ impl Game {
             .unwrap_or((1280, 720));
         #[cfg(feature = "dev")]
         let (width, height) = if self.shots.is_some() {
-            crate::v774_shots::WINDOW
+            crate::v774_shots::window()
         } else {
             (width, height)
         };
@@ -4627,7 +4627,13 @@ impl Game {
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
                 sky.max(self.world.block_light(x, y, z).unwrap_or(0))
             };
-            self.vignette = vignette_next(self.vignette, eye_light, dt);
+            // The picture harness shoots seconds after joining, when the vignette of the join would
+            // still darken the corners; the real client's frames are taken long after it has faded.
+            #[cfg(feature = "dev")]
+            let faded = if self.shots.is_some() { 60.0 } else { dt };
+            #[cfg(not(feature = "dev"))]
+            let faded = dt;
+            self.vignette = vignette_next(self.vignette, eye_light, faded);
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
@@ -5618,8 +5624,14 @@ impl Game {
                 if !moved(mako_mods::SCOREBOARD) {
                     hud.sidebar.draw(ui, self.ui_style.board, board_place);
                 }
-                if let Some(snapshot) = &debug_snapshot {
-                    self.debug.draw(ui, snapshot);
+            }
+            // Titles and the closed chat lie under every screen; a sleeper's chat lies over
+            // the darkness, so it is drawn further down.
+            let chat_over = self.chat.is_open() || self.local.sleeping();
+            if !self.hud_hidden {
+                self.titles.draw(ui);
+                if !chat_over {
+                    self.chat.draw(ui, now, (0.0, 0.0));
                 }
             }
             if let Some(creative) = &self.creative {
@@ -5859,10 +5871,7 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
-            if !self.hud_hidden {
-                self.titles.draw(ui);
-            }
-            if !self.hud_hidden || self.chat.is_open() {
+            if chat_over && (!self.hud_hidden || self.chat.is_open()) {
                 self.chat.draw(ui, now, chat_cursor);
                 if let Some(events) = self.chat.hovered_item()
                     && let Some(hover) = &events.hover
@@ -5937,6 +5946,12 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
+            }
+            // The debug screen's text lies over the screens (real recording).
+            if !self.hud_hidden
+                && let Some(snapshot) = &debug_snapshot
+            {
+                self.debug.draw(ui, snapshot);
             }
             let panorama = self
                 .loading
@@ -6370,11 +6385,89 @@ impl Game {
         self.pack_effects(effects);
     }
 
+    /// The toast for a dropped pack the pack screen could not copy.
+    fn say_copy_failure(&mut self) {
+        let Some(folder) = self
+            .pack_screen
+            .as_mut()
+            .and_then(PackScreen::take_copy_failure)
+        else {
+            return;
+        };
+        let title = self
+            .assets
+            .language
+            .get("pack.copyFailure")
+            .map_or("Failed to copy packs", String::as_str)
+            .to_owned();
+        self.advancements.toasts.failure(title, folder);
+    }
+
+    fn show_download(&mut self, (note, over): (DownloadNote, bool)) {
+        let text = |key: &str, english: &str, values: [String; 2]| {
+            let mut text = self
+                .assets
+                .language
+                .get(key)
+                .map_or(english, String::as_str)
+                .to_owned();
+            for value in values {
+                text = text.replacen("%s", &value, 1);
+            }
+            text.replace("%%", "%")
+        };
+        let title = |index: usize, count: usize| {
+            let values = [index.to_string(), count.to_string()];
+            text(
+                "download.pack.title",
+                "Downloading resource pack %s/%s",
+                values,
+            )
+        };
+        let (title, message) = match note {
+            DownloadNote::Title { index, count } => (title(index, count), None),
+            DownloadNote::Percent {
+                index,
+                count,
+                percent,
+            } => {
+                let message = text(
+                    "download.pack.progress.percent",
+                    "Progress: %s%%",
+                    [percent.to_string(), String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Bytes {
+                index,
+                count,
+                bytes,
+            } => {
+                let size = size_text(bytes);
+                let message = text(
+                    "download.pack.progress.bytes",
+                    "Progress: %s (total size unknown)",
+                    [size, String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Failed { failed, count } => {
+                let values = [failed.to_string(), count.to_string()];
+                let english = "%s out of %s pack(s) failed to download";
+                (text("download.pack.failed", english, values), None)
+            }
+        };
+        self.advancements.toasts.download(title, message, over);
+    }
+
     /// Steps of the server pack flow that finished off the main thread.
     fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_reload();
         let effects = self.server_packs.poll();
         self.pack_effects(effects);
+        if let Some(note) = self.server_packs.download_note() {
+            self.show_download(note);
+        }
         if let Some(reason) = self.pack_disconnect.take() {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
@@ -7162,6 +7255,7 @@ impl Game {
                 }
             }
         }
+        self.say_copy_failure();
         if self.worlds.is_some() {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             for &(x, y) in &frame.clicks {
@@ -7233,7 +7327,7 @@ impl Game {
         }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         for (x, y) in frame.panel_clicks {
@@ -7245,7 +7339,7 @@ impl Game {
             self.cursor = ((left + x) * scale, (top + y) * scale);
             self.inventory_click(MouseButton::Left);
             self.inventory_release(MouseButton::Left);
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         for (x, y, right) in frame.container_clicks {
@@ -7257,7 +7351,7 @@ impl Game {
                 MouseButton::Left
             });
             self.containers.release();
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         for (x, y) in frame.clicks {
@@ -7297,11 +7391,25 @@ impl Game {
                 self.death_click(cursor, size, event_loop);
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         if frame.reload {
             self.reload_packs();
+        }
+        if let Some(percent) = frame.download {
+            let note = match u64::try_from(percent) {
+                Ok(percent) => DownloadNote::Percent {
+                    index: 1,
+                    count: 1,
+                    percent,
+                },
+                Err(_) => DownloadNote::Failed {
+                    failed: 1,
+                    count: 1,
+                },
+            };
+            self.show_download((note, false));
         }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);
@@ -7463,7 +7571,12 @@ impl Game {
     ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
         // Packs the server pushed while connecting, or a changed pack list, since the assets
         // were built.
-        if self.assets.stamp != v774_packs::Stamp::now(&self.options)
+        let stale = self.assets.stamp != v774_packs::Stamp::now(&self.options);
+        // A pack the server pushed while connecting comes in as the real client brings it in:
+        // by a reload under the overlay.
+        let server_pack = stale && !self.server_packs.stack().is_empty();
+        if stale
+            && !server_pack
             && let Err(error) = self.rebuild_assets()
         {
             log::warn!("the resource packs are not applied: {error:#}");
@@ -7479,6 +7592,9 @@ impl Game {
         self.install(&mut renderer);
         self.last_frame = Instant::now();
         self.gfx = Some(Gfx { window, renderer });
+        if server_pack {
+            self.reload_packs();
+        }
         Ok(())
     }
 
@@ -7848,7 +7964,7 @@ impl Game {
             }
         }
         self.worlds = Some(WorldScreen::new(saves));
-        let (width, height) = crate::v774_shots::WINDOW;
+        let (width, height) = crate::v774_shots::window();
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
 
@@ -7873,7 +7989,7 @@ impl Game {
                 menu.show(page);
             }
             self.set_grab(false);
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
@@ -7883,7 +7999,7 @@ impl Game {
         }
         if menu == "advancements" {
             self.open_advancements(false);
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
@@ -7900,7 +8016,7 @@ impl Game {
                 }
                 self.pack_screen = Some(screen);
             }
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
@@ -7913,7 +8029,7 @@ impl Game {
             .set_singleplayer(!connected && !self.server_screens.has_links());
         self.pause
             .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
-        let (width, height) = crate::v774_shots::WINDOW;
+        let (width, height) = crate::v774_shots::window();
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
 
@@ -8536,6 +8652,7 @@ impl ApplicationHandler for Game {
                                 }
                                 PackAction::None => {}
                             }
+                            self.say_copy_failure();
                         }
                     } else if button == MouseButton::Left
                         && let Some(screen) = &mut self.pack_screen
@@ -9072,6 +9189,17 @@ fn spectate_request(op_level: i8, mode: i8, before: i8) -> Option<(i32, i8)> {
     } else {
         (i32::from(GAME_MODE_SPECTATOR), mode)
     })
+}
+
+/// A download's size as the real toast writes it: units of 1024, `KB` below one `MB` (run
+/// 51050072890, `toast_nolength`: "366.5 KB", "916.2 KB", "1.3 MB").
+fn size_text(bytes: u64) -> String {
+    const MEGA: u64 = 1024 * 1024;
+    if bytes < MEGA {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / MEGA as f64)
+    }
 }
 
 #[cfg(test)]

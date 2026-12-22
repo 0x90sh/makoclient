@@ -222,6 +222,7 @@ final class PackSession {
 				case "scroll_field" -> setScrollField(mc.screen, ((Number) step.get("value")).doubleValue());
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
+				case "burst" -> burst(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
 				case "state" -> playerState(mc, (String) step.get("name"));
 				case "language" -> setLanguage(mc, (String) step.get("code"));
@@ -273,13 +274,22 @@ final class PackSession {
 		Files.createDirectories(folder);
 		File[] old = folder.toFile().listFiles();
 		for (File file : old == null ? new File[0] : old) {
-			if (file.isFile()) {
-				Files.delete(file.toPath());
+			try (var paths = Files.walk(file.toPath())) {
+				for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+					Files.delete(path);
+				}
 			}
 		}
 		File[] packs = fixtures(from).toFile().listFiles();
 		for (File pack : packs == null ? new File[0] : packs) {
-			Files.copy(pack.toPath(), folder.resolve(pack.getName()));
+			try (var paths = Files.walk(pack.toPath())) {
+				for (Path path : paths.toList()) {
+					Path to = folder.resolve(pack.getName()).resolve(pack.toPath().relativize(path).toString());
+					if (!Files.isDirectory(to)) {
+						Files.copy(path, to);
+					}
+				}
+			}
 		}
 	}
 
@@ -513,6 +523,20 @@ final class PackSession {
 		shotAge = 0;
 		Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), message -> { });
 		log("screenshot " + name);
+	}
+
+	/** A frame that may follow the last one by a single tick: each is written into a folder of its own. */
+	private static void burst(Minecraft mc, String name) throws IOException {
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("scenario", scenarios.get(index).get("name"));
+		entry.put("label", name);
+		entry.put("levelTicks", levelTicks);
+		entry.put("millis", System.currentTimeMillis());
+		entry.put("overlay", mc.getOverlay() == null ? "none" : mc.getOverlay().getClass().getSimpleName());
+		RESULTS.add(entry);
+		File dir = new File(new File(System.getProperty("mako.oracle.out", "."), "burst"), name);
+		Files.createDirectories(dir.toPath());
+		Screenshot.grab(dir, mc.getMainRenderTarget(), message -> { });
 	}
 
 	/** Moves the file the game wrote (on another thread, under a timestamp name) into the output folder. */
