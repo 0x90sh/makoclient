@@ -19,10 +19,13 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
+use crate::chat::Span;
 use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
+use crate::font::Format;
 use crate::game_options::{ChatVisibility, GameOptions};
 use crate::text_field;
+use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 
 const MAX_DEPTH: usize = 32;
@@ -652,7 +655,33 @@ struct Line {
 
 struct ActionBar {
     spans: Vec<FlatSpan>,
+    /// The same line as the Action bar mod's widget draws it.
+    widget: Vec<Span>,
     at: Instant,
+}
+
+impl ActionBar {
+    fn new(spans: Vec<FlatSpan>, at: Instant) -> Self {
+        let widget = spans
+            .iter()
+            .map(|span| Span {
+                text: span.text.clone(),
+                color: rgb(span.color),
+                format: Format {
+                    bold: span.bold,
+                    ..Format::default()
+                },
+            })
+            .collect();
+        Self { spans, widget, at }
+    }
+
+    fn alpha(&self, now: Instant) -> Option<f32> {
+        let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(self.at));
+        let alpha = (left.as_secs_f32() / ACTION_BAR_FADE.as_secs_f32()).min(1.0);
+        // Below 8/255 the real client skips the text.
+        (alpha * 255.0 > 8.0).then_some(alpha)
+    }
 }
 
 struct Completion {
@@ -908,6 +937,8 @@ pub struct ChatOverlay {
     prompt: Option<LinkPrompt>,
     /// The line left in the box when the chat was closed with Escape.
     draft: String,
+    /// The Action bar mod draws the line, at the player's place.
+    action_bar_moved: bool,
 }
 
 impl ChatOverlay {
@@ -934,6 +965,7 @@ impl ChatOverlay {
             hover_layout: None,
             prompt: None,
             draft: String::new(),
+            action_bar_moved: false,
         }
     }
 
@@ -1036,7 +1068,7 @@ impl ChatOverlay {
             return;
         }
         if action_bar {
-            self.action_bar = Some(ActionBar { spans, at: now });
+            self.action_bar = Some(ActionBar::new(spans, now));
         } else {
             self.push_now(spans, true, now);
         }
@@ -1139,10 +1171,23 @@ impl ChatOverlay {
         self.push_delayed(spans, None, true, now);
     }
 
+    pub fn set_action_bar_moved(&mut self, moved: bool) {
+        self.action_bar_moved = moved;
+    }
+
+    /// The action bar line still showing, for the Action bar mod's widget.
+    pub fn action_line(&self, now: Instant) -> Option<ActionLine<'_>> {
+        let bar = self.action_bar.as_ref()?;
+        Some(ActionLine {
+            spans: &bar.widget,
+            alpha: bar.alpha(now)?,
+        })
+    }
+
     pub fn set_action_bar(&mut self, text: &Nbt, now: Instant) {
         let spans = flatten(text, &self.lang);
         if !spans.is_empty() {
-            self.action_bar = Some(ActionBar { spans, at: now });
+            self.action_bar = Some(ActionBar::new(spans, now));
         }
     }
 
@@ -1530,13 +1575,9 @@ impl ChatOverlay {
             ui.scale_since(first_vertex, (-centre, centre), (scale, scale));
         }
         self.hover = hovered;
-        let bar_alpha = self.action_bar.as_ref().map_or(0.0, |bar| {
-            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
-            (left.as_secs_f32() / ACTION_BAR_FADE.as_secs_f32()).min(1.0)
-        });
-        // Below 8/255 the real client skips the text.
         if let Some(bar) = &self.action_bar
-            && bar_alpha * 255.0 > 8.0
+            && !self.action_bar_moved
+            && let Some(bar_alpha) = bar.alpha(now)
         {
             let total = spans_width(ui, &bar.spans);
             let mut pen = ((width - total) / 2.0).max(0.0);
@@ -2372,6 +2413,20 @@ mod tests {
         let outcome = press(&mut overlay, KeyCode::Tab);
         assert_eq!(outcome.send, None);
         assert!(!outcome.closed);
+    }
+
+    #[test]
+    fn the_action_bar_mod_takes_the_line_from_the_chat() {
+        let now = Instant::now();
+        let mut overlay = open_overlay();
+        overlay.system(
+            &compound(vec![("text", text("hi")), ("color", text("red"))]),
+            true,
+            now,
+        );
+        let line = overlay.action_line(now).unwrap();
+        assert_eq!((line.spans[0].text.as_str(), line.alpha), ("hi", 1.0));
+        assert!(overlay.action_line(now + ACTION_BAR_SHOW).is_none());
     }
 
     #[test]
