@@ -5,7 +5,7 @@
 //! ones the real client sends. The route format is the one of the 1.8.9 bot
 //! (`bot::route`); `chat` lines starting with `/` are sent as commands.
 
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -27,6 +27,7 @@ const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
 const SENSITIVITY: f32 = 0.5;
 const ENTITY_PLAYER: &str = "minecraft:player";
 const TARGET_BODY_HEIGHT: f64 = 1.0;
+const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
 
 struct Data {
     registry: BlockRegistry,
@@ -93,6 +94,24 @@ struct Bot {
 }
 
 impl Bot {
+    fn new(name: String) -> Self {
+        Self {
+            world: World::new(Dimension::OVERWORLD),
+            local: LocalPlayer::new(),
+            outgoing: Vec::new(),
+            name,
+            attack_down: false,
+            use_down: false,
+            ready_ticks: 0,
+            chunks: 0,
+            terrain_wait: None,
+            trace: false,
+            steering: false,
+            ride_ticks: 0,
+            ultrawarm: false,
+        }
+    }
+
     fn log_vehicle(&self, id: i32, what: &str) {
         if !self.trace {
             return;
@@ -333,26 +352,41 @@ impl Bot {
     }
 }
 
+fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
+    match message {
+        NetMessage::Event(event) => bot.apply(*event),
+        NetMessage::Dimension(dimension) => bot.world.reset(dimension),
+        NetMessage::Ultrawarm(flag) => bot.ultrawarm = flag,
+        NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
+        NetMessage::DimensionType(_) | NetMessage::ChatTypes(_) => {}
+        NetMessage::Registries(lookups) => {
+            bot.world.registries = *lookups;
+            // Only the local player's mount lookup gets the names: the rest of the bot keeps
+            // treating unnamed entities as before (Grim runs stay as they were).
+            bot.local
+                .set_entity_names(crate::v774_game::report_entity_types());
+        }
+        NetMessage::Closed(reason) => bail!("the 1.21.11 connection ended: {reason}"),
+    }
+    Ok(())
+}
+
 fn drain(rx: &Receiver<NetMessage>, bot: &mut Bot) -> Result<()> {
     loop {
         match rx.try_recv() {
-            Ok(NetMessage::Event(event)) => bot.apply(*event),
-            Ok(NetMessage::Dimension(dimension)) => bot.world.reset(dimension),
-            Ok(NetMessage::Ultrawarm(flag)) => bot.ultrawarm = flag,
-            Ok(NetMessage::SkyLight(flag)) => bot.world.set_has_sky_light(flag),
-            Ok(NetMessage::DimensionType(_)) => {}
-            Ok(NetMessage::Registries(lookups)) => {
-                bot.world.registries = *lookups;
-                // Only the local player's mount lookup gets the names: the rest of the bot keeps
-                // treating unnamed entities as before (Grim runs stay as they were).
-                bot.local
-                    .set_entity_names(crate::v774_game::report_entity_types());
-            }
-            Ok(NetMessage::ChatTypes(_)) => {}
-            Ok(NetMessage::Closed(reason)) => bail!("the 1.21.11 connection ended: {reason}"),
+            Ok(message) => receive(bot, message)?,
             Err(TryRecvError::Empty) => return Ok(()),
-            Err(TryRecvError::Disconnected) => bail!("the 1.21.11 connection was lost"),
+            Err(TryRecvError::Disconnected) => bail!(CONNECTION_LOST),
         }
+    }
+}
+
+/// Waits for one message and applies it, or returns once `wait` is over.
+fn receive_within(rx: &Receiver<NetMessage>, bot: &mut Bot, wait: Duration) -> Result<()> {
+    match rx.recv_timeout(wait) {
+        Ok(message) => receive(bot, message),
+        Err(RecvTimeoutError::Timeout) => Ok(()),
+        Err(RecvTimeoutError::Disconnected) => bail!(CONNECTION_LOST),
     }
 }
 
@@ -365,21 +399,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
 
-    let mut bot = Bot {
-        world: World::new(Dimension::OVERWORLD),
-        local: LocalPlayer::new(),
-        outgoing: Vec::new(),
-        name: target.name.clone(),
-        attack_down: false,
-        use_down: false,
-        ready_ticks: 0,
-        chunks: 0,
-        terrain_wait: None,
-        trace: false,
-        steering: false,
-        ride_ticks: 0,
-        ultrawarm: false,
-    };
+    let mut bot = Bot::new(target.name.clone());
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -400,7 +420,10 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         }
         let now = Instant::now();
         if now < next_tick {
-            std::thread::sleep((next_tick - now).min(Duration::from_millis(5)));
+            if let Err(error) = receive_within(&rx, &mut bot, next_tick - now) {
+                result = Err(error);
+                break;
+            }
             continue;
         }
         next_tick += TICK;
@@ -588,4 +611,27 @@ fn run_tick(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waiting_ends_at_a_message_at_the_timeout_and_on_a_lost_connection() {
+        let (tx, rx) = mpsc::channel();
+        let mut bot = Bot::new("Bot".into());
+        tx.send(NetMessage::Ultrawarm(true)).unwrap();
+        let start = Instant::now();
+        receive_within(&rx, &mut bot, Duration::from_secs(30)).unwrap();
+        assert!(bot.ultrawarm);
+        assert!(start.elapsed() < Duration::from_secs(10));
+
+        let start = Instant::now();
+        receive_within(&rx, &mut bot, Duration::from_millis(20)).unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(20));
+
+        drop(tx);
+        assert!(receive_within(&rx, &mut bot, Duration::from_secs(30)).is_err());
+    }
 }
