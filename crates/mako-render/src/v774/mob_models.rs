@@ -459,7 +459,7 @@ const COW_HEAD: [Cube; 4] = [
     c([0.0, 0.0], [-4.0, -4.0, -6.0], [8.0, 8.0, 6.0]),
     c([22.0, 0.0], [-5.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
     c([22.0, 0.0], [4.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
-    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 1.0]),
+    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 2.0]),
 ];
 const COW_BODY: [Cube; 2] = [
     c([18.0, 4.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]),
@@ -672,6 +672,9 @@ static PLAYER_PARTS: [MobPart; 9] = [
 const CAPE_REST: f32 = 0.1;
 /// How much further down its back a crouching wearer's wings sit, in model pixels.
 const WING_SNEAK_DROP: f32 = 3.0;
+/// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
+/// 51038635567, `hold_side`), where any other item's arm is at 18.
+const SPEAR_ARM: f32 = FRAC_PI_4;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
 /// The wings of a glider in level flight: 20 degrees back and straight out.
@@ -1168,7 +1171,13 @@ pub(crate) fn push_cube(
         let corners = face
             .corners
             .map(|corner| m.transform_point3(corner * PIXEL));
-        let [u0, v0, u1, v1] = face.uv;
+        let [u0, mut v0, u1, mut v1] = face.uv;
+        // A box's underside runs the same way up as its top: the cow's net has a pink row in
+        // the underside's square next to the udder, and the real client shows it there
+        // (`1.21.11-shots-crystal/53_cow_top`).
+        if face.normal == Vec3::Y {
+            std::mem::swap(&mut v0, &mut v1);
+        }
         out.push(MobQuad {
             corners,
             uvs: [
@@ -1292,6 +1301,8 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
+    /// The item in the right or left hand is a spear: a player holds that arm further out.
+    pub spear: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
     /// aim the bow.
     pub aggressive: bool,
@@ -1345,6 +1356,7 @@ impl Default for MobPose {
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
+            spear: [false; 2],
             sneaking: false,
             riding: false,
             swim: 0.0,
@@ -1493,8 +1505,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     "left_arm" => Some(1),
                     _ => None,
                 };
-                if side.is_some_and(|side| pose.holding[side]) {
-                    a.x = a.x * 0.5 - PI / 10.0;
+                if let Some(side) = side.filter(|&side| pose.holding[side]) {
+                    let raise = if player && pose.spear[side] {
+                        SPEAR_ARM
+                    } else {
+                        PI / 10.0
+                    };
+                    a.x = a.x * 0.5 - raise;
                 }
                 if (player || piglin)
                     && let Some(side) = side
@@ -2779,6 +2796,25 @@ mod tests {
     }
 
     #[test]
+    fn a_player_holds_a_spear_further_forward_than_another_item() {
+        let model = mob_model("minecraft:player").unwrap();
+        let hand = model.part_index("right_arm").unwrap();
+        let forward = |spear| {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                holding: [true, false],
+                spear: [spear, false],
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            mats[hand].transform_vector3(Vec3::Y).normalize()
+        };
+        let apart = forward(true).angle_between(forward(false));
+        assert!((apart - (SPEAR_ARM - PI / 10.0)).abs() < 1e-3, "{apart}");
+    }
+
+    #[test]
     fn a_skeleton_swings_its_free_arm() {
         let model = mob_model("minecraft:skeleton").unwrap();
         let arm_x = |swing: f32| {
@@ -3671,7 +3707,8 @@ mod tests {
     fn cow_muzzle_and_udder() {
         let m = mob_model("minecraft:cow").unwrap();
         let head = &m.parts[0];
-        assert_eq!(head.cubes[3].size, [6.0, 3.0, 1.0]);
+        // The net in the texture is 16 texels wide: twice the width of 6 and twice the depth.
+        assert_eq!(head.cubes[3].size, [6.0, 3.0, 2.0]);
         assert_eq!(head.cubes[3].uv, [0.0, 32.0]);
         let body = &m.parts[1];
         assert_eq!(body.cubes[0].size, [12.0, 18.0, 10.0]);
