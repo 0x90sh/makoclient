@@ -209,7 +209,7 @@ impl Launcher {
             return Ok(());
         };
         let before = self.preferences.clone();
-        let recovery = self.preferences.record_session(ended.failed);
+        let recovery = self.preferences.record_exit(ended.failed, ended.exit_code);
         if recovery.safe_mode {
             let mut warning = String::from(
                 "The game crashed twice in a row, so Mako is in safe mode. All mods are off and graphics are on default settings. Nothing was deleted.",
