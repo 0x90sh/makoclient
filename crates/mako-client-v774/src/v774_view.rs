@@ -242,6 +242,15 @@ fn thin_shape(
         _ if short.ends_with("_candle") && prop(info, "candles") == Some("4") => {
             px(out, at, [5.0, 0.0, 5.0], [11.0, 6.0, 10.0]);
         }
+        // The rim, the funnel and, pointing down, the spout (a side spout is above the funnel's foot).
+        "hopper" => {
+            px(out, at, [0.0, 10.0, 0.0], [16.0, 16.0, 16.0]);
+            px(out, at, [4.0, 4.0, 4.0], [12.0, 10.0, 12.0]);
+            if prop(info, "facing") == Some("down") {
+                px(out, at, [6.0, 0.0, 6.0], [10.0, 4.0, 10.0]);
+            }
+        }
+        "campfire" | "soul_campfire" => px(out, at, [0.0, 0.0, 0.0], [16.0, 7.0, 16.0]),
         "daylight_detector" => px(out, at, [0.0, 0.0, 0.0], [16.0, 6.0, 16.0]),
         "conduit" => px(out, at, [5.0, 5.0, 5.0], [11.0, 11.0, 11.0]),
         "dragon_egg" | "decorated_pot" | "cactus" => {
