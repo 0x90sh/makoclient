@@ -16,6 +16,8 @@ use mako_world_v774::registry::BlockRegistry;
 use crate::v774_effects::Effects;
 use crate::v774_more_particles;
 
+use mako_world_v774::position::block_offset;
+
 const SHORT: i32 = 16;
 const LONG: i32 = 32;
 const DRAWS: usize = 667;
@@ -938,13 +940,13 @@ impl Ambient {
             Liquid::None | Liquid::FlowingWater => (ID_DRIPSTONE_WATER, 0.02),
         };
         if effects.roll(chance) {
-            // The drop hangs at the tip, which sits a little off the middle, the same each time.
-            let hx = hash01(at[0], at[1], at[2]);
-            let hz = hash01(at[2], at[1], at[0]);
+            // The drop hangs at the tip, which is shifted sideways like the block's model
+            // (real client, `1.21.11-block-probe` for the shift).
+            let offset = block_offset("pointed_dripstone", at[0], at[2]);
             let pos = [
-                f64::from(at[0]) + 0.38 + 0.24 * hx,
+                f64::from(at[0]) + 0.5 + offset[0],
                 f64::from(at[1]) + 0.25,
-                f64::from(at[2]) + 0.38 + 0.24 * hz,
+                f64::from(at[2]) + 0.5 + offset[2],
             ];
             effects.spawn_id(id, pos, [0.0; 3]);
         }
@@ -1112,17 +1114,6 @@ fn portal(effects: &mut Effects, at: [i32; 3], thin_is_x: bool) {
     pos[axis] = f64::from(at[axis]) + 0.5 + 0.25 * sign;
     velocity[axis] = effects.unit() * 2.0 * sign;
     effects.spawn_id(ID_PORTAL, pos, velocity);
-}
-
-/// A fixed number in 0..1 from a block position.
-fn hash01(a: i32, b: i32, c: i32) -> f64 {
-    let mut h = (a as u32).wrapping_mul(0x9E37_79B1)
-        ^ (b as u32).wrapping_mul(0x85EB_CA77)
-        ^ (c as u32).wrapping_mul(0xC2B2_AE3D);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    f64::from(h & 0xFFFF) / 65536.0
 }
 
 /// Whether `time` of day (ticks) is night for the firefly bush.

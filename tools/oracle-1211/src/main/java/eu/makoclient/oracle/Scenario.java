@@ -33,6 +33,8 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
+	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
 	@SerializedName("hide_parts")
 	List<String> hideParts = new ArrayList<>();
@@ -71,6 +73,8 @@ final class Scenario {
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
+	@SerializedName("dump_sound_devices")
+	boolean dumpSoundDevices;
 	@SerializedName("dump_sound_catalog")
 	boolean dumpSoundCatalog;
 	/** Writes `particle-types.json`: the particle type registry with network ids. */
@@ -118,6 +122,9 @@ final class Scenario {
 	/** The FOV Effects option, 1 unless the scenario says otherwise. */
 	@SerializedName("fov_effects")
 	Double fovEffects;
+	/** The Glint Speed option, 0.5 unless the scenario says otherwise. */
+	@SerializedName("glint_speed")
+	Double glintSpeed;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -236,6 +243,8 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A potion's type (minecraft:swiftness). */
+		String potion;
 		/** A bundle's contents. */
 		List<Stack> bundle;
 	}
@@ -349,6 +358,12 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
+		@SerializedName("client_waypoint")
+		List<String> clientWaypoint = new ArrayList<>();
+		/** Set Experience packet bodies (hex), handled the same way. */
+		@SerializedName("client_experience")
+		List<String> clientExperience = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
@@ -444,6 +459,8 @@ final class Scenario {
 
 	static final class Ui {
 		String open;
+		/** New window size in pixels, as a player dragging the window's corner. */
+		int[] window;
 		List<WorldFixture> worlds;
 		String close;
 		String mouse;
@@ -556,10 +573,14 @@ final class Scenario {
 		String screenshot;
 		/** Presses the perspective key (F5) this many times on the first tick of this step. */
 		int f5;
+		/** Presses F1 (hide the HUD) on the first tick of this step. */
+		boolean f1;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
+		double[] mouse;
 	}
 
 	void validate(String file) {
