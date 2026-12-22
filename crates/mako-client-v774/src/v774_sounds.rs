@@ -309,6 +309,11 @@ impl Sounds {
         });
     }
 
+    /// An interface sound, heard everywhere at the UI volume.
+    pub fn play_ui(&self, event: &str) {
+        self.play_event(event, None, self.ui, 1.0, Category::Master);
+    }
+
     pub fn play_record(&self, event: &str, at: [i32; 3]) {
         self.audio.play_record(event, at);
     }

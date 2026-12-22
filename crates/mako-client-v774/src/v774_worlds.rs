@@ -356,7 +356,7 @@ impl WorldScreen {
     }
 
     /// Keyboard on the world screen; `text` is what the key typed.
-    pub fn key(&mut self, code: KeyCode, text: Option<&str>) -> WorldAction {
+    pub fn key(&mut self, code: KeyCode, text: Option<&str>, height: f32) -> WorldAction {
         match &mut self.page {
             Page::Create { name, .. } => match code {
                 KeyCode::Backspace => {
@@ -371,8 +371,8 @@ impl WorldScreen {
             Page::Delete if code == KeyCode::Escape => return self.click(Button::Cancel),
             Page::List => match code {
                 KeyCode::Escape => return WorldAction::Quit,
-                KeyCode::ArrowUp => self.step(-1),
-                KeyCode::ArrowDown => self.step(1),
+                KeyCode::ArrowUp => self.step(-1, height),
+                KeyCode::ArrowDown => self.step(1, height),
                 KeyCode::Enter | KeyCode::NumpadEnter => {
                     if let Some(folder) = self.selected_folder() {
                         return WorldAction::Play(folder);
@@ -404,7 +404,7 @@ impl WorldScreen {
     }
 
     /// The arrow keys move through the worlds the search leaves.
-    fn step(&mut self, by: isize) {
+    fn step(&mut self, by: isize, height: f32) {
         let shown: Vec<usize> = self.shown().map(|(index, _)| index).collect();
         let Some(last) = shown.len().checked_sub(1) else {
             return;
@@ -415,7 +415,12 @@ impl WorldScreen {
         let next = at.map_or(0, |at| at.saturating_add_signed(by).min(last));
         self.selected = Some(shown[next]);
         self.searching = false;
-        self.scroll = self.scroll.min(next as f32 * ENTRY_H);
+        // The whole entry stays in the list, going up and going down.
+        let top = next as f32 * ENTRY_H;
+        let view = height - LIST_FOOT - LIST_TOP;
+        self.scroll = self
+            .scroll
+            .clamp((top + ENTRY_H + 4.0 - view).min(top), top);
     }
 
     /// Half an entry a notch.
@@ -785,12 +790,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
         for _ in 0.."New World".len() {
-            screen.key(KeyCode::Backspace, None);
+            screen.key(KeyCode::Backspace, None, SIZE.1);
         }
-        screen.key(KeyCode::KeyA, Some("Base"));
+        screen.key(KeyCode::KeyA, Some("Base"), SIZE.1);
         screen.press(centre_of(&screen, Button::Mode), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
-        let action = screen.key(KeyCode::Enter, None);
+        let action = screen.key(KeyCode::Enter, None, SIZE.1);
         assert!(matches!(action, WorldAction::Play(_)));
         let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
         let meta = worlds[0].meta.as_ref().unwrap();
@@ -810,7 +815,7 @@ mod tests {
         assert_eq!(screen.page, Page::List);
         // Nothing is picked until a world is.
         assert!(!screen.enabled(Button::Play) && !screen.enabled(Button::Delete));
-        screen.key(KeyCode::ArrowDown, None);
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
         assert_eq!(
             screen.press(centre_of(&screen, Button::Play), SIZE),
             WorldAction::Play(folder)
@@ -831,13 +836,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
         for _ in 0..20 {
-            screen.key(KeyCode::Backspace, None);
+            screen.key(KeyCode::Backspace, None, SIZE.1);
         }
         assert_eq!(
             screen.press(centre_of(&screen, Button::Confirm), SIZE),
             WorldAction::None
         );
-        assert_eq!(screen.key(KeyCode::Enter, None), WorldAction::None);
+        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
     }
 
     #[test]
@@ -850,16 +855,42 @@ mod tests {
                 .unwrap();
         }
         let mut screen = screen(dir.path());
-        screen.key(KeyCode::KeyB, Some("bet"));
+        screen.key(KeyCode::KeyB, Some("bet"), SIZE.1);
         assert_eq!(screen.shown().count(), 1);
         let row = screen.entry_rect(SIZE.0, 0);
         screen.press((row.x + 100.0, row.y + 5.0), SIZE);
-        screen.key(KeyCode::KeyZ, Some("z"));
+        screen.key(KeyCode::KeyZ, Some("z"), SIZE.1);
         assert_eq!(screen.shown().count(), 1);
         let picture = icon_rect(screen.entry_rect(SIZE.0, 0));
         assert!(matches!(
             screen.press((picture.x + 5.0, picture.y + 5.0), SIZE),
             WorldAction::Play(_)
         ));
+    }
+
+    #[test]
+    fn the_arrows_keep_the_selected_world_in_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for name in ["A", "B", "C", "D", "E", "F"] {
+            saves
+                .create(name, 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+                .unwrap();
+        }
+        let mut screen = screen(dir.path());
+        let in_view = |screen: &WorldScreen| {
+            let rect = screen.entry_rect(SIZE.0, screen.selected.unwrap());
+            rect.y >= LIST_TOP && rect.y + rect.h <= SIZE.1 - LIST_FOOT
+        };
+        for _ in 0..6 {
+            screen.key(KeyCode::ArrowDown, None, SIZE.1);
+            assert!(in_view(&screen), "scroll {}", screen.scroll);
+        }
+        assert!(screen.scroll > 0.0);
+        for _ in 0..6 {
+            screen.key(KeyCode::ArrowUp, None, SIZE.1);
+            assert!(in_view(&screen), "scroll {}", screen.scroll);
+        }
+        assert_eq!(screen.scroll, 0.0);
     }
 }

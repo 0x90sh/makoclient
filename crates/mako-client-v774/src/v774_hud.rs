@@ -7,6 +7,10 @@ use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
 use crate::held_name::{self, HeldName};
+
+pub mod item_bars;
+pub use item_bars::ItemBar;
+
 use crate::v774_chat::{FlatSpan, spans_width};
 use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
@@ -33,6 +37,15 @@ const CROSSHAIR_SIZE: f32 = 15.0;
 const XP_WIDTH: f32 = 182.0;
 const XP_HEIGHT: f32 = 5.0;
 const XP_TOP_FROM_BOTTOM: f32 = 29.0;
+const XP_LEVEL_TOP_FROM_BOTTOM: f32 = 35.0;
+
+/// Top left of the level number's glyphs, on a whole GUI pixel.
+fn level_origin(width: f32, height: f32, advance: f32) -> [f32; 2] {
+    [
+        ((width - advance) / 2.0).floor(),
+        height - XP_LEVEL_TOP_FROM_BOTTOM,
+    ]
+}
 const XP_LEVEL_GREEN: u32 = 0x80ff20;
 const HEART_ROW_STEP: f32 = 10.0;
 const MIN_HEART_ROW_STEP: f32 = 3.0;
@@ -99,10 +112,30 @@ pub struct SlotIcon {
     pub slot: Option<u16>,
     /// The item shows the enchantment glint.
     pub glint: bool,
+    /// The durability or bundle fullness bar.
+    pub bar: Option<ItemBar>,
+    /// Rows of the icon, from the bottom, that the item's cooldown covers.
+    pub cooldown: u8,
 }
 
-/// Looks up the icon atlas slot of an item by its full name.
-pub type IconResolver<'a> = &'a mut dyn FnMut(&str) -> Option<u16>;
+/// Looks up what an item's icon needs from the client.
+pub trait IconSource {
+    /// The icon atlas slot of an item by its full name.
+    fn icon(&mut self, name: &str) -> Option<u16>;
+
+    /// How much of a cooldown group's cooldown is left, from 1 to 0.
+    fn cooldown(&self, _group: &str) -> f32 {
+        0.0
+    }
+}
+
+impl<F: FnMut(&str) -> Option<u16>> IconSource for F {
+    fn icon(&mut self, name: &str) -> Option<u16> {
+        self(name)
+    }
+}
+
+pub type IconResolver<'a> = &'a mut dyn IconSource;
 
 impl SlotIcon {
     pub const EMPTY: Self = Self {
@@ -110,6 +143,8 @@ impl SlotIcon {
         count: 0,
         slot: None,
         glint: false,
+        bar: None,
+        cooldown: 0,
     };
 
     pub fn is_empty(&self) -> bool {
@@ -137,7 +172,7 @@ pub fn item_icon(
         .item_name(item_id)
         .or_else(|| u16::try_from(item_id).ok().and_then(|id| items.name(id)));
     let (rgb, slot) = match name {
-        Some(name) => (color_of(name.as_bytes()), resolve(name)),
+        Some(name) => (color_of(name.as_bytes()), resolve.icon(name)),
         None => (color_of(&item_id.to_le_bytes()), None),
     };
     SlotIcon {
@@ -145,6 +180,8 @@ pub fn item_icon(
         count,
         slot,
         glint: false,
+        bar: None,
+        cooldown: 0,
     }
 }
 
@@ -162,6 +199,9 @@ pub fn slot_icon(
         .or_else(|| potion_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
+    icon.bar = item_bars::bar(slot, items);
+    icon.cooldown = item_bars::cooldown_group(slot, lookups, items)
+        .map_or(0, |group| item_bars::cooldown_rows(resolve.cooldown(group)));
     icon
 }
 
@@ -219,13 +259,15 @@ fn potion_slot_icon(
         key.clear();
         key.push_str(name);
         let _ = write!(key, "|tint:{color:06x}");
-        resolve(&key)
+        resolve.icon(&key)
     });
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
         count: slot.count,
         slot: found,
         glint: false,
+        bar: None,
+        cooldown: 0,
     })
 }
 
@@ -269,13 +311,15 @@ fn banner_slot_icon(
             let pattern = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
             let _ = write!(key, "{pattern}:{}", layer.color);
         }
-        Some(resolve(&key))
+        Some(resolve.icon(&key))
     })?;
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
         count: slot.count,
         slot: found,
         glint: false,
+        bar: None,
+        cooldown: 0,
     })
 }
 
@@ -301,13 +345,15 @@ fn lodestone_slot_icon(
         key.clear();
         key.push_str(name);
         let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
-        resolve(&key)
+        resolve.icon(&key)
     })?;
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
         count: slot.count,
         slot: Some(found),
         glint: true,
+        bar: None,
+        cooldown: 0,
     })
 }
 
@@ -409,6 +455,7 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         }
         None => ui.rect(x, y, INV_ICON, INV_ICON, rgb(icon.rgb), 0.0),
     }
+    item_bars::draw(ui, x, y, &icon);
     if icon.count > 1 {
         let text = icon.count.to_string();
         let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
@@ -1725,16 +1772,11 @@ impl Hud {
         if input.xp_level > 0 {
             let text = input.xp_level.to_string();
             let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
-            let tx = (width - advance) / 2.0;
-            let ty = y - COUNT_SIZE - 2.0;
-            ui.text(
-                tx + 1.0,
-                ty + 1.0,
-                &text,
-                COUNT_SIZE,
-                Weight::Regular,
-                rgb(0x3f3f3f),
-            );
+            let [tx, ty] = level_origin(width, height, advance);
+            // A black outline one pixel to each side, no drop shadow.
+            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+            }
             ui.text(
                 tx,
                 ty,
@@ -2006,6 +2048,12 @@ mod tests {
     }
 
     #[test]
+    fn the_level_number_sits_where_the_real_client_draws_it() {
+        // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
+        assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
+    }
+
+    #[test]
     fn the_held_name_is_built_only_when_the_stack_changes() {
         let mut hud = Hud::default();
         let mut builds = 0;
@@ -2208,15 +2256,15 @@ mod tests {
         let gained = quads(&with, WIDTH as u32, HEIGHT as u32, 1.0);
         assert_eq!(
             gained - base,
-            3,
-            "progress fill and the shadowed level digit"
+            6,
+            "progress fill, and the level digit with its four outline copies"
         );
         let mut empty_level = input();
         empty_level.xp_level = 7;
         assert_eq!(
             quads(&empty_level, WIDTH as u32, HEIGHT as u32, 1.0) - base,
-            2,
-            "the shadowed green level digits"
+            5,
+            "the green level digit and its four outline copies"
         );
         with.game_mode = 1;
         let mut creative_without = input();
@@ -2747,7 +2795,7 @@ mod tests {
             removed: Vec::new(),
         };
         let empty = RegistryLookups::empty();
-        let icons = menu_icons(&inventory, &empty, &items, &mut |_| None);
+        let icons = menu_icons(&inventory, &empty, &items, &mut |_: &str| None);
         assert_eq!(
             icons[MENU_HOTBAR_FIRST].rgb,
             color_of(b"minecraft:snowball"),
@@ -2764,11 +2812,11 @@ mod tests {
             &inventory.player_slots[MENU_HOTBAR_FIRST],
             &empty,
             &items,
-            &mut |_| None,
+            &mut |_: &str| None,
         );
         assert_eq!(slot, icons[MENU_HOTBAR_FIRST]);
         assert_eq!(
-            slot_icon(&Slot::empty(), &empty, &items, &mut |_| None),
+            slot_icon(&Slot::empty(), &empty, &items, &mut |_: &str| None),
             SlotIcon::EMPTY
         );
     }
@@ -2841,6 +2889,8 @@ mod tests {
             count: 1,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         assert_eq!(
             quads(&filled, 1280, 720, 3.0) - base,
@@ -2852,6 +2902,8 @@ mod tests {
             count: 37,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let delta = quads(&filled, 1280, 720, 3.0) - base;
         assert!(
@@ -2953,18 +3005,24 @@ mod tests {
             count: 64,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         icons[MENU_MAIN_FIRST + 11] = SlotIcon {
             rgb: 0x4080c0,
             count: 1,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let cursor = SlotIcon {
             rgb: 0x909090,
             count: 3,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
