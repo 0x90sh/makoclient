@@ -315,6 +315,8 @@ pub struct Frame {
     pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
+    /// Files dropped on the window (`ui.drop`, paths from the scenarios folder).
+    pub dropped: Vec<PathBuf>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
     /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
@@ -361,6 +363,17 @@ pub struct WorldFixture {
     pub name: String,
     pub played: i64,
     pub creative: bool,
+}
+
+/// Copies the zips a pack screen scenario lists into the game's `resourcepacks` folder.
+fn install_packs(from: &Path) -> Result<()> {
+    let folder = mako_assets::MinecraftDir::locate()?.resource_pack_dir();
+    std::fs::create_dir_all(&folder)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        std::fs::copy(entry.path(), folder.join(entry.file_name()))?;
+    }
+    Ok(())
 }
 
 fn world_fixtures(value: &Value) -> Vec<WorldFixture> {
@@ -422,6 +435,7 @@ struct Timed {
     menu: Option<String>,
     worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
+    dropped: Vec<PathBuf>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
     drag: Option<Option<(f32, f32)>>,
@@ -802,10 +816,23 @@ impl Shots {
         let state_dir = std::env::var_os("MAKO_SHOT_STATE").map(PathBuf::from);
         let text = std::fs::read_to_string(&file)
             .with_context(|| format!("cannot read {}", Path::new(&file).display()))?;
-        Self::parse(&text, PathBuf::from(dir), state_dir).map(Some)
+        let scenarios = Path::new(&file).parent().and_then(Path::parent);
+        let scenarios = scenarios.unwrap_or(Path::new(".")).to_path_buf();
+        let json: Value = serde_json::from_str(&text).unwrap_or_default();
+        if let Some(packs) = json["harness_packs"].as_str()
+            && let Err(error) = install_packs(&scenarios.join(packs))
+        {
+            log::warn!("the scenario's resource packs are not installed: {error}");
+        }
+        Self::parse(&text, PathBuf::from(dir), state_dir, &scenarios).map(Some)
     }
 
-    pub fn parse(text: &str, dir: PathBuf, state_dir: Option<PathBuf>) -> Result<Self> {
+    pub fn parse(
+        text: &str,
+        dir: PathBuf,
+        state_dir: Option<PathBuf>,
+        scenarios: &Path,
+    ) -> Result<Self> {
         let json: Value = serde_json::from_str(text).context("the scenario is not JSON")?;
         let scenario = json["name"]
             .as_str()
@@ -1152,6 +1179,13 @@ impl Shots {
                     menu,
                     worlds,
                     wheel,
+                    dropped: event["ui"]["drop"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(|name| scenarios.join(name))
+                        .collect(),
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
                     drag,
@@ -1632,6 +1666,7 @@ impl Shots {
                 frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
             frame.wheel = self.events[self.next_event - 1].wheel;
+            frame.dropped = std::mem::take(&mut self.events[self.next_event - 1].dropped);
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {

@@ -5973,7 +5973,7 @@ impl Game {
                 }
             }
             if let Some(screen) = &self.pack_screen {
-                screen.draw(ui, cursor);
+                screen.draw(ui, cursor, Some(&self.assets.containers));
             }
             if let Some(consent) = &self.consent {
                 consent.draw(ui, cursor);
@@ -7015,7 +7015,7 @@ impl Game {
         let Some(shots) = &mut self.shots else {
             return;
         };
-        let frame = shots.frame(
+        let mut frame = shots.frame(
             now,
             &crate::v774_shots::FrameContext {
                 entity_id: self.local.entity_id(),
@@ -7143,6 +7143,24 @@ impl Game {
         }
         if frame.toggle_hud {
             self.hud_hidden = !self.hud_hidden;
+        }
+        if self.pack_screen.is_some() {
+            let (size, cursor) = self.gui_geometry();
+            if let Some(screen) = &mut self.pack_screen {
+                for path in std::mem::take(&mut frame.dropped) {
+                    screen.dropped(path);
+                }
+                if let Some(notches) = frame.wheel {
+                    screen.scroll(cursor, size, notches);
+                }
+                for click in std::mem::take(&mut frame.clicks) {
+                    screen.press(click, size);
+                    screen.release();
+                }
+                for (code, text, _) in std::mem::take(&mut frame.keys) {
+                    screen.key(code, text.as_deref());
+                }
+            }
         }
         if self.worlds.is_some() {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
@@ -8415,6 +8433,12 @@ impl ApplicationHandler for Game {
                     let (_, cursor) = self.gui_geometry();
                     self.server_screens.drag(cursor);
                 }
+                if self.pack_screen.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(screen) = &mut self.pack_screen {
+                        screen.drag(cursor, size);
+                    }
+                }
                 if self.advancements.is_open() {
                     let (_, cursor) = self.gui_geometry();
                     self.advancements.drag(cursor);
@@ -8513,6 +8537,10 @@ impl ApplicationHandler for Game {
                                 PackAction::None => {}
                             }
                         }
+                    } else if button == MouseButton::Left
+                        && let Some(screen) = &mut self.pack_screen
+                    {
+                        screen.release();
                     }
                     return;
                 }
@@ -8671,7 +8699,7 @@ impl ApplicationHandler for Game {
                     if pressed && code == KeyCode::Escape {
                         if self.consent.is_some() {
                             self.consent_answer(false);
-                        } else {
+                        } else if !self.pack_screen.as_mut().is_some_and(PackScreen::escape) {
                             self.close_pack_screen();
                         }
                     }
@@ -8842,6 +8870,11 @@ impl ApplicationHandler for Game {
                     if !event.repeat {
                         self.action(action, pressed);
                     }
+                }
+            }
+            WindowEvent::DroppedFile(path) => {
+                if let Some(screen) = &mut self.pack_screen {
+                    screen.dropped(path);
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
