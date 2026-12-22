@@ -4543,7 +4543,7 @@ impl Game {
             gfx.renderer.set_outline_boxes(&outline);
             let changed = self.cracks.update(
                 dig,
-                self.view_cam.eye(),
+                self.view_cam.eye().as_vec3(),
                 self.fire_clock,
                 |[x, y, z]| self.world.block(x, y, z),
                 &self.assets.models,
