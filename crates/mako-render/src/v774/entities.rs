@@ -499,7 +499,12 @@ impl EntitiesV774 {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
                     depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    // The glint lies only where its model left depth, not on clear texels.
+                    depth_compare: Some(if fragment == "fs_glint" {
+                        wgpu::CompareFunction::Equal
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),

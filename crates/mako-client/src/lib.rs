@@ -45,6 +45,7 @@ mod favicon;
 #[cfg(feature = "frame-log")]
 mod framelog;
 mod gear;
+mod gpu_recovery;
 #[cfg(feature = "dev")]
 mod hand_parity;
 mod headless;
@@ -204,10 +205,10 @@ fn run_client() -> Result<()> {
     };
     let backends = match (backend, value("--prefer-backend")) {
         (Some(name), _) => vec![parse_backend("--backend", &name)?],
-        (None, Some(name)) => {
-            mako_render::backend_candidates_preferring(parse_backend("--prefer-backend", name)?)
-        }
-        (None, None) => mako_render::backend_candidates(),
+        (None, Some(name)) => gpu_recovery::order(mako_render::backend_candidates_preferring(
+            parse_backend("--prefer-backend", name)?,
+        )),
+        (None, None) => gpu_recovery::order(mako_render::backend_candidates()),
     };
     if session.is_none() && OFFLINE_ALLOWED && benchmark.is_none() {
         log::warn!(
