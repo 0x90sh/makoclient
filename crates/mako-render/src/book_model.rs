@@ -1,4 +1,4 @@
-use glam::{Mat3, Mat4, Vec3};
+use glam::{FloatExt, Mat3, Mat4, Vec2, Vec3};
 use mako_assets::MobTexture;
 
 use crate::entities::EntityMesh;
@@ -18,6 +18,7 @@ const SCREEN_CLOSED_SHIFT: f32 = -0.2;
 const SCREEN_AMBIENT: f32 = 0.4;
 const SCREEN_DIFFUSE: f32 = 0.72;
 const TEXEL_INSET: f32 = 0.005;
+const SCREEN_STRIPS: usize = 5;
 const LOOK_DOWN: f32 = 25.0;
 const UNIT: f32 = 16.0;
 const TABLE_TOP: f32 = 0.75;
@@ -89,12 +90,32 @@ pub fn gui_book_faces(
                 (v1 - v0).signum() * TEXEL_INSET,
             );
             let [u0, v0, u1, v1] = [u0 + du, v0 + dv, u1 - du, v1 - dv];
-            out.push(ScreenBookFace {
-                pos: corners.map(|c| [c.x, c.y]),
-                texels: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
-                shade: (SCREEN_AMBIENT + SCREEN_DIFFUSE * normal.z).min(1.0),
-                depth: corners.iter().map(|c| c.z).sum::<f32>() / 4.0,
-            });
+            let shade = (SCREEN_AMBIENT + SCREEN_DIFFUSE * normal.z).min(1.0);
+            // In strips: a loose page passes through its page block, and whole faces cannot be
+            // put in one order.
+            let texels = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(Vec2::from);
+            let points = corners.map(|c| c.truncate());
+            for strip in 0..SCREEN_STRIPS {
+                let from = strip as f32 / SCREEN_STRIPS as f32;
+                let to = (strip + 1) as f32 / SCREEN_STRIPS as f32;
+                let cut = |c: &[Vec2; 4]| {
+                    [
+                        c[0].lerp(c[1], from),
+                        c[0].lerp(c[1], to),
+                        c[3].lerp(c[2], to),
+                        c[3].lerp(c[2], from),
+                    ]
+                };
+                let middle = (from + to) / 2.0;
+                out.push(ScreenBookFace {
+                    pos: cut(&points).map(Vec2::to_array),
+                    texels: cut(&texels).map(Vec2::to_array),
+                    shade,
+                    depth: (corners[0].z.lerp(corners[1].z, middle)
+                        + corners[3].z.lerp(corners[2].z, middle))
+                        / 2.0,
+                });
+            }
         }
     }
     out.sort_unstable_by(|a, b| a.depth.total_cmp(&b.depth));
