@@ -29,6 +29,7 @@ const ENTRY_W: f32 = 270.0;
 const ENTRY_H: f32 = 36.0;
 const ICON: f32 = 32.0;
 const TEXT_X: f32 = 37.0;
+const NARROW_SPACE: f32 = 5.0;
 const BUTTON_H: f32 = 20.0;
 const HALF_W: f32 = 150.0;
 const SMALL_W: f32 = 71.0;
@@ -153,7 +154,6 @@ pub struct WorldScreen {
     message: Option<String>,
     last_click: Option<(usize, Instant)>,
     opened: Instant,
-    back_to_title: bool,
 }
 
 impl WorldScreen {
@@ -179,18 +179,12 @@ impl WorldScreen {
             message: None,
             last_click: None,
             opened: Instant::now(),
-            back_to_title: false,
         };
         screen.refresh();
         if screen.worlds.is_empty() {
             screen.page = Self::create_page();
         }
         screen
-    }
-
-    /// Opened from the title screen: the quit button goes back there.
-    pub fn set_back_to_title(&mut self) {
-        self.back_to_title = true;
     }
 
     fn create_page() -> Page {
@@ -798,7 +792,7 @@ impl WorldScreen {
             Ok(meta) => {
                 let played = format!("{} ({})", entry.folder, self.dates[index]);
                 let played = fit(ui, &played, room);
-                shadowed(ui, x, rect.y + 14.0, &played, GREY);
+                draw_dated(ui, x, rect.y + 14.0, &played);
                 let mode = match meta.game_mode {
                     GameMode::Survival => tr(lang, "gameMode.survival", "Survival Mode"),
                     GameMode::Creative => tr(lang, "gameMode.creative", "Creative Mode"),
@@ -826,8 +820,7 @@ impl WorldScreen {
             (_, Button::Edit) => ("selectWorld.edit", "Edit"),
             (_, Button::Delete) => ("selectWorld.delete", "Delete"),
             (_, Button::Recreate) => ("selectWorld.recreate", "Re-Create"),
-            (_, Button::Quit) if self.back_to_title => ("gui.back", "Back"),
-            (_, Button::Quit) => ("", "Quit to Launcher"),
+            (_, Button::Quit) => ("gui.back", "Back"),
             (Page::Create(draft), Button::Mode) => {
                 let mode = match draft.mode {
                     Mode::Survival => tr(lang, "selectWorld.gameMode.survival", "Survival"),
@@ -986,16 +979,29 @@ fn display_name(entry: &WorldEntryV774) -> String {
         .map_or_else(|_| entry.folder.clone(), |meta| meta.name.clone())
 }
 
-/// A date as the real list writes it in US English: `12/17/25, 7:33 PM`, local time.
+/// A date as the real list writes it in US English: `12/17/25, 7:33 PM` with a narrow space
+/// before `PM`, local time.
 fn date(ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ms).map_or_else(
         |_| String::new(),
         |at| {
             at.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%-m/%-d/%y, %-I:%M %p")
+                .strftime("%-m/%-d/%y, %-I:%M\u{202f}%p")
                 .to_string()
         },
     )
+}
+
+/// The game's font has no narrow no-break space: the real list draws it 5 pixels wide (real
+/// frame `w1_list`).
+fn draw_dated(ui: &mut Ui, x: f32, y: f32, line: &str) {
+    let Some((time, rest)) = line.split_once('\u{202f}') else {
+        shadowed(ui, x, y, line, GREY);
+        return;
+    };
+    shadowed(ui, x, y, time, GREY);
+    let width = ui.text_width(time, TEXT_SIZE, Weight::Regular);
+    shadowed(ui, x + width + NARROW_SPACE, y, rest, GREY);
 }
 
 fn type_into(into: &mut String, text: Option<&str>) {

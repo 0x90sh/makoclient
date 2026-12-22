@@ -42,7 +42,7 @@ use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
     TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
-use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
+use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
@@ -229,6 +229,8 @@ pub struct Frame {
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
+    pub scrolls: Vec<i32>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
     /// opened it, which a scenario states with `harness_cursor`.
     pub cursor: Option<(f32, f32)>,
@@ -258,6 +260,9 @@ pub struct Frame {
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
     /// the real client does not write: a comparison puts it there).
     pub lid_openness: Option<f32>,
+    /// The partial tick the real client drew the step's frame with, and where its camera was.
+    pub partial_tick: Option<f32>,
+    pub camera_pos: Option<[f64; 3]>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
     /// The use key is held (`U`).
@@ -346,6 +351,8 @@ struct Timed {
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>)>,
+    /// `ui.scroll`: wheel notches for the open server screen.
+    scroll: Option<i32>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -448,6 +455,9 @@ pub struct Shots {
     /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
     hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
+    /// `harness_generated`: `{"seed": n, "radius": chunks}`, our own generator's land around
+    /// the start instead of the empty world (no real frame matches it; it shows ours).
+    generated: Option<(i64, i32)>,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
@@ -527,6 +537,8 @@ pub struct Shots {
     real_time: Option<f64>,
     glint_millis: Option<f64>,
     lid_openness: Option<f32>,
+    partial_tick: Option<f32>,
+    camera_pos: Option<[f64; 3]>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -906,6 +918,7 @@ impl Shots {
                     .and_then(glfw_key)
                     .map(|k| (k, None))
             };
+            let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -1000,6 +1013,7 @@ impl Shots {
                 || click.is_some()
                 || hover.is_some()
                 || key.is_some()
+                || scroll.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
@@ -1012,6 +1026,7 @@ impl Shots {
                     click_right,
                     hover,
                     key,
+                    scroll,
                     commands,
                     blocks,
                     block_events,
@@ -1160,6 +1175,10 @@ impl Shots {
                 })
                 .collect(),
             creative: json["creative"].as_bool().unwrap_or(false),
+            generated: json["harness_generated"]["seed"].as_i64().map(|seed| {
+                let radius = json["harness_generated"]["radius"].as_i64().unwrap_or(4);
+                (seed, radius.clamp(0, 12) as i32)
+            }),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
@@ -1279,6 +1298,8 @@ impl Shots {
             real_time: None,
             glint_millis: None,
             lid_openness: None,
+            partial_tick: None,
+            camera_pos: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -1499,6 +1520,9 @@ impl Shots {
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
             }
+            if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
+                frame.scrolls.push(notches);
+            }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
@@ -1536,6 +1560,8 @@ impl Shots {
         frame.real_time = self.real_time;
         frame.glint_millis = self.glint_millis;
         frame.lid_openness = self.lid_openness;
+        frame.partial_tick = self.partial_tick;
+        frame.camera_pos = self.camera_pos;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -1974,8 +2000,10 @@ impl Shots {
                 )));
             }
         }
-        // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in self.maps.iter().filter(|map| !map.unlocked) {
+        // The maps the oracle created before the scenario, with the palette picture. The server
+        // redraws an unlocked map and sends it only to a player who carries it.
+        let carried = |map: &&HarnessMap| self.hotbar_maps.iter().any(|(_, id)| *id == map.id);
+        for map in self.maps.iter().filter(|map| !map.unlocked || carried(map)) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
@@ -2148,6 +2176,11 @@ impl Shots {
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
+        self.partial_tick = state["partial_tick"].as_f64().map(|v| v as f32);
+        self.camera_pos = state["camera_pos"].as_array().and_then(|at| {
+            let axis = |i: usize| at.get(i).and_then(Value::as_f64);
+            Some([axis(0)?, axis(1)? + f64::from(Y_SHIFT), axis(2)?])
+        });
         self.bob = match (
             state["walk_dist_o"].as_f64(),
             state["walk_dist"].as_f64(),
@@ -4724,7 +4757,27 @@ impl Shots {
         out
     }
 
+    fn generated_chunks(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        use mako_integrated_server::v774::{TerrainWorld, light_opacity};
+        let Some((seed, radius)) = self.generated else {
+            return;
+        };
+        let mut world = TerrainWorld::current(Dimension::OVERWORLD, ctx.blocks, seed);
+        world.set_light_opacity(light_opacity(ctx.blocks));
+        let centre = [0, 2].map(|axis| (self.start.position[axis].floor() as i32) >> 4);
+        out.push(PlayEvent::ChunkCenter {
+            x: centre[0],
+            z: centre[1],
+        });
+        for x in centre[0] - radius..=centre[0] + radius {
+            for z in centre[1] - radius..=centre[1] + radius {
+                out.push(PlayEvent::Chunk(Box::new(world.chunk_packet(x, z))));
+            }
+        }
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        self.generated_chunks(ctx, out);
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
