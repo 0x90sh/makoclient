@@ -108,8 +108,8 @@ pub fn gui_book_faces(
                 };
                 let middle = (from + to) / 2.0;
                 out.push(ScreenBookFace {
-                    pos: cut(&points).map(Vec2::to_array),
-                    texels: cut(&texels).map(Vec2::to_array),
+                    pos: cut(&points).map(|p| p.to_array()),
+                    texels: cut(&texels).map(|p| p.to_array()),
                     shade,
                     depth: (corners[0].z.lerp(corners[1].z, middle)
                         + corners[3].z.lerp(corners[2].z, middle))
