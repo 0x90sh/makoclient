@@ -356,7 +356,7 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
 /// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
 /// a fit through what the real client shows on a block item: 0.988 up, 0.643 left, 0.396 right.
 fn side_shade(normal: Vec3) -> f32 {
-    (0.6555 - 0.1747 * normal[0] + 0.384 * normal[1]).clamp(0.39, 1.0)
+    (0.6555 - 0.1747 * normal[0] + 0.384 * normal[1]).clamp(0.0, 1.0)
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -771,8 +771,9 @@ fn head_elements(kind: &str) -> Option<Vec<Value>> {
         _ => (64.0, 64.0),
     };
     let quads = if kind == "dragon" {
-        // At rest the jaw hangs open, and the item sits a pixel below the worn head's frame
-        // (both measured on the real icon).
+        // The jaw is opened by the angle measured for the worn head (`worn_head.rs`), not
+        // measured on the icon. The item sits a pixel below the worn head's frame (real
+        // icon, run 50592945578).
         let mut quads = worn_dragon_quads(DRAGON_REST_JAW);
         for quad in &mut quads {
             quad.corners = quad.corners.map(|[x, y, z]| [x, y - DRAGON_ITEM_DROP, z]);

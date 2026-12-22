@@ -1432,6 +1432,21 @@ impl Renderer {
             .set_freeze_texture(&self.device, &self.queue, image);
     }
 
+    pub fn set_camera_overlay_texture(&mut self, image: Option<(&Image, bool)>) {
+        self.screen_overlay
+            .set_camera_overlay(&self.device, &self.queue, image);
+    }
+
+    pub fn set_spyglass_texture(&mut self, image: &Image) {
+        self.screen_overlay
+            .set_spyglass_texture(&self.device, &self.queue, image);
+    }
+
+    pub fn set_nausea_texture(&mut self, image: &Image) {
+        self.screen_overlay
+            .set_nausea_texture(&self.device, &self.queue, image);
+    }
+
     pub fn set_screen_overlay(&mut self, view: OverlayView) {
         self.screen_overlay.set_view(view);
     }

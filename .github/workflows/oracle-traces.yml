@@ -119,7 +119,7 @@ jobs:
             cd tools/oracle-1211
             shots=()
             if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
-            xvfb-run -a -s "-screen 0 1280x720x24" timeout 1800 ./gradlew --no-daemon runClient \
+            xvfb-run -a -s "-screen 0 1280x1024x24" timeout 1800 ./gradlew --no-daemon runClient \
               -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
               -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
             cat "$out/server.log"
@@ -163,7 +163,7 @@ jobs:
             printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
           cd "tools/$ORACLE"
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout 3600 ./gradlew --no-daemon runClient \
+          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
