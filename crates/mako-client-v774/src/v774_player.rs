@@ -2772,7 +2772,7 @@ impl LocalPlayer {
         }
         // The bob reads the motion, the ground flag and the pose the tick started with, not the
         // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
-        let [start_vx, _, start_vz] = self.player.velocity;
+        self.player.start_motion = self.player.velocity;
         let (start_ground, start_swimming) = (self.player.on_ground, self.player.swimming);
         if self.riding.is_some() {
             self.ride_tick(input, world, moving, out);
@@ -2782,6 +2782,7 @@ impl LocalPlayer {
         }
         let [x, _, z] = self.player.position;
         let [from_x, _, from_z] = self.previous;
+        let [start_vx, _, start_vz] = self.player.start_motion;
         self.view_bob.tick(BobTick {
             moved: (x - from_x).hypot(z - from_z),
             speed: start_vx.hypot(start_vz),
@@ -4559,14 +4560,12 @@ mod tests {
         let speed = worn_player().player.attributes.movement_speed;
         assert!((speed - 0.15).abs() < 1e-9, "{speed}");
 
-        // 0x00 (a death): everything starts over, like a join.
+        // 0x00 (a death): everything starts over, but the attributes keep their base values.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x00);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals(), VitalSigns::default());
         assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
@@ -4584,11 +4583,9 @@ mod tests {
         // 0x02: entity data only.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x02);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals().health, 7.5);
         assert_eq!(local.vitals().food, VitalSigns::default().food);
         assert_eq!(
@@ -4611,10 +4608,8 @@ mod tests {
         // Bits the protocol does not define change nothing.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0xfc);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!(local.vitals(), VitalSigns::default());
     }
 
     #[test]

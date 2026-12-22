@@ -3893,7 +3893,6 @@ impl App {
                             block_ticks::sky_dimming(day_time as f64),
                         );
                         let out = ticks.output();
-                        broken.append(&mut out.dirty);
                         for cue in out.sounds.drain(..) {
                             sounds.named(cue.name, cue.at, cue.volume, cue.pitch);
                         }
@@ -4157,6 +4156,11 @@ impl App {
                     }
                 }
             })?;
+        if let Some(ticks) = &mut self.block_ticks {
+            let dirty = &mut ticks.output().dirty;
+            self.mesh_queue.push(dirty);
+            dirty.clear();
+        }
         if peakstone_ticks > 0 {
             let policy = &self.mods.policy;
             self.peakstone
@@ -4247,6 +4251,7 @@ impl App {
         if !self.broken.is_empty() {
             self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
             self.broken.dedup();
+            self.mesh_queue.supersede(&self.broken);
             if let Some(gfx) = &mut self.gfx {
                 let settings = gfx.renderer.world().terrain_settings();
                 for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {

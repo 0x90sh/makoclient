@@ -154,15 +154,16 @@ fn sine_table() -> &'static [f32; 65536] {
     })
 }
 
-/// The table index per radian (the real client's own constant: with it the seat of a camel at yaw 29.53 lands on the real client's table slot).
-const SIN_TABLE_SCALE: f32 = 10_430.378;
+/// Table steps per radian, in double precision (65536 / 2 pi): the angle is widened before the
+/// multiply, so a camel turned to exactly 45 degrees lands on the real client's slot.
+const TABLE_PER_RADIAN: f64 = 65536.0 / (2.0 * std::f64::consts::PI);
 
 fn table_sin(angle: f32) -> f32 {
-    sine_table()[((angle * SIN_TABLE_SCALE) as i32 & 65535) as usize]
+    sine_table()[((f64::from(angle) * TABLE_PER_RADIAN) as i64 & 65535) as usize]
 }
 
 fn table_cos(angle: f32) -> f32 {
-    sine_table()[((angle * SIN_TABLE_SCALE + 16384.0f32) as i32 & 65535) as usize]
+    sine_table()[((f64::from(angle) * TABLE_PER_RADIAN + 16384.0) as i64 & 65535) as usize]
 }
 
 /// What differs between entity types in how the real client moves them.

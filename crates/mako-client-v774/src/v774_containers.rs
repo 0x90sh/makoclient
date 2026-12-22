@@ -849,6 +849,7 @@ impl ContainerTextures {
         table: bool,
         origin: (f32, f32),
         language: &HashMap<String, String>,
+        title: Option<&str>,
     ) {
         let text = |key: &str, fallback: &'static str| -> String {
             language
@@ -858,7 +859,8 @@ impl ContainerTextures {
         };
         let crafting = text("container.crafting", "Crafting");
         if table {
-            label(ui, origin.0 + 28.0, origin.1 + 6.0, &crafting, TEXT, false);
+            let title = title.unwrap_or(&crafting);
+            label(ui, origin.0 + 28.0, origin.1 + 6.0, title, TEXT, false);
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
         } else {
@@ -1184,7 +1186,10 @@ pub fn item_label(
         .unwrap_or_else(|| path.to_string())
 }
 
-fn flat_text(tag: &mako_protocol::v774::nbt::Nbt, language: &HashMap<String, String>) -> String {
+pub fn flat_text(
+    tag: &mako_protocol::v774::nbt::Nbt,
+    language: &HashMap<String, String>,
+) -> String {
     crate::v774_chat::flatten(tag, language)
         .into_iter()
         .map(|span| span.text)
