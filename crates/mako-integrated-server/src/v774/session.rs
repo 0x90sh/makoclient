@@ -85,6 +85,8 @@ const MIN_DIG_FRACTION: f32 = 0.7;
 const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
+mod held;
+
 const HOTBAR_MENU_FIRST: usize = 36;
 const MAIN_HAND: i32 = 0;
 const EYE_HEIGHT: f64 = 1.62;
