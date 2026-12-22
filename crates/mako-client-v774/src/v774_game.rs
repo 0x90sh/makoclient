@@ -1924,11 +1924,10 @@ impl Game {
             .and_then(|stats| stats.window)
             .unwrap_or((1280, 720));
         #[cfg(feature = "dev")]
-        let (width, height) = if self.shots.is_some() {
-            crate::v774_shots::WINDOW
-        } else {
-            (width, height)
-        };
+        let (width, height) = self
+            .shots
+            .as_ref()
+            .map_or((width, height), |shots| shots.window);
         let window = Arc::new(
             event_loop
                 .create_window(
