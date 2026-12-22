@@ -716,6 +716,16 @@ impl Shots {
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect();
             commands.extend(event["command"].as_str().map(str::to_string));
+            for (key, internal) in [
+                ("client_waypoint", "waypoint_hex"),
+                ("client_experience", "experience_hex"),
+            ] {
+                for hex in event[key].as_array().into_iter().flatten() {
+                    if let Some(hex) = hex.as_str() {
+                        commands.push(format!("{internal} {hex}"));
+                    }
+                }
+            }
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
                 commands.push(format!(
@@ -1797,6 +1807,12 @@ fn bar_style(name: &str) -> i32 {
     .iter()
     .position(|n| *n == name)
     .map_or(0, |i| i as i32)
+}
+
+fn hex_bytes(hex: &str) -> Vec<u8> {
+    (0..hex.len() / 2)
+        .filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
+        .collect()
 }
 
 /// A stable fake UUID for a boss bar id.
@@ -3258,6 +3274,22 @@ impl Shots {
                     }));
                 }
             }
+            ("waypoint_hex", hex) => {
+                let mut packet =
+                    <play_cb::TrackedWaypoint as mako_protocol::Packet>::decode_body(
+                        &mut hex_bytes(hex).as_slice(),
+                    )?;
+                // The harness world sits `Y_SHIFT` blocks below the oracle's.
+                if let play_cb::WaypointData::Block { y, .. } = &mut packet.waypoint.data {
+                    *y = y.saturating_add(Y_SHIFT);
+                }
+                out.push(PlayEvent::TrackedWaypoint(Box::new(packet)));
+            }
+            ("experience_hex", hex) => out.push(PlayEvent::Experience(
+                <play_cb::SetExperience as mako_protocol::Packet>::decode_body(
+                    &mut hex_bytes(hex).as_slice(),
+                )?,
+            )),
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
