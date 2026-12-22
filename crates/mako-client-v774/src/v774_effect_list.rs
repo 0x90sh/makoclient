@@ -49,14 +49,15 @@ impl EffectList {
         screen_width - panel_right - GAP >= BOX
     }
 
-    /// Takes the player's effects, in the order they are listed.
+    /// Takes the player's effects, in the order they are listed. Those without a HUD icon are
+    /// listed too, as on the real client.
     pub fn update<'a>(
         &mut self,
         effects: impl Iterator<Item = (&'a str, ActiveEffect)>,
         lang: &HashMap<String, String>,
     ) {
         let mut count = 0;
-        for (id, effect) in effects.filter(|(_, effect)| effect.show_icon) {
+        for (id, effect) in effects {
             let Some((icon, _)) = effect_icon(id) else {
                 continue;
             };
