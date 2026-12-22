@@ -3422,7 +3422,8 @@ impl Game {
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::Commands(commands) => {
-                self.chat.set_commands(commands.nodes, commands.root);
+                self.chat
+                    .set_commands(commands.nodes, commands.root, &self.world.registries);
             }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
@@ -4627,11 +4628,14 @@ impl Game {
             let names = self.world.players.names().map(str::to_string).collect();
             self.chat.set_players(names);
         }
-        if let Some(send) = self.chat.take_request()
-            && let Some(net) = &self.net
-            && let Err(error) = send.deliver(&net.sender)
-        {
-            log::warn!("cannot send a chat packet: {error}");
+        if let Some(send) = self.chat.take_request() {
+            if let Some(net) = &self.net {
+                if let Err(error) = send.deliver(&net.sender) {
+                    log::warn!("cannot send a chat packet: {error}");
+                }
+            } else {
+                self.chat.drop_request();
+            }
         }
     }
 

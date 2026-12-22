@@ -6,17 +6,17 @@ use mako_protocol::v774::play::{
 };
 
 /// A hostile tree can branch and redirect without end.
-const MAX_VISITS: usize = 512;
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_VISITS: usize = 512;
+pub(crate) const MAX_DEPTH: usize = 64;
 const SHOWN: usize = 10;
 /// `minecraft:gamemode` in the parser ids of the wiki's Command Data page. The real client
 /// knows these words itself and asks the server nothing (recorded packets).
 const GAMEMODE_PARSER: i32 = 42;
-const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
+pub(crate) const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
 
 pub struct CommandTree {
-    nodes: Vec<CommandNode>,
-    root: usize,
+    pub(crate) nodes: Vec<CommandNode>,
+    pub(crate) root: usize,
 }
 
 /// What stands at the end of a command line.
@@ -115,7 +115,7 @@ impl CommandTree {
 }
 
 /// How many bytes of `rest` the argument takes when more of the line follows it.
-fn argument_length(node: &CommandNode, rest: &str) -> Option<usize> {
+pub(crate) fn argument_length(node: &CommandNode, rest: &str) -> Option<usize> {
     let words = match node.parser? {
         8 | 10 => 3,
         9 | 11 | 29 => 2,
