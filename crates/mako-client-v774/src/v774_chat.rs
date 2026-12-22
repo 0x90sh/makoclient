@@ -69,7 +69,6 @@ const QUEUE_ALPHA: f32 = 128.0 / 255.0;
 /// Real frames at text sizes 1, 0.75, 0.5 and 0.25: the text starts 4 times the size from the left.
 const TEXT_ORIGIN: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
-const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
 /// Free space right of the line in the input strip: the real box is the window wide less 4 px and
 /// starts at 4, so its text may run to the right edge of the window (real 1.21.11 frame `chat_input-long`).
@@ -79,7 +78,6 @@ const WRAP_WIDTH: f32 = 316.0;
 /// 1, 5, 10 and 18 lines and with the chat open or closed.
 const BOTTOM_MARGIN: f32 = 40.0;
 const INPUT_STRIP_HEIGHT: f32 = 14.0;
-const INPUT_STRIP_GAP: f32 = 4.0;
 const ACTION_BAR_BOTTOM: f32 = 72.0;
 /// The action bar fades out over its last second, like the real client's last 20 ticks.
 const ACTION_BAR_FADE: Duration = Duration::from_secs(1);
