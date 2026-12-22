@@ -3118,6 +3118,8 @@ impl Game {
                 self.set_render_distance(login.view_distance);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                (self.seen_mode, self.previous_mode) =
+                    spawn_modes(login.spawn.game_mode, login.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
                 self.local.begin_loading();
@@ -3243,6 +3245,8 @@ impl Game {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                (self.seen_mode, self.previous_mode) =
+                    spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
                 let backdrop = LoadingBackdrop::for_change(
@@ -9517,6 +9521,13 @@ fn held_shape(
     })
 }
 
+/// The current and the previous game mode as the Login and Respawn packets give them; -1
+/// (255 on the wire) stands for no previous mode.
+fn spawn_modes(mode: i8, previous: u8) -> (Option<i8>, Option<i8>) {
+    let previous = i8::try_from(previous).ok().filter(|p| (0..=3).contains(p));
+    (Some(mode), previous)
+}
+
 /// F3+N: the mode to ask for, or `None` without the permission to change it.
 fn spectate_request(op_level: i8, mode: i8, previous: Option<i8>) -> Option<i32> {
     if op_level < OPERATOR_LEVEL {
@@ -9715,4 +9726,10 @@ mod celestial_tests {
             assert_eq!([at(x, y), at(x + 1, y + 1)], [9, n as u8]);
         }
     }
+}
+#[test]
+fn the_previous_game_mode_comes_from_the_spawn_packets() {
+    assert_eq!(spawn_modes(1, 3), (Some(1), Some(3)));
+    assert_eq!(spawn_modes(0, 255), (Some(0), None));
+    assert_eq!(spawn_modes(2, 9), (Some(2), None));
 }
