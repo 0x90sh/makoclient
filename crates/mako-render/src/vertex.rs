@@ -173,7 +173,12 @@ impl PackedVertex {
     pub fn local_position(self) -> [f32; 3] {
         let f = self.unpack();
         let s = POS_SCALE as f32;
-        [f.x as f32 / s, f.y as f32 / s, f.z as f32 / s]
+        let bias = if f.face == FACE_CROSS { s } else { 0.0 };
+        [
+            (f.x as f32 - bias) / s,
+            f.y as f32 / s,
+            (f.z as f32 - bias) / s,
+        ]
     }
 }
 
