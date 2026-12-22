@@ -31,6 +31,7 @@ use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::hud::{
     ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
 };
+use mako_protocol::v774::hud::{CustomSound, SoundHolder};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -89,6 +90,9 @@ fn worn_components(items: &ItemRegistry, stack: &Value) -> Vec<DataComponent> {
     if !enchantments.is_empty() {
         out.push(DataComponent::Enchantments(enchantments));
     }
+    if let Some(name) = stack["custom_name"].as_str() {
+        out.push(DataComponent::CustomName(Nbt::String(name.to_string())));
+    }
     if let Some(bundle) = stack["bundle"].as_array() {
         let contents = bundle
             .iter()
@@ -113,6 +117,7 @@ fn is_worn(stack: &Value) -> bool {
         || stack["unbreakable"].as_bool() == Some(true)
         || stack["potion_id"].is_i64()
         || stack["bundle"].is_array()
+        || stack["custom_name"].is_string()
 }
 
 /// The trim component of a vanilla pattern and material.
@@ -144,6 +149,7 @@ const FLAG_PARTICLES: u8 = 0x02;
 const FLAG_BLEND: u8 = 0x08;
 const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
+const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_ABSORPTION: u8 = 17;
 const METADATA_LIVING_HEALTH: u8 = 9;
@@ -294,6 +300,35 @@ pub struct FrameContext<'a> {
     pub chunks: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GameInput {
+    /// A number key, 0 for the 1 key.
+    Hotbar(u8),
+    /// Wheel notches, positive away from the user; fractions add up.
+    Wheel(f64),
+    /// The middle mouse button went down.
+    Middle,
+}
+
+fn game_inputs(ui: &Value) -> Vec<GameInput> {
+    let codes = |key: &str| {
+        ui[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_i64)
+    };
+    let mut inputs: Vec<GameInput> = codes("press")
+        .filter_map(|code| u8::try_from(code - 49).ok().filter(|slot| *slot < 9))
+        .map(GameInput::Hotbar)
+        .collect();
+    inputs.extend(ui["wheel"].as_f64().map(GameInput::Wheel));
+    if codes("buttons_press").any(|button| button == 2) {
+        inputs.push(GameInput::Middle);
+    }
+    inputs
+}
+
 /// What the game has to do this frame.
 #[derive(Default)]
 pub struct Frame {
@@ -321,6 +356,11 @@ pub struct Frame {
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
+    /// The button and shift key of this frame's `clicks` and `panel_clicks`.
+    pub click_right: bool,
+    pub click_shift: bool,
+    /// The oracle's `ui.close` on the inventory screen.
+    pub close_inventory: bool,
     /// Where the mouse rests from the panel's corner, on the screens of `harness_recipes`:
     /// the panel moves when the book opens.
     pub panel_hover: Option<(f32, f32)>,
@@ -330,6 +370,9 @@ pub struct Frame {
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
     pub scrolls: Vec<i32>,
+    /// Game input with no screen open (the oracle's `ui.press` of the number keys, `ui.wheel`
+    /// and `ui.buttons_press`).
+    pub inputs: Vec<GameInput>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
     /// opened it, which a scenario states with `harness_cursor`.
     pub cursor: Option<(f32, f32)>,
@@ -476,6 +519,8 @@ struct Timed {
     drag: Option<Option<(f32, f32)>>,
     /// The click above is a right click.
     click_right: bool,
+    click_shift: bool,
+    close: bool,
     /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
     /// pixels (screens without a panel: advancements, books).
     centered: bool,
@@ -488,6 +533,7 @@ struct Timed {
     presses: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
     scroll: Option<i32>,
+    inputs: Vec<GameInput>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -685,6 +731,7 @@ pub struct Shots {
     experience_level: i32,
     jump_scale: Option<f32>,
     bob: Option<[f32; 4]>,
+    asleep: bool,
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
@@ -953,7 +1000,13 @@ impl Shots {
             });
         }
         let mut events = Vec::new();
-        for event in json["events"].as_array().into_iter().flatten() {
+        // The oracle starts a `spectator` scenario in spectator mode.
+        let spectate = (json["spectator"].as_bool() == Some(true))
+            .then(|| serde_json::json!({"tick": 0, "commands": ["gamemode spectator @p", "harness_start"]}));
+        for event in spectate
+            .iter()
+            .chain(json["events"].as_array().into_iter().flatten())
+        {
             let mut commands: Vec<String> = event["commands"]
                 .as_array()
                 .into_iter()
@@ -1125,6 +1178,7 @@ impl Shots {
                             "f3_advanced"
                                 | "f3_hitboxes"
                                 | "f3_chunk_borders"
+                                | "f3_switcher"
                                 | "pause"
                                 | "options"
                                 | "options_online"
@@ -1159,6 +1213,8 @@ impl Shots {
                 _ => None,
             };
             let click_right = event["ui"]["button"].as_i64() == Some(1);
+            let click_shift = event["ui"]["shift"].as_bool() == Some(true);
+            let close = event["ui"]["close"].as_str() == Some("escape");
             let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -1176,6 +1232,7 @@ impl Shots {
                     .map(|k| (k, None, mods))
             };
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
+            let inputs = game_inputs(&event["ui"]);
             let presses: Vec<_> = event["ui"]["press"]
                 .as_array()
                 .into_iter()
@@ -1280,7 +1337,9 @@ impl Shots {
                 || hover.is_some()
                 || key.is_some()
                 || !presses.is_empty()
+                || !inputs.is_empty()
                 || scroll.is_some()
+                || close
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
@@ -1300,10 +1359,13 @@ impl Shots {
                     click,
                     drag,
                     click_right,
+                    click_shift,
+                    close,
                     hover,
                     key,
                     presses,
                     scroll,
+                    inputs,
                     commands,
                     blocks,
                     block_events,
@@ -1602,6 +1664,7 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             bob: None,
+            asleep: false,
             jump_cooldown: 0,
             game_time: None,
             real_time: None,
@@ -1792,6 +1855,7 @@ impl Shots {
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            frame.close_inventory |= self.events[self.next_event - 1].close;
             // An open book pushes a 176x166 window 77 to the right.
             // `harness_book_click_shift`: the first click opens the book, the later ones
             // count from the window the open book pushed to the right.
@@ -1801,6 +1865,8 @@ impl Shots {
                 0.0
             };
             if let Some(click) = self.events[self.next_event - 1].click {
+                frame.click_right = self.events[self.next_event - 1].click_right;
+                frame.click_shift = self.events[self.next_event - 1].click_shift;
                 if self.window_opened {
                     // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     self.clicks_made += 1;
@@ -1848,6 +1914,9 @@ impl Shots {
             if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
                 frame.scrolls.push(notches);
             }
+            frame
+                .inputs
+                .append(&mut self.events[self.next_event - 1].inputs);
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
@@ -1987,6 +2056,17 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,
         261 => KeyCode::Delete,
+        49 => KeyCode::Digit1,
+        50 => KeyCode::Digit2,
+        51 => KeyCode::Digit3,
+        52 => KeyCode::Digit4,
+        53 => KeyCode::Digit5,
+        54 => KeyCode::Digit6,
+        55 => KeyCode::Digit7,
+        56 => KeyCode::Digit8,
+        57 => KeyCode::Digit9,
+        70 => KeyCode::KeyF,
+        81 => KeyCode::KeyQ,
         262 => KeyCode::ArrowRight,
         263 => KeyCode::ArrowLeft,
         264 => KeyCode::ArrowDown,
@@ -2204,15 +2284,91 @@ fn listed_entities(json: &serde_json::Value) -> Vec<String> {
         .filter_map(|e| {
             // With a decimal point, so that summon does not move it to a block's middle.
             let at = |key: &str| e[key].as_f64().map(|v| format!("{v:?}"));
+            let name = e["name"].as_str()?;
+            let mut nbt = String::from("NoAI:1b");
+            // The oracle sets an end crystal's plate and beam on the entity itself; without
+            // `show_bottom` its crystal has no plate.
+            if name == "minecraft:end_crystal" {
+                let plate = u8::from(e["show_bottom"].as_bool().unwrap_or(false));
+                nbt.push_str(&format!(",ShowBottom:{plate}b"));
+                if let Some([x, y, z]) = block_of(&e["beam_target"]) {
+                    nbt.push_str(&format!(",beam_target:[{x},{y},{z}]"));
+                }
+            }
             Some(format!(
-                "summon {} {} {} {} {{NoAI:1b}}",
-                e["name"].as_str()?,
+                "summon {name} {} {} {} {{{nbt}}}",
                 at("x")?,
                 at("y")?,
                 at("z")?
             ))
         })
         .collect()
+}
+
+/// A block written as `[x, y, z]`.
+fn block_of(value: &serde_json::Value) -> Option<[i32; 3]> {
+    let at = |i: usize| value.get(i)?.as_i64().map(|v| v as i32);
+    Some([at(0)?, at(1)?, at(2)?])
+}
+
+/// The entity data of a summoned end crystal, from its NBT in the command.
+fn crystal_data(line: &str) -> Vec<EntityDataEntry> {
+    let mut entries = Vec::new();
+    if line.contains("ShowBottom:0b") {
+        entries.push(EntityDataEntry {
+            index: 9,
+            value: EntityDataValue::Boolean(false),
+        });
+    }
+    let target = line.split("beam_target:[").nth(1).and_then(|rest| {
+        let mut parts = rest
+            .split(']')
+            .next()?
+            .split(',')
+            .map(|v| v.trim().parse::<i32>().ok());
+        Some(BlockPos {
+            x: parts.next()??,
+            y: parts.next()?? + Y_SHIFT,
+            z: parts.next()??,
+        })
+    });
+    if let Some(target) = target {
+        entries.push(EntityDataEntry {
+            index: 8,
+            value: EntityDataValue::OptionalBlockPos(Some(target)),
+        });
+    }
+    entries
+}
+
+/// The Sound packet of `playsound <sound> <source> <target> <x> <y> <z> <volume> <pitch>`.
+fn play_sound(line: &str) -> Result<mako_protocol::v774::hud::clientbound::Sound> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let [_, name, source, _, x, y, z, rest @ ..] = words.as_slice() else {
+        bail!("playsound needs a sound, a source, a target and a place");
+    };
+    let sources = [
+        "master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient",
+        "voice", "ui",
+    ];
+    let number = |raw: &str| -> Result<f64> { raw.parse().context("playsound number") };
+    let fixed = |v: f64| (v * 8.0) as i32;
+    Ok(mako_protocol::v774::hud::clientbound::Sound {
+        sound: SoundHolder::Direct(CustomSound {
+            name: (*name).to_string(),
+            fixed_range: None,
+        }),
+        source: sources
+            .iter()
+            .position(|s| s == source)
+            .context("playsound source")? as i32,
+        x: fixed(number(x)?),
+        y: fixed(number(y)? + f64::from(Y_SHIFT)),
+        z: fixed(number(z)?),
+        volume: rest.first().map_or(Ok(1.0), |v| number(v))? as f32,
+        pitch: rest.get(1).map_or(Ok(1.0), |v| number(v))? as f32,
+        seed: 0,
+    })
 }
 
 /// Experience points from `level` to the next one (Minecraft Wiki, Experience).
@@ -2560,6 +2716,31 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        let crystal = state["crystal_time"]
+            .as_f64()
+            .map_or(f32::NAN, |t| t as f32);
+        mako_render::v774::CRYSTAL_AGE_PIN
+            .store(crystal.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        // The real player lay down in a bed: ours does too, and gets up with it.
+        let bed = state["sleeping_at"].as_array();
+        if bed.is_some() != self.asleep {
+            self.asleep = bed.is_some();
+            let bed = bed.map(|at| {
+                let block = |i: usize| at[i].as_f64().unwrap_or(0.0).floor() as i32;
+                BlockPos {
+                    x: block(0),
+                    y: block(1) + Y_SHIFT,
+                    z: block(2),
+                }
+            });
+            out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                entity_id,
+                entries: vec![EntityDataEntry {
+                    index: METADATA_SLEEPING_POS,
+                    value: EntityDataValue::OptionalBlockPos(bed),
+                }],
+            }));
+        }
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
         self.glint_millis = state["nano_millis"].as_f64();
@@ -2852,6 +3033,9 @@ impl Shots {
                         ) => Some(PlayEvent::SelectAdvancementsTab(packet)),
                         mako_protocol::v774::play::clientbound::PlayPacket::RecipeBookAdd(add) => {
                             Some(PlayEvent::RecipeBookAdd(add))
+                        }
+                        mako_protocol::v774::play::clientbound::PlayPacket::Commands(commands) => {
+                            Some(PlayEvent::Commands(commands))
                         }
                         _ => None,
                     }
@@ -3320,6 +3504,53 @@ impl Shots {
                 }
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
+            // `fill x y z x y z block`: a Section Blocks Update per chunk section, as a real
+            // server sends it.
+            ("fill", _) => {
+                let number = |i: usize| {
+                    word(i)
+                        .parse::<i32>()
+                        .context("fill needs six block coordinates")
+                };
+                let (from, to) = (
+                    [number(1)?, number(2)? + Y_SHIFT, number(3)?],
+                    [number(4)?, number(5)? + Y_SHIFT, number(6)?],
+                );
+                let state = Self::state_id(blocks, word(7)).context("fill needs a known block")?;
+                let mut sections = std::collections::BTreeMap::<[i32; 3], Vec<_>>::new();
+                for x in from[0].min(to[0])..=from[0].max(to[0]) {
+                    for y in from[1].min(to[1])..=from[1].max(to[1]) {
+                        for z in from[2].min(to[2])..=from[2].max(to[2]) {
+                            sections.entry([x >> 4, y >> 4, z >> 4]).or_default().push(
+                                mako_protocol::v774::play::SectionBlockChange {
+                                    x: (x & 15) as u8,
+                                    y: (y & 15) as u8,
+                                    z: (z & 15) as u8,
+                                    state,
+                                },
+                            );
+                        }
+                    }
+                }
+                out.extend(sections.into_iter().map(|([x, y, z], records)| {
+                    PlayEvent::SectionBlocksUpdate(play_cb::SectionBlocksUpdate {
+                        section: mako_protocol::v774::play::SectionPos { x, y, z },
+                        records,
+                    })
+                }));
+            }
+            // `tp @p x y z [yaw pitch]`: moves the camera player.
+            ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID + 200,
+                    position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                    motion: [0.0; 3],
+                    yaw: number(5) as f32,
+                    pitch: number(6) as f32,
+                    relative: 0,
+                }));
+            }
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
             ("time", "set") => {
                 let time_of_day = match word(2) {
@@ -3333,6 +3564,7 @@ impl Shots {
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
             ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
+            ("playsound", _) => out.push(PlayEvent::Sound(Box::new(play_sound(line)?))),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
@@ -3526,6 +3758,18 @@ impl Shots {
                 out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
                     entity_id: vehicle,
                     passengers: vec![rider],
+                }));
+            }
+            // Back to the start: the player fell while the world loaded, before it could hover.
+            ("harness_start", _) => {
+                let [x, y, z] = self.start.position;
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID,
+                    position: [x, y + f64::from(Y_SHIFT), z],
+                    motion: [0.0; 3],
+                    yaw: self.start.yaw,
+                    pitch: self.start.pitch,
+                    relative: 0,
                 }));
             }
             ("held_slot", _) => {
@@ -3998,6 +4242,15 @@ impl Shots {
                     head_yaw: angle(yaw),
                     data: if hanging { direction } else { 0 },
                 })));
+                if raw_type == "minecraft:end_crystal" {
+                    let entries = crystal_data(line);
+                    if !entries.is_empty() {
+                        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                            entity_id,
+                            entries,
+                        }));
+                    }
+                }
                 // attributes:[{id:"minecraft:scale",base:3.0d}] in the NBT.
                 if let Some(scale) = line
                     .split("minecraft:scale\",base:")
@@ -4583,29 +4836,6 @@ impl Shots {
                     pitch: word(6).parse().unwrap_or(0.0),
                     relative: 0,
                 }));
-            }
-            // `fill x1 y1 z1 x2 y2 z2 state`, for a few blocks.
-            ("fill", _) => {
-                let mut ends = [0i32; 6];
-                for (i, end) in ends.iter_mut().enumerate() {
-                    *end = word(i + 1).parse().context("fill needs six coordinates")?;
-                }
-                let state = Self::state_id(blocks, word(7)).context("unknown block")?;
-                let span = |a: i32, b: i32| a.min(b)..=a.max(b);
-                for x in span(ends[0], ends[3]) {
-                    for y in span(ends[1], ends[4]) {
-                        for z in span(ends[2], ends[5]) {
-                            out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
-                                location: BlockPos {
-                                    x,
-                                    y: y + Y_SHIFT,
-                                    z,
-                                },
-                                block_state: state as i32,
-                            }));
-                        }
-                    }
-                }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
@@ -5899,6 +6129,25 @@ mod tests {
         assert_eq!(
             listed_entities(&json),
             ["summon minecraft:cow 0.5 4.0 -2.0 {NoAI:1b}"]
+        );
+        let crystal = serde_json::json!({"entities": [
+            {"type": "object", "name": "minecraft:end_crystal", "x": 0.5, "y": 4.0, "z": 3.5,
+             "beam_target": [-4, 8, 9]}
+        ]});
+        let line = &listed_entities(&crystal)[0];
+        assert_eq!(
+            line,
+            "summon minecraft:end_crystal 0.5 4.0 3.5 {NoAI:1b,ShowBottom:0b,beam_target:[-4,8,9]}"
+        );
+        let data = crystal_data(line);
+        assert_eq!(data[0].value, EntityDataValue::Boolean(false));
+        assert_eq!(
+            data[1].value,
+            EntityDataValue::OptionalBlockPos(Some(BlockPos {
+                x: -4,
+                y: 8 + Y_SHIFT,
+                z: 9
+            }))
         );
         assert_eq!([0, 16, 30, 31].map(points_for_level), [7, 42, 112, 121]);
     }
