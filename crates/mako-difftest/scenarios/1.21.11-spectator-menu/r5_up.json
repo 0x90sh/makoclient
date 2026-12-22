@@ -1,4 +1,5 @@
 {
+ "harness_tick_clock": true,
  "name": "r5_up",
  "spectator": true,
  "spectator_state": true,

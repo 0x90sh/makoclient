@@ -1,4 +1,5 @@
 {
+ "harness_tick_clock": true,
  "name": "q1_pages",
  "spectator": true,
  "spectator_state": true,

@@ -1,4 +1,5 @@
 {
+ "harness_tick_clock": true,
  "name": "r6_timer",
  "spectator": true,
  "spectator_state": true,

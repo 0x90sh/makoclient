@@ -4378,7 +4378,7 @@ impl Game {
             .to_radians();
     }
 
-    /// The time the toasts run on: the harness tick in a tick clocked shot, else `now`.
+    /// The time the toasts and the spectator menu run on: the harness tick in a tick clocked shot, else `now`.
     fn toast_clock(&self, now: Instant) -> Instant {
         #[cfg(feature = "dev")]
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -5538,7 +5538,8 @@ impl Game {
                 }
                 self.hud.draw(ui, &input);
                 if input.game_mode == GAME_MODE_SPECTATOR
-                    && let Some((menu, alpha)) = self.spectator_menu.menu(Instant::now())
+                    && let Some((menu, alpha)) =
+                        self.spectator_menu.menu(self.toast_clock(Instant::now()))
                 {
                     let title = menu.title(self.chat.lang());
                     let heads = &self.server_hud.heads;
@@ -8217,7 +8218,7 @@ impl Game {
                     usize::from(slot),
                     &self.world,
                     self.chat.lang(),
-                    Instant::now(),
+                    self.toast_clock(Instant::now()),
                 );
                 self.spectator_teleport(target);
             }
@@ -8244,9 +8245,11 @@ impl Game {
             && !self.freecam
             && self.options.modern.bind(ModernBind::SpectatorHotbar) == bind
         {
-            let target =
-                self.spectator_menu
-                    .use_selected(&self.world, self.chat.lang(), Instant::now());
+            let target = self.spectator_menu.use_selected(
+                &self.world,
+                self.chat.lang(),
+                self.toast_clock(Instant::now()),
+            );
             self.spectator_teleport(target);
         }
     }
@@ -8303,7 +8306,7 @@ impl Game {
             return;
         }
         if self.spectating() {
-            let now = Instant::now();
+            let now = self.toast_clock(Instant::now());
             if self.spectator_menu.is_open(now) {
                 self.spectator_menu.scroll(notches, now);
             } else {
