@@ -275,7 +275,8 @@ impl WorldScreen {
                 (Button::Quit, at(83.0, h - 28.0, SMALL_W)),
             ],
             Page::Create(draft) => {
-                let row = |b, y| (b, at(-105.0, y, 210.0));
+                let moved = |x: f32, y: f32, w: f32| at(x, y + create_shift(h), w);
+                let row = |b, y| (b, moved(-105.0, y, 210.0));
                 let mut buttons = match draft.tab {
                     Tab::Game => vec![
                         row(Button::Mode, 76.0),
@@ -283,10 +284,10 @@ impl WorldScreen {
                         row(Button::Commands, 132.0),
                     ],
                     Tab::World => vec![
-                        (Button::Type, at(-155.0, 35.0, HALF_W)),
-                        (Button::Customize, at(5.0, 35.0, HALF_W)),
-                        (Button::Structures, at(111.0, 108.0, 44.0)),
-                        (Button::BonusChest, at(111.0, 132.0, 44.0)),
+                        (Button::Type, moved(-155.0, 35.0, HALF_W)),
+                        (Button::Customize, moved(5.0, 35.0, HALF_W)),
+                        (Button::Structures, moved(111.0, 108.0, 44.0)),
+                        (Button::BonusChest, moved(111.0, 132.0, 44.0)),
                     ],
                     Tab::More => vec![
                         row(Button::GameRules, 41.0),
@@ -346,7 +347,7 @@ impl WorldScreen {
             return self.click(button);
         }
         if let Page::Create(draft) = &mut self.page {
-            draft.press(cursor, size.0);
+            draft.press(cursor, size);
             return WorldAction::None;
         }
         if self.page != Page::List {
@@ -617,6 +618,7 @@ impl WorldScreen {
     fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, textures: &ContainerTextures) {
         let (w, h) = ui.size();
         let centre = (w / 2.0).floor();
+        let shift = create_shift(h);
         crate::v774_options::draw_separators(ui, w, 24.0, h - 35.0);
         for (index, (tab, key, fallback)) in TABS.into_iter().enumerate() {
             let rect = tab_rect(w, index);
@@ -641,8 +643,8 @@ impl WorldScreen {
         match draft.tab {
             Tab::Game => {
                 let label = tr(lang, "selectWorld.enterName", "World Name");
-                shadowed(ui, centre - 104.0, 35.0, label, WHITE);
-                let field = name_field(w);
+                shadowed(ui, centre - 104.0, 35.0 + shift, label, WHITE);
+                let field = name_field((w, h));
                 let caret = if draft.typing { self.caret() } else { "" };
                 draw_field(ui, field, &draft.name, caret, draft.typing);
             }
@@ -652,8 +654,8 @@ impl WorldScreen {
                     "selectWorld.enterSeed",
                     "Seed for the world generator",
                 );
-                shadowed(ui, centre - 155.0, 63.0, label, WHITE);
-                let field = seed_field(w);
+                shadowed(ui, centre - 155.0, 63.0 + shift, label, WHITE);
+                let field = seed_field((w, h));
                 let caret = if draft.typing { self.caret() } else { "" };
                 draw_field(ui, field, &draft.seed, caret, draft.typing);
                 if draft.seed.is_empty() && !draft.typing {
@@ -665,9 +667,9 @@ impl WorldScreen {
                     shadowed(ui, field.x + 4.0, field.y + 6.0, hint, 0x555555);
                 }
                 let structures = tr(lang, "selectWorld.mapFeatures", "Generate Structures");
-                shadowed(ui, centre - 155.0, 114.0, structures, WHITE);
+                shadowed(ui, centre - 155.0, 114.0 + shift, structures, WHITE);
                 let chest = tr(lang, "selectWorld.bonusItems", "Bonus Chest");
-                shadowed(ui, centre - 155.0, 138.0, chest, WHITE);
+                shadowed(ui, centre - 155.0, 138.0 + shift, chest, WHITE);
             }
             Tab::More => {}
         }
@@ -940,15 +942,15 @@ impl Draft {
         }
     }
 
-    fn press(&mut self, cursor: (f32, f32), width: f32) {
-        if let Some(index) = (0..TABS.len()).find(|&i| tab_rect(width, i).contains(cursor)) {
+    fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        if let Some(index) = (0..TABS.len()).find(|&i| tab_rect(size.0, i).contains(cursor)) {
             self.tab = TABS[index].0;
             self.typing = self.tab == Tab::Game;
             return;
         }
         self.typing = match self.tab {
-            Tab::Game => name_field(width).contains(cursor),
-            Tab::World => seed_field(width).contains(cursor),
+            Tab::Game => name_field(size).contains(cursor),
+            Tab::World => seed_field(size).contains(cursor),
             Tab::More => false,
         };
     }
@@ -972,17 +974,27 @@ fn seed_of(text: &str) -> i64 {
 }
 
 fn tab_rect(width: f32, index: usize) -> Rect {
-    let tab = ((width.min(400.0) - 28.0) / 3.0).floor();
+    // Three 124 wide tabs, centred (measured at 427 and 854 wide); narrower windows share
+    // the width, which the real client's window cannot show here.
+    let tab = (width / 3.0).floor().min(124.0);
     let left = ((width - 3.0 * tab) / 2.0).ceil();
     Rect::new(left + index as f32 * tab, 0.0, tab, 24.0)
 }
 
-fn name_field(width: f32) -> Rect {
-    Rect::new((width / 2.0).floor() - 104.0, 48.0, 208.0, BUTTON_H)
+/// How far a taller window moves the create screen's tab contents down: a sixth of the extra
+/// height (frames 240 and 480 high, runs 50960239749 and 51050963934).
+fn create_shift(height: f32) -> f32 {
+    ((height - 240.0) / 6.0).floor().max(0.0)
 }
 
-fn seed_field(width: f32) -> Rect {
-    Rect::new((width / 2.0).floor() - 155.0, 76.0, 308.0, BUTTON_H)
+fn name_field((width, height): (f32, f32)) -> Rect {
+    let y = 48.0 + create_shift(height);
+    Rect::new((width / 2.0).floor() - 104.0, y, 208.0, BUTTON_H)
+}
+
+fn seed_field((width, height): (f32, f32)) -> Rect {
+    let y = 76.0 + create_shift(height);
+    Rect::new((width / 2.0).floor() - 155.0, y, 308.0, BUTTON_H)
 }
 
 /// The tab sprites are 130 wide with a 2 px border: the middle stretches.
@@ -1253,7 +1265,7 @@ mod tests {
         let mut screen = screen(dir.path());
         screen.press(centre_of(&screen, Button::Difficulty), SIZE);
         screen.press(tab_centre(1), SIZE);
-        let field = seed_field(SIZE.0);
+        let field = seed_field(SIZE);
         screen.press((field.x + 5.0, field.y + 5.0), SIZE);
         screen.key(KeyCode::KeyG, Some("glacier"), SIZE.1);
         assert!(matches!(
