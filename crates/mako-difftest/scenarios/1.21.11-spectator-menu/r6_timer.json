@@ -1,5 +1,5 @@
 {
- "name": "r1_alone",
+ "name": "r6_timer",
  "spectator": true,
  "spectator_state": true,
  "all_packets": true,
@@ -32,77 +32,37 @@
    "tick": 140,
    "ui": {
     "press": [
-     49
+     53
     ],
     "lift": [
-     49
+     53
     ]
    }
   },
   {
-   "tick": 148,
+   "tick": 190,
    "ui": {
     "press": [
-     49
+     53
     ],
     "lift": [
-     49
+     53
     ]
    }
   },
   {
-   "tick": 156,
+   "tick": 310,
    "ui": {
     "press": [
-     49
+     53
     ],
     "lift": [
-     49
+     53
     ]
    }
   },
   {
-   "tick": 164,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 172,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 180,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 188,
-   "ui": {
-    "press": [
-     50
-    ],
-    "lift": [
-     50
-    ]
-   }
-  },
-  {
-   "tick": 196,
-   "ui": {
-    "press": [
-     50
-    ],
-    "lift": [
-     50
-    ]
-   }
-  },
-  {
-   "tick": 204,
+   "tick": 360,
    "ui": {
     "buttons_press": [
      2
@@ -110,6 +70,23 @@
     "buttons_lift": [
      2
     ]
+   }
+  },
+  {
+   "tick": 480,
+   "ui": {
+    "press": [
+     53
+    ],
+    "lift": [
+     53
+    ]
+   }
+  },
+  {
+   "tick": 530,
+   "ui": {
+    "wheel": -1
    }
   }
  ],
@@ -119,49 +96,39 @@
    "keys": ""
   },
   {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "open"
+   "ticks": 50,
+   "keys": ""
   },
   {
-   "ticks": 8,
+   "ticks": 40,
    "keys": "",
-   "screenshot": "sel1"
+   "screenshot": "empty_key"
   },
   {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "act1"
+   "ticks": 80,
+   "keys": ""
   },
   {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "w1"
+   "ticks": 50,
+   "keys": ""
   },
   {
-   "ticks": 8,
+   "ticks": 40,
    "keys": "",
-   "screenshot": "w2"
+   "screenshot": "middle"
   },
   {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "w3"
+   "ticks": 80,
+   "keys": ""
   },
   {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "sel2"
+   "ticks": 50,
+   "keys": ""
   },
   {
-   "ticks": 8,
+   "ticks": 40,
    "keys": "",
-   "screenshot": "act2"
-  },
-  {
-   "ticks": 8,
-   "keys": "",
-   "screenshot": "mid"
+   "screenshot": "wheel"
   }
  ],
  "cleanup": [
