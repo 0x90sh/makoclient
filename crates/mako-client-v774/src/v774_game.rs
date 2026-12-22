@@ -3435,15 +3435,10 @@ impl Game {
                     Some("water") => BoneMeal::Water,
                     Some("air" | "stone") | None => BoneMeal::None,
                     Some(_) => BoneMeal::Plant(
-                        v774_overlay::shape_boxes(
-                            &self.assets.models,
-                            &self.assets.registry,
-                            state,
-                            at,
-                        )
-                        .iter()
-                        .map(|b| f64::from(b[1][1]))
-                        .fold(0.0, f64::max),
+                        v774_overlay::shape_boxes(&self.assets.registry, state, at)
+                            .iter()
+                            .map(|b| f64::from(b[1][1]))
+                            .fold(0.0, f64::max),
                     ),
                 };
             }
@@ -3454,12 +3449,7 @@ impl Game {
             }
             3006 => {
                 target.full = state.is_some_and(|state| {
-                    let shape = v774_overlay::shape_boxes(
-                        &self.assets.models,
-                        &self.assets.registry,
-                        Some(state),
-                        at,
-                    );
+                    let shape = v774_overlay::shape_boxes(&self.assets.registry, Some(state), at);
                     v774_overlay::bounds(&shape) == [[0.0; 3], [1.0; 3]]
                 });
                 let charge = (data >> 6).clamp(0, 32) as f32;
