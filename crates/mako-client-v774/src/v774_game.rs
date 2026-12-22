@@ -3520,6 +3520,8 @@ impl Game {
             if let Some(bed) = sleeping {
                 self.view_cam.yaw = (-bed).to_radians();
                 self.view_cam.pitch = 0.0;
+                let lift = DVec3::Y * crate::v774_view::SLEEPING_CAMERA_LIFT;
+                self.view_cam.set_eye(self.camera.eye() + lift);
             }
             return;
         }
@@ -3531,7 +3533,7 @@ impl Game {
             self.perspective,
             &collider,
             eye.to_array(),
-            sleeping.unwrap_or(self.local.yaw()),
+            self.local.yaw(),
             if sleeping.is_some() {
                 0.0
             } else {
