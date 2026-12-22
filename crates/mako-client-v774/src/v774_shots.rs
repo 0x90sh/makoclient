@@ -454,6 +454,7 @@ pub struct Shots {
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
+    now_playing: Option<String>,
     /// Effects the last step's state put on the player, to remove the ones that ran out.
     effects_shown: Vec<i32>,
     /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
@@ -1154,6 +1155,7 @@ impl Shots {
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
+            now_playing: json["harness_now_playing"].as_str().map(String::from),
             options_text: {
                 let mut text = String::new();
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
@@ -1282,6 +1284,11 @@ impl Shots {
     /// `options.txt` lines the scenario sets before the game starts.
     pub fn options_text(&self) -> &str {
         &self.options_text
+    }
+
+    /// The track title of the toast a scenario holds on screen.
+    pub fn now_playing(&self) -> Option<&str> {
+        self.now_playing.as_deref()
     }
 
     pub fn dir(&self) -> &Path {
