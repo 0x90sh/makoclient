@@ -1929,7 +1929,7 @@ impl ChatOverlay {
 }
 
 /// Text with the game font's drop shadow (a quarter of the colour, one pixel down and right).
-fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+pub(crate) fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
     if ui.has_mc_font() {
         let shadow = (color & 0xfcfcfc) >> 2;
         ui.text(
