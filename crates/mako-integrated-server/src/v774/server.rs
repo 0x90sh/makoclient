@@ -1053,7 +1053,11 @@ impl State {
             let mut out = Output::default();
             let done = peer.session.sleep_tick();
             slept |= done;
-            if (done || peer.session.bed_broken(&mut self.world))
+            let day =
+                SleepConditions::day_again(self.time_of_day, self.weather.dark_enough_to_sleep());
+            if (done
+                || (day && peer.session.is_sleeping())
+                || peer.session.bed_broken(&mut self.world))
                 && peer.session.wake(&mut self.world, &mut out).is_err()
             {
                 continue;
