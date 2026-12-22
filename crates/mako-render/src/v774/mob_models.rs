@@ -659,35 +659,34 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
 
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
 const CAPE_REST: f32 = 0.1;
-/// How much further down its back a crouching wearer's wings sit, in model pixels.
+// The wings hang from the model's root, not from the body: these are their own offsets and turns,
+// read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
 /// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
 /// 51038635567, `hold_side`), where any other item's arm is at 18.
 const SPEAR_ARM: f32 = FRAC_PI_4;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
-/// The wings of a glider in level flight: 20 degrees back and straight out.
+/// What a glider in level flight tends to: 20 degrees back and straight out.
 const WING_GLIDE_X: f32 = FRAC_PI_9;
 const WING_GLIDE_Z: f32 = HALF_PI;
-// A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
-const WING_SNEAK_X: f32 = 0.1981;
+const WING_SNEAK_X: f32 = 0.6981;
+const WING_SNEAK_Y: f32 = 0.0873;
 const WING_SNEAK_Z: f32 = FRAC_PI_4;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
-const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
+// The art's long slope lies on each wing's outer side (real frames, run 50960564122), so it is the
+// right wing that takes the mirrored copy.
+const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
+const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
     .flip()];
-const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
 
 /// The elytra's own texture cell holds the picture only; the wings are parts of the players.
 static ELYTRA_PARTS: [MobPart; 0] = [];
@@ -713,12 +712,8 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
 
 const SLIME_CUBE: [Cube; 1] = [c([0.0, 16.0], [-3.0, 17.0, -3.0], [6.0, 6.0, 6.0])];
@@ -1599,11 +1594,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     a.z = -pose.cape[1];
                 } else if pose.sneaking {
                     a.x = WING_SNEAK_X;
-                    a.z = side * WING_SNEAK_Z;
+                    a.y = side * WING_SNEAK_Y;
+                    a.z = -side * WING_SNEAK_Z;
                 } else {
                     let spread = pose.wing_spread;
                     a.x = WING_REST_X + spread * (WING_GLIDE_X - WING_REST_X);
-                    a.z = side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
+                    a.z = -side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
                 }
             }
             PartAnim::Tail => {
@@ -2813,6 +2809,70 @@ mod tests {
             position: Vec3::new(1.0, 64.0, -3.0),
             on_ground: true,
             ..MobPose::default()
+        }
+    }
+
+    /// The real client's `elytraRotZ` is negative on the left wing, so a level glider's wings
+    /// reach out past the shoulders instead of crossing behind the back.
+    #[test]
+    fn a_gliders_wings_reach_outward() {
+        for name in ["minecraft:player", "minecraft:player_slim"] {
+            let pose = MobPose {
+                accessories: 2,
+                gliding: true,
+                wing_spread: 1.0,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            let mut parts = [Mat4::IDENTITY; MAX_PARTS];
+            mob_model(name)
+                .unwrap()
+                .quads_and_parts(&pose, &mut quads, &mut parts);
+            for (part, outward) in [("left_wing", 1.0), ("right_wing", -1.0)] {
+                let xs: Vec<f32> = quads
+                    .iter()
+                    .filter(|q| q.part == part)
+                    .flat_map(|q| q.corners.map(|c| c.x * outward))
+                    .collect();
+                let far = xs.iter().copied().fold(f32::MIN, f32::max);
+                let near = xs.iter().copied().fold(f32::MAX, f32::min);
+                assert!(far > 1.4 && near > 0.0, "{name} {part}: {near} to {far}");
+            }
+        }
+    }
+
+    #[test]
+    fn folded_and_crouching_wings_sit_where_the_real_clients_model_puts_them() {
+        let model = mob_model("minecraft:player").unwrap();
+        let left = model.part_index("left_wing").unwrap();
+        // Oracle run 51050258324: the left wing's offset (2 behind the back) and x, y, z turns.
+        // The crouched z turn was recorded as -0.7854, a quarter of pi.
+        let cases: [(bool, [f32; 3], [f32; 3]); 2] = [
+            (false, [5.0, 0.0, 2.0], [0.2618, 0.0, -0.2618]),
+            (true, [5.0, 3.0, 2.0], [0.6981, 0.0873, -FRAC_PI_4]),
+        ];
+        for (sneaking, pivot, turns) in cases {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                sneaking,
+                accessories: 2,
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            let joint = Joint {
+                pivot: Vec3::from(pivot),
+                angles: Vec3::from(turns),
+            };
+            // What is left is the model's root, the same for both poses.
+            let root = mats[left] * joint.matrix().inverse();
+            let up = root.transform_vector3(Vec3::Y).normalize();
+            assert!((up + Vec3::Y).length() < 1e-3, "{sneaking} {up}");
+            let side = root.transform_vector3(Vec3::X).normalize();
+            assert!(
+                side.y.abs() < 1e-3 && side.z.abs() < 1e-3,
+                "{sneaking} {side}"
+            );
         }
     }
 

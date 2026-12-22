@@ -161,6 +161,8 @@ pub fn harness_cloud_layer() -> mako_render::clouds::CloudLayer {
     }
 }
 const TELEPORT_ID: i32 = 9000;
+/// Sync Position flags that add to the place and the motion (x, y, z and their deltas).
+const KEEP_PLACE_AND_MOTION: u32 = 0x01 | 0x02 | 0x04 | 0x20 | 0x40 | 0x80;
 /// The hosted world's lowest block and its section count.
 const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
@@ -529,6 +531,9 @@ pub struct Shots {
     /// `harness_hold_player`: the player does not move before the first step (the real run
     /// started the player only with the first step, after the world was in).
     hold_player: bool,
+    /// `fall`: the player is in the air, so a step's `yaw` and `pitch` only turn it, as the
+    /// oracle does, instead of putting it back at the start.
+    falls: bool,
     scenario: String,
     dir: PathBuf,
     state_dir: Option<PathBuf>,
@@ -1330,6 +1335,7 @@ impl Shots {
         Ok(Self {
             hold_loading: false,
             hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
+            falls: json["fall"].as_bool().unwrap_or(false),
             scenario,
             dir,
             state_dir,
@@ -2452,14 +2458,19 @@ impl Shots {
         if let Some((yaw, pitch)) = self.steps.get(self.step).and_then(|s| s.look) {
             self.start.yaw = yaw.unwrap_or(self.start.yaw);
             self.start.pitch = pitch.unwrap_or(self.start.pitch);
-            let [x, y, z] = self.start.position;
+            let (position, relative) = if self.falls {
+                ([0.0; 3], KEEP_PLACE_AND_MOTION)
+            } else {
+                let [x, y, z] = self.start.position;
+                ([x, y + f64::from(Y_SHIFT), z], 0)
+            };
             out.push(PlayEvent::Position(play_cb::SyncPosition {
                 teleport_id: TELEPORT_ID + 1 + self.step as i32,
-                position: [x, y + f64::from(Y_SHIFT), z],
+                position,
                 motion: [0.0; 3],
                 yaw: self.start.yaw,
                 pitch: self.start.pitch,
-                relative: 0,
+                relative,
             }));
         }
         let Some(shot) = self.steps.get(self.step).and_then(|s| s.shot.clone()) else {
@@ -3507,7 +3518,14 @@ impl Shots {
                     "armor.chest" => MENU_ARMOUR[2],
                     "armor.legs" => MENU_ARMOUR[1],
                     "armor.feet" => MENU_ARMOUR[0],
-                    other => bail!("item replace slot {other} is not replayed"),
+                    other => match other
+                        .strip_prefix("hotbar.")
+                        .and_then(|n| n.parse::<i16>().ok())
+                        .filter(|n| (0..9).contains(n))
+                    {
+                        Some(n) => MENU_HOTBAR + n,
+                        None => bail!("item replace slot {other} is not replayed"),
+                    },
                 };
                 let (item, components) = word(6)
                     .split_once('[')
