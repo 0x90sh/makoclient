@@ -95,6 +95,7 @@ use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
+use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
@@ -831,6 +832,9 @@ pub struct Game {
     options: GameOptions,
     pause: Pause,
     loading: LoadingScreen,
+    /// A resource reload under way, and whether the packs changed again since it began.
+    reload: Option<(ReloadJob, bool)>,
+    reload_overlay: Option<ReloadOverlay>,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
     /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
@@ -1135,6 +1139,8 @@ impl Game {
             options,
             pause,
             loading: LoadingScreen::default(),
+            reload: None,
+            reload_overlay: None,
             dimension_name: String::new(),
             boss_darken: 0.0,
             cpu_line: v774_debug::read_cpu(),
@@ -5805,6 +5811,10 @@ impl Game {
                 &self.assets.containers,
                 panorama.is_some(),
             );
+            if let Some(overlay) = &self.reload_overlay {
+                let monochrome = self.options.modern.on(Setting::MonochromeLogo);
+                overlay.draw(ui, monochrome, now);
+            }
             // Toasts lie over every screen; F1 hides them while their time runs on.
             let toast_time = self
                 .options
@@ -6101,13 +6111,9 @@ impl Game {
         stack
     }
 
-    /// Builds the assets again from the current pack stack and swaps them in, with sounds and
-    /// language. The old assets stay when the new ones fail. The renderer is not touched.
-    fn rebuild_assets(&mut self) -> Result<()> {
-        let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
-        let stack = self.pack_stack();
-        let stamp = v774_packs::Stamp::now(&self.options);
-        let mut assets = load_assets_with(&dir, stack.clone(), stamp)?;
+    /// Puts newly built assets in place, with their sounds and language. The renderer is not
+    /// touched.
+    fn adopt_assets(&mut self, mut assets: Assets, stack: Vec<mako_assets::ResourcePack>) {
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
         self.assets = assets;
@@ -6124,13 +6130,75 @@ impl Game {
             .name_tools(|key| lang.get(key).map(String::as_str));
         self.chat.set_language(lang.clone());
         self.pause.set_language(lang);
+    }
+
+    /// Builds the assets again from the current pack stack and swaps them in, holding up the
+    /// caller. The old assets stay when the new ones fail.
+    fn rebuild_assets(&mut self) -> Result<()> {
+        let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
+        let stack = self.pack_stack();
+        let stamp = v774_packs::Stamp::now(&self.options);
+        let assets = load_assets_with(&dir, stack.clone(), stamp)?;
+        self.adopt_assets(assets, stack);
         Ok(())
     }
 
-    /// Like vanilla's resource reload: new assets, uploaded again, and the world re-meshed.
+    /// Like vanilla's resource reload: new assets built beside the running game, under the
+    /// overlay. Without a window they are built at once.
     fn reload_packs(&mut self) {
-        let ok = match self.rebuild_assets() {
-            Ok(()) => {
+        if let Some((_, again)) = &mut self.reload {
+            *again = true;
+            return;
+        }
+        let dir = match MinecraftDir::locate() {
+            Ok(dir) if self.gfx.is_some() => dir,
+            _ => {
+                let ok = self
+                    .rebuild_assets()
+                    .inspect_err(|error| log::warn!("resource pack reload failed: {error:#}"))
+                    .is_ok();
+                self.finish_reload(ok);
+                return;
+            }
+        };
+        let stack = self.pack_stack();
+        let stamp = v774_packs::Stamp::now(&self.options);
+        self.controls.clear();
+        self.held_keys.clear();
+        self.local.release_use();
+        let now = Instant::now();
+        match &mut self.reload_overlay {
+            Some(overlay) => overlay.resume(now),
+            None => self.reload_overlay = Some(ReloadOverlay::new(now)),
+        }
+        let server_packs = self.server_packs.flow().pending_ids();
+        self.reload = Some((ReloadJob::start(dir, stack, server_packs, stamp), false));
+    }
+
+    /// Swaps in what the reload thread built: uploaded again, and the world re-meshed.
+    fn poll_reload(&mut self) {
+        let now = Instant::now();
+        if self
+            .reload_overlay
+            .is_some_and(|overlay| overlay.is_over(now))
+        {
+            self.reload_overlay = None;
+        }
+        let Some(result) = self.reload.as_ref().and_then(|(job, _)| job.poll()) else {
+            return;
+        };
+        let Some((job, again)) = self.reload.take() else {
+            return;
+        };
+        // A server pack downloaded since the job began is not in what it built: reporting the
+        // reload now would call that pack loaded too.
+        if again || job.server_packs != self.server_packs.flow().pending_ids() {
+            self.reload_packs();
+            return;
+        }
+        let ok = match result {
+            Ok(assets) => {
+                self.adopt_assets(assets, job.stack);
                 let mut gfx = self.gfx.take();
                 if let Some(gfx) = &mut gfx {
                     match gfx.renderer.set_block_atlas(&self.assets.atlas) {
@@ -6150,12 +6218,20 @@ impl Game {
                 false
             }
         };
+        if let Some(overlay) = &mut self.reload_overlay {
+            overlay.finish(Instant::now());
+        }
+        self.finish_reload(ok);
+    }
+
+    fn finish_reload(&mut self, ok: bool) {
         let effects = self.server_packs.reloaded(ok);
         self.pack_effects(effects);
     }
 
     /// Steps of the server pack flow that finished off the main thread.
     fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
+        self.poll_reload();
         let effects = self.server_packs.poll();
         self.pack_effects(effects);
         if let Some(reason) = self.pack_disconnect.take() {
@@ -6985,6 +7061,9 @@ impl Game {
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
+        if frame.reload {
+            self.reload_packs();
+        }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);
             self.screenshot_pending = true;
@@ -7219,6 +7298,7 @@ impl Game {
         drop(net);
         self.pause.close();
         self.close_inventory();
+        self.reload_overlay = None;
         self.advancements = Default::default();
         self.death = Death::default();
         self.local = LocalPlayer::new();
@@ -8004,6 +8084,17 @@ impl ApplicationHandler for Game {
             self.last_input = Instant::now();
         }
         if self.mod_menu_open() && self.mod_menu_event(&event) {
+            return;
+        }
+        // The reload overlay takes every new press; releases still arrive.
+        if self.reload_overlay.is_some()
+            && match &event {
+                WindowEvent::KeyboardInput { event, .. } => event.state.is_pressed(),
+                WindowEvent::MouseInput { state, .. } => state.is_pressed(),
+                WindowEvent::MouseWheel { .. } => true,
+                _ => false,
+            }
+        {
             return;
         }
         match event {
