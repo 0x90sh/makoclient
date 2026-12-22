@@ -1,6 +1,5 @@
 {
  "name": "02_nether",
- "loose": true,
  "start": {
   "x": 4000.5,
   "y": 40,
@@ -108,46 +107,61 @@
    4004,
    200,
    2
+  ],
+  [
+   4004,
+   41,
+   4
+  ],
+  [
+   4003,
+   41,
+   4
+  ],
+  [
+   4002,
+   41,
+   4
   ]
  ],
  "events": [
   {
    "tick": 20,
    "commands": [
-    "summon minecraft:pig 4000.5 64 12.5 {NoAI:1b,NoGravity:1b,Silent:1b}"
+    "execute in minecraft:the_nether run summon minecraft:pig 4000.5 64 12.5 {NoAI:1b,NoGravity:1b,Silent:1b}"
    ]
   },
   {
    "tick": 121,
    "commands": [
-    "setblock 4002 100 2 minecraft:stone"
+    "execute in minecraft:the_nether run setblock 4002 100 2 minecraft:stone"
    ]
   },
   {
    "tick": 181,
    "commands": [
-    "setblock 4004 40 2 minecraft:glowstone",
-    "setblock 4004 200 2 minecraft:glowstone"
+    "execute in minecraft:the_nether run setblock 4004 41 4 minecraft:glowstone",
+    "execute in minecraft:the_nether run setblock 4004 200 2 minecraft:glowstone"
    ]
   },
   {
    "tick": 241,
    "commands": [
-    "fill 3995 150 -5 4010 150 10 minecraft:stone"
+    "execute in minecraft:the_nether run fill 3995 150 -5 4010 150 10 minecraft:stone"
    ]
   },
   {
    "tick": 321,
    "commands": [
-    "fill 3995 150 -5 4010 150 10 minecraft:air"
+    "execute in minecraft:the_nether run fill 3995 150 -5 4010 150 10 minecraft:air"
    ]
   },
   {
    "tick": 401,
    "commands": [
-    "setblock 4002 100 2 minecraft:air",
-    "setblock 4004 200 2 minecraft:air",
-    "setblock 4004 -40 2 minecraft:air"
+    "execute in minecraft:the_nether run setblock 4002 100 2 minecraft:air",
+    "execute in minecraft:the_nether run setblock 4004 200 2 minecraft:air",
+    "execute in minecraft:the_nether run setblock 4004 41 4 minecraft:air"
    ]
   }
  ],
