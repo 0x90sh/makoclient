@@ -126,6 +126,10 @@ impl Waiting {
         self.rear
     }
 
+    pub fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
     pub fn places(&self) -> u32 {
         self.places
     }
@@ -159,6 +163,7 @@ impl Waiting {
 
     pub fn carry_into(&self, mount: &mut Mount) {
         mount.position = self.position;
+        mount.yaw = self.yaw;
         mount.velocity = self.velocity;
         mount.glide = self.glide;
         mount.rear = self.rear;

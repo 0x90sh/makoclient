@@ -663,7 +663,7 @@ impl PassiveRide {
         });
         Self {
             at: waiting.map_or(mount.position, Waiting::position),
-            yaw: mount.yaw,
+            yaw: waiting.map_or(mount.yaw, Waiting::yaw),
             glide,
             seen: (mount.position, mount.yaw, mount.places),
             seat: passive_seat(mount),
