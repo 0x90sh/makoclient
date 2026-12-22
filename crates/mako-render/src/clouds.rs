@@ -28,6 +28,22 @@ const THUNDER_GREY: f32 = 0.35;
 const INITIAL_VERTICES: usize = 4096;
 const NEAR_MARGIN: f32 = 0.1;
 
+/// A cloud layer other than the 1.8.9 one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CloudLayer {
+    /// Height of the underside of the clouds.
+    pub height: f64,
+    /// How far from the eye clouds are drawn; they fade out towards it.
+    pub reach: f32,
+}
+
+/// The 1.21.11 layer (Minecraft Wiki: clouds at Y 192.33). The reach is shorter than the real
+/// client's cloud distance, to keep the mesh cheap to rebuild.
+pub const MODERN_LAYER: CloudLayer = CloudLayer {
+    height: 192.33,
+    reach: 1024.0,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CloudSettings {
     pub enabled: bool,
@@ -269,6 +285,7 @@ pub struct CloudRenderer {
     active: bool,
     fancy: bool,
     cull: bool,
+    layer: Option<CloudLayer>,
 }
 
 impl CloudRenderer {
@@ -369,7 +386,12 @@ impl CloudRenderer {
             active: false,
             fancy: true,
             cull: false,
+            layer: None,
         }
+    }
+
+    pub fn set_layer(&mut self, layer: Option<CloudLayer>) {
+        self.layer = layer;
     }
 
     fn buffer(device: &wgpu::Device, vertices: usize) -> wgpu::Buffer {
@@ -417,7 +439,7 @@ impl CloudRenderer {
                 center_cell(f64::from(eye.x), drift, cell),
                 center_cell(f64::from(eye.z), shift, cell),
             ),
-            radius: cell_radius(env.far, cell),
+            radius: cell_radius(self.layer.map_or(env.far, |layer| layer.reach), cell),
             fancy: settings.fancy,
         };
         if self.built != Some(key) {
@@ -436,7 +458,10 @@ impl CloudRenderer {
         let color = cloud_color(env.angle, weather);
         let origin = Vec3::new(
             (key.center.0 as f64 * f64::from(cell) + drift - f64::from(eye.x)) as f32,
-            (HEIGHT + LAYER_OFFSET - f64::from(eye.y)) as f32,
+            (self
+                .layer
+                .map_or(HEIGHT + LAYER_OFFSET, |layer| layer.height)
+                - f64::from(eye.y)) as f32,
             (key.center.1 as f64 * f64::from(cell) + shift - f64::from(eye.z)) as f32,
         );
         self.cull = settings.fancy && !eye_inside_cloud(mask, key.center, -origin, true);
@@ -444,7 +469,13 @@ impl CloudRenderer {
             view_proj: (*view_proj * Mat4::from_translation(eye - uniforms.origin()))
                 .to_cols_array_2d(),
             color: [color[0], color[1], color[2], ALPHA],
-            fog: [env.fog[0], env.fog[1], env.fog[2], env.far],
+            // A negative end tells the shader to fade the clouds out instead of fogging them.
+            fog: [
+                env.fog[0],
+                env.fog[1],
+                env.fog[2],
+                self.layer.map_or(env.far, |layer| -layer.reach),
+            ],
             offset: [origin.x, origin.y, origin.z, env.far * env.fog_start],
         };
         uniforms.set(Slot::Clouds, bytemuck::bytes_of(&uniform));

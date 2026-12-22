@@ -177,6 +177,7 @@ pub struct Assets {
     underwater: Option<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
+    cloud_mask: Option<mako_assets::Image>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
     freeze_overlay: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
@@ -1319,6 +1320,11 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let cloud_mask = jar
+        .read("assets/minecraft/textures/environment/clouds.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the cloud texture: {error}"))
+        .ok();
     let freeze_overlay = jar
         .read("assets/minecraft/textures/misc/powder_snow_outline.png")
         .and_then(|bytes| decode_png(&bytes))
@@ -1355,6 +1361,7 @@ pub fn load_assets_with(
         weather_textures,
         underwater,
         vignette,
+        cloud_mask,
         freeze_overlay,
         label_font,
         text_font,
@@ -1815,6 +1822,12 @@ impl Game {
         }
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
+        }
+        if let Some(mask) = &self.assets.cloud_mask {
+            if !renderer.set_cloud_texture(mask) {
+                log::warn!("the cloud texture is not 256x256, clouds are not drawn");
+            }
+            renderer.set_cloud_layer(Some(mako_render::clouds::MODERN_LAYER));
         }
         renderer.set_screen_overlay_textures(&[
             self.assets
@@ -4082,6 +4095,7 @@ impl Game {
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
             });
+            gfx.renderer.set_cloud_ticks(game_ticks);
             for frame_map in self.entities.drain_frame_maps() {
                 self.map_draw.draw(
                     &self.maps,
@@ -6107,6 +6121,7 @@ impl Game {
                 renderer.set_face_cracks(&[]);
                 renderer.set_outline_boxes(&[]);
                 renderer.set_cloud_weather(0.0, 0.0);
+                renderer.set_cloud_layer(None);
                 renderer.set_weather(WeatherView::default());
                 renderer.set_sky_state(SkyState::default());
                 (window, renderer)
