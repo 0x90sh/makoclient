@@ -2043,6 +2043,32 @@ impl LocalPlayer {
 
     /// The entity under the crosshair: nearer than the block under it and within the
     /// entity interaction range. The own player is never a target.
+    /// Whether there is a crosshair to draw. A spectator only has one over something whose
+    /// screen it can open.
+    pub fn crosshair_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        collider: &impl CollisionWorld,
+    ) -> bool {
+        if self.game_mode != GAME_MODE_SPECTATOR {
+            return true;
+        }
+        let block = self.crosshair_hit(collider);
+        let targets = pick_targets(world, self.scale_attribute_id());
+        match self.crosshair_entity(block.as_ref(), targets) {
+            Some(entity) => world
+                .entities
+                .get(entity.id)
+                .and_then(|entity| world.registries.entity_type_name(entity.kind))
+                .is_some_and(spectator_opens_entity),
+            None => block
+                .and_then(|hit| world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .and_then(|state| registry.block_name(state))
+                .is_some_and(spectator_opens_block),
+        }
+    }
+
     fn crosshair_entity(
         &self,
         block: Option<&BlockHit>,
@@ -3096,6 +3122,44 @@ impl LocalPlayer {
     }
 }
 
+/// Blocks with a screen of their own, as the real client's spectator crosshair shows them.
+fn spectator_opens_block(name: &str) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    name.ends_with("shulker_box")
+        || name.ends_with("copper_chest")
+        || name.ends_with("anvil")
+        || matches!(
+            name,
+            "chest"
+                | "trapped_chest"
+                | "barrel"
+                | "furnace"
+                | "blast_furnace"
+                | "smoker"
+                | "dispenser"
+                | "dropper"
+                | "hopper"
+                | "brewing_stand"
+                | "beacon"
+                | "crafter"
+                | "crafting_table"
+                | "stonecutter"
+                | "loom"
+                | "grindstone"
+                | "cartography_table"
+                | "smithing_table"
+                | "enchanting_table"
+        )
+}
+
+/// Entities that are containers.
+fn spectator_opens_entity(name: &str) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(name, "chest_minecart" | "hopper_minecart")
+        || name.ends_with("_chest_boat")
+        || name.ends_with("_chest_raft")
+}
+
 /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
 /// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
 pub fn pick_targets(
@@ -3296,6 +3360,50 @@ mod tests {
             prefix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             suffix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             members: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_spectator_crosshair_needs_something_to_open() {
+        // What the real 1.21.11 client showed and hid (scenarios `1.21.11-shots-spectator`).
+        for block in [
+            "anvil",
+            "barrel",
+            "beacon",
+            "brewing_stand",
+            "chest",
+            "crafting_table",
+            "dropper",
+            "enchanting_table",
+            "furnace",
+            "hopper",
+            "shulker_box",
+        ] {
+            assert!(
+                spectator_opens_block(&format!("minecraft:{block}")),
+                "{block}"
+            );
+        }
+        for block in [
+            "stone",
+            "jukebox",
+            "note_block",
+            "ender_chest",
+            "lectern",
+            "oak_sign",
+            "spawner",
+        ] {
+            assert!(
+                !spectator_opens_block(&format!("minecraft:{block}")),
+                "{block}"
+            );
+        }
+        assert!(spectator_opens_entity("minecraft:chest_minecart"));
+        for entity in ["cow", "villager", "armor_stand", "end_crystal", "oak_boat"] {
+            assert!(
+                !spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
+            );
         }
     }
 
