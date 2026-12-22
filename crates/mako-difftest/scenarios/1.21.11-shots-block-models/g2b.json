@@ -649,9 +649,7 @@
  "events": [
   {
    "tick": 2,
-   "commands": [
-    "gamemode spectator @p"
-   ]
+   "gamemode": "spectator"
   }
  ],
  "cleanup": [

@@ -38,6 +38,17 @@ fn drawn_models(
     single.into_iter().chain(placed.into_iter().flatten())
 }
 
+/// The outline of a block the chunk mesh draws nothing for.
+fn unmodelled_box(short_name: &str) -> Box3 {
+    let px = |v: f32| v / 16.0;
+    match short_name {
+        "decorated_pot" => [[px(1.0), 0.0, px(1.0)], [px(15.0), 1.0, px(15.0)]],
+        "conduit" => [[px(5.0); 3], [px(11.0); 3]],
+        "end_portal" => [[0.0, px(6.0), 0.0], [1.0, px(12.0), 1.0]],
+        _ => CUBE,
+    }
+}
+
 /// The boxes to outline for a block state at `at`, in block units. Liquids and air
 /// have none and a state without a model is the full cube. Boxes inside
 /// another box are dropped, and a shape of more boxes than the renderer draws
@@ -52,7 +63,9 @@ pub fn shape_boxes(
         return Vec::new();
     };
     let Some(model) = models.model(state) else {
-        return vec![CUBE];
+        return vec![unmodelled_box(
+            registry.short_name(state).unwrap_or_default(),
+        )];
     };
     if model.is_liquid {
         return Vec::new();

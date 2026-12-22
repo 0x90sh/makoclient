@@ -12,11 +12,12 @@ use super::block_entities::{
 /// The side of the pot's side textures (`decorated_pot_side` and every pottery pattern).
 pub const POT_TILE: f32 = 16.0;
 
-/// A pot's four walls in the order its `sherds` list names them.
-pub const POT_BACK: usize = 0;
+/// A pot's four walls in the order its `sherds` list names them: the side the block faces,
+/// the sides to its left and right, and the opposite one.
+pub const POT_FACING: usize = 0;
 pub const POT_LEFT: usize = 1;
 pub const POT_RIGHT: usize = 2;
-pub const POT_FRONT: usize = 3;
+pub const POT_OPPOSITE: usize = 3;
 
 /// The pot's neck, lip, top and bottom, in `decorated_pot_base` (32 by 32) texels.
 pub fn pot_base_quads() -> Vec<ShapeQuad> {
@@ -38,17 +39,17 @@ pub fn pot_base_quads() -> Vec<ShapeQuad> {
     quads
 }
 
-/// One wall of the pot (`POT_BACK` to `POT_FRONT`) for a pot facing `facing`, in the texels of
+/// One wall of the pot (`POT_FACING` to `POT_OPPOSITE`) for a pot facing `facing`, in the texels of
 /// its own 16 by 16 texture, whose outer columns are not used.
 pub fn pot_wall_quad(wall: usize, facing: &str) -> ShapeQuad {
     let (min, max) = ([1.0, 0.0, 1.0], [15.0, 16.0, 15.0]);
     let rect = [1.0, 0.0, 15.0, POT_TILE];
-    // Built for a pot whose front is south.
+    // Built for a pot that faces south.
     let quad = match wall {
-        POT_BACK => face(min, max, NORTH, map(rect, 0, true, 1, true)),
-        POT_LEFT => face(min, max, WEST, map(rect, 2, false, 1, true)),
-        POT_RIGHT => face(min, max, EAST, map(rect, 2, true, 1, true)),
-        _ => face(min, max, SOUTH, map(rect, 0, false, 1, true)),
+        POT_FACING => face(min, max, SOUTH, map(rect, 0, false, 1, true)),
+        POT_LEFT => face(min, max, EAST, map(rect, 2, true, 1, true)),
+        POT_RIGHT => face(min, max, WEST, map(rect, 2, false, 1, true)),
+        _ => face(min, max, NORTH, map(rect, 0, true, 1, true)),
     };
     turn(quad, turns_of(facing))
 }
@@ -73,11 +74,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pot_front_turns_with_the_block() {
-        assert_eq!(pot_wall_quad(POT_FRONT, "south").direction, SOUTH);
-        assert_eq!(pot_wall_quad(POT_FRONT, "north").direction, NORTH);
-        assert_eq!(pot_wall_quad(POT_BACK, "north").direction, SOUTH);
-        assert_eq!(pot_wall_quad(POT_FRONT, "east").direction, EAST);
+    fn the_pots_walls_turn_with_the_block() {
+        let direction = |wall, facing| pot_wall_quad(wall, facing).direction;
+        assert_eq!(direction(POT_FACING, "north"), NORTH);
+        assert_eq!(direction(POT_OPPOSITE, "north"), SOUTH);
+        assert_eq!(direction(POT_LEFT, "north"), WEST);
+        assert_eq!(direction(POT_LEFT, "east"), NORTH);
+        assert_eq!(direction(POT_OPPOSITE, "east"), WEST);
     }
 
     #[test]
@@ -91,7 +94,7 @@ mod tests {
         assert!(inside(&pot_base_quads(), [32.0, 32.0]));
         assert!(inside(&bell_quads(), [32.0, 32.0]));
         assert!(inside(&conduit_shell_quads(), [32.0, 16.0]));
-        for wall in POT_BACK..=POT_FRONT {
+        for wall in POT_FACING..=POT_OPPOSITE {
             assert!(inside(&[pot_wall_quad(wall, "west")], [16.0, 16.0]));
         }
     }

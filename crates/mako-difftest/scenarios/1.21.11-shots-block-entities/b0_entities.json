@@ -259,9 +259,7 @@
  "events": [
   {
    "tick": 2,
-   "commands": [
-    "gamemode survival @p"
-   ]
+   "gamemode": "survival"
   },
   {
    "tick": 5,

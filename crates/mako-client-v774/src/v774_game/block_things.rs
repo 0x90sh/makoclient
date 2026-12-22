@@ -11,7 +11,8 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
 use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad};
 use mako_render::v774::block_things::{
-    BELL_PIVOT, POT_BACK, POT_FRONT, bell_quads, conduit_shell_quads, pot_base_quads, pot_wall_quad,
+    BELL_PIVOT, POT_FACING, POT_OPPOSITE, bell_quads, conduit_shell_quads, pot_base_quads,
+    pot_wall_quad,
 };
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
@@ -57,7 +58,7 @@ const LECTERN_HEIGHT: f32 = 1.0625;
 const LECTERN_TILT: f32 = 67.5;
 const LECTERN_SHIFT: f32 = -0.125;
 const LECTERN_OPEN: BookPose = BookPose {
-    open: 1.0,
+    open: 1.2,
     flip_left: 0.1,
     flip_right: 0.9,
     time: 0.0,
@@ -80,16 +81,20 @@ const PORTAL_CELL: u16 = 5;
 pub const CELLS: u16 = 6;
 /// Beacons within this many blocks send up their beam.
 const BEAM_RANGE: f64 = 192.0;
-/// The beam texture is 16 by 16 and stacked this many times in its cell, one stack per block.
-const BEAM_STACK: u32 = 8;
+/// The beam texture is 16 by 16 and stacked this many times down two sheet cells.
+const BEAM_STACK: u32 = 16;
+/// The height of one repeat of the beam texture, in blocks.
+const BEAM_REPEAT: f32 = 0.34;
 /// The corners of the turning core from its middle, and half the side of the still shell
 /// around it.
 const BEAM_CORE: f32 = 0.2;
 const BEAM_SHELL: f32 = 0.25;
 const BEAM_SHELL_ALPHA: f32 = 0.125;
-/// Degrees the core turns and blocks its texture climbs in one tick.
-const BEAM_SPIN: f32 = 0.0;
-const BEAM_SCROLL: f32 = 0.0;
+/// Degrees the core turns and repeats its texture climbs in one tick, and the core's turn at
+/// game time zero. These and the repeat are fitted to 44 real frames, one per tick.
+const BEAM_SPIN: f32 = -2.39;
+const BEAM_PHASE: f32 = 36.0;
+const BEAM_SCROLL: f32 = 0.2;
 /// The blocks of a beacon's pyramid.
 const PYRAMID: [&str; 5] = [
     "iron_block",
@@ -254,7 +259,7 @@ impl BlockThings {
                             .iter()
                             .map(|q| mob_quad(q, corner, [0.0, 0.0], CELL as f32)),
                     );
-                    for (wall, &tile) in (POT_BACK..=POT_FRONT).zip(&tiles) {
+                    for (wall, &tile) in (POT_FACING..=POT_OPPOSITE).zip(&tiles) {
                         self.quads.push(mob_quad(
                             &pot_wall_quad(wall, facing),
                             corner,
@@ -368,7 +373,8 @@ impl BlockThings {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let origin = mesh.origin();
-        let turn = (game_ticks * f64::from(BEAM_SPIN)).rem_euclid(360.0) as f32;
+        let turn =
+            (f64::from(BEAM_PHASE) + game_ticks * f64::from(BEAM_SPIN)).rem_euclid(360.0) as f32;
         let climb = (game_ticks * f64::from(BEAM_SCROLL)).rem_euclid(1.0) as f32;
         for (pos, _) in world.block_entities_near(eye[0], eye[2], BEAM_RANGE) {
             let is_beacon = world
@@ -394,14 +400,7 @@ impl BlockThings {
                 let [r, g, b] = segment.color;
                 let size = [16, 16 * BEAM_STACK];
                 self.quads.clear();
-                prism(
-                    middle,
-                    BEAM_CORE,
-                    45.0 + turn,
-                    &segment,
-                    climb,
-                    &mut self.quads,
-                );
+                prism(middle, BEAM_CORE, turn, &segment, climb, &mut self.quads);
                 mesh.push_flat(&self.quads, slot, size, [r, g, b, 1.0]);
                 self.quads.clear();
                 let corner = BEAM_SHELL * std::f32::consts::SQRT_2;
@@ -596,7 +595,7 @@ fn glass_dye(name: &str) -> Option<[f32; 3]> {
 }
 
 /// The four walls of a beam stretch: a square column whose corners lie `radius` from `middle`,
-/// the first at `angle` degrees. The texture repeats once a block and starts `climb` blocks in.
+/// the first at `angle` degrees. The texture has climbed `climb` of one repeat.
 fn prism(
     middle: Vec3,
     radius: f32,
@@ -613,10 +612,11 @@ fn prism(
     let end = segment.to as f32;
     while y < end {
         // One piece reaches at most to where the stacked texture runs out.
-        let phase = (y - climb).rem_euclid(1.0);
-        let height = (end - y).min(BEAM_STACK as f32 - phase);
+        let phase = (y / BEAM_REPEAT - climb).rem_euclid(1.0);
+        let repeats = ((end - y) / BEAM_REPEAT).min(BEAM_STACK as f32 - phase);
+        let height = repeats * BEAM_REPEAT;
         let v_low = 1.0 - phase / BEAM_STACK as f32;
-        let v_high = 1.0 - (phase + height) / BEAM_STACK as f32;
+        let v_high = 1.0 - (phase + repeats) / BEAM_STACK as f32;
         for i in 0..4 {
             // Left and right as seen from outside.
             let (left, right) = (corner(i + 1), corner(i));
@@ -634,7 +634,8 @@ fn prism(
                 translucent: false,
             });
         }
-        y += height;
+        // Never less than a sliver, so the walk ends.
+        y += height.max(0.01);
     }
 }
 

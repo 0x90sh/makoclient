@@ -92,7 +92,8 @@ pub fn book_quads(base: Mat4, pose: &BookPose) -> impl Iterator<Item = BookQuad>
 }
 
 fn book_parts(base: Mat4, pose: &BookPose) -> [(SkinBox, Mat4); 7] {
-    let open = pose.open.clamp(0.0, 1.0);
+    // A lectern's book lies open wider than a table's ever does.
+    let open = pose.open.clamp(0.0, 1.2);
     let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
     let pivot = |sign: f32, angle: f32| {
         base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
