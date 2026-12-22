@@ -261,6 +261,8 @@ pub struct SavedMobV774 {
     pub sheared: bool,
     #[serde(default)]
     pub growth: i32,
+    #[serde(default)]
+    pub breed_wait: u32,
 }
 
 impl SavedMobV774 {
@@ -1704,6 +1706,7 @@ mod tests {
             colour: 0,
             sheared: false,
             growth: 0,
+            breed_wait: 0,
         };
         let data = SavedMobsV774 {
             mobs: vec![good.clone()],

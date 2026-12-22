@@ -572,6 +572,7 @@ impl State {
                 entity_id: peer.session.entity_id(),
                 position: peer.session.position(),
                 targetable: peer.session.vulnerable(),
+                held: peer.session.held_ids(),
                 radius,
             })
             .collect();
@@ -765,9 +766,9 @@ impl State {
 
     /// A use click on a mob with what the player holds. Returns true when it was about a mob.
     fn use_on_mob(&mut self, id: u64, interact: &Interact) -> bool {
-        if !matches!(interact.kind, InteractKind::Interact { hand: 0 }) {
+        let InteractKind::Interact { hand } = interact.kind else {
             return false;
-        }
+        };
         let Some(mob) = self.mobs.get(interact.target).map(|mob| mob.position) else {
             return false;
         };
@@ -782,7 +783,7 @@ impl State {
         if peer.session.phase() != Phase::Play || peer.session.vitals().dead || !near {
             return true;
         }
-        let Some(item) = peer.session.held_item_name() else {
+        let Some(item) = peer.session.hand_item_name(hand) else {
             return true;
         };
         let mut out = MobOutput::default();
@@ -790,8 +791,21 @@ impl State {
         let mut reply = Output::default();
         let spent = match used {
             ItemUse::Nothing => Ok(()),
-            ItemUse::Eaten => peer.session.consume_held(&mut reply),
-            ItemUse::Wore => peer.session.wear_held(SHEARS_DURABILITY, &mut reply),
+            ItemUse::Eaten => peer.session.consume_held(hand, &mut reply),
+            ItemUse::Wore => peer.session.wear_held(hand, SHEARS_DURABILITY, &mut reply),
+            ItemUse::Milked => peer
+                .session
+                .fill_held(hand, "minecraft:milk_bucket", &mut reply)
+                .map(|rest| {
+                    if let Some(stack) = rest {
+                        out.drops.push(ItemDrop {
+                            stack,
+                            position: [at[0], at[1] + 0.5, at[2]],
+                            velocity: [0.0, 0.1, 0.0],
+                            pickup_delay: super::items::BLOCK_PICKUP_DELAY,
+                        });
+                    }
+                }),
         };
         if spent.is_ok() {
             for payload in reply.own {

@@ -82,6 +82,7 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
 const HOTBAR_MENU_FIRST: usize = 36;
+const OFFHAND_MENU_SLOT: usize = 45;
 const MAIN_HAND: i32 = 0;
 const EYE_HEIGHT: f64 = 1.62;
 const ITEM_HALF_HEIGHT: f64 = 0.125;
@@ -442,6 +443,73 @@ impl Session {
         self.phase == Phase::Play
             && self.config.game_mode == GameMode::Survival
             && !self.vitals.dead
+    }
+
+    /// Item ids in the main and off hand, 0 for an empty one.
+    pub fn held_ids(&self) -> [i32; 2] {
+        [0, 1].map(|hand| {
+            let slot = &self.inventory.player_slots[self.hand_menu_slot(hand)];
+            if slot.is_empty() { 0 } else { slot.item_id }
+        })
+    }
+
+    fn hand_menu_slot(&self, hand: i32) -> usize {
+        if hand == MAIN_HAND {
+            HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8))
+        } else {
+            OFFHAND_MENU_SLOT
+        }
+    }
+
+    /// The name of the item in `hand`.
+    pub fn hand_item_name(&self, hand: i32) -> Option<String> {
+        let slot = &self.inventory.player_slots[self.hand_menu_slot(hand)];
+        if slot.is_empty() {
+            return None;
+        }
+        let index = u16::try_from(slot.item_id).ok()?;
+        self.config.items.name(index).map(str::to_owned)
+    }
+
+    /// Uses up one of the container in `hand` and hands over the filled one. What does not fit
+    /// in the inventory is returned to be dropped.
+    pub fn fill_held(
+        &mut self,
+        hand: i32,
+        filled: &str,
+        out: &mut Output,
+    ) -> Result<Option<Slot>, SessionError> {
+        let Some(item_id) = self.config.items.index(filled).map(i32::from) else {
+            return Ok(None);
+        };
+        let stack = Slot {
+            count: 1,
+            item_id,
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        let menu = self.hand_menu_slot(hand);
+        let creative = self.config.game_mode == GameMode::Creative;
+        if creative
+            && self
+                .inventory
+                .player_slots
+                .iter()
+                .any(|slot| !slot.is_empty() && slot.item_id == item_id)
+        {
+            return Ok(None);
+        }
+        if !creative {
+            if self.inventory.player_slots[menu].count <= 1 {
+                self.inventory.player_slots[menu] = stack;
+                self.send_slot_updates(&[menu], out)?;
+                return Ok(None);
+            }
+            self.consume_held(hand, out)?;
+        }
+        let (changed, rest) = self.inventory.insert_stack(stack, &self.config.items);
+        self.send_slot_updates(&changed, out)?;
+        Ok((!rest.is_empty() && !creative).then_some(rest))
     }
 
     /// The name of the item in the main hand.
@@ -2163,7 +2231,7 @@ impl Session {
             && self.within_reach(action.location)
         {
             self.change_block(action.location, stacked, world, out)?;
-            self.consume_held(out)?;
+            self.consume_held(MAIN_HAND, out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
@@ -2223,7 +2291,7 @@ impl Session {
             for &(at, state) in &plan.cells {
                 self.change_block(at, state, world, out)?;
             }
-            self.consume_held(out)?;
+            self.consume_held(MAIN_HAND, out)?;
         } else {
             self.resend_block(target, world, out)?;
         }
@@ -2253,11 +2321,16 @@ impl Session {
     }
 
     /// One point of wear on the held tool, which breaks at `durability`.
-    pub fn wear_held(&mut self, durability: i32, out: &mut Output) -> Result<(), SessionError> {
+    pub fn wear_held(
+        &mut self,
+        hand: i32,
+        durability: i32,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
         if self.config.game_mode != GameMode::Survival {
             return Ok(());
         }
-        let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));
+        let menu = self.hand_menu_slot(hand);
         let slot = &mut self.inventory.player_slots[menu];
         if slot.is_empty() {
             return Ok(());
@@ -2281,11 +2354,11 @@ impl Session {
         self.send_slot_updates(&[menu], out)
     }
 
-    pub fn consume_held(&mut self, out: &mut Output) -> Result<(), SessionError> {
+    pub fn consume_held(&mut self, hand: i32, out: &mut Output) -> Result<(), SessionError> {
         if self.config.game_mode != GameMode::Survival {
             return Ok(());
         }
-        let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));
+        let menu = self.hand_menu_slot(hand);
         let slot = &mut self.inventory.player_slots[menu];
         if slot.is_empty() {
             return Ok(());

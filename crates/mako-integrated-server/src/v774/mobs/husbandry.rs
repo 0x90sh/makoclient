@@ -3,11 +3,12 @@
 
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::entities::clientbound::EntityEvent;
-use mako_protocol::v774::hud::clientbound::SoundEntity;
+use mako_protocol::v774::hud::clientbound::{LevelEvent, SoundEntity};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
-use mako_protocol::v774::slot::SoundHolder;
+use mako_protocol::v774::play::BlockPos;
+use mako_protocol::v774::hud::SoundHolder;
 
-use super::{Mob, MobKind, MobOutput, Mobs, World};
+use super::{Goal, Intent, Mob, MobKind, MobOutput, Mobs, PLAYER_EYE, PlayerRef, World};
 use crate::v774::mob_sounds as snd;
 
 const BABY_INDEX: u8 = 16;
@@ -25,6 +26,32 @@ const COURTING_TICKS: u32 = 60;
 const COURTING_REACH: f64 = 3.0;
 const PARTNER_SEARCH: f64 = 8.0;
 const EATING_TICKS: u32 = 40;
+/// The plant goes 36 ticks into the 40 tick animation.
+const EATING_BITE: u32 = 4;
+const EATING_GROWTH: i32 = 1_200;
+const BLOCK_BREAK_EVENT: i32 = 2001;
+const TEMPT_RANGE: f64 = 10.0;
+const TEMPT_STOP: f64 = 2.5;
+const TEMPT_PAUSE: u32 = 100;
+const PARENT_NEAR: f64 = 3.0;
+const PARENT_FAR: f64 = 16.0;
+const EGG_MIN: u32 = 6_000;
+const EGG_SPREAD: u32 = 6_000;
+/// Chance that a member of a natural group after the first is a baby.
+const BABY_CHANCE: f64 = 0.05;
+
+/// Which two dyes make a third (the crafting grid's mixes), as colour ids.
+const MIXES: [(u8, u8, u8); 9] = [
+    (14, 4, 1),
+    (10, 6, 2),
+    (11, 0, 3),
+    (13, 0, 5),
+    (14, 0, 6),
+    (15, 0, 7),
+    (7, 0, 8),
+    (11, 13, 9),
+    (14, 11, 10),
+];
 
 const WOOL: [&str; 16] = [
     "minecraft:white_wool",
@@ -57,6 +84,11 @@ pub struct Husbandry {
     cooldown: u32,
     courting: u32,
     eating: u32,
+    tempted: bool,
+    tempt_pause: u32,
+    parent: Option<i32>,
+    /// Ticks until a hen lays, 0 before the first roll.
+    egg: u32,
 }
 
 impl Husbandry {
@@ -71,6 +103,39 @@ impl Husbandry {
             r if r < 18.164 => 6,
             _ => 0,
         }
+    }
+
+    /// A lamb's colour: the parents' dyes mixed when they make a third, else one of the two.
+    pub fn lamb_colour(a: u8, b: u8, first: bool) -> u8 {
+        MIXES
+            .iter()
+            .find(|(x, y, _)| (*x == a && *y == b) || (*x == b && *y == a))
+            .map_or(if first { a } else { b }, |mix| mix.2)
+    }
+
+    /// A member of a natural group: the first is always grown.
+    pub fn wild(colour: u8, baby: bool) -> Self {
+        Self {
+            colour,
+            growth: if baby { GROW_TICKS } else { 0 },
+            ..Self::default()
+        }
+    }
+
+    pub fn wild_baby(roll: f64) -> bool {
+        roll < BABY_CHANCE
+    }
+
+    pub fn breed_wait(self) -> u32 {
+        self.cooldown
+    }
+
+    pub fn set_breed_wait(&mut self, ticks: u32) {
+        self.cooldown = ticks.min(BREED_COOLDOWN);
+    }
+
+    pub(super) fn end_love(&mut self) {
+        self.love = 0;
     }
 
     pub fn is_baby(self) -> bool {
@@ -92,6 +157,8 @@ pub enum ItemUse {
     Nothing,
     Eaten,
     Wore,
+    /// The empty bucket became a bucket of milk.
+    Milked,
 }
 
 fn food_of(kind: MobKind, item: &str) -> bool {
@@ -161,8 +228,12 @@ impl Mob {
             }]));
     }
 
-    /// One tick of growing, love and, for a shorn sheep, eating grass.
-    pub(super) fn farm_tick(&mut self, ctx: &mut World, out: &mut MobOutput) {
+    /// One tick of growing, love, egg laying and grass eating. Returns what the mob drops.
+    pub(super) fn farm_tick(
+        &mut self,
+        ctx: &mut World,
+        out: &mut MobOutput,
+    ) -> Option<&'static str> {
         if self.farm.growth > 0 {
             self.farm.growth -= 1;
             if self.farm.growth == 0 {
@@ -171,37 +242,120 @@ impl Mob {
         }
         self.farm.love = self.farm.love.saturating_sub(1);
         self.farm.cooldown = self.farm.cooldown.saturating_sub(1);
-        if self.kind != MobKind::Sheep {
-            return;
+        self.farm.tempt_pause = self.farm.tempt_pause.saturating_sub(1);
+        match self.kind {
+            MobKind::Chicken if !self.farm.is_baby() => self.lay(out),
+            MobKind::Sheep => {
+                self.graze(ctx, out);
+                None
+            }
+            _ => None,
         }
+    }
+
+    fn lay(&mut self, out: &mut MobOutput) -> Option<&'static str> {
+        if self.farm.egg == 0 {
+            self.farm.egg = EGG_MIN + (self.rng.unit() * f64::from(EGG_SPREAD)) as u32;
+            return None;
+        }
+        self.farm.egg -= 1;
+        if self.farm.egg > 0 {
+            return None;
+        }
+        self.farm.egg = EGG_MIN + (self.rng.unit() * f64::from(EGG_SPREAD)) as u32;
+        let pitch = 1.0 + (self.rng.unit() - self.rng.unit()) as f32 * 0.2;
+        let seed = (self.rng.unit() * 9.0e15) as i64;
+        out.broadcast.extend(super::sound_payload(
+            snd::CHICKEN_EGG,
+            super::SOURCE_NEUTRAL,
+            self.position,
+            1.0,
+            pitch,
+            seed,
+        ));
+        Some("minecraft:egg")
+    }
+
+    /// Sheep eat short grass, or the grass block under them, and grow their wool back.
+    fn graze(&mut self, ctx: &mut World, out: &mut MobOutput) {
         let [x, y, z] = self.position.map(|v| v.floor() as i32);
-        let grass = |ctx: &mut World| {
-            ctx.world
-                .block(x, y - 1, z)
-                .is_some_and(|state| ctx.blocks.short_name(state) == Some("grass_block"))
+        let edible = |ctx: &mut World| -> Option<(i32, u32, bool)> {
+            let named = |ctx: &mut World, y: i32, name: &str| {
+                ctx.world
+                    .block(x, y, z)
+                    .filter(|&state| ctx.blocks.short_name(state) == Some(name))
+            };
+            if let Some(state) = named(ctx, y, "short_grass") {
+                return Some((y, state, false));
+            }
+            named(ctx, y - 1, "grass_block").map(|state| (y - 1, state, true))
         };
-        if self.farm.eating > 0 {
-            self.farm.eating -= 1;
-            if self.farm.eating == 0 && grass(ctx) {
-                if let Some(dirt) = ctx.blocks.default_state("minecraft:dirt") {
-                    out.blocks.push(([x, y - 1, z], dirt));
-                }
-                self.farm.sheared = false;
-                out.broadcast
-                    .extend(self.data_payload(vec![self.sheep_entry()]));
+        if self.farm.eating == 0 {
+            let chance = if self.farm.is_baby() { 50.0 } else { 1000.0 };
+            if self.on_ground && self.rng.unit() < 1.0 / chance && edible(ctx).is_some() {
+                self.farm.eating = EATING_TICKS;
+                self.event(EVENT_EAT_GRASS, out);
             }
             return;
         }
-        let chance = if self.farm.is_baby() { 50.0 } else { 1000.0 };
-        if self.on_ground && self.rng.unit() < 1.0 / chance && grass(ctx) {
-            self.farm.eating = EATING_TICKS;
-            self.event(EVENT_EAT_GRASS, out);
+        self.farm.eating -= 1;
+        if self.farm.eating != EATING_BITE {
+            return;
+        }
+        let Some((at, state, block)) = edible(ctx) else {
+            return;
+        };
+        let left = if block {
+            ctx.blocks.default_state("minecraft:dirt")
+        } else {
+            Some(mako_world_v774::AIR)
+        };
+        let Some(left) = left else { return };
+        out.blocks.push(([x, at, z], left));
+        out.broadcast.extend(
+            (LevelEvent {
+                event: BLOCK_BREAK_EVENT,
+                location: BlockPos { x, y: at, z },
+                data: state as i32,
+                global: false,
+            })
+            .encode()
+            .ok(),
+        );
+        if self.farm.sheared {
+            self.farm.sheared = false;
+            out.broadcast
+                .extend(self.data_payload(vec![self.sheep_entry()]));
+        }
+        if self.farm.is_baby() {
+            self.farm.growth = (self.farm.growth - EATING_GROWTH).max(0);
+            if self.farm.growth == 0 {
+                self.grown(out);
+            }
         }
     }
 
     pub(super) fn is_eating(&self) -> bool {
         self.farm.eating > 0
     }
+
+    pub(super) fn is_panicking(&self) -> bool {
+        matches!(self.goal, Goal::Wander { speed, .. } if speed > 1.0)
+    }
+}
+
+/// How fast a tempted animal and one following its parent walk, as fractions of its speed.
+fn tempt_speed(kind: MobKind) -> (f64, f64) {
+    match kind {
+        MobKind::Pig => (1.2, 1.1),
+        MobKind::Cow => (1.25, 1.25),
+        MobKind::Sheep => (1.1, 1.1),
+        _ => (1.0, 1.1),
+    }
+}
+
+fn tempts(kind: MobKind, item: &str) -> bool {
+    food_of(kind, item) || (kind == MobKind::Pig && item == "minecraft:carrot_on_a_stick")
 }
 
 impl Mobs {
@@ -212,8 +366,50 @@ impl Mobs {
             return ItemUse::Nothing;
         };
         let mob = &mut self.list[index];
-        if mob.is_dead() {
+        if mob.is_dead() || mob.kind.hostile() {
             return ItemUse::Nothing;
+        }
+        if item == "minecraft:bucket" {
+            if mob.kind != MobKind::Cow || mob.farm.is_baby() {
+                return ItemUse::Nothing;
+            }
+            out.broadcast.extend(
+                (SoundEntity {
+                    sound: SoundHolder::Registry(snd::COW_MILK),
+                    source: SOUND_CATEGORY_PLAYERS,
+                    entity_id: mob.id,
+                    volume: 1.0,
+                    pitch: 1.0,
+                    seed,
+                })
+                .encode()
+                .ok(),
+            );
+            return ItemUse::Milked;
+        }
+        if let Some(dye) = item.strip_suffix("_dye").and_then(|colour| {
+            WOOL.iter()
+                .position(|wool| wool.strip_suffix("_wool") == Some(colour))
+        }) {
+            if mob.kind != MobKind::Sheep || mob.farm.colour == dye as u8 {
+                return ItemUse::Nothing;
+            }
+            mob.farm.colour = dye as u8;
+            out.broadcast
+                .extend(mob.data_payload(vec![mob.sheep_entry()]));
+            out.broadcast.extend(
+                (SoundEntity {
+                    sound: SoundHolder::Registry(snd::DYE_USE),
+                    source: SOUND_CATEGORY_PLAYERS,
+                    entity_id: mob.id,
+                    volume: 1.0,
+                    pitch: 1.0,
+                    seed,
+                })
+                .encode()
+                .ok(),
+            );
+            return ItemUse::Eaten;
         }
         if item == "minecraft:shears" {
             if mob.kind != MobKind::Sheep || mob.farm.sheared || mob.farm.is_baby() {
@@ -264,6 +460,109 @@ impl Mobs {
         mob.persistent = true;
         mob.event(EVENT_HEARTS, out);
         ItemUse::Eaten
+    }
+
+    /// What farm life makes an animal do, over its wandering: graze, court, follow food or
+    /// follow a parent.
+    pub(super) fn farm_intent(
+        &self,
+        mob: &mut Mob,
+        ctx: &mut World,
+        players: &[PlayerRef],
+        intent: &mut Intent,
+    ) {
+        if mob.kind.hostile() || mob.is_panicking() {
+            return;
+        }
+        if let Some(partner) = self.partner_of(mob) {
+            intent.walk_to = Some((partner, 1.0));
+            intent.look_at = Some([
+                partner[0],
+                mob.position[1] + mob.kind.eye_height(),
+                partner[1],
+            ]);
+            return;
+        }
+        let (tempted_speed, parent_speed) = tempt_speed(mob.kind);
+        let distance = |p: &[f64; 3]| {
+            (0..3)
+                .map(|a| (p[a] - mob.position[a]).powi(2))
+                .sum::<f64>()
+                .sqrt()
+        };
+        let kind = mob.kind;
+        let holds_food = |player: &&PlayerRef| {
+            player.held.iter().any(|&item| {
+                u16::try_from(item)
+                    .ok()
+                    .filter(|_| item > 0)
+                    .and_then(|item| ctx.items.name(item))
+                    .is_some_and(|name| tempts(kind, name))
+            })
+        };
+        let tempter = players
+            .iter()
+            .filter(holds_food)
+            .map(|player| (player, distance(&player.position)))
+            .filter(|(_, d)| *d <= TEMPT_RANGE)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((player, d)) = tempter
+            && mob.farm.tempt_pause == 0
+        {
+            mob.farm.tempted = true;
+            mob.goal = Goal::Idle { ticks: 0 };
+            let [x, y, z] = player.position;
+            intent.look_at = Some([x, y + PLAYER_EYE, z]);
+            intent.turn = 30.0;
+            if d > TEMPT_STOP {
+                intent.walk_to = Some(([x, z], tempted_speed));
+            } else {
+                intent.walk_to = None;
+                intent.hold = true;
+            }
+            return;
+        }
+        if mob.farm.tempted {
+            mob.farm.tempted = false;
+            mob.farm.tempt_pause = TEMPT_PAUSE;
+        }
+        if !mob.farm.is_baby() {
+            return;
+        }
+        if mob.age.is_multiple_of(10) {
+            let flat = |other: &&Mob| {
+                (other.position[0] - mob.position[0]).hypot(other.position[2] - mob.position[2])
+            };
+            let adult = |other: &&Mob| {
+                other.id != 0
+                    && other.kind == mob.kind
+                    && !other.farm.is_baby()
+                    && !other.is_dead()
+                    && flat(other) <= PARENT_FAR
+                    && (other.position[1] - mob.position[1]).abs() <= 4.0
+            };
+            mob.farm.parent = mob.farm.parent.filter(|id| {
+                self.list
+                    .iter()
+                    .filter(|other| other.id == *id)
+                    .any(|other| adult(&other) && flat(&other) >= PARENT_NEAR)
+            });
+            if mob.farm.parent.is_none() {
+                mob.farm.parent = self
+                    .list
+                    .iter()
+                    .filter(adult)
+                    .filter(|other| flat(other) <= 8.0)
+                    .min_by(|a, b| flat(a).total_cmp(&flat(b)))
+                    .filter(|other| flat(other) >= PARENT_NEAR)
+                    .map(|other| other.id);
+            }
+        }
+        if let Some(parent) = mob.farm.parent
+            && let Some(other) = self.list.iter().find(|other| other.id == parent)
+        {
+            intent.walk_to = Some(([other.position[0], other.position[2]], parent_speed));
+        }
     }
 
     /// Where an animal in love walks: to the nearest other one of its kind.
@@ -327,11 +626,12 @@ impl Mobs {
             let parent = &self.list[first];
             (parent.kind, parent.position, parent.yaw)
         };
-        let colour = if self.rng().unit() < 0.5 {
-            self.list[first].farm.colour
-        } else {
-            self.list[second].farm.colour
-        };
+        let first_colour = self.rng().unit() < 0.5;
+        let colour = Husbandry::lamb_colour(
+            self.list[first].farm.colour,
+            self.list[second].farm.colour,
+            first_colour,
+        );
         let farm = Husbandry {
             colour,
             growth: GROW_TICKS,
