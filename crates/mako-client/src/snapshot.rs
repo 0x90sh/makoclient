@@ -1093,6 +1093,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
         | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
+        later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
             mako_mods::BUILTIN
                 .iter()
@@ -1197,11 +1198,6 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     if matches!(name, "mods-mixed" | "mods-sakura") {
         config.set_favorite(mako_mods::KEYSTROKES, true);
         config.set_favorite(mako_mods::FPS, true);
-    }
-    if name == "mods-menu-icons" {
-        for (id, _) in crate::mod_menu::PIXEL_ICONS {
-            config.set_favorite(id, true);
-        }
     }
     for info in mako_mods::BUILTIN {
         let wanted = if name == "mods-mixed" {
@@ -4392,6 +4388,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 }
             }
             Some("mods-profiles") => menu.show_profile_code_copied(mods),
+            Some(later) if later.starts_with("mods-menu-icons-") => {
+                if let Some(page) = later.rsplit('-').next().and_then(|n| n.parse().ok()) {
+                    menu.scroll_mods_page(page);
+                }
+            }
             Some("store-side") => menu.open_store_view(crate::mod_menu::StoreView::Detail(0)),
             Some("store-coins") => menu.scroll_store_to_end(),
             Some("store-explore") => menu.open_store_view(crate::mod_menu::StoreView::Explore),
