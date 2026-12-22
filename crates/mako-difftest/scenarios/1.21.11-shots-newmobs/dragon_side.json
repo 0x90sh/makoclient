@@ -4,10 +4,10 @@
  "harness_tick_clock": true,
  "record_model": true,
  "start": {
-  "x": 0.5,
-  "y": 7,
-  "z": -9,
-  "yaw": 0.0,
+  "x": -17.5,
+  "y": 8,
+  "z": 9.5,
+  "yaw": -90.0,
   "pitch": 5
  },
  "blocks": [
@@ -26,16 +26,16 @@
   },
   {
    "from": [
-    -1,
-    6,
-    -10
+    -19,
+    7,
+    8
    ],
    "to": [
-    1,
-    6,
-    -8
+    -17,
+    7,
+    10
    ],
-   "state": "minecraft:obsidian"
+   "state": "minecraft:barrier"
   }
  ],
  "events": [
