@@ -5,17 +5,18 @@
 //! (`1.21.11-pack-overlay`, run 50950374815). Other sizes scale them with the screen's height.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use mako_assets::{MinecraftDir, ResourcePack};
 use mako_render::{Ui, rgba};
 
-use crate::v774_containers::{Background, ContainerTextures};
 use crate::v774_game::{Assets, load_assets_with};
 use crate::v774_packs::Stamp;
 
 const BACKGROUND: u32 = 0xef323d;
+/// The background with the "Monochrome Logo" setting on (Minecraft Wiki, "Options").
+const MONOCHROME: u32 = 0x000000;
 const WHITE: u32 = 0xffffff;
 const FADE_IN: f32 = 0.5;
 /// From the new assets being in place to the overlay starting to leave.
@@ -27,10 +28,17 @@ const BAR_LEAVES: f32 = 0.15;
 pub struct Job {
     result: Receiver<Result<Assets>>,
     pub stack: Vec<ResourcePack>,
+    /// The server packs that were on the way onto the stack when this began.
+    pub server_packs: Vec<u128>,
 }
 
 impl Job {
-    pub fn start(dir: MinecraftDir, stack: Vec<ResourcePack>, stamp: Stamp) -> Self {
+    pub fn start(
+        dir: MinecraftDir,
+        stack: Vec<ResourcePack>,
+        server_packs: Vec<u128>,
+        stamp: Stamp,
+    ) -> Self {
         let (send, result) = mpsc::channel();
         let packs = stack.clone();
         let spawned = std::thread::Builder::new()
@@ -41,7 +49,11 @@ impl Job {
         if let Err(error) = spawned {
             log::warn!("cannot start the resource reload thread: {error}");
         }
-        Self { result, stack }
+        Self {
+            result,
+            stack,
+            server_packs,
+        }
     }
 
     /// The new assets once they are built.
@@ -65,6 +77,16 @@ impl Overlay {
         Self {
             started: now,
             done: None,
+        }
+    }
+
+    /// Another reload began while this one was up: it stays as solid as it is, and keeps
+    /// going.
+    pub fn resume(&mut self, now: Instant) {
+        if self.done.is_some() {
+            let solid = Duration::from_secs_f32(self.alpha(now) * FADE_IN);
+            self.started = now.checked_sub(solid).unwrap_or(now);
+            self.done = None;
         }
     }
 
@@ -104,22 +126,14 @@ impl Overlay {
         left.clamp(0.0, 1.0) * self.alpha(now)
     }
 
-    pub fn draw(&self, ui: &mut Ui, art: &ContainerTextures, now: Instant) {
+    pub fn draw(&self, ui: &mut Ui, monochrome: bool, now: Instant) {
         let alpha = self.alpha(now);
         let (w, h) = ui.size();
         // The real screen centres on a whole GUI pixel.
         let centre = (w / 2.0).floor();
         let scale = (w * 0.75).min(h) / 240.0;
-        ui.rect(0.0, 0.0, w, h, rgba(BACKGROUND, alpha), 0.0);
-        if let Some([x, y, tw, th]) = art.sheet(Background::MojangLogo) {
-            // The texture holds the logo's left half above its right half.
-            let (half_w, half_h) = (120.0 * scale, 60.0 * scale);
-            let top = (h / 2.0 - half_h / 2.0).floor();
-            for (half, left) in [(0.0, centre - half_w), (1.0, centre)] {
-                let src = [x, y + half * th / 2.0, tw, th / 2.0];
-                ui.sprite(left, top, half_w, half_h, src, rgba(WHITE, alpha));
-            }
-        }
+        let background = if monochrome { MONOCHROME } else { BACKGROUND };
+        ui.rect(0.0, 0.0, w, h, rgba(background, alpha), 0.0);
         let bar = self.bar_alpha(now);
         if bar <= 0.0 {
             return;
@@ -138,8 +152,6 @@ impl Overlay {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     fn at(start: Instant, seconds: f32) -> Instant {
@@ -174,10 +186,24 @@ mod tests {
     }
 
     #[test]
-    fn drawing_without_the_logo_works() {
+    fn a_second_reload_keeps_the_overlay_as_solid_as_it_is() {
+        let start = Instant::now();
+        let mut overlay = Overlay::new(start);
+        overlay.resume(at(start, 2.0));
+        assert_eq!(overlay.alpha(at(start, 2.0)), 1.0);
+        overlay.finish(at(start, 3.0));
+        overlay.resume(at(start, 4.5));
+        assert!((overlay.alpha(at(start, 4.5)) - 0.5).abs() < 1e-3);
+        assert_eq!(overlay.alpha(at(start, 4.75)), 1.0);
+        assert!(!overlay.is_over(at(start, 30.0)));
+    }
+
+    #[test]
+    fn drawing_works_in_both_colours() {
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
         let start = Instant::now();
-        Overlay::new(start).draw(&mut ui, &ContainerTextures::empty(), at(start, 1.0));
+        Overlay::new(start).draw(&mut ui, false, at(start, 1.0));
+        Overlay::new(start).draw(&mut ui, true, at(start, 1.0));
     }
 }

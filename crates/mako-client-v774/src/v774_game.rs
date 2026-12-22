@@ -5402,7 +5402,8 @@ impl Game {
                 panorama.is_some(),
             );
             if let Some(overlay) = &self.reload_overlay {
-                overlay.draw(ui, &self.assets.containers, now);
+                let monochrome = self.options.modern.on(Setting::MonochromeLogo);
+                overlay.draw(ui, monochrome, now);
             }
             // Toasts lie over every screen; F1 hides them while their time runs on.
             let toast_time = self
@@ -5745,8 +5746,13 @@ impl Game {
         self.controls.clear();
         self.held_keys.clear();
         self.local.release_use();
-        self.reload_overlay = Some(ReloadOverlay::new(Instant::now()));
-        self.reload = Some((ReloadJob::start(dir, stack, stamp), false));
+        let now = Instant::now();
+        match &mut self.reload_overlay {
+            Some(overlay) => overlay.resume(now),
+            None => self.reload_overlay = Some(ReloadOverlay::new(now)),
+        }
+        let server_packs = self.server_packs.flow().pending_ids();
+        self.reload = Some((ReloadJob::start(dir, stack, server_packs, stamp), false));
     }
 
     /// Swaps in what the reload thread built: uploaded again, and the world re-meshed.
@@ -5764,7 +5770,9 @@ impl Game {
         let Some((job, again)) = self.reload.take() else {
             return;
         };
-        if again {
+        // A server pack downloaded since the job began is not in what it built: reporting the
+        // reload now would call that pack loaded too.
+        if again || job.server_packs != self.server_packs.flow().pending_ids() {
             self.reload_packs();
             return;
         }
@@ -6801,6 +6809,7 @@ impl Game {
         drop(net);
         self.pause.close();
         self.close_inventory();
+        self.reload_overlay = None;
         self.advancements = Default::default();
         self.death = Death::default();
         self.local = LocalPlayer::new();
