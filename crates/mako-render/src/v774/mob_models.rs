@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
@@ -1424,6 +1424,15 @@ const PIGLIN_WEAPON_ARM: f32 = -1.8;
 /// A player's legs are turned and rolled out by this much at all times (`1.21.11-model-pose`).
 const LEG_TURN: f32 = 0.005;
 
+/// An ear's side (+1 the left one), its turn a tick of age and its turn a unit of walking.
+fn ear(name: &str) -> Option<(f32, f32, f32)> {
+    match name {
+        "left_ear" => Some((1.0, 0.12, 0.6)),
+        "right_ear" => Some((-1.0, 0.1, 0.5)),
+        _ => None,
+    }
+}
+
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
     let amount = pose.limb_amount;
@@ -1618,6 +1627,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     deg[2].to_radians(),
                 );
             }
+        }
+        // A piglin's ears flap with its age, wider and faster along while it walks. Fitted to
+        // the recorded models (`1.21.11-model-pose/piglin_ears`, Oracle run 51069149228).
+        if piglin && let Some((side, rate, step)) = ear(part.name) {
+            let phase = pose.age * rate + pose.limb_swing * step;
+            joints[i].angles.z = -side * (FRAC_PI_6 + (0.08 + 0.4 * amount) * phase.cos());
         }
         if (player || undead || piglin)
             && let PartAnim::Limb { .. } = part.anim
@@ -3234,6 +3249,42 @@ mod tests {
             off.len(),
             &off[..off.len().min(20)]
         );
+    }
+
+    #[test]
+    fn piglin_ears_flap_as_recorded() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-pose/piglin_ears.json"
+        ))
+        .unwrap();
+        let model = mob_model("minecraft:piglin").unwrap();
+        let mut compared = 0;
+        for record in trace["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|tick| tick["models"].as_array().unwrap())
+        {
+            let number = |key: &str| record["state"][key].as_f64().unwrap() as f32;
+            let pose = MobPose {
+                age: number("ageInTicks"),
+                limb_swing: number("walkAnimationPos"),
+                limb_amount: number("walkAnimationSpeed"),
+                ..MobPose::default()
+            };
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            pose_joints(&mut joints, model.parts, &pose, &pose);
+            for ear in ["left_ear", "right_ear"] {
+                let real = record["parts"][format!("head/{ear}")][5].as_f64().unwrap() as f32;
+                let ours = joints[model.part_index(ear).unwrap()].angles.z;
+                assert!((ours - real).abs() < 1e-3, "{ear}: {ours} {real}");
+                compared += 1;
+            }
+        }
+        assert!(compared > 100, "{compared}");
     }
 
     #[test]
