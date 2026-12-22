@@ -2745,6 +2745,9 @@ public final class Oracle {
 				hurt.put("duration", living.hurtDuration);
 				hurt.put("death_time", living.deathTime);
 				t.put("hurt", hurt);
+				walkAnimation(living, t);
+				t.put("body_yaw", floatBits(living.yBodyRot));
+				t.put("head_yaw", floatBits(living.yHeadRot));
 			}
 			m.put("typed", t);
 			out.add(m);
@@ -2945,6 +2948,7 @@ public final class Oracle {
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
+		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
 			gson.toJson(out, writer);
@@ -3241,9 +3245,11 @@ public final class Oracle {
 			mc.setScreen(null);
 			return;
 		}
-		if (current != null && action.mouse == null && action.scroll != null && !(current instanceof AbstractContainerScreen<?>)) {
-			double x = (action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0 : 0.0) + (action.x == null ? 0.0 : action.x);
-			double y = action.y == null ? 0.0 : action.y;
+		if (action.mouse == null && action.scroll != null && current != null
+				&& !(current instanceof AbstractContainerScreen<?>)) {
+			double x = action.x == null && !action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0
+					: (action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0 : 0.0) + (action.x == null ? 0.0 : action.x);
+			double y = action.y == null ? mc.getWindow().getGuiScaledHeight() / 2.0 : action.y;
 			log("ui scroll " + action.scroll + " on " + current.getClass().getName());
 			current.mouseScrolled(x, y, 0.0, action.scroll);
 			return;
