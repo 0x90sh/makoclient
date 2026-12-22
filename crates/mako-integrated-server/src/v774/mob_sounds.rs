@@ -38,4 +38,6 @@ pub const SPIDER_STEP: i32 = 1520; // entity.spider.step
 pub const SKELETON_SHOOT: i32 = 1430; // entity.skeleton.shoot
 pub const ARROW_HIT: i32 = 85; // entity.arrow.hit
 pub const CREEPER_PRIMED: i32 = 450; // entity.creeper.primed
+pub const GENERIC_BURN: i32 = 664; // entity.generic.burn
+pub const GENERIC_EXTINGUISH: i32 = 669; // entity.generic.extinguish_fire
 pub const GENERIC_EXPLODE: i32 = 668; // entity.generic.explode

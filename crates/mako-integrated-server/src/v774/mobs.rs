@@ -463,7 +463,7 @@ const STEP_VOLUME: f32 = 0.15;
 const AMBIENT_QUIET: i32 = -80;
 
 /// A sound packet at `at`.
-fn sound_payload(
+pub(super) fn sound_payload(
     id: i32,
     source: i32,
     at: [f64; 3],
