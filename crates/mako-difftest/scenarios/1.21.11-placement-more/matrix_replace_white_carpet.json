@@ -33,20 +33,7 @@
     4,
     2
    ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    0,
-    3,
-    2
-   ],
-   "to": [
-    0,
-    3,
-    2
-   ],
-   "state": "minecraft:soul_soil"
+   "state": "minecraft:white_carpet"
   }
  ],
  "probe": [
@@ -77,5 +64,5 @@
    "keys": ""
   }
  ],
- "name": "matrix_replace_soul_fire"
+ "name": "matrix_replace_white_carpet"
 }

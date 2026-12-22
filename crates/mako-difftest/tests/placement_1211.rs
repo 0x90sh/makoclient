@@ -195,6 +195,14 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("west", "false"),
         ],
         "snow" => &[("layers", "1")],
+        "rail" => &[("shape", "north_south"), ("waterlogged", "false")],
+        "lantern" => &[("hanging", "false"), ("waterlogged", "false")],
+        "repeater" => &[
+            ("delay", "1"),
+            ("facing", "north"),
+            ("locked", "false"),
+            ("powered", "false"),
+        ],
         "oak_sign" => &[("rotation", "0"), ("waterlogged", "false")],
         "chest" => &[
             ("facing", "north"),
@@ -243,6 +251,11 @@ fn placed_block_for_item(short: &str) -> Option<&str> {
         "snow" => Some("snow"),
         "torch" => Some("torch"),
         "poppy" => Some("poppy"),
+        "lantern" => Some("lantern"),
+        "repeater" => Some("repeater"),
+        "oak_sapling" => Some("oak_sapling"),
+        "oak_pressure_plate" => Some("oak_pressure_plate"),
+        "white_carpet" => Some("white_carpet"),
         "oak_sign" => Some("oak_sign"),
         _ => None,
     }

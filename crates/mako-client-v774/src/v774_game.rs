@@ -5328,8 +5328,12 @@ impl Game {
             let Some(texture) = state.and_then(|state| self.particle_texture(state)) else {
                 continue;
             };
-            let shape =
-                v774_overlay::shape_boxes(&self.assets.models, &self.assets.registry, state);
+            let shape = v774_overlay::shape_boxes(
+                &self.assets.models,
+                &self.assets.registry,
+                state,
+                hit.pos,
+            );
             self.particles.hit(
                 hit.pos,
                 hit.face.id() as u8,
@@ -5352,7 +5356,7 @@ impl Game {
         let assets = &self.assets;
         let outline = target.map_or_else(Vec::new, |block| {
             let shape =
-                v774_overlay::shape_boxes(&assets.models, &assets.registry, state_at(block));
+                v774_overlay::shape_boxes(&assets.models, &assets.registry, state_at(block), block);
             v774_overlay::outline(block, &shape)
         });
         let crack = v774_overlay::crack(

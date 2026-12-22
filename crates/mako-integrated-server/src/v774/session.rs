@@ -2177,7 +2177,6 @@ impl Session {
             placement_supported(
                 &self.config.blocks,
                 |x, y, z| world.block(x, y, z),
-                face,
                 state,
                 target.x,
                 target.y,

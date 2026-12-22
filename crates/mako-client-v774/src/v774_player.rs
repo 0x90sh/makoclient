@@ -2251,7 +2251,6 @@ impl LocalPlayer {
             || !placement_supported(
                 view.registry,
                 |x, y, z| view.world.block(x, y, z),
-                hit.face,
                 state,
                 x,
                 y,
@@ -2769,7 +2768,7 @@ impl LocalPlayer {
         }
         // The bob reads the motion, the ground flag and the pose the tick started with, not the
         // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
-        let [start_vx, _, start_vz] = self.player.velocity;
+        self.player.start_motion = self.player.velocity;
         let (start_ground, start_swimming) = (self.player.on_ground, self.player.swimming);
         if self.riding.is_some() {
             self.ride_tick(input, world, moving, out);
@@ -2779,6 +2778,7 @@ impl LocalPlayer {
         }
         let [x, _, z] = self.player.position;
         let [from_x, _, from_z] = self.previous;
+        let [start_vx, _, start_vz] = self.player.start_motion;
         self.view_bob.tick(BobTick {
             moved: (x - from_x).hypot(z - from_z),
             speed: start_vx.hypot(start_vz),
