@@ -165,6 +165,19 @@ impl Sounds {
         }
     }
 
+    /// The click of a menu button (`ui.button.click`).
+    pub fn ui_click(&self) {
+        self.play(PlayRequest {
+            event: "ui.button.click".to_string(),
+            at: None,
+            volume: 0.25 * self.ui,
+            pitch: 1.0,
+            category: Some(Category::Master),
+            seed: None,
+            range: None,
+        });
+    }
+
     pub fn on_sound(&self, packet: &Sound) {
         if let Some(request) = sound_request(&self.events, packet, self.source_scale(packet.source))
         {

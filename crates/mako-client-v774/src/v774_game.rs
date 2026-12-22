@@ -65,7 +65,7 @@ use crate::v774_containers::{
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
-use crate::v774_death::Death;
+use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_world;
 use crate::v774_displays::{DisplayScene, Displays};
@@ -871,6 +871,7 @@ pub struct Game {
     ctrl: bool,
     shift: bool,
     death: Death,
+    /// The server window that was open when the player died.
     hurt_view: HurtView,
     cursor: (f32, f32),
     entities: EntitiesV774Client,
@@ -2762,21 +2763,16 @@ impl Game {
     fn apply(&mut self, event: PlayEvent) {
         self.apply_hurt(&event);
         if let PlayEvent::PlayerCombatKill(kill) = &event {
-            let text: String = crate::v774_chat::flatten(&kill.message, self.chat.lang())
-                .iter()
-                .map(|span| span.text.as_str())
-                .collect();
-            self.death.set_message(text);
+            let spans = crate::v774_chat::flatten(&kill.message, self.chat.lang());
+            self.death.set_message(spans);
         }
-        if self.death.apply_event(&event) {
-            let line = self.chat.lang().get("deathScreen.score.value");
-            self.death
-                .set_score(self.local.score(), line.map(String::as_str));
-            // The death screen takes the mouse: no inventory or menu may stay open over it.
-            self.close_mod_menu();
-            self.inventory_open = false;
-            self.creative = None;
-            self.close_advancements();
+        let died = self.death.apply_event(&event);
+        // A server that skips the death screen gets the respawn at once.
+        if let Some(command) = self.death.take_immediate() {
+            self.outgoing.push(Outgoing::Command(command));
+        } else if died {
+            self.score_death();
+            self.close_screens_for_death();
             self.set_grab(false);
         }
         if let PlayEvent::Position(sync) = &event
@@ -2796,6 +2792,13 @@ impl Game {
         }
         let slept = self.local.sleeping();
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        // The score may arrive after the death it belongs to.
+        if let PlayEvent::SetEntityData(data) = &event
+            && data.entity_id == self.local.entity_id()
+            && self.death.is_dead()
+        {
+            self.score_death();
+        }
         if slept != self.local.sleeping() {
             // The cursor is free for the "Leave Bed" button, and comes back to the game only
             // when no screen wants it.
@@ -2963,6 +2966,12 @@ impl Game {
                 self.loading.begin(Instant::now(), backdrop);
                 self.local.begin_loading();
                 self.dimension_name = respawn.spawn.dimension.clone();
+                if let Some(container_id) = self.death.take_window() {
+                    self.send(&CloseContainer { container_id }, "a container close");
+                    self.world
+                        .inventory
+                        .close_container(&ClosedContainer { container_id });
+                }
             }
             PlayEvent::Chat {
                 text,
@@ -3042,6 +3051,7 @@ impl Game {
                 }
             }
             PlayEvent::CloseContainer(container) => {
+                self.death.window_closed(container.container_id);
                 if self.world.inventory.close_container(&container) && self.inventory_open {
                     self.containers.close();
                     self.inventory_open = false;
@@ -4048,7 +4058,7 @@ impl Game {
         } else {
             dt
         };
-        self.hurt_view.advance(hurt_dt);
+        self.hurt_view.advance(hurt_dt, self.death.is_dead());
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
         let mut input = if self.playing() {
             self.controls.input()
@@ -4418,7 +4428,7 @@ impl Game {
         let first_person = self.perspective.is_first();
         let third_person = !first_person && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
-        let hand_visible = self.in_world_view()
+        let hand_visible = self.world_on_screen()
             && !self.hud_hidden
             && first_person
             && !zoom_hides_hand
@@ -5494,7 +5504,7 @@ impl Game {
             let menu_shows_hud = self.mod_menu.as_ref().is_some_and(|menu| menu.shows_hud());
             // The HUD editor draws the widgets itself, the boss bars and sidebar among them.
             let editing = menu_open && !menu_shows_hud;
-            if !self.death.screen_open() && !self.hud_hidden {
+            if !self.hud_hidden {
                 if list_panel.is_some() {
                     input.effects.clear();
                 }
@@ -5818,6 +5828,13 @@ impl Game {
             {
                 self.effect_list.tooltip(ui, row, mouse);
             }
+            // Over the HUD and under the chat, as on the real sleeper's screen.
+            let darkness = self.local.sleep_darkness();
+            if darkness > 0 {
+                let (w, h) = ui.size();
+                let tint = mako_render::rgba(0x101020, f32::from(darkness) / 255.0);
+                ui.rect(0.0, 0.0, w, h, tint, 0.0);
+            }
             let chat_cursor = (
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
@@ -5825,7 +5842,9 @@ impl Game {
             if !self.hud_hidden {
                 self.titles.draw(ui);
             }
-            self.chat.draw(ui, now, chat_cursor);
+            if !self.hud_hidden || self.chat.is_open() {
+                self.chat.draw(ui, now, chat_cursor);
+            }
             if let Some(events) = self.chat.hovered_item()
                 && let Some(hover) = &events.hover
                 && let Some(item) = &hover.item
@@ -5886,7 +5905,8 @@ impl Game {
             );
             crate::v774_options::set_button_sprites(button_sprites);
             crate::v774_options::begin_buttons();
-            self.death.draw(ui, self.local.hardcore(), cursor);
+            self.death
+                .draw(ui, self.local.hardcore(), cursor, self.chat.lang());
             if self.local.sleeping() {
                 let label = self.chat.lang().get("multiplayer.stopSleeping");
                 crate::v774_death::draw_bed(ui, cursor, label.map(String::as_str));
@@ -6171,10 +6191,14 @@ impl Game {
     }
 
     fn in_world_view(&self) -> bool {
+        !self.death.screen_open() && self.world_on_screen()
+    }
+
+    /// The death screen keeps the hand and the HUD behind it, as the real one does.
+    fn world_on_screen(&self) -> bool {
         !self.freecam
             && self.worlds.is_none()
             && self.local.is_positioned()
-            && !self.death.screen_open()
             && self.consent.is_none()
             && self.pack_screen.is_none()
     }
@@ -7097,6 +7121,9 @@ impl Game {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
         }
+        if frame.toggle_hud {
+            self.hud_hidden = !self.hud_hidden;
+        }
         if self.worlds.is_some() {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             for &(x, y) in &frame.clicks {
@@ -7124,6 +7151,10 @@ impl Game {
             }
         }
         for (code, text, mods) in frame.keys {
+            if self.death.screen_open() {
+                self.death_key(code, event_loop);
+                continue;
+            }
             let input = self.menu_input(Bind::Key(code));
             let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
             if self.inventory_open {
@@ -7223,6 +7254,9 @@ impl Game {
                 let (_, cursor) = self.gui_geometry();
                 let outcome = self.chat.press(cursor);
                 self.chat_clicked(outcome);
+            } else if self.death.screen_open() {
+                let (size, cursor) = self.gui_geometry();
+                self.death_click(cursor, size, event_loop);
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -8200,9 +8234,59 @@ impl Game {
         }
     }
 
-    fn respawn_click(&mut self, cursor: (f32, f32), size: (f32, f32)) {
-        if let Some(command) = self.death.click(cursor, size, self.local.hardcore()) {
-            self.outgoing.push(Outgoing::Command(command));
+    /// The death screen takes the place of every other one. A server window is closed with
+    /// the respawn, as the real client does.
+    fn close_screens_for_death(&mut self) {
+        self.death
+            .keep_window(self.world.inventory.open_container.as_ref().map(|open| open.id));
+        self.containers.close();
+        self.close_mod_menu();
+        self.recipe_book.screen_closed();
+        self.inventory_open = false;
+        self.creative = None;
+        self.pause.close();
+        self.server_screens.close();
+        self.close_advancements();
+        if self.chat.is_open() {
+            let _ = self.chat.key(KeyCode::Escape, None, false, false, false);
+        }
+    }
+
+    fn score_death(&mut self) {
+        let line = self.chat.lang().get("deathScreen.score.value");
+        self.death
+            .set_score(self.local.score(), line.map(String::as_str));
+    }
+
+    fn death_click(&mut self, cursor: (f32, f32), size: (f32, f32), event_loop: &ActiveEventLoop) {
+        let pressed = self.death.click(cursor, size, self.local.hardcore());
+        self.death_pressed(pressed, event_loop);
+    }
+
+    fn death_key(&mut self, code: KeyCode, event_loop: &ActiveEventLoop) {
+        let hardcore = self.local.hardcore();
+        let pressed = match code {
+            KeyCode::Tab => {
+                self.death.tab();
+                None
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => self.death.enter(hardcore),
+            KeyCode::Escape => self.death.escape(),
+            _ => None,
+        };
+        self.death_pressed(pressed, event_loop);
+    }
+
+    fn death_pressed(&mut self, pressed: Option<DeathClick>, event_loop: &ActiveEventLoop) {
+        if pressed.is_some() {
+            self.sounds.ui_click();
+        }
+        match pressed {
+            Some(DeathClick::Respawn(command)) => {
+                self.outgoing.push(Outgoing::Command(command));
+            }
+            Some(DeathClick::TitleScreen) => self.pause_action(PauseAction::Quit, event_loop),
+            Some(DeathClick::Asked) | None => {}
         }
     }
 
@@ -8210,12 +8294,6 @@ impl Game {
     fn leave_bed(&mut self, times: usize) {
         for _ in 0..times {
             self.outgoing.extend(self.local.leave_bed());
-        }
-    }
-
-    fn respawn_key(&mut self) {
-        if let Some(command) = self.death.perform_respawn(self.local.hardcore()) {
-            self.outgoing.push(Outgoing::Command(command));
         }
     }
 }
@@ -8487,7 +8565,7 @@ impl ApplicationHandler for Game {
                 if self.death.screen_open() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
-                        self.respawn_click(cursor, size);
+                        self.death_click(cursor, size, event_loop);
                     }
                     return;
                 }
@@ -8631,6 +8709,12 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.death.screen_open() {
+                    if pressed && !event.repeat {
+                        self.death_key(code, event_loop);
+                    }
+                    return;
+                }
                 if pressed && code == KeyCode::Escape {
                     if self.local.sleeping() {
                         self.leave_bed(2);
@@ -8639,15 +8723,8 @@ impl ApplicationHandler for Game {
                             self.close_inventory();
                             self.set_grab(true);
                         }
-                    } else if !self.death.screen_open() || self.local.hardcore() {
-                        // A hardcore death has no respawn; the pause menu is the way out.
+                    } else {
                         self.open_pause();
-                    }
-                    return;
-                }
-                if self.death.screen_open() {
-                    if pressed && matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) {
-                        self.respawn_key();
                     }
                     return;
                 }

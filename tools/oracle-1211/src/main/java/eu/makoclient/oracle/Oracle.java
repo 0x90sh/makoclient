@@ -3447,6 +3447,11 @@ public final class Oracle {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;
 		}
+		if ("hide_gui".equals(action.open)) {
+			// What F1 does.
+			mc.options.hideGui = !mc.options.hideGui;
+			return;
+		}
 		if ("advancements".equals(action.open)) {
 			try {
 				KeyMapping mapping = (KeyMapping) mc.options.getClass().getField("keyAdvancements").get(mc.options);
