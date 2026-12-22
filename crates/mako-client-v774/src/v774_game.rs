@@ -668,12 +668,18 @@ struct Gfx {
     renderer: Renderer,
 }
 
-/// How fast the boss bar world darkening eases in and out, per second.
-/// How fast the boss darkening rises (per second): the real wither frames reach the full effect
-/// about 14 ticks after the bar arrives (runs 50563124007, 12 frames 10 ticks apart); the way
-/// back is slower (estimated from the first frames of the next scenario of run 50532798736).
-const BOSS_DARKEN_RATE: f32 = 1.5;
-const BOSS_LIGHTEN_RATE: f32 = 0.5;
+/// The boss bar world darkening, per second: 0.05 of the full effect each tick while a bar asks
+/// for it and 0.0125 back (real wither frames every 2 ticks, run 50914065702).
+const BOSS_DARKEN_RATE: f32 = 1.0;
+const BOSS_LIGHTEN_RATE: f32 = 0.25;
+
+fn boss_darkening(level: f32, wanted: bool, seconds: f32) -> f32 {
+    if wanted {
+        (level + seconds * BOSS_DARKEN_RATE).min(1.0)
+    } else {
+        (level - seconds * BOSS_LIGHTEN_RATE).max(0.0)
+    }
+}
 
 pub struct Game {
     target_name: String,
@@ -763,6 +769,7 @@ pub struct Game {
     shot_last_tick: u32,
     /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
     shot_hurt_seconds: f32,
+    shot_boss_seconds: f32,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
@@ -1033,6 +1040,7 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
             shot_hurt_seconds: 0.0,
+            shot_boss_seconds: 0.0,
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
@@ -3643,16 +3651,16 @@ impl Game {
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
-            // The `darken` flag of any boss bar (a wither) dims the world; the amount eases at
-            // about half a unit a second (estimated from the real client's fade frames).
+            // The `darken` flag of any boss bar (a wither) dims the world.
             let darkening = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 1 != 0);
             // Not clamped to 0.1 s: a slow frame must still move the fade by the time that passed.
-            let boss_dt = raw_dt.min(1.0);
-            self.boss_darken = if darkening {
-                (self.boss_darken + boss_dt * BOSS_DARKEN_RATE).min(1.0)
+            // The shot harness's tick clock counts the ticks that ran, not the wall time.
+            let boss_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+                std::mem::take(&mut self.shot_boss_seconds)
             } else {
-                (self.boss_darken - boss_dt * BOSS_LIGHTEN_RATE).max(0.0)
+                raw_dt.min(1.0)
             };
+            self.boss_darken = boss_darkening(self.boss_darken, darkening, boss_dt);
             let darken = self.boss_darken;
             // Sky and fog colours at full darkening, fitted on the same frames.
             let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
@@ -5542,6 +5550,7 @@ impl Game {
                 self.shot_last_tick = frame.tick;
             }
             self.shot_hurt_seconds += behind as f32 * 0.05;
+            self.shot_boss_seconds += behind as f32 * 0.05;
             self.shot_particle_ticks += behind.min(400);
             self.shot_local_seconds += behind as f32 * 0.05;
             let pending = f32::from_bits(
@@ -6960,6 +6969,23 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod boss_darkening_tests {
+    use super::boss_darkening;
+
+    #[test]
+    fn the_boss_darkening_takes_20_ticks_to_come_and_80_to_go() {
+        let after = |start, wanted, ticks: u32| {
+            (0..ticks).fold(start, |level, _| boss_darkening(level, wanted, 0.05))
+        };
+        assert!((after(0.0, true, 10) - 0.5).abs() < 1e-5);
+        assert!((after(0.0, true, 20) - 1.0).abs() < 1e-5);
+        assert_eq!(after(0.0, true, 30), 1.0);
+        assert!((after(1.0, false, 40) - 0.5).abs() < 1e-5);
+        assert!(after(1.0, false, 80) < 1e-5);
+    }
 }
 
 #[cfg(test)]
