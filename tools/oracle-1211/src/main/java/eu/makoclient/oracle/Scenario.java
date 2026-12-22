@@ -17,6 +17,9 @@ final class Scenario {
 	boolean spectator;
 	boolean wire;
 	/** Ask the real client what every entity does with every item (EntityUseProbe). */
+	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
+	@SerializedName("block_use_probe")
+	boolean blockUseProbe;
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
@@ -33,6 +36,8 @@ final class Scenario {
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
 	@SerializedName("hide_parts")
 	List<String> hideParts = new ArrayList<>();
+	/** Key bindings changed for this scenario, by binding name (key.drop) to input name (key.mouse.4). */
+	Map<String, String> binds = new LinkedHashMap<>();
 	/** A language code (cs_cz) the client switches to for this scenario and back from. */
 	String language;
 	boolean particles;
@@ -107,6 +112,12 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/** Records the field of view modifier each tick. */
+	@SerializedName("fov_trace")
+	boolean fovTrace;
+	/** The FOV Effects option, 1 unless the scenario says otherwise. */
+	@SerializedName("fov_effects")
+	Double fovEffects;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -245,10 +256,41 @@ final class Scenario {
 		int duration = 1000000;
 	}
 
+	/** A level event (World Event packet) the integrated server sends to everyone near `pos`. */
+	static final class LevelEventSpec {
+		int type;
+		int[] pos;
+		int data;
+		boolean global;
+	}
+
+	/** Particles the integrated server sends (the Level Particles packet), with both of its flags. */
+	static final class ParticleSpec {
+		String type;
+		double[] pos;
+		double[] spread = new double[3];
+		double speed;
+		int count = 1;
+		boolean force;
+		boolean always;
+	}
+
+	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
+	static final class EntityEventSpec {
+		String tag;
+		int status;
+	}
+
 	static final class Event {
 		/** The integrated server puts the item's cooldown group on cooldown. */
 		Cooldown cooldown;
 		int tick;
+		@SerializedName("send_particles")
+		ParticleSpec sendParticles;
+		@SerializedName("entity_event")
+		EntityEventSpec entityEvent;
+		@SerializedName("level_event")
+		LevelEventSpec levelEvent;
 		@SerializedName("held_slot")
 		Integer heldSlot;
 		Effect effect;
@@ -386,8 +428,19 @@ final class Scenario {
 		int[] pos;
 	}
 
+	/** A saved world written into `saves` before the world list opens. */
+	static final class WorldFixture {
+		String folder;
+		String name;
+		long played;
+		int mode;
+		boolean hardcore;
+		boolean cheats;
+	}
+
 	static final class Ui {
 		String open;
+		List<WorldFixture> worlds;
 		String close;
 		String mouse;
 		Integer slot;
