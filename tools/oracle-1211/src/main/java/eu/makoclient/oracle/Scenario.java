@@ -33,6 +33,8 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
+	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
 	@SerializedName("hide_parts")
 	List<String> hideParts = new ArrayList<>();
@@ -71,6 +73,8 @@ final class Scenario {
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
+	@SerializedName("dump_sound_devices")
+	boolean dumpSoundDevices;
 	@SerializedName("dump_sound_catalog")
 	boolean dumpSoundCatalog;
 	/** Writes `particle-types.json`: the particle type registry with network ids. */
@@ -84,6 +88,9 @@ final class Scenario {
 	/** The master volume for this scenario; the run is silent otherwise. */
 	@SerializedName("master_volume")
 	Double masterVolume;
+	/** Writes `eye-heights.json`: eye height and height of every entity type. */
+	@SerializedName("dump_eyes")
+	boolean dumpEyes;
 	/** Writes `registry-biomes.json`: every biome and dimension type as the client holds them, in network form. */
 	@SerializedName("dump_biomes")
 	boolean dumpBiomes;
@@ -239,6 +246,8 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A potion's type (minecraft:swiftness). */
+		String potion;
 		/** A bundle's contents. */
 		List<Stack> bundle;
 	}
@@ -453,6 +462,8 @@ final class Scenario {
 
 	static final class Ui {
 		String open;
+		/** New window size in pixels, as a player dragging the window's corner. */
+		int[] window;
 		List<WorldFixture> worlds;
 		String close;
 		String mouse;
@@ -565,10 +576,16 @@ final class Scenario {
 		String screenshot;
 		/** Presses the perspective key (F5) this many times on the first tick of this step. */
 		int f5;
+		/** Presses F1 (hide the HUD) on the first tick of this step. */
+		boolean f1;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		@SerializedName("screenshot_key")
+		boolean screenshotKey;
+		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
+		double[] mouse;
 	}
 
 	void validate(String file) {
