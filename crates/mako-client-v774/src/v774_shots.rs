@@ -3270,6 +3270,10 @@ impl Shots {
                 let slot = match word(4) {
                     "weapon.offhand" => OFFHAND_MENU,
                     "weapon.mainhand" => MENU_HOTBAR + self.selected as i16,
+                    "armor.head" => MENU_ARMOUR[3],
+                    "armor.chest" => MENU_ARMOUR[2],
+                    "armor.legs" => MENU_ARMOUR[1],
+                    "armor.feet" => MENU_ARMOUR[0],
                     other => match other
                         .strip_prefix("hotbar.")
                         .and_then(|n| n.parse::<i16>().ok())
