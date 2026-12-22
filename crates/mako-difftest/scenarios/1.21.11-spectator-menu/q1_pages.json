@@ -1,5 +1,5 @@
 {
- "name": "p3_team",
+ "name": "q1_pages",
  "spectator": true,
  "spectator_state": true,
  "all_packets": true,
@@ -20,9 +20,9 @@
     -6
    ],
    "to": [
-    8,
+    80,
     3,
-    24
+    90
    ],
    "state": "minecraft:stone"
   }
@@ -203,121 +203,121 @@
   {
    "tick": 4,
    "commands": [
-    "tp Bob 20 10 30 0 0"
+    "tp Bob 10 4 20 0 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp carol 23 10 32 10 0"
+    "tp carol 13 4 23 10 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp alice 26 10 34 20 0"
+    "tp alice 16 4 26 20 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Dave 29 10 36 30 0"
+    "tp Dave 19 4 29 30 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp mallory 32 10 38 40 0"
+    "tp mallory 22 4 32 40 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Zed 35 10 40 50 0"
+    "tp Zed 25 4 35 50 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp anna 38 10 42 60 0"
+    "tp anna 28 4 38 60 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp AAron 41 10 44 70 0"
+    "tp AAron 31 4 41 70 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp _under 44 10 46 80 0"
+    "tp _under 34 4 44 80 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp 9nine 47 10 48 90 0"
+    "tp 9nine 37 4 47 90 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp bob2 50 10 50 100 0"
+    "tp bob2 40 4 50 100 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Z_z 53 10 52 110 0"
+    "tp Z_z 43 4 53 110 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp eve 56 10 54 120 0"
+    "tp eve 46 4 56 120 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Frank 59 10 56 130 0"
+    "tp Frank 49 4 59 130 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp yuri 62 10 58 140 0"
+    "tp yuri 52 4 62 140 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Xavier 65 10 60 150 0"
+    "tp Xavier 55 4 65 150 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp oscar 68 10 62 160 0"
+    "tp oscar 58 4 68 160 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Peggy 71 10 64 170 0"
+    "tp Peggy 61 4 71 170 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp trent 74 10 66 180 0"
+    "tp trent 64 4 74 180 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Victor 77 10 68 190 0"
+    "tp Victor 67 4 77 190 0"
    ]
   },
   {
@@ -332,24 +332,59 @@
    ]
   },
   {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Zed",
+    "update": true,
+    "list_name": "{\"text\": \"Zed the Great\", \"color\": \"green\"}"
+   }
+  },
+  {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Victor",
+    "update": true,
+    "listed": false
+   }
+  },
+  {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "yuri",
+    "update": true,
+    "list_order": 5
+   }
+  },
+  {
    "tick": 30,
    "ui": {
     "press": [
-     50
+     49
     ],
     "lift": [
-     50
+     49
     ]
    }
   },
   {
-   "tick": 40,
+   "tick": 36,
    "ui": {
     "press": [
-     50
+     49
     ],
     "lift": [
-     50
+     49
+    ]
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
     ]
    }
   },
@@ -357,15 +392,81 @@
    "tick": 50,
    "ui": {
     "press": [
-     49
+     56
     ],
     "lift": [
-     49
+     56
     ]
    }
   },
   {
-   "tick": 60,
+   "tick": 58,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "press": [
+     56
+    ],
+    "lift": [
+     56
+    ]
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "press": [
+     55
+    ],
+    "lift": [
+     55
+    ]
+   }
+  },
+  {
+   "tick": 98,
+   "ui": {
+    "press": [
+     55
+    ],
+    "lift": [
+     55
+    ]
+   }
+  },
+  {
+   "tick": 106,
    "ui": {
     "press": [
      49
@@ -376,7 +477,7 @@
    }
   },
   {
-   "tick": 70,
+   "tick": 114,
    "ui": {
     "press": [
      49
@@ -387,7 +488,62 @@
    }
   },
   {
-   "tick": 80,
+   "tick": 122,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 168,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 176,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 184,
    "ui": {
     "press": [
      49
@@ -404,39 +560,90 @@
    "keys": ""
   },
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "sel_team"
+   "ticks": 6,
+   "keys": ""
   },
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "teams"
+   "ticks": 6,
+   "keys": ""
   },
   {
-   "ticks": 10,
+   "ticks": 8,
    "keys": "",
-   "screenshot": "sel_first"
+   "screenshot": "page1"
   },
   {
-   "ticks": 10,
+   "ticks": 8,
    "keys": "",
-   "screenshot": "members"
+   "screenshot": "next_sel"
   },
   {
-   "ticks": 10,
+   "ticks": 8,
    "keys": "",
-   "screenshot": "sel_member"
+   "screenshot": "page2"
   },
   {
-   "ticks": 10,
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "page3"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "p3_next"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "p3_seven"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "p3_seven_again"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "p3_one"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "p3_one_again"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "p2_two"
+  },
+  {
+   "ticks": 30,
    "keys": "",
    "screenshot": "teleported"
   },
   {
-   "ticks": 40,
+   "ticks": 8,
    "keys": "",
-   "screenshot": "after"
+   "screenshot": "teleport_again"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "closed"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "reopened"
   }
  ],
  "cleanup": [

@@ -1,5 +1,5 @@
 {
- "name": "p1_root",
+ "name": "q6_close",
  "spectator": true,
  "spectator_state": true,
  "all_packets": true,
@@ -20,9 +20,9 @@
     -6
    ],
    "to": [
-    8,
+    80,
     3,
-    24
+    90
    ],
    "state": "minecraft:stone"
   }
@@ -91,37 +91,37 @@
   {
    "tick": 4,
    "commands": [
-    "tp Bob 20 10 30 0 0"
+    "tp Bob 10 4 20 0 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp carol 23 10 32 10 0"
+    "tp carol 13 4 23 10 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp alice 26 10 34 20 0"
+    "tp alice 16 4 26 20 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Dave 29 10 36 30 0"
+    "tp Dave 19 4 29 30 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp mallory 32 10 38 40 0"
+    "tp mallory 22 4 32 40 0"
    ]
   },
   {
    "tick": 4,
    "commands": [
-    "tp Zed 35 10 40 50 0"
+    "tp Zed 25 4 35 50 0"
    ]
   },
   {
@@ -136,29 +136,7 @@
    ]
   },
   {
-   "tick": 40,
-   "ui": {
-    "press": [
-     51
-    ],
-    "lift": [
-     51
-    ]
-   }
-  },
-  {
-   "tick": 50,
-   "ui": {
-    "press": [
-     51
-    ],
-    "lift": [
-     51
-    ]
-   }
-  },
-  {
-   "tick": 60,
+   "tick": 30,
    "ui": {
     "press": [
      49
@@ -172,161 +150,152 @@
    "tick": 70,
    "ui": {
     "press": [
-     50
+     49
     ],
     "lift": [
-     50
+     49
     ]
-   }
-  },
-  {
-   "tick": 80,
-   "ui": {
-    "press": [
-     57
-    ],
-    "lift": [
-     57
-    ]
-   }
-  },
-  {
-   "tick": 100,
-   "ui": {
-    "press": [
-     53
-    ],
-    "lift": [
-     53
-    ]
-   }
-  },
-  {
-   "tick": 110,
-   "ui": {
-    "press": [
-     256
-    ],
-    "lift": [
-     256
-    ]
-   }
-  },
-  {
-   "tick": 120,
-   "ui": {
-    "press": [
-     256
-    ],
-    "lift": [
-     256
-    ]
-   }
-  },
-  {
-   "tick": 130,
-   "ui": {
-    "buttons_press": [
-     2
-    ],
-    "buttons_lift": [
-     2
-    ]
-   }
-  },
-  {
-   "tick": 140,
-   "ui": {
-    "buttons_press": [
-     2
-    ],
-    "buttons_lift": [
-     2
-    ]
-   }
-  },
-  {
-   "tick": 150,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 160,
-   "ui": {
-    "wheel": -1
-   }
-  },
-  {
-   "tick": 170,
-   "ui": {
-    "wheel": 1
    }
   },
   {
    "tick": 180,
    "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 194,
+   "gamemode": "creative"
+  },
+  {
+   "tick": 204,
+   "gamemode": "spectator"
+  },
+  {
+   "tick": 214,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
     "buttons_press": [
-     0
+     2
     ],
     "buttons_lift": [
-     0
-    ]
-   }
-  },
-  {
-   "tick": 190,
-   "ui": {
-    "buttons_press": [
-     1
-    ],
-    "buttons_lift": [
-     1
-    ]
-   }
-  },
-  {
-   "tick": 200,
-   "ui": {
-    "press": [
-     81
-    ],
-    "lift": [
-     81
-    ]
-   }
-  },
-  {
-   "tick": 210,
-   "ui": {
-    "press": [
-     70
-    ],
-    "lift": [
-     70
-    ]
-   }
-  },
-  {
-   "tick": 220,
-   "ui": {
-    "press": [
-     69
-    ],
-    "lift": [
-     69
+     2
     ]
    }
   },
   {
    "tick": 230,
    "ui": {
+    "buttons_press": [
+     2
+    ],
+    "buttons_lift": [
+     2
+    ]
+   }
+  },
+  {
+   "tick": 238,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 244,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 254,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 260,
+   "ui": {
     "press": [
      256
     ],
     "lift": [
      256
     ]
+   }
+  },
+  {
+   "tick": 270,
+   "ui": {
+    "press": [
+     290
+    ],
+    "lift": [
+     290
+    ]
+   }
+  },
+  {
+   "tick": 280,
+   "ui": {
+    "press": [
+     290
+    ],
+    "lift": [
+     290
+    ]
+   }
+  },
+  {
+   "tick": 290,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 370,
+   "ui": {
+    "wheel": -1
    }
   }
  ],
@@ -336,109 +305,90 @@
    "keys": ""
   },
   {
-   "ticks": 10,
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 70,
    "keys": "",
-   "screenshot": "closed"
+   "screenshot": "sel_after_2s"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "faded_gone"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "reopen"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "k3"
+   "screenshot": "creative"
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "k3again"
+   "screenshot": "back"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "after_back"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "mid_nothing"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "mid_again"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "k1"
+   "screenshot": "chat"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "chat_key"
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "k2"
+   "screenshot": "chat_closed"
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "k9"
+   "screenshot": "f1"
   },
   {
    "ticks": 10,
    "keys": "",
-   "screenshot": "after9"
+   "screenshot": "f1_off"
   },
   {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "k5"
+   "ticks": 80,
+   "keys": ""
   },
   {
-   "ticks": 10,
+   "ticks": 8,
    "keys": "",
-   "screenshot": "esc"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "esc2"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "mid1"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "mid2"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "wheel_down1"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "wheel_down2"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "wheel_up1"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "left"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "right"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "q"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "f"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "e"
-  },
-  {
-   "ticks": 10,
-   "keys": "",
-   "screenshot": "e_esc"
+   "screenshot": "wheel_after_wait"
   }
  ],
  "cleanup": [
