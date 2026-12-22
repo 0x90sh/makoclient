@@ -2495,7 +2495,15 @@ impl EntitiesV774Client {
                 Some(EntityDataValue::HumanoidArm(0))
             );
         let [main_item, off_item] = hands.map(|item| item.is_some());
+        // Bit 2 of a mob's flags: it is attacking. A player's byte 15 means something else.
+        let crossbow_piglin =
+            name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
+        let aggressive = name != "minecraft:player"
+            && !crossbow_piglin
+            && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
         let mob_pose = MobPose {
+            aggressive,
+            bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
             // The arms in model order: right, left.
             holding: if left_main {
                 [off_item, main_item]
@@ -2886,6 +2894,35 @@ mod tests {
             mako_physics_v774::Pose::FallFlying
         );
         assert!(!model_shows_cape("minecraft:player", entity));
+    }
+
+    /// Two blocks on the same cells overwrite each other's texture: an item frame in view once
+    /// replaced the armour textures.
+    #[test]
+    fn fixed_cell_blocks_do_not_overlap() {
+        let blocks = [
+            (dropped::item_ring_start(), dropped::ITEM_RING_SLOTS as u16),
+            (armour::armour_start(), armour::ARMOUR_CELLS),
+            (projectile_start(), PROJECTILE_TEXTURES.len() as u16),
+            (glint_slot(), 1),
+            (shadow_slot(), 1),
+            (fire_slot(0), 2),
+            (hanging::hanging_start(), hanging::CELLS),
+            (
+                super::super::banners::banner_start(),
+                super::super::banners::RING_SLOTS as u16,
+            ),
+            (offhand_item_slot(), 1),
+        ];
+        for (i, &(start, len)) in blocks.iter().enumerate() {
+            for &(other, other_len) in &blocks[i + 1..] {
+                assert!(
+                    start + len <= other || other + other_len <= start,
+                    "cells {start}+{len} and {other}+{other_len} overlap"
+                );
+            }
+        }
+        assert!(passive::region_fits());
     }
 
     #[test]
