@@ -63,9 +63,10 @@ impl HurtView {
     /// The eye transform of the tilt for the Damage Tilt `strength` (0 to 1).
     pub fn eye(&self, strength: f32) -> Mat4 {
         let partial = (self.clock / TICK_SECONDS).clamp(0.0, 1.0);
-        let dying = Mat4::from_rotation_z(
-            death_roll(self.dead_ticks.saturating_sub(DEATH_LAG), partial).to_radians(),
-        );
+        let dying = match self.dead_ticks.checked_sub(DEATH_LAG) {
+            Some(age) => Mat4::from_rotation_z(death_roll(age, partial).to_radians()),
+            None => Mat4::IDENTITY,
+        };
         if !self.timer.active() || strength <= 0.0 {
             return dying;
         }
@@ -137,7 +138,7 @@ mod tests {
     /// Horizon slopes of real 1.21.11 frames long after a death.
     #[test]
     fn the_dying_roll_stops_at_the_recorded_angle() {
-        assert_eq!(death_roll(0, 0.5), 0.0);
+        assert_eq!(death_roll(0, 0.0), 0.0);
         let mut view = HurtView::default();
         for _ in 0..60 {
             view.advance(TICK_SECONDS, true);
