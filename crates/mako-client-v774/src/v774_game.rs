@@ -1612,8 +1612,9 @@ fn load_celestial(
     Ok((sun, phase_sheet(&phases)))
 }
 
-/// The eight phases in four columns and two rows. A phase of another size than the first (a
-/// resource pack) is left out.
+/// The eight phases in four columns and two rows, each mirrored left to right: that is how the real
+/// client's moon overhead lies against the sky renderer's quad (oracle run 51054100450). A phase
+/// of another size than the first (a resource pack) is left out.
 fn phase_sheet(phases: &[mako_assets::Image]) -> mako_assets::Image {
     let (width, height) = phases.first().map_or((1, 1), |p| (p.width, p.height));
     let (width, height) = (width as usize, height as usize);
@@ -1628,7 +1629,10 @@ fn phase_sheet(phases: &[mako_assets::Image]) -> mako_assets::Image {
         }
         for (y, source) in image.rgba.chunks_exact(line).enumerate() {
             let at = ((phase / columns * height + y) * columns + phase % columns) * line;
-            rgba[at..at + line].copy_from_slice(source);
+            let pixels = source.chunks_exact(4).rev();
+            for (to, from) in rgba[at..at + line].chunks_exact_mut(4).zip(pixels) {
+                to.copy_from_slice(from);
+            }
         }
     }
     mako_assets::Image {
@@ -9289,11 +9293,12 @@ mod celestial_tests {
 
     #[test]
     fn the_moon_phases_fill_four_columns_of_two_rows() {
+        // Each phase: its number in the left column, 9 in the right one.
         let phases: Vec<_> = (0..8u8)
             .map(|n| mako_assets::Image {
                 width: 2,
                 height: 2,
-                rgba: vec![n; 16],
+                rgba: [[n; 4], [9; 4], [n; 4], [9; 4]].concat(),
             })
             .collect();
         let sheet = phase_sheet(&phases);
@@ -9301,7 +9306,7 @@ mod celestial_tests {
         let at = |x: usize, y: usize| sheet.rgba[(y * 8 + x) * 4];
         for n in 0..8 {
             let (x, y) = (n % 4 * 2, n / 4 * 2);
-            assert_eq!([at(x, y), at(x + 1, y + 1)], [n as u8; 2]);
+            assert_eq!([at(x, y), at(x + 1, y + 1)], [9, n as u8]);
         }
     }
 }
