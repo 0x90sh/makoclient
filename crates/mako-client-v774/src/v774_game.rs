@@ -6082,7 +6082,12 @@ impl Game {
             if zoom.is_held() && !zoom_playing {
                 zoom.cancel();
             }
-            let fov = (self.options.fov * self.local.fov_scale()).to_radians();
+            let water = if self.view_in_water {
+                self.local.water_fov_scale()
+            } else {
+                1.0
+            };
+            let fov = (self.options.fov * self.local.fov_scale() * water).to_radians();
             self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();

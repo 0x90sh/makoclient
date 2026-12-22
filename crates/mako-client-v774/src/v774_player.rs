@@ -1626,6 +1626,12 @@ impl LocalPlayer {
         self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
     }
 
+    /// What the view narrows to with the camera under water: 6/7 (FOV 70 draws as 60), blended
+    /// by FOV Effects (real frames at 0.5 and 1, `1.21.11-shots-underfov`).
+    pub fn water_fov_scale(&self) -> f32 {
+        1.0 - self.fov_effects / 7.0
+    }
+
     /// The FOV Effects option, from 0 to 1.
     pub fn set_fov_effects(&mut self, scale: f32) {
         self.fov_effects = scale;
