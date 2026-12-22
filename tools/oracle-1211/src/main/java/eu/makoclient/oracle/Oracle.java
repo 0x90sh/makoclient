@@ -881,6 +881,10 @@ public final class Oracle {
 			state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 			state.put("old_fov_modifier", floatField(mc.gameRenderer, "oldFovModifier"));
 		}
+		// Where a player who lies in a bed is, so the shot harness can lie down too.
+		if (p.isSleeping()) {
+			state.put("sleeping_at", List.of(p.getX(), p.getY(), p.getZ()));
+		}
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -1930,6 +1934,24 @@ public final class Oracle {
 		return property.getName((T) value);
 	}
 
+	/** A key press as the window reports it (the handler's method is private). */
+	private static void pressKey(Minecraft mc, int key) {
+		try {
+			for (java.lang.reflect.Method method : mc.keyboardHandler.getClass().getDeclaredMethods()) {
+				Class<?>[] types = method.getParameterTypes();
+				if (types.length == 3 && types[0] == long.class && types[1] == int.class && types[2] == KeyEvent.class) {
+					method.setAccessible(true);
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 1, new KeyEvent(key, 0, 0));
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 0, new KeyEvent(key, 0, 0));
+					return;
+				}
+			}
+			throw new IllegalStateException("no key handler found");
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot press a key", e);
+		}
+	}
+
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
 		Options o = mc.options;
@@ -1950,6 +1972,9 @@ public final class Oracle {
 		}
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
+		}
+		if (input.screenshotKey) {
+			pressKey(mc, 291);
 		}
 		if (input.f1) {
 			o.hideGui = !o.hideGui;
@@ -3233,8 +3258,10 @@ public final class Oracle {
 		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
+		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("eye-heights.json", scenario.dumpEyes ? Capture.eyeHeights() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
@@ -3246,6 +3273,35 @@ public final class Oracle {
 		}
 		log("wrote " + file);
 		writeItems();
+	}
+
+	/** The devices the Device button offers, and the line options.txt gets for each. */
+	private static List<Map<String, Object>> soundDevices() {
+		Minecraft mc = Minecraft.getInstance();
+		List<String> devices = new ArrayList<>();
+		devices.add("");
+		devices.addAll(mc.getSoundManager().getAvailableSoundDevices());
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (String device : devices) {
+			mc.options.soundDevice().set(device);
+			mc.options.save();
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("device", device);
+			try {
+				for (String line : Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(),
+						StandardCharsets.UTF_8)) {
+					if (line.startsWith("soundDevice")) {
+						entry.put("line", line);
+					}
+				}
+			} catch (IOException e) {
+				throw new IllegalStateException("cannot read options.txt", e);
+			}
+			out.add(entry);
+		}
+		mc.options.soundDevice().set("");
+		mc.options.save();
+		return out;
 	}
 
 	private void writeExtra(String name, Object value) {

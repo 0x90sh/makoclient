@@ -31,6 +31,7 @@ use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::hud::{
     ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
 };
+use mako_protocol::v774::hud::{CustomSound, SoundHolder};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -143,6 +144,7 @@ const FLAG_PARTICLES: u8 = 0x02;
 const FLAG_BLEND: u8 = 0x08;
 const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
+const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_ABSORPTION: u8 = 17;
 const METADATA_LIVING_HEALTH: u8 = 9;
@@ -339,6 +341,8 @@ pub struct Frame {
     pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
+    /// `harness_screenshot`: the file name of a screenshot saved now, for its chat line.
+    pub screenshot_message: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
     /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
@@ -449,6 +453,7 @@ struct Timed {
     menu: Option<String>,
     worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
+    screenshot_message: Option<String>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
     drag: Option<Option<(f32, f32)>>,
@@ -663,6 +668,7 @@ pub struct Shots {
     experience_level: i32,
     jump_scale: Option<f32>,
     bob: Option<[f32; 4]>,
+    asleep: bool,
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
@@ -1109,6 +1115,7 @@ impl Shots {
                 });
             let worlds = world_fixtures(&event["ui"]["worlds"]);
             let wheel = event["ui"]["scroll"].as_i64().map(|v| v as i32);
+            let screenshot_message = event["harness_screenshot"].as_str().map(String::from);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -1237,6 +1244,7 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || wheel.is_some()
+                || screenshot_message.is_some()
                 || click.is_some()
                 || drag.is_some()
                 || hover.is_some()
@@ -1250,6 +1258,7 @@ impl Shots {
                     menu,
                     worlds,
                     wheel,
+                    screenshot_message,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
                     drag,
@@ -1554,6 +1563,7 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             bob: None,
+            asleep: false,
             jump_cooldown: 0,
             game_time: None,
             real_time: None,
@@ -1740,6 +1750,7 @@ impl Shots {
                 frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
             frame.wheel = self.events[self.next_event - 1].wheel;
+            frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             // An open book pushes a 176x166 window 77 to the right.
@@ -2164,6 +2175,36 @@ fn listed_entities(json: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// The Sound packet of `playsound <sound> <source> <target> <x> <y> <z> <volume> <pitch>`.
+fn play_sound(line: &str) -> Result<mako_protocol::v774::hud::clientbound::Sound> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let [_, name, source, _, x, y, z, rest @ ..] = words.as_slice() else {
+        bail!("playsound needs a sound, a source, a target and a place");
+    };
+    let sources = [
+        "master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient",
+        "voice", "ui",
+    ];
+    let number = |raw: &str| -> Result<f64> { raw.parse().context("playsound number") };
+    let fixed = |v: f64| (v * 8.0) as i32;
+    Ok(mako_protocol::v774::hud::clientbound::Sound {
+        sound: SoundHolder::Direct(CustomSound {
+            name: (*name).to_string(),
+            fixed_range: None,
+        }),
+        source: sources
+            .iter()
+            .position(|s| s == source)
+            .context("playsound source")? as i32,
+        x: fixed(number(x)?),
+        y: fixed(number(y)? + f64::from(Y_SHIFT)),
+        z: fixed(number(z)?),
+        volume: rest.first().map_or(Ok(1.0), |v| number(v))? as f32,
+        pitch: rest.get(1).map_or(Ok(1.0), |v| number(v))? as f32,
+        seed: 0,
+    })
+}
+
 /// Experience points from `level` to the next one (Minecraft Wiki, Experience).
 fn points_for_level(level: i32) -> i32 {
     match level {
@@ -2509,6 +2550,26 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        // The real player lay down in a bed: ours does too, and gets up with it.
+        let bed = state["sleeping_at"].as_array();
+        if bed.is_some() != self.asleep {
+            self.asleep = bed.is_some();
+            let bed = bed.map(|at| {
+                let block = |i: usize| at[i].as_f64().unwrap_or(0.0).floor() as i32;
+                BlockPos {
+                    x: block(0),
+                    y: block(1) + Y_SHIFT,
+                    z: block(2),
+                }
+            });
+            out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                entity_id,
+                entries: vec![EntityDataEntry {
+                    index: METADATA_SLEEPING_POS,
+                    value: EntityDataValue::OptionalBlockPos(bed),
+                }],
+            }));
+        }
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
         self.glint_millis = state["nano_millis"].as_f64();
@@ -3282,6 +3343,7 @@ impl Shots {
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
             ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
+            ("playsound", _) => out.push(PlayEvent::Sound(Box::new(play_sound(line)?))),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {

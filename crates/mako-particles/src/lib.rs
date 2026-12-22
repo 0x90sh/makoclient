@@ -69,6 +69,9 @@ pub struct Particle {
     pub full_bright: bool,
     pub light: [u8; 2],
     pub light_cell: [i32; 3],
+    /// How far the square is turned about the line of sight, radians, and a tick ago.
+    pub roll: f32,
+    pub prev_roll: f32,
 }
 
 /// The request kind of the smoke a 1.21.11 lava spark leaves.
@@ -118,6 +121,8 @@ impl Particle {
             full_bright: false,
             light: [15, 0],
             light_cell: [i32::MIN; 3],
+            roll: 0.0,
+            prev_roll: 0.0,
         }
     }
 
@@ -389,6 +394,10 @@ impl ParticleSystem {
                     (FOOTPRINT_UV, &mut batch.footprints)
                 }
             };
+            let roll = p.prev_roll + (p.roll - p.prev_roll) * t as f32;
+            if roll != 0.0 && light[3] == 0 {
+                light = ParticleInstance::turned(light, roll);
+            }
             layer.push(ParticleInstance {
                 position,
                 half_size: 0.1 * p.scale,
