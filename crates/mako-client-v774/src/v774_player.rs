@@ -1664,11 +1664,6 @@ impl LocalPlayer {
         self.max_health
     }
 
-    /// Active mob effects by registry id, in id order.
-    pub fn status_effect_ids(&self) -> impl Iterator<Item = (i32, ActiveEffect)> + '_ {
-        self.status.iter().map(|(id, effect)| (*id, *effect))
-    }
-
     /// Active mob effects by registry name, in id order.
     pub fn status_effects(&self) -> impl Iterator<Item = (&str, ActiveEffect)> + '_ {
         self.status

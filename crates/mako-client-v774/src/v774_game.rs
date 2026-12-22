@@ -6513,7 +6513,8 @@ impl Game {
                 if effect.flags & 0x02 == 0 || effect.flags & 0x01 != 0 || count == colours.len() {
                     continue;
                 }
-                if let Some(colour) = crate::v774_more_particles::effect_colour(*id) {
+                let name = self.world.registries.name("minecraft:mob_effect", *id);
+                if let Some(colour) = name.and_then(crate::v774_more_particles::effect_colour) {
                     colours[count] = colour;
                     count += 1;
                 }
@@ -6540,11 +6541,11 @@ impl Game {
         // The local player is not in the entity list: its own effects swirl around it too.
         let mut colours = [0i32; 8];
         let mut count = 0;
-        for (id, effect) in self.local.status_effect_ids() {
+        for (name, effect) in self.local.status_effects() {
             if !effect.show_particles || effect.ambient || count == colours.len() {
                 continue;
             }
-            if let Some(colour) = crate::v774_more_particles::effect_colour(id) {
+            if let Some(colour) = crate::v774_more_particles::effect_colour(name) {
                 colours[count] = colour;
                 count += 1;
             }
