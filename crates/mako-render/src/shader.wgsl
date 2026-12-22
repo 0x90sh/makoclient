@@ -90,6 +90,10 @@ fn rotate_uv(uv: vec2<f32>, rotation: u32) -> vec2<f32> {
 }
 
 fn face_shade(face: u32) -> f32 {
+    // The 1.21.11 Nether lights the top and the bottom of blocks alike.
+    if frame.extra.x < -0.5 && face != 2u && face != 3u && face != 4u && face != 5u {
+        return 0.9;
+    }
     switch face {
         case 1u: {
             return 0.5;
@@ -149,7 +153,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let sky = f32(w2 & 0xFFu) * (1.0 / 16.0);
     let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 16.0);
     // Terrain faces count 0.2 per occluding corner cell, model vertices carry tenths (bilinear mix).
-    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32((w2 >> 16u) & 7u);
+    var steps = (w2 >> 16u) & 7u;
+    // 1.21.11 model vertices: four occluders are 0.8, which the three bits carry as 7.
+    if face == 7u && steps == 7u && frame.extra.w > 0.0 {
+        steps = 8u;
+    }
+    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32(steps);
     let tint_top = (w2 >> 31u) << 6u;
 
     var local: vec3<f32>;

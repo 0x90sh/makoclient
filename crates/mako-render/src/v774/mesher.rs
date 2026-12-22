@@ -294,6 +294,50 @@ const fn face_corner_slots() -> [[[usize; 2]; 4]; 6] {
     out
 }
 
+/// The side cell, as `[first, second]` tangent slot, that stands in for a hidden diagonal: west
+/// of a down face, east of up, up of north, west of south, up of west, down of east.
+const DROPPED_DIAGONAL: [[usize; 2]; 6] = [[2, 1], [0, 1], [1, 2], [0, 1], [0, 1], [2, 1]];
+
+/// The four corner values of a cell side, blended to the position of a model vertex.
+fn blend(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) -> VertexLight {
+    let [t1, t2] = FACE_AXES[face];
+    let unit = |axis: usize| (f32::from(corner[axis]) - MODEL_BIAS as f32) / MODEL_UNITS as f32;
+    let (u, v) = (unit(t1).clamp(0.0, 1.0), unit(t2).clamp(0.0, 1.0));
+    let (mut sky, mut block, mut ao) = (0.0f32, 0.0f32, 0.0f32);
+    for (light, [a, b]) in lights.iter().zip(FACE_CORNER_SLOTS[face]) {
+        let weight = if a == 2 { u } else { 1.0 - u } * if b == 2 { v } else { 1.0 - v };
+        sky += weight * light.sky as f32;
+        block += weight * light.block as f32;
+        ao += weight * light.ao as f32;
+    }
+    VertexLight {
+        sky: sky.round() as u32,
+        block: block.round() as u32,
+        ao: ao.round() as u32,
+    }
+}
+
+/// The occluding share of a corner in the tenths a model vertex carries. It has three bits, so
+/// the fourth occluder's 0.8 travels as 7 (the shader reads it back).
+fn packed_occlusion(tenths: u32) -> u32 {
+    tenths.min(7)
+}
+
+/// Whether every corner of a quad lies on the side `face` of its cell.
+fn on_cell_side(corners: &[[u16; 3]; 4], face: usize) -> bool {
+    let (axis, side) = match face {
+        0 => (1, MODEL_UNITS),
+        1 => (1, 0),
+        2 => (2, 0),
+        3 => (2, MODEL_UNITS),
+        4 => (0, MODEL_UNITS),
+        _ => (0, 0),
+    };
+    corners
+        .iter()
+        .all(|c| u32::from(c[axis]) == MODEL_BIAS as u32 + side)
+}
+
 const fn pad_index(x: usize, y: usize, z: usize) -> usize {
     (y + 1) * PAD_LAYER + (z + 1) * PAD + (x + 1)
 }
@@ -321,6 +365,9 @@ struct Cells<'a> {
     block: &'a [u8; PAD_VOLUME],
     registry: &'a BlockRegistry,
     models: &'a ModelSetV774,
+    world: &'a World,
+    /// The world position of the padded grid's first cell.
+    origin: [i32; 3],
     fancy: bool,
 }
 
@@ -336,7 +383,9 @@ impl Cells<'_> {
         let solid = self.is_solid(state);
         let mut sky = self.sky[i];
         let mut block = self.block[i];
-        if !solid && !self.registry.is_air(state) && sky == 0 && block == 0 {
+        if self.models.emissive(state) {
+            (sky, block) = (15, 15);
+        } else if !solid && !self.registry.is_air(state) && sky == 0 && block == 0 {
             for offset in FACE_OFFSETS {
                 let ni = i.wrapping_add_signed(offset);
                 if let (Some(&ns), Some(&nb)) = (self.sky.get(ni), self.block.get(ni)) {
@@ -345,9 +394,33 @@ impl Cells<'_> {
                 }
             }
         }
-        // Leaves let light through but darken the corners next to them like a full block does.
-        let shades = solid || self.models.model(state).is_some_and(|m| m.is_leaves);
+        let shades = solid || self.models.model(state).is_some_and(|m| m.shades);
         (sky, block, shades)
+    }
+
+    /// Whether the cell one step along `face` from the padded cell `i` stops the light of a
+    /// corner: an opaque full block or leaves. The step may leave the padded grid.
+    fn blocks_corner(&self, i: usize, face: usize) -> bool {
+        const STEPS: [[i32; 3]; 6] = [
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, -1],
+            [0, 0, 1],
+            [1, 0, 0],
+            [-1, 0, 0],
+        ];
+        let at = [i % PAD, i / PAD_LAYER, i / PAD % PAD];
+        let [x, y, z] = std::array::from_fn(|axis| at[axis] as i32 + STEPS[face][axis]);
+        let inside = |v: i32| (0..PAD as i32).contains(&v);
+        let state = if inside(x) && inside(y) && inside(z) {
+            self.padded[y as usize * PAD_LAYER + z as usize * PAD + x as usize]
+        } else {
+            let [ox, oy, oz] = self.origin;
+            self.world.block(ox + x, oy + y, oz + z).unwrap_or(AIR)
+        };
+        self.models
+            .model(state)
+            .is_some_and(|m| m.occludes || m.is_leaves)
     }
 
     fn flat_light(&self, i: usize) -> VertexLight {
@@ -379,14 +452,25 @@ impl Cells<'_> {
         {
             return [VertexLight::flat(center_sky, center_block); 4];
         }
+        let side_blocks: [[bool; 2]; 2] = {
+            let beyond = |a: usize, b: usize| {
+                let i = n.wrapping_add_signed((a as isize - 1) * t1 + (b as isize - 1) * t2);
+                self.blocks_corner(i, face)
+            };
+            [[beyond(0, 1), beyond(2, 1)], [beyond(1, 0), beyond(1, 2)]]
+        };
+        let [fixed_a, fixed_b] = DROPPED_DIAGONAL[face];
         FACE_CORNER_SLOTS[face].map(|[a, b]| {
             let solid1 = solid[a][1];
             let solid2 = solid[1][b];
-            let (corner_sky, corner_block, corner_solid) = if solid1 && solid2 {
-                (sky[a][1], block[a][1], solid1)
+            // A diagonal hidden behind both sides is not sampled.
+            let (da, db) = if side_blocks[0][a / 2] && side_blocks[1][b / 2] {
+                (fixed_a, fixed_b)
             } else {
-                (sky[a][b], block[a][b], solid[a][b])
+                (a, b)
             };
+            let (corner_sky, corner_block, corner_solid) =
+                (sky[da][db], block[da][db], solid[da][db]);
             let mut s_sum = u32::from(center_sky);
             let mut b_sum = u32::from(center_block);
             for (cs, cb) in [
@@ -403,10 +487,10 @@ impl Cells<'_> {
                 b_sum += u32::from(cb);
             }
             let ao = if smooth >= 2 {
-                u32::from(solid[1][1])
+                2 * (u32::from(solid[1][1])
                     + u32::from(solid1)
                     + u32::from(solid2)
-                    + u32::from(corner_solid)
+                    + u32::from(corner_solid))
             } else {
                 0
             };
@@ -508,11 +592,12 @@ impl MesherV774 {
             block: &self.block,
             registry,
             models,
+            world,
+            origin: [pos.x * 16 - 1, pos.y * 16 - 1, pos.z * 16 - 1],
             fancy: self.settings.fancy,
         };
         let fancy = self.settings.fancy;
         let smooth = self.settings.smooth_lighting;
-        let half = MODEL_BIAS + 64;
 
         for y in 0..SECTION_SIZE {
             for z in 0..SECTION_SIZE {
@@ -539,7 +624,11 @@ impl MesherV774 {
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
                     let own = cells.flat_light(i);
-                    let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
+                    // Corner lights per face: of the own cell, and of the cell in front.
+                    let mut cached: [Option<[VertexLight; 4]>; 12] = [None; 12];
+                    // Light sources are lit flat.
+                    let smooth = if models.emits(state) { 0 } else { smooth };
+                    let emissive = models.emissive(state);
 
                     // A waterlogged block or a water plant is drawn with the water that fills its cell.
                     for model in std::iter::once(primary).chain(models.water_model(state)) {
@@ -590,14 +679,27 @@ impl MesherV774 {
                                 }
                             }
 
-                            let smooth_lights = match neighbour {
-                                Some(n) if model.ambient_occlusion && smooth > 0 => Some(
-                                    *cached[cull]
-                                        .get_or_insert_with(|| cells.face_lights(n, cull, smooth)),
-                                ),
-                                _ => None,
+                            // A quad on the side of its cell is lit from the cell in front,
+                            // every other one from its own.
+                            let face =
+                                usize::from(if cull < 6 { quad.cull } else { quad.normal }).min(5);
+                            let flush = cull < 6 || on_cell_side(&quad.corners, face);
+                            let cell = if flush {
+                                i.wrapping_add_signed(FACE_OFFSETS[face])
+                            } else {
+                                i
                             };
-                            let flat = neighbour.map_or(own, |n| cells.flat_light(n));
+                            let smooth_lights =
+                                (model.ambient_occlusion && smooth > 0 && !emissive).then(|| {
+                                    *cached[face * 2 + usize::from(flush)].get_or_insert_with(
+                                        || cells.face_lights(cell, face, smooth),
+                                    )
+                                });
+                            let flat = if flush && !emissive {
+                                cells.flat_light(cell)
+                            } else {
+                                own
+                            };
                             let tint = if quad.tint_index >= 0 {
                                 *block_tint.get_or_insert_with(|| {
                                     self.tinter
@@ -613,20 +715,8 @@ impl MesherV774 {
                             };
                             let list = &mut self.lists[pass][slot];
                             for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
-                                let light = match smooth_lights {
-                                    Some(lights) => {
-                                        let [t1, t2] = FACE_AXES[cull];
-                                        let cslot = [
-                                            if u32::from(corner[t1]) > half { 2 } else { 0 },
-                                            if u32::from(corner[t2]) > half { 2 } else { 0 },
-                                        ];
-                                        FACE_CORNER_SLOTS[cull]
-                                            .iter()
-                                            .position(|s| *s == cslot)
-                                            .map_or(flat, |idx| lights[idx])
-                                    }
-                                    None => flat,
-                                };
+                                let light = smooth_lights
+                                    .map_or(flat, |lights| blend(&lights, face, corner));
                                 list.push(PackedVertex::pack_model(ModelVertexFields {
                                     x: base[0] + u32::from(corner[0]),
                                     y: base[1] + u32::from(corner[1]),
@@ -638,7 +728,7 @@ impl MesherV774 {
                                     shade: u32::from(quad.shade),
                                     sky: light.sky,
                                     block: light.block,
-                                    ao: light.ao,
+                                    ao: packed_occlusion(light.ao),
                                 }));
                             }
                         }
@@ -1318,5 +1408,72 @@ mod tests {
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
         assert_eq!(mesh.counts[PASS_OPAQUE], 10 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 0);
+    }
+
+    /// Occlusion, in tenths, at the four corners of the top of the floor block at local
+    /// (5, 1, 5), keyed by which end of x and z each corner is on.
+    fn floor_corners(floor: u32, walls: &[[i32; 3]]) -> HashMap<(bool, bool), u32> {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:glowstone": {"states": [{"id": 2, "default": true}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let mut assets = sample_assets();
+        assets.insert(
+            "assets/minecraft/blockstates/glowstone.json".to_string(),
+            br#"{"variants": {"": {"model": "minecraft:block/stone"}}}"#.to_vec(),
+        );
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        assert!(world.set_block(5, -63, 5, floor));
+        for &[x, y, z] in walls {
+            assert!(world.set_block(x, y, z, 1));
+        }
+        let mut mesher = MesherV774::with_settings(TerrainSettings {
+            smooth_lighting: 2,
+            fancy: true,
+            ..TerrainSettings::default()
+        });
+        let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
+        mesh.vertices
+            .iter()
+            .map(|v| v.unpack_model())
+            .filter(|v| v.shade == 0 && v.y == edge(2))
+            .filter(|v| [edge(5), edge(6)].contains(&v.x) && [edge(5), edge(6)].contains(&v.z))
+            .map(|v| ((v.x == edge(6), v.z == edge(6)), v.ao))
+            .collect()
+    }
+
+    #[test]
+    fn floor_corners_darken_beside_walls_in_fifths() {
+        let corners = floor_corners(1, &[[4, -62, 5]]);
+        assert_eq!(corners[&(false, false)], 2);
+        assert_eq!(corners[&(false, true)], 2);
+        assert_eq!(corners[&(true, false)], 0);
+        assert_eq!(
+            floor_corners(1, &[[4, -62, 5], [4, -62, 4]])[&(false, false)],
+            4
+        );
+    }
+
+    #[test]
+    fn a_diagonal_is_dropped_only_behind_walls_that_go_on_upwards() {
+        // Two low walls: the open diagonal is still sampled.
+        let low = [[4, -62, 5], [5, -62, 4]];
+        assert_eq!(floor_corners(1, &low)[&(false, false)], 4);
+        // Walls two high hide it, and the east cell of the face stands in: open here.
+        let tall = [[4, -62, 5], [5, -62, 4], [4, -61, 5], [5, -61, 4]];
+        assert_eq!(floor_corners(1, &tall)[&(false, false)], 4);
+        // With the east wall as one of the two, the stand-in is that wall.
+        let east = [[6, -62, 5], [5, -62, 4], [6, -61, 5], [5, -61, 4]];
+        assert_eq!(floor_corners(1, &east)[&(true, false)], 6);
+    }
+
+    #[test]
+    fn a_block_that_gives_light_has_no_corner_shading() {
+        let corners = floor_corners(2, &[[4, -62, 5], [4, -62, 4]]);
+        assert!(corners.values().all(|&ao| ao == 0), "{corners:?}");
     }
 }
