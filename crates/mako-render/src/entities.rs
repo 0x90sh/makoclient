@@ -10,6 +10,7 @@ use mako_world::SkinModel;
 use wgpu::util::DeviceExt;
 
 use crate::badge::{BADGE_ADVANCE, BADGE_RUNS, Badge};
+use crate::cosmetic_animation::Animation;
 use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::FogUniform;
 use crate::first_person::MapArms;
@@ -264,10 +265,26 @@ pub struct WornModel {
     pub texture: u16,
     pub over_armour: bool,
     pub replaces_helmet: bool,
+    /// How far through the loop of the model's animation this wearer is, from 0 to 1.
+    pub phase: f32,
 }
 
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
 const LEATHER_MATERIAL: u8 = 0;
+const GLOW_FLOOR: f32 = 0.82;
+const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
+const TEXEL_MIDDLE: [f32; 2] = [0.5; 2];
+const SPARKLE_EDGE: f32 = 0.75;
+const SPARKLE_SHARPEN: f32 = 1.6;
+const SPARKLE_FAINTEST: f32 = 0.08;
+const CUBE_FACES: [[u8; 4]; 6] = [
+    [0, 1, 3, 2],
+    [4, 6, 7, 5],
+    [0, 2, 6, 4],
+    [1, 5, 7, 3],
+    [0, 4, 5, 1],
+    [2, 3, 7, 6],
+];
 const OVERLAY_LAYERS: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -362,6 +379,11 @@ fn hidden_by_gear(
 
 fn replaces_helmet(item: &WornModel, crowned: bool) -> bool {
     item.replaces_helmet && !item.over_armour && !crowned && item.model.attach() == Attach::Head
+}
+
+fn texel_of(origin: (u32, u32), uv: [[f32; 2]; 4]) -> [f32; 2] {
+    let middle = |axis: usize| (uv.iter().map(|at| at[axis]).sum::<f32>() / 4.0).floor();
+    [origin.0 as f32 + middle(0), origin.1 as f32 + middle(1)]
 }
 
 fn fit_square(image: &Image, size: u32) -> Option<Vec<u8>> {
@@ -573,35 +595,111 @@ impl EntityMesh {
 
     /// Draws a cosmetic model with `matrix` taking its body space (blocks, y down, origin at the neck) into the
     /// scene, for previews.
-    pub fn cosmetic_model(
-        &mut self,
-        model: &CosmeticModel,
-        texture: u16,
-        matrix: Mat4,
-        light: Mat3,
-        hurt: f32,
-    ) {
-        self.cosmetic_quads(model, texture, &[matrix; 6], light, hurt);
+    pub fn cosmetic_model(&mut self, worn: &WornModel, matrix: Mat4, light: Mat3, hurt: f32) {
+        self.cosmetic_quads(worn, &[matrix; 6], light, hurt);
     }
 
-    fn cosmetic_quads(
-        &mut self,
-        model: &CosmeticModel,
-        texture: u16,
-        matrices: &[Mat4; 6],
-        light: Mat3,
-        hurt: f32,
-    ) {
-        let origin = cosmetic_origin(texture);
+    fn cosmetic_quads(&mut self, worn: &WornModel, matrices: &[Mat4; 6], light: Mat3, hurt: f32) {
+        let model = &worn.model;
+        let origin = cosmetic_origin(worn.texture);
         let lamp = self.lamp;
+        let animation = model.animation();
+        let motion = animation.map_or(Mat4::IDENTITY, |a| a.motion(worn.phase, model.pivot()));
+        let glow = animation.and_then(|a| a.brightness(worn.phase));
         for quad in model.quads() {
             let m = &matrices[quad.part as usize];
-            let normal = m.transform_vector3(quad.normal).normalize_or_zero();
+            let normal = m
+                .transform_vector3(motion.transform_vector3(quad.normal))
+                .normalize_or_zero();
             let shade = entity_shade(light * normal);
-            let color = [shade * lamp[0], shade * lamp[1], shade * lamp[2], 1.0];
-            let corners = quad.corners.map(|c| m.transform_point3(c * PIXEL));
+            let color = match glow {
+                Some(glow) => {
+                    let level = glow * (GLOW_FLOOR + (1.0 - GLOW_FLOOR) * shade);
+                    [level, level, level, 1.0]
+                }
+                None => [shade * lamp[0], shade * lamp[1], shade * lamp[2], 1.0],
+            };
+            let corners = quad
+                .corners
+                .map(|c| m.transform_point3(motion.transform_point3(c) * PIXEL));
             let uv = quad.uv.map(|[u, v]| sheet_uv(origin, u, v));
             self.quad(Layer::Model, corners, uv, color, [1.0, hurt]);
+        }
+        if let Some(glow) = glow {
+            self.cosmetic_aura(model, origin, matrices, motion, glow);
+        }
+        if let Some(animation) = animation {
+            self.cosmetic_sparkles(model, matrices, animation, worn.phase, hurt);
+        }
+    }
+
+    fn cosmetic_aura(
+        &mut self,
+        model: &CosmeticModel,
+        origin: (u32, u32),
+        matrices: &[Mat4; 6],
+        motion: Mat4,
+        glow: f32,
+    ) {
+        for (spread, strength) in AURA {
+            let level = strength * glow * glow;
+            for quad in model.quads() {
+                let m = &matrices[quad.part as usize];
+                let middle = quad.corners.iter().copied().sum::<Vec3>() / 4.0;
+                let corners = quad.corners.map(|c| {
+                    let out = c + ((c - middle).normalize_or_zero() + quad.normal) * spread;
+                    m.transform_point3(motion.transform_point3(out) * PIXEL)
+                });
+                let color = [level, level, level, 1.0];
+                self.quad(
+                    Layer::Emissive,
+                    corners,
+                    [TEXEL_MIDDLE; 4],
+                    color,
+                    texel_of(origin, quad.uv),
+                );
+            }
+        }
+    }
+
+    fn cosmetic_sparkles(
+        &mut self,
+        model: &CosmeticModel,
+        matrices: &[Mat4; 6],
+        animation: &Animation,
+        phase: f32,
+        hurt: f32,
+    ) {
+        let Some(first) = model.quads().first() else {
+            return;
+        };
+        let m = matrices[first.part as usize];
+        let spark = model.spark();
+        for index in 0..animation.sparkles {
+            let (at, strength) = animation.sparkle(index, phase, model.bounds());
+            if strength < SPARKLE_FAINTEST {
+                continue;
+            }
+            let half = SPARKLE_EDGE * 0.5 * animation.sparkle_size(index) * (0.4 + 0.6 * strength);
+            let color = [
+                spark.x,
+                spark.y,
+                spark.z,
+                (strength * SPARKLE_SHARPEN).min(1.0),
+            ];
+            for face in CUBE_FACES {
+                let corners = face.map(|corner| {
+                    let side = |bit: u8| if corner & bit == 0 { -half } else { half };
+                    m.transform_point3((at + Vec3::new(side(1), side(2), side(4))) * PIXEL)
+                });
+                self.quad(
+                    Layer::Translucent,
+                    corners,
+                    [TEXEL_MIDDLE; 4],
+                    color,
+                    [0.0, hurt],
+                );
+            }
         }
     }
 
@@ -629,7 +727,7 @@ impl EntityMesh {
                             * Mat4::from_translation(-rest.joint(part).pivot * PIXEL);
                     }
                 }
-                self.cosmetic_quads(&item.model, item.texture, &matrices, light, hurt);
+                self.cosmetic_quads(item, &matrices, light, hurt);
             }
         }
         self.worn = worn;
@@ -899,7 +997,7 @@ impl EntityMesh {
         let gui = inventory_matrix(anchor.0, anchor.1, height / span / MODEL_SCALE, look);
         let shift = Mat4::from_translation(Vec3::new(-centre.x, MODEL_LIFT - centre.y, -centre.z));
         let matrix = gui * root_matrix(Vec3::ZERO, yaw, false) * shift;
-        self.cosmetic_model(&worn.model, worn.texture, matrix, inventory_light(), 0.0);
+        self.cosmetic_model(worn, matrix, inventory_light(), 0.0);
     }
 
     pub fn showcase_player(
@@ -3960,6 +4058,7 @@ mod tests {
             texture,
             over_armour,
             replaces_helmet: false,
+            phase: 0.0,
         }
     }
 
@@ -4147,6 +4246,117 @@ mod tests {
         assert_eq!(back.quad_count(), plain.quad_count() + 6);
     }
 
+    fn halo(phase: f32) -> WornModel {
+        let mut model = CosmeticModel::parse(HAT.as_bytes(), Attach::Head, (32, 32)).unwrap();
+        model.animate_by_default(Animation::HALO);
+        WornModel {
+            model: std::sync::Arc::new(model),
+            phase,
+            replaces_helmet: true,
+            ..hat(false, 0)
+        }
+    }
+
+    #[test]
+    fn an_animated_model_moves_glows_and_sparkles_and_loops() {
+        let bare = drawn(None, &headless(helmeted()));
+        let still = drawn(Some(replacing(false)), &headless(helmeted()));
+        let moving = drawn(Some(halo(0.2)), &headless(helmeted()));
+        assert!(moving.quad_count() > still.quad_count() + 12);
+        assert!(!moving.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(still.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(same(
+            &drawn(Some(halo(0.0)), &headless(helmeted())),
+            &drawn(Some(halo(1.0)), &headless(helmeted()))
+        ));
+        assert!(!same(
+            &drawn(Some(halo(0.2)), &headless(helmeted())),
+            &drawn(Some(halo(0.3)), &headless(helmeted()))
+        ));
+        assert!(bare.batches[Layer::Emissive as usize].vertices.is_empty());
+    }
+
+    #[test]
+    fn sparks_are_small_bright_cubes() {
+        let still = drawn(Some(replacing(false)), &headless(helmeted()));
+        assert!(
+            still.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
+        for step in 0..48 {
+            let moving = drawn(Some(halo(step as f32 / 48.0)), &headless(helmeted()));
+            let sparks = &moving.batches[Layer::Translucent as usize].vertices;
+            assert!(!sparks.is_empty());
+            assert!(sparks.len() <= usize::from(Animation::HALO.sparkles) * 6 * 4);
+            for cube in sparks.chunks(6 * 4) {
+                let first = Vec3::from(cube[0].pos);
+                for vertex in cube {
+                    let across = (Vec3::from(vertex.pos) - first).length();
+                    assert!(across <= SPARKLE_EDGE * PIXEL * 1.8, "{across}");
+                    assert!(vertex.color[..3].iter().all(|c| *c > 0.6));
+                    assert!(vertex.color[3] > 0.1 && vertex.color[3] <= 1.0);
+                    assert_eq!(vertex.extra[0], 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_glowing_model_ignores_the_light_of_the_world() {
+        let lit = |lamp: f32| {
+            let mut mesh = EntityMesh::default();
+            mesh.set_lamp([lamp; 3]);
+            let worn = halo(0.1);
+            mesh.cosmetic_model(&worn, Mat4::IDENTITY, Mat3::IDENTITY, 0.0);
+            mesh.batches[Layer::Model as usize].vertices[0].color
+        };
+        assert_eq!(lit(1.0), lit(0.1));
+        assert!(lit(0.1)[0] > 0.5);
+    }
+
+    #[test]
+    fn a_hidden_animated_model_leaves_nothing_behind() {
+        let mut faint = EntityMesh::default();
+        faint.set_ghost(true);
+        faint.player(&helmeted());
+        let mut ghost = EntityMesh::default();
+        ghost.set_ghost(true);
+        ghost.wear(halo(0.3));
+        ghost.player(&helmeted());
+        assert!(same(&ghost, &faint));
+        assert!(ghost.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(
+            ghost.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
+
+        let model = sword();
+        let crowned = HeadItem {
+            held: HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: true,
+        };
+        let mut blocked = EntityMesh::default();
+        blocked.player_dressed(&helmeted(), None, Some(&crowned));
+        let mut hidden = EntityMesh::default();
+        hidden.wear(halo(0.3));
+        hidden.player_dressed(&helmeted(), None, Some(&crowned));
+        assert!(same(&hidden, &blocked));
+        assert!(hidden.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(
+            hidden.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
+    }
+
     #[test]
     fn stuck_arrows_add_a_fixed_number_of_shafts_per_entity() {
         let body = player(SkinModel::Classic, true);
@@ -4190,7 +4400,11 @@ mod tests {
         let model = CosmeticModel::parse(HAT.as_bytes(), Attach::Head, (32, 32)).unwrap();
         let mut mesh = EntityMesh::default();
         let lift = Vec3::new(1.0, 2.0, 3.0);
-        mesh.cosmetic_model(&model, 1, Mat4::from_translation(lift), Mat3::IDENTITY, 0.0);
+        let worn = WornModel {
+            model: std::sync::Arc::new(model),
+            ..hat(false, 1)
+        };
+        mesh.cosmetic_model(&worn, Mat4::from_translation(lift), Mat3::IDENTITY, 0.0);
         assert_eq!(mesh.quad_count(), 6);
         let low = mesh.positions().fold(Vec3::splat(f32::MAX), Vec3::min);
         let high = mesh.positions().fold(Vec3::splat(f32::MIN), Vec3::max);

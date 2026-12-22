@@ -9,6 +9,7 @@ pub mod book_model;
 pub mod boxes;
 pub mod camera;
 pub mod clouds;
+pub mod cosmetic_animation;
 pub mod cosmetic_model;
 pub mod crack;
 mod cull;
@@ -65,6 +66,7 @@ pub use book_model::{BookPose, ScreenBookFace, gui_book_faces};
 pub use boxes::Boxes;
 pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};
+pub use cosmetic_animation::Animation;
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
 pub use daylight::{DayClock, Dimension, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
