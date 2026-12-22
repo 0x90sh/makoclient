@@ -1,11 +1,11 @@
 {
- "name": "60_chest_minecart",
+ "name": "16_float",
  "start": {
-  "x": -1.7,
+  "x": 0.5,
   "y": 4.0,
-  "z": 2.7,
-  "yaw": -90.0,
-  "pitch": 28.0
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 2.0
  },
  "blocks": [
   {
@@ -25,10 +25,12 @@
  "entities": [
   {
    "type": "object",
-   "name": "minecraft:chest_minecart",
+   "name": "minecraft:end_crystal",
    "x": 0.5,
-   "y": 4.0,
-   "z": 2.7
+   "y": 5.0,
+   "z": 3.5,
+   "show_bottom": true,
+   "floating": true
   }
  ],
  "cleanup": [
@@ -38,7 +40,12 @@
   {
    "ticks": 20,
    "keys": "",
-   "screenshot": "west"
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "b"
   }
  ]
 }
