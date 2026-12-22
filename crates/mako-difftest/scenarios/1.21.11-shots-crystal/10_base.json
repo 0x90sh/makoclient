@@ -28,7 +28,8 @@
    "name": "minecraft:end_crystal",
    "x": 0.5,
    "y": 4.0,
-   "z": 3.5
+   "z": 3.5,
+   "show_bottom": true
   }
  ],
  "cleanup": [
