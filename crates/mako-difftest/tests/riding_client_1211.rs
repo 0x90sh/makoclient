@@ -13,12 +13,13 @@ use mako_physics_v774::{
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
-    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion, SetEquipment,
-    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
+    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion, SetPassengers,
+    SpawnEntity, SyncEntityPosition, TeleportEntity, VehicleMove,
 };
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
-use mako_protocol::v774::play::clientbound::{SyncPosition, VehicleMove};
+use mako_protocol::v774::play::clientbound::SyncPosition;
+use mako_protocol::v774::slot::clientbound::SetEquipment;
 use mako_world_v774::{Dimension, World};
 use serde_json::Value;
 
