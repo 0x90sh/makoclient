@@ -1292,6 +1292,8 @@ const ARMOUR_OVERLAY_GROW: f32 = 0.01;
 const AVATAR_MAIN_HAND: u8 = 15;
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
+/// How far an eye is from the middle of the head: two of its pixels.
+const EYE_ASIDE: f32 = 2.0 / 16.0;
 
 /// The part matrices of the last model drawn, to hang held items on its arms.
 struct PartMats([Mat4; MAX_PARTS]);
@@ -1661,7 +1663,7 @@ impl EntitiesV774Client {
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item) {
-                self.dropped.draw_worn(item, matrix, brightness, mesh);
+                self.dropped.draw_worn(item, matrix, 0.0, brightness, mesh);
             }
             return;
         };
@@ -2736,6 +2738,16 @@ impl EntitiesV774Client {
             (hands[0], MAIN_HAND, left_main),
             (hands[1], OFF_HAND, !left_main),
         ] {
+            // A spyglass in use leaves the fist and sits at the eye on that side.
+            if spyglass[usize::from(left)]
+                && let (Some(item), Some(head)) = (item, model.part_index("head"))
+            {
+                let aside = if left { EYE_ASIDE } else { -EYE_ASIDE };
+                let matrix = self.part_mats.0[head];
+                self.dropped
+                    .draw_worn(item, matrix, aside, brightness, mesh);
+                continue;
+            }
             let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
                 let matrix = self.part_mats.0[part];
