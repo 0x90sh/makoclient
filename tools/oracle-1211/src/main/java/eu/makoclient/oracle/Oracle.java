@@ -606,7 +606,7 @@ public final class Oracle {
 				}
 				savedOptions.putIfAbsent(entry.getKey(), current);
 				instance.set(value);
-				log("option " + entry.getKey() + " = " + value + " (was " + current + ")");
+				log("option " + entry.getKey() + " = " + value + " (was " + current + ", now " + instance.get() + ")");
 			} catch (ReflectiveOperationException | RuntimeException e) {
 				StringBuilder known = new StringBuilder();
 				for (Method m : Options.class.getMethods()) {
