@@ -5844,31 +5844,31 @@ impl Game {
             }
             if !self.hud_hidden || self.chat.is_open() {
                 self.chat.draw(ui, now, chat_cursor);
-            }
-            if let Some(events) = self.chat.hovered_item()
-                && let Some(hover) = &events.hover
-                && let Some(item) = &hover.item
-            {
-                let lines = crate::v774_tooltip::hover_stack(
-                    &item.id,
-                    item.count,
-                    item.components.as_ref(),
-                    &self.world.registries,
-                    &self.assets.items,
-                )
-                .map(|stack| {
-                    crate::v774_tooltip::spans(crate::v774_tooltip::lines(
-                        &stack,
+                if let Some(events) = self.chat.hovered_item()
+                    && let Some(hover) = &events.hover
+                    && let Some(item) = &hover.item
+                {
+                    let lines = crate::v774_tooltip::hover_stack(
+                        &item.id,
+                        item.count,
+                        item.components.as_ref(),
                         &self.world.registries,
                         &self.assets.items,
-                        self.chat.lang(),
-                    ))
-                });
-                crate::v774_chat::draw_tooltip(
-                    ui,
-                    lines.as_deref().unwrap_or(&hover.lines),
-                    chat_cursor,
-                );
+                    )
+                    .map(|stack| {
+                        crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                            &stack,
+                            &self.world.registries,
+                            &self.assets.items,
+                            self.chat.lang(),
+                        ))
+                    });
+                    crate::v774_chat::draw_tooltip(
+                        ui,
+                        lines.as_deref().unwrap_or(&hover.lines),
+                        chat_cursor,
+                    );
+                }
             }
             let toast_mode = self
                 .options
@@ -8279,13 +8279,14 @@ impl Game {
             KeyCode::Escape => self.death.escape(),
             _ => None,
         };
+        // A mouse press on a button sounds where it is handled; a key press sounds here.
+        if pressed.is_some() {
+            self.sounds.play_button_click();
+        }
         self.death_pressed(pressed, event_loop);
     }
 
     fn death_pressed(&mut self, pressed: Option<DeathClick>, event_loop: &ActiveEventLoop) {
-        if pressed.is_some() {
-            self.sounds.ui_click();
-        }
         match pressed {
             Some(DeathClick::Respawn(command)) => {
                 self.outgoing.push(Outgoing::Command(command));
