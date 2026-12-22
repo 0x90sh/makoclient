@@ -2218,15 +2218,15 @@ mod tests {
         let gained = quads(&with, WIDTH as u32, HEIGHT as u32, 1.0);
         assert_eq!(
             gained - base,
-            3,
-            "progress fill and the shadowed level digit"
+            6,
+            "progress fill, and the level digit with its four outline copies"
         );
         let mut empty_level = input();
         empty_level.xp_level = 7;
         assert_eq!(
             quads(&empty_level, WIDTH as u32, HEIGHT as u32, 1.0) - base,
-            2,
-            "the shadowed green level digits"
+            5,
+            "the green level digit and its four outline copies"
         );
         with.game_mode = 1;
         let mut creative_without = input();
