@@ -99,6 +99,24 @@
     "y": 55,
     "button": 0
    }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "mouse": "press",
+    "x": 23,
+    "y": 55,
+    "button": 0
+   }
+  },
+  {
+   "tick": 67,
+   "ui": {
+    "mouse": "release",
+    "x": 23,
+    "y": 55,
+    "button": 0
+   }
   }
  ],
  "steps": [
@@ -274,6 +292,90 @@
    "ticks": 1,
    "keys": "",
    "screenshot": "c15"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r15"
   }
  ],
  "hotbar": [
