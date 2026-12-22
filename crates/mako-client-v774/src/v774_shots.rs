@@ -150,6 +150,15 @@ const PLAYER_SKIN_PARTS: u8 = 16;
 const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
 const Y_SHIFT: i32 = -64;
+
+/// The cloud layer in the harness world, which sits lower than the real client's.
+pub fn harness_cloud_layer() -> mako_render::clouds::CloudLayer {
+    let layer = mako_render::clouds::MODERN_LAYER;
+    mako_render::clouds::CloudLayer {
+        height: layer.height + f64::from(Y_SHIFT),
+        ..layer
+    }
+}
 const TELEPORT_ID: i32 = 9000;
 /// The hosted world's lowest block and its section count.
 const MIN_Y: i32 = -64;
@@ -299,6 +308,9 @@ pub struct Frame {
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
+    /// Where the mouse rests from the panel's corner, on the screens of `harness_recipes`:
+    /// the panel moves when the book opens.
+    pub panel_hover: Option<(f32, f32)>,
     /// Clicks on an open container window, in GUI pixels of the whole screen.
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
@@ -549,6 +561,7 @@ pub struct Shots {
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
     cursor: Option<(f32, f32)>,
+    panel_hover: Option<(f32, f32)>,
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
@@ -1336,6 +1349,7 @@ impl Shots {
             unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
+            panel_hover: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
@@ -1562,6 +1576,7 @@ impl Shots {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
         let mut frame = Frame {
             cursor: self.cursor,
+            panel_hover: self.panel_hover,
             hardcore: self.hardcore,
             ..Frame::default()
         };
@@ -1634,19 +1649,17 @@ impl Shots {
             frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            // An open book pushes a 176x166 window 77 to the right.
+            // `harness_book_click_shift`: the first click opens the book, the later ones
+            // count from the window the open book pushed to the right.
+            let shift = if self.furnace_book_open || self.clicks_made > 0 && self.book_click_shift {
+                77.0
+            } else {
+                0.0
+            };
             if let Some(click) = self.events[self.next_event - 1].click {
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
-                    // furnace book pushes it 77 to the right.
-                    // `harness_book_click_shift`: the first click opens the book, the later ones
-                    // count from the window the open book pushed to the right.
-                    let shift = if self.furnace_book_open
-                        || self.clicks_made > 0 && self.book_click_shift
-                    {
-                        77.0
-                    } else {
-                        0.0
-                    };
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     self.clicks_made += 1;
                     frame.container_clicks.push((
                         125.0 + shift + click.0,
@@ -1673,11 +1686,15 @@ impl Shots {
                     (middle + x, y)
                 } else if self.creative && !self.window_opened {
                     (116.0 + x, 52.0 + y)
+                } else if self.window_opened {
+                    (125.0 + shift + x, 37.0 + y)
                 } else {
                     (125.0 + x, 37.0 + y)
                 };
                 self.cursor = Some(at);
                 frame.cursor = Some(at);
+                self.panel_hover =
+                    (self.recipes && !centered && !self.window_opened).then_some((x, y));
             }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
