@@ -3,16 +3,16 @@
 //!
 //! The widgets, their settings and their saved positions are the ones the
 //! 1.8.9 client uses (`hud_mods`, `mods.json`), so a layout made in one version
-//! shows the same in the other. Widgets that read 1.8.9 items or the 1.8.9
-//! server HUD (the paper doll, the server's boss bar and sidebar) stay off
-//! here; 1.21.11 draws its own boss bars and sidebar. The armour, item
-//! counter, inventory and block info widgets read the 1.21.11 inventory
-//! slots, the jar's item registry (`max_damage`) and the stack's `damage` and
-//! `max_damage` components.
+//! shows the same in the other. 1.21.11 draws its own boss bars and sidebar, so
+//! the server HUD draws those two at their saved places (`v774_server_hud`). The
+//! armour, item counter, inventory and block info widgets read the 1.21.11
+//! inventory slots, the jar's item registry (`max_damage`) and the stack's
+//! `damage` and `max_damage` components.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use mako_assets::{GuiAtlas, Image, ItemModels};
+use mako_physics_v774::InteractionPacket;
 use mako_protocol::play::ClientPacket;
 use mako_protocol::v774::play::serverbound::PluginMessage;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -27,12 +27,13 @@ use crate::hud_mods::{
 };
 use crate::items::ItemIcons;
 use crate::mods::Mods;
+use crate::titles::ActionLine;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src};
 use crate::v774_player::ActiveEffect;
 use crate::widgets::Rect;
 
 /// The widgets that work from 1.21.11 data.
-pub const SUPPORTED: [&str; 20] = [
+pub const SUPPORTED: [&str; 29] = [
     mako_mods::KEYSTROKES,
     mako_mods::CPS,
     mako_mods::FPS,
@@ -53,6 +54,15 @@ pub const SUPPORTED: [&str; 20] = [
     mako_mods::INVENTORY_HUD,
     mako_mods::BLOCK_INFO,
     mako_mods::PAPER_DOLL,
+    mako_mods::DAY_COUNTER,
+    mako_mods::STOPWATCH,
+    mako_mods::COMBO,
+    mako_mods::COOLDOWNS,
+    mako_mods::PACK_DISPLAY,
+    mako_mods::SATURATION,
+    mako_mods::ACTION_BAR,
+    mako_mods::BOSS_BAR,
+    mako_mods::SCOREBOARD,
 ];
 
 /// The effects the potion widget can name, in 1.8.9 id order (Minecraft
@@ -191,6 +201,11 @@ pub struct ModInput<'a> {
     /// Blocks per second: horizontal, vertical.
     pub speed: Option<(f32, f32)>,
     pub saturation: Option<f32>,
+    /// The day of the world's clock.
+    pub day: Option<u64>,
+    /// The server's resource pack is on.
+    pub server_pack: bool,
+    pub action_bar: Option<ActionLine<'a>>,
 }
 
 pub struct ModHud {
@@ -206,6 +221,7 @@ pub struct ModHud {
     potions: Vec<PotionLine>,
     modern: ModernItems,
     doll: bool,
+    packs: Vec<String>,
 }
 
 fn empty_items() -> ItemIcons {
@@ -238,7 +254,72 @@ impl ModHud {
             use_held: false,
             potions: Vec::new(),
             modern: ModernItems::default(),
+            packs: Vec::new(),
         }
+    }
+
+    /// The enabled local resource packs, lowest priority first (the options' order).
+    pub fn set_packs<'a>(&mut self, entries: impl DoubleEndedIterator<Item = &'a str>) {
+        self.packs.clear();
+        self.packs.extend(
+            entries
+                .rev()
+                .filter_map(crate::v774_packs::entry_name)
+                .map(str::to_string),
+        );
+    }
+
+    /// What the combo and cooldown widgets learn from a packet about to be sent. `held` names
+    /// the item in the hand that a Use Item packet uses, `is_player` tells whether the
+    /// attacked entity is a player.
+    pub fn sent<'a>(
+        &mut self,
+        packet: &InteractionPacket,
+        held: impl FnOnce(i32) -> Option<&'a str>,
+        is_player: impl FnOnce(i32) -> bool,
+        now: Instant,
+    ) {
+        match packet {
+            InteractionPacket::Attack(attack) if is_player(attack.target) => {
+                self.mods.combo.attack(attack.target, now);
+            }
+            InteractionPacket::UseItem(used) => {
+                if let Some(item) = held(used.hand).and_then(cooldown_item) {
+                    self.mods.cooldowns.use_item(item, now);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The server says an entity was hurt: a hit of ours counts, one of the player's own
+    /// ends the combo.
+    pub fn hurt(&mut self, entity: i32, own: i32, now: Instant) {
+        self.mods.combo.hurt(entity, Some(own), now);
+    }
+
+    pub fn respawned(&mut self) {
+        self.mods.cooldowns.reset();
+    }
+
+    /// The stopwatch key (start, stop, reset). Whether `code` was its key.
+    pub fn stopwatch_key(
+        &mut self,
+        code: Option<i32>,
+        held: impl Fn(i32) -> bool,
+        now: Instant,
+    ) -> bool {
+        let hit = self.mods.active(mako_mods::STOPWATCH)
+            && code.is_some_and(|code| {
+                self.mods
+                    .config
+                    .key(mako_mods::STOPWATCH, "key")
+                    .pressed(code, held)
+            });
+        if hit {
+            self.mods.stopwatch.press(now);
+        }
+        hit
     }
 
     pub fn attack(&mut self, pressed: bool, now: Instant) {
@@ -328,7 +409,8 @@ impl ModHud {
             mako_mods::BLOCK_INFO,
         ]
         .into_iter()
-        .any(|id| self.mods.active(id));
+        .any(|id| self.mods.active(id))
+            || self.mods.active(mako_mods::COOLDOWNS);
         if !wanted {
             return;
         }
@@ -376,7 +458,14 @@ impl ModHud {
         })
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, input: &ModInput<'_>, now: Instant) {
+    /// `server` is where the boss bars and the sidebar are drawn.
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        input: &ModInput<'_>,
+        server: &[(&'static str, Rect, f32)],
+        now: Instant,
+    ) {
         let doll = self.mods.active(mako_mods::PAPER_DOLL)
             && (self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
                 || input.sprint != SprintState::Idle
@@ -390,6 +479,13 @@ impl ModHud {
             self.mods.left_clicks.rate(now),
             self.mods.right_clicks.rate(now),
         );
+        let combo = self.mods.combo.value(now);
+        let ender_pearl = self
+            .mods
+            .cooldown_seconds(mako_mods::Cooldown::EnderPearl, now);
+        let golden_apple = self
+            .mods
+            .cooldown_seconds(mako_mods::Cooldown::GoldenApple, now);
         let frame = HudFrame {
             font: &self.font,
             items: &self.items,
@@ -400,11 +496,11 @@ impl ModHud {
             ping: input.ping,
             item_count: None,
             playtime: now.saturating_duration_since(self.started).as_secs(),
-            day: None,
-            stopwatch: Duration::ZERO,
-            combo: 0,
-            ender_pearl: None,
-            golden_apple: None,
+            day: input.day,
+            stopwatch: self.mods.stopwatch.elapsed(now),
+            combo,
+            ender_pearl,
+            golden_apple,
             server: input.server,
             server_icon: None,
             memory,
@@ -416,24 +512,36 @@ impl ModHud {
             sneak_toggled: input.sneak_toggled,
             potions: &self.potions,
             block: None,
-            packs: &[],
-            server_pack: None,
+            packs: &self.packs,
+            server_pack: input.server_pack.then_some("Server pack"),
             speed: input.speed,
             saturation: input.saturation,
-            action_bar: None,
+            action_bar: input.action_bar,
             doll,
             modern: Some(&self.modern),
             sample: false,
         };
         let mods = &self.mods;
         self.doll = doll;
-        hud_mods::draw_all(
+        hud_mods::draw_all_around(
             ui,
             &mods.config,
             |id| supported(id) && mods.active(id),
             &frame,
+            server,
             &mut self.layout,
         );
+    }
+}
+
+/// The cooldown widget's item for a 1.21.11 item name, as the 1.8.9 id `Cooldowns` takes.
+fn cooldown_item(name: &str) -> Option<u16> {
+    match name {
+        "minecraft:ender_pearl" => Some(mako_mods::ENDER_PEARL),
+        "minecraft:golden_apple" | "minecraft:enchanted_golden_apple" => {
+            Some(mako_mods::GOLDEN_APPLE)
+        }
+        _ => None,
     }
 }
 
@@ -504,6 +612,15 @@ pub fn fill_items(
         }
     }
     out.counted = total;
+    let mut plain = |name: &str| ModernStack {
+        icon: resolve(name),
+        rgb: 0x808080,
+        count: 1,
+        damage: 0,
+        max_damage: 0,
+    };
+    out.pearl = plain("minecraft:ender_pearl");
+    out.apple = plain("minecraft:golden_apple");
     let slot = resolve(counted);
     out.counter = ModernStack {
         icon: slot,
@@ -677,16 +794,10 @@ mod tests {
     const PLAYER_MENU_SLOTS_TEST: usize = 46;
 
     #[test]
-    fn item_and_server_widgets_stay_off() {
-        for id in [
-            mako_mods::BOSS_BAR,
-            mako_mods::SCOREBOARD,
-            mako_mods::ACTION_BAR,
-        ] {
-            assert!(!supported(id), "{id}");
+    fn every_hud_widget_of_1_8_9_is_on_1_21_11() {
+        for id in hud_mods::hud_ids() {
+            assert!(supported(id), "{id}");
         }
-        assert!(supported(mako_mods::KEYSTROKES));
-        assert!(supported(mako_mods::CPS));
     }
 
     const REPORT: &[u8] = br#"{
@@ -797,6 +908,64 @@ mod tests {
         for id in SUPPORTED {
             assert!(ids.contains(&id), "{id}");
         }
+    }
+
+    #[test]
+    fn attacks_and_used_items_feed_the_combo_and_cooldown_widgets() {
+        use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, UseItem};
+        let now = Instant::now();
+        let mut hud = ModHud::new(Mods::paused(), now);
+        let attack = |target| {
+            InteractionPacket::Attack(Interact {
+                target,
+                kind: InteractKind::Attack,
+                sneaking: false,
+            })
+        };
+        hud.sent(&attack(7), |_| None, |id| id == 7, now);
+        hud.hurt(7, 1, now);
+        hud.sent(&attack(8), |_| None, |id| id == 7, now);
+        hud.hurt(8, 1, now);
+        assert_eq!(hud.mods.combo.value(now), 1, "only players count");
+        hud.hurt(1, 1, now);
+        assert_eq!(hud.mods.combo.value(now), 0, "a hit of our own ends it");
+
+        let used = InteractionPacket::UseItem(UseItem {
+            hand: 0,
+            sequence: 1,
+            yaw: 0.0,
+            pitch: 0.0,
+        });
+        hud.sent(&used, |_| Some("minecraft:ender_pearl"), |_| false, now);
+        hud.sent(&used, |_| Some("minecraft:stick"), |_| false, now);
+        let pearl = mako_mods::Cooldown::EnderPearl;
+        assert!(hud.mods.cooldown_seconds(pearl, now).is_some());
+        hud.respawned();
+        assert!(hud.mods.cooldown_seconds(pearl, now).is_none());
+    }
+
+    #[test]
+    fn the_stopwatch_key_works_only_when_the_mod_is_on() {
+        let now = Instant::now();
+        let mut hud = ModHud::new(Mods::paused(), now);
+        let code = mako_mods::keys::KEY_C;
+        hud.mods.config.set_value(
+            mako_mods::STOPWATCH,
+            "key",
+            mako_mods::SettingValue::Key(mako_mods::KeyBind::single(code)),
+        );
+        assert!(!hud.stopwatch_key(Some(code), |_| true, now));
+        hud.mods.toggle(mako_mods::STOPWATCH);
+        assert!(hud.stopwatch_key(Some(code), |_| true, now));
+        assert!(hud.mods.stopwatch.is_running());
+        assert!(!hud.stopwatch_key(None, |_| true, now));
+    }
+
+    #[test]
+    fn packs_are_listed_highest_priority_first() {
+        let mut hud = ModHud::new(Mods::paused(), Instant::now());
+        hud.set_packs(["vanilla", "file/low.zip", "file/high.zip"].into_iter());
+        assert_eq!(hud.packs, ["high.zip", "low.zip"]);
     }
 
     #[test]

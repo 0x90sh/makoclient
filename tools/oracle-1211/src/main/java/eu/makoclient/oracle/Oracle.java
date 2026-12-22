@@ -194,6 +194,7 @@ public final class Oracle {
 	 */
 	private final LinkedHashMap<String, File> pendingShots = new LinkedHashMap<>();
 	private int shotCounter;
+	private final List<String> lateShots = new ArrayList<>();
 	private int shotWait;
 
 	public static Oracle get() {
@@ -410,13 +411,14 @@ public final class Oracle {
 					packets = new ArrayList<>();
 					capturing = true;
 					Capture.recordSounds(true);
+					ModelRecorder.start(scenario.recordModel);
 					phase = Phase.RUN;
 				}
 				break;
 			case RUN:
 				if (tick >= scenario.totalTicks()) {
 					// Every tick is recorded; the last screenshot may still be on its way to disk.
-					if (pendingShots.isEmpty()) {
+					if (pendingShots.isEmpty() && lateShots.isEmpty()) {
 						finishScenario(mc);
 					} else if (++shotWait > 200) {
 						fail(mc, "screenshot " + pendingShots.keySet().iterator().next() + " was not saved");
@@ -430,6 +432,9 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
+				if (scenario.shotAfterFrame) {
+					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+				}
 				List<Map<String, Object>> played = Capture.drainSounds();
 				if (!played.isEmpty()) {
 					state.put("sounds", played);
@@ -498,6 +503,13 @@ public final class Oracle {
 				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
 				}
+				if (scenario.recordModel) {
+					state.put("models", ModelRecorder.take());
+					state.put("glint", ModelRecorder.glint(mc.options.glintSpeed().get()));
+				}
+				if (scenario.recordHand) {
+					state.put("hand", HandRecorder.take());
+				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
 				}
@@ -518,7 +530,11 @@ public final class Oracle {
 				if (shots) {
 					String shot = scenario.screenshotAt(tick - 1);
 					if (shot != null) {
-						takeShot(mc, scenario.name + "-" + shot);
+						if (scenario.shotAfterFrame) {
+							lateShots.add(scenario.name + "-" + shot);
+						} else {
+							takeShot(mc, scenario.name + "-" + shot);
+						}
 					}
 				}
 				if (tick >= scenario.totalTicks() && pendingShots.isEmpty()) {
@@ -538,6 +554,8 @@ public final class Oracle {
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void applyOptions(Minecraft mc, Scenario target) {
+		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
+				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
 		for (Map.Entry<String, Double> entry : target.options.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -626,6 +644,10 @@ public final class Oracle {
 			mc.setScreen(null);
 		}
 		restoreOptions(mc);
+		if (scenario.entityUseProbe) {
+			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
+			writeExtra("block-probe.json", BlockProbe.run(mc));
+		}
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
@@ -649,6 +671,31 @@ public final class Oracle {
 				server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
 			}
 		});
+	}
+
+	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
+	public void afterFrame(Minecraft mc) {
+		if (lateShots.isEmpty() || mc.player == null) {
+			return;
+		}
+		for (String name : lateShots) {
+			takeShot(mc, name);
+		}
+		lateShots.clear();
+	}
+
+	private void putFrameView(Minecraft mc, Map<String, Object> state) {
+		try {
+			Object delta = findMethod(Minecraft.class, "getDeltaTracker").invoke(mc);
+			Method partial = delta.getClass().getMethod("getGameTimeDeltaPartialTick", boolean.class);
+			partial.setAccessible(true);
+			state.put("partial_tick", partial.invoke(delta, false));
+			Object camera = findMethod(mc.gameRenderer.getClass(), "getMainCamera").invoke(mc.gameRenderer);
+			Vec3 at = (Vec3) findMethod(camera.getClass(), "position").invoke(camera);
+			state.put("camera_pos", new double[] {at.x, at.y, at.z});
+		} catch (ReflectiveOperationException e) {
+			log("no frame view: " + e);
+		}
 	}
 
 	/** Asks the game to save its current frame with its normal screenshot function. */
@@ -764,6 +811,11 @@ public final class Oracle {
 		state.put("walk_dist", floatField(p, "walkDist"));
 		state.put("bob_o", floatField(p, "bobO"));
 		state.put("bob", floatField(p, "bob"));
+		if (scenario != null && scenario.shotAfterFrame) {
+			putFrameView(mc, state);
+			state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+			state.put("old_fov_modifier", floatField(mc.gameRenderer, "oldFovModifier"));
+		}
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -1253,6 +1305,12 @@ public final class Oracle {
 				server.execute(() -> server.getPlayerList().broadcastAll(
 						new net.minecraft.network.protocol.game.ClientboundTabListPacket(
 								Component.literal(text.header), Component.literal(text.footer))));
+			}
+			if (event.serverSwim != null) {
+				server.execute(() -> FakePlayer.swim(event.serverSwim));
+			}
+			if (event.serverGlide != null) {
+				server.execute(() -> FakePlayer.glide(event.serverGlide));
 			}
 			if (event.serverSwing != null) {
 				Scenario.Swing spec = event.serverSwing;
@@ -2981,6 +3039,7 @@ public final class Oracle {
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
 		File file = new File(outDir, scenario.name + ".json");
@@ -3281,8 +3340,11 @@ public final class Oracle {
 		}
 		if (action.mouse == null && action.scroll != null && current != null
 				&& !(current instanceof AbstractContainerScreen<?>)) {
-			current.mouseScrolled(mc.getWindow().getGuiScaledWidth() / 2.0,
-					mc.getWindow().getGuiScaledHeight() / 2.0, 0.0, action.scroll);
+			double x = action.x == null && !action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0
+					: (action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0 : 0.0) + (action.x == null ? 0.0 : action.x);
+			double y = action.y == null ? mc.getWindow().getGuiScaledHeight() / 2.0 : action.y;
+			log("ui scroll " + action.scroll + " on " + current.getClass().getName());
+			current.mouseScrolled(x, y, 0.0, action.scroll);
 			return;
 		}
 		if (action.centered && current != null && action.mouse != null) {
