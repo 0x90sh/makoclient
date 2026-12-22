@@ -38,6 +38,7 @@ const EXPERIENCE_SECONDS: f32 = 5.0;
 const MAX_WAYPOINTS: usize = 2048;
 const MAX_STYLES: usize = 64;
 const MAX_STYLE_SPRITES: usize = 16;
+const FOLLOW_BLOCKS: f64 = 3.0;
 
 /// Free atlas rows beside the boss bars.
 const ATLAS_X: u32 = 640;
@@ -90,18 +91,24 @@ impl LocatorSprites {
     pub fn load(jar: &mut VersionJar) -> Self {
         let mut sheet = Self::default();
         let mut cells = 0;
-        sheet.missing = sheet.cell(&mut cells, missing_picture()).unwrap_or_default();
+        sheet.missing = sheet
+            .cell(&mut cells, missing_picture())
+            .unwrap_or_default();
         let mut read = |jar: &mut VersionJar, path: &str| {
             jar.read(path).and_then(|bytes| decode_png(&bytes)).ok()
         };
-        if let Some(image) = read(jar, &format!("assets/minecraft/{SPRITES}locator_bar_background.png"))
-            && let Some(bar) = stretched(&image)
+        if let Some(image) = read(
+            jar,
+            &format!("assets/minecraft/{SPRITES}locator_bar_background.png"),
+        ) && let Some(bar) = stretched(&image)
         {
             sheet.uploads.push((BACKGROUND_AT.0, BACKGROUND_AT.1, bar));
         }
         for (name, at) in [("arrow_up", ARROW_UP_AT), ("arrow_down", ARROW_DOWN_AT)] {
-            if let Some(image) = read(jar, &format!("assets/minecraft/{SPRITES}locator_bar_{name}.png"))
-                && (image.width, image.height) == (ARROW_WIDTH as u32, 2 * ARROW_HEIGHT as u32)
+            if let Some(image) = read(
+                jar,
+                &format!("assets/minecraft/{SPRITES}locator_bar_{name}.png"),
+            ) && (image.width, image.height) == (ARROW_WIDTH as u32, 2 * ARROW_HEIGHT as u32)
             {
                 sheet.uploads.push((at.0, at.1, image));
             }
@@ -263,6 +270,8 @@ struct Point {
     /// The hash the real client's map orders equal dots by.
     hash: u32,
     order: u64,
+    /// The eyes of the entity this waypoint stands for, when it is loaded right there.
+    eyes: Option<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -301,9 +310,7 @@ impl Locator {
     pub fn clear(&mut self) {
         self.points.clear();
         self.slots = 0;
-        self.progress = 0.0;
-        self.changed_before = false;
-        self.experience_left = 0.0;
+        self.respawned();
     }
 
     pub fn apply(&mut self, packet: &TrackedWaypoint) {
@@ -324,6 +331,7 @@ impl Locator {
                     ),
                     hash: id_hash(&waypoint.identifier),
                     order: known.unwrap_or(self.tracked),
+                    eyes: None,
                 };
                 self.points.insert(waypoint.identifier.clone(), point);
                 let mut slots = self.slots.max(16);
@@ -339,13 +347,51 @@ impl Locator {
             // on an unknown one; we ignore it.
             WaypointOperation::Update => {
                 if let Some(point) = self.points.get_mut(&waypoint.identifier)
-                    && std::mem::discriminant(&point.data)
-                        == std::mem::discriminant(&waypoint.data)
+                    && std::mem::discriminant(&point.data) == std::mem::discriminant(&waypoint.data)
                 {
                     point.data = waypoint.data.clone();
                 }
             }
         }
+    }
+
+    /// Forgets the entities followed in the last frame.
+    pub fn unfollow(&mut self) {
+        for point in self.points.values_mut() {
+            point.eyes = None;
+        }
+    }
+
+    /// Whether a waypoint of this entity could move with it.
+    pub fn may_follow(&self, uuid: u128) -> bool {
+        self.points
+            .get(&WaypointId::Uuid(uuid))
+            .is_some_and(|point| matches!(point.data, WaypointData::Block { .. }))
+    }
+
+    /// A loaded entity: the block waypoint with its id follows its eyes while it stands at most
+    /// three blocks (summed over the axes) from the block the server named.
+    pub fn follow(&mut self, uuid: u128, feet: [f64; 3], eye_height: f64) {
+        if let Some(point) = self.points.get_mut(&WaypointId::Uuid(uuid))
+            && let WaypointData::Block { x, y, z } = point.data
+        {
+            let apart: f64 = feet
+                .iter()
+                .zip([x, y, z])
+                .map(|(at, block)| (at.floor() - f64::from(block)).abs())
+                .sum();
+            if apart <= FOLLOW_BLOCKS {
+                point.eyes = Some([feet[0], feet[1] + eye_height, feet[2]]);
+            }
+        }
+    }
+
+    /// A new player after death or a dimension change: the waypoints stay, the experience starts
+    /// over.
+    pub fn respawned(&mut self) {
+        self.progress = 0.0;
+        self.changed_before = false;
+        self.experience_left = 0.0;
     }
 
     /// The experience as the server last sent it.
@@ -392,8 +438,9 @@ impl Locator {
         let slots = self.slots.max(16);
         let origin = ((width - DOT) / 2.0).ceil();
         for point in self.points.values() {
-            let Some((angle, distance, direction)) = locate(&point.data, view) else {
-                continue;
+            let (angle, distance, direction) = match point.eyes {
+                Some(eyes) => towards(std::array::from_fn(|i| eyes[i] - view.eye[i]), view),
+                None => locate(&point.data, view),
             };
             if angle <= -HALF_SPAN || angle > HALF_SPAN {
                 continue;
@@ -428,7 +475,14 @@ impl Locator {
             ARROW_HEIGHT
         };
         for dot in dots.iter() {
-            ui.sprite(dot.left, top + DOT_OFFSET, DOT, DOT, dot.sprite, rgb(dot.color));
+            ui.sprite(
+                dot.left,
+                top + DOT_OFFSET,
+                DOT,
+                DOT,
+                dot.sprite,
+                rgb(dot.color),
+            );
             for (shown, (x, y), offset) in [
                 (dot.up, ARROW_UP_AT, ARROW_UP_OFFSET),
                 (dot.down, ARROW_DOWN_AT, ARROW_DOWN_OFFSET),
@@ -451,10 +505,14 @@ impl Locator {
 
 /// The angle right of the view in degrees, the distance that picks the sprite and the direction
 /// for the arrows. An angle that is not a number lands in the middle, as in the real client.
-fn locate(data: &WaypointData, view: &LocatorView) -> Option<(f32, f64, [f64; 3])> {
+fn locate(data: &WaypointData, view: &LocatorView) -> (f32, f64, [f64; 3]) {
     let [x, y, z] = view.eye;
     let to = match *data {
-        WaypointData::Block { x: bx, y: by, z: bz } => [
+        WaypointData::Block {
+            x: bx,
+            y: by,
+            z: bz,
+        } => [
             f64::from(bx) + 0.5 - x,
             f64::from(by) + 0.5 - y,
             f64::from(bz) + 0.5 - z,
@@ -467,17 +525,21 @@ fn locate(data: &WaypointData, view: &LocatorView) -> Option<(f32, f64, [f64; 3]
         ],
         WaypointData::Azimuth(angle) => {
             let bearing = angle.to_degrees();
-            return Some((
+            return (
                 wrap_degrees(bearing - view.yaw),
                 f64::INFINITY,
                 horizontal(bearing),
-            ));
+            );
         }
-        WaypointData::Empty => return Some((0.0, f64::INFINITY, horizontal(view.yaw))),
+        WaypointData::Empty => return (0.0, f64::INFINITY, horizontal(view.yaw)),
     };
+    towards(to, view)
+}
+
+fn towards(to: [f64; 3], view: &LocatorView) -> (f32, f64, [f64; 3]) {
     let bearing = (-to[0]).atan2(to[2]).to_degrees() as f32;
     let distance = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
-    Some((wrap_degrees(bearing - view.yaw), distance, to))
+    (wrap_degrees(bearing - view.yaw), distance, to)
 }
 
 fn horizontal(bearing: f32) -> [f64; 3] {

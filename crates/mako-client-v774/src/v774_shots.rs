@@ -3579,10 +3579,9 @@ impl Shots {
                 }
             }
             ("waypoint_hex", hex) => {
-                let mut packet =
-                    <play_cb::TrackedWaypoint as mako_protocol::Packet>::decode_body(
-                        &mut hex_bytes(hex).as_slice(),
-                    )?;
+                let mut packet = <play_cb::TrackedWaypoint as mako_protocol::Packet>::decode_body(
+                    &mut hex_bytes(hex).as_slice(),
+                )?;
                 // The harness world sits `Y_SHIFT` blocks below the oracle's.
                 if let play_cb::WaypointData::Block { y, .. } = &mut packet.waypoint.data {
                     *y = y.saturating_add(Y_SHIFT);

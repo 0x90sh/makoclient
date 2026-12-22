@@ -1,9 +1,9 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use crate::v774_locator::{Locator, LocatorView};
 use mako_assets::{Image, VersionJar, decode_png};
 use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
-use crate::v774_locator::{Locator, LocatorView};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -1785,8 +1785,9 @@ impl Hud {
         self.effects(ui, width, input);
     }
 
-    /// The one bar above the hotbar. A jump being charged or rested comes first, then
-    /// experience that just changed, then the locator bar, then the mount's jump bar.
+    /// The one bar above the hotbar. A jump being charged or rested comes first. While
+    /// waypoints are tracked it is the locator bar, or experience that just changed; otherwise
+    /// the mount's jump bar or the experience bar.
     fn contextual_bar(&self, input: &HudInput) -> Option<Bar> {
         let bars = bars_visible(input.game_mode);
         if let Some((scale, resting)) = input.jump_bar.filter(|_| bars)
@@ -1794,10 +1795,12 @@ impl Hud {
         {
             return Some(Bar::Jump);
         }
-        if bars && self.locator.shows_experience() {
-            Some(Bar::Experience)
-        } else if self.locator.is_tracking() {
-            Some(Bar::Locator)
+        if self.locator.is_tracking() {
+            Some(if bars && self.locator.shows_experience() {
+                Bar::Experience
+            } else {
+                Bar::Locator
+            })
         } else if !bars {
             None
         } else if input.jump_bar.is_some() {
@@ -2199,14 +2202,19 @@ mod tests {
             ..with_xp.clone()
         };
         let plain = quads(&input(), 427, 240, 1.0);
-        // The jump bar takes the experience bar's place: its fill is the only extra quad and
-        // there is no level number.
-        assert_eq!(quads(&jumping, 427, 240, 1.0), plain + 1);
+        // The jump bar takes the experience bar's place and the level number stays.
+        assert_eq!(
+            quads(&jumping, 427, 240, 1.0),
+            quads(&with_xp, 427, 240, 1.0)
+        );
         let empty = HudInput {
             jump_bar: Some((0.0, false)),
-            ..with_xp
+            ..with_xp.clone()
         };
-        assert_eq!(quads(&empty, 427, 240, 1.0), plain);
+        assert_eq!(
+            quads(&empty, 427, 240, 1.0),
+            quads(&with_xp, 427, 240, 1.0) - 1
+        );
         let resting = HudInput {
             jump_bar: Some((0.9, true)),
             ..input()
