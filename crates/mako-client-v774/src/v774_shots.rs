@@ -878,7 +878,7 @@ impl Shots {
         let mut events = Vec::new();
         // The oracle starts a `spectator` scenario in spectator mode.
         let spectate = (json["spectator"].as_bool() == Some(true))
-            .then(|| serde_json::json!({"tick": 0, "commands": ["gamemode spectator @p"]}));
+            .then(|| serde_json::json!({"tick": 0, "commands": ["gamemode spectator @p", "harness_start"]}));
         for event in spectate
             .iter()
             .chain(json["events"].as_array().into_iter().flatten())
@@ -3389,6 +3389,18 @@ impl Shots {
                 out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
                     entity_id: vehicle,
                     passengers: vec![rider],
+                }));
+            }
+            // Back to the start: the player fell while the world loaded, before it could hover.
+            ("harness_start", _) => {
+                let [x, y, z] = self.start.position;
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID,
+                    position: [x, y + f64::from(Y_SHIFT), z],
+                    motion: [0.0; 3],
+                    yaw: self.start.yaw,
+                    pitch: self.start.pitch,
+                    relative: 0,
                 }));
             }
             ("held_slot", _) => {
