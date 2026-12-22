@@ -73,6 +73,8 @@ final class Scenario {
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
+	@SerializedName("dump_sound_devices")
+	boolean dumpSoundDevices;
 	@SerializedName("dump_sound_catalog")
 	boolean dumpSoundCatalog;
 	/** Writes `particle-types.json`: the particle type registry with network ids. */

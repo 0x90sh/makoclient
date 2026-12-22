@@ -3233,6 +3233,7 @@ public final class Oracle {
 		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
+		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
@@ -3246,6 +3247,35 @@ public final class Oracle {
 		}
 		log("wrote " + file);
 		writeItems();
+	}
+
+	/** The devices the Device button offers, and the line options.txt gets for each. */
+	private static List<Map<String, Object>> soundDevices() {
+		Minecraft mc = Minecraft.getInstance();
+		List<String> devices = new ArrayList<>();
+		devices.add("");
+		devices.addAll(mc.getSoundManager().getAvailableSoundDevices());
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (String device : devices) {
+			mc.options.soundDevice().set(device);
+			mc.options.save();
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("device", device);
+			try {
+				for (String line : Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(),
+						StandardCharsets.UTF_8)) {
+					if (line.startsWith("soundDevice")) {
+						entry.put("line", line);
+					}
+				}
+			} catch (IOException e) {
+				throw new IllegalStateException("cannot read options.txt", e);
+			}
+			out.add(entry);
+		}
+		mc.options.soundDevice().set("");
+		mc.options.save();
+		return out;
 	}
 
 	private void writeExtra(String name, Object value) {
