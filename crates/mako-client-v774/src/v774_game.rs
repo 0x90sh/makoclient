@@ -46,7 +46,9 @@ use crate::net_types::{Target, parse_uuid};
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
-use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
+use crate::v774_containers::{
+    CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures, PlayerView,
+};
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
@@ -99,7 +101,7 @@ mod banners;
 mod dirty;
 pub(crate) mod entities;
 mod lids;
-mod maps;
+pub(crate) mod maps;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
@@ -236,21 +238,26 @@ fn refresh_map_preview(
                 _ => None,
             })
         });
-    let paper = slot(1).is_some_and(|stack| {
-        !stack.is_empty() && world.item_name(stack.item_id) == Some("minecraft:paper")
-    });
+    let under = slot(1)
+        .filter(|stack| !stack.is_empty())
+        .and_then(|stack| world.item_name(stack.item_id));
     let Some((id, entry)) = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry))) else {
         containers.set_map_shown(None);
         return;
     };
-    // A locked map cannot be made larger: the table shows the error mark over the arrow.
-    containers.set_map_shown(Some(entry.locked && paper));
+    containers.set_map_shown(Some(match under {
+        Some("minecraft:paper") if entry.locked => CartographyPreview::Refused,
+        Some("minecraft:paper") => CartographyPreview::Zoom,
+        Some("minecraft:map") => CartographyPreview::Clone,
+        Some("minecraft:glass_pane") => CartographyPreview::Lock,
+        _ => CartographyPreview::Plain,
+    }));
     if *shown != Some((id, entry.revision)) {
         *shown = Some((id, entry.revision));
         textures.write_dynamic(
             renderer,
             crate::v774_containers::Background::MapPreview,
-            &entry.image(),
+            &entry.preview(&textures.map_markers),
         );
     }
 }
@@ -4873,7 +4880,7 @@ impl Game {
                         self.chat.lang(),
                     );
                     if self.world.item_name(stack.item_id) == Some("minecraft:filled_map") {
-                        let data = stack
+                        let locked = stack
                             .added
                             .iter()
                             .find_map(|c| match c {
@@ -4881,8 +4888,8 @@ impl Game {
                                 _ => None,
                             })
                             .and_then(|id| self.maps.get(id))
-                            .map(|entry| (entry.scale, entry.locked));
-                        crate::v774_tooltip::map_lines(stack, data, self.chat.lang(), &mut lines);
+                            .map(|entry| entry.locked);
+                        crate::v774_tooltip::map_lines(stack, locked, self.chat.lang(), &mut lines);
                     }
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
