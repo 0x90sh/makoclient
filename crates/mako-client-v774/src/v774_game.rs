@@ -683,6 +683,10 @@ fn boss_darkening(level: f32, wanted: bool, seconds: f32) -> f32 {
     }
 }
 
+fn takes_mouse(focused: bool, screens_open: impl IntoIterator<Item = bool>) -> bool {
+    focused && !screens_open.into_iter().any(|open| open)
+}
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -3563,6 +3567,32 @@ impl Game {
                 open.as_millis(),
                 if ready { "terrain loaded" } else { "timed out" }
             );
+            self.take_mouse_after_loading();
+        }
+    }
+
+    /// The real client holds the mouse as soon as no screen is left: a join needs no click.
+    fn take_mouse_after_loading(&mut self) {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return;
+        }
+        let focused = self.gfx.as_ref().is_some_and(|gfx| gfx.window.has_focus());
+        if takes_mouse(
+            focused,
+            [
+                self.chat.is_open(),
+                self.pause.is_open(),
+                self.inventory_open,
+                self.death.screen_open(),
+                self.server_screens.is_open(),
+                self.advancements.is_open(),
+                self.consent.is_some(),
+                self.pack_screen.is_some(),
+                self.worlds.is_some(),
+            ],
+        ) {
+            self.set_grab(true);
         }
     }
 
@@ -7112,6 +7142,18 @@ mod boss_darkening_tests {
         assert_eq!(after(0.0, true, 30), 1.0);
         assert!((after(1.0, false, 40) - 0.5).abs() < 1e-5);
         assert!(after(1.0, false, 80) < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod join_mouse_tests {
+    use super::takes_mouse;
+
+    #[test]
+    fn the_mouse_is_taken_after_loading_only_with_focus_and_no_screen() {
+        assert!(takes_mouse(true, [false, false]));
+        assert!(!takes_mouse(false, [false, false]));
+        assert!(!takes_mouse(true, [false, true]));
     }
 }
 
