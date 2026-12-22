@@ -4728,10 +4728,12 @@ impl Game {
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
         let third_person = !first_person && self.in_world_view();
+        let in_bed = self.local.sleeping() && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
             && !self.hud_hidden
             && first_person
+            && !self.local.sleeping()
             && !zoom_hides_hand
             && self.local.has_hand()
             && !scoping;
@@ -5146,7 +5148,9 @@ impl Game {
                 })
                 .map(|v| v.2);
             self.entities.set_own_ride_yaw(boat_yaw);
-            self.entities.set_own(third_person.then(|| {
+            // A sleeper sees their own body lying in the bed (real frames, `1.21.11-shots-sleep`).
+            let own_shown = third_person || in_bed;
+            self.entities.set_own(own_shown.then(|| {
                 Self::own_view(
                     &self.local,
                     &self.world,
@@ -7536,7 +7540,11 @@ impl Game {
         if frame.f1 {
             self.hud_hidden = !self.hud_hidden;
         }
-        for _ in 0..frame.f5 {
+        // The key does nothing on the sleeper's screen.
+        for _ in 0..frame
+            .f5
+            .min(if self.local.sleeping() { 0 } else { u32::MAX })
+        {
             self.perspective = self.perspective.next();
         }
         if frame.sneak != self.shot_sneak {
@@ -8619,7 +8627,7 @@ impl Game {
                 self.open_book_editor_if_used();
             }
             Action::PickBlock if !self.freecam => self.pick_block(),
-            Action::TogglePerspective if !self.freecam => {
+            Action::TogglePerspective if !self.freecam && !self.local.sleeping() => {
                 self.perspective = self.perspective.next();
             }
             Action::Drop if !self.freecam => self.drop_item(self.ctrl),
