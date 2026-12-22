@@ -22,7 +22,7 @@
   const glyphs = {
     all: stroke('<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><circle cx="17.2" cy="6.8" r="3.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>'),
     peak: stroke('<path d="M2 19 9 7l4 6.5L16 9l6 10zM7 11l2 1.5 1.8-1"/>'),
-    gear: stroke('<circle cx="12" cy="12" r="6.4"/><circle cx="12" cy="12" r="2.4"/><path d="M15 4.8l.9-2.2M19.2 9l2.2-.9M19.2 15l2.2.9M15 19.2l.9 2.2M9 19.2l-.9 2.2M4.8 15l-2.2.9M4.8 9l-2.2-.9M9 4.8l-.9-2.2"/>'),
+    gear: stroke('<circle cx="12" cy="12" r="6.6" stroke-width="2.6"/><circle cx="12" cy="12" r="2.3" stroke-width="2.4"/><path d="M18.7 14.8L21.4 15.9M14.8 18.7L15.9 21.4M9.2 18.7L8.1 21.4M5.3 14.8L2.6 15.9M5.3 9.2L2.6 8.1M9.2 5.3L8.1 2.6M14.8 5.3L15.9 2.6M18.7 9.2L21.4 8.1" stroke-width="3.8" stroke-linecap="butt"/>'),
     cart: stroke('<path d="M2 4h3l3 11h10l2.5-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="17.5" cy="20" r="1"/>'),
     heart: stroke('<path d="M12 21 3.8 12.6a5 5 0 0 1 7.1-7l1.1 1.1 1.1-1.1a5 5 0 0 1 7.1 7z"/>'),
     check: stroke('<path d="M3 12.5 9 18.5 21 5.5"/>'),

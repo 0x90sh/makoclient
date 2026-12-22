@@ -10,7 +10,7 @@
   --divider: rgba(255, 255, 255, 0.1);
   --line: max(1px, calc(0.6 * var(--u)));
   position: relative; height: calc(390 * var(--u)); overflow: hidden; isolation: isolate;
-  color: #fff; line-height: 1.4; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+  color: #fff; line-height: 1.4; text-rendering: geometricPrecision; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
 }
 .mk-stage input { -webkit-user-select: text; user-select: text; }
 .mk-stage [hidden] { display: none !important; }
@@ -22,7 +22,7 @@
 .mk-world { position: absolute; inset: 0; z-index: -1; background: #1a2130 center / cover no-repeat; }
 
 .mk-panel {
-  position: absolute; left: calc(50 * var(--u)); top: calc(25 * var(--u)); width: calc(560 * var(--u)); height: calc(340 * var(--u));
+  position: absolute; left: calc(53 * var(--u)); top: calc(25 * var(--u)); width: calc(554 * var(--u)); height: calc(340 * var(--u));
   z-index: 2; display: flex; overflow: hidden; border-radius: calc(10 * var(--u));
   background: linear-gradient(rgba(17, 19, 23, var(--glass, 0)), rgba(17, 19, 23, var(--glass, 0))), rgba(14, 18, 25, 0.86);
   box-shadow: inset 0 0 0 var(--line) var(--edge-ui);
@@ -75,6 +75,7 @@
 .mk-stage .mk-close:hover { background: #e5484d; color: #fff; }
 
 .mk-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: calc(14 * var(--u)); }
+.mk-body > .mk-search { flex: none; }
 
 .mk-bar { display: flex; gap: calc(10 * var(--u)); }
 .mk-search {
@@ -83,7 +84,7 @@
 }
 .mk-search:hover, .mk-search:focus-within { box-shadow: inset 0 0 0 var(--line) var(--acc); }
 .mk-search svg { width: calc(10 * var(--u)); height: calc(10 * var(--u)); margin: 0 calc(5 * var(--u)) 0 calc(7 * var(--u)); color: var(--muted-ui); }
-.mk-stage .mk-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font-size: max(calc(6 * var(--u)), 12px); caret-color: var(--acc); outline: none; }
+.mk-stage .mk-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font-size: max(calc(6 * var(--u)), 11px); caret-color: var(--acc); outline: none; }
 .mk-search input::placeholder { color: var(--muted-ui); opacity: 1; }
 .mk-search input::-webkit-search-cancel-button { filter: invert(1); cursor: pointer; }
 .mk-profile {
@@ -121,7 +122,7 @@
 .mk-art svg { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
 .mk-card h3, .mk-card p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-card h3 { font-weight: 600; font-size: max(calc(6.6 * var(--u)), 11px); line-height: 1.45; color: rgba(255, 255, 255, 0.82); }
-.mk-card p { font-size: max(calc(4.6 * var(--u)), 8.5px); line-height: 1.45; color: rgba(255, 255, 255, 0.7); }
+.mk-card p { margin: 0 calc(-4 * var(--u)); font-size: max(calc(4.6 * var(--u)), 7.6px); line-height: 1.45; color: rgba(255, 255, 255, 0.7); }
 .mk-card.on h3, .mk-card.on .mk-art { color: #fff; }
 .mk-row { display: flex; gap: calc(4 * var(--u)); margin-top: calc(4 * var(--u)); }
 
@@ -212,7 +213,7 @@
 
 .mk-hud { position: absolute; inset: 0; pointer-events: none; }
 .mk-w {
-  position: absolute; z-index: 0; display: flex; flex-direction: column; gap: 0.1em; padding: calc(2.5 * var(--u)) calc(4 * var(--u));
+  position: absolute; z-index: 0; display: block; padding: calc(2.5 * var(--u)) calc(4 * var(--u));
   font-weight: 600; font-size: max(calc(7 * var(--u)), 10px); line-height: 1.25; white-space: nowrap;
   color: var(--ink, #fff); text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6); font-variant-numeric: tabular-nums;
   background: var(--back, rgba(15, 18, 23, 0.6)); border: 1px solid var(--frame, transparent);
@@ -220,20 +221,20 @@
 .mk-w.blur { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .mk-w b { color: var(--tint, inherit); font-weight: 600; }
 .mk-w .good { color: #5dfa6a; }
-.mk-keys { display: grid; grid-template-columns: repeat(6, calc(9 * var(--u))); gap: calc(2 * var(--u)); padding: 0; background: none; border: 0; }
+.mk-keys { display: grid; grid-template-columns: repeat(6, calc(8 * var(--u))); gap: var(--u); padding: 0; background: none; border: 0; }
 .mk-keys i {
   display: grid; place-items: center; grid-column: span 2; height: calc(20 * var(--u)); font-style: normal;
   background: var(--back, rgba(15, 18, 23, 0.6)); border: 1px solid var(--frame, transparent); color: var(--ink, #fff);
 }
 .mk-keys i.lit { background: rgba(255, 255, 255, 0.88); color: #14171c; text-shadow: none; }
 .mk-keys .w { grid-column: 3 / span 2; }
-.mk-keys .a { grid-column-start: 1; }
+.mk-keys .a { grid-column: 1 / span 2; }
 .mk-keys .mouse { grid-column: span 3; height: calc(16 * var(--u)); }
 .mk-keys .space { grid-column: 1 / -1; height: calc(10 * var(--u)); }
 .mk-keys .space::before { content: ""; width: 45%; height: calc(2 * var(--u)); border-radius: 2px; background: currentColor; }
 .mk-slots { display: grid; grid-template-columns: repeat(9, calc(9 * var(--u))); gap: 1px; }
 .mk-slots i { height: calc(9 * var(--u)); background: rgba(255, 255, 255, 0.14); }
-.mk-strip { flex-direction: row; gap: calc(9 * var(--u)); }
+.mk-strip { display: flex; gap: calc(9 * var(--u)); }
 .mk-doll svg { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
 .mk-cross { position: absolute; left: 50%; top: 50%; width: calc(24 * var(--u)); height: calc(24 * var(--u)); transform: translate(-50%, -50%); pointer-events: none; }
 .mk-stage .mk-open {
@@ -244,15 +245,17 @@
 
 @container mk (max-width: 899px) {
   .mk-stage { --u: 1.5px; height: auto; display: flex; flex-direction: column; }
-  .mk-hud { position: relative; inset: auto; min-height: 150px; display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 6px; padding: 10px; }
+  .mk-hud { position: relative; inset: auto; height: 170px; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 6px; padding: 8px; }
   .mk-hud .mk-w { position: static; transform: none !important; }
   .mk-panel { position: relative; left: auto; top: auto; width: 100%; height: 540px; border-radius: 0; }
-  .mk-closed .mk-hud { min-height: 690px; }
+  .mk-closed .mk-hud { height: 710px; }
   .mk-cross { display: none; }
   .mk-closed .mk-cross { display: block; top: 75%; }
 }
 @container mk (max-width: 599px) {
   .mk-stage { --u: 1.4px; }
+  .mk-hud { height: 200px; }
+  .mk-closed .mk-hud { height: 760px; }
   .mk-panel { height: 560px; }
   .mk-wide .mk-side { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; background: #1c212b; }
   .mk-wide .mk-main { padding-left: calc(36 * var(--u)); }
