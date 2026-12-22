@@ -31,5 +31,10 @@
  ],
  "name": "00_warmup",
  "events": [],
- "steps": []
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
 }
