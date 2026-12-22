@@ -3268,9 +3268,12 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "drag" -> current.mouseDragged(event, x - centeredX, y - centeredY);
 				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
+			centeredX = x;
+			centeredY = y;
 			return;
 		}
 		if (!(current instanceof AbstractContainerScreen<?> screen)) {
@@ -3319,6 +3322,9 @@ public final class Oracle {
 			throw new IllegalStateException(e);
 		}
 	}
+
+	private static double centeredX;
+	private static double centeredY;
 
 	/**
 	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).

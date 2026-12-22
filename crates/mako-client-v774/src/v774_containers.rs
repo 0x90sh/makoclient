@@ -341,6 +341,24 @@ pub enum Sprite {
     AdvTabAboveMiddleSelected,
     AdvTabAboveRight,
     AdvTabAboveRightSelected,
+    AdvTabBelowLeft,
+    AdvTabBelowLeftSelected,
+    AdvTabBelowMiddle,
+    AdvTabBelowMiddleSelected,
+    AdvTabBelowRight,
+    AdvTabBelowRightSelected,
+    AdvTabLeftTop,
+    AdvTabLeftTopSelected,
+    AdvTabLeftMiddle,
+    AdvTabLeftMiddleSelected,
+    AdvTabLeftBottom,
+    AdvTabLeftBottomSelected,
+    AdvTabRightTop,
+    AdvTabRightTopSelected,
+    AdvTabRightMiddle,
+    AdvTabRightMiddleSelected,
+    AdvTabRightBottom,
+    AdvTabRightBottomSelected,
     AdvTaskFrameObtained,
     AdvTaskFrameUnobtained,
     AdvGoalFrameObtained,
@@ -385,7 +403,7 @@ pub enum Sprite {
     ContainerSlot,
 }
 
-const SPRITES: [(&str, u32, u32); 166] = [
+const SPRITES: [(&str, u32, u32); 184] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -546,6 +564,24 @@ const SPRITES: [(&str, u32, u32); 166] = [
     ("advancements/tab_above_middle_selected", 28, 32),
     ("advancements/tab_above_right", 28, 32),
     ("advancements/tab_above_right_selected", 28, 32),
+    ("advancements/tab_below_left", 28, 32),
+    ("advancements/tab_below_left_selected", 28, 32),
+    ("advancements/tab_below_middle", 28, 32),
+    ("advancements/tab_below_middle_selected", 28, 32),
+    ("advancements/tab_below_right", 28, 32),
+    ("advancements/tab_below_right_selected", 28, 32),
+    ("advancements/tab_left_top", 32, 28),
+    ("advancements/tab_left_top_selected", 32, 28),
+    ("advancements/tab_left_middle", 32, 28),
+    ("advancements/tab_left_middle_selected", 32, 28),
+    ("advancements/tab_left_bottom", 32, 28),
+    ("advancements/tab_left_bottom_selected", 32, 28),
+    ("advancements/tab_right_top", 32, 28),
+    ("advancements/tab_right_top_selected", 32, 28),
+    ("advancements/tab_right_middle", 32, 28),
+    ("advancements/tab_right_middle_selected", 32, 28),
+    ("advancements/tab_right_bottom", 32, 28),
+    ("advancements/tab_right_bottom_selected", 32, 28),
     ("advancements/task_frame_obtained", 26, 26),
     ("advancements/task_frame_unobtained", 26, 26),
     ("advancements/goal_frame_obtained", 26, 26),
@@ -616,33 +652,41 @@ fn atlas_origins() -> (
         )
         .collect();
     order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
-    let (mut x, mut y, mut shelf) = (0, SHEET_TOP, 0);
+    // Each shelf is its top and where its free space starts. Items come tallest first, so any
+    // earlier shelf is tall enough for a later one.
+    let mut shelves: Vec<(u32, u32)> = Vec::new();
+    let mut bottom = SHEET_TOP;
+    let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
     for (is_sheet, index, w, h) in order {
-        if x + w > ATLAS_WIDTH {
-            x = 0;
-            y += shelf + 1;
-            shelf = 0;
-        }
         // Keep out of the rectangle the player faces are pasted into.
-        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
-        while x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
-            x = fx + fw + 1;
-            if x + w > ATLAS_WIDTH {
-                x = 0;
-                y += shelf + 1;
-                shelf = 0;
-            }
-        }
-        if y + h > SPRITE_BOTTOM {
-            continue;
-        }
+        let fit = |(x, y): (u32, u32)| {
+            let x = if x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
+                fx + fw + 1
+            } else {
+                x
+            };
+            (x + w <= ATLAS_WIDTH).then_some(x)
+        };
+        let open = shelves
+            .iter_mut()
+            .find_map(|shelf| fit((shelf.1, shelf.0)).map(|x| (shelf, x)));
+        let (x, y) = if let Some((shelf, x)) = open {
+            shelf.1 = x + w + 1;
+            (x, shelf.0)
+        } else {
+            let y = bottom;
+            let Some(x) = fit((0, y)).filter(|_| y + h <= SPRITE_BOTTOM) else {
+                continue;
+            };
+            shelves.push((y, x + w + 1));
+            bottom = y + h + 1;
+            (x, y)
+        };
         if is_sheet {
             sheets[index] = Some((x, y));
         } else {
             sprites[index] = Some((x, y));
         }
-        x += w + 1;
-        shelf = shelf.max(h);
     }
     (sheets, sprites)
 }

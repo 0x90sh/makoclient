@@ -222,6 +222,8 @@ pub struct Frame {
     pub toggle_debug: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
+    /// A held mouse on a screen without a panel: moved to a spot, or (`None`) let go.
+    pub drags: Vec<Option<(f32, f32)>>,
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
@@ -310,6 +312,8 @@ struct Timed {
     menu: Option<String>,
     wheel: Option<i32>,
     click: Option<(f32, f32)>,
+    /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
+    drag: Option<Option<(f32, f32)>>,
     /// The click above is a right click.
     click_right: bool,
     /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
@@ -865,6 +869,14 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let drag = match event["ui"]["mouse"].as_str() {
+                Some("drag") => event["ui"]["x"]
+                    .as_f64()
+                    .zip(event["ui"]["y"].as_f64())
+                    .map(|(x, y)| Some((x as f32, y as f32))),
+                Some("release") => Some(None),
+                _ => None,
+            };
             let click_right = event["ui"]["button"].as_i64() == Some(1);
             let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
@@ -970,6 +982,7 @@ impl Shots {
                 || menu.is_some()
                 || wheel.is_some()
                 || click.is_some()
+                || drag.is_some()
                 || hover.is_some()
                 || key.is_some()
             {
@@ -980,6 +993,7 @@ impl Shots {
                     wheel,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
+                    drag,
                     click_right,
                     hover,
                     key,
@@ -1455,6 +1469,9 @@ impl Shots {
                 } else {
                     frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
                 }
+            }
+            if centered && let Some(drag) = self.events[self.next_event - 1].drag {
+                frame.drags.push(drag.map(|(x, y)| (middle + x, y)));
             }
             if let Some((x, y)) = self.events[self.next_event - 1].hover {
                 // The 176x166 panel is centred in the 427x240 GUI with integer halves.
@@ -2388,6 +2405,12 @@ impl Shots {
                         mako_protocol::v774::play::clientbound::PlayPacket::DeleteChat(chat) => {
                             Some(PlayEvent::DeleteChat(chat))
                         }
+                        mako_protocol::v774::play::clientbound::PlayPacket::UpdateAdvancements(
+                            packet,
+                        ) => Some(PlayEvent::UpdateAdvancements(packet)),
+                        mako_protocol::v774::play::clientbound::PlayPacket::SelectAdvancementsTab(
+                            packet,
+                        ) => Some(PlayEvent::SelectAdvancementsTab(packet)),
                         _ => None,
                     }
                 })

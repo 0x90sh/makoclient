@@ -789,6 +789,11 @@ pub struct Game {
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
+    /// Where the harness tick clock of the toasts starts.
+    #[cfg(feature = "dev")]
+    shot_epoch: Instant,
+    /// The pointer shape the window was last given.
+    cursor_icon: winit::window::CursorIcon,
     /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
     shot_hurt_seconds: f32,
     shot_boss_seconds: f32,
@@ -1075,6 +1080,9 @@ impl Game {
             shot_game_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
+            #[cfg(feature = "dev")]
+            shot_epoch: Instant::now(),
+            cursor_icon: winit::window::CursorIcon::Default,
             shot_hurt_seconds: 0.0,
             shot_boss_seconds: 0.0,
             fire_clock: 0.0,
@@ -2403,6 +2411,7 @@ impl Game {
             // The death screen takes the mouse: no inventory may stay open over it.
             self.inventory_open = false;
             self.creative = None;
+            self.close_advancements();
             self.set_grab(false);
         }
         if let PlayEvent::Position(sync) = &event
@@ -2441,12 +2450,11 @@ impl Game {
                 #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
                 let mut unverified = !self.singleplayer && !login.enforces_secure_chat;
                 #[cfg(feature = "dev")]
-                {
-                    unverified |= self.shots.as_ref().is_some_and(|s| s.unverified_toast());
+                if let Some(shots) = &self.shots {
+                    unverified = shots.unverified_toast();
                 }
                 if unverified {
-                    self.advancements
-                        .unverified_chat(self.chat.lang(), Instant::now());
+                    self.advancements.unverified_chat(self.chat.lang());
                 }
                 log::info!(
                     "joined {}: entity {}, view distance {}",
@@ -2637,6 +2645,7 @@ impl Game {
                     .containers
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
+                    self.close_advancements();
                     self.inventory_open = true;
                     let book = self.containers.book_screen().unwrap_or(
                         if table_open(&self.world.inventory) {
@@ -2928,8 +2937,7 @@ impl Game {
                 self.pause.set_links(self.server_screens.has_links());
             }
             PlayEvent::UpdateAdvancements(packet) => {
-                self.advancements
-                    .update(&packet, self.chat.lang(), Instant::now());
+                self.advancements.update(&packet, self.chat.lang());
             }
             PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
             PlayEvent::LevelParticles(packet) => {
@@ -3718,6 +3726,15 @@ impl Game {
             .to_radians();
     }
 
+    /// The time the toasts run on: the harness tick in a tick clocked shot, else `now`.
+    fn toast_clock(&self, now: Instant) -> Instant {
+        #[cfg(feature = "dev")]
+        if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            return self.shot_epoch + std::time::Duration::from_millis(50) * self.shot_last_tick;
+        }
+        now
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let raw_dt = (now - self.last_frame).as_secs_f32();
@@ -3809,6 +3826,7 @@ impl Game {
         self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
         let zoom_playing = self.playing();
+        let toast_now = self.toast_clock(now);
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -4480,6 +4498,9 @@ impl Game {
                     });
                 }
                 match name.split_once('|') {
+                    Some(("tile", texture)) => icon_cache.slot_with(name, &mut upload, |read| {
+                        crate::v774_icons::build_frame_icon(read, texture)
+                    }),
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         match layers.strip_prefix("tint:") {
                             Some(hex) => crate::v774_icons::build_icon_tinted(
@@ -4505,6 +4526,7 @@ impl Game {
                 let items = &self.assets.items;
                 self.advancements
                     .resolve_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
+                self.advancements.resolve_backgrounds(&mut resolve);
             }
             input
                 .hotbar
@@ -4998,8 +5020,6 @@ impl Game {
                 crate::v774_death::draw_bed(ui, cursor, label.map(String::as_str));
             }
             self.advancements
-                .draw_toasts(ui, now, &self.assets.containers);
-            self.advancements
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
             self.server_screens
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
@@ -5007,6 +5027,26 @@ impl Game {
                 self.pause.draw(ui, cursor, &self.options);
             }
             self.loading.draw(ui, self.chat.lang());
+            // Toasts lie over every screen; F1 hides them while their time runs on.
+            let toast_time = self
+                .options
+                .modern
+                .get(crate::v774_settings::Setting::NotificationTime);
+            let sounds = self.advancements.toasts.update(toast_now, toast_time);
+            if !self.hud_hidden {
+                self.advancements
+                    .toasts
+                    .draw(ui, toast_now, &self.assets.containers);
+            }
+            for (play, event) in [
+                (sounds.appears, "minecraft:ui.toast.in"),
+                (sounds.leaves, "minecraft:ui.toast.out"),
+                (sounds.challenge, "minecraft:ui.toast.challenge_complete"),
+            ] {
+                if play {
+                    self.sounds.play_ui(event);
+                }
+            }
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
             }
@@ -5031,6 +5071,11 @@ impl Game {
             );
             gfx.renderer
                 .set_background_look(mako_render::BlurLook::MENU);
+            let pointer = self.advancements.cursor_icon(cursor);
+            if pointer != self.cursor_icon {
+                self.cursor_icon = pointer;
+                gfx.window.set_cursor(pointer);
+            }
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
             let rendered = gfx.renderer.render(&self.view_cam);
@@ -5892,12 +5937,25 @@ impl Game {
             self.open_shot_menu(&menu);
         }
         if let Some(notches) = frame.wheel {
+            if self.advancements.is_open() {
+                self.advancements.wheel(notches);
+            }
             let (size, _) = self.gui_geometry();
             self.pause.scroll(notches, size);
         }
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
+        }
+        for drag in frame.drags {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            match drag {
+                Some((x, y)) => {
+                    self.cursor = (x * scale, y * scale);
+                    self.advancements.drag((x, y));
+                }
+                None => self.advancements.release(),
+            }
         }
         for (code, text) in frame.keys {
             if self.inventory_open
@@ -5956,7 +6014,6 @@ impl Game {
                 let (_, cursor) = self.gui_geometry();
                 let out = self.advancements.press(MouseButton::Left, cursor);
                 self.screens_outcome(out);
-                self.advancements.release();
             } else if self.server_screens.is_open() {
                 let (size, cursor) = self.gui_geometry();
                 let out = self.server_screens.press(
@@ -6221,6 +6278,7 @@ impl Game {
         drop(net);
         self.pause.close();
         self.close_inventory();
+        self.advancements = Default::default();
         self.death = Death::default();
         self.local = LocalPlayer::new();
         self.outgoing.clear();
@@ -6358,9 +6416,21 @@ impl Game {
     }
 
     fn screen_opened(&mut self) {
+        self.close_advancements();
         self.close_inventory();
         self.pause.close();
         self.set_grab(false);
+    }
+
+    /// Another screen takes the advancements screen's place.
+    fn close_advancements(&mut self) {
+        if self.advancements.is_open() {
+            let out = self.advancements.close();
+            self.screens_outcome(crate::v774_server_screens::Outcome {
+                closed: false,
+                ..out
+            });
+        }
     }
 
     /// Sends what a server screen produced and hands the mouse back when it closed.
@@ -6382,15 +6452,18 @@ impl Game {
                 self.pause.open();
             }
         }
+        if self.advancements.take_reopen_pause() {
+            self.pause.open();
+        }
         if out.closed {
             self.set_grab(true);
         }
     }
 
     /// The advancements screen (key L): asks the server for the tab it shows.
-    fn open_advancements(&mut self) {
-        let out = self.advancements.open();
+    fn open_advancements(&mut self, from_pause: bool) {
         self.screen_opened();
+        let out = self.advancements.open(from_pause);
         self.screens_outcome(crate::v774_server_screens::Outcome {
             closed: false,
             ..out
@@ -6406,7 +6479,7 @@ impl Game {
             return;
         }
         if menu == "advancements" {
-            self.open_advancements();
+            self.open_advancements(false);
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
@@ -6566,7 +6639,7 @@ impl Game {
         match action {
             PauseAction::None => {}
             PauseAction::Resume => self.set_grab(true),
-            PauseAction::Advancements => self.open_advancements(),
+            PauseAction::Advancements => self.open_advancements(true),
             PauseAction::ServerLinks => {
                 self.server_screens
                     .open_links(self.chat.lang(), Instant::now());
@@ -6835,6 +6908,8 @@ impl ApplicationHandler for Game {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
+                } else if self.advancements.is_open() {
+                    self.advancements.wheel(notches);
                 } else if self.server_screens.wants_blur() {
                     let (size, _) = self.gui_geometry();
                     self.server_screens.scroll(notches, size);
@@ -7165,7 +7240,7 @@ impl ApplicationHandler for Game {
                     && self.grabbed
                     && self.net.is_some()
                 {
-                    self.open_advancements();
+                    self.open_advancements(false);
                     return;
                 }
                 if pressed
