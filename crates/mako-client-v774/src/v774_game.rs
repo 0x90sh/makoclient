@@ -4059,7 +4059,10 @@ impl Game {
                             .iter()
                             .map(|(key, value)| (key.as_ref(), value.as_ref()))
                             .collect();
-                        jar.held_state_v774(short, &properties)
+                        registry
+                            .state(id)
+                            .and_then(|info| block_entity_sprite(jar, short, &info.properties))
+                            .or_else(|| jar.held_state_v774(short, &properties))
                             .or_else(|| jar.held_model_v774(&format!("block/{short}")))
                     } else {
                         jar.held_item_v774(name)
@@ -7171,6 +7174,84 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+/// A chest, shulker box, bed or head carried by a block display: the block entity shape with
+/// its entity texture, `None` for every other block.
+fn block_entity_sprite(
+    jar: &mut VersionJar,
+    short_name: &str,
+    properties: &[(Box<str>, Box<str>)],
+) -> Option<mako_assets::HeldSprite> {
+    let shape = mako_render::v774::block_entities::shape_of(short_name, properties)?;
+    let path = format!("assets/minecraft/textures/{}.png", shape.texture);
+    let image = decode_png(&jar.read(&path).ok()?).ok()?;
+    held_shape(&shape, &image)
+}
+
+/// `shape` as a held model, its texture at the top left of the model's own atlas.
+fn held_shape(
+    shape: &mako_render::v774::block_entities::Shape,
+    image: &mako_assets::Image,
+) -> Option<mako_assets::HeldSprite> {
+    const SIZE: u32 = mako_assets::HELD_ATLAS;
+    if image.width == 0 || image.width > SIZE || image.height > SIZE {
+        return None;
+    }
+    let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
+    let row = image.width as usize * 4;
+    for (from, to) in image
+        .rgba
+        .chunks_exact(row)
+        .zip(rgba.chunks_exact_mut(SIZE as usize * 4))
+    {
+        to[..row].copy_from_slice(from);
+    }
+    let scale = [
+        image.width as f32 / shape.size[0],
+        image.height as f32 / shape.size[1],
+    ];
+    // The order of `block_entities`' directions.
+    let normals = [
+        Vec3::Y,
+        Vec3::NEG_Y,
+        Vec3::NEG_Z,
+        Vec3::Z,
+        Vec3::X,
+        Vec3::NEG_X,
+    ];
+    let quads = shape
+        .quads
+        .iter()
+        .map(|quad| {
+            // Held quads run top left, top right, bottom right, bottom left.
+            let order = [0, 3, 2, 1];
+            mako_assets::HeldQuad {
+                corners: order.map(|i| Vec3::from(quad.corners[i]) / 16.0),
+                uv: order.map(|i| [quad.uvs[i][0] * scale[0], quad.uvs[i][1] * scale[1]]),
+                normal: normals[usize::from(quad.direction).min(5)],
+                tint: u8::MAX,
+            }
+        })
+        .collect();
+    Some(mako_assets::HeldSprite {
+        model: mako_assets::HeldModel {
+            quads,
+            block: true,
+            frame_turned: false,
+            third_person: Default::default(),
+            first_person: Default::default(),
+            head: Default::default(),
+        },
+        special: None,
+        atlas: mako_assets::Image {
+            width: SIZE,
+            height: SIZE,
+            rgba,
+        },
+        first_person_left: None,
+        contexts: Box::default(),
+    })
 }
 
 #[cfg(test)]
