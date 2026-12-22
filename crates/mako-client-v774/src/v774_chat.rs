@@ -73,7 +73,6 @@ const QUEUE_ALPHA: f32 = 128.0 / 255.0;
 /// Real frames at text sizes 1, 0.75, 0.5 and 0.25: the text starts 4 times the size from the left.
 const TEXT_ORIGIN: f32 = 4.0;
 pub(crate) const TEXT_SIZE: f32 = 8.0;
-const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
 /// Free space right of the line in the input strip: the real box is the window wide less 4 px and
 /// starts at 4, so its text may run to the right edge of the window (real 1.21.11 frame `chat_input-long`).
