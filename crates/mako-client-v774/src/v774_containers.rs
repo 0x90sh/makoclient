@@ -151,6 +151,8 @@ pub enum Background {
     SmithingStand,
     /// The portal behind the loading screen; its first frame.
     NetherPortal,
+    /// What darkens the panorama behind the loading screen.
+    MenuBackground,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
