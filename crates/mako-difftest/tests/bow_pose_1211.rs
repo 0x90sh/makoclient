@@ -21,7 +21,8 @@ fn a_drawn_bow_sits_where_the_real_client_puts_it_1_21_11() -> Result<(), Box<dy
         };
         let drawn = used + partial;
         // The hand starts at the bottom when the use starts and rises 0.4 a tick.
-        let height = (0.4 * (used - 1.0) + 0.4 * partial).min(1.0);
+        let at = |tick: f32| (0.4 * tick).min(1.0);
+        let height = at(used - 1.0) + (at(*used) - at(used - 1.0)) * partial;
         let pose = HandPose {
             left: false,
             style: HandStyle::default(),
