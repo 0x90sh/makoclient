@@ -200,7 +200,7 @@ impl Consent {
     }
 }
 
-/// The resource pack format of 1.21.11 (minecraft.wiki, Pack format).
+/// The resource pack format of 1.21.11 (`pack_version` in the client jar's `version.json`).
 const PACK_FORMAT: (u32, u32) = (75, 0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,13 +241,10 @@ impl Compat {
     }
 }
 
-/// The real client lists packs by their id: `file/NAME` for the folder's, then the game's own
-/// `high_contrast` and `programmer_art` (run 50995324333).
+/// The folder's packs by the character codes of their names (capitals before `_` before small
+/// letters, folders among files), then the game's own two (run 51052181280, `sort`).
 fn sort_available(packs: &mut [Entry]) {
-    packs.sort_by_cached_key(|pack| match pack.builtin {
-        Some(id) => id.to_string(),
-        None => format!("file/{}", pack.name),
-    });
+    packs.sort_by(|a, b| (a.builtin.is_some(), &a.name).cmp(&(b.builtin.is_some(), &b.name)));
 }
 
 /// A question or a notice over the lists.
@@ -322,14 +319,16 @@ pub struct PackScreen {
     unknown_icon: Option<Arc<Image>>,
 }
 
-/// How far one notch of the wheel scrolls.
+/// How far one notch of the wheel scrolls; half a notch scrolls half as far (run 51050048165,
+/// `wheel`).
 const WHEEL: f32 = 18.0;
 /// The scroll bar's left edge from its list's rows, and its width.
 const BAR_AT: f32 = 192.0;
 const BAR_W: f32 = 6.0;
 const INCOMPATIBLE: u32 = 0x770000;
-/// The wash over a hovered row's icon.
-const ICON_WASH: (u32, f32) = (0x909090, 160.0 / 255.0);
+/// The wash over a hovered row's icon, fitted to within 1 of 255 (run 51050048165,
+/// `selected`).
+const ICON_WASH: (u32, f32) = (0x909090, 0.625);
 /// The most folders deep and files a dropped folder pack is copied.
 const COPY_DEPTH: usize = 16;
 const COPY_FILES: usize = 20_000;
@@ -671,8 +670,9 @@ impl PackScreen {
         )
     }
 
-    /// What a press on the icon of an enabled pack does: left half takes it out, the right
-    /// half's top and bottom move it.
+    /// Which part of an enabled pack's icon the pointer is on: the left half takes it out, the
+    /// right half's top and bottom move it. The boundaries are at 16 of 32 (run 51050048165,
+    /// `selected`).
     fn icon_part(rect: Rect, cursor: (f32, f32)) -> (bool, bool) {
         let left = cursor.0 - (rect.x + 2.0) < 16.0;
         let top = cursor.1 - (rect.y + 1.0) < 16.0;
