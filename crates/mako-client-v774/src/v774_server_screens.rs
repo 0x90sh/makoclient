@@ -23,7 +23,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::screens::clientbound::{ServerLinkLabel, ServerLinks};
 use mako_protocol::v774::screens::serverbound::{CustomClickAction, UpdateSign};
-use mako_render::{Ui, Weight, rgb, rgba};
+use mako_render::{Ui, Weight, rgb};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
