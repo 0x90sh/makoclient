@@ -2193,6 +2193,8 @@ impl LocalPlayer {
         // A block dig starts before the new slot is told, an attack on an entity after.
         if entity.is_some() {
             self.send_selected_before(at, out);
+        } else if let Some(packet) = self.owed_slot() {
+            out.insert(at, Outgoing::Interact(InteractionPacket::HeldSlot(packet)));
         }
     }
 
@@ -2825,6 +2827,26 @@ impl LocalPlayer {
             return;
         }
         let _ = self.interactor.select_slot(slot);
+    }
+
+    /// The wheel's change of slot. The wheel turns between ticks, so the next tick already tells
+    /// the server (`1.21.11-wheel`), one tick before a number key pressed then would be told.
+    pub fn scroll_slot(&mut self, slot: i16) {
+        self.select_slot(slot);
+        self.due_slot = self.selected_slot();
+    }
+
+    /// The held-slot packet a change between ticks still owes, to go before an action.
+    pub fn owed_slot(&mut self) -> Option<SetHeldSlot> {
+        let slot = self.due_slot;
+        (std::mem::replace(&mut self.sent_slot, slot) != slot).then_some(SetHeldSlot { slot })
+    }
+
+    /// For replays that start with a slot the server already knows.
+    pub fn settle_slot(&mut self, slot: i16) {
+        self.select_slot(slot);
+        self.due_slot = self.selected_slot();
+        self.sent_slot = self.due_slot;
     }
 
     /// Puts the held-slot packet at `at` in `out` when the server does not know the selection:
@@ -5071,6 +5093,25 @@ mod tests {
             out.clear();
         }
         assert_eq!(ours, real);
+    }
+
+    /// `1.21.11-wheel`: a wheel turn is told on the next tick, and before a dig or a drop sent
+    /// in between.
+    #[test]
+    fn a_wheel_change_is_told_on_the_next_tick() {
+        let (mut local, _) = joined();
+        let mut out = Vec::new();
+        local.scroll_slot(2);
+        local.advance(0.05, Input::default(), &world(), &mut out);
+        assert!(matches!(
+            interactions(&out)[..],
+            [InteractionPacket::HeldSlot(held)] if held.slot == 2
+        ));
+        local.scroll_slot(4);
+        assert_eq!(local.owed_slot().map(|held| held.slot), Some(4));
+        assert_eq!(local.owed_slot(), None);
+        local.select_slot(5);
+        assert_eq!(local.owed_slot(), None);
     }
 
     #[test]

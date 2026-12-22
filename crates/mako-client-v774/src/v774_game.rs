@@ -8207,6 +8207,7 @@ impl Game {
     }
 
     fn drop_item(&mut self, whole_stack: bool) {
+        self.send_owed_slot();
         let packet = PlayerAction {
             status: if whole_stack {
                 ACTION_DROP_STACK
@@ -8220,7 +8221,15 @@ impl Game {
         self.send(&packet, "drop item");
     }
 
+    /// A wheel change the next tick would tell goes before an action sent right away.
+    fn send_owed_slot(&mut self) {
+        if let Some(packet) = self.local.owed_slot() {
+            self.send(&packet, "held slot");
+        }
+    }
+
     fn swap_hands(&mut self) {
+        self.send_owed_slot();
         let packet = PlayerAction {
             status: ACTION_SWAP_HANDS,
             location: BlockPos { x: 0, y: 0, z: 0 },
@@ -8236,7 +8245,7 @@ impl Game {
         }
         // Wheel down moves right, like vanilla.
         let slot = (i32::from(self.local.selected_slot()) - notches).rem_euclid(9);
-        self.local.select_slot(slot as i16);
+        self.local.scroll_slot(slot as i16);
     }
 
     fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {

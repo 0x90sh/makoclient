@@ -764,7 +764,7 @@ fn build_local_player(fixture: &Fixture, scenario: &Value, initial: &Value) -> R
         .unwrap_or(0);
     local.replace_interactor(Interactor::with_sequence(initial_sequence));
     if let Some(selected) = scenario.get("selected").map(int).transpose()? {
-        local.select_slot(selected as i16);
+        local.settle_slot(selected as i16);
     }
     let mut player = build_player(initial)?;
     player.abilities.flying = abilities["flying"].as_bool().unwrap_or(false);
@@ -1171,7 +1171,8 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
                 wire_delay,
             );
             if first && let Some(slot) = step.slot {
-                local.select_slot(slot);
+                // The oracle sets the slot before the tick, as the wheel does.
+                local.scroll_slot(slot);
             }
             // A click on a chest opens its screen, which then takes every later click.
             let screen = scenario["screen_from_tick"]
