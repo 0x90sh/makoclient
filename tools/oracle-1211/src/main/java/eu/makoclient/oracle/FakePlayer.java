@@ -182,6 +182,14 @@ final class FakePlayer {
 		}
 	}
 
+	static void glide(String name) {
+		for (ServerPlayer p : PLAYERS) {
+			if (p.getScoreboardName().equals(name)) {
+				p.startFallFlying();
+			}
+		}
+	}
+
 	/** The server ticks a connected player from its connection; ours has none, so tick it by hand. */
 	static void tick(MinecraftServer server) {
 		if (server == null || PLAYERS.isEmpty()) {

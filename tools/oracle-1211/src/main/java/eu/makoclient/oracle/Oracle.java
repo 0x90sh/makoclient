@@ -410,6 +410,7 @@ public final class Oracle {
 					packets = new ArrayList<>();
 					capturing = true;
 					Capture.recordSounds(true);
+					ModelRecorder.start(scenario.recordModel);
 					phase = Phase.RUN;
 				}
 				break;
@@ -497,6 +498,9 @@ public final class Oracle {
 				}
 				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
+				}
+				if (scenario.recordModel) {
+					state.put("models", ModelRecorder.take());
 				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
@@ -1225,6 +1229,9 @@ public final class Oracle {
 				server.execute(() -> server.getPlayerList().broadcastAll(
 						new net.minecraft.network.protocol.game.ClientboundTabListPacket(
 								Component.literal(text.header), Component.literal(text.footer))));
+			}
+			if (event.serverGlide != null) {
+				server.execute(() -> FakePlayer.glide(event.serverGlide));
 			}
 			if (event.serverSwing != null) {
 				Scenario.Swing spec = event.serverSwing;
