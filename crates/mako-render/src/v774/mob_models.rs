@@ -3280,7 +3280,7 @@ mod tests {
         );
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swing_mobs", "undead_arms"] {
+        for name in ["swing_mobs", "undead_arms", "left_undead"] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -3305,6 +3305,7 @@ mod tests {
                         age: number("ageInTicks"),
                         swing: swing(record),
                         swing_off_hand: state["attackArm"] == "LEFT" && swing(record) > 0.0,
+                        left_handed: state["mainArm"] == "LEFT",
                         holding: [
                             state["rightArmPose"] == "ITEM"
                                 || flag("isHoldingBow")
@@ -3370,10 +3371,10 @@ mod tests {
                     let real = Mat4::from_cols_slice(&real)
                         * Mat4::from_translation(Vec3::Y * 1.501 * (1.0 - scale))
                         * Mat4::from_scale(Vec3::splat(scale));
-                    // The zombies knock the recording player about, so there the camera is
+                    // Zombies knock the recording player about, so there the camera is
                     // not where the test takes it to be and the translation says nothing.
                     let still = |mut m: Mat4| {
-                        if name == "undead_arms" {
+                        if name != "swing_mobs" {
                             m.w_axis = glam::Vec4::W;
                         }
                         m
@@ -3523,26 +3524,6 @@ mod tests {
             }
         }
         assert!(compared > 900, "{compared}");
-    }
-
-    #[test]
-    fn a_left_handed_skeleton_aims_as_recorded() {
-        let model = mob_model("minecraft:skeleton").unwrap();
-        let pose = MobPose {
-            aggressive: true,
-            bow: true,
-            left_handed: true,
-            head_yaw: -1.352,
-            ..MobPose::default()
-        };
-        let mut joints = [Joint {
-            pivot: Vec3::ZERO,
-            angles: Vec3::ZERO,
-        }; MAX_PARTS];
-        pose_joints(&mut joints, model.parts, &pose, &pose);
-        let yaw = |name| joints[model.part_index(name).unwrap()].angles.y;
-        assert!((yaw("right_arm") + 0.5236).abs() < 1e-3);
-        assert!((yaw("left_arm") - 0.0764).abs() < 1e-3);
     }
 
     #[test]

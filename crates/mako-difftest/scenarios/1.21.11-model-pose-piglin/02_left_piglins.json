@@ -55,7 +55,7 @@
   {
    "tick": 6,
    "commands": [
-    "effect give @p minecraft:resistance 1000 4 true"
+    "effect give @a minecraft:resistance 1000 4 true"
    ]
   },
   {
