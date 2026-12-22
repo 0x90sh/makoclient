@@ -99,7 +99,9 @@ use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
+#[cfg(feature = "dev")]
 use mako_integrated_server::GameMode;
+#[cfg(feature = "dev")]
 use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
 
@@ -1670,15 +1672,19 @@ pub fn report_entity_types() -> Vec<String> {
     }
 }
 
-/// Names the registries a server never sends (effects, potions, attributes, blocks) from the
-/// report, so tooltips can name what a stack holds.
+/// The registries the game looks names up in that a server never sends. Without the items nobody
+/// wears armour or holds anything in third person, and a writable book does not open.
+const NAMED: [&str; 5] = [
+    "minecraft:item",
+    "minecraft:mob_effect",
+    "minecraft:potion",
+    "minecraft:attribute",
+    "minecraft:block",
+];
+
+/// Names the registries a server never sends (items, effects, potions, attributes, blocks) from
+/// the report.
 pub fn fill_static_registries(lookups: &mut RegistryLookups) {
-    const NAMED: [&str; 4] = [
-        "minecraft:mob_effect",
-        "minecraft:potion",
-        "minecraft:attribute",
-        "minecraft:block",
-    ];
     if NAMED.iter().all(|name| lookups.entries(name) > 0) {
         return;
     }
@@ -1686,10 +1692,14 @@ pub fn fill_static_registries(lookups: &mut RegistryLookups) {
         .ok()
         .and_then(|dir| dir.registries_report_path(VERSION_ID))
     else {
-        log::warn!("no registries report: tooltips stay unnamed for effects and potions");
+        log::warn!("no registries report: items, effects and potions stay unnamed");
         return;
     };
-    match mako_world_v774::ReportNames::from_file(&path, &NAMED) {
+    fill_from_report(lookups, &path);
+}
+
+fn fill_from_report(lookups: &mut RegistryLookups, path: &Path) {
+    match mako_world_v774::ReportNames::from_file(path, &NAMED) {
         Ok(reports) => {
             for (registry, names) in NAMED.iter().zip(reports) {
                 if lookups.entries(registry) == 0 {
@@ -1706,7 +1716,7 @@ pub fn fill_static_registries(lookups: &mut RegistryLookups) {
                 }
             }
         }
-        Err(error) => log::warn!("cannot read the registry names for tooltips: {error}"),
+        Err(error) => log::warn!("cannot read the registry names: {error}"),
     }
 }
 
@@ -2468,18 +2478,6 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
-                        let item_names: Vec<String> = (0..self.assets.items.item_count())
-                            .map(|id| {
-                                self.assets
-                                    .items
-                                    .name(id as u16)
-                                    .unwrap_or("minecraft:air")
-                                    .to_string()
-                            })
-                            .collect();
-                        self.world
-                            .registries
-                            .set_names("minecraft:item", &item_names);
                         for (registry, names) in [
                             (
                                 "minecraft:cat_variant",
@@ -8479,6 +8477,29 @@ mod vignette_tests {
         assert!(lit < 0.01, "{lit}");
         let step = vignette_next(1.0, 15, 0.05);
         assert!((step - 0.99).abs() < 1e-4, "{step}");
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::{NAMED, RegistryLookups, fill_from_report};
+
+    /// A real server never names its items: without them no armour is drawn and no book opens.
+    #[test]
+    fn a_session_without_item_names_gets_them_from_the_report() {
+        let path = std::env::temp_dir().join(format!("mako-report-{}.json", std::process::id()));
+        let entries = r#"{"entries":{"minecraft:first":{"protocol_id":0},"minecraft:second":{"protocol_id":1}}}"#;
+        let report: Vec<String> = NAMED
+            .iter()
+            .map(|name| format!("\"{name}\":{entries}"))
+            .collect();
+        std::fs::write(&path, format!("{{{}}}", report.join(","))).unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:block", &["minecraft:sent".to_string()]);
+        fill_from_report(&mut lookups, &path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(lookups.item_name(1), Some("minecraft:second"));
+        assert_eq!(lookups.block_name(0), Some("minecraft:sent"));
     }
 }
 
