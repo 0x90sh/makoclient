@@ -903,6 +903,8 @@ pub struct Game {
     /// Harness ticks the hurt timer has still to run (`harness_tick_clock` scenarios).
     shot_hurt_seconds: f32,
     shot_boss_seconds: f32,
+    /// The cracked blocks, own and other diggers'.
+    cracks: v774_overlay::Cracks,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
     /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
@@ -1197,6 +1199,7 @@ impl Game {
             cursor_icon: winit::window::CursorIcon::Default,
             shot_hurt_seconds: 0.0,
             shot_boss_seconds: 0.0,
+            cracks: Default::default(),
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
@@ -2685,6 +2688,7 @@ impl Game {
     }
 
     fn reset_world(&mut self, dimension: Dimension) {
+        self.cracks.clear();
         self.world.reset(dimension);
         self.entities.clear();
         self.banners.clear();
@@ -3192,6 +3196,15 @@ impl Game {
             }
             PlayEvent::BlockEntity(packet) => {
                 self.world.set_block_entity(&packet);
+            }
+            PlayEvent::BlockDestruction(packet) => {
+                let at = packet.location;
+                self.cracks.report(
+                    packet.entity_id,
+                    [at.x, at.y, at.z],
+                    packet.stage,
+                    self.fire_clock,
+                );
             }
             PlayEvent::BlockEvent(event) => {
                 let at = [event.location.x, event.location.y, event.location.z];
@@ -4426,7 +4439,12 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
-        let (outline, crack) = self.block_overlay(target);
+        let outline = self.block_outline(target);
+        let dig = self
+            .local
+            .dig_progress()
+            .filter(|_| self.in_world_view())
+            .map(|(pos, progress)| ([pos.x, pos.y, pos.z], progress));
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
         let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
             Some(tints) if self.in_world_view() => {
@@ -4523,13 +4541,18 @@ impl Game {
             self.effects.fill(batch, partial);
             self.particles.fill(batch, partial);
             gfx.renderer.set_outline_boxes(&outline);
-            let (cube, faces) = match &crack {
-                Some(v774_overlay::BlockCrack::Cube(cube)) => (Some(*cube), None),
-                Some(v774_overlay::BlockCrack::Faces(faces)) => (None, Some(faces.clone())),
-                None => (None, None),
-            };
-            gfx.renderer.set_cracks(cube.as_slice());
-            gfx.renderer.set_face_cracks(faces.as_slice());
+            let changed = self.cracks.update(
+                dig,
+                self.view_cam.eye(),
+                self.fire_clock,
+                |[x, y, z]| self.world.block(x, y, z),
+                &self.assets.models,
+                &self.assets.registry,
+            );
+            if let Some((cubes, faces)) = changed {
+                gfx.renderer.set_cracks(cubes);
+                gfx.renderer.set_face_cracks(faces);
+            }
             for (slot, image) in self.entities.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -6552,28 +6575,14 @@ impl Game {
         }
     }
 
-    fn block_overlay(
-        &self,
-        target: Option<[i32; 3]>,
-    ) -> (Vec<(Vec3, Vec3)>, Option<v774_overlay::BlockCrack>) {
-        let dig = self
-            .local
-            .dig_progress()
-            .filter(|_| self.in_world_view())
-            .map(|(pos, progress)| ([pos.x, pos.y, pos.z], progress));
-        let state_at = |[x, y, z]: [i32; 3]| self.world.block(x, y, z);
-        let assets = &self.assets;
-        let outline = target.map_or_else(Vec::new, |block| {
-            let shape = v774_overlay::shape_boxes(&assets.registry, state_at(block), block);
+    /// The selection outline on the block under the crosshair.
+    fn block_outline(&self, target: Option<[i32; 3]>) -> Vec<(Vec3, Vec3)> {
+        target.map_or_else(Vec::new, |block| {
+            let [x, y, z] = block;
+            let state = self.world.block(x, y, z);
+            let shape = v774_overlay::shape_boxes(&self.assets.registry, state, block);
             v774_overlay::outline(block, &shape)
-        });
-        let crack = v774_overlay::crack(
-            dig,
-            &assets.models,
-            &assets.registry,
-            dig.and_then(|(block, _)| state_at(block)),
-        );
-        (outline, crack)
+        })
     }
 
     /// The oracle screenshot harness drives this game (dev builds only).
