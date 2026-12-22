@@ -18,6 +18,8 @@ final class Input {
 	final double[] velocity;
 	final Integer slot;
 	final int[] hotbarKeys;
+	final boolean drop;
+	final boolean swap;
 	final int f5;
 	final boolean tab;
 	final boolean chat;
@@ -50,6 +52,8 @@ final class Input {
 		f5 = first ? step.f5 : 0;
 		tab = step.tab;
 		chat = step.chat;
+		drop = first && step.drop_key;
+		swap = first && step.swap_key;
 		yaw = step.yaw;
 		pitch = step.pitch;
 		velocity = first ? step.velocity : null;

@@ -534,6 +534,9 @@ final class Scenario {
 		Integer slot;
 		/** Presses these hotbar keys (1 to 9) on the first tick of this step, in order. */
 		int[] hotbar_keys;
+		/** Presses the drop (Q) or swap hands (F) key on the first tick of this step. */
+		boolean drop_key;
+		boolean swap_key;
 		Integer input;
 		/**
 		 * Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this

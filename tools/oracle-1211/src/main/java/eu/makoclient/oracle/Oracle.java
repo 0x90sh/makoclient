@@ -1911,6 +1911,12 @@ public final class Oracle {
 		for (int key : input.hotbarKeys) {
 			KeyMapping.click(o.keyHotbarSlots[key - 1].getDefaultKey());
 		}
+		if (input.drop) {
+			KeyMapping.click(o.keyDrop.getDefaultKey());
+		}
+		if (input.swap) {
+			KeyMapping.click(o.keySwapOffhand.getDefaultKey());
+		}
 		if (input.click) {
 			KeyMapping.click(o.keyAttack.getDefaultKey());
 		}
