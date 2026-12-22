@@ -41,7 +41,7 @@ use serde_json::Value;
 
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
-use crate::v774_item_use::{self, HeldUse};
+use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
@@ -59,6 +59,8 @@ const COMMAND_STOP_SPRINTING: i32 = 2;
 const COMMAND_START_FALL_FLYING: i32 = 6;
 /// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
 const EQUIPMENT_SADDLE: u8 = 7;
+/// Ticks a brush stays in use.
+const BRUSH_USE_TICKS: f32 = 200.0;
 // Entity data indices of the player's own entity (Entity, then Player).
 const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
@@ -348,6 +350,8 @@ impl DigData {
             .copied()
             .unwrap_or_default();
         let mut held = v774_item_use::patched(base, slot);
+        held.charge_ticks =
+            v774_item_use::crossbow_charge_ticks(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
         if let UseAction::Trident {
             riptide,
             last_point,
@@ -1580,23 +1584,37 @@ impl LocalPlayer {
     /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
     /// uses (a bow, a spyglass) have no pose of their own yet.
     pub fn hand_use(&self) -> Option<(bool, HandUse)> {
+        // A riptide launch spins whatever both hands hold.
+        if self.player.spin_attack {
+            return Some((false, HandUse::Spin));
+        }
         if !self.item_user.is_using() {
             return None;
         }
         let held = self.active_use();
+        let drawn = self.item_user.use_ticks() as f32 + self.tick_fraction();
         let kind = match held.action {
             UseAction::Consume { .. } if held.consume_ticks > 0 => {
                 let total = held.consume_ticks as f32;
-                let used = self.item_user.use_ticks() as f32 + self.tick_fraction();
                 HandUse::Eat {
-                    remaining: total - used + 1.0,
+                    remaining: total - drawn + 1.0,
                     total,
                 }
             }
             UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
-            UseAction::Bow => HandUse::Bow {
-                drawn: self.item_user.use_ticks() as f32 + self.tick_fraction(),
+            UseAction::Hold => match held.tool {
+                Some(HeldTool::Brush) => HandUse::Brush {
+                    remaining: BRUSH_USE_TICKS - drawn + 1.0,
+                },
+                Some(HeldTool::Horn) => HandUse::Horn,
+                None => return None,
             },
+            UseAction::Bow => HandUse::Bow { drawn },
+            UseAction::Crossbow { .. } => HandUse::Crossbow {
+                drawn,
+                charge: held.charge_ticks as f32,
+            },
+            UseAction::Trident { .. } => HandUse::Trident { drawn },
             _ => return None,
         };
         Some((self.using_offhand, kind))

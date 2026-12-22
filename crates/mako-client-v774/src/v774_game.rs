@@ -27,7 +27,6 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
-use mako_render::first_person::HandUse;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
 use mako_render::v774::biome_tint;
 use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
@@ -80,6 +79,7 @@ use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_hurt::HurtView;
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
+use crate::v774_item_use;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
@@ -4600,10 +4600,15 @@ impl Game {
                 let off = self.local.off_hand_frame();
                 let name = |slot: &Slot| {
                     if slot.is_empty() {
-                        None
-                    } else {
-                        self.world.item_name(slot.item_id)
+                        return None;
                     }
+                    let name = self.world.item_name(slot.item_id)?;
+                    Some(
+                        v774_item_use::loaded_crossbow_model(name, slot, |id| {
+                            self.world.item_name(id)
+                        })
+                        .unwrap_or(name),
+                    )
                 };
                 let scene = HandScene {
                     main: HandItem {
@@ -5205,10 +5210,23 @@ impl Game {
                 .get(OFF_HAND_MENU_INDEX)
                 .copied()
                 .unwrap_or(SlotIcon::EMPTY);
-            // The item definition shows a bow being drawn as such everywhere, not only in hand.
-            if let Some((off_hand, HandUse::Bow { drawn })) = self.local.hand_use()
-                && let Some(stage) = resolve.icon(v774_hand::bow_stage(drawn))
-            {
+            // The item definition shows an item being used as such everywhere, not only in hand.
+            if let Some((off_hand, using)) = self.local.hand_use() {
+                let slot = if off_hand {
+                    OFF_HAND_MENU_INDEX
+                } else {
+                    MENU_HOTBAR_FIRST + usize::from(self.local.selected_slot().unsigned_abs())
+                };
+                let stage = self
+                    .world
+                    .inventory
+                    .player_slots
+                    .get(slot)
+                    .filter(|slot| !slot.is_empty())
+                    .and_then(|slot| self.world.item_name(slot.item_id))
+                    .and_then(|name| v774_hand::use_model(name, using))
+                    .filter(|model| !model.ends_with("trident_throwing"))
+                    .and_then(|model| resolve.icon(model));
                 let icon = if off_hand {
                     Some(&mut input.off_hand)
                 } else {
@@ -5216,7 +5234,7 @@ impl Game {
                         .hotbar
                         .get_mut(usize::from(self.local.selected_slot().unsigned_abs()))
                 };
-                if let Some(icon) = icon {
+                if let (Some(icon), Some(stage)) = (icon, stage) {
                     icon.slot = Some(stage);
                 }
             }
