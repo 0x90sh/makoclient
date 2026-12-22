@@ -49,7 +49,7 @@ impl Swing {
 const BOW: &str = "minecraft:bow";
 /// The stage models of a drawn bow: the item definition switches at 0.65 and 0.9 of a second of
 /// use (13 and 18 ticks).
-fn bow_stage(drawn: f32) -> &'static str {
+pub fn bow_stage(drawn: f32) -> &'static str {
     if drawn >= 18.0 {
         "minecraft:bow_pulling_2"
     } else if drawn >= 13.0 {
