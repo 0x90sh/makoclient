@@ -67,7 +67,7 @@ fn px(out: &mut Vec<Aabb>, at: [i32; 3], from: [f64; 3], to: [f64; 3]) {
     ));
 }
 
-/// The block's outline where it stands (bamboo and dripstone are moved about in their cells).
+/// The block's outline where it stands (dripstone is moved about in its cell).
 fn outline_shape(
     short: &str,
     info: &mako_world_v774::registry::BlockStateInfo,
@@ -209,12 +209,24 @@ fn thin_shape(
             _ => px(out, at, [6.5, 0.0, 6.5], [9.5, 16.0, 9.5]),
         },
         "end_rod" | "lightning_rod" => px(out, at, [6.0, 0.0, 6.0], [10.0, 16.0, 10.0]),
+        // Bamboo is narrower to the camera than its outline: a post 1.5 px to each side of the
+        // middle, moved with the block's offset (read off the `220_bamboo` camera trace).
+        "bamboo" => {
+            let [dx, _, dz] = mako_world_v774::position::outline_offset(short, x, z);
+            let (dx, dz) = (dx * 16.0, dz * 16.0);
+            px(
+                out,
+                at,
+                [6.5 + dx, 0.0, 6.5 + dz],
+                [9.5 + dx, 16.0, 9.5 + dz],
+            );
+        }
         // The camera meets these in their outline: the real client's own shapes (the oracle's
         // block probe), checked against its camera by `camera_1211`.
         "anvil" | "chipped_anvil" | "damaged_anvil" | "brewing_stand" | "lectern"
         | "grindstone" | "bell" | "cake" | "candle" | "hopper" | "campfire" | "soul_campfire"
         | "daylight_detector" | "conduit" | "dragon_egg" | "decorated_pot" | "cactus"
-        | "heavy_core" | "turtle_egg" | "flower_pot" | "bamboo" | "pointed_dripstone" => {
+        | "heavy_core" | "turtle_egg" | "flower_pot" | "pointed_dripstone" => {
             outline_shape(short, info, at, out)
         }
         _ if short.ends_with("_candle")
