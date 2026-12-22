@@ -167,6 +167,11 @@ impl Rear {
         self.standing = standing;
     }
 
+    /// Whether the horse stands because the server said so.
+    pub fn ordered(&self) -> bool {
+        self.standing && self.since_jump.is_none()
+    }
+
     /// The rider let a jump go.
     pub fn jump(&mut self) {
         self.standing = true;
@@ -490,7 +495,13 @@ impl Mount {
             };
         }
         let still = self.posture.is_some_and(Posture::holds_still);
-        let (strafe, forward) = if still { (0.0, 0.0) } else { self.input() };
+        // A horse the server stood up takes no keys until it is down (`horse_hurt`).
+        let reared = self.rear.ordered() && self.on_ground && self.pending_jump <= 0.0;
+        let (strafe, forward) = if still || reared {
+            (0.0, 0.0)
+        } else {
+            self.input()
+        };
         self.in_lava_at_start = self.kind == MountKind::Strider && self.lava_at(world);
         self.glide.step(&mut self.position, &mut self.yaw);
         // A slow drift stops dead: each part of the motion below 0.003 is dropped before the

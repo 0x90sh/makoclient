@@ -561,6 +561,12 @@ fn passive_seat(mount: &Mount<'_>) -> (f64, f64, f64) {
     (up, 0.0, 0.0)
 }
 
+/// Further than this a teleported vehicle is put there at once (`boat_tp_far`, `horse_tp`).
+fn too_far(from: [f64; 3], to: [f64; 3]) -> bool {
+    let apart: f64 = (0..3).map(|axis| (to[axis] - from[axis]).powi(2)).sum();
+    apart > 4096.0
+}
+
 /// The vehicle the server seated the local player on.
 #[derive(Debug, Clone, PartialEq)]
 struct Riding {
@@ -570,6 +576,8 @@ struct Riding {
     motions: u32,
     teleports: u32,
     seatings: u32,
+    /// A teleport too far to walk to: say where the vehicle is now.
+    answer_teleport: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1184,7 +1192,12 @@ impl LocalPlayer {
                         if motion {
                             boat.velocity = mount.velocity;
                         }
-                        if moved {
+                        if moved && too_far(boat.position, mount.position) {
+                            boat.glide = Glide::NONE;
+                            boat.position = mount.position;
+                            boat.yaw = mount.yaw;
+                            riding.answer_teleport = true;
+                        } else if moved {
                             boat.glide =
                                 Glide::new(mount.position, TELEPORT_STEPS).turning(mount.yaw);
                         }
@@ -1196,7 +1209,12 @@ impl LocalPlayer {
                             if motion {
                                 ride.mount.velocity = mount.velocity;
                             }
-                            if moved {
+                            if moved && too_far(ride.mount.position, mount.position) {
+                                ride.mount.glide = Glide::NONE;
+                                ride.mount.position = mount.position;
+                                ride.mount.yaw = mount.yaw;
+                                riding.answer_teleport = true;
+                            } else if moved {
                                 ride.mount.glide = Glide::new(mount.position, TELEPORT_STEPS);
                             }
                             ride.follow(&drive);
@@ -1236,6 +1254,7 @@ impl LocalPlayer {
                 motions: mount.motions,
                 teleports: mount.teleports,
                 seatings: mount.seatings,
+                answer_teleport: false,
             });
         }
         // Getting on turns the rider the way a boat or a horse faces.
@@ -3375,6 +3394,14 @@ impl LocalPlayer {
             return;
         };
         self.hands_busy = false;
+        if std::mem::take(&mut riding.answer_teleport) {
+            let answer = match &riding.kind {
+                RideKind::Boat(boat) => Some(boat.move_packet()),
+                RideKind::Mount(ride) => Some(ride.mount.move_packet()),
+                RideKind::Passive(_) => None,
+            };
+            out.extend(answer.map(Outgoing::MoveVehicle));
+        }
         let (tick, vehicle_move) = match &mut riding.kind {
             RideKind::Boat(boat) => {
                 self.hands_busy = input.forward || input.backward || input.left || input.right;
