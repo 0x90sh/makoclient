@@ -1,4 +1,5 @@
 # Ride an oak boat spawned on the surface of a pool (the recorded `boat_pool_route`): paddle, turn, strafe, back up, run into the wall and paddle off. Own walled arena at x 450 to 488, z 460 to 484.
+# 80 ticks for the boat to stop bobbing before the ride: docs/anticheat-testing.md, "Mounting a moving mount".
 chat /effect clear Bot
 3
 chat /clear Bot
@@ -29,7 +30,7 @@ chat /tp Bot 458.5 67 472.5 -90 0
 3
 30
 chat /summon minecraft:oak_boat 462.5 67 472.5 {Rotation:[-90f,0f]}
-10
+80
 chat /ride Bot mount @e[type=minecraft:oak_boat,limit=1,sort=nearest]
 30
 20
