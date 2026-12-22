@@ -68,7 +68,7 @@ use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
 use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
-use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
+use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Places, Situation};
 use crate::v774_overlay;
 use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
@@ -149,6 +149,7 @@ pub enum NetMessage {
     Dimension(Dimension),
     /// The dimension type's `ultrawarm` flag, sent before the Join Game or Respawn it belongs to.
     Ultrawarm(bool),
+    DimensionType(i32),
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
     Closed(String),
@@ -758,6 +759,8 @@ pub struct Game {
     chime: Chime,
     level_events: LevelEvents,
     music: Music,
+    music_places: Places,
+    dimension_type: i32,
     own_break: Option<([i32; 3], Instant)>,
     hit_ticks: u32,
     debug: DebugScreen,
@@ -1047,6 +1050,8 @@ impl Game {
             chime: Chime::default(),
             level_events: LevelEvents::new(particle_seed()),
             music: Music::new(particle_seed()),
+            music_places: Places::default(),
+            dimension_type: 0,
             own_break: None,
             hit_ticks: 0,
             debug: DebugScreen::default(),
@@ -1605,7 +1610,9 @@ pub fn spawn_network(
                 };
                 if let Some(kind) = dimension_type {
                     let ultrawarm = play.configured().dimension_ultrawarm(kind);
-                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err() {
+                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err()
+                        || tx.send(NetMessage::DimensionType(kind)).is_err()
+                    {
                         break "window closed".to_string();
                     }
                     let dimension = play
@@ -2203,6 +2210,7 @@ impl Game {
                 }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
+                Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
                     fill_entity_types(&mut self.world.registries);
@@ -2306,6 +2314,7 @@ impl Game {
                     }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
+                    self.music_places = Places::new(&self.world.registries);
                 }
                 Ok(NetMessage::ChatTypes(formats)) => self.chat.set_chat_formats(formats),
                 Ok(NetMessage::Closed(reason)) => {
@@ -4904,7 +4913,12 @@ impl Game {
                 .options
                 .modern
                 .int(crate::v774_settings::Setting::MusicToast);
-            self.music.draw(ui, toast_mode, self.pause.is_open());
+            self.music.draw(
+                ui,
+                toast_mode,
+                self.pause.is_open(),
+                &self.assets.containers,
+            );
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
@@ -5047,6 +5061,11 @@ impl Game {
     /// The music rules for this frame's ticks.
     fn tick_music(&mut self, dt: f32) {
         use crate::v774_settings::Setting;
+        #[cfg(feature = "dev")]
+        if let Some(title) = self.shots.as_ref().and_then(|shots| shots.now_playing()) {
+            self.music.hold_toast(title);
+            return;
+        }
         let positioned = self.local.is_positioned() && self.worlds.is_none();
         let eye = self.local.eye();
         let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
@@ -5057,15 +5076,17 @@ impl Game {
                     dimension.min_y,
                     dimension.min_y + dimension.height as i32 - 1,
                 );
-                let id = self.world.biome(x, y, z)?;
-                self.world
-                    .registries
-                    .name("minecraft:worldgen/biome", id as i32)
+                self.world.biome(x, y, z).map(|id| id as i32)
             })
             .flatten();
+        let name = biome.and_then(|id| self.world.registries.name("minecraft:worldgen/biome", id));
+        let in_end = self.dimension_name == "minecraft:the_end";
+        let place = self
+            .music_places
+            .at(self.dimension_type, biome, name, in_end);
         let situation = Situation {
             in_world: positioned,
-            in_end: self.dimension_name == "minecraft:the_end",
+            in_end,
             creative: self.local.game_mode() == GAME_MODE_CREATIVE,
             eyes_in_water: self.local.eyes_in_water(),
             boss_music: self
@@ -5074,7 +5095,7 @@ impl Game {
                 .boss_bars
                 .iter()
                 .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
-            biome,
+            place,
         };
         let modern = &self.options.modern;
         self.music.advance(
