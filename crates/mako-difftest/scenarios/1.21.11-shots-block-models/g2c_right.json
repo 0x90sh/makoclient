@@ -630,7 +630,7 @@
     4,
     10
    ],
-   "state": "minecraft:scaffolding"
+   "state": "minecraft:scaffolding[distance=0]"
   },
   {
    "from": [
