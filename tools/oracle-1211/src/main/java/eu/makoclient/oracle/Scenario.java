@@ -30,6 +30,9 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
+	@SerializedName("hide_parts")
+	List<String> hideParts = new ArrayList<>();
 	/** A language code (cs_cz) the client switches to for this scenario and back from. */
 	String language;
 	boolean particles;

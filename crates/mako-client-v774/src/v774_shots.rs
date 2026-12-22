@@ -1255,6 +1255,11 @@ impl Shots {
             now_playing: json["harness_now_playing"].as_str().map(String::from),
             options_text: {
                 let mut text = String::new();
+                for part in json["hide_parts"].as_array().into_iter().flatten() {
+                    if let Some(part) = part.as_str() {
+                        text.push_str(&format!("modelPart_{part}:false\n"));
+                    }
+                }
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
                     if let Some(number) = value.as_f64() {
                         match key.as_str() {

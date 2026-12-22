@@ -550,6 +550,7 @@ public final class Oracle {
 
 	/** Options this scenario changed, with the value to put back. */
 	private final Map<String, Object> savedOptions = new LinkedHashMap<>();
+	private final java.util.List<net.minecraft.world.entity.player.PlayerModelPart> hiddenParts = new ArrayList<>();
 	private String savedLanguage;
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
@@ -586,7 +587,14 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
-		if (!target.options.isEmpty() && target.options.containsKey("chatVisibility")) {
+		for (net.minecraft.world.entity.player.PlayerModelPart part : net.minecraft.world.entity.player.PlayerModelPart.values()) {
+			if (target.hideParts.contains(part.name().toLowerCase(java.util.Locale.ROOT))) {
+				mc.options.setModelPart(part, false);
+				hiddenParts.add(part);
+				log("skin part " + part + " off");
+			}
+		}
+		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")) {
 			// The chat, hand, particle and listing options tell the server through Client Information only when
 			// the options screen is done: do what its Done button does.
 			try {
@@ -627,6 +635,10 @@ public final class Oracle {
 			}
 		}
 		savedOptions.clear();
+		if (!hiddenParts.isEmpty()) {
+			hiddenParts.forEach(part -> mc.options.setModelPart(part, true));
+			hiddenParts.clear();
+		}
 		if (savedLanguage != null) {
 			mc.getLanguageManager().setSelected(savedLanguage);
 			mc.reloadResourcePacks();
