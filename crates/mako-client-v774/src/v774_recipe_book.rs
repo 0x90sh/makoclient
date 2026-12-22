@@ -2132,6 +2132,24 @@ mod tests {
     }
 
     #[test]
+    fn a_ghost_slot_and_a_recipe_cell_offer_their_item_to_the_tooltip() {
+        let mut book = book_with(Vec::new());
+        book.ghost = Some(Ghost {
+            furnace: true,
+            width: 1,
+            shapeless: true,
+            items: vec![Some(7), Some(FUEL_GHOST), Some(9)],
+        });
+        let panel = book.panel(SIZE);
+        let over =
+            |x: f32, y: f32| book.hovered_item((panel.0 + x, panel.1 + y), SIZE, Screen::Furnace);
+        assert_eq!(over(64.0, 25.0), Some(((7, 1), false)));
+        assert_eq!(over(64.0, 61.0), None);
+        assert_eq!(over(124.0, 43.0), Some(((9, 1), false)));
+        assert_eq!(over(5.0, 5.0), None);
+    }
+
+    #[test]
     fn a_ghost_recipe_keeps_the_first_item_of_each_ingredient_and_any_click_clears_it() {
         let mut book = book_with(Vec::new());
         book.set_ghost(
