@@ -36,7 +36,7 @@
   {
    "tick": 80,
    "commands": [
-    "playsound minecraft:block.anvil.land block @p 0.5 5.625 10.5 1 1"
+    "playsound minecraft:block.anvil.land block @p 0.5 5.625 -8.5 1 1"
    ]
   }
  ],
@@ -47,20 +47,25 @@
    "screenshot": "a"
   },
   {
-   "ticks": 60,
-   "keys": "S"
+   "ticks": 50,
+   "keys": "WR"
   },
   {
-   "ticks": 10,
+   "ticks": 15,
    "keys": "",
    "screenshot": "b"
   },
   {
-   "ticks": 60,
-   "keys": "W"
+   "ticks": 2,
+   "keys": "",
+   "yaw": 180.0
   },
   {
-   "ticks": 10,
+   "ticks": 50,
+   "keys": "WR"
+  },
+  {
+   "ticks": 15,
    "keys": "",
    "screenshot": "c"
   }
