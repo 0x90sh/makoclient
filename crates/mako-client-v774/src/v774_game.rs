@@ -866,6 +866,8 @@ pub struct Game {
     camera_overlays: [Option<Box<str>>; 4],
     /// The spyglass scope's size on the last frame.
     spyglass_size: f32,
+    /// The player's time on that frame, ticks.
+    spyglass_time: f32,
     screenshot_pending: bool,
     mode_before_spectator: i8,
     day: DayClock,
@@ -1177,6 +1179,7 @@ impl Game {
             vignette: 1.0,
             camera_overlays: Default::default(),
             spyglass_size: SPYGLASS_OPENING,
+            spyglass_time: 0.0,
             screenshot_pending: false,
             mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
@@ -4810,8 +4813,10 @@ impl Game {
                 self.camera_overlays = worn.map(|id| id.map(Into::into));
             }
             let worn_overlay = self.camera_overlays.iter().any(Option::is_some);
+            let time = self.local.screen_time();
+            let passed = (time - std::mem::replace(&mut self.spyglass_time, time)).max(0.0);
             self.spyglass_size = if scoping {
-                spyglass_opening(self.spyglass_size, dt * 20.0)
+                spyglass_opening(self.spyglass_size, passed)
             } else {
                 SPYGLASS_OPENING
             };

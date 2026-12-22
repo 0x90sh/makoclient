@@ -1807,6 +1807,11 @@ impl LocalPlayer {
         before + (after - before) * self.tick_fraction()
     }
 
+    /// The player's ticks with the part of this one, for what the screen moves by frame.
+    pub fn screen_time(&self) -> f32 {
+        self.screen_ticks as f32 + self.tick_fraction()
+    }
+
     /// Ticks since the player appeared, which the portal texture animates by.
     pub fn screen_ticks(&self) -> u32 {
         self.screen_ticks
