@@ -263,6 +263,7 @@ pub struct WornModel {
     pub model: std::sync::Arc<CosmeticModel>,
     pub texture: u16,
     pub over_armour: bool,
+    pub replaces_helmet: bool,
 }
 
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
@@ -350,10 +351,17 @@ fn hidden_by_gear(
         return false;
     }
     let attach = item.model.attach();
-    let covered = attach
-        .armour_slot()
-        .is_some_and(|slot| armour[slot].is_some());
-    covered || (crowned && attach == Attach::Head)
+    if crowned && attach == Attach::Head {
+        return true;
+    }
+    !replaces_helmet(item, crowned)
+        && attach
+            .armour_slot()
+            .is_some_and(|slot| armour[slot].is_some())
+}
+
+fn replaces_helmet(item: &WornModel, crowned: bool) -> bool {
+    item.replaces_helmet && !item.over_armour && !crowned && item.model.attach() == Attach::Head
 }
 
 fn fit_square(image: &Image, size: u32) -> Option<Vec<u8>> {
@@ -999,8 +1007,18 @@ impl EntityMesh {
             self.cape_cloth(&rows, light, (origin, scale));
         }
         let armour_hurt = if self.armour_hurt { hurt } else { 0.0 };
+        let mut armour = player.armour;
+        if let Some(helmet) = Attach::Head.armour_slot()
+            && !self.ghost
+            && self
+                .worn
+                .iter()
+                .any(|item| replaces_helmet(item, crown.is_some()))
+        {
+            armour[helmet] = None;
+        }
         self.armour_set(
-            &player.armour,
+            &armour,
             |part| skeleton.joint(part).matrix(),
             root,
             light,
@@ -3941,6 +3959,7 @@ mod tests {
             model: std::sync::Arc::new(model),
             texture,
             over_armour,
+            replaces_helmet: false,
         }
     }
 
@@ -3990,7 +4009,7 @@ mod tests {
     }
 
     #[test]
-    fn a_helmet_or_a_ghost_hides_the_hat() {
+    fn with_the_setting_off_a_helmet_or_a_ghost_hides_the_hat() {
         let dressed = PlayerInstance {
             armour: suit(1, None),
             ..player(SkinModel::Classic, true)
@@ -4014,6 +4033,118 @@ mod tests {
         faint.set_ghost(true);
         faint.player(&player(SkinModel::Classic, true));
         assert_eq!(ghost.quad_count(), faint.quad_count());
+    }
+
+    fn helmeted() -> PlayerInstance {
+        PlayerInstance {
+            armour: suit(1, None),
+            ..player(SkinModel::Classic, true)
+        }
+    }
+
+    fn headless(mut player: PlayerInstance) -> PlayerInstance {
+        player.armour[3] = None;
+        player
+    }
+
+    fn replacing(over_armour: bool) -> WornModel {
+        WornModel {
+            replaces_helmet: true,
+            ..hat(over_armour, 0)
+        }
+    }
+
+    fn drawn(item: Option<WornModel>, player: &PlayerInstance) -> EntityMesh {
+        let mut mesh = EntityMesh::default();
+        if let Some(item) = item {
+            mesh.wear(item);
+        }
+        mesh.player(player);
+        mesh
+    }
+
+    fn same(a: &EntityMesh, b: &EntityMesh) -> bool {
+        a.quad_count() == b.quad_count() && a.positions().zip(b.positions()).all(|(a, b)| a == b)
+    }
+
+    #[test]
+    fn with_the_setting_on_a_hat_replaces_the_helmet_and_keeps_the_rest() {
+        let mut leather = PlayerInstance {
+            armour: suit(LEATHER_MATERIAL, Some(0x123456)),
+            ..player(SkinModel::Classic, true)
+        };
+        if let Some(helmet) = &mut leather.armour[3] {
+            helmet.enchanted = true;
+        }
+        let sneaking = PlayerInstance {
+            pose: PlayerPose {
+                sneaking: true,
+                head_pitch: 25.0,
+                head_yaw: 40.0,
+                ..PlayerPose::default()
+            },
+            ..helmeted()
+        };
+        for wearer in [helmeted(), leather, sneaking] {
+            let with_hat = drawn(Some(replacing(false)), &wearer);
+            let bare_head = drawn(Some(replacing(false)), &headless(wearer));
+            assert!(same(&with_hat, &bare_head));
+            let armour_only = drawn(None, &headless(wearer));
+            assert_eq!(with_hat.quad_count(), armour_only.quad_count() + 6);
+        }
+    }
+
+    #[test]
+    fn the_helmet_is_back_when_the_hat_is_hidden() {
+        let plain = drawn(None, &helmeted());
+        assert!(same(&drawn(Some(hat(false, 0)), &helmeted()), &plain));
+
+        let model = sword();
+        let crowned = HeadItem {
+            held: HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: true,
+        };
+        let mut blocked = EntityMesh::default();
+        blocked.player_dressed(&helmeted(), None, Some(&crowned));
+        let mut hidden = EntityMesh::default();
+        hidden.wear(replacing(false));
+        hidden.player_dressed(&helmeted(), None, Some(&crowned));
+        assert!(same(&hidden, &blocked));
+
+        let mut faint = EntityMesh::default();
+        faint.set_ghost(true);
+        faint.player(&helmeted());
+        let mut ghost = EntityMesh::default();
+        ghost.set_ghost(true);
+        ghost.wear(replacing(false));
+        ghost.player(&helmeted());
+        assert!(same(&ghost, &faint));
+
+        let mut next = drawn(Some(replacing(false)), &helmeted());
+        let first = next.quad_count();
+        next.player(&helmeted());
+        assert_eq!(next.quad_count() - first, plain.quad_count());
+    }
+
+    #[test]
+    fn an_over_armour_hat_or_another_cosmetic_keeps_the_helmet() {
+        let plain = drawn(None, &helmeted());
+        let over = drawn(Some(replacing(true)), &helmeted());
+        assert_eq!(over.quad_count(), plain.quad_count() + 6);
+        let shoulder = WornModel {
+            model: std::sync::Arc::new(
+                CosmeticModel::parse(HAT.as_bytes(), Attach::Back, (32, 32)).unwrap(),
+            ),
+            ..replacing(false)
+        };
+        let back = drawn(Some(shoulder), &helmeted());
+        assert_eq!(back.quad_count(), plain.quad_count() + 6);
     }
 
     #[test]

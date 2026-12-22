@@ -1479,6 +1479,7 @@ impl App {
             benchmark.apply(&mut game_options);
         }
         crate::tooltip::set_advanced(game_options.advanced_item_tooltips);
+        crate::model_cosmetics::set_hats_replace_helmets(game_options.hat_replaces_helmet);
         let assets = {
             let names = game_options.resource_packs.clone();
             let code = game_options.lang.clone();
@@ -5952,6 +5953,7 @@ impl App {
             let toggled = record != self.game_options.record_packets;
             let packs_changed = options.resource_packs != self.game_options.resource_packs;
             self.game_options = options;
+            crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
             if packs_changed {
                 self.apply_selected_packs();
             }

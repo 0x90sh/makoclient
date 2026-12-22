@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 
 use anyhow::{Result, ensure};
@@ -250,6 +251,16 @@ impl Slots {
     }
 }
 
+static HATS_REPLACE_HELMETS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_hats_replace_helmets(on: bool) {
+    HATS_REPLACE_HELMETS.store(on, Ordering::Relaxed);
+}
+
+pub fn hats_replace_helmets() -> bool {
+    HATS_REPLACE_HELMETS.load(Ordering::Relaxed)
+}
+
 pub fn worn(item: &str) -> Option<WornModel> {
     let item = get(item)?;
     let texture = slots().want(&item)?;
@@ -257,6 +268,7 @@ pub fn worn(item: &str) -> Option<WornModel> {
         model: item.model.clone(),
         texture,
         over_armour: item.over_armour,
+        replaces_helmet: hats_replace_helmets(),
     })
 }
 
