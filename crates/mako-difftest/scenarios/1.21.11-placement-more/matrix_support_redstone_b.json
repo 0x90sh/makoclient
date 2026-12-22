@@ -368,5 +368,7 @@
    "keys": ""
   }
  ],
- "name": "matrix_support_redstone_b"
+ "name": "matrix_support_redstone_b",
+ "predict": true,
+ "screen_from_tick": 22
 }

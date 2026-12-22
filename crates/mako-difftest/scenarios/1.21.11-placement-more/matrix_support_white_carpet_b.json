@@ -368,5 +368,7 @@
    "keys": ""
   }
  ],
- "name": "matrix_support_white_carpet_b"
+ "name": "matrix_support_white_carpet_b",
+ "predict": true,
+ "screen_from_tick": 22
 }

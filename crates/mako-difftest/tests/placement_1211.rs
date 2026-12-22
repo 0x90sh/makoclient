@@ -1139,7 +1139,11 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
             if first && let Some(slot) = step.slot {
                 local.select_slot(slot, &mut out);
             }
-            if first && step.use_click {
+            // A click on a chest opens its screen, which then takes every later click.
+            let screen = scenario["screen_from_tick"]
+                .as_u64()
+                .is_some_and(|from| tick as u64 >= from);
+            if first && step.use_click && !screen {
                 if use_down && !step.use_down {
                     local.release_use();
                     use_down = false;

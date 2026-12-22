@@ -368,5 +368,6 @@
    "keys": ""
   }
  ],
- "name": "matrix_support_redstone_c"
+ "name": "matrix_support_redstone_c",
+ "predict": true
 }

@@ -368,5 +368,6 @@
    "keys": ""
   }
  ],
- "name": "matrix_support_torch_a"
+ "name": "matrix_support_torch_a",
+ "predict": true
 }

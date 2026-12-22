@@ -368,5 +368,6 @@
    "keys": ""
   }
  ],
- "name": "matrix_support_repeater_a"
+ "name": "matrix_support_repeater_a",
+ "predict": true
 }
