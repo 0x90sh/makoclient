@@ -13,7 +13,7 @@ const ICON: f32 = 16.0;
 const MAX_DAMAGE_ID: i32 = 2;
 const DAMAGE_ID: i32 = 3;
 const BUNDLE_PARTIAL: u32 = 0x7087ff;
-const BUNDLE_FULL: u32 = 0xff5555;
+const BUNDLE_FULL: u32 = 0xff5454;
 /// A bundle's weight units: a bundle holds this many.
 const BUNDLE_UNITS: u64 = 6336;
 const MAX_NESTING: u8 = 8;
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(bar(&unbreakable, &items), None);
         assert_eq!(bar(&stack("minecraft:stone", 3, Vec::new()), &items), None);
         let half = bar(&pick(780), &items).expect("bar");
-        assert_eq!((half.width, half.color >> 16), (7, 0xff));
+        assert_eq!((half.width, half.color), (7, 0xfeff00));
         assert_eq!(
             bar(&pick(1560), &items),
             Some(ItemBar {

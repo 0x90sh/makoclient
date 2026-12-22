@@ -1525,7 +1525,7 @@ impl Shots {
                     ));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
-                } else if self.recipes {
+                } else if self.recipes || !self.creative {
                     // The oracle's x and y are relative to the panel's corner; only the creative
                     // panel (195x136 in the 427x240 GUI) is clicked this way.
                     frame.panel_clicks.push(click);
