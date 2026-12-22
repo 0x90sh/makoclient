@@ -14,9 +14,11 @@ const OPEN_SHIFT: Vec3 = Vec3::new(0.2, 0.1, 0.25);
 const OPEN_TURN: f32 = 90.0;
 const SCREEN_CLOSED_SHIFT: f32 = -0.2;
 /// Measured on the 1.21.11 screen: faces towards the viewer keep the texture's colours, a page
-/// seen at a slant is darker.
+/// seen at a slant and the edges seen from below are darker. The light comes from the front and
+/// above (screen y runs down).
 const SCREEN_AMBIENT: f32 = 0.4;
 const SCREEN_DIFFUSE: f32 = 0.72;
+const SCREEN_LIGHT: Vec3 = Vec3::new(0.0, -0.5, 0.866);
 const TEXEL_INSET: f32 = 0.005;
 const SCREEN_STRIPS: usize = 5;
 const LOOK_DOWN: f32 = 25.0;
@@ -90,7 +92,8 @@ pub fn gui_book_faces(
                 (v1 - v0).signum() * TEXEL_INSET,
             );
             let [u0, v0, u1, v1] = [u0 + du, v0 + dv, u1 - du, v1 - dv];
-            let shade = (SCREEN_AMBIENT + SCREEN_DIFFUSE * normal.z).min(1.0);
+            let lit = normal.dot(SCREEN_LIGHT).max(0.0);
+            let shade = (SCREEN_AMBIENT + SCREEN_DIFFUSE * lit).min(1.0);
             // In strips: a loose page passes through its page block, and whole faces cannot be
             // put in one order.
             let texels = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(Vec2::from);
