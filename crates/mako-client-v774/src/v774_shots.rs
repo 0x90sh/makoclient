@@ -3286,6 +3286,14 @@ impl Shots {
                     reason: 3,
                     value: mode as f32,
                 }));
+                // A real server sets the spectator flying, which widens the view.
+                if mode == 3 {
+                    out.push(PlayEvent::Abilities(play_cb::PlayerAbilities {
+                        flags: 0x07,
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                    }));
+                }
                 out.push(PlayEvent::PlayerInfoUpdate(entity_cb::PlayerInfoUpdate {
                     actions: entity_cb::ACTION_UPDATE_GAME_MODE,
                     entries: vec![entity_cb::PlayerInfoEntry {
