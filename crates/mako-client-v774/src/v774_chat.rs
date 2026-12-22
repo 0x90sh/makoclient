@@ -1797,10 +1797,22 @@ impl ChatOverlay {
         self.draw_overlays(ui, cursor);
     }
 
+    /// The item under the mouse in the chat: the caller draws its tooltip, which needs the
+    /// registries and the item list.
+    pub fn hovered_item(&self) -> Option<Arc<SpanEvents>> {
+        self.hover.clone().filter(|events| {
+            events
+                .hover
+                .as_ref()
+                .is_some_and(|hover| hover.item.is_some())
+        })
+    }
+
     fn draw_overlays(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
         let (width, height) = ui.size();
         if let Some(events) = self.hover.clone()
             && let Some(hover) = &events.hover
+            && hover.item.is_none()
         {
             let max = (width / 2.0).max(HOVER_MIN_WIDTH);
             let stale = !matches!(

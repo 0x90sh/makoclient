@@ -5312,6 +5312,31 @@ impl Game {
                 self.titles.draw(ui);
             }
             self.chat.draw(ui, now, chat_cursor);
+            if let Some(events) = self.chat.hovered_item()
+                && let Some(hover) = &events.hover
+                && let Some(item) = &hover.item
+            {
+                let lines = crate::v774_tooltip::hover_stack(
+                    &item.id,
+                    item.count,
+                    item.components.as_ref(),
+                    &self.world.registries,
+                    &self.assets.items,
+                )
+                .map(|stack| {
+                    crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                        &stack,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                    ))
+                });
+                crate::v774_chat::draw_tooltip(
+                    ui,
+                    lines.as_deref().unwrap_or(&hover.lines),
+                    chat_cursor,
+                );
+            }
             let toast_mode = self
                 .options
                 .modern

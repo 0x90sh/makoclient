@@ -31,7 +31,19 @@ pub enum ClickEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HoverEvent {
     pub lines: Vec<Vec<FlatSpan>>,
+    /// An item: its tooltip is built from this when drawn, `lines` standing in for an
+    /// item the client does not know.
+    pub item: Option<HoverItem>,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HoverItem {
+    pub id: String,
+    pub count: i32,
+    pub components: Option<Nbt>,
+}
+
+impl Eq for HoverItem {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SpanEvents {
@@ -113,7 +125,7 @@ fn text_hover(event: &Nbt, lang: &HashMap<String, String>, depth: usize) -> Opti
     lines
         .iter()
         .any(|line| !line.is_empty())
-        .then_some(HoverEvent { lines })
+        .then_some(HoverEvent { lines, item: None })
 }
 
 fn translated(lang: &HashMap<String, String>, kinds: &[&str], id: &str) -> Option<String> {
@@ -131,6 +143,11 @@ fn item_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEvent>
             let name = translated(lang, &["item", "block"], id).unwrap_or_else(|| id.clone());
             return Some(HoverEvent {
                 lines: vec![vec![plain(name, 0xffffff)]],
+                item: Some(HoverItem {
+                    id: id.clone(),
+                    count: 1,
+                    components: None,
+                }),
             });
         }
         _ => event,
@@ -156,7 +173,19 @@ fn item_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEvent>
             lines.push(spans);
         }
     }
-    Some(HoverEvent { lines })
+    let count = match item.get("count") {
+        Some(Nbt::Int(count)) => *count,
+        Some(Nbt::Byte(count)) => i32::from(*count),
+        _ => 1,
+    };
+    Some(HoverEvent {
+        lines,
+        item: Some(HoverItem {
+            id: id.to_owned(),
+            count,
+            components: item.get("components").cloned(),
+        }),
+    })
 }
 
 fn plain(text: String, color: u32) -> FlatSpan {
@@ -214,7 +243,7 @@ fn entity_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEven
         .map_or("Type: %s", String::as_str);
     lines.push(vec![plain(pattern.replacen("%s", &type_name, 1), 0xffffff)]);
     lines.push(vec![plain(uuid, GRAY)]);
-    Some(HoverEvent { lines })
+    Some(HoverEvent { lines, item: None })
 }
 
 fn hover_event(tag: &Nbt, lang: &HashMap<String, String>, depth: usize) -> Option<HoverEvent> {
