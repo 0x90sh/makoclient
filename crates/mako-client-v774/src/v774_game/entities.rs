@@ -2465,6 +2465,7 @@ impl EntitiesV774Client {
                 );
             }
         }
+        // Armour never takes the red hurt flash (measured, `1.21.11-shots-flash3`).
         for piece in ArmourPiece::ALL {
             let Some(stack) = entity
                 .equipment
@@ -2490,20 +2491,13 @@ impl EntitiesV774Client {
                 worn.cell,
                 ARMOUR_TEX_SIZE,
                 brightness,
-                pose.hurt,
+                false,
                 worn.tint,
             );
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;
-                mesh.push(
-                    quads,
-                    false,
-                    overlay,
-                    ARMOUR_TEX_SIZE,
-                    brightness,
-                    pose.hurt,
-                );
+                mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
             }
         }
         if let Some(part) = model.part_index("head") {
