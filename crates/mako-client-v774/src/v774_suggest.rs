@@ -202,7 +202,6 @@ impl SuggestList {
         self.items.len().min(SHOWN)
     }
 
-    /// Moves the selection, wrapping, and keeps it in view.
     /// Whether there is something to show: a single entry that is what already stands there
     /// opens no list (recorded: a fully typed `/gamemode creative`, with or without Tab).
     pub fn offers(&self) -> bool {
@@ -214,6 +213,7 @@ impl SuggestList {
         !(self.items.len() == 1 && units.eq(self.items[0].encode_utf16()))
     }
 
+    /// Moves the selection, wrapping, and keeps it in view.
     pub fn select(&mut self, step: isize) {
         let len = self.items.len() as isize;
         self.selected = (self.selected as isize + step).rem_euclid(len) as usize;
