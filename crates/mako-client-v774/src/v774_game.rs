@@ -191,6 +191,8 @@ pub struct Net {
     pub packs: ConfigPacks,
     rx: Receiver<NetMessage>,
     sender: PlaySender,
+    /// The uuid the server gave the player at login.
+    uuid: u128,
 }
 
 /// How the 1.21.11 window starts: joining a server, or the singleplayer world
@@ -1172,9 +1174,15 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     log::info!("connecting to {}:{}", target.host, target.port);
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
+    let uuid = play.configured().profile.uuid;
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
-    Ok(Net { packs, rx, sender })
+    Ok(Net {
+        packs,
+        rx,
+        sender,
+        uuid,
+    })
 }
 
 fn particle_seed() -> u64 {
@@ -2661,6 +2669,9 @@ impl Game {
             PlayEvent::Passengers(p) => {
                 self.world.entities.set_passengers(&p);
             }
+            PlayEvent::AttachEntity(p) => {
+                self.world.entities.attach(&p);
+            }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
             PlayEvent::Attributes(p) => {
                 self.world.entities.update_attributes(&p);
@@ -3974,6 +3985,9 @@ impl Game {
                     mako_audio::Category::Neutral,
                 );
             }
+            // Tamed animals name their owner by the uuid the server knows.
+            self.local
+                .set_uuid(self.net.as_ref().map_or(own_default_uuid, |net| net.uuid));
             let own_uuid = self
                 .player
                 .session
