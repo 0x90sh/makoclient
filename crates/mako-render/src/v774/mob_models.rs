@@ -659,10 +659,10 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
@@ -671,7 +671,7 @@ static PLAYER_PARTS: [MobPart; 9] = [
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
 const CAPE_REST: f32 = 0.1;
 /// How much further down its back a crouching wearer's wings sit, in model pixels.
-const WING_SNEAK_DROP: f32 = 3.0;
+const WING_SNEAK_DROP: f32 = 2.0;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
 /// The wings of a glider in level flight: 20 degrees back and straight out.
@@ -712,10 +712,10 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0])
         .of(1)
         .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
