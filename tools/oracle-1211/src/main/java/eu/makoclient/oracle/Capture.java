@@ -404,7 +404,6 @@ public final class Capture {
 		return out;
 	}
 
-	/** The particle type registry: name to network id. */
 	/** Every entity type's eye height and height, as the running client reports them. */
 	public static Map<String, Object> eyeHeights() {
 		Map<String, Object> out = new LinkedHashMap<>();
@@ -416,6 +415,7 @@ public final class Capture {
 		return out;
 	}
 
+	/** The particle type registry: name to network id. */
 	public static Map<String, Object> particleTypes() {
 		Map<String, Object> out = new LinkedHashMap<>();
 		for (net.minecraft.core.particles.ParticleType<?> type : BuiltInRegistries.PARTICLE_TYPE) {
