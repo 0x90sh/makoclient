@@ -107,13 +107,15 @@ impl Overlay {
     pub fn draw(&self, ui: &mut Ui, art: &ContainerTextures, now: Instant) {
         let alpha = self.alpha(now);
         let (w, h) = ui.size();
+        // The real screen centres on a whole GUI pixel.
+        let centre = (w / 2.0).floor();
         let scale = (w * 0.75).min(h) / 240.0;
         ui.rect(0.0, 0.0, w, h, rgba(BACKGROUND, alpha), 0.0);
         if let Some([x, y, tw, th]) = art.sheet(Background::MojangLogo) {
             // The texture holds the logo's left half above its right half.
             let (half_w, half_h) = (120.0 * scale, 60.0 * scale);
             let top = (h / 2.0 - half_h / 2.0).floor();
-            for (half, left) in [(0.0, w / 2.0 - half_w), (1.0, w / 2.0)] {
+            for (half, left) in [(0.0, centre - half_w), (1.0, centre)] {
                 let src = [x, y + half * th / 2.0, tw, th / 2.0];
                 ui.sprite(left, top, half_w, half_h, src, rgba(WHITE, alpha));
             }
@@ -123,7 +125,7 @@ impl Overlay {
             return;
         }
         let white = rgba(WHITE, bar);
-        let (left, width) = (w / 2.0 - 120.0 * scale, 240.0 * scale);
+        let (left, width) = (centre - 120.0 * scale, 240.0 * scale);
         let top = (h * 0.83).floor() - 5.0;
         ui.rect(left + 1.0, top, width - 2.0, 1.0, white, 0.0);
         ui.rect(left + 1.0, top + 9.0, width - 2.0, 1.0, white, 0.0);
