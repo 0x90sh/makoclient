@@ -447,6 +447,8 @@ struct Timed {
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>, Mods)>,
+    /// `ui.press`: keys pressed one after the other.
+    presses: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
     scroll: Option<i32>,
     commands: Vec<String>,
@@ -1093,6 +1095,13 @@ impl Shots {
                     .map(|k| (k, None, mods))
             };
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
+            let presses: Vec<_> = event["ui"]["press"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_i64().and_then(glfw_key))
+                .map(|k| (k, None, mods))
+                .collect();
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -1188,6 +1197,7 @@ impl Shots {
                 || drag.is_some()
                 || hover.is_some()
                 || key.is_some()
+                || !presses.is_empty()
                 || scroll.is_some()
             {
                 events.push(Timed {
@@ -1202,6 +1212,7 @@ impl Shots {
                     click_right,
                     hover,
                     key,
+                    presses,
                     scroll,
                     commands,
                     blocks,
@@ -1732,6 +1743,9 @@ impl Shots {
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
             }
+            frame
+                .keys
+                .append(&mut self.events[self.next_event - 1].presses);
             if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
                 frame.scrolls.push(notches);
             }

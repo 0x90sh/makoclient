@@ -3461,6 +3461,11 @@ public final class Oracle {
 
 	/** Drives the real screen the way the mouse and keyboard handlers do. */
 	private void ui(Minecraft mc, Scenario.Ui action) {
+		if (action.window != null) {
+			org.lwjgl.glfw.GLFW.glfwSetWindowSize(org.lwjgl.glfw.GLFW.glfwGetCurrentContext(), action.window[0],
+					action.window[1]);
+			return;
+		}
 		if ("inventory".equals(action.open)) {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;

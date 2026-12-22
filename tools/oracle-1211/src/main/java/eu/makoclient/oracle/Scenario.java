@@ -453,6 +453,8 @@ final class Scenario {
 
 	static final class Ui {
 		String open;
+		/** New window size in pixels, as a player dragging the window's corner. */
+		int[] window;
 		List<WorldFixture> worlds;
 		String close;
 		String mouse;
