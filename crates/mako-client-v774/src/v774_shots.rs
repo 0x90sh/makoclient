@@ -1742,6 +1742,7 @@ impl WeatherRamp {
 fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     Some(match code {
+        65 => KeyCode::KeyA,
         256 => KeyCode::Escape,
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,

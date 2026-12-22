@@ -12,7 +12,6 @@ use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_containers::{TEXT_SIZE, label};
 
-const CURSOR: u32 = 0xd0d0d0;
 /// The row above the glyphs, the nine of the line and one under it.
 const BAR_HEIGHT: f32 = 11.0;
 
@@ -179,7 +178,7 @@ impl Field {
         }
         let at = place(ui, cursor);
         if cursor < count || count >= self.max {
-            ui.rect(at, y - 1.0, 1.0, BAR_HEIGHT, rgb(CURSOR), 0.0);
+            ui.rect(at, y - 1.0, 1.0, BAR_HEIGHT, rgb(color), 0.0);
         } else {
             label(ui, at, y, "_", color, true);
         }
