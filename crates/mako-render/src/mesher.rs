@@ -164,18 +164,21 @@ struct Cells<'a> {
 }
 
 impl Cells<'_> {
+    /// A cell's light and whether it shades the corners beside it. Leaves do, Fancy or Fast
+    /// (real 1.8.9 frames with smooth lighting max, run 51073332905).
     fn cell(&self, i: usize) -> (u8, bool) {
         let flags = self.flags[usize::from(self.padded[i].0)];
         let own = self.light[i];
+        let shades = flags & (FLAG_OCCLUDES | FLAG_LEAVES) != 0;
         if flags & FLAG_NEIGHBOUR_LIGHT == 0 {
-            return (own, flags & FLAG_OCCLUDES != 0);
+            return (own, shades);
         }
         let light = FACE_OFFSETS.iter().fold(own, |best, offset| {
             self.light
                 .get(i.wrapping_add_signed(*offset))
                 .map_or(best, |l| max_light(best, *l))
         });
-        (light, flags & FLAG_OCCLUDES != 0)
+        (light, shades)
     }
 
     fn cell_light(&self, i: usize) -> u8 {
