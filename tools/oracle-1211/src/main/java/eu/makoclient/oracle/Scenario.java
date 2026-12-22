@@ -118,6 +118,9 @@ final class Scenario {
 	/** The FOV Effects option, 1 unless the scenario says otherwise. */
 	@SerializedName("fov_effects")
 	Double fovEffects;
+	/** The Glint Speed option, 0.5 unless the scenario says otherwise. */
+	@SerializedName("glint_speed")
+	Double glintSpeed;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
