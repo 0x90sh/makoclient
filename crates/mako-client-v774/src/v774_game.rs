@@ -4981,10 +4981,10 @@ impl Game {
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
                     .unwrap_or(own_default_uuid);
-                let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
-                let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
-                    f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
-                });
+                // The same lightmap as the entities', so the hand is dim at night.
+                let (brightness, tint) =
+                    self.entities
+                        .light_at(&self.world, self.local.eye().as_vec3(), 0.0);
                 let frame = self.local.hand_frame();
                 let off = self.local.off_hand_frame();
                 let name = |slot: &Slot| {
@@ -5018,6 +5018,7 @@ impl Game {
                         self.local.game_mode() == 3,
                     ),
                     brightness,
+                    tint,
                     yaw: self.local.yaw(),
                     pitch: self.local.pitch(),
                     bobbing,
