@@ -2097,6 +2097,27 @@ thread_local! {
     static BUTTON_SPRITES: std::cell::Cell<Option<ButtonSprites>> = const { std::cell::Cell::new(None) };
 }
 
+thread_local! {
+    /// The enabled buttons of the last drawn frame: what a left click sounds on.
+    static BUTTONS: std::cell::RefCell<Vec<Rect>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Forgets the buttons of the last frame; the game calls it before it draws one.
+pub fn begin_buttons() {
+    BUTTONS.with(|buttons| buttons.borrow_mut().clear());
+}
+
+/// Whether an enabled button was drawn under `point`.
+pub fn button_at(point: (f32, f32)) -> bool {
+    BUTTONS.with(|buttons| buttons.borrow().iter().any(|rect| rect.contains(point)))
+}
+
+fn note_button(rect: Rect, enabled: bool) {
+    if enabled {
+        BUTTONS.with(|buttons| buttons.borrow_mut().push(rect));
+    }
+}
+
 /// Atlas places of the widget sprites of the jar.
 #[derive(Debug, Clone, Copy)]
 pub struct ButtonSprites {
@@ -2256,6 +2277,7 @@ pub fn draw_button_centred_up(
     hover: bool,
     color: u32,
 ) {
+    note_button(rect, enabled);
     draw_frame(ui, rect, hover, enabled);
     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
     let odd = (rect.w - width).floor() % 2.0 != 0.0;
@@ -2268,6 +2290,7 @@ pub fn draw_button_centred_up(
 }
 
 pub fn draw_button(ui: &mut Ui, rect: Rect, label: &str, enabled: bool, hover: bool, color: u32) {
+    note_button(rect, enabled);
     draw_frame(ui, rect, hover, enabled);
     draw_label(ui, rect, label, hover, enabled, color);
 }
@@ -2357,6 +2380,19 @@ mod tests {
             }
         }
         panic!("{wanted:?} is not on {:?}", screen.page);
+    }
+
+    #[test]
+    fn only_enabled_buttons_of_the_last_frame_click() {
+        let rect = Rect::new(10.0, 10.0, 100.0, 20.0);
+        begin_buttons();
+        note_button(rect, false);
+        assert!(!button_at((20.0, 20.0)));
+        note_button(rect, true);
+        assert!(button_at((20.0, 20.0)));
+        assert!(!button_at((200.0, 20.0)));
+        begin_buttons();
+        assert!(!button_at((20.0, 20.0)));
     }
 
     #[test]
