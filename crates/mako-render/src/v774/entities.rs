@@ -707,6 +707,11 @@ impl EntitiesV774 {
             .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
         self.glint
             .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
+        log::info!(
+            "TEMP glint {} drawn {}",
+            mesh.glint_indices.len(),
+            self.glint.index_count
+        );
     }
 
     /// Prepares the first-person hand. Its vertices are in view space, so
