@@ -444,7 +444,7 @@ impl Opt {
                     .iter()
                     .position(|mode| Some(mode) == options.fullscreen_resolution.as_ref())
                     .map_or(0, |index| index + 1);
-                (!modes.is_empty()).then(|| at as f32 / modes.len() as f32)
+                Some(at as f32 / modes.len().max(1) as f32)
             }),
             Self::Gamma => shared(Slider::Gamma, options.gamma),
             Self::Mipmap => Some(mako_client_base::v774_settings::int_position(
@@ -896,29 +896,23 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
         }
         Opt::Fullscreen => on_off(out, lang, name, options.fullscreen),
         Opt::FullscreenResolution => {
-            let value = if VIDEO_MODES.with(|modes| modes.borrow().is_empty()) {
-                tr(
-                    lang,
-                    "options.fullscreen.unavailable",
-                    "Setting unavailable",
-                )
-                .to_string()
-            } else {
-                match options
-                    .fullscreen_resolution
-                    .as_deref()
-                    .and_then(mode_parts)
-                {
-                    Some([width, height, hz, bits]) => {
-                        let template = tr(lang, "options.fullscreen.entry", "%sx%s@%s (%sbit)");
-                        [width, height, hz, bits]
-                            .iter()
-                            .fold(template.to_string(), |text, part| {
-                                text.replacen("%s", part, 1)
-                            })
-                    }
-                    None => tr(lang, "options.fullscreen.current", "Current").to_string(),
+            // With no list of modes the real client still says "Current" (its video screen
+            // under Xvfb, run 50933868321).
+            let value = match options
+                .fullscreen_resolution
+                .as_deref()
+                .and_then(mode_parts)
+                .filter(|_| VIDEO_MODES.with(|modes| !modes.borrow().is_empty()))
+            {
+                Some([width, height, hz, bits]) => {
+                    let template = tr(lang, "options.fullscreen.entry", "%sx%s@%s (%sbit)");
+                    [width, height, hz, bits]
+                        .iter()
+                        .fold(template.to_string(), |text, part| {
+                            text.replacen("%s", part, 1)
+                        })
                 }
+                None => tr(lang, "options.fullscreen.current", "Current").to_string(),
             };
             generic(out, lang, name, &value);
         }
@@ -2567,7 +2561,7 @@ mod tests {
         opt.set_slider(&mut options, 0.0);
         assert_eq!(options.fullscreen_resolution, None);
         set_video_modes(Vec::new());
-        assert_eq!(opt.slider(&options), None);
+        assert_eq!(opt.slider(&options), Some(0.0));
     }
 
     #[test]
