@@ -3,7 +3,7 @@
 //! the held-item baker and kept in one cell of a small ring of texture cells.
 
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HELD_ATLAS, HeldSprite, Image};
+use mako_assets::{HELD_ATLAS, HeldSprite, Image, ItemDisplay};
 use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
@@ -13,8 +13,8 @@ use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
-use super::held_item_slot;
 use super::projectiles::thrown_item;
+use super::{glint_slot, held_item_slot};
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
 /// The entity metadata index of an item entity's stack.
@@ -287,10 +287,12 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        // A glint drawn next must not cover the item before this one.
+        self.quads.clear();
         let Some(Some(sprite)) = self.baked.get(name) else {
             return;
         };
-        let matrix = pose * context_matrix(&sprite.model, context);
+        let matrix = pose * context_matrix(sprite, context);
         self.draw_sprite(name, matrix, brightness, mesh);
     }
 
@@ -351,6 +353,7 @@ impl DroppedItems {
         arm: Mat4,
         left: bool,
         brightness: f32,
+        glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
@@ -367,6 +370,9 @@ impl DroppedItems {
             &mut self.quads,
         );
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        if glint {
+            self.draw_glint(mesh);
+        }
     }
 
     /// The skull a baked item draws, if it is a skull: its kind and its sprite.
@@ -467,11 +473,11 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        self.quads.clear();
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
         };
-        self.quads.clear();
         held_quads(
             matrix,
             &sprite.model,
@@ -480,6 +486,11 @@ impl DroppedItems {
             &mut self.quads,
         );
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+    }
+
+    /// The enchantment glint over what was drawn last.
+    pub fn draw_glint(&self, mesh: &mut EntityMeshV774) {
+        mesh.push_item_glint(&self.quads, [HELD_ATLAS; 2], glint_slot());
     }
 
     /// Draws one item entity at `position` (camera-relative feet). Items
@@ -492,12 +503,12 @@ impl DroppedItems {
             age,
             brightness,
         } = *look;
+        self.quads.clear();
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
         };
         let phase = phase_of(uuid);
-        self.quads.clear();
         let n = copies(count);
         let shifts = copy_offsets(n);
         for shift in shifts.iter().take(n) {
@@ -515,11 +526,13 @@ impl DroppedItems {
 }
 
 /// Where a held item sits against the arm matrix `arm`: out in front of the hand with the
-/// model's third person display.
+/// model's third person display. A left hand mirrors the model's left-hand entry, or the right
+/// one's when it has none: the shield, the bow and every tool have their own.
 fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
     let side = if left { -1.0 } else { 1.0 };
     let mut display = sprite.model.third_person;
     if left {
+        display = sprite.contexts.third_person_left.unwrap_or(display);
         display.translation[0] = -display.translation[0];
         display.rotation[1] = -display.rotation[1];
         display.rotation[2] = -display.rotation[2];
@@ -534,31 +547,43 @@ fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
 /// contexts use the model's own display entries; the others the defaults of the `generated` item
 /// parent (flat items) or the `block` parent (cubes). The result takes the model's 0..1 space to
 /// one centred on the origin.
-fn context_matrix(model: &mako_assets::HeldModel, context: u8) -> Mat4 {
-    let centre = Mat4::from_translation(Vec3::splat(-0.5));
-    let part = |rotation: [f32; 3], translation: [f32; 3], scale: f32| {
-        display_matrix(&mako_assets::ItemDisplay {
-            rotation,
-            translation: translation.map(|v| v / 16.0),
-            scale: [scale; 3],
-        })
+fn context_matrix(sprite: &HeldSprite, context: u8) -> Mat4 {
+    let model = &sprite.model;
+    let contexts = &sprite.contexts;
+    // A left hand mirrors the display it uses.
+    let left = |display: &ItemDisplay| {
+        let mut mirrored = *display;
+        mirrored.translation[0] = -mirrored.translation[0];
+        mirrored.rotation[1] = -mirrored.rotation[1];
+        mirrored.rotation[2] = -mirrored.rotation[2];
+        display_matrix(&mirrored)
     };
-    match (context, model.block) {
-        (1 | 2, _) => display_matrix(&model.third_person),
-        (3 | 4, _) => display_matrix(&model.first_person),
-        (5, false) => part([0.0, 180.0, 0.0], [0.0, 13.0, 7.0], 1.0),
-        (6, true) => part([30.0, 225.0, 0.0], [0.0; 3], 0.625),
-        (7, false) => part([0.0; 3], [0.0, 2.0, 0.0], 0.5),
-        (7, true) => part([0.0; 3], [0.0, 3.0, 0.0], 0.25),
-        (8, false) => part([0.0, 180.0, 0.0], [0.0; 3], 1.0),
-        (8, true) => part([0.0; 3], [0.0; 3], 0.5),
-        _ => centre,
+    match context {
+        1 => left(
+            contexts
+                .third_person_left
+                .as_ref()
+                .unwrap_or(&model.third_person),
+        ),
+        2 => display_matrix(&model.third_person),
+        3 => left(
+            sprite
+                .first_person_left
+                .as_ref()
+                .unwrap_or(&model.first_person),
+        ),
+        4 => display_matrix(&model.first_person),
+        5 => display_matrix(&model.head),
+        6 => display_matrix(&contexts.gui),
+        7 => display_matrix(&contexts.ground),
+        8 => display_matrix(&contexts.fixed),
+        _ => Mat4::from_translation(Vec3::splat(-0.5)),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use mako_assets::{HeldModel, HeldQuad, ItemDisplay};
+    use mako_assets::{HeldModel, HeldQuad};
 
     use super::*;
 
@@ -584,6 +609,7 @@ mod tests {
             },
             special: None,
             first_person_left: None,
+            contexts: Box::default(),
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -608,7 +634,7 @@ mod tests {
         let mut items = DroppedItems::default();
         items.ensure("minecraft:stick", &mut |_| Some(sprite(false)));
         let mut mesh = EntityMeshV774::default();
-        items.draw_held("minecraft:stick", mats[arm], left, 1.0, &mut mesh);
+        items.draw_held("minecraft:stick", mats[arm], left, 1.0, false, &mut mesh);
         assert!(!items.quads.is_empty());
         let corners: Vec<Vec3> = items.quads.iter().flat_map(|q| q.corners).collect();
         corners.iter().sum::<Vec3>() / corners.len() as f32
@@ -624,6 +650,24 @@ mod tests {
         let left = held_centre(true, [false, true]);
         assert!(left.x > 0.15 && left.x < 0.7, "{left}");
         assert!((left.y - right.y).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_shield_hangs_as_high_in_the_left_hand_as_in_the_right() {
+        let display = |pixels: [f32; 3]| ItemDisplay {
+            rotation: [0.0, 90.0, 0.0],
+            translation: pixels.map(|v| v / 16.0),
+            scale: [1.0; 3],
+        };
+        // The entries of the game's `item/shield` model.
+        let mut shield = sprite(true);
+        shield.model.third_person = display([10.0, 6.0, -4.0]);
+        shield.contexts.third_person_left = Some(display([10.0, 6.0, 12.0]));
+        let at = |left| held_matrix(&shield, Mat4::IDENTITY, left).transform_point3(Vec3::ZERO);
+        let (left, right) = (at(true), at(false));
+        assert!((left.y - right.y).abs() < 1e-5, "{left} {right}");
+        assert!((left.z - right.z).abs() < 1e-5, "{left} {right}");
+        assert!((left.x + right.x).abs() < 1e-5, "{left} {right}");
     }
 
     #[test]
@@ -749,5 +793,18 @@ mod tests {
         assert_eq!(mesh.quad_count(), 1);
         items.draw("minecraft:stone", &look(40), &mut mesh);
         assert_eq!(mesh.quad_count(), 1 + 4);
+    }
+
+    #[test]
+    fn the_glint_is_not_drawn_over_an_earlier_item_when_nothing_was_drawn() {
+        let mut items = DroppedItems::default();
+        let mut mesh = EntityMeshV774::default();
+        items.frame = 1;
+        items.ensure("minecraft:stone", &mut |_| Some(sprite(true)));
+        items.draw_display_item("minecraft:stone", 7, Mat4::IDENTITY, 1.0, &mut mesh);
+        items.draw_display_item("minecraft:apple", 7, Mat4::IDENTITY, 1.0, &mut mesh);
+        let before = mesh.quad_count();
+        items.draw_glint(&mut mesh);
+        assert_eq!(mesh.quad_count(), before);
     }
 }

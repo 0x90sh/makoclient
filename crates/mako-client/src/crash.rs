@@ -57,6 +57,7 @@ fn device_lost(message: &str) {
     if let Some(dir) = config_dir().map(|dir| dir.join(DIR)) {
         capture(&dir, message, "graphics device");
     }
+    crate::gpu_recovery::device_lost();
     std::process::exit(DEVICE_LOST_EXIT);
 }
 
