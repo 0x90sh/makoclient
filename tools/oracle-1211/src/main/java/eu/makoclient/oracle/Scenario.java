@@ -267,6 +267,12 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
+		@SerializedName("client_waypoint")
+		List<String> clientWaypoint = new ArrayList<>();
+		/** Set Experience packet bodies (hex), handled the same way. */
+		@SerializedName("client_experience")
+		List<String> clientExperience = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
