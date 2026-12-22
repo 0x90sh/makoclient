@@ -63,12 +63,15 @@ pub(crate) fn parse_block(line: &'static str) -> Option<(&'static str, Block)> {
 
 impl Block {
     /// The number of the state whose properties `property` answers.
-    pub(crate) fn value<'a>(
-    table: &Table,
-    short_name: &str,
-    property: impl Fn(&str) -> Option<&'a str>,
-) -> Option<u32> {
-    table.blocks.get(short_name)?.value(property)
+    pub(crate) fn value<'a>(&self, property: impl Fn(&str) -> Option<&'a str>) -> Option<u32> {
+        let mut index = 0;
+        for (key, values) in &self.properties {
+            let value = property(key);
+            let at = value.and_then(|value| values.iter().position(|v| *v == value));
+            index = index * values.len() + at.unwrap_or(0);
+        }
+        self.values.get(index).copied()
+    }
 }
 
 fn table() -> &'static Table {
@@ -88,14 +91,7 @@ fn value<'a>(
     short_name: &str,
     property: impl Fn(&str) -> Option<&'a str>,
 ) -> Option<u32> {
-    let block = table.blocks.get(short_name)?;
-    let mut index = 0;
-    for (key, values) in &block.properties {
-        let value = property(key);
-        let at = value.and_then(|value| values.iter().position(|v| *v == value));
-        index = index * values.len() + at.unwrap_or(0);
-    }
-    block.shapes.get(index).copied()
+    table.blocks.get(short_name)?.value(property)
 }
 
 fn sturdy_table() -> &'static Table {

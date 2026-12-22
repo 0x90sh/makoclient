@@ -21,6 +21,7 @@ pub mod vehicle;
 
 pub use aabb::Aabb;
 pub use attributes::{Abilities, PlayerAttributes, PlayerEffects};
+pub use clicks::{Click, click, click_on};
 pub use collision::{
     BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,
     StairCorner, StairShape, WithEntityBoxes, WorldCollider, classify_block, collide_swept,
@@ -41,7 +42,6 @@ pub use item_use::{
 };
 pub use math::view_vector;
 pub use mount::{JumpCharge, Mount, MountKind, MountStats, RiderKeys, default_stats, rider_keys};
-pub use clicks::{Click, click, click_on};
 pub use placement::{placement_supported, slab_merge_target, snow_layer_target_override};
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,

@@ -87,5 +87,9 @@ pub fn click_on<'a>(
     let table = table();
     let map = table.blocks.get(short_name)?.value(property)?;
     let item = item.map_or("-", |item| item.strip_prefix("minecraft:").unwrap_or(item));
-    table.maps.get(map as usize)?.get(table.items.get(item)?).copied()
+    table
+        .maps
+        .get(map as usize)?
+        .get(table.items.get(item)?)
+        .copied()
 }
