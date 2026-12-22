@@ -574,6 +574,11 @@ final class Scenario {
 		Float pitch;
 		double[] velocity;
 		Integer slot;
+		/** Presses these hotbar keys (1 to 9) on the first tick of this step, in order. */
+		int[] hotbar_keys;
+		/** Presses the drop (Q) or swap hands (F) key on the first tick of this step. */
+		boolean drop_key;
+		boolean swap_key;
 		Integer input;
 		/**
 		 * Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this
@@ -590,6 +595,7 @@ final class Scenario {
 		boolean chat;
 		@SerializedName("screenshot_key")
 		boolean screenshotKey;
+		double[] scroll;
 		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
 		double[] mouse;
 	}

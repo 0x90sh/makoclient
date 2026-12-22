@@ -2945,6 +2945,9 @@ impl Shots {
                         mako_protocol::v774::play::clientbound::PlayPacket::RecipeBookAdd(add) => {
                             Some(PlayEvent::RecipeBookAdd(add))
                         }
+                        mako_protocol::v774::play::clientbound::PlayPacket::Commands(commands) => {
+                            Some(PlayEvent::Commands(commands))
+                        }
                         _ => None,
                     }
                 })

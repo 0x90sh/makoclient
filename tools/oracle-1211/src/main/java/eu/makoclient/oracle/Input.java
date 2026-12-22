@@ -17,6 +17,9 @@ final class Input {
 	final Float pitch;
 	final double[] velocity;
 	final Integer slot;
+	final int[] hotbarKeys;
+	final boolean drop;
+	final boolean swap;
 	final int f5;
 	/** F1: flips whether the HUD is hidden. */
 	final boolean f1;
@@ -24,6 +27,8 @@ final class Input {
 	final boolean chat;
 	/** F2 goes down on this tick, through the keyboard handler, so it also reaches an open screen. */
 	final boolean screenshotKey;
+	/** Wheel turns of this tick, as the window reports them, before the tick runs. */
+	final double[] scroll;
 	/** The mouse moved this far (window pixels) on this tick, or null. */
 	final double[] mouse;
 
@@ -56,11 +61,15 @@ final class Input {
 		f1 = first && step.f1;
 		tab = step.tab;
 		chat = step.chat;
+		drop = first && step.drop_key;
+		swap = first && step.swap_key;
 		screenshotKey = first && step.screenshotKey;
+		scroll = first ? step.scroll : null;
 		mouse = first ? step.mouse : null;
 		yaw = step.yaw;
 		pitch = step.pitch;
 		velocity = first ? step.velocity : null;
 		slot = first ? step.slot : null;
+		hotbarKeys = first && step.hotbar_keys != null ? step.hotbar_keys : new int[0];
 	}
 }

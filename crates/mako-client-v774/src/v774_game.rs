@@ -908,6 +908,9 @@ pub struct Game {
     seen_mode: Option<i8>,
     previous_mode: Option<i8>,
     switcher: Switcher,
+    hotbar_wheel: crate::v774_controls::HotbarWheel,
+    /// The player list generation the chat has the names of.
+    chat_players: u64,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1225,6 +1228,8 @@ impl Game {
             seen_mode: None,
             previous_mode: None,
             switcher: Switcher::default(),
+            hotbar_wheel: Default::default(),
+            chat_players: 0,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -3408,6 +3413,9 @@ impl Game {
             PlayEvent::TitleTimes(p) => self.titles.set_times(&p),
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
+            PlayEvent::Commands(commands) => {
+                self.chat.set_commands(commands.nodes, commands.root);
+            }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
@@ -4601,6 +4609,22 @@ impl Game {
         }
     }
 
+    /// Keeps the chat's player names current and sends what its input line asks the server.
+    fn serve_chat_suggestions(&mut self) {
+        let generation = self.world.players.generation();
+        if self.chat_players != generation {
+            self.chat_players = generation;
+            let names = self.world.players.names().map(str::to_string).collect();
+            self.chat.set_players(names);
+        }
+        if let Some(send) = self.chat.take_request()
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
+        }
+    }
+
     /// The chunk at `at` is in and the 16 block section around it has no blocks.
     fn in_loaded_air(&self, at: [f64; 3]) -> bool {
         let [x, y, z] = at.map(|v| v.floor() as i32);
@@ -4754,6 +4778,7 @@ impl Game {
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
         self.update_loading(now);
+        self.serve_chat_suggestions();
         if self.freecam {
             let speed = if self.controls.fast() {
                 FLY_SPEED * FAST_FLY_FACTOR
@@ -8866,7 +8891,7 @@ impl Game {
                 self.set_grab(false);
             }
             Action::Hotbar(slot) if !self.freecam => {
-                self.local.select_slot(i16::from(slot), &mut self.outgoing);
+                self.local.select_slot(i16::from(slot));
             }
             Action::Screenshot => self.screenshot_pending = true,
             Action::Fullscreen => {
@@ -8895,6 +8920,7 @@ impl Game {
     }
 
     fn drop_item(&mut self, whole_stack: bool) {
+        self.send_owed_slot();
         let packet = PlayerAction {
             status: if whole_stack {
                 ACTION_DROP_STACK
@@ -8908,7 +8934,15 @@ impl Game {
         self.send(&packet, "drop item");
     }
 
+    /// A wheel change the next tick would tell goes before an action sent right away.
+    fn send_owed_slot(&mut self) {
+        if let Some(packet) = self.local.owed_slot() {
+            self.send(&packet, "held slot");
+        }
+    }
+
     fn swap_hands(&mut self) {
+        self.send_owed_slot();
         let packet = PlayerAction {
             status: ACTION_SWAP_HANDS,
             location: BlockPos { x: 0, y: 0, z: 0 },
@@ -8924,7 +8958,7 @@ impl Game {
         }
         // Wheel down moves right, like vanilla.
         let slot = (i32::from(self.local.selected_slot()) - notches).rem_euclid(9);
-        self.local.select_slot(slot as i16, &mut self.outgoing);
+        self.local.scroll_slot(slot as i16);
     }
 
     fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {
@@ -9142,7 +9176,6 @@ impl ApplicationHandler for Game {
                     crate::smooth_scroll::wheel_lines(delta),
                     self.options.modern.get(Setting::ScrollSensitivity),
                     self.options.modern.on(Setting::DiscreteScroll),
-                    self.playing(),
                 );
                 let notches = crate::wheel::wheel_notches(MouseScrollDelta::LineDelta(0.0, amount));
                 if self.chat.is_open() {
@@ -9178,6 +9211,11 @@ impl ApplicationHandler for Game {
                         .zoom
                         .scroll(crate::smooth_scroll::wheel_lines(delta))
                 {
+                    let notches = self.hotbar_wheel.turn(
+                        crate::smooth_scroll::wheel_lines(delta),
+                        self.options.modern.get(Setting::ScrollSensitivity),
+                        self.options.modern.on(Setting::DiscreteScroll),
+                    );
                     self.scroll_hotbar(notches);
                 }
             }
@@ -9809,7 +9847,7 @@ mod held_slot_tests {
             inventory.player_slots[hotbar_menu(slot)] = stack(i32::from(slot) + 1);
         }
         let mut local = LocalPlayer::new();
-        local.select_slot(4, &mut Vec::new());
+        local.select_slot(4);
         assert_eq!(held_stack(&inventory, &local).item_id, 5);
         local.apply_held_slot(7);
         assert_eq!(held_stack(&inventory, &local).item_id, 8);
