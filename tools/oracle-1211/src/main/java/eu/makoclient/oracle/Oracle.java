@@ -555,10 +555,35 @@ public final class Oracle {
 	private final java.util.List<net.minecraft.world.entity.player.PlayerModelPart> hiddenParts = new ArrayList<>();
 	private String savedLanguage;
 
+	private final Map<net.minecraft.client.KeyMapping, String> savedBinds = new LinkedHashMap<>();
+
+	private void bind(net.minecraft.client.KeyMapping mapping, String input) {
+		mapping.setKey(com.mojang.blaze3d.platform.InputConstants.getKey(input));
+	}
+
+	private void applyBinds(Minecraft mc, Scenario target) {
+		for (Map.Entry<String, String> entry : target.binds.entrySet()) {
+			net.minecraft.client.KeyMapping found = null;
+			for (net.minecraft.client.KeyMapping mapping : mc.options.keyMappings) {
+				if (mapping.getName().equals(entry.getKey())) {
+					found = mapping;
+				}
+			}
+			if (found == null) {
+				throw new IllegalStateException("no key binding named " + entry.getKey());
+			}
+			savedBinds.putIfAbsent(found, found.saveString());
+			bind(found, entry.getValue());
+			log("bind " + entry.getKey() + " = " + entry.getValue());
+		}
+		net.minecraft.client.KeyMapping.resetMapping();
+	}
+
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void applyOptions(Minecraft mc, Scenario target) {
 		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
 				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
+		applyBinds(mc, target);
 		for (Map.Entry<String, Double> entry : target.options.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -628,6 +653,9 @@ public final class Oracle {
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void restoreOptions(Minecraft mc) {
+		savedBinds.forEach(this::bind);
+		savedBinds.clear();
+		net.minecraft.client.KeyMapping.resetMapping();
 		for (Map.Entry<String, Object> entry : savedOptions.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -661,6 +689,9 @@ public final class Oracle {
 		if (scenario.entityUseProbe) {
 			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
 			writeExtra("block-probe.json", BlockProbe.run(mc));
+		}
+		if (scenario.blockUseProbe) {
+			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
 		}
 		removeTargets(mc);
 		removeMount(mc);
@@ -1251,6 +1282,40 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
+			}
+			if (event.levelEvent != null) {
+				Scenario.LevelEventSpec spec = event.levelEvent;
+				server.execute(() -> {
+					var pos = new net.minecraft.core.BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]);
+					if (spec.global) {
+						server.overworld().globalLevelEvent(spec.type, pos, spec.data);
+					} else {
+						server.overworld().levelEvent(null, spec.type, pos, spec.data);
+					}
+				});
+			}
+			if (event.sendParticles != null) {
+				Scenario.ParticleSpec spec = event.sendParticles;
+				server.execute(() -> {
+					var type = (net.minecraft.core.particles.SimpleParticleType) BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(spec.type));
+					server.overworld().sendParticles(type, spec.force, spec.always, spec.pos[0], spec.pos[1], spec.pos[2],
+							spec.count, spec.spread[0], spec.spread[1], spec.spread[2], spec.speed);
+				});
+			}
+			if (event.entityEvent != null) {
+				Scenario.EntityEventSpec spec = event.entityEvent;
+				server.execute(() -> {
+					var level = server.overworld();
+					if (spec.tag == null) {
+						level.broadcastEntityEvent(server.getPlayerList().getPlayers().get(0), (byte) spec.status);
+						return;
+					}
+					for (var entity : level.getAllEntities()) {
+						if (entity.getTags().contains(spec.tag)) {
+							level.broadcastEntityEvent(entity, (byte) spec.status);
+						}
+					}
+				});
 			}
 			if (event.awardStats != null) {
 				List<Scenario.StatAward> awards = event.awardStats;
@@ -3587,7 +3652,12 @@ public final class Oracle {
 						}
 						if (type == int.class || type == float.class || type == double.class || type == boolean.class
 								|| type == long.class) {
-							entry.putIfAbsent(field.getName(), field.get(particle));
+							Object value = field.get(particle);
+							// Gson refuses NaN and the infinities, which some particles hold.
+							if (!(value instanceof Double d && !Double.isFinite(d))
+									&& !(value instanceof Float f && !Float.isFinite(f))) {
+								entry.putIfAbsent(field.getName(), value);
+							}
 						} else if (type.getSimpleName().equals("TextureAtlasSprite") && field.get(particle) != null) {
 							Object sprite = field.get(particle);
 							Object contents = sprite.getClass().getMethod("contents").invoke(sprite);
