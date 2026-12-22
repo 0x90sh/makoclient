@@ -5603,9 +5603,7 @@ mod tests {
     fn a_spectator_keeps_its_hotbar_slot() {
         let mut local = LocalPlayer::new();
         local.game_mode = GAME_MODE_SPECTATOR;
-        let mut out = Vec::new();
         local.select_slot(3);
         assert_eq!(local.selected_slot(), 0);
-        assert!(out.is_empty());
     }
 }
