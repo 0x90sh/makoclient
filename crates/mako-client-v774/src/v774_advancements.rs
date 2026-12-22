@@ -470,7 +470,10 @@ impl Advancements {
             }
             let (x, y) = origin_of(d);
             min = (min.0.min(x), min.1.min(y));
-            max = (max.0.max(x + GRID_X as i32), max.1.max(y + GRID_Y as i32));
+            max = (
+                max.0.max(x.saturating_add(GRID_X as i32)),
+                max.1.max(y.saturating_add(GRID_Y as i32)),
+            );
         }
         if min.0 > max.0 {
             ((0, 0), (0, 0))
@@ -1320,6 +1323,38 @@ mod tests {
         a.release();
         a.wheel(3);
         assert_eq!(a.scroll_of(0), (-102.0, 43.0));
+    }
+
+    #[test]
+    fn nodes_far_outside_any_tree_open_draw_and_scroll() {
+        let mut a = Advancements::default();
+        let mut added = vec![adv("r", None, &[&["c"]], false)];
+        for (i, at) in [1e30, -1e30, f32::NAN].into_iter().enumerate() {
+            let mut node = adv(&format!("n{i}"), Some("r"), &[&["c"]], false);
+            let display = node.display.as_mut().expect("display");
+            (display.x, display.y) = (at, at);
+            added.push(node);
+        }
+        a.update(&pkt(added, vec![], false), &Lang::new());
+        a.open(false);
+        let mut ui = Ui::new();
+        let textures = ContainerTextures::empty();
+        for cursor in [(214.0, 124.0), (0.0, 0.0)] {
+            ui.begin(854, 480, 2.0);
+            a.draw(&mut ui, cursor, &Lang::new(), &textures);
+        }
+        a.press(MouseButton::Left, (200.0, 100.0));
+        a.drag((200.0, 100.0));
+        a.drag((900.0, 900.0));
+        a.cursor_icon((900.0, 900.0));
+        a.drag((-900.0, -900.0));
+        a.release();
+        a.wheel(3);
+        a.wheel(-3);
+        ui.begin(854, 480, 2.0);
+        a.draw(&mut ui, (214.0, 124.0), &Lang::new(), &textures);
+        let (x, y) = a.scroll_of(0);
+        assert!(x.is_finite() && y.is_finite());
     }
 
     #[test]
