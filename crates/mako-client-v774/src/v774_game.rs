@@ -4885,6 +4885,7 @@ impl Game {
             // Clouds move with the world's age, which a shot takes from the real client's run.
             gfx.renderer
                 .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
+            #[cfg(feature = "dev")]
             if self.shots.is_some() {
                 gfx.renderer
                     .set_cloud_layer(Some(crate::v774_shots::harness_cloud_layer()));
