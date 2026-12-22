@@ -10,9 +10,9 @@ use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
     InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
     MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
-    UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
-    classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
+    UseAction, UseContext, UseKey, Viewer, WithEntityBoxes, WorldCollider, attack_knocks_back,
+    classify_block, entity_hit_point, held_item_key, movement_flags, passenger_attachment,
+    pick_entity, placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
     snow_layer_target_override, turn_with_boat, vehicle, view_vector,
 };
 use mako_protocol::v774::PlaySender;
@@ -175,6 +175,8 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network id of `minecraft:max_health`.
+    max_health_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
     /// mounts the player steers move with.
     mount_attributes: [Option<i32>; 4],
@@ -286,6 +288,10 @@ impl DigData {
             let id = i32::try_from(id).ok()?;
             (attributes.name(id)? == "minecraft:scale").then_some(id)
         });
+        let max_health_attribute = (0..attributes.len()).find_map(|id| {
+            let id = i32::try_from(id).ok()?;
+            (attributes.name(id)? == "minecraft:max_health").then_some(id)
+        });
         let find = |wanted: &str| {
             (0..attributes.len()).find_map(|id| {
                 let id = i32::try_from(id).ok()?;
@@ -305,6 +311,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            max_health_attribute,
             mount_attributes,
             effects,
             gliders,
@@ -420,6 +427,8 @@ const KEEP_METADATA: u8 = 0x02;
 
 pub struct LocalPlayer {
     entity_id: i32,
+    /// The player's own uuid, which tamed animals name as their owner.
+    uuid: u128,
     player: Player,
     previous: [f64; 3],
     positioned: bool,
@@ -1010,6 +1019,7 @@ impl LocalPlayer {
     pub fn new() -> Self {
         Self {
             entity_id: -1,
+            uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
@@ -2081,6 +2091,10 @@ impl LocalPlayer {
         self.dig_data.scale_attribute
     }
 
+    pub fn set_uuid(&mut self, uuid: u128) {
+        self.uuid = uuid;
+    }
+
     pub fn release_attack(&mut self, out: &mut Vec<Outgoing>) {
         if self.dead {
             return;
@@ -2513,12 +2527,23 @@ impl LocalPlayer {
             has_ammo: self.has_arrows(world),
             wet: self.is_wet(),
         };
+        let viewer = Viewer {
+            entity_id: self.entity_id,
+            uuid: self.uuid,
+            sneaking: self.player.crouching,
+            creative: self.player.abilities.instabuild,
+        };
         let target_state = world.dig_world().and_then(|view| {
             let entity = view.world.entities.get(target)?;
             let name = view.world.registries.entity_type_name(entity.kind)?;
+            let max_health = self
+                .dig_data
+                .max_health_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map(|attribute| attribute.value() as f32);
             Some((
                 name,
-                EntityUseState::from_entity(name, entity, self.player.crouching, false),
+                EntityUseState::from_entity(name, entity, max_health, viewer),
             ))
         });
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
@@ -2535,26 +2560,17 @@ impl LocalPlayer {
                 )
             };
             let held_slot = if offhand { &self.offhand } else { &self.held };
-            let held_slot_item = if stack_empty {
-                None
-            } else {
-                world
-                    .dig_world()
-                    .and_then(|view| view.world.registries.item_name(held_slot.item_id))
-                    .and_then(mako_physics_v774::entity_use_item)
-            };
+            let held_name = (!stack_empty)
+                .then(|| {
+                    world
+                        .dig_world()
+                        .and_then(|view| view.world.registries.item_name(held_slot.item_id))
+                })
+                .flatten();
+            let item = held_item_key(held_name, held_slot, offhand);
             let kind = target_state
                 .as_ref()
-                .map(|(name, state)| {
-                    EntityUse::of_state(
-                        name,
-                        EntityUseState {
-                            held_item: !stack_empty,
-                            item: held_slot_item,
-                            ..*state
-                        },
-                    )
-                })
+                .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
             let (packets, consumed) =
                 self.interactor

@@ -68,7 +68,7 @@ use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded};
 use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
-use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
+use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Places, Situation};
 use crate::v774_overlay;
 use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
@@ -151,6 +151,7 @@ pub enum NetMessage {
     Dimension(Dimension),
     /// The dimension type's `ultrawarm` flag, sent before the Join Game or Respawn it belongs to.
     Ultrawarm(bool),
+    DimensionType(i32),
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
     Closed(String),
@@ -193,6 +194,8 @@ pub struct Net {
     pub packs: ConfigPacks,
     rx: Receiver<NetMessage>,
     sender: PlaySender,
+    /// The uuid the server gave the player at login.
+    uuid: u128,
 }
 
 /// How the 1.21.11 window starts: joining a server, or the singleplayer world
@@ -685,6 +688,10 @@ fn boss_darkening(level: f32, wanted: bool, seconds: f32) -> f32 {
     }
 }
 
+fn takes_mouse(focused: bool, screens_open: impl IntoIterator<Item = bool>) -> bool {
+    focused && !screens_open.into_iter().any(|open| open)
+}
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -752,6 +759,8 @@ pub struct Game {
     chime: Chime,
     level_events: LevelEvents,
     music: Music,
+    music_places: Places,
+    dimension_type: i32,
     own_break: Option<([i32; 3], Instant)>,
     hit_ticks: u32,
     debug: DebugScreen,
@@ -1041,6 +1050,8 @@ impl Game {
             chime: Chime::default(),
             level_events: LevelEvents::new(particle_seed()),
             music: Music::new(particle_seed()),
+            music_places: Places::default(),
+            dimension_type: 0,
             own_break: None,
             hit_ticks: 0,
             debug: DebugScreen::default(),
@@ -1170,9 +1181,15 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     log::info!("connecting to {}:{}", target.host, target.port);
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
+    let uuid = play.configured().profile.uuid;
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
-    Ok(Net { packs, rx, sender })
+    Ok(Net {
+        packs,
+        rx,
+        sender,
+        uuid,
+    })
 }
 
 fn particle_seed() -> u64 {
@@ -1585,7 +1602,9 @@ pub fn spawn_network(
                 };
                 if let Some(kind) = dimension_type {
                     let ultrawarm = play.configured().dimension_ultrawarm(kind);
-                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err() {
+                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err()
+                        || tx.send(NetMessage::DimensionType(kind)).is_err()
+                    {
                         break "window closed".to_string();
                     }
                     let dimension = play
@@ -1773,7 +1792,7 @@ impl Game {
         }
         if !renderer.write_entity_v774_texture(
             entities::shadow_slot(),
-            [16, 16],
+            [entities::SHADOW_CELL; 2],
             &entities::shadow_texture(),
         ) {
             log::warn!("the ground shadow texture was rejected");
@@ -2183,6 +2202,7 @@ impl Game {
                 }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
+                Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
                     fill_entity_types(&mut self.world.registries);
@@ -2286,6 +2306,7 @@ impl Game {
                     }
                     self.containers.set_lookups(&self.world.registries);
                     self.weather.forget_biomes();
+                    self.music_places = Places::new(&self.world.registries);
                 }
                 Ok(NetMessage::ChatTypes(formats)) => self.chat.set_chat_formats(formats),
                 Ok(NetMessage::Closed(reason)) => {
@@ -2681,6 +2702,9 @@ impl Game {
             }
             PlayEvent::Passengers(p) => {
                 self.world.entities.set_passengers(&p);
+            }
+            PlayEvent::AttachEntity(p) => {
+                self.world.entities.attach(&p);
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
             PlayEvent::Attributes(p) => {
@@ -3607,6 +3631,32 @@ impl Game {
                 open.as_millis(),
                 if ready { "terrain loaded" } else { "timed out" }
             );
+            self.take_mouse_after_loading();
+        }
+    }
+
+    /// The real client holds the mouse as soon as no screen is left: a join needs no click.
+    fn take_mouse_after_loading(&mut self) {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return;
+        }
+        let focused = self.gfx.as_ref().is_some_and(|gfx| gfx.window.has_focus());
+        if takes_mouse(
+            focused,
+            [
+                self.chat.is_open(),
+                self.pause.is_open(),
+                self.inventory_open,
+                self.death.screen_open(),
+                self.server_screens.is_open(),
+                self.advancements.is_open(),
+                self.consent.is_some(),
+                self.pack_screen.is_some(),
+                self.worlds.is_some(),
+            ],
+        ) {
+            self.set_grab(true);
         }
     }
 
@@ -3988,6 +4038,9 @@ impl Game {
                     mako_audio::Category::Neutral,
                 );
             }
+            // Tamed animals name their owner by the uuid the server knows.
+            self.local
+                .set_uuid(self.net.as_ref().map_or(own_default_uuid, |net| net.uuid));
             let own_uuid = self
                 .player
                 .session
@@ -4040,9 +4093,18 @@ impl Game {
                     if let Some(model) = name.strip_prefix("model:") {
                         jar.held_model_v774(model)
                     } else if let Some(state) = name.strip_prefix("state:") {
-                        // A cart's own block, by state id: its model file is `block/<name>`.
-                        let short = self.assets.registry.short_name(state.parse().ok()?)?;
-                        jar.held_model_v774(&format!("block/{short}"))
+                        // A cart's or a block display's block, by state id.
+                        let registry = &self.assets.registry;
+                        let id = state.parse().ok()?;
+                        let short = registry.short_name(id)?;
+                        let properties: Vec<(&str, &str)> = registry
+                            .state(id)?
+                            .properties
+                            .iter()
+                            .map(|(key, value)| (key.as_ref(), value.as_ref()))
+                            .collect();
+                        jar.held_state_v774(short, &properties)
+                            .or_else(|| jar.held_model_v774(&format!("block/{short}")))
                     } else {
                         jar.held_item_v774(name)
                     }
@@ -4198,6 +4260,7 @@ impl Game {
                 let displays = DisplayScene {
                     world: &self.world,
                     camera: &self.view_cam,
+                    aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
                     dt,
                     light: &|sky, block| lighting.light(sky, block),
@@ -4884,7 +4947,12 @@ impl Game {
                 .options
                 .modern
                 .int(crate::v774_settings::Setting::MusicToast);
-            self.music.draw(ui, toast_mode, self.pause.is_open());
+            self.music.draw(
+                ui,
+                toast_mode,
+                self.pause.is_open(),
+                &self.assets.containers,
+            );
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
@@ -5031,6 +5099,11 @@ impl Game {
     /// The music rules for this frame's ticks.
     fn tick_music(&mut self, dt: f32) {
         use crate::v774_settings::Setting;
+        #[cfg(feature = "dev")]
+        if let Some(title) = self.shots.as_ref().and_then(|shots| shots.now_playing()) {
+            self.music.hold_toast(title);
+            return;
+        }
         let positioned = self.local.is_positioned() && self.worlds.is_none();
         let eye = self.local.eye();
         let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
@@ -5041,15 +5114,17 @@ impl Game {
                     dimension.min_y,
                     dimension.min_y + dimension.height as i32 - 1,
                 );
-                let id = self.world.biome(x, y, z)?;
-                self.world
-                    .registries
-                    .name("minecraft:worldgen/biome", id as i32)
+                self.world.biome(x, y, z).map(|id| id as i32)
             })
             .flatten();
+        let name = biome.and_then(|id| self.world.registries.name("minecraft:worldgen/biome", id));
+        let in_end = self.dimension_name == "minecraft:the_end";
+        let place = self
+            .music_places
+            .at(self.dimension_type, biome, name, in_end);
         let situation = Situation {
             in_world: positioned,
-            in_end: self.dimension_name == "minecraft:the_end",
+            in_end,
             creative: self.local.game_mode() == GAME_MODE_CREATIVE,
             eyes_in_water: self.local.eyes_in_water(),
             boss_music: self
@@ -5058,7 +5133,7 @@ impl Game {
                 .boss_bars
                 .iter()
                 .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
-            biome,
+            place,
         };
         let modern = &self.options.modern;
         self.music.advance(
@@ -7190,6 +7265,18 @@ mod boss_darkening_tests {
         assert_eq!(after(0.0, true, 30), 1.0);
         assert!((after(1.0, false, 40) - 0.5).abs() < 1e-5);
         assert!(after(1.0, false, 80) < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod join_mouse_tests {
+    use super::takes_mouse;
+
+    #[test]
+    fn the_mouse_is_taken_after_loading_only_with_focus_and_no_screen() {
+        assert!(takes_mouse(true, [false, false]));
+        assert!(!takes_mouse(false, [false, false]));
+        assert!(!takes_mouse(true, [false, true]));
     }
 }
 

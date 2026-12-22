@@ -71,6 +71,8 @@ jobs:
           PACK_SERVER: ${{ inputs.pack_server }}
           ORACLE: ${{ inputs.oracle }}
           HARDCORE: ${{ inputs.hardcore }}
+          # A sound device that plays to nothing: the client's sound system opens and tracks stay playing.
+          ALSOFT_DRIVERS: 'null'
         run: |
           set -o pipefail
           case "$ORACLE" in
