@@ -1834,7 +1834,7 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
+    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
         let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
