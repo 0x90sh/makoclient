@@ -4783,13 +4783,17 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
+            // Opened once, and only when a trim has to be baked.
+            let mut trim_jar = None;
             self.entities.prepare_trims(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                    if trim_jar.is_none() {
+                        trim_jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
+                    }
+                    trim_jar.as_mut()?.read(path).ok()
                 },
             );
             self.entities.prepare_passive(
