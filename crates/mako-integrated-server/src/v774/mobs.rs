@@ -2145,7 +2145,7 @@ impl Mobs {
         let prey = prey.filter(|(player, ..)| {
             mob.target.is_some() || mob.age >= delay && Self::sees(mob, ctx, player.position)
         });
-        if aggressive && let Some((player, distance, dy)) = prey {
+        if aggressive && let Some((player, _, dy)) = prey {
             mob.target = Some(player.entity_id);
             let aim = [
                 player.position[0],
@@ -5221,7 +5221,10 @@ mod tests {
             fx.tick(&mut mobs, &players, 6_000, &mut out);
         }
         assert_eq!(mobs.list[0].target, None, "daylight");
-        mobs.player_attack(id, attacker(100), 1.0, 4.0, &fx.items);
+        let mut close = attacker(100);
+        close.position = mobs.get(id).unwrap().position;
+        let (hit, _) = mobs.player_attack(id, close, 1.0, 4.0, &fx.items);
+        assert!(hit);
         for _ in 0..40 {
             fx.tick(&mut mobs, &players, 6_000, &mut out);
         }
