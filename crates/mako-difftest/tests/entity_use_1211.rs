@@ -313,6 +313,7 @@ struct EntityUseReplay {
     wire: bool,
     hotbar: HashMap<i16, String>,
     offhand: Option<String>,
+    spectator: bool,
     sent: Vec<String>,
 }
 
@@ -337,6 +338,7 @@ impl EntityUseReplay {
             wire: scenario["wire"].as_bool().unwrap_or(false),
             hotbar,
             offhand: scenario["offhand"]["item"].as_str().map(str::to_string),
+            spectator: scenario["spectator"].as_bool().unwrap_or(false),
             sent: Vec::new(),
         })
     }
@@ -392,6 +394,7 @@ impl EntityUseReplay {
         let target_position = entity.position;
         let viewer = Viewer {
             sneaking,
+            spectator: self.spectator,
             ..Viewer::default()
         };
         let target_state = EntityUseState::from_entity(&target_name, entity, None, viewer);
@@ -436,7 +439,9 @@ impl EntityUseReplay {
             }
             // The scenarios use apple at full hunger: it sends Use Item after a Pass, but
             // cannot start eating. No scenario here needs a held use to suppress the off hand.
-            if let Some(item) = &item {
+            if let Some(item) = &item
+                && !self.spectator
+            {
                 self.sent.push("use".to_string());
                 // A golden apple can be eaten at any hunger: the use starts a meal, which ends
                 // the click, so the other hand is not tried (the matrix scenarios 501 and up
@@ -589,6 +594,12 @@ fn build_player(initial: &Value) -> Result<Player> {
         f64::from_bits(hex64(&initial["motion_z"])?),
     ];
     player.on_ground = initial["on_ground"].as_bool().ok_or("on_ground")?;
+    // A spectator hangs in the air from the first tick; the server's abilities say so.
+    let ability = |name: &str| initial["abilities"][name].as_bool().unwrap_or(false);
+    player.abilities.flying = ability("flying");
+    player.abilities.may_fly = ability("allow_flying");
+    player.abilities.invulnerable = ability("invulnerable");
+    player.abilities.instabuild = ability("creative_mode");
     let last = &initial["last_sent"];
     if last.is_null() {
         return Err("trace has no last_sent state; record it again".into());
@@ -852,6 +863,7 @@ fn entity_clicks_match_the_real_clients_probe_1_21_11() -> Result {
                 uuid: PROBE_UUID,
                 creative: mask & (1 << 15) != 0,
                 sneaking: mask & (1 << 16) != 0,
+                spectator: false,
             };
             let entity = entities.get(1000).ok_or("entity")?;
             let max_health = json["max_health"].as_f64().map(|h| h as f32);
