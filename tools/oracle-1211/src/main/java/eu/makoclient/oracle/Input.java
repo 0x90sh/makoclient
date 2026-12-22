@@ -24,6 +24,8 @@ final class Input {
 	final boolean tab;
 	final boolean chat;
 	final double[] turn;
+	/** F2 goes down on this tick, through the keyboard handler, so it also reaches an open screen. */
+	final boolean screenshotKey;
 	/** The mouse moved this far (window pixels) on this tick, or null. */
 	final double[] mouse;
 
@@ -58,6 +60,7 @@ final class Input {
 		chat = step.chat;
 		turn = first ? step.turn : null;
 		this.first = first;
+		screenshotKey = first && step.screenshotKey;
 		mouse = first ? step.mouse : null;
 		yaw = step.yaw;
 		pitch = step.pitch;

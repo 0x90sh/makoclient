@@ -6438,7 +6438,14 @@ impl Game {
             if zoom.is_held() && !zoom_playing {
                 zoom.cancel();
             }
-            let fov = (self.options.fov * self.local.fov_scale()).to_radians();
+            let water = if self.view_in_water {
+                self.local.water_fov_scale()
+            } else {
+                1.0
+            };
+            // The hand narrows with the world under water (real frames), not with speed.
+            gfx.renderer.set_hand_fov_scale(water);
+            let fov = (self.options.fov * self.local.fov_scale() * water).to_radians();
             self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
@@ -7564,6 +7571,10 @@ impl Game {
             } else {
                 self.open_shot_menu(&menu);
             }
+        }
+        if let Some(name) = &frame.screenshot_message {
+            self.chat
+                .screenshot_saved(std::path::Path::new(name), Instant::now());
         }
         if let Some(notches) = frame.wheel {
             if self.advancements.is_open() {
