@@ -350,9 +350,9 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
 }
 
 /// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
-/// a fit through the vanilla values 1.0 (up), 0.8 (left) and 0.6 (right) of a block item.
+/// a fit through what the real client shows on a block item: 0.988 up, 0.643 left, 0.396 right.
 fn side_shade(normal: Vec3) -> f32 {
-    (0.786 - 0.1408 * normal[0] + 0.246 * normal[1]).clamp(0.4, 1.0)
+    (0.6555 - 0.1747 * normal[0] + 0.384 * normal[1]).clamp(0.39, 1.0)
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -567,7 +567,7 @@ fn draw_elements(
                 side_shade(outward)
             };
             // Screen: x right, y down, z toward the viewer.
-            let screen = |p: Vec3| [32.0 + SIZE as f32 * p[0], 32.0 - SIZE as f32 * p[1], p[2]];
+            let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
             let patch = Patch {
                 origin: sa,
@@ -1357,9 +1357,9 @@ mod tests {
     #[test]
     fn cube_items_draw_three_shaded_faces_inside_the_hexagon() {
         let icon = build_icon(&mut reader(), "minecraft:stone").unwrap();
-        assert_eq!(at(&icon, 32, 20), [100, 100, 100, 255], "top is unshaded");
-        assert_eq!(at(&icon, 12, 40), [80, 80, 80, 255], "left face is 0.8");
-        assert_eq!(at(&icon, 52, 40), [60, 60, 60, 255], "right face is 0.6");
+        assert_eq!(at(&icon, 32, 20), [99, 99, 99, 255], "top is 0.988");
+        assert_eq!(at(&icon, 12, 40), [64, 64, 64, 255], "left face is 0.643");
+        assert_eq!(at(&icon, 52, 40), [40, 40, 40, 255], "right face is 0.396");
         assert_eq!(at(&icon, 2, 2)[3], 0, "corners stay transparent");
         assert_eq!(at(&icon, 61, 61)[3], 0);
     }

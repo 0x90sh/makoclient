@@ -651,10 +651,10 @@ fn item_text(slot: &Slot, lookups: &RegistryLookups, items: &ItemRegistry, lang:
     plain(display_name(slot, lookups, items, lang))
 }
 
-/// The lines a filled map adds under its name: its id, then "Locked" for a locked map (the
-/// real client's tooltip, measured with a locked map of scale 0), or the zoom of an unlocked
-/// one. `data` is the map's (scale, locked) once its data has arrived.
-pub fn map_lines(slot: &Slot, data: Option<(i8, bool)>, lang: &Lang, out: &mut Vec<TooltipLine>) {
+/// The lines a filled map adds under its name: its id, then "Locked" for a locked map. The
+/// real client shows no zoom line without advanced tooltips (measured with an unlocked map of
+/// scale 2). `locked` is known once the map's data has arrived.
+pub fn map_lines(slot: &Slot, locked: Option<bool>, lang: &Lang, out: &mut Vec<TooltipLine>) {
     let Some(id) = slot.added.iter().find_map(|c| match c {
         DataComponent::MapId(id) => Some(*id),
         _ => None,
@@ -663,7 +663,7 @@ pub fn map_lines(slot: &Slot, data: Option<(i8, bool)>, lang: &Lang, out: &mut V
     };
     let text =
         |key: &str, fallback: &str| lang.get(key).cloned().unwrap_or_else(|| fallback.into());
-    let Some((scale, locked)) = data else {
+    let Some(locked) = locked else {
         // Without its data the map is just "Unknown Map" (real frame: an unlocked map the
         // server never sent).
         out.insert(
@@ -689,18 +689,6 @@ pub fn map_lines(slot: &Slot, data: Option<(i8, bool)>, lang: &Lang, out: &mut V
             2.min(out.len()),
             TooltipLine {
                 text: text("filled_map.locked", "Locked"),
-                color: GRAY,
-                italic: false,
-            },
-        );
-    } else if scale > 0 {
-        let zoom = 1u32 << scale.clamp(0, 4);
-        let line = text("filled_map.scale", "Scaling at 1:%s").replace("%s", &zoom.to_string())
-            + &format!(" (Max: {})", 4);
-        out.insert(
-            2.min(out.len()),
-            TooltipLine {
-                text: line,
                 color: GRAY,
                 italic: false,
             },
@@ -855,6 +843,21 @@ pub fn lines(
             });
             out.extend(modifiers);
         }
+    }
+
+    if matches!(item.as_str(), "spawner" | "trial_spawner")
+        && !slot
+            .added
+            .iter()
+            .any(|c| matches!(c, DataComponent::BlockEntityData(..)))
+    {
+        out.push(gray(String::new()));
+        out.push(gray(tr(lang, "block.minecraft.spawner.desc1")));
+        out.push(TooltipLine {
+            text: tr(lang, "block.minecraft.spawner.desc2"),
+            color: BLUE,
+            italic: false,
+        });
     }
 
     for c in &slot.added {
@@ -1417,7 +1420,7 @@ mod tests {
             color: 0xffffff,
             italic: false,
         }];
-        map_lines(&slot, Some((0, true)), &lang, &mut out);
+        map_lines(&slot, Some(true), &lang, &mut out);
         let texts: Vec<&str> = out.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(texts, ["Map", "Id #100", "Locked"]);
         let mut unknown = vec![out[0].clone()];

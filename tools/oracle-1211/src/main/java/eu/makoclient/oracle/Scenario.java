@@ -30,6 +30,9 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
+	@SerializedName("hide_parts")
+	List<String> hideParts = new ArrayList<>();
 	/** A language code (cs_cz) the client switches to for this scenario and back from. */
 	String language;
 	boolean particles;
@@ -48,6 +51,9 @@ final class Scenario {
 	/** Keeps the View Bobbing option on for the shot runs (they switch it off otherwise). */
 	@SerializedName("bob_view")
 	boolean bobView;
+	/** Takes each shot right after the next rendered frame and writes that frame's partial tick and camera. */
+	@SerializedName("shot_after_frame")
+	boolean shotAfterFrame;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
@@ -93,6 +99,12 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/** Records the field of view modifier each tick. */
+	@SerializedName("fov_trace")
+	boolean fovTrace;
+	/** The FOV Effects option, 1 unless the scenario says otherwise. */
+	@SerializedName("fov_effects")
+	Double fovEffects;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -128,8 +140,20 @@ final class Scenario {
 	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
 	boolean projectiles;
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
+	/**
+	 * Positions whose client light (sky, block) every screenshot's state records; the chunk and light update
+	 * packets of the first position's column go into the trace as light_wire.
+	 */
+	@SerializedName("light_probe")
+	int[][] lightProbe = new int[0][];
 	@SerializedName("record_particles")
 	boolean recordParticles;
+	/** Writes the model pose of every living entity drawn since the last tick. */
+	@SerializedName("record_model")
+	boolean recordModel;
+	/** Writes the first-person item matrix of every frame drawn since the last tick. */
+	@SerializedName("record_hand")
+	boolean recordHand;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;
@@ -199,6 +223,13 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A bundle's contents. */
+		List<Stack> bundle;
+	}
+
+	static final class Cooldown {
+		String item;
+		int ticks;
 	}
 
 	static final class Ench {
@@ -213,6 +244,8 @@ final class Scenario {
 	}
 
 	static final class Event {
+		/** The integrated server puts the item's cooldown group on cooldown. */
+		Cooldown cooldown;
 		int tick;
 		@SerializedName("held_slot")
 		Integer heldSlot;
@@ -251,6 +284,11 @@ final class Scenario {
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
+		/** The integrated server starts the glide of the fake player of this name. */
+		@SerializedName("server_swim")
+		String serverSwim;
+		@SerializedName("server_glide")
+		String serverGlide;
 		@SerializedName("server_tab_list")
 		TabText serverTabList;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
