@@ -1,0 +1,451 @@
+{
+ "name": "p1_root",
+ "spectator": true,
+ "spectator_state": true,
+ "all_packets": true,
+ "wire": true,
+ "tab_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 8.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "team add red",
+    "team modify red color red",
+    "team add blue",
+    "team modify blue color aqua",
+    "team modify blue prefix {\"text\":\"[B] \",\"color\":\"gold\"}",
+    "team add empty",
+    "team add plain"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "carol",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "alice",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Dave",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "mallory",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Zed",
+    "tag": "bot",
+    "hat": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bob 20 10 30 0 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp carol 23 10 32 10 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp alice 26 10 34 20 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Dave 29 10 36 30 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp mallory 32 10 38 40 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Zed 35 10 40 50 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "gamemode spectator alice",
+    "team join red Bob",
+    "team join red carol",
+    "team join blue Dave",
+    "team join blue alice",
+    "team join plain mallory"
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "press": [
+     51
+    ],
+    "lift": [
+     51
+    ]
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "press": [
+     51
+    ],
+    "lift": [
+     51
+    ]
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "press": [
+     49
+    ],
+    "lift": [
+     49
+    ]
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "press": [
+     50
+    ],
+    "lift": [
+     50
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "press": [
+     57
+    ],
+    "lift": [
+     57
+    ]
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "press": [
+     53
+    ],
+    "lift": [
+     53
+    ]
+   }
+  },
+  {
+   "tick": 110,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "buttons_press": [
+     2
+    ],
+    "buttons_lift": [
+     2
+    ]
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "buttons_press": [
+     2
+    ],
+    "buttons_lift": [
+     2
+    ]
+   }
+  },
+  {
+   "tick": 150,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "wheel": -1
+   }
+  },
+  {
+   "tick": 170,
+   "ui": {
+    "wheel": 1
+   }
+  },
+  {
+   "tick": 180,
+   "ui": {
+    "buttons_press": [
+     0
+    ],
+    "buttons_lift": [
+     0
+    ]
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "buttons_press": [
+     1
+    ],
+    "buttons_lift": [
+     1
+    ]
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "press": [
+     81
+    ],
+    "lift": [
+     81
+    ]
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "press": [
+     70
+    ],
+    "lift": [
+     70
+    ]
+   }
+  },
+  {
+   "tick": 220,
+   "ui": {
+    "press": [
+     69
+    ],
+    "lift": [
+     69
+    ]
+   }
+  },
+  {
+   "tick": 230,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "closed"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "k3"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "k3again"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "k1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "k2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "k9"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "after9"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "k5"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "esc"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "esc2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "mid1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "mid2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "wheel_down1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "wheel_down2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "wheel_up1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "left"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "right"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "q"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "e_esc"
+  }
+ ],
+ "cleanup": [
+  "team remove red",
+  "team remove blue",
+  "team remove empty",
+  "team remove plain",
+  "gamemode spectator @p"
+ ]
+}

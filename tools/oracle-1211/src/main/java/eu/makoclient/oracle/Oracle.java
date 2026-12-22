@@ -525,6 +525,19 @@ public final class Oracle {
 					state.put("stack_changed", held != lastHeld);
 					lastHeld = held;
 				}
+				if (scenario.spectatorState) {
+					Map<String, Object> own = new LinkedHashMap<>();
+					own.put("fly_speed", floatBits(mc.player.getAbilities().getFlyingSpeed()));
+					own.put("walk_speed", floatBits(mc.player.getAbilities().getWalkingSpeed()));
+					own.put("flying", mc.player.getAbilities().flying);
+					own.put("may_fly", mc.player.getAbilities().mayfly);
+					own.put("camera", mc.getCameraEntity() == null ? -1 : mc.getCameraEntity().getId());
+					own.put("self", mc.player.getId());
+					own.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
+					own.put("grabbed", mc.mouseHandler.isMouseGrabbed());
+					own.put("selected", mc.player.getInventory().getSelectedSlot());
+					state.put("spectator", own);
+				}
 				if (scenario.allPackets) {
 					// The loading and death screens are screens of their own: the tick they close is data.
 					state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
@@ -1246,13 +1259,13 @@ public final class Oracle {
 			GameType mode = target.adventure ? GameType.ADVENTURE
 					: target.spectator ? GameType.SPECTATOR
 					: target.creative ? GameType.CREATIVE : GameType.SURVIVAL;
-			if (mode != modeNow || abilitiesTouched) {
+			if (mode != modeNow || abilitiesTouched || target.spectatorState) {
 				player.setGameMode(mode);
 				player.getAbilities().setFlyingSpeed(0.05F);
 				player.getAbilities().setWalkingSpeed(0.1F);
 				player.onUpdateAbilities();
 				modeNow = mode;
-				abilitiesTouched = false;
+				abilitiesTouched = target.spectatorState;
 			}
 			player.connection.teleport(target.start.x, target.start.y, target.start.z,
 					target.start.yaw, target.start.pitch);
@@ -2487,7 +2500,8 @@ public final class Oracle {
 				p.put("wire_error", String.valueOf(e.getMessage()));
 			}
 		} else if (packet.getClass().getSimpleName().equals("ServerboundChangeGameModePacket")
-				|| packet.getClass().getSimpleName().equals("ServerboundChatCommandPacket")) {
+				|| packet.getClass().getSimpleName().equals("ServerboundChatCommandPacket")
+				|| packet.getClass().getSimpleName().equals("ServerboundTeleportToEntityPacket")) {
 			p.put("type", "other");
 			p.put("class", packet.getClass().getSimpleName());
 			p.put("wire", packetWire(packet));
@@ -3445,6 +3459,46 @@ public final class Oracle {
 		}
 	}
 
+	/** Wheel and buttons through the real mouse handler, as keys() does for the keyboard. */
+	private void mouse(Minecraft mc, Scenario.Ui action) {
+		long handle = windowHandle(mc);
+		if (action.wheel != null || action.wheelX != null) {
+			org.lwjgl.glfw.GLFWScrollCallback previous = org.lwjgl.glfw.GLFW.glfwSetScrollCallback(handle, null);
+			if (previous == null) {
+				throw new IllegalStateException("no scroll callback");
+			}
+			previous.invoke(handle, action.wheelX == null ? 0.0 : action.wheelX,
+					action.wheel == null ? 0.0 : action.wheel);
+			org.lwjgl.glfw.GLFW.glfwSetScrollCallback(handle, previous);
+		}
+		if (!action.buttonsPress.isEmpty() || !action.buttonsLift.isEmpty()) {
+			org.lwjgl.glfw.GLFWMouseButtonCallback previous = org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback(handle, null);
+			if (previous == null) {
+				throw new IllegalStateException("no mouse button callback");
+			}
+			for (int button : action.buttonsPress) {
+				previous.invoke(handle, button, org.lwjgl.glfw.GLFW.GLFW_PRESS, 0);
+			}
+			for (int button : action.buttonsLift) {
+				previous.invoke(handle, button, org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
+			}
+			org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback(handle, previous);
+		}
+	}
+
+	private static long windowHandle(Minecraft mc) {
+		try {
+			Object window = mc.getWindow();
+			try {
+				return (Long) window.getClass().getMethod("handle").invoke(window);
+			} catch (NoSuchMethodException e) {
+				return (Long) window.getClass().getMethod("getWindow").invoke(window);
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("no window handle", e);
+		}
+	}
+
 	/** Drives the real screen the way the mouse and keyboard handlers do. */
 	private void ui(Minecraft mc, Scenario.Ui action) {
 		if ("inventory".equals(action.open)) {
@@ -3467,6 +3521,11 @@ public final class Oracle {
 		}
 		if ("debug".equals(action.open)) {
 			keys(mc, List.of(292), List.of(292));
+			return;
+		}
+		if (action.wheel != null || action.wheelX != null || !action.buttonsPress.isEmpty()
+				|| !action.buttonsLift.isEmpty()) {
+			mouse(mc, action);
 			return;
 		}
 		if (!action.press.isEmpty() || !action.lift.isEmpty()) {
