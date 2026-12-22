@@ -324,6 +324,8 @@ impl BiomeSection {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LightSection {
+    /// The server has sent nothing for this section; `World::sky_source` says what it holds.
+    Absent,
     Uniform(u8),
     Array(Box<[u8; LIGHT_ARRAY_BYTES]>),
 }
@@ -340,6 +342,7 @@ impl LightSection {
 
     pub fn get(&self, x: usize, y: usize, z: usize) -> u8 {
         match self {
+            Self::Absent => 0,
             Self::Uniform(v) => *v,
             Self::Array(arr) => {
                 let i = cell(x & 15, y & 15, z & 15);
@@ -352,6 +355,9 @@ impl LightSection {
     /// Sets one cell, turning a uniform section into an array first.
     pub fn set(&mut self, x: usize, y: usize, z: usize, level: u8) {
         let level = level & 15;
+        if let Self::Absent = *self {
+            *self = Self::Uniform(0);
+        }
         if let Self::Uniform(v) = *self {
             if v == level {
                 return;
@@ -369,6 +375,9 @@ impl LightSection {
         }
     }
 }
+
+const NO_SKY: LightSection = LightSection::Uniform(0);
+const OPEN_SKY: LightSection = LightSection::Uniform(15);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockEntityEntry {
@@ -455,6 +464,8 @@ pub struct World {
     lidless: rustc_hash::FxHashSet<[i32; 3]>,
     /// The states of the blocks whose block entity the client makes itself.
     tracked: rustc_hash::FxHashSet<BlockState>,
+    /// The dimension type's `has_skylight`.
+    has_sky_light: bool,
 }
 
 impl World {
@@ -469,7 +480,35 @@ impl World {
             registries: RegistryLookups::empty(),
             lidless: Default::default(),
             tracked: Default::default(),
+            has_sky_light: true,
         }
+    }
+
+    pub fn set_has_sky_light(&mut self, has_sky_light: bool) {
+        self.has_sky_light = has_sky_light;
+    }
+
+    /// Where the sky light of a light section comes from: the section and, when every cell
+    /// reads one of its layers, that layer. A vanilla server sends nothing for a section away
+    /// from any block, and the real client reads there the bottom layer of the next section
+    /// above that it has data for, or full light when there is none.
+    pub fn sky_source<'a>(
+        &self,
+        column: &'a Column,
+        section: usize,
+    ) -> (&'a LightSection, Option<usize>) {
+        match column.sky_light.get(section) {
+            Some(LightSection::Absent) => {}
+            Some(light) => return (light, None),
+            None => return (&OPEN_SKY, None),
+        }
+        if !self.has_sky_light {
+            return (&NO_SKY, None);
+        }
+        column.sky_light[section + 1..]
+            .iter()
+            .find(|light| !matches!(light, LightSection::Absent))
+            .map_or((&OPEN_SKY, None), |light| (light, Some(0)))
     }
 
     /// Marks a chest as drawn without its lid by the chunk mesh (or not), true when that changed.
@@ -564,7 +603,7 @@ impl World {
             .collect::<Option<Vec<_>>>()
             .ok_or(WorldError::BadBiome)?;
         let light_len = self.dimension.light_sections();
-        let mut sky_light = vec![LightSection::Uniform(0); light_len];
+        let mut sky_light = vec![LightSection::Absent; light_len];
         let mut block_light = vec![LightSection::Uniform(0); light_len];
         apply_light_layer(
             &mut sky_light,
@@ -709,12 +748,15 @@ impl World {
     pub fn sky_light(&self, x: i32, y: i32, z: i32) -> Option<u8> {
         let (section, local_y) = self.dimension.light_section_index(y)?;
         let column = self.columns.get(&(x >> 4, z >> 4))?;
-        Some(
-            column
-                .sky_light
-                .get(section)?
-                .get((x & 15) as usize, local_y, (z & 15) as usize),
-        )
+        if section >= column.sky_light.len() {
+            return None;
+        }
+        let (light, layer) = self.sky_source(column, section);
+        Some(light.get(
+            (x & 15) as usize,
+            layer.unwrap_or(local_y),
+            (z & 15) as usize,
+        ))
     }
 
     /// Recomputes the sky light inside the box `min..=max` (and a ring of `margin` blocks round
@@ -817,7 +859,9 @@ impl World {
                     let Some((section, local_y)) = self.dimension.light_section_index(at[1]) else {
                         continue;
                     };
-                    let Some(column) = self.columns.get_mut(&(at[0] >> 4, at[2] >> 4)) else {
+                    let key = (at[0] >> 4, at[2] >> 4);
+                    self.materialise_sky(key, section);
+                    let Some(column) = self.columns.get_mut(&key) else {
                         continue;
                     };
                     let Some(light) = column.sky_light.get_mut(section) else {
@@ -836,6 +880,28 @@ impl World {
             }
         }
         changed
+    }
+
+    /// Writes down what an absent sky section reads, so that single cells of it can be changed.
+    fn materialise_sky(&mut self, key: (i32, i32), section: usize) {
+        let Some(column) = self.columns.get(&key) else {
+            return;
+        };
+        if column.sky_light.get(section) != Some(&LightSection::Absent) {
+            return;
+        }
+        let (source, layer) = self.sky_source(column, section);
+        let mut filled = LightSection::Uniform(source.get(0, layer.unwrap_or(0), 0));
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    filled.set(x, y, z, source.get(x, layer.unwrap_or(y), z));
+                }
+            }
+        }
+        if let Some(column) = self.columns.get_mut(&key) {
+            column.sky_light[section] = filled;
+        }
     }
 
     /// Recomputes the block light inside `min..=max` plus `margin` round it, from the light
@@ -1204,7 +1270,7 @@ mod tests {
         assert_eq!(world.biome(-12, -64, 32), Some(27));
         assert_eq!(world.biome(-8, -48, 40), Some(0));
         assert_eq!(world.sky_light(-16, -65, 32), Some(3));
-        assert_eq!(world.sky_light(-16, -64, 32), Some(0));
+        assert_eq!(world.sky_light(-16, -64, 32), Some(15));
         assert_eq!(world.sky_light(-16, 320, 32), Some(15));
         assert_eq!(world.sky_light(-16, 336, 32), None);
         assert_eq!(world.block_light(-16, -64, 32), Some(4));
