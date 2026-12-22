@@ -12,8 +12,11 @@ import java.util.WeakHashMap;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.rendertype.TextureTransform;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.LivingEntity;
+import org.joml.Matrix4f;
 
 /**
  * The pose of every living entity's model as the client draws it: the plain values of its render
@@ -72,12 +75,7 @@ public final class ModelRecorder {
 		Map<String, Object> parts = new TreeMap<>();
 		parts(model.root(), "", parts);
 		frame.put("parts", parts);
-		float[] matrix = pose.last().pose().get(new float[16]);
-		List<Double> columns = new ArrayList<>(16);
-		for (float value : matrix) {
-			columns.add(round(value));
-		}
-		frame.put("matrix", columns);
+		frame.put("matrix", columns(pose.last().pose()));
 		FRAMES.add(frame);
 	}
 
@@ -85,6 +83,26 @@ public final class ModelRecorder {
 		List<Map<String, Object>> taken = new ArrayList<>(FRAMES);
 		FRAMES.clear();
 		return taken;
+	}
+
+	/** The texture matrices the enchantment glint is drawn with now, and the clock that moves them. */
+	static Map<String, Object> glint(double speed) {
+		Map<String, Object> out = new TreeMap<>();
+		out.put("speed", speed);
+		out.put("millis", Util.getMillis());
+		out.put("item", columns(TextureTransform.GLINT_TEXTURING.getMatrix()));
+		out.put("entity", columns(TextureTransform.ENTITY_GLINT_TEXTURING.getMatrix()));
+		out.put("armor", columns(TextureTransform.ARMOR_ENTITY_GLINT_TEXTURING.getMatrix()));
+		out.put("millis_after", Util.getMillis());
+		return out;
+	}
+
+	private static List<Double> columns(Matrix4f matrix) {
+		List<Double> out = new ArrayList<>(16);
+		for (float value : matrix.get(new float[16])) {
+			out.add(Math.round(value * 1e6) / 1e6);
+		}
+		return out;
 	}
 
 	private static double round(double value) {
