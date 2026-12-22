@@ -1252,6 +1252,40 @@ public final class Oracle {
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
+			if (event.levelEvent != null) {
+				Scenario.LevelEventSpec spec = event.levelEvent;
+				server.execute(() -> {
+					var pos = new net.minecraft.core.BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]);
+					if (spec.global) {
+						server.overworld().globalLevelEvent(spec.type, pos, spec.data);
+					} else {
+						server.overworld().levelEvent(null, spec.type, pos, spec.data);
+					}
+				});
+			}
+			if (event.sendParticles != null) {
+				Scenario.ParticleSpec spec = event.sendParticles;
+				server.execute(() -> {
+					var type = (net.minecraft.core.particles.SimpleParticleType) BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(spec.type));
+					server.overworld().sendParticles(type, spec.force, spec.always, spec.pos[0], spec.pos[1], spec.pos[2],
+							spec.count, spec.spread[0], spec.spread[1], spec.spread[2], spec.speed);
+				});
+			}
+			if (event.entityEvent != null) {
+				Scenario.EntityEventSpec spec = event.entityEvent;
+				server.execute(() -> {
+					var level = server.overworld();
+					if (spec.tag == null) {
+						level.broadcastEntityEvent(server.getPlayerList().getPlayers().get(0), (byte) spec.status);
+						return;
+					}
+					for (var entity : level.getAllEntities()) {
+						if (entity.getTags().contains(spec.tag)) {
+							level.broadcastEntityEvent(entity, (byte) spec.status);
+						}
+					}
+				});
+			}
 			if (event.awardStats != null) {
 				List<Scenario.StatAward> awards = event.awardStats;
 				server.execute(() -> awardStats(server, awards));
@@ -3587,7 +3621,12 @@ public final class Oracle {
 						}
 						if (type == int.class || type == float.class || type == double.class || type == boolean.class
 								|| type == long.class) {
-							entry.putIfAbsent(field.getName(), field.get(particle));
+							Object value = field.get(particle);
+							// Gson refuses NaN and the infinities, which some particles hold.
+							if (!(value instanceof Double d && !Double.isFinite(d))
+									&& !(value instanceof Float f && !Float.isFinite(f))) {
+								entry.putIfAbsent(field.getName(), value);
+							}
 						} else if (type.getSimpleName().equals("TextureAtlasSprite") && field.get(particle) != null) {
 							Object sprite = field.get(particle);
 							Object contents = sprite.getClass().getMethod("contents").invoke(sprite);
