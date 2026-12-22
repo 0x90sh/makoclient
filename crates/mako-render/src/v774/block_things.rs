@@ -1,0 +1,98 @@
+//! The parts of blocks the game draws as block entities and the chunk mesh has nothing for: the
+//! decorated pot, the bell of a bell and the conduit. The boxes are the public model layouts
+//! (the Minecraft Wiki and the sizes of the jar's textures), checked against real frames.
+//!
+//! Positions are in sixteenths of a block, texture coordinates in texture pixels of the texture
+//! each function names.
+
+use super::block_entities::{
+    DOWN, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, face, map, model_box, turn, turns_of,
+};
+
+/// The side of the pot's side textures (`decorated_pot_side` and every pottery pattern).
+pub const POT_TILE: f32 = 16.0;
+
+/// A pot's four walls in the order its `sherds` list names them.
+pub const POT_BACK: usize = 0;
+pub const POT_LEFT: usize = 1;
+pub const POT_RIGHT: usize = 2;
+pub const POT_FRONT: usize = 3;
+
+/// The pot's neck, lip, top and bottom, in `decorated_pot_base` (32 by 32) texels.
+pub fn pot_base_quads() -> Vec<ShapeQuad> {
+    let mut quads = model_box([4.0, 17.0, 4.0], 0.0, 0.0, 8.0, 3.0, 8.0);
+    quads.extend(model_box([5.0, 16.0, 5.0], 0.0, 5.0, 6.0, 1.0, 6.0));
+    let (min, max) = ([1.0, 0.0, 1.0], [15.0, 16.0, 15.0]);
+    quads.push(face(
+        min,
+        max,
+        UP,
+        map([0.0, 13.0, 14.0, 27.0], 0, false, 2, false),
+    ));
+    quads.push(face(
+        min,
+        max,
+        DOWN,
+        map([14.0, 13.0, 28.0, 27.0], 0, false, 2, true),
+    ));
+    quads
+}
+
+/// One wall of the pot (`POT_BACK` to `POT_FRONT`) for a pot facing `facing`, in the texels of
+/// its own 16 by 16 texture, whose outer columns are not used.
+pub fn pot_wall_quad(wall: usize, facing: &str) -> ShapeQuad {
+    let (min, max) = ([1.0, 0.0, 1.0], [15.0, 16.0, 15.0]);
+    let rect = [1.0, 0.0, 15.0, POT_TILE];
+    // Built for a pot whose front is south.
+    let quad = match wall {
+        POT_BACK => face(min, max, NORTH, map(rect, 0, true, 1, true)),
+        POT_LEFT => face(min, max, WEST, map(rect, 2, false, 1, true)),
+        POT_RIGHT => face(min, max, EAST, map(rect, 2, true, 1, true)),
+        _ => face(min, max, SOUTH, map(rect, 0, false, 1, true)),
+    };
+    turn(quad, turns_of(facing))
+}
+
+/// The bell itself, in `bell_body` (32 by 32) texels, hanging from its pivot.
+pub fn bell_quads() -> Vec<ShapeQuad> {
+    let mut quads = model_box([5.0, 6.0, 5.0], 0.0, 0.0, 6.0, 7.0, 6.0);
+    quads.extend(model_box([4.0, 4.0, 4.0], 0.0, 13.0, 8.0, 2.0, 8.0));
+    quads
+}
+
+/// The point the bell swings about.
+pub const BELL_PIVOT: [f32; 3] = [8.0, 12.0, 8.0];
+
+/// The shell of a conduit that is not active, in `conduit/base` (32 by 16) texels.
+pub fn conduit_shell_quads() -> Vec<ShapeQuad> {
+    model_box([5.0, 5.0, 5.0], 0.0, 0.0, 6.0, 6.0, 6.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pot_front_turns_with_the_block() {
+        assert_eq!(pot_wall_quad(POT_FRONT, "south").direction, SOUTH);
+        assert_eq!(pot_wall_quad(POT_FRONT, "north").direction, NORTH);
+        assert_eq!(pot_wall_quad(POT_BACK, "north").direction, SOUTH);
+        assert_eq!(pot_wall_quad(POT_FRONT, "east").direction, EAST);
+    }
+
+    #[test]
+    fn every_uv_stays_inside_its_texture() {
+        let inside = |quads: &[ShapeQuad], size: [f32; 2]| {
+            quads
+                .iter()
+                .flat_map(|q| q.uvs)
+                .all(|[u, v]| (0.0..=size[0]).contains(&u) && (0.0..=size[1]).contains(&v))
+        };
+        assert!(inside(&pot_base_quads(), [32.0, 32.0]));
+        assert!(inside(&bell_quads(), [32.0, 32.0]));
+        assert!(inside(&conduit_shell_quads(), [32.0, 16.0]));
+        for wall in POT_BACK..=POT_FRONT {
+            assert!(inside(&[pot_wall_quad(wall, "west")], [16.0, 16.0]));
+        }
+    }
+}

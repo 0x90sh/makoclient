@@ -425,6 +425,11 @@ pub fn projectile_start() -> u16 {
     armour::armour_start() + armour::ARMOUR_CELLS
 }
 
+/// The first texture cell after the passive mobs' region.
+pub fn passive_end() -> u16 {
+    passive::region_end()
+}
+
 /// The first texture cell after the projectiles, glint, shadow and fire frames.
 pub fn projectile_end() -> u16 {
     fire_slot(1) + 1
