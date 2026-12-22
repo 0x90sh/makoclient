@@ -13,6 +13,7 @@ use crate::badge::{BADGE_ADVANCE, BADGE_RUNS, Badge};
 use crate::cosmetic_animation::Animation;
 use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
@@ -2149,7 +2150,7 @@ impl Stream {
 
     fn draw(
         &self,
-        pipelines: &[wgpu::RenderPipeline; LAYERS],
+        pipelines: &Deferred<[wgpu::RenderPipeline; LAYERS]>,
         indices: &wgpu::Buffer,
         pass: &mut wgpu::RenderPass<'_>,
     ) {
@@ -2173,8 +2174,8 @@ impl Stream {
 }
 
 pub struct EntityRenderer {
-    pipelines: [wgpu::RenderPipeline; LAYERS],
-    depth_reset: wgpu::RenderPipeline,
+    pipelines: Deferred<[wgpu::RenderPipeline; LAYERS]>,
+    depth_reset: Deferred<wgpu::RenderPipeline>,
     sheet: wgpu::Texture,
     quad_indices: QuadIndices,
     world: Stream,
@@ -2291,10 +2292,13 @@ impl EntityRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let make_full =
-            |label, cull, compare, depth_write, entry: &str, blend: wgpu::BlendState| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
+                let make_full =
+                    |label, cull, compare, depth_write, entry: &str, blend: wgpu::BlendState| {
+                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
@@ -2334,117 +2338,122 @@ impl EntityRenderer {
                     multiview_mask: None,
                     cache: None,
                 })
-            };
-        let make = |label, cull, compare, depth_write| {
-            make_full(
-                label,
-                cull,
-                compare,
-                depth_write,
-                "fs_main",
-                wgpu::BlendState::ALPHA_BLENDING,
-            )
+                    };
+                let make = |label, cull, compare, depth_write| {
+                    make_full(
+                        label,
+                        cull,
+                        compare,
+                        depth_write,
+                        "fs_main",
+                        wgpu::BlendState::ALPHA_BLENDING,
+                    )
+                };
+                let additive = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                };
+                [
+                    make(
+                        "entity models",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        true,
+                    ),
+                    make(
+                        "translucent entity layers",
+                        None,
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                    ),
+                    make(
+                        "labels see-through",
+                        None,
+                        wgpu::CompareFunction::Always,
+                        false,
+                    ),
+                    make(
+                        "labels depth-tested",
+                        None,
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                    ),
+                    make("labels", None, wgpu::CompareFunction::LessEqual, true),
+                    make_full(
+                        "glint",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_glint",
+                        additive,
+                    ),
+                    make_full(
+                        "emissive",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_emissive",
+                        additive,
+                    ),
+                    make_full(
+                        "world border",
+                        None,
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_border",
+                        wgpu::BlendState::ALPHA_BLENDING,
+                    ),
+                ]
+            })
         };
-        let additive = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let pipelines = [
-            make(
-                "entity models",
-                Some(wgpu::Face::Back),
-                wgpu::CompareFunction::LessEqual,
-                true,
-            ),
-            make(
-                "translucent entity layers",
-                None,
-                wgpu::CompareFunction::LessEqual,
-                false,
-            ),
-            make(
-                "labels see-through",
-                None,
-                wgpu::CompareFunction::Always,
-                false,
-            ),
-            make(
-                "labels depth-tested",
-                None,
-                wgpu::CompareFunction::LessEqual,
-                false,
-            ),
-            make("labels", None, wgpu::CompareFunction::LessEqual, true),
-            make_full(
-                "glint",
-                Some(wgpu::Face::Back),
-                wgpu::CompareFunction::LessEqual,
-                false,
-                "fs_glint",
-                additive,
-            ),
-            make_full(
-                "emissive",
-                Some(wgpu::Face::Back),
-                wgpu::CompareFunction::LessEqual,
-                false,
-                "fs_emissive",
-                additive,
-            ),
-            make_full(
-                "world border",
-                None,
-                wgpu::CompareFunction::LessEqual,
-                false,
-                "fs_border",
-                wgpu::BlendState::ALPHA_BLENDING,
-            ),
-        ];
         let depth_reset = {
-            let shader = device.create_shader_module(wgpu::include_wgsl!("depth_reset.wgsl"));
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("depth reset"),
-                bind_group_layouts: &[],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("depth reset"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::empty(),
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("depth_reset.wgsl"));
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("depth reset"),
+                    bind_group_layouts: &[],
+                    immediate_size: 0,
+                });
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("depth reset"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: depth_format,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Always),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::empty(),
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
             })
         };
         let quad_indices = QuadIndices::new(
@@ -2484,9 +2493,9 @@ impl EntityRenderer {
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            data,
+            &data[layout.bytes()],
             wgpu::TexelCopyBufferLayout {
-                offset: layout.offset,
+                offset: 0,
                 bytes_per_row: Some(layout.stride),
                 rows_per_image: Some(layout.height),
             },
@@ -2799,6 +2808,13 @@ struct Region {
 }
 
 impl Region {
+    /// The queue copies all bytes it is given, so callers pass the region and not the whole sheet.
+    fn bytes(&self) -> std::ops::Range<usize> {
+        let start = self.offset as usize;
+        let last_row = self.stride as usize * (self.height as usize).saturating_sub(1);
+        start..start + last_row + self.width as usize * 4
+    }
+
     fn image(width: u32, height: u32) -> Self {
         Self {
             offset: 0,

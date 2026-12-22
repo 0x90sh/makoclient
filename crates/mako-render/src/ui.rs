@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
+use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::quad_indices::{QUAD_WINDING, QuadIndices};
@@ -1396,11 +1397,15 @@ struct ScreenUniform {
     pad: [f32; 2],
 }
 
+struct Pipelines {
+    normal: wgpu::RenderPipeline,
+    normal_in_depth_pass: wgpu::RenderPipeline,
+    invert: wgpu::RenderPipeline,
+    invert_in_depth_pass: wgpu::RenderPipeline,
+}
+
 pub struct UiRenderer {
-    pipeline: wgpu::RenderPipeline,
-    pipeline_in_depth_pass: wgpu::RenderPipeline,
-    invert_pipeline: wgpu::RenderPipeline,
-    invert_pipeline_in_depth_pass: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     screen: wgpu::Buffer,
@@ -1643,74 +1648,78 @@ impl UiRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
-        let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
-                             blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("ui"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<UiVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
-                            3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
-                            6 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
+                let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
+                                     blend: wgpu::BlendState| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("ui"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<UiVertex>() as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
+                                    3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
+                                    6 => Float32x4
+                                ],
+                            })],
+                        },
+                        primitive: Default::default(),
+                        depth_stencil,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some("fs_main"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+                let invert = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::OneMinusDst,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                };
+                let depth_state = || wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                };
+                Pipelines {
+                    normal: make_pipeline(None, premultiplied),
+                    normal_in_depth_pass: make_pipeline(Some(depth_state()), premultiplied),
+                    invert: make_pipeline(None, invert),
+                    invert_in_depth_pass: make_pipeline(Some(depth_state()), invert),
+                }
             })
         };
-        let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let invert = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::OneMinusDst,
-                dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let depth_state = || wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        };
-        let pipeline = make_pipeline(None, premultiplied);
-        let pipeline_in_depth_pass = make_pipeline(Some(depth_state()), premultiplied);
-        let invert_pipeline = make_pipeline(None, invert);
-        let invert_pipeline_in_depth_pass = make_pipeline(Some(depth_state()), invert);
         let quad_indices =
             QuadIndices::new(device, "ui quad indices", INITIAL_UI_QUADS, QUAD_WINDING);
         Self {
-            pipeline,
-            pipeline_in_depth_pass,
-            invert_pipeline,
-            invert_pipeline_in_depth_pass,
+            pipelines,
             layout,
             bind_group,
             screen,
@@ -2192,11 +2201,11 @@ impl UiRenderer {
     ) {
         let (normal, invert) = if in_depth_pass {
             (
-                &self.pipeline_in_depth_pass,
-                &self.invert_pipeline_in_depth_pass,
+                &self.pipelines.normal_in_depth_pass,
+                &self.pipelines.invert_in_depth_pass,
             )
         } else {
-            (&self.pipeline, &self.invert_pipeline)
+            (&self.pipelines.normal, &self.pipelines.invert)
         };
         let start = self.invert.start.clamp(range.start, range.end);
         let end = self.invert.end.clamp(start, range.end);
