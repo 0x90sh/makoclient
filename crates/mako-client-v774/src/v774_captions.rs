@@ -23,6 +23,7 @@ const PITCH: f32 = 10.0;
 const BOX_ALPHA: f32 = 0.8;
 /// A sound within this cosine of straight ahead has no arrow.
 const AHEAD: f32 = 0.5;
+const ON_THE_MIDDLE: f32 = 1e-3;
 
 #[derive(Debug)]
 struct Spot {
@@ -48,8 +49,12 @@ fn arrow(eye: DVec3, forward: Vec3, at: DVec3) -> Option<Arrow> {
     if towards == Vec3::ZERO || forward.dot(towards) > AHEAD {
         return None;
     }
-    let right = forward.cross(Vec3::Y).normalize_or_zero();
-    Some(if right.dot(towards) < 0.0 {
+    let side = forward.cross(Vec3::Y).normalize_or_zero().dot(towards);
+    // Straight behind or overhead there is no side to point to.
+    if side.abs() < ON_THE_MIDDLE {
+        return None;
+    }
+    Some(if side < 0.0 {
         Arrow::Left
     } else {
         Arrow::Right
@@ -123,7 +128,7 @@ impl Captions {
         if shown.is_empty() {
             return;
         }
-        let mut width = |ui: &mut Ui, text: &str| ui.mc_text_width(text, TEXT_SIZE, style);
+        let width = |ui: &mut Ui, text: &str| ui.mc_text_width(text, TEXT_SIZE, style);
         let longest = shown
             .iter()
             .map(|(words, _)| width(ui, words))
@@ -191,7 +196,8 @@ mod tests {
         // Looking along +z, +x is on the left.
         assert_eq!(from(5.0, 0.0), Some(Arrow::Left));
         assert_eq!(from(-5.0, 0.0), Some(Arrow::Right));
-        assert_eq!(from(0.0, -5.0), Some(Arrow::Right));
+        assert_eq!(from(0.0, -5.0), None);
+        assert_eq!(from(1.0, -5.0), Some(Arrow::Left));
         assert_eq!(from(2.0, 5.0), None);
     }
 
