@@ -246,6 +246,7 @@ const MAIN: &[Row] = &[
 /// What the real client's Attribution and Licenses buttons ask to open (oracle run 50590948443).
 const ATTRIBUTION_URL: &str = "https://aka.ms/MinecraftJavaAttribution";
 const LICENSES_URL: &str = "https://aka.ms/MinecraftJavaLicenses";
+const ACCESSIBILITY_URL: &str = "https://aka.ms/MinecraftJavaAccessibility";
 
 const CREDITS: &[Row] = &[
     Row::Wide(Item::Plain(
@@ -320,10 +321,10 @@ const CONTROLS: &[Row] = &[
 ];
 
 const MOUSE: &[Row] = &[
-    pair(o(Opt::Sensitivity), m(Setting::ScrollSensitivity)),
-    pair(m(Setting::DiscreteScroll), m(Setting::InvertMouseX)),
-    pair(o(Opt::InvertY), m(Setting::AllowCursorChanges)),
-    pair(m(Setting::RawInput), m(Setting::Touchscreen)),
+    pair(o(Opt::Sensitivity), m(Setting::Touchscreen)),
+    pair(m(Setting::ScrollSensitivity), m(Setting::DiscreteScroll)),
+    pair(m(Setting::InvertMouseX), o(Opt::InvertY)),
+    pair(m(Setting::AllowCursorChanges), m(Setting::RawInput)),
 ];
 
 const FONT: &[Row] = &[pair(
@@ -344,24 +345,19 @@ const CHAT: &[Row] = &[
 ];
 
 const ACCESSIBILITY: &[Row] = &[
-    pair(m(Setting::Narrator), m(Setting::ShowSubtitles)),
-    pair(m(Setting::HighContrast), m(Setting::MenuBlur)),
-    pair(
-        m(Setting::TextBackgroundOpacity),
-        m(Setting::BackgroundForChatOnly),
-    ),
-    pair(o(Opt::ChatOpacity), m(Setting::ChatLineSpacing)),
-    pair(m(Setting::ChatDelay), m(Setting::NotificationTime)),
-    pair(o(Opt::ViewBobbing), m(Setting::ScreenEffectScale)),
-    pair(m(Setting::FovEffectScale), m(Setting::DarknessEffectScale)),
-    pair(m(Setting::DamageTilt), m(Setting::GlintSpeed)),
-    pair(m(Setting::GlintStrength), m(Setting::HideLightningFlashes)),
-    pair(m(Setting::MonochromeLogo), m(Setting::PanoramaSpeed)),
-    pair(m(Setting::HideSplashTexts), m(Setting::NarratorHotkey)),
-    pair(
-        m(Setting::RotateWithMinecart),
-        m(Setting::HighContrastBlockOutline),
-    ),
+    pair(m(Setting::Narrator), Item::Link(Page::Controls)),
+    pair(m(Setting::ShowSubtitles), m(Setting::HighContrast)),
+    pair(m(Setting::MenuBlur), m(Setting::TextBackgroundOpacity)),
+    pair(m(Setting::BackgroundForChatOnly), o(Opt::ChatOpacity)),
+    pair(m(Setting::ChatLineSpacing), m(Setting::ChatDelay)),
+    pair(m(Setting::NotificationTime), o(Opt::ViewBobbing)),
+    pair(m(Setting::ScreenEffectScale), m(Setting::FovEffectScale)),
+    pair(m(Setting::DarknessEffectScale), m(Setting::DamageTilt)),
+    pair(m(Setting::GlintSpeed), m(Setting::GlintStrength)),
+    pair(m(Setting::HideLightningFlashes), m(Setting::MonochromeLogo)),
+    pair(m(Setting::PanoramaSpeed), m(Setting::HideSplashTexts)),
+    pair(m(Setting::NarratorHotkey), m(Setting::RotateWithMinecart)),
+    Row::Left(m(Setting::HighContrastBlockOutline)),
 ];
 
 /// Integer settings that vanilla shows as a button cycling its values.
@@ -424,12 +420,23 @@ impl Opt {
         match self {
             Self::Fov => shared(Slider::Fov, options.fov),
             Self::RenderDistance => {
-                let chunks = v774_settings::render_distance(options);
-                Some(f32::from(chunks - 2) / f32::from(MAX_DISTANCE - 2))
+                let chunks = f32::from(v774_settings::render_distance(options));
+                Some(v774_settings::int_position(
+                    chunks,
+                    2,
+                    i32::from(MAX_DISTANCE),
+                ))
             }
             Self::MaxFps => shared(Slider::MaxFps, options.max_fps as f32),
             Self::Gamma => shared(Slider::Gamma, options.gamma),
-            Self::Mipmap => shared(Slider::Mipmap, f32::from(options.mipmap_levels)),
+            Self::Mipmap => Some(v774_settings::int_position(
+                f32::from(options.mipmap_levels),
+                0,
+                4,
+            )),
+            Self::M(Setting::GraphicsPreset) => {
+                Some(options.modern.int(Setting::GraphicsPreset).min(3) as f32 / 3.0)
+            }
             Self::Sensitivity => shared(Slider::Sensitivity, options.sensitivity),
             Self::ChatOpacity => shared(Slider::ChatOpacity, options.chat_opacity),
             Self::ChatScale => shared(Slider::ChatScale, options.chat_scale),
@@ -454,12 +461,22 @@ impl Opt {
         match self {
             Self::Fov => shared(options, Slider::Fov),
             Self::RenderDistance => {
-                let span = f32::from(MAX_DISTANCE - 2);
-                options.render_distance = 2 + (t.clamp(0.0, 1.0) * span).round() as u8;
+                options.render_distance =
+                    v774_settings::int_at(t, 2, i32::from(MAX_DISTANCE)) as u8;
             }
             Self::MaxFps => shared(options, Slider::MaxFps),
             Self::Gamma => shared(options, Slider::Gamma),
-            Self::Mipmap => shared(options, Slider::Mipmap),
+            Self::Mipmap => {
+                options.mipmap_levels = v774_settings::int_at(t, 0, 4) as u8;
+            }
+            Self::M(Setting::GraphicsPreset) => {
+                let next = (t.clamp(0.0, 1.0) * 3.0).round() as u8;
+                if i64::from(next) != i64::from(options.modern.int(Setting::GraphicsPreset)) {
+                    let mut distance = options.render_distance;
+                    options.modern.apply_preset(next, &mut distance);
+                    options.render_distance = distance;
+                }
+            }
             Self::Sensitivity => shared(options, Slider::Sensitivity),
             Self::ChatOpacity => shared(options, Slider::ChatOpacity),
             Self::ChatScale => shared(options, Slider::ChatScale),
@@ -504,16 +521,6 @@ impl Opt {
             Self::ReducedDebugInfo => options.toggle_reduced_debug_info(),
             Self::ForceUnicode => options.toggle_force_unicode_font(),
             Self::Skin(part) => options.toggle_skin_part(part),
-            Self::M(Setting::GraphicsPreset) => {
-                // Fast, Fancy, Fabulous!; Custom moves on to Fast.
-                let next = match options.modern.int(Setting::GraphicsPreset) {
-                    current @ 0..=1 => current + 1,
-                    _ => 0,
-                };
-                let mut distance = options.render_distance;
-                options.modern.apply_preset(next as u8, &mut distance);
-                options.render_distance = distance;
-            }
             Self::M(setting) => options.modern.cycle(setting),
             _ => {}
         }
@@ -1004,14 +1011,11 @@ fn write_setting(
             ("options.multiplier", "%sx"),
             1 << options.modern.int(setting).clamp(1, 3),
         ),
-        S::ScrollSensitivity => number_with(
-            out,
-            (a, b),
-            lang,
-            name,
-            ("options.multiplier", "%sx"),
-            format_args!("{value:.2}"),
-        ),
+        S::ScrollSensitivity => {
+            a.clear();
+            let _ = write!(a, "{value:.2}");
+            generic(out, lang, name, a);
+        }
         S::NotificationTime => number_with(
             out,
             (a, b),
@@ -1053,7 +1057,11 @@ fn write_setting(
             let _ = write!(a, "{}", value as i32);
             generic(out, lang, name, a);
         }
-        S::MenuBlur => percent(out, a, lang, name, value / 10.0),
+        S::MenuBlur => {
+            a.clear();
+            let _ = write!(a, "{}", value as i32);
+            generic(out, lang, name, a);
+        }
         S::EntityDistance
         | S::TextBackgroundOpacity
         | S::ChatLineSpacing
@@ -1276,6 +1284,8 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
+    /// The Accessibility screen's guide link.
+    Guide,
     Item(Item, Rect),
     BindKey(BindRef),
     BindReset(BindRef),
@@ -1287,6 +1297,8 @@ enum Hit {
 
 #[derive(Debug)]
 pub struct OptionsScreen {
+    /// Controls was opened from Accessibility, so Done leads back there.
+    from_accessibility: bool,
     page: Page,
     scroll: f32,
     dragging: Option<Opt>,
@@ -1322,6 +1334,7 @@ impl Default for OptionsScreen {
             singleplayer: false,
             center_language: false,
             difficulty: 2,
+            from_accessibility: false,
             roll: None,
         }
     }
@@ -1335,6 +1348,10 @@ fn list_bounds(page: Page, height: f32) -> (f32, f32) {
     };
     (header, (height - footer).max(header))
 }
+
+/// A category header's line, and the space above every header but the first.
+const HEADER_ROW: f32 = 13.0;
+const HEADER_GAP: f32 = 18.0;
 
 /// Where a row's buttons go. The Options page is a grid of two 150 wide columns 8 apart (measured
 /// on the real frame: left edge 59, right column 217), the list pages use 10 apart.
@@ -1503,7 +1520,7 @@ impl OptionsScreen {
             return 0.0;
         }
         let (top, bottom) = list_bounds(self.page, height);
-        let content = self.row_count() as f32 * self.row_height() + self.list_pad() * 2.0;
+        let content = self.rows_height(self.row_count()) + self.list_pad() * 2.0;
         (content - (bottom - top)).max(0.0)
     }
 
@@ -1522,8 +1539,24 @@ impl OptionsScreen {
         if self.page == Page::Credits {
             return 63.0 + index as f32 * 28.0;
         }
-        list_bounds(self.page, 0.0).0 + self.list_pad() + index as f32 * self.row_height()
-            - self.scroll
+        list_bounds(self.page, 0.0).0 + self.list_pad() + self.rows_height(index) - self.scroll
+    }
+
+    /// The height of the first `count` rows of the list.
+    fn rows_height(&self, count: usize) -> f32 {
+        let rows = self.page.rows();
+        if !rows.iter().any(|row| matches!(row, Row::Header(..))) {
+            return count as f32 * self.row_height();
+        }
+        rows.iter()
+            .take(count)
+            .enumerate()
+            .map(|(index, row)| match row {
+                Row::Header(..) if index == 0 => HEADER_ROW,
+                Row::Header(..) => HEADER_GAP + HEADER_ROW,
+                _ => self.row_height(),
+            })
+            .sum()
     }
 
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
@@ -1544,6 +1577,7 @@ impl OptionsScreen {
         match self.page {
             Page::Roll => [None, None],
             Page::KeyBinds => [Some((Hit::ResetKeys, left)), Some((Hit::Done, right))],
+            Page::Accessibility => [Some((Hit::Guide, left)), Some((Hit::Done, right))],
             Page::Language => [Some((Hit::FontSettings, left)), Some((Hit::Done, right))],
             _ => [
                 Some((Hit::Done, Rect::new(x - DONE_W / 2.0, y, DONE_W, BUTTON_H))),
@@ -1627,6 +1661,7 @@ impl OptionsScreen {
         };
         match hit {
             Hit::Done => self.back(options),
+            Hit::Guide => Outcome::OpenUrl(ACCESSIBILITY_URL),
             // The real button is greyed out while every bind is at its default (measured frame
             // `screen_keybinds-keybinds`).
             Hit::ResetKeys if options.keys.all_default() && options.modern.binds_default() => {
@@ -1655,6 +1690,9 @@ impl OptionsScreen {
                 Outcome::None
             }
             Hit::Item(Item::Link(page), _) => {
+                if page == Page::Controls {
+                    self.from_accessibility = self.page == Page::Accessibility;
+                }
                 self.open(page, options);
                 Outcome::None
             }
@@ -1765,6 +1803,11 @@ impl OptionsScreen {
         }
         match self.page.parent() {
             Some(parent) => {
+                let parent = if self.page == Page::Controls && self.from_accessibility {
+                    Page::Accessibility
+                } else {
+                    parent
+                };
                 self.open(parent, options);
                 Outcome::Saved
             }
@@ -1860,6 +1903,7 @@ impl OptionsScreen {
             let (key, fallback) = match hit {
                 Hit::ResetKeys => ("controls.resetAll", "Reset Keys"),
                 Hit::FontSettings => Page::Font.link(),
+                Hit::Guide => ("options.accessibility.link", "Accessibility Guide"),
                 _ => ("gui.done", "Done"),
             };
             let label = tr(&self.lang, key, fallback);
@@ -1890,7 +1934,9 @@ impl OptionsScreen {
     ) {
         if let Row::Header(key, fallback) = row {
             let text = tr(&self.lang, key, fallback);
-            centred(ui, ui.size().0, y + 6.0, text, WHITE);
+            let first = self.page.rows().first() == Some(&row);
+            let y = if first { y } else { y + HEADER_GAP };
+            shadowed(ui, x - 155.0, y, text, WHITE);
             return;
         }
         for which in 0..2 {
@@ -1919,10 +1965,23 @@ impl OptionsScreen {
                         tr(&self.lang, key, fallback),
                     );
                     draw_button(ui, rect, out, true, hover, TEXT);
-                    // The lock: a square button beside it (a hosted game's difficulty is not
-                    // locked, the sprite itself is not drawn yet).
+                    // The lock beside it; a hosted game's difficulty is not locked.
                     let lock = Rect::new(rect.x + rect.w, rect.y, 20.0, BUTTON_H);
-                    draw_frame(ui, lock, false, true);
+                    let lit = in_list && lock.contains(cursor);
+                    match BUTTON_SPRITES
+                        .with(std::cell::Cell::get)
+                        .and_then(|sprites| sprites.unlocked)
+                    {
+                        Some(pair) => ui.sprite(
+                            lock.x,
+                            lock.y,
+                            lock.w,
+                            lock.h,
+                            pair[usize::from(lit)],
+                            rgb(WHITE),
+                        ),
+                        None => draw_frame(ui, lock, false, true),
+                    }
                 }
                 Item::Link(page) => {
                     let (key, fallback) = page.link();
@@ -2108,6 +2167,8 @@ pub struct ButtonSprites {
     pub handle: [[f32; 4]; 2],
     /// `dialog/warning_button`, `warning_button_highlighted`.
     pub warning: Option<[[f32; 4]; 2]>,
+    /// `widget/unlocked_button`, `unlocked_button_highlighted`: the difficulty lock.
+    pub unlocked: Option<[[f32; 4]; 2]>,
     /// The Statistics screen's `statistics/header`, `block_mined`, `item_broken`, `item_crafted`,
     /// `item_used`, `item_picked_up`, `item_dropped` and the item frame `container/slot`.
     pub stats: Option<[[f32; 4]; 8]>,
@@ -2195,7 +2256,8 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
 
 pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bool, color: u32) {
     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-    let x = rect.x + ((rect.w - width) / 2.0).floor();
+    // Whole pixels like the real widget: half the width minus half the text, each rounded down.
+    let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
     let y = rect.y + ((rect.h - ui.line_height(TEXT_SIZE)) / 2.0).floor();
     if button_sprites(rect).is_some() {
         // Real buttons: white text with a shadow, grey when disabled; hover changes the sprite.
@@ -2222,28 +2284,6 @@ pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bo
         _ => color,
     };
     ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
-}
-
-/// A button whose label sits half a pixel right of the floored centre when the free space is odd, as on the real
-/// book title screen (measured on `70_book_sign`: "Sign and Close" and "Cancel", both odd, start 1 GUI pixel
-/// further right than `draw_button` puts them).
-pub fn draw_button_centred_up(
-    ui: &mut Ui,
-    rect: Rect,
-    label: &str,
-    enabled: bool,
-    hover: bool,
-    color: u32,
-) {
-    draw_frame(ui, rect, hover, enabled);
-    let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-    let odd = (rect.w - width).floor() % 2.0 != 0.0;
-    let inner = if odd {
-        Rect::new(rect.x + 1.0, rect.y, rect.w - 1.0, rect.h)
-    } else {
-        rect
-    };
-    draw_label(ui, inner, label, hover, enabled, color);
 }
 
 pub fn draw_button(ui: &mut Ui, rect: Rect, label: &str, enabled: bool, hover: bool, color: u32) {
