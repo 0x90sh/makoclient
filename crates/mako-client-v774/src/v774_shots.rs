@@ -3214,6 +3214,11 @@ impl Shots {
                     },
                     copy_metadata: 0x03,
                 })));
+                // "Start waiting for level chunks": the loading screen's closing rule begins.
+                out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                    reason: 13,
+                    value: 0.0,
+                }));
                 // The End has chunks under the player in the real client; ours has the start
                 // column only, so the player is placed there with the command's height and look.
                 if dimension == "minecraft:the_end" {

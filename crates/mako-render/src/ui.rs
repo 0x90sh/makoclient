@@ -304,6 +304,15 @@ impl Ui {
         (self.quad_count() * 6) as u32
     }
 
+    /// Drops everything drawn so far this frame, for a screen that replaces what is under it.
+    pub fn discard(&mut self) {
+        self.vertices.clear();
+        self.blurs = false;
+        self.model_split = None;
+        self.blur_split = None;
+        self.invert = 0..0;
+    }
+
     pub fn begin_invert(&mut self) {
         let at = self.index_count();
         self.invert = at..at;

@@ -67,7 +67,7 @@ use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
-use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
+use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
 use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Places, Situation};
@@ -88,6 +88,8 @@ use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 
+/// The game event "start waiting for level chunks".
+const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 /// A loyalty trident starting back plays this sound at volume 10, on the client
 /// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
@@ -2412,6 +2414,12 @@ impl Game {
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
+        if let PlayEvent::Position(sync) = &event
+            && self.loading.waits_for_placement()
+        {
+            let in_air = self.in_loaded_air(sync.position);
+            self.loading.placed(in_air);
+        }
         let slept = self.local.sleeping();
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
         if slept != self.local.sleeping() {
@@ -2665,6 +2673,9 @@ impl Game {
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
+                if event.reason == GAME_EVENT_WAIT_FOR_CHUNKS {
+                    self.loading.chunks_coming(Instant::now());
+                }
                 self.weather.on_game_event(event.reason, event.value);
             }
             PlayEvent::SpawnEntity(spawn) => {
@@ -3582,7 +3593,20 @@ impl Game {
         }
     }
 
-    /// Closes the loading screen once the chunk column under the player is in.
+    /// The chunk at `at` is in and the 16 block section around it has no blocks.
+    fn in_loaded_air(&self, at: [f64; 3]) -> bool {
+        let [x, y, z] = at.map(|v| v.floor() as i32);
+        let (x0, y0, z0) = (x & !15, y & !15, z & !15);
+        self.world.column(x >> 4, z >> 4).is_some()
+            && (0..4096).all(|i| {
+                let block = self
+                    .world
+                    .block(x0 + (i & 15), y0 + (i >> 8), z0 + ((i >> 4) & 15));
+                block.is_none_or(|state| state == mako_world_v774::AIR)
+            })
+    }
+
+    /// Closes the loading screen once the player's section can be built, as the real client does.
     fn update_loading(&mut self, now: Instant) {
         if !self.loading.is_open() {
             return;
@@ -3597,10 +3621,18 @@ impl Game {
         let ready = !held && self.local.is_positioned() && {
             let at = self.local.position();
             let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
-            // The real screen stayed 6 to 14 ticks after the chunks arrived (the oracle's
-            // renderer): here it waits for the column under the player and its meshes.
-            self.world.column(cx, cz).is_some()
-                && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
+            let bottom = f64::from(self.world.dimension.min_y);
+            let outside =
+                at[1] < bottom || at[1] >= bottom + f64::from(self.world.dimension.height);
+            terrain_ready(
+                self.local.is_dead(),
+                outside,
+                self.loading.placed_in_air(),
+                || {
+                    neighbours_loaded(cx, cz, |x, z| self.world.column(x, z).is_some())
+                        && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
+                },
+            )
         };
         if let Some(open) = self.loading.update(now, ready) {
             // Player Loaded goes out ahead of this tick's movement, as in the real client.
