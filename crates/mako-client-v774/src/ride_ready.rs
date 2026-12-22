@@ -29,7 +29,11 @@ impl Waiting {
             } else {
                 [0.0; 3]
             },
-            glide: Glide::NONE,
+            glide: if entity.moves > 0 {
+                Glide::new(entity.position, WALK_STEPS).turning(entity.yaw)
+            } else {
+                Glide::NONE
+            },
             moves: entity.moves,
             motions: entity.motions,
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
