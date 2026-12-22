@@ -2410,8 +2410,8 @@ impl Game {
                 #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
                 let mut unverified = !self.singleplayer && !login.enforces_secure_chat;
                 #[cfg(feature = "dev")]
-                {
-                    unverified |= self.shots.as_ref().is_some_and(|s| s.unverified_toast());
+                if let Some(shots) = &self.shots {
+                    unverified = shots.unverified_toast();
                 }
                 if unverified {
                     self.advancements.unverified_chat(self.chat.lang());
