@@ -345,6 +345,7 @@ public final class Oracle {
 		if (shots) {
 			mc.options.bobView().set(scenario != null && scenario.bobView);
 		}
+		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -432,7 +433,7 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
-				if (scenario.shotAfterFrame) {
+				if (scenario.fovTrace || scenario.shotAfterFrame) {
 					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 				}
 				List<Map<String, Object>> played = Capture.drainSounds();

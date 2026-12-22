@@ -97,6 +97,12 @@ final class Scenario {
 	 * the flags, name, pose, health, baby and held and worn items through the entity's public getters,
 	 * the swing and hurt fields of living entities, and the entity packets handled that tick (wire bytes).
 	 */
+	/** Records the field of view modifier each tick. */
+	@SerializedName("fov_trace")
+	boolean fovTrace;
+	/** The FOV Effects option, 1 unless the scenario says otherwise. */
+	@SerializedName("fov_effects")
+	Double fovEffects;
 	@SerializedName("entity_state")
 	boolean entityState;
 	/**
