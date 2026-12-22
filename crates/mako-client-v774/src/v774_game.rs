@@ -2340,6 +2340,9 @@ impl Game {
             self.death.set_message(text);
         }
         if self.death.apply_event(&event) {
+            let line = self.chat.lang().get("deathScreen.score.value");
+            self.death
+                .set_score(self.local.score(), line.map(String::as_str));
             // The death screen takes the mouse: no inventory may stay open over it.
             self.inventory_open = false;
             self.creative = None;
@@ -2356,9 +2359,14 @@ impl Game {
         }
         let slept = self.local.sleeping();
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
-        if slept != self.local.sleeping() && !self.pause.is_open() && !self.death.screen_open() {
-            // The cursor is free for the "Leave Bed" button.
-            self.set_grab(slept);
+        if slept != self.local.sleeping() {
+            // The cursor is free for the "Leave Bed" button, and comes back to the game only
+            // when no screen wants it.
+            if !slept {
+                self.set_grab(false);
+            } else if !self.screen_wants_mouse() {
+                self.set_grab(true);
+            }
         }
         if consumed {
             return;
@@ -4732,10 +4740,10 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             crate::v774_options::set_button_sprites(button_sprites);
-            self.death.set_score(self.local.score());
             self.death.draw(ui, self.local.hardcore(), cursor);
             if self.local.sleeping() {
-                crate::v774_death::draw_bed(ui, cursor);
+                let label = self.chat.lang().get("multiplayer.stopSleeping");
+                crate::v774_death::draw_bed(ui, cursor, label.map(String::as_str));
             }
             self.advancements
                 .draw_toasts(ui, now, &self.assets.containers);
@@ -5987,6 +5995,18 @@ impl Game {
         true
     }
 
+    fn screen_wants_mouse(&self) -> bool {
+        self.chat.is_open()
+            || self.pause.is_open()
+            || self.inventory_open
+            || self.death.screen_open()
+            || self.advancements.is_open()
+            || self.server_screens.is_open()
+            || self.worlds.is_some()
+            || self.consent.is_some()
+            || self.pack_screen.is_some()
+    }
+
     fn playing(&self) -> bool {
         self.grabbed
             && !self.chat.is_open()
@@ -6434,8 +6454,11 @@ impl Game {
         }
     }
 
-    fn leave_bed(&mut self) {
-        self.outgoing.extend(self.local.leave_bed());
+    /// The real client sends the command twice on Escape (`22_bed_leave`).
+    fn leave_bed(&mut self, times: usize) {
+        for _ in 0..times {
+            self.outgoing.extend(self.local.leave_bed());
+        }
     }
 
     fn respawn_key(&mut self) {
@@ -6645,7 +6668,7 @@ impl ApplicationHandler for Game {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
                         if crate::v774_death::bed_button(size.0, size.1).contains(cursor) {
-                            self.leave_bed();
+                            self.leave_bed(1);
                         }
                     }
                     return;
@@ -6777,7 +6800,7 @@ impl ApplicationHandler for Game {
                 }
                 if pressed && code == KeyCode::Escape {
                     if self.local.sleeping() {
-                        self.leave_bed();
+                        self.leave_bed(2);
                     } else if self.inventory_open {
                         if !self.creative.as_mut().is_some_and(Creative::stop_typing) {
                             self.close_inventory();

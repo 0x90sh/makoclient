@@ -18,6 +18,7 @@ const DATA_POSE: u8 = 6;
 const DATA_SLEEPING_POS: u8 = 14;
 const POSE_STANDING: i32 = 0;
 const POSE_SLEEPING: i32 = 2;
+const ANIMATION_SWING: u8 = 0;
 const ANIMATION_WAKE: u8 = 2;
 const DAY: i64 = 24_000;
 /// The times of day a bed can be slept in, in clear weather and in rain (the Wiki's Bed page).
@@ -191,6 +192,10 @@ impl Session {
         let Some((head, facing)) = self.bed_at(world, clicked) else {
             return Ok(());
         };
+        out.send_all(&Animate {
+            entity_id: self.entity_id,
+            animation: ANIMATION_SWING,
+        })?;
         let near = [head, Self::foot(head, facing)].iter().any(|part| {
             (self.position[0] - f64::from(part.x) - 0.5).abs() <= 3.0
                 && (self.position[1] - f64::from(part.y)).abs() <= 2.0
@@ -258,14 +263,14 @@ impl Session {
             animation: ANIMATION_WAKE,
         })?;
         self.set_occupied(world, sleep.head, false, out)?;
-        self.send_pose(POSE_STANDING, None, out)?;
         if let Some((position, yaw)) = self.beside_bed(world, sleep.head) {
             self.position = position;
             self.yaw = yaw;
             self.pitch = 0.0;
         }
         self.last_move = None;
-        self.send_position(out)
+        self.send_position(out)?;
+        self.send_pose(POSE_STANDING, None, out)
     }
 
     /// Where the player comes back after a death: beside the bed, or the world's spawn when

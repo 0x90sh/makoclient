@@ -66,8 +66,6 @@ const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_SCORE: u8 = 18;
-/// How high above the bed's block a sleeper lies (the real server's position, recorded).
-const SLEEPING_HEIGHT: f64 = 0.6875;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
 /// Living entity flags; bit 0 is "hand active" (an item in use).
 const METADATA_LIVING_FLAGS: u8 = 8;
@@ -1341,17 +1339,9 @@ impl LocalPlayer {
 
     fn lie_down(&mut self, bed: Option<[i32; 3]>) {
         self.bed = bed;
-        if let Some([x, y, z]) = bed {
-            self.player.position = [
-                f64::from(x) + 0.5,
-                f64::from(y) + SLEEPING_HEIGHT,
-                f64::from(z) + 0.5,
-            ];
-            self.previous = self.player.position;
-            self.player.velocity = [0.0; 3];
-            self.player.pose = mako_physics_v774::pose::Pose::Sleeping;
-        } else if self.player.pose == mako_physics_v774::pose::Pose::Sleeping {
-            self.player.pose = mako_physics_v774::pose::Pose::Standing;
+        match bed {
+            Some(bed) => self.player.lie_down(bed),
+            None => self.player.get_up(),
         }
     }
 
@@ -2917,10 +2907,12 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
-        if self.bed.is_some() {
-            out.push(Outgoing::TickEnd(ClientTickEnd));
-            return;
-        }
+        // In bed the physics go on, without the keys.
+        let input = if self.bed.is_some() {
+            Input::default()
+        } else {
+            input
+        };
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
