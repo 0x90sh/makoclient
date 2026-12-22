@@ -320,17 +320,27 @@ where
                 }
             },
             move |error| {
-                log::warn!("audio stream: {error}");
                 if matches!(
                     error.kind(),
                     cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated
                 ) {
+                    // The worker opens another and logs it once.
                     lost.store(true, Ordering::Relaxed);
+                } else {
+                    log::warn!("audio stream: {error}");
                 }
             },
             None,
         )
         .map_err(|e| e.to_string())
+}
+
+/// The shortest time between two tries to open the output again.
+const REOPEN_PAUSE: Duration = Duration::from_secs(2);
+
+/// Whether to try opening the output now: at once the first time, then every [`REOPEN_PAUSE`].
+fn try_now(needed: bool, since_last_try: Option<Duration>) -> bool {
+    needed && since_last_try.is_none_or(|since| since >= REOPEN_PAUSE)
 }
 
 fn worker<F: SoundFiles>(
@@ -362,15 +372,28 @@ fn worker<F: SoundFiles>(
         seed,
     );
     let mut device: Option<String> = None;
+    let mut needs_reopening = false;
+    let mut last_try: Option<Instant> = None;
+    let mut failure_logged = false;
     let started = Instant::now();
     active.store(true, Ordering::Relaxed);
     log::info!("audio output at {} Hz", output.rate);
     loop {
-        let mut reopen = output.lost.swap(false, Ordering::Relaxed);
+        if output.lost.swap(false, Ordering::Relaxed) {
+            needs_reopening = true;
+            if !failure_logged {
+                log::warn!("the audio device went away, opening one again");
+                failure_logged = true;
+            }
+        }
         match requests.recv_timeout(WORKER_TICK) {
             Ok(Request::Device(name)) => {
-                reopen |= name != device;
-                device = name;
+                if name != device {
+                    device = name;
+                    needs_reopening = true;
+                    last_try = None;
+                    failure_logged = false;
+                }
             }
             Ok(Request::Play(request)) => core.play(&request),
             Ok(Request::Music(context)) => {
@@ -392,7 +415,8 @@ fn worker<F: SoundFiles>(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        if reopen {
+        if try_now(needs_reopening, last_try.map(|at| at.elapsed())) {
+            last_try = Some(Instant::now());
             // The old stream's voices go with it.
             match open_output(
                 commands.clone(),
@@ -404,13 +428,36 @@ fn worker<F: SoundFiles>(
                     core.stop_sound(None, None);
                     core.set_output_rate(opened.rate);
                     drop(std::mem::replace(&mut output, opened).stream);
+                    needs_reopening = false;
                 }
-                Err(error) => log::warn!("cannot open the audio device: {error}"),
+                Err(error) => {
+                    if !failure_logged {
+                        log::warn!("cannot open the audio device: {error}");
+                        failure_logged = true;
+                    }
+                }
             }
+        } else if !needs_reopening && last_try.is_some_and(|at| at.elapsed() >= REOPEN_PAUSE) {
+            // It has held for a while: a later failure is a new one.
+            failure_logged = false;
         }
         core.tick(started.elapsed().as_secs_f64());
         track.playing.store(core.track_playing(), Ordering::Relaxed);
     }
     active.store(false, Ordering::Relaxed);
     drop(output.stream);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_output_is_tried_at_once_and_then_every_two_seconds() {
+        assert!(!try_now(false, None));
+        assert!(try_now(true, None));
+        assert!(!try_now(true, Some(Duration::from_millis(1999))));
+        assert!(try_now(true, Some(REOPEN_PAUSE)));
+        assert!(!try_now(false, Some(REOPEN_PAUSE)));
+    }
 }
