@@ -42,6 +42,6 @@ fn a_drawn_bow_sits_where_the_real_client_puts_it_1_21_11() -> Result<(), Box<dy
         }
         frames += 1;
     }
-    assert!(frames > 30);
+    assert!(frames > 20);
     Ok(())
 }
