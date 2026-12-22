@@ -2462,7 +2462,15 @@ impl EntitiesV774Client {
                 Some(EntityDataValue::HumanoidArm(0))
             );
         let [main_item, off_item] = hands.map(|item| item.is_some());
+        // Bit 2 of a mob's flags: it is attacking. A player's byte 15 means something else.
+        let crossbow_piglin =
+            name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
+        let aggressive = name != "minecraft:player"
+            && !crossbow_piglin
+            && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
         let mob_pose = MobPose {
+            aggressive,
+            bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
             // The arms in model order: right, left.
             holding: if left_main {
                 [off_item, main_item]
