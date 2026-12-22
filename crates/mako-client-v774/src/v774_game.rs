@@ -34,8 +34,11 @@ use mako_world_v774::{
     RegistryLookups, World,
 };
 use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalPosition;
 use winit::dpi::PhysicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
@@ -796,6 +799,8 @@ pub struct Game {
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
+    /// The view follows the cursor instead of raw mouse motion (Raw Input off).
+    cursor_look: bool,
     last_frame: Instant,
     gfx: Option<Gfx>,
     failure: Option<anyhow::Error>,
@@ -1093,6 +1098,7 @@ impl Game {
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
+            cursor_look: false,
             last_frame: Instant::now(),
             gfx: None,
             failure: None,
@@ -1971,8 +1977,38 @@ impl Game {
         }
     }
 
+    /// Without Raw Input the view turns by how far the system moves the cursor, which
+    /// takes its acceleration with it. Where the cursor cannot be put back to the middle
+    /// (Wayland), raw motion stays.
+    fn start_cursor_look(&self) -> bool {
+        let Some(gfx) = &self.gfx else {
+            return false;
+        };
+        !self.options.modern.on(Setting::RawInput)
+            && gfx.window.set_cursor_grab(CursorGrabMode::Confined).is_ok()
+            && gfx.window.set_cursor_position(self.window_middle()).is_ok()
+    }
+
+    fn window_middle(&self) -> PhysicalPosition<f64> {
+        let (width, height) = self.gfx.as_ref().map_or((0, 0), |gfx| gfx.renderer.size());
+        PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
+    }
+
+    fn turn_view(&mut self, dx: f64, dy: f64) {
+        if self.pause.is_open() {
+            return;
+        }
+        if self.freecam {
+            self.camera.rotate(dx as f32, dy as f32);
+        } else {
+            let (yaw, pitch) = self.controls.look(dx, dy);
+            self.local.turn(yaw, pitch);
+        }
+    }
+
     fn set_grab(&mut self, grab: bool) {
         if grab {
+            self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
             self.controls.resume(&held, Instant::now());
         }
@@ -1986,11 +2022,16 @@ impl Game {
             return;
         };
         if grab {
-            let result = gfx
-                .window
-                .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined));
+            let cursor_look = self.start_cursor_look();
+            let result = if cursor_look {
+                Ok(())
+            } else {
+                gfx.window
+                    .set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined))
+            };
             if result.is_ok() {
+                self.cursor_look = cursor_look;
                 gfx.window.set_cursor_visible(false);
                 self.grabbed = true;
             }
@@ -3960,8 +4001,11 @@ impl Game {
         let first_person = self.perspective.is_first();
         let third_person = !first_person && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
-        let hand_visible =
-            self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
+        let hand_visible = self.in_world_view()
+            && !self.hud_hidden
+            && first_person
+            && !zoom_hides_hand
+            && self.local.has_hand();
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
         let vignette_shown = self.in_world_view() && !self.hud_hidden;
         let eyes_in_water = self.in_world_view() && self.view_in_water;
@@ -5265,6 +5309,7 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             crate::v774_options::set_button_sprites(button_sprites);
+            crate::v774_options::begin_buttons();
             self.death.draw(ui, self.local.hardcore(), cursor);
             if self.local.sleeping() {
                 let label = self.chat.lang().get("multiplayer.stopSleeping");
@@ -6446,18 +6491,18 @@ impl Game {
                     std::time::SystemTime::now(),
                 )
             });
-        let line = match saved {
+        match saved {
             Ok(path) => {
                 log::info!("saved screenshot {}", path.display());
-                let name = path.file_name().map_or_else(
-                    || path.display().to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
-                format!("Saved screenshot as {name}")
+                self.chat.screenshot_saved(&path, now);
             }
-            Err(error) => format!("Failed to save screenshot: {error:#}"),
-        };
-        self.chat.local_message(&line, now);
+            Err(error) => {
+                let template = self.chat.lang().get("screenshot.failure");
+                let template = template.map_or("Couldn't save screenshot: %s", String::as_str);
+                let line = template.replacen("%s", &format!("{error:#}"), 1);
+                self.chat.local_message(&line, now);
+            }
+        }
     }
 
     /// The server HUD styles follow the mods the server allows.
@@ -6997,6 +7042,7 @@ impl Game {
 
     fn apply_options(&mut self, save: bool) {
         self.controls.apply_options(&self.options);
+        self.list_video_modes();
         self.set_fullscreen(self.options.fullscreen);
         self.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&self.options));
@@ -7070,13 +7116,50 @@ impl Game {
         }
     }
 
+    /// Fullscreen in the chosen video mode, or borderless for "Current". A new mode waits
+    /// until the menu is closed, so that dragging the slider does not switch the monitor.
     fn set_fullscreen(&mut self, on: bool) {
-        if let Some(gfx) = &self.gfx {
-            let want = on.then_some(Fullscreen::Borderless(None));
-            if gfx.window.fullscreen().is_some() != on {
-                gfx.window.set_fullscreen(want);
-            }
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let current = gfx.window.fullscreen();
+        if current.is_some() == on && self.pause.is_open() {
+            return;
         }
+        let chosen = self
+            .options
+            .fullscreen_resolution
+            .as_ref()
+            .and_then(|wanted| {
+                let monitor = gfx.window.current_monitor()?;
+                monitor.video_modes().find(|mode| {
+                    crate::v774_options::video_mode_names([mode_key(mode)]).first() == Some(wanted)
+                })
+            });
+        let want = on.then(|| chosen.map_or(Fullscreen::Borderless(None), Fullscreen::Exclusive));
+        let unchanged = matches!(
+            (&current, &want),
+            (
+                Some(Fullscreen::Borderless(_)),
+                Some(Fullscreen::Borderless(_))
+            )
+        ) || current == want;
+        if !unchanged {
+            gfx.window.set_fullscreen(want);
+        }
+    }
+
+    /// Wayland ignores exclusive modes, so none are offered there.
+    fn list_video_modes(&self) {
+        let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let monitor = self
+            .gfx
+            .as_ref()
+            .and_then(|gfx| gfx.window.current_monitor());
+        let modes = monitor.filter(|_| !wayland).map(|monitor| {
+            crate::v774_options::video_mode_names(monitor.video_modes().map(|m| mode_key(&m)))
+        });
+        crate::v774_options::set_video_modes(modes.unwrap_or_default());
     }
 
     fn pause_action(&mut self, action: PauseAction, event_loop: &ActiveEventLoop) {
@@ -7254,6 +7337,11 @@ impl Game {
         {
             log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
         }
+        if let Some(path) = outcome.open_file
+            && let Err(error) = crate::links::open_file(&path)
+        {
+            log::warn!("cannot open {}: {error}", path.display());
+        }
     }
 
     fn respawn_click(&mut self, cursor: (f32, f32), size: (f32, f32)) {
@@ -7274,6 +7362,12 @@ impl Game {
             self.outgoing.push(Outgoing::Command(command));
         }
     }
+}
+
+fn mode_key(mode: &winit::monitor::VideoModeHandle) -> (u32, u32, u32, u16) {
+    let size = mode.size();
+    let millihertz = mode.refresh_rate_millihertz();
+    (size.width, size.height, millihertz, mode.bit_depth())
 }
 
 impl ApplicationHandler for Game {
@@ -7325,6 +7419,16 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x as f32, position.y as f32);
+                if self.grabbed && self.cursor_look {
+                    let middle = self.window_middle();
+                    let (dx, dy) = (position.x - middle.x, position.y - middle.y);
+                    if (dx, dy) != (0.0, 0.0) {
+                        self.turn_view(dx, dy);
+                        if let Some(gfx) = &self.gfx {
+                            let _ = gfx.window.set_cursor_position(middle);
+                        }
+                    }
+                }
                 if self.server_screens.is_open() {
                     let (_, cursor) = self.gui_geometry();
                     self.server_screens.drag(cursor);
@@ -7348,7 +7452,13 @@ impl ApplicationHandler for Game {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let notches = crate::wheel::wheel_notches(delta);
+                let amount = crate::v774_controls::scroll_amount(
+                    crate::smooth_scroll::wheel_lines(delta),
+                    self.options.modern.get(Setting::ScrollSensitivity),
+                    self.options.modern.on(Setting::DiscreteScroll),
+                    self.playing(),
+                );
+                let notches = crate::wheel::wheel_notches(MouseScrollDelta::LineDelta(0.0, amount));
                 if self.chat.is_open() {
                     self.chat.wheel(notches, self.shift);
                 } else if self.pack_screen.is_some() {
@@ -7396,6 +7506,12 @@ impl ApplicationHandler for Game {
                     )
                 {
                     return;
+                }
+                if pressed
+                    && button == MouseButton::Left
+                    && crate::v774_options::button_at(self.gui_geometry().1)
+                {
+                    self.sounds.play_button_click();
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && button == MouseButton::Left {
@@ -7737,14 +7853,9 @@ impl ApplicationHandler for Game {
         }
         if let DeviceEvent::MouseMotion { delta } = event
             && self.grabbed
-            && !self.pause.is_open()
+            && !self.cursor_look
         {
-            if self.freecam {
-                self.camera.rotate(delta.0 as f32, delta.1 as f32);
-            } else {
-                let (yaw, pitch) = self.controls.look(delta.0, delta.1);
-                self.local.turn(yaw, pitch);
-            }
+            self.turn_view(delta.0, delta.1);
         }
     }
 

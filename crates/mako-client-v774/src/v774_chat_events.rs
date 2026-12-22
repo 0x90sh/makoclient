@@ -21,6 +21,8 @@ pub enum ClickEvent {
     RunCommand(String),
     SuggestCommand(String),
     CopyToClipboard(String),
+    /// The client's own messages only (a saved screenshot); never read from a server.
+    OpenFile(std::path::PathBuf),
     /// Written books only: jump to this page (1 is the first).
     ChangePage(i32),
 }
@@ -306,7 +308,7 @@ mod tests {
                 | ClickEvent::RunCommand(v)
                 | ClickEvent::SuggestCommand(v)
                 | ClickEvent::CopyToClipboard(v) => v.as_str(),
-                ClickEvent::ChangePage(_) => unreachable!(),
+                ClickEvent::ChangePage(_) | ClickEvent::OpenFile(_) => unreachable!(),
             };
             let component = compound(vec![
                 ("text", text("x")),
