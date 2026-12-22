@@ -496,6 +496,10 @@ pub struct LocalPlayer {
     bed: Option<[i32; 3]>,
     score: i32,
     view_bob: ViewBob,
+    /// The field of view modifier before and after the last tick.
+    fov: [f32; 2],
+    #[cfg(feature = "dev")]
+    shot_partial: Option<f32>,
     hand_motion: HandMotion,
     /// Paddling a boat this tick: both hands lowered.
     hands_busy: bool,
@@ -1072,6 +1076,9 @@ impl LocalPlayer {
             bed: None,
             score: 0,
             view_bob: ViewBob::default(),
+            fov: [1.0; 2],
+            #[cfg(feature = "dev")]
+            shot_partial: None,
             hand_motion: HandMotion::default(),
             hands_busy: false,
             steps: StepTracker::new(),
@@ -1276,6 +1283,10 @@ impl LocalPlayer {
 
     /// How far into the next tick the clock is, from 0 to 1.
     fn tick_fraction(&self) -> f32 {
+        #[cfg(feature = "dev")]
+        if let Some(partial) = self.shot_partial {
+            return partial;
+        }
         (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
     }
 
@@ -1488,6 +1499,12 @@ impl LocalPlayer {
         self.view_bob.sample(self.tick_fraction())
     }
 
+    /// The screenshot harness draws a frame with the real client's partial tick.
+    #[cfg(feature = "dev")]
+    pub fn set_shot_partial(&mut self, partial: Option<f32>) {
+        self.shot_partial = partial;
+    }
+
     /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
     pub fn set_view_bob(&mut self, walked_o: f32, walked: f32, amount_o: f32, amount: f32) {
         self.view_bob = ViewBob::from_ticks(walked_o, walked, amount_o, amount);
@@ -1508,12 +1525,32 @@ impl LocalPlayer {
     /// ticks), with the square of the draw time in between. Measured on the real client's
     /// frames (`1.21.11-shots-use` `bowd`): the picture scales by 1.024, 1.040, 1.087, 1.156 and
     /// 1.216 at 7, 9, 13, 17 and 21 ticks of draw.
-    pub fn bow_fov_scale(&self) -> f32 {
+    fn bow_fov_scale(&self) -> f32 {
         if !self.item_user.is_using() || !matches!(self.active_use().action, UseAction::Bow) {
             return 1.0;
         }
-        let progress = ((self.item_user.use_ticks() as f32 + self.tick_fraction()) / 20.0).min(1.0);
+        let progress = (self.item_user.use_ticks() as f32 / 20.0).min(1.0);
         1.0 - 0.15 * progress * progress
+    }
+
+    /// The field of view moves half the way to its target each tick, from what the tick
+    /// started with (real client: 1, 1.075, 1.1125 into a sprint, `shots-bob-frames`).
+    fn tick_fov(&mut self) {
+        let target = if self.sprinting() {
+            1.15
+        } else if self.flying() {
+            1.1
+        } else {
+            1.0
+        } * self.bow_fov_scale();
+        self.fov[0] = self.fov[1];
+        self.fov[1] += (target - self.fov[1]) * 0.5;
+    }
+
+    /// The field of view this frame as a multiple of the option.
+    pub fn fov_scale(&self) -> f32 {
+        let [before, after] = self.fov;
+        before + (after - before) * self.tick_fraction()
     }
 
     /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
@@ -2744,6 +2781,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.tick_fov();
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -3981,6 +4019,16 @@ mod tests {
         assert_eq!(local.pitch(), MAX_PITCH_DEGREES);
         local.turn(0.0, -100_000.0);
         assert_eq!(local.pitch(), -MAX_PITCH_DEGREES);
+    }
+
+    #[test]
+    fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
+        let (mut local, _) = joined();
+        local.player.sprinting = true;
+        for real in [1.075, 1.1125, 1.13125, 1.140625] {
+            local.tick_fov();
+            assert!((local.fov[1] - real).abs() < 1e-6, "{}", local.fov[1]);
+        }
     }
 
     fn looking_down() -> LocalPlayer {

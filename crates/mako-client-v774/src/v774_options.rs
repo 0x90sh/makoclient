@@ -2073,7 +2073,13 @@ fn slider_t(rect: Rect, x: f32) -> f32 {
 
 fn centred(ui: &mut Ui, width: f32, y: f32, text: &str, color: u32) {
     let w = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-    shadowed(ui, (width / 2.0 - w / 2.0).floor(), y, text, color);
+    shadowed(
+        ui,
+        (width / 2.0).floor() - (w / 2.0).floor(),
+        y,
+        text,
+        color,
+    );
 }
 
 /// Menu text the way the real client draws it: the colour over a copy one GUI pixel right and
@@ -2216,7 +2222,8 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
 
 pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bool, color: u32) {
     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-    let x = rect.x + ((rect.w - width) / 2.0).floor();
+    // Whole pixels like the real widget: half the width minus half the text, each rounded down.
+    let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
     let y = rect.y + ((rect.h - ui.line_height(TEXT_SIZE)) / 2.0).floor();
     if button_sprites(rect).is_some() {
         // Real buttons: white text with a shadow, grey when disabled; hover changes the sprite.

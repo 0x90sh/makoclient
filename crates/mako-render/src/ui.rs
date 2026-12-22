@@ -127,6 +127,7 @@ pub struct Ui {
     width: f32,
     height: f32,
     clip: [f32; 4],
+    icon_nudge: f32,
     glint_time: f32,
     glint_tint: Color,
     cells: HashMap<u64, u32>,
@@ -163,6 +164,7 @@ impl Ui {
             width: 1.0,
             height: 1.0,
             clip: NO_CLIP,
+            icon_nudge: 0.0,
             glint_time: 0.0,
             glint_tint: VANILLA_GLINT_TINT,
             cells: HashMap::new(),
@@ -193,6 +195,7 @@ impl Ui {
         self.blur_split = None;
         self.invert = 0..0;
         self.clip = NO_CLIP;
+        self.icon_nudge = 0.0;
         if self.cells_full {
             self.cells_full = false;
             self.cells.clear();
@@ -222,6 +225,13 @@ impl Ui {
         if scale.is_finite() && scale > 0.0 {
             self.scale = scale;
         }
+    }
+
+    /// Moves where `icon` samples by this many texels until the next `begin`. A 64 texel icon
+    /// drawn 32 pixels wide puts every pixel centre between two texels, and each column of slots
+    /// would round its own way.
+    pub fn set_icon_nudge(&mut self, texels: f32) {
+        self.icon_nudge = texels;
     }
 
     pub fn set_clip(&mut self, rect: Option<(f32, f32, f32, f32)>) {
@@ -678,8 +688,8 @@ impl Ui {
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
-            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
-            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
+            ((slot % ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sw,
+            ((slot / ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sh,
         );
         let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         for (px, py, u, v) in [
@@ -2108,6 +2118,37 @@ fn double_icon(rgba: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nudged_icon_samples_clear_of_texel_edges_in_every_column() {
+        for scale in [1.0, 2.0, 3.0, 4.0] {
+            let texels: Vec<Vec<u32>> = (0..9u16)
+                .map(|column| {
+                    let mut ui = Ui::new();
+                    ui.begin(1708, 960, scale);
+                    ui.set_icon_nudge(0.125);
+                    let x = 48.0 + 18.0 * f32::from(column);
+                    ui.icon(x, 100.0, 16.0, 16.0, column, [1.0; 4]);
+                    let (left, right) = (&ui.vertices[0], &ui.vertices[1]);
+                    let cell = (u32::from(column) % ICON_COLS * ICON_CELL) as f32;
+                    let width = right.pos[0] - left.pos[0];
+                    (0..width as u32)
+                        .map(|pixel| {
+                            let along = (pixel as f32 + 0.5) / width;
+                            let u = left.uv[0] + along * (right.uv[0] - left.uv[0]);
+                            let at = u * ICON_SHEET.0 as f32 - cell;
+                            assert!(
+                                (0.1..=0.9).contains(&at.fract()),
+                                "scale {scale} column {column} pixel {pixel}: {at}"
+                            );
+                            at as u32
+                        })
+                        .collect()
+                })
+                .collect();
+            assert!(texels.iter().all(|column| *column == texels[0]), "{scale}");
+        }
+    }
 
     #[test]
     fn high_resolution_item_icons_are_uploaded() {
