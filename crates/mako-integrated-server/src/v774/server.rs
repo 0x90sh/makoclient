@@ -29,6 +29,7 @@ use super::vitals::fall_reset_states;
 use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
+use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, now_ms};
 
 const TICK: Duration = Duration::from_millis(50);
@@ -172,6 +173,9 @@ impl LocalServer {
         config.blocks = target.blocks.clone();
         let mut world = match target.meta.world_type {
             WorldTypeV774::Flat => ServerWorld::flat(config.dimension, blocks),
+            WorldTypeV774::Generated if target.meta.generator >= GENERATOR_VERSION => {
+                ServerWorld::generated_current(config.dimension, &target.blocks, target.meta.seed)
+            }
             WorldTypeV774::Generated => ServerWorld::generated(
                 config.dimension,
                 TerrainBlocks::from_registry(&target.blocks),
