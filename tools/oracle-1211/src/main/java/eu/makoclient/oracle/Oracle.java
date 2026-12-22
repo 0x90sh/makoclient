@@ -498,6 +498,9 @@ public final class Oracle {
 				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
 				}
+				if (scenario.recordHand) {
+					state.put("hand", HandRecorder.take());
+				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
 				}
