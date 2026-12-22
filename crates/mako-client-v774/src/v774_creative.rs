@@ -1938,6 +1938,8 @@ mod tests {
             count: 1,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let grid = creative.grid_icons(&mut |_| icon);
         assert_eq!(grid.len(), ROWS * COLUMNS);

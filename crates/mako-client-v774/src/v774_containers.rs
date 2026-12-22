@@ -3279,6 +3279,7 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
     }
+    crate::v774_hud::item_bars::draw(ui, x, y, &icon);
     draw_count(ui, x, y, icon.count);
 }
 
@@ -4288,7 +4289,7 @@ mod tests {
                 &inventory,
                 &RegistryLookups::empty(),
                 &ItemRegistry::empty(),
-                &mut |_| None,
+                &mut |_: &str| None,
             );
             assert_eq!(screen.icons.len(), kind.total_slots());
             let mut ui = Ui::new();

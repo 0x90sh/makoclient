@@ -61,8 +61,8 @@ use crate::v774_effect_list::EffectList;
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
 use crate::v774_hud::{
-    AttackIndicator, Backdrop, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon,
-    SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
+    AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
+    SlotIcon, SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
 };
 use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_hurt::HurtView;
@@ -91,6 +91,7 @@ use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
+use mako_physics_v774::ItemCooldowns;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
@@ -138,6 +139,23 @@ const MAX_PITCH_DEGREES: f32 = 89.999;
 const TICKS_PER_SECOND: f64 = 20.0;
 const DEFAULT_RENDER_DISTANCE: u32 = 8;
 const GAME_MODE_CREATIVE: i8 = 1;
+/// Item icons with the player's cooldowns.
+struct Cooling<'a, F> {
+    icon: F,
+    cooldowns: &'a ItemCooldowns,
+    partial: f32,
+}
+
+impl<F: FnMut(&str) -> Option<u16>> IconSource for Cooling<'_, F> {
+    fn icon(&mut self, name: &str) -> Option<u16> {
+        (self.icon)(name)
+    }
+
+    fn cooldown(&self, group: &str) -> f32 {
+        self.cooldowns.fraction(group, self.partial)
+    }
+}
+
 const PARTICLE_TICK: f32 = 0.05;
 const MAX_PARTICLE_TICKS: u32 = 3;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
@@ -4566,7 +4584,7 @@ impl Game {
             };
             let dimension_now = self.dimension_name.as_str();
             let player_yaw = self.local.yaw();
-            let mut resolve = |name: &str| {
+            let mut icon_slot = |name: &str| {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 let frame = match name {
@@ -4613,7 +4631,13 @@ impl Game {
                     None => icon_cache.slot(name, &mut upload),
                 }
             };
-            self.pause.resolve_stat_icons(&mut resolve);
+            self.pause.resolve_stat_icons(&mut icon_slot);
+            let (cooldowns, partial) = self.local.item_cooldowns();
+            let mut resolve = Cooling {
+                icon: icon_slot,
+                cooldowns,
+                partial,
+            };
             let icons = menu_icons(
                 &self.world.inventory,
                 &self.world.registries,
@@ -4623,8 +4647,11 @@ impl Game {
             if self.advancements.needs_icons() {
                 let lookups = &self.world.registries;
                 let items = &self.assets.items;
-                self.advancements
-                    .resolve_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
+                self.advancements.resolve_icons(&mut |slot| {
+                    let mut icon = slot_icon(slot, lookups, items, &mut resolve);
+                    (icon.bar, icon.cooldown) = (None, 0);
+                    icon
+                });
                 self.advancements.resolve_backgrounds(&mut resolve);
             }
             input
@@ -4636,7 +4663,7 @@ impl Game {
                 .unwrap_or(SlotIcon::EMPTY);
             // The item definition shows a bow being drawn as such everywhere, not only in hand.
             if let Some((off_hand, HandUse::Bow { drawn })) = self.local.hand_use()
-                && let Some(stage) = resolve(v774_hand::bow_stage(drawn))
+                && let Some(stage) = resolve.icon(v774_hand::bow_stage(drawn))
             {
                 let icon = if off_hand {
                     Some(&mut input.off_hand)

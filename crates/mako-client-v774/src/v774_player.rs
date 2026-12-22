@@ -1302,6 +1302,11 @@ impl LocalPlayer {
             .height
     }
 
+    /// The server's item cooldowns and how far the frame is into the next tick.
+    pub fn item_cooldowns(&self) -> (&ItemCooldowns, f32) {
+        (&self.cooldowns, self.tick_fraction())
+    }
+
     /// The feet this frame, between the last two ticks.
     pub fn feet(&self) -> [f64; 3] {
         let alpha = f64::from(self.tick_fraction());

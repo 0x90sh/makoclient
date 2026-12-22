@@ -208,6 +208,13 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A bundle's contents. */
+		List<Stack> bundle;
+	}
+
+	static final class Cooldown {
+		String item;
+		int ticks;
 	}
 
 	static final class Ench {
@@ -222,6 +229,8 @@ final class Scenario {
 	}
 
 	static final class Event {
+		/** The integrated server puts the item's cooldown group on cooldown. */
+		Cooldown cooldown;
 		int tick;
 		@SerializedName("held_slot")
 		Integer heldSlot;
