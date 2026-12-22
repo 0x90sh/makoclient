@@ -12,12 +12,15 @@ const SPREAD_RATE: f32 = 0.02;
 const SHEET_THICKNESS: f32 = 0.02;
 const OPEN_SHIFT: Vec3 = Vec3::new(0.2, 0.1, 0.25);
 const OPEN_TURN: f32 = 90.0;
+/// The 1.21.11 screen's pose was fitted, every value free, to the real client's frames of the open
+/// and the closed book (runs 50991543547 and 51067965562): a quarter turn, one tilt for both, the
+/// closed book 8 GUI pixels to the left. It shuts in five ticks.
 const SCREEN_CLOSED_SHIFT: f32 = -0.2;
-/// Measured on the 1.21.11 screen: faces towards the viewer keep the texture's colours, a page
-/// seen at a slant and the edges seen from below are darker. The light comes from the front and
-/// above (screen y runs down).
+const SCREEN_LOOK_DOWN: f32 = 26.0;
+/// Our own light form, solved from the fitted frames' faces: the edges under the pages keep 0.4
+/// of the texture's colour, the sides 0.66, faces towards the viewer all of it.
 const SCREEN_AMBIENT: f32 = 0.4;
-const SCREEN_DIFFUSE: f32 = 0.72;
+const SCREEN_DIFFUSE: f32 = 0.87;
 const SCREEN_LIGHT: Vec3 = Vec3::new(0.0, -0.5, 0.866);
 const TEXEL_INSET: f32 = 0.005;
 const SCREEN_STRIPS: usize = 5;
@@ -75,7 +78,7 @@ pub fn gui_book_faces(
     let base = Mat4::from_translation(Vec3::new(center.0, center.1, BOOK_DEPTH))
         * Mat4::from_scale(Vec3::new(scale, -scale, scale))
         * Mat4::from_translation(Vec3::new(SCREEN_CLOSED_SHIFT * (1.0 - open), 0.0, 0.0))
-        * Mat4::from_rotation_x((-LOOK_DOWN * open).to_radians())
+        * Mat4::from_rotation_x(-SCREEN_LOOK_DOWN.to_radians())
         * Mat4::from_rotation_y((-OPEN_TURN * open).to_radians())
         * Mat4::from_rotation_x(std::f32::consts::PI);
     for (b, m) in book_parts(base, pose, &SCREEN_JOINT) {
