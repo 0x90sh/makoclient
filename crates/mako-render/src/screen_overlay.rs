@@ -17,7 +17,9 @@ const VIGNETTE_START: usize = BLOCK_START + QUAD_VERTICES;
 const PORTAL_START: usize = VIGNETTE_START + QUAD_VERTICES;
 const SLEEP_START: usize = PORTAL_START + QUAD_VERTICES;
 const FREEZE_START: usize = SLEEP_START + QUAD_VERTICES;
-const MAX_VERTICES: usize = FREEZE_START + QUAD_VERTICES;
+const SPYGLASS_START: usize = FREEZE_START + QUAD_VERTICES;
+/// The scope and the four black bars around it.
+const MAX_VERTICES: usize = SPYGLASS_START + 5 * QUAD_VERTICES;
 pub const FREEZE_FULL_TICKS: i32 = 140;
 const BLOCK_TINT: f32 = 0.1;
 const BLOCK_ALPHA: f32 = 0.5;
@@ -49,6 +51,46 @@ pub struct OverlayView {
     pub portal: Option<PortalView>,
     pub sleep: Option<f32>,
     pub freeze: Option<f32>,
+    /// The spyglass scope, with its side as a part of the screen's shorter side.
+    pub spyglass: Option<f32>,
+}
+
+/// The scope's side as a part of the screen's shorter side, `ticks` after the spyglass went
+/// up: it starts at half and closes half of what is left to 9/8 each tick (real client's
+/// frames, `1.21.11-shots-overlays` `spyglass`).
+pub fn spyglass_scale(ticks: f32) -> f32 {
+    1.125 - 0.625 * 0.5f32.powf(ticks.max(0.0))
+}
+
+/// The scope in the middle, then black above, below, left and right of it.
+fn spyglass_quads(aspect: f32, scale: f32) -> [[Vertex; QUAD_VERTICES]; 5] {
+    let (x, y) = if aspect >= 1.0 {
+        (scale / aspect, scale)
+    } else {
+        (scale, scale * aspect)
+    };
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        let corner = |x: f32, y: f32| Vec4::new(x, y, 0.0, 1.0);
+        quad(
+            [
+                corner(x0, y0),
+                corner(x1, y0),
+                corner(x1, y1),
+                corner(x0, y1),
+            ],
+            [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+            1.0,
+            1.0,
+        )
+    };
+    let (x_in, y_in) = (x.min(1.0), y.min(1.0));
+    [
+        rect(-x, -y, x, y),
+        rect(-1.0, y_in, 1.0, 1.0),
+        rect(-1.0, -1.0, 1.0, -y_in),
+        rect(-1.0, -y_in, -x_in, y_in),
+        rect(x_in, -y_in, 1.0, y_in),
+    ]
 }
 
 pub fn sleep_alpha(ticks: f32) -> f32 {
@@ -88,16 +130,18 @@ enum Layer {
     Fire,
     Vignette,
     Pumpkin,
+    Spyglass,
     Portal,
     Sleep,
     Freeze,
 }
 
-const LAYERS: [Layer; 7] = [
+const LAYERS: [Layer; 8] = [
     Layer::Block,
     Layer::Fire,
     Layer::Vignette,
     Layer::Pumpkin,
+    Layer::Spyglass,
     Layer::Freeze,
     Layer::Portal,
     Layer::Sleep,
@@ -186,6 +230,8 @@ pub struct ScreenOverlay {
     vignette: Option<wgpu::BindGroup>,
     sleep: Option<wgpu::BindGroup>,
     freeze: Option<wgpu::BindGroup>,
+    spyglass: Option<wgpu::BindGroup>,
+    black: Option<wgpu::BindGroup>,
     atlas: Option<wgpu::BindGroup>,
     view: OverlayView,
 }
@@ -312,6 +358,8 @@ impl ScreenOverlay {
             vignette: None,
             sleep: None,
             freeze: None,
+            spyglass: None,
+            black: None,
             atlas: None,
             view: OverlayView::default(),
         }
@@ -392,6 +440,37 @@ impl ScreenOverlay {
         }
     }
 
+    /// The texture of what the player wears over their eyes (a carved pumpkin, or any item
+    /// with a camera overlay), `None` to drop it.
+    pub fn set_camera_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        image: Option<&Image>,
+    ) {
+        self.pumpkin = image
+            .filter(|image| valid_image(image, 1, 1))
+            .map(|image| self.group(device, queue, image, &self.linear));
+    }
+
+    pub fn set_spyglass_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        image: &Image,
+    ) {
+        if !valid_image(image, 1, 1) {
+            return;
+        }
+        let black = Image {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 0, 255],
+        };
+        self.black = Some(self.group(device, queue, &black, &self.nearest));
+        self.spyglass = Some(self.group(device, queue, image, &self.nearest));
+    }
+
     pub fn set_atlas(&mut self, device: &wgpu::Device, atlas: &wgpu::TextureView) {
         self.atlas = Some(self.bind(device, atlas, &self.nearest));
     }
@@ -405,7 +484,10 @@ impl ScreenOverlay {
             Layer::Block => self.atlas.is_some() && self.view.block.is_some(),
             Layer::Fire => self.fire.is_some() && self.view.fire.is_some(),
             Layer::Vignette => self.vignette.is_some() && self.view.vignette.is_some(),
-            Layer::Pumpkin => self.pumpkin.is_some() && self.view.pumpkin,
+            Layer::Pumpkin => {
+                self.pumpkin.is_some() && self.view.pumpkin && !self.shows(Layer::Spyglass)
+            }
+            Layer::Spyglass => self.spyglass.is_some() && self.view.spyglass.is_some(),
             Layer::Portal => self.portal.is_some() && self.view.portal.is_some(),
             Layer::Sleep => self.sleep.is_some() && self.view.sleep.is_some(),
             Layer::Freeze => self.freeze.is_some() && self.view.freeze.is_some(),
@@ -450,7 +532,16 @@ impl ScreenOverlay {
             ));
         }
         if let Some(alpha) = self.view.freeze {
-            vertices[FREEZE_START..].copy_from_slice(&full_screen(alpha, 1.0, (0.0, 1.0)));
+            vertices[FREEZE_START..SPYGLASS_START].copy_from_slice(&full_screen(
+                alpha,
+                1.0,
+                (0.0, 1.0),
+            ));
+        }
+        if let Some(scale) = self.view.spyglass {
+            let aspect = projection.y_axis.y / projection.x_axis.x;
+            let quads = spyglass_quads(aspect, scale);
+            vertices[SPYGLASS_START..].copy_from_slice(quads.as_flattened());
         }
         queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
     }
@@ -485,8 +576,15 @@ impl ScreenOverlay {
         if let Some(group) = self.pumpkin.as_ref().filter(|_| self.shows(Layer::Pumpkin)) {
             self.layer(pass, &self.blend, group, PUMPKIN_START..BLOCK_START);
         }
+        if let Some((scope, black)) = self.spyglass.as_ref().zip(self.black.as_ref())
+            && self.shows(Layer::Spyglass)
+        {
+            let bars = SPYGLASS_START + QUAD_VERTICES;
+            self.layer(pass, &self.blend, scope, SPYGLASS_START..bars);
+            self.layer(pass, &self.blend, black, bars..MAX_VERTICES);
+        }
         if let Some(group) = self.freeze.as_ref().filter(|_| self.shows(Layer::Freeze)) {
-            self.layer(pass, &self.blend, group, FREEZE_START..MAX_VERTICES);
+            self.layer(pass, &self.blend, group, FREEZE_START..SPYGLASS_START);
         }
         if let Some((group, _)) = self.portal.as_ref().filter(|_| self.shows(Layer::Portal)) {
             self.layer(pass, &self.blend, group, PORTAL_START..SLEEP_START);
@@ -568,6 +666,19 @@ mod tests {
             assert_eq!((a.clip[0], a.uv, a.alpha), (b.clip[0], b.uv, 0.5));
             assert!((a.clip[1] - b.clip[1] - 0.25).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn the_spyglass_scope_opens_from_half_to_nine_eighths() {
+        assert_eq!(spyglass_scale(0.0), 0.5);
+        assert!((spyglass_scale(1.0) - 0.8125).abs() < 1e-6);
+        assert!((spyglass_scale(40.0) - 1.125).abs() < 1e-6);
+        // At full size on a 854x480 screen the scope is wider than high and the bars cover
+        // only the sides.
+        let [scope, above, _, left, _] = spyglass_quads(854.0 / 480.0, 1.125);
+        assert!((scope[1].clip[0] - 1.125 * 480.0 / 854.0).abs() < 1e-6);
+        assert_eq!(left[1].clip[0], -scope[1].clip[0]);
+        assert_eq!(above[0].clip[1], 1.0);
     }
 
     #[test]

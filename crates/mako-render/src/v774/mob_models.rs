@@ -1288,6 +1288,8 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
+    /// A player's arm that holds a spyglass to the eye: right, left.
+    pub spyglass: [bool; 2],
     /// A player crouching: the body leans, the arms and legs follow.
     pub sneaking: bool,
     /// A rider on a mount: the legs are bent forward and spread, the arms follow a little.
@@ -1334,6 +1336,7 @@ impl Default for MobPose {
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
+            spyglass: [false; 2],
             sneaking: false,
             riding: false,
             swim: 0.0,
@@ -1618,8 +1621,26 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 _ => {}
             }
         }
+        // The raised arm follows the head, so the glass stays at the eye. The angles are fitted
+        // to the real client's frame (`1.21.11-shots-overlays` `spyglass_views-front`).
+        let side = match part.name {
+            "right_arm" => 0,
+            "left_arm" => 1,
+            _ => continue,
+        };
+        if pose.spyglass[side] && matches!(part.anim, PartAnim::Arm { .. }) {
+            let mirror = if side == 0 { 1.0 } else { -1.0 };
+            joints[i].angles = Vec3::new(
+                pose.head_pitch.to_radians() - SPYGLASS_ARM_RAISE,
+                pose.head_yaw.to_radians() - mirror * SPYGLASS_ARM_TURN,
+                0.0,
+            );
+        }
     }
 }
+
+const SPYGLASS_ARM_RAISE: f32 = PI * 2.0 / 3.0;
+const SPYGLASS_ARM_TURN: f32 = PI / 9.0;
 
 /// Blends a swimmer's arms and legs into the stroke. It comes after the attack swing, and the
 /// swinging arm keeps the swing (`1.21.11-model-pose`).

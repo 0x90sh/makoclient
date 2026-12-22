@@ -26,7 +26,9 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
 use mako_render::first_person::HandUse;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
+use mako_render::screen_overlay::{
+    FIRE_ALPHA, FireView, OverlayView, freeze_alpha, spyglass_scale,
+};
 use mako_render::v774::biome_tint;
 use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
@@ -236,6 +238,10 @@ pub struct Assets {
     vignette: Option<mako_assets::Image>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
     freeze_overlay: Option<mako_assets::Image>,
+    /// The spyglass scope (`textures/misc/spyglass_scope.png`).
+    spyglass: Option<mako_assets::Image>,
+    /// The game's files, for pictures a server names later (camera overlays).
+    jar: mako_assets::VersionJar,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -813,6 +819,8 @@ pub struct Game {
     hud_hidden: bool,
     /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
     vignette: f32,
+    /// The camera overlay texture id the renderer holds.
+    camera_overlay: Option<Box<str>>,
     fov_scale: f32,
     screenshot_pending: bool,
     day: DayClock,
@@ -1111,6 +1119,7 @@ impl Game {
             ultrawarm: false,
             hud_hidden: false,
             vignette: 1.0,
+            camera_overlay: None,
             fov_scale: 1.0,
             screenshot_pending: false,
             day: DayClock::default(),
@@ -1300,6 +1309,35 @@ fn particle_seed() -> u64 {
         .map_or(1, |elapsed| elapsed.as_nanos() as u64)
 }
 
+/// No other field of view change goes this low, so a scale under it is a spyglass.
+const SPYGLASS_FOV_BELOW: f32 = 0.6;
+/// The largest camera overlay picture taken from a server's pack.
+const MAX_OVERLAY_SIDE: u32 = 4096;
+
+/// The texture `namespace:path` names, read from the packs and the game. The id comes from
+/// the server, so anything that is not a plain resource id gives nothing.
+fn overlay_image(jar: &mut mako_assets::VersionJar, id: &str) -> Option<mako_assets::Image> {
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    let plain = |part: &str, extra: &str| {
+        !part.is_empty()
+            && part.bytes().all(|b| {
+                b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || b"_-.".contains(&b)
+                    || extra.as_bytes().contains(&b)
+            })
+    };
+    if !plain(namespace, "") || !plain(path, "/") || id.contains("..") {
+        return None;
+    }
+    let file = format!("assets/{namespace}/textures/{path}.png");
+    jar.read(&file)
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the camera overlay {file}: {error}"))
+        .ok()
+        .filter(|image| image.width.max(image.height) <= MAX_OVERLAY_SIDE)
+}
+
 pub fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
     let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
@@ -1433,6 +1471,11 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the freeze overlay, it is not drawn: {error}"))
         .ok();
+    let spyglass = jar
+        .read("assets/minecraft/textures/misc/spyglass_scope.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the spyglass scope, it is not drawn: {error}"))
+        .ok();
     let shadow = jar
         .read("assets/minecraft/textures/misc/shadow.png")
         .and_then(|bytes| decode_png(&bytes))
@@ -1473,6 +1516,11 @@ pub fn load_assets_with(
         underwater,
         vignette,
         freeze_overlay,
+        spyglass,
+        jar: dir
+            .version(VERSION_ID)
+            .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
+            .with_packs(packs),
         label_font,
         text_font,
         fire,
@@ -1947,6 +1995,11 @@ impl Game {
         if let Some(freeze) = &self.assets.freeze_overlay {
             renderer.set_freeze_overlay_texture(freeze);
         }
+        if let Some(spyglass) = &self.assets.spyglass {
+            renderer.set_spyglass_texture(spyglass);
+        }
+        self.camera_overlay = None;
+        renderer.set_camera_overlay_texture(None);
         self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
@@ -4227,10 +4280,15 @@ impl Game {
         self.debug.frames.advance(dt);
         self.hand.advance(dt);
         let first_person = self.perspective.is_first();
+        self.local.set_first_person(first_person);
+        let scoping = self.in_world_view() && first_person && self.local.scoping();
         let third_person = !first_person && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
-        let hand_visible =
-            self.in_world_view() && !self.hud_hidden && first_person && !zoom_hides_hand;
+        let hand_visible = self.in_world_view()
+            && !self.hud_hidden
+            && first_person
+            && !zoom_hides_hand
+            && !scoping;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
         let vignette_shown = self.in_world_view() && !self.hud_hidden;
         let eyes_in_water = self.in_world_view() && self.view_in_water;
@@ -4386,7 +4444,16 @@ impl Game {
                 sky.max(self.world.block_light(x, y, z).unwrap_or(0))
             };
             self.vignette = vignette_next(self.vignette, eye_light, dt);
+            let worn = self.local.camera_overlay(&self.world);
+            if worn != self.camera_overlay.as_deref() {
+                let image = worn.and_then(|id| overlay_image(&mut self.assets.jar, id));
+                gfx.renderer.set_camera_overlay_texture(image.as_ref());
+                self.camera_overlay = worn.map(Into::into);
+            }
             gfx.renderer.set_screen_overlay(OverlayView {
+                pumpkin: vignette_shown && first_person && self.camera_overlay.is_some(),
+                spyglass: (scoping && !self.hud_hidden)
+                    .then(|| spyglass_scale(self.local.scope_ticks())),
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
                     drop: 0.0,
@@ -5594,7 +5661,12 @@ impl Game {
                     menu.draw(ui, menu_screen, mods, frame);
                 });
             }
-            let effects = self.options.modern.get(Setting::FovEffectScale);
+            // The FOV Effects option leaves a spyglass alone.
+            let effects = if self.fov_scale < SPYGLASS_FOV_BELOW {
+                1.0
+            } else {
+                self.options.modern.get(Setting::FovEffectScale)
+            };
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
             let zoom = &mut self.mod_hud.mods.zoom;
             if zoom.is_held() && !zoom_playing {
@@ -5780,6 +5852,7 @@ impl Game {
             invisible: local.has_effect("minecraft:invisibility") || local.game_mode() == 3,
             left_handed,
             skin_parts,
+            using: local.use_hand(),
             equipment: [
                 held_stack(inventory, local),
                 inventory.offhand_item(),
@@ -8064,7 +8137,13 @@ impl ApplicationHandler for Game {
             if self.freecam {
                 self.camera.rotate(delta.0 as f32, delta.1 as f32);
             } else {
-                let (yaw, pitch) = self.controls.look(delta.0, delta.1);
+                // Through a spyglass the mouse turns an eighth as fast (Minecraft Wiki).
+                let slow = if self.perspective.is_first() && self.local.scoping() {
+                    0.125
+                } else {
+                    1.0
+                };
+                let (yaw, pitch) = self.controls.look(delta.0 * slow, delta.1 * slow);
                 self.local.turn(yaw, pitch);
             }
         }

@@ -68,6 +68,8 @@ pub struct HeldUse {
     pub consume_ticks: u32,
     /// The consumable is drunk, not eaten.
     pub drink: bool,
+    /// Using it looks through it (the spyglass).
+    pub spyglass: bool,
 }
 
 /// `minecraft:consumable` without a `consume_seconds` takes 1.6 seconds.
@@ -152,6 +154,7 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
         block_delay,
         consume_ticks,
         drink,
+        spyglass: short == "spyglass",
     }
 }
 

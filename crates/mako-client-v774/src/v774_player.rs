@@ -185,6 +185,8 @@ struct DigData {
     effects: ReportNames,
     /// Items worn in the chest slot that glide (`glider` and a chest `equippable`).
     gliders: FxHashSet<Box<str>>,
+    /// Armour that draws a picture over the view by default: its slot and the texture id.
+    camera_overlays: FxHashMap<Box<str>, (&'static str, Box<str>)>,
     /// The `max_damage` of durable items.
     max_damage: FxHashMap<Box<str>, i32>,
 }
@@ -247,6 +249,7 @@ impl DigData {
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
         let mut gliders = FxHashSet::default();
+        let mut camera_overlays = FxHashMap::default();
         let mut max_damage = FxHashMap::default();
         let mut block_items = FxHashSet::default();
         for index in 0..items.item_count() {
@@ -272,6 +275,15 @@ impl DigData {
                     == Some("chest")
             {
                 gliders.insert(item.name.as_str().into());
+            }
+            if let Some(equippable) = item.components.get("minecraft:equippable")
+                && let Some(texture) = equippable.get("camera_overlay").and_then(Value::as_str)
+                && let Some(slot) = equippable
+                    .get("slot")
+                    .and_then(Value::as_str)
+                    .and_then(|slot| ARMOUR_SLOT_NAMES.iter().find(|name| **name == slot))
+            {
+                camera_overlays.insert(item.name.as_str().into(), (*slot, texture.into()));
             }
             if let Some(max) = item
                 .components
@@ -317,6 +329,7 @@ impl DigData {
             mount_attributes,
             effects,
             gliders,
+            camera_overlays,
             max_damage,
         }
     }
@@ -427,7 +440,14 @@ enum HitUseResult {
 const KEEP_ATTRIBUTES: u8 = 0x01;
 const KEEP_METADATA: u8 = 0x02;
 
+/// The armour slots in the order of the menu's slots 5 to 8.
+const ARMOUR_SLOT_NAMES: [&str; 4] = ["head", "chest", "legs", "feet"];
+/// The wire id of the `equippable` component.
+const EQUIPPABLE_COMPONENT: i32 = 32;
+
 pub struct LocalPlayer {
+    /// The first-person camera is in use, as the game last said (the spyglass zooms only then).
+    first_person: bool,
     entity_id: i32,
     /// The player's own uuid, which tamed animals name as their owner.
     uuid: u128,
@@ -1026,6 +1046,7 @@ impl LocalPlayer {
 
     pub fn new() -> Self {
         Self {
+            first_person: true,
             entity_id: -1,
             uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
@@ -1541,7 +1562,10 @@ impl LocalPlayer {
     /// The field of view moves half the way to its target each tick, from what the tick
     /// started with (real client: 1, 1.075, 1.1125 into a sprint, `shots-bob-frames`).
     fn tick_fov(&mut self) {
-        let target = if self.sprinting() {
+        // A spyglass shows a tenth of the field of view, whatever else changes it.
+        let target = if self.first_person && self.scoping() {
+            0.1
+        } else if self.sprinting() {
             1.15
         } else if self.flying() {
             1.1
@@ -1550,6 +1574,52 @@ impl LocalPlayer {
         } * self.bow_fov_scale();
         self.fov[0] = self.fov[1];
         self.fov[1] += (target - self.fov[1]) * 0.5;
+    }
+
+    /// The texture id of the picture the worn armour draws over the view (a carved pumpkin's
+    /// blur, or any `equippable` camera overlay), from the head down.
+    pub fn camera_overlay<'a>(&'a self, world: &'a World) -> Option<&'a str> {
+        (0..ARMOUR_SLOT_NAMES.len()).find_map(|index| {
+            // Menu slots 5 to 8 are head, chest, legs, feet.
+            let stack = world.inventory.player_slots.get(5 + index)?;
+            if stack.is_empty() {
+                return None;
+            }
+            let patched = stack.added.iter().find_map(|component| match component {
+                DataComponent::Equippable(equippable) => Some(equippable),
+                _ => None,
+            });
+            if let Some(equippable) = patched {
+                // Equipment slot ids: feet 1, legs 2, chest 3, head 4.
+                let worn = equippable.slot == 4 - index as i32;
+                return equippable.camera_overlay.as_deref().filter(|_| worn);
+            }
+            if stack.removed.contains(&EQUIPPABLE_COMPONENT) {
+                return None;
+            }
+            let name = self.dig_data.item_name(stack.item_id, &world.registries)?;
+            let (slot, texture) = self.dig_data.camera_overlays.get(name)?;
+            (*slot == ARMOUR_SLOT_NAMES[index]).then_some(&**texture)
+        })
+    }
+
+    pub fn set_first_person(&mut self, first_person: bool) {
+        self.first_person = first_person;
+    }
+
+    /// Looking through a spyglass.
+    pub fn scoping(&self) -> bool {
+        self.item_user.is_using() && self.active_use().spyglass
+    }
+
+    /// How long the spyglass has been up, in ticks with the part of this one.
+    pub fn scope_ticks(&self) -> f32 {
+        self.item_user.use_ticks() as f32 + self.tick_fraction()
+    }
+
+    /// The hand an item is in use in (`true`: the off hand), for the player's own model.
+    pub fn use_hand(&self) -> Option<bool> {
+        self.item_user.is_using().then_some(self.using_offhand)
     }
 
     /// The field of view this frame as a multiple of the option.
