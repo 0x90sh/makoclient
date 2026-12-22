@@ -12,6 +12,7 @@ pub(super) mod vehicles;
 mod worn_head;
 
 use crate::v774_displays::Placement;
+use crate::v774_hand::{hand_model, is_spear};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -1485,7 +1486,7 @@ impl EntitiesV774Client {
             if !stack.is_empty()
                 && let Some(name) = world.item_name(stack.item_id)
             {
-                self.dropped.ensure(name, bake);
+                self.dropped.ensure(hand_model(name), bake);
             }
         }
         // The own model's held items (third person) need cells too.
@@ -1499,7 +1500,7 @@ impl EntitiesV774Client {
                     .filter(|stack| !stack.is_empty())
                     .and_then(|stack| world.item_name(stack.item_id))
                 {
-                    self.dropped.ensure(name, bake);
+                    self.dropped.ensure(hand_model(name), bake);
                 }
             }
         }
@@ -1613,7 +1614,7 @@ impl EntitiesV774Client {
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| {
                     let glints = crate::v774_hud::glints(stack, &world.registries);
-                    Some((world.item_name(stack.item_id)?, glints))
+                    Some((hand_model(world.item_name(stack.item_id)?), glints))
                 })
         };
         // The right arm's item, then the left's.
@@ -1626,6 +1627,7 @@ impl EntitiesV774Client {
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
             holding: items.map(|item| item.is_some()),
+            spear: items.map(|item| item.is_some_and(|(name, _)| is_spear(name))),
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
@@ -2245,6 +2247,12 @@ impl EntitiesV774Client {
                 if let Some((stack, context)) = display::item(entity)
                     && let Some(name) = world.item_name(stack.item_id)
                 {
+                    // In the four hand contexts, the model the hand shows.
+                    let name = if (1..=4).contains(&context) {
+                        hand_model(name)
+                    } else {
+                        name
+                    };
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
@@ -2475,6 +2483,7 @@ impl EntitiesV774Client {
                 .get(&hand)
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| world.item_name(stack.item_id))
+                .map(hand_model)
         };
         let hands = [held(MAIN_HAND), held(OFF_HAND)];
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
@@ -2569,6 +2578,10 @@ impl EntitiesV774Client {
                 [off_item, main_item]
             } else {
                 [main_item, off_item]
+            },
+            spear: {
+                let [main, off] = hands.map(|item| item.is_some_and(is_spear));
+                if left_main { [off, main] } else { [main, off] }
             },
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {

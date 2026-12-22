@@ -150,6 +150,15 @@ const PLAYER_SKIN_PARTS: u8 = 16;
 const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
 const Y_SHIFT: i32 = -64;
+
+/// The cloud layer in the harness world, which sits lower than the real client's.
+pub fn harness_cloud_layer() -> mako_render::clouds::CloudLayer {
+    let layer = mako_render::clouds::MODERN_LAYER;
+    mako_render::clouds::CloudLayer {
+        height: layer.height + f64::from(Y_SHIFT),
+        ..layer
+    }
+}
 const TELEPORT_ID: i32 = 9000;
 /// The hosted world's lowest block and its section count.
 const MIN_Y: i32 = -64;
@@ -299,6 +308,9 @@ pub struct Frame {
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
+    /// Where the mouse rests from the panel's corner, on the screens of `harness_recipes`:
+    /// the panel moves when the book opens.
+    pub panel_hover: Option<(f32, f32)>,
     /// Clicks on an open container window, in GUI pixels of the whole screen.
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
@@ -549,6 +561,7 @@ pub struct Shots {
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
     cursor: Option<(f32, f32)>,
+    panel_hover: Option<(f32, f32)>,
     /// `harness_recipes`: the oracle's `recipe give` unlocks the jar's recipes and its clicks are
     /// relative to the crafting screen's panel.
     recipes: bool,
@@ -613,6 +626,10 @@ pub struct Shots {
     summoned: Vec<(i32, u128, String, Vec<String>)>,
     /// Where each summoned entity stood when it was made, for `ride`.
     summoned_at: HashMap<i32, [f64; 3]>,
+    /// Summoned entities with a `UUID` of their own, which `tp @e[tag=..]` moves.
+    with_uuid: Vec<i32>,
+    /// The game mode id of the last `gamemode`, which a respawn keeps.
+    game_mode: i8,
     /// The scenario's `mount`: the mob the player rides (type, feet, saddled) and, once it is
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
@@ -675,6 +692,17 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
+/// The `UUID:[I;a,b,c,d]` of a summon command.
+fn summon_uuid(line: &str) -> Option<u128> {
+    let list = line.split("UUID:[I;").nth(1)?.split(']').next()?;
+    let mut parts = list.split(',').map(|part| part.trim().parse::<i32>().ok());
+    let mut uuid = 0u128;
+    for _ in 0..4 {
+        uuid = uuid << 32 | u128::from(parts.next()?? as u32);
+    }
+    Some(uuid)
+}
+
 /// The uuid whose default skin (slim ari, index 1) is the oracle player's.
 pub(crate) const ORACLE_OWN_UUID: u128 = 19;
 
@@ -851,6 +879,16 @@ impl Shots {
                 .filter_map(|c| c.as_str().map(str::to_string))
                 .collect();
             commands.extend(event["command"].as_str().map(str::to_string));
+            for (key, internal) in [
+                ("client_waypoint", "waypoint_hex"),
+                ("client_experience", "experience_hex"),
+            ] {
+                for hex in event[key].as_array().into_iter().flatten() {
+                    if let Some(hex) = hex.as_str() {
+                        commands.push(format!("{internal} {hex}"));
+                    }
+                }
+            }
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
                 commands.push(format!(
@@ -980,6 +1018,12 @@ impl Shots {
             if let Some(item) = event["cooldown"]["item"].as_str() {
                 let ticks = event["cooldown"]["ticks"].as_i64().unwrap_or(0);
                 commands.push(format!("cooldown {item} {ticks}"));
+            }
+            if event["server_close"].as_bool() == Some(true) {
+                commands.push("server_close".into());
+            }
+            if event["respawn"].as_bool() == Some(true) {
+                commands.push("respawn".into());
             }
             // The oracle changes the game mode through the server, not by a command.
             if let Some(mode) = event["gamemode"].as_str() {
@@ -1336,6 +1380,7 @@ impl Shots {
             unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
+            panel_hover: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
@@ -1432,6 +1477,8 @@ impl Shots {
             team_text: HashMap::new(),
             summoned: Vec::new(),
             summoned_at: HashMap::new(),
+            with_uuid: Vec::new(),
+            game_mode: 0,
             weather: WeatherRamp::default(),
             time_pin: None,
             listed_entities: listed_entities(&json),
@@ -1562,6 +1609,7 @@ impl Shots {
         let (entity_id, items) = (ctx.entity_id, ctx.items);
         let mut frame = Frame {
             cursor: self.cursor,
+            panel_hover: self.panel_hover,
             hardcore: self.hardcore,
             ..Frame::default()
         };
@@ -1634,19 +1682,17 @@ impl Shots {
             frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            // An open book pushes a 176x166 window 77 to the right.
+            // `harness_book_click_shift`: the first click opens the book, the later ones
+            // count from the window the open book pushed to the right.
+            let shift = if self.furnace_book_open || self.clicks_made > 0 && self.book_click_shift {
+                77.0
+            } else {
+                0.0
+            };
             if let Some(click) = self.events[self.next_event - 1].click {
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
-                    // furnace book pushes it 77 to the right.
-                    // `harness_book_click_shift`: the first click opens the book, the later ones
-                    // count from the window the open book pushed to the right.
-                    let shift = if self.furnace_book_open
-                        || self.clicks_made > 0 && self.book_click_shift
-                    {
-                        77.0
-                    } else {
-                        0.0
-                    };
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     self.clicks_made += 1;
                     frame.container_clicks.push((
                         125.0 + shift + click.0,
@@ -1673,11 +1719,15 @@ impl Shots {
                     (middle + x, y)
                 } else if self.creative && !self.window_opened {
                     (116.0 + x, 52.0 + y)
+                } else if self.window_opened {
+                    (125.0 + shift + x, 37.0 + y)
                 } else {
                     (125.0 + x, 37.0 + y)
                 };
                 self.cursor = Some(at);
                 frame.cursor = Some(at);
+                self.panel_hover =
+                    (self.recipes && !centered && !self.window_opened).then_some((x, y));
             }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
@@ -2012,6 +2062,12 @@ fn bar_style(name: &str) -> i32 {
     .iter()
     .position(|n| *n == name)
     .map_or(0, |i| i as i32)
+}
+
+fn hex_bytes(hex: &str) -> Vec<u8> {
+    (0..hex.len() / 2)
+        .filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
+        .collect()
 }
 
 /// A stable fake UUID for a boss bar id.
@@ -3358,6 +3414,7 @@ impl Shots {
                     "spectator" => 3,
                     other => bail!("game mode {other} is not supported"),
                 };
+                self.game_mode = mode as i8;
                 // The game event is what changes the player; the info update is the tab list.
                 out.push(PlayEvent::GameEvent(play_cb::GameEvent {
                     reason: 3,
@@ -3516,7 +3573,7 @@ impl Shots {
                         dimension_type: 0,
                         dimension: dimension.to_string(),
                         hashed_seed: 0,
-                        game_mode: 0,
+                        game_mode: self.game_mode,
                         previous_game_mode: 255,
                         debug: false,
                         flat: true,
@@ -3567,6 +3624,63 @@ impl Shots {
                     }));
                 }
             }
+            ("waypoint_hex", hex) => {
+                let mut packet = <play_cb::TrackedWaypoint as mako_protocol::Packet>::decode_body(
+                    &mut hex_bytes(hex).as_slice(),
+                )?;
+                // The harness world sits `Y_SHIFT` blocks below the oracle's.
+                if let play_cb::WaypointData::Block { y, .. } = &mut packet.waypoint.data {
+                    *y = y.saturating_add(Y_SHIFT);
+                }
+                out.push(PlayEvent::TrackedWaypoint(Box::new(packet)));
+            }
+            ("experience_hex", hex) => out.push(PlayEvent::Experience(
+                <play_cb::SetExperience as mako_protocol::Packet>::decode_body(
+                    &mut hex_bytes(hex).as_slice(),
+                )?,
+            )),
+            ("server_close", _) => out.push(PlayEvent::CloseContainer(entity_cb::CloseContainer {
+                container_id: 0,
+            })),
+            // The player is back at the start with full health, as after an immediate respawn.
+            ("respawn", _) => {
+                out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
+                    spawn: mako_protocol::v774::play::SpawnInfo {
+                        dimension_type: 0,
+                        dimension: "minecraft:overworld".to_string(),
+                        hashed_seed: 0,
+                        game_mode: self.game_mode,
+                        previous_game_mode: 255,
+                        debug: false,
+                        flat: true,
+                        death: None,
+                        portal_cooldown: 0,
+                        sea_level: 63,
+                    },
+                    copy_metadata: 0,
+                })));
+                out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                    reason: 13,
+                    value: 0.0,
+                }));
+                let [x, y, z] = self.start.position;
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID + 101,
+                    position: [x, y + f64::from(Y_SHIFT), z],
+                    motion: [0.0; 3],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    relative: 0,
+                }));
+                self.health = 20.0;
+                out.push(PlayEvent::Health(play_cb::SetHealth {
+                    health: self.health,
+                    food: self.food,
+                    saturation: 5.0,
+                }));
+            }
+            // The death screen never shows with an immediate respawn.
+            ("gamerule", "minecraft:immediate_respawn") => {}
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
@@ -3720,6 +3834,13 @@ impl Shots {
                 self.summoned
                     .push((entity_id, uuid, raw_type.to_string(), tags));
                 self.summoned_at.insert(entity_id, position);
+                if let Some(explicit) = summon_uuid(line) {
+                    uuid = explicit;
+                    self.with_uuid.push(entity_id);
+                    if let Some(last) = self.summoned.last_mut() {
+                        last.1 = explicit;
+                    }
+                }
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
                     // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
@@ -4290,6 +4411,28 @@ impl Shots {
             // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
             ("tp", target) if target.contains("distance=") => {}
             ("kill", "@p") => self.die(entity_id, &mut out),
+            // `tp @e[tag=w,limit=1] x y z`: moves a summoned entity that has its own UUID.
+            ("tp", target) if !self.with_uuid.is_empty() && target.starts_with("@e[tag=") => {
+                let tag = target["@e[tag=".len()..]
+                    .split([',', ']'])
+                    .next()
+                    .unwrap_or("");
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                let moved = self.summoned.iter().find(|(id, _, _, tags)| {
+                    self.with_uuid.contains(id) && tags.iter().any(|t| t == tag)
+                });
+                if let Some(&(entity_id, ..)) = moved {
+                    out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                        entity_id,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        motion: [0.0; 3],
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        relative: 0,
+                        on_ground: false,
+                    }));
+                }
+            }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 // The dragon's bar goes with the dragon.
@@ -4300,6 +4443,7 @@ impl Shots {
                     })));
                 }
                 self.summoned.clear();
+                self.with_uuid.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
                         entity_ids: std::mem::take(&mut self.spawned),

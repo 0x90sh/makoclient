@@ -69,7 +69,9 @@ pub const GLINT_TEX_SIZE: u32 = 64;
 /// texture's coordinates, scaled by a factor for items, armour and entities, turned by 10 degrees
 /// and moved by the clock.
 const GLINT_ANGLE: f32 = 10.0;
-/// Milliseconds per tile along u and v of a clock that runs 8 times the Glint Speed option.
+/// Milliseconds per tile along u and v of a clock that runs 8 times the Glint Speed option:
+/// the matrices recorded at speeds 0, 0.25, 0.5 and 1 (`1.21.11-model-pose`, `1.21.11-rederive`)
+/// are this clock at the recorded millisecond.
 const GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
 /// Tiles of the glint per texture of an armour layer and of an entity.
 const ARMOUR_GLINT_SCALE: f32 = 0.16;
@@ -841,6 +843,24 @@ impl EntitiesV774 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The clock, the speed option and the translation of the real client's glint matrix.
+    #[test]
+    fn the_glint_clock_matches_the_recorded_matrices() {
+        let real: [(f64, f32, f32, f32); 6] = [
+            (25410.0, 0.0, 0.0, 0.0),
+            (27212.0, 0.0, 0.0, 0.0),
+            (29504.0, 0.25, -0.536436, 0.966933),
+            (31311.0, 0.25, -0.569291, 0.0874),
+            (33502.0, 1.0, -0.436509, 0.933867),
+            (35351.0, 1.0, -0.570982, 0.426933),
+        ];
+        for (millis, speed, u, v) in real {
+            let [x, y] = GlintClock::new(millis / 1000.0, speed).uv([0.0, 0.0]);
+            assert!((x - u).abs() < 1e-5, "u at {millis} and {speed}: {x} {u}");
+            assert!((y - v).abs() < 1e-5, "v at {millis} and {speed}: {y} {v}");
+        }
+    }
 
     fn quad(z: f32) -> MobQuad {
         MobQuad {
