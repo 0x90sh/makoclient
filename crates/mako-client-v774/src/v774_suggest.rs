@@ -109,7 +109,10 @@ fn argument_length(node: &CommandNode, rest: &str) -> Option<usize> {
         8 | 10 => 3,
         9 | 11 | 29 => 2,
         5 if node.properties == CommandProperties::StringMode(2) => return None,
-        18 | 20..=23 => return None,
+        // Parser ids as the wiki's Command Data page numbers them: of these, only the message
+        // (20) and the greedy string (5) take the whole rest of the line. A component, style or
+        // NBT value with spaces is one argument through its brackets.
+        20 => return None,
         _ => 1,
     };
     let mut depth = 0usize;
@@ -265,6 +268,27 @@ mod tests {
         assert_eq!((next.start, next.ask), (10, true));
         let next = tree().next("/give stone[a=1, b=2");
         assert_eq!((next.start, next.ask), (17, true));
+    }
+
+    #[test]
+    fn only_a_message_or_a_greedy_string_takes_the_rest_of_the_line() {
+        let next = |parser| {
+            let arg = COMMAND_NODE_ARGUMENT;
+            CommandTree::new(
+                vec![
+                    node(COMMAND_NODE_ROOT, "", None, &[1]),
+                    node(COMMAND_NODE_LITERAL, "say", None, &[2]),
+                    node(arg, "value", Some(parser), &[3]),
+                    node(COMMAND_NODE_LITERAL, "loud", None, &[]),
+                ],
+                0,
+            )
+            .next("/say {a: 1} l")
+        };
+        assert_eq!(next(20).literals, Vec::<String>::new());
+        for parser in [18, 19, 21, 22, 23] {
+            assert_eq!(next(parser).literals, ["loud"], "parser {parser}");
+        }
     }
 
     #[test]

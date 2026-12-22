@@ -770,8 +770,6 @@ struct InputState {
     edit: TextEdit,
     opened_at: Instant,
     list: Option<SuggestList>,
-    /// A history entry is shown: no list until it is edited.
-    browsing: bool,
     pending: Option<(i32, String)>,
     /// The first character shown when the line is wider than the box.
     scroll: usize,
@@ -1397,7 +1395,6 @@ impl ChatOverlay {
             edit,
             opened_at: now,
             list: None,
-            browsing: false,
             pending: None,
             scroll: 0,
         });
@@ -1489,7 +1486,6 @@ impl ChatOverlay {
             }
             KeyCode::ArrowUp if !repeat => {
                 recompute = false;
-                input.browsing = true;
                 let current = input.edit.text();
                 if let Some(older) = self.history.older(&current) {
                     let older = older.to_string();
@@ -1499,7 +1495,6 @@ impl ChatOverlay {
             }
             KeyCode::ArrowDown if !repeat => {
                 recompute = false;
-                input.browsing = true;
                 if let Some(newer) = self.history.newer() {
                     let newer = newer.to_string();
                     input.edit.set(&newer);
@@ -1534,7 +1529,6 @@ impl ChatOverlay {
             && let Some(input) = &mut self.input
             && (input.edit.text(), input.edit.cursor()) != before
         {
-            input.browsing = false;
             self.suggest(false);
         }
         if reopen {
