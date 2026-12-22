@@ -61,6 +61,9 @@ const COMMAND_STOP_SPRINTING: i32 = 2;
 const COMMAND_START_FALL_FLYING: i32 = 6;
 /// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
 const EQUIPMENT_SADDLE: u8 = 7;
+/// The Entity Animation numbers of the two arm swings (Minecraft Wiki, Java Edition protocol).
+const ANIMATE_MAIN_HAND: u8 = 0;
+const ANIMATE_OFF_HAND: u8 = 3;
 // Entity data indices of the player's own entity (Entity, then Player).
 const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
@@ -443,8 +446,6 @@ enum HitUseResult {
     Pass,
     /// This hand consumed the click and swings in the same tick.
     Swing,
-    /// This hand consumed the click and swings on the next tick (beds).
-    SwingNextTick,
     /// This hand consumed the click without a swing (failed placement or a powered button).
     Fail,
     /// This hand consumed the click without a swing; food or a brush starts its use.
@@ -474,8 +475,6 @@ pub struct LocalPlayer {
     suppress_dig_continue: bool,
     item_user: ItemUser,
     use_down: bool,
-    /// Bed use swings one tick after Use Item On (`bed_empty` / `action_shapes` traces).
-    pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
     /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
@@ -1068,7 +1067,6 @@ impl LocalPlayer {
             suppress_dig_continue: false,
             item_user: ItemUser::new(),
             use_down: false,
-            pending_use_swing: None,
             held_use: HeldUse::default(),
             slot_echo: None,
             held: Slot::empty(),
@@ -1713,6 +1711,19 @@ impl LocalPlayer {
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
                 .set(&cooldown.cooldown_group, cooldown.cooldown_ticks),
+            // A swing the server gives our own arm (a bed, a sign): the real client swings it
+            // and reports the swing like one of its own (`1.21.11-own-animate`).
+            PlayEvent::Animate(packet)
+                if packet.entity_id == self.entity_id
+                    && matches!(packet.animation, ANIMATE_MAIN_HAND | ANIMATE_OFF_HAND) =>
+            {
+                let hand = if packet.animation == ANIMATE_OFF_HAND {
+                    OFF_HAND
+                } else {
+                    MAIN_HAND
+                };
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             _ => return false,
         }
         true
@@ -2231,7 +2242,7 @@ impl LocalPlayer {
         }
         self.use_down = true;
         if self.positioned && self.item_user.click() == UseKey::Use {
-            self.use_item(world, out, false);
+            self.use_item(world, out);
         }
     }
 
@@ -2285,7 +2296,8 @@ impl LocalPlayer {
         };
         let takes = match clicked {
             Some(Click::Swing) => Some(HitUseResult::Swing),
-            Some(Click::ServerSwing) => Some(HitUseResult::SwingNextTick),
+            // The arm swings when the server says so (`apply_event`).
+            Some(Click::ServerSwing) => Some(HitUseResult::Fail),
             Some(Click::Consume) => Some(HitUseResult::Consume),
             None => None,
         };
@@ -2458,7 +2470,7 @@ impl LocalPlayer {
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
-    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>, in_tick: bool) {
+    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
         self.hand_motion.allow_shrink();
         let hit = self.crosshair_hit(world);
         let (yaw, pitch) = (self.player.yaw, self.player.pitch);
@@ -2531,10 +2543,6 @@ impl LocalPlayer {
                                 tick: self.tick_count,
                             });
                         }
-                        return;
-                    }
-                    HitUseResult::SwingNextTick => {
-                        self.pending_use_swing = Some((hand, u8::from(!in_tick)));
                         return;
                     }
                     HitUseResult::Fail => return,
@@ -2873,21 +2881,12 @@ impl LocalPlayer {
                 SetHeldSlot { slot },
             )));
         }
-        if let Some((hand, delay)) = &mut self.pending_use_swing {
-            if *delay == 0 {
-                let hand = *hand;
-                self.pending_use_swing = None;
-                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-            } else {
-                *delay -= 1;
-            }
-        }
         // The use key before the player moves, like vanilla `handleKeybinds`.
         let held_ticks = self.item_user.use_ticks();
         let action = self.active_use().action;
         match self.item_user.key(self.use_down && !self.dead, false) {
             UseKey::Nothing => {}
-            UseKey::Use => self.use_item(world, out, true),
+            UseKey::Use => self.use_item(world, out),
             UseKey::Release(packet) => {
                 out.push(Outgoing::Interact(InteractionPacket::Action(packet)));
                 let wet = UseContext {

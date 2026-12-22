@@ -80,21 +80,6 @@
     "self": true,
     "hand": "off"
    }
-  },
-  {
-   "tick": 55,
-   "effect": {
-    "effect": "minecraft:instant_damage",
-    "amplifier": 6,
-    "duration": 1
-   }
-  },
-  {
-   "tick": 62,
-   "server_swing": {
-    "self": true,
-    "hand": "main"
-   }
   }
  ],
  "steps": [
@@ -116,7 +101,7 @@
    "chat": true
   },
   {
-   "ticks": 18,
+   "ticks": 8,
    "keys": ""
   }
  ]
