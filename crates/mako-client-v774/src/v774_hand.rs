@@ -101,6 +101,26 @@ pub fn use_model(item: &str, using: HandUse) -> Option<&'static str> {
     })
 }
 
+/// The model an item shows in a hand, where that is another than its flat one.
+pub fn hand_model(item: &str) -> &str {
+    match item {
+        TRIDENT => "minecraft:trident_in_hand",
+        "minecraft:wooden_spear" => "minecraft:wooden_spear_in_hand",
+        "minecraft:stone_spear" => "minecraft:stone_spear_in_hand",
+        "minecraft:copper_spear" => "minecraft:copper_spear_in_hand",
+        "minecraft:iron_spear" => "minecraft:iron_spear_in_hand",
+        "minecraft:golden_spear" => "minecraft:golden_spear_in_hand",
+        "minecraft:diamond_spear" => "minecraft:diamond_spear_in_hand",
+        "minecraft:netherite_spear" => "minecraft:netherite_spear_in_hand",
+        _ => item,
+    }
+}
+
+/// Whether [`hand_model`] gave the item a spear's model.
+pub fn is_spear(model: &str) -> bool {
+    model.ends_with("_spear_in_hand")
+}
+
 /// One hand's item and how far its hand is lowered.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HandItem<'a> {
@@ -325,11 +345,7 @@ impl Hand {
         let item = item.map(|name| {
             using
                 .and_then(|using| use_model(name, using))
-                .unwrap_or(if name == TRIDENT {
-                    "minecraft:trident_in_hand"
-                } else {
-                    name
-                })
+                .unwrap_or_else(|| hand_model(name))
         });
         if let Some(name) = item
             && !self.baked.contains_key(name)

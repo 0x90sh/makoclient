@@ -4649,7 +4649,13 @@ impl Game {
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
                 sky.max(self.world.block_light(x, y, z).unwrap_or(0))
             };
-            self.vignette = vignette_next(self.vignette, eye_light, dt);
+            // The picture harness shoots seconds after joining, when the vignette of the join would
+            // still darken the corners; the real client's frames are taken long after it has faded.
+            #[cfg(feature = "dev")]
+            let faded = if self.shots.is_some() { 60.0 } else { dt };
+            #[cfg(not(feature = "dev"))]
+            let faded = dt;
+            self.vignette = vignette_next(self.vignette, eye_light, faded);
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
@@ -5683,8 +5689,14 @@ impl Game {
                 if !moved(mako_mods::SCOREBOARD) {
                     hud.sidebar.draw(ui, self.ui_style.board, board_place);
                 }
-                if let Some(snapshot) = &debug_snapshot {
-                    self.debug.draw(ui, snapshot);
+            }
+            // Titles and the closed chat lie under every screen; a sleeper's chat lies over
+            // the darkness, so it is drawn further down.
+            let chat_over = self.chat.is_open() || self.local.sleeping();
+            if !self.hud_hidden {
+                self.titles.draw(ui);
+                if !chat_over {
+                    self.chat.draw(ui, now, (0.0, 0.0));
                 }
             }
             if let Some(creative) = &self.creative {
@@ -5942,10 +5954,7 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
-            if !self.hud_hidden {
-                self.titles.draw(ui);
-            }
-            if !self.hud_hidden || self.chat.is_open() {
+            if chat_over && (!self.hud_hidden || self.chat.is_open()) {
                 self.chat.draw(ui, now, chat_cursor);
                 if let Some(events) = self.chat.hovered_item()
                     && let Some(hover) = &events.hover
@@ -6020,6 +6029,12 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
+            }
+            // The debug screen's text lies over the screens (real recording).
+            if !self.hud_hidden
+                && let Some(snapshot) = &debug_snapshot
+            {
+                self.debug.draw(ui, snapshot);
             }
             let panorama = self
                 .loading
