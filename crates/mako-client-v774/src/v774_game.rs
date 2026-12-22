@@ -6900,6 +6900,9 @@ impl Game {
                 at(S::WidgetSliderHandle)?,
                 at(S::WidgetSliderHandleHighlighted)?,
             ],
+            unlocked: at(S::WidgetUnlockedButton)
+                .zip(at(S::WidgetUnlockedButtonHighlighted))
+                .map(|(plain, lit)| [plain, lit]),
             warning: at(S::DialogWarningButton)
                 .zip(at(S::DialogWarningButtonHighlighted))
                 .map(|(plain, lit)| [plain, lit]),

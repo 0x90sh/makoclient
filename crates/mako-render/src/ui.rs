@@ -245,6 +245,23 @@ impl Ui {
         };
     }
 
+    /// Clips to `rect` inside the clip already set, and gives that one back for `restore_clip`.
+    pub fn narrow_clip(&mut self, (x, y, w, h): (f32, f32, f32, f32)) -> [f32; 4] {
+        let old = self.clip;
+        let s = self.scale;
+        self.clip = [
+            old[0].max(x * s),
+            old[1].max(y * s),
+            old[2].min((x + w) * s),
+            old[3].min((y + h) * s),
+        ];
+        old
+    }
+
+    pub fn restore_clip(&mut self, clip: [f32; 4]) {
+        self.clip = clip;
+    }
+
     pub fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
         let s = self.scale;
         let (ax, ay, bx, by) = (from.0 * s, from.1 * s, to.0 * s, to.1 * s);

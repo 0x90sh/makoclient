@@ -339,6 +339,8 @@ pub enum Sprite {
     WidgetSliderHighlighted,
     WidgetSliderHandle,
     WidgetSliderHandleHighlighted,
+    WidgetUnlockedButton,
+    WidgetUnlockedButtonHighlighted,
     AdvTabAboveLeft,
     AdvTabAboveLeftSelected,
     AdvTabAboveMiddle,
@@ -414,7 +416,7 @@ pub enum Sprite {
     EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 191] = [
+const SPRITES: [(&str, u32, u32); 193] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -569,6 +571,8 @@ const SPRITES: [(&str, u32, u32); 191] = [
     ("widget/slider_highlighted", 200, 20),
     ("widget/slider_handle", 8, 20),
     ("widget/slider_handle_highlighted", 8, 20),
+    ("widget/unlocked_button", 20, 20),
+    ("widget/unlocked_button_highlighted", 20, 20),
     ("advancements/tab_above_left", 28, 32),
     ("advancements/tab_above_left_selected", 28, 32),
     ("advancements/tab_above_middle", 28, 32),
