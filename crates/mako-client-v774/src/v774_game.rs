@@ -4558,6 +4558,8 @@ impl Game {
                         } else {
                             Screen::Inventory
                         };
+                        // The dimmed world lies under the recipe book too.
+                        crate::v774_containers::draw_dim(ui);
                         if book_screen {
                             self.recipe_book
                                 .draw(ui, &self.assets.containers, screen, mouse);

@@ -545,7 +545,6 @@ pub fn draw_inventory(
     mouse: (f32, f32),
     backdrop: Backdrop,
 ) {
-    crate::v774_containers::draw_dim(ui);
     let height = ui.size().1;
     let width = backdrop.layout;
     let origin = inventory_origin(width, height);
@@ -2950,7 +2949,7 @@ mod tests {
         let quads = ui.vertex_count() / 4;
         let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST + 5) * 2;
         let arrow = 4;
-        let panel = 2 + 1; // plus the dimmed world
+        let panel = 2;
         let hover = 1;
         let counted = 1 + 4;
         let single = 1;
