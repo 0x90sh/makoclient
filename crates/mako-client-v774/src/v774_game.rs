@@ -2947,6 +2947,9 @@ impl Game {
             PlayEvent::Explosion(explosion) => {
                 self.local.apply_explosion(explosion.player_knockback);
                 self.sounds.on_explosion(&explosion);
+                self.effects.set_setting(self.effect_setting());
+                self.effects
+                    .explosion_cloud(explosion.particle.id, explosion.center);
             }
             PlayEvent::LevelEvent(packet) => {
                 let at = [packet.location.x, packet.location.y, packet.location.z];
@@ -4426,7 +4429,13 @@ impl Game {
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
             // F5 has no crosshair, and F3 draws its own.
-            input.crosshair = self.perspective.is_first() && debug_snapshot.is_none();
+            let collider = WorldCollider::new(&self.world, &self.assets.registry)
+                .with_table(&self.assets.physics);
+            input.crosshair = self.perspective.is_first()
+                && debug_snapshot.is_none()
+                && self
+                    .local
+                    .crosshair_shown(&self.world, &self.assets.registry, &collider);
             input.mount_health = self.local.mount_health(&self.world);
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));

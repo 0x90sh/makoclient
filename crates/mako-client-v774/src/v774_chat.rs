@@ -423,11 +423,22 @@ pub fn flatten(tag: &Nbt, lang: &HashMap<String, String>) -> Vec<FlatSpan> {
 /// Like `flatten`, with parts that set no colour taking `color`, as a
 /// component nested in a coloured parent does.
 pub fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) -> Vec<FlatSpan> {
+    flatten_marked(tag, lang, color, 0)
+}
+
+/// Like `flatten_in`, with parts that set no mark of their own also taking
+/// `marks`.
+pub fn flatten_marked(
+    tag: &Nbt,
+    lang: &HashMap<String, String>,
+    color: u32,
+    marks: u8,
+) -> Vec<FlatSpan> {
     let mut out = Vec::new();
     let base = Style {
         color,
         bold: false,
-        marks: 0,
+        marks,
         events: None,
     };
     walk(tag, &base, lang, 0, &mut out);

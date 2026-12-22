@@ -37,6 +37,15 @@ const CROSSHAIR_SIZE: f32 = 15.0;
 const XP_WIDTH: f32 = 182.0;
 const XP_HEIGHT: f32 = 5.0;
 const XP_TOP_FROM_BOTTOM: f32 = 29.0;
+const XP_LEVEL_TOP_FROM_BOTTOM: f32 = 35.0;
+
+/// Top left of the level number's glyphs, on a whole GUI pixel.
+fn level_origin(width: f32, height: f32, advance: f32) -> [f32; 2] {
+    [
+        ((width - advance) / 2.0).floor(),
+        height - XP_LEVEL_TOP_FROM_BOTTOM,
+    ]
+}
 const XP_LEVEL_GREEN: u32 = 0x80ff20;
 const HEART_ROW_STEP: f32 = 10.0;
 const MIN_HEART_ROW_STEP: f32 = 3.0;
@@ -1763,16 +1772,11 @@ impl Hud {
         if input.xp_level > 0 {
             let text = input.xp_level.to_string();
             let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
-            let tx = (width - advance) / 2.0;
-            let ty = y - COUNT_SIZE - 2.0;
-            ui.text(
-                tx + 1.0,
-                ty + 1.0,
-                &text,
-                COUNT_SIZE,
-                Weight::Regular,
-                rgb(0x3f3f3f),
-            );
+            let [tx, ty] = level_origin(width, height, advance);
+            // A black outline one pixel to each side, no drop shadow.
+            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+            }
             ui.text(
                 tx,
                 ty,
@@ -2044,6 +2048,12 @@ mod tests {
     }
 
     #[test]
+    fn the_level_number_sits_where_the_real_client_draws_it() {
+        // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
+        assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
+    }
+
+    #[test]
     fn the_held_name_is_built_only_when_the_stack_changes() {
         let mut hud = Hud::default();
         let mut builds = 0;
@@ -2246,15 +2256,15 @@ mod tests {
         let gained = quads(&with, WIDTH as u32, HEIGHT as u32, 1.0);
         assert_eq!(
             gained - base,
-            3,
-            "progress fill and the shadowed level digit"
+            6,
+            "progress fill, and the level digit with its four outline copies"
         );
         let mut empty_level = input();
         empty_level.xp_level = 7;
         assert_eq!(
             quads(&empty_level, WIDTH as u32, HEIGHT as u32, 1.0) - base,
-            2,
-            "the shadowed green level digits"
+            5,
+            "the green level digit and its four outline copies"
         );
         with.game_mode = 1;
         let mut creative_without = input();
