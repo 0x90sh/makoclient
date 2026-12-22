@@ -86,6 +86,9 @@ fn pick_model(node: &Value) -> Option<(String, Vec<Value>)> {
     if let Some(base) = node.get("base").and_then(Value::as_str) {
         return Some((base.to_string(), Vec::new()));
     }
+    if let Some(found) = gui_case(node).and_then(pick_model) {
+        return Some(found);
+    }
     for key in ["fallback", "on_false", "on_true"] {
         if let Some(found) = node.get(key).and_then(pick_model) {
             return Some(found);
@@ -104,6 +107,23 @@ fn pick_model(node: &Value) -> Option<(String, Vec<Value>)> {
         }
     }
     None
+}
+
+/// The case of a select on `display_context` that applies to a slot.
+fn gui_case(node: &Value) -> Option<&Value> {
+    let property = node.get("property")?.as_str()?;
+    if strip_namespace(property) != "display_context" {
+        return None;
+    }
+    let is_gui = |when: &Value| match when {
+        Value::Array(values) => values.iter().any(|value| value == "gui"),
+        value => value == "gui",
+    };
+    node.get("cases")?
+        .as_array()?
+        .iter()
+        .find(|case| case.get("when").is_some_and(is_gui))?
+        .get("model")
 }
 
 fn json_color(value: &Value) -> Option<u32> {
@@ -330,9 +350,10 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
 }
 
 /// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
-/// a fit through the vanilla values 1.0 (up), 0.8 (left) and 0.6 (right) of a block item.
+/// a fit through 0.986 (up), 0.64 (left) and 0.4 (right) of a block item, measured on the
+/// real client's inventory frames.
 fn side_shade(normal: Vec3) -> f32 {
-    (0.786 - 0.1408 * normal[0] + 0.246 * normal[1]).clamp(0.4, 1.0)
+    (0.654 - 0.1725 * normal[0] + 0.3836 * normal[1]).clamp(0.4, 1.0)
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -547,7 +568,9 @@ fn draw_elements(
                 side_shade(outward)
             };
             // Screen: x right, y down, z toward the viewer.
-            let screen = |p: Vec3| [32.0 + SIZE as f32 * p[0], 32.0 - SIZE as f32 * p[1], p[2]];
+            // At GUI scale 2 a slot pixel takes canvas pixel 2n + 1, so the model sits half a
+            // canvas pixel further on for it to hold what the real client draws there.
+            let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
             let patch = Patch {
                 origin: sa,
@@ -1334,6 +1357,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pick_model(&select).unwrap().0, "minecraft:item/c");
+    }
+
+    #[test]
+    fn a_slot_shows_the_gui_case_of_a_display_context_select() {
+        let spear: Value = serde_json::from_str(
+            r#"{"type":"minecraft:select","property":"minecraft:display_context","cases":[{"when":["gui","ground"],"model":{"type":"minecraft:model","model":"minecraft:item/spear"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/spear_in_hand"}}"#,
+        )
+        .unwrap();
+        assert_eq!(pick_model(&spear).unwrap().0, "minecraft:item/spear");
     }
 
     fn icons_with_slots(slots: u16) -> (ItemIcons, Rc<RefCell<Vec<u16>>>) {
