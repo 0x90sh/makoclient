@@ -350,10 +350,9 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
 }
 
 /// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
-/// a fit through 0.986 (up), 0.64 (left) and 0.4 (right) of a block item, measured on the
-/// real client's inventory frames.
+/// a fit through the vanilla values 1.0 (up), 0.8 (left) and 0.6 (right) of a block item.
 fn side_shade(normal: Vec3) -> f32 {
-    (0.654 - 0.1725 * normal[0] + 0.3836 * normal[1]).clamp(0.4, 1.0)
+    (0.786 - 0.1408 * normal[0] + 0.246 * normal[1]).clamp(0.4, 1.0)
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -568,9 +567,7 @@ fn draw_elements(
                 side_shade(outward)
             };
             // Screen: x right, y down, z toward the viewer.
-            // At GUI scale 2 a slot pixel takes canvas pixel 2n + 1, so the model sits half a
-            // canvas pixel further on for it to hold what the real client draws there.
-            let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
+            let screen = |p: Vec3| [32.0 + SIZE as f32 * p[0], 32.0 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
             let patch = Patch {
                 origin: sa,
