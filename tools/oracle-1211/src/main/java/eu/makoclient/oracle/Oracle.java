@@ -131,6 +131,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.WorldDimensions;
@@ -801,6 +802,9 @@ public final class Oracle {
 			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
+		if (scenario.lightProbe.length > 0) {
+			state.put("light", probedLight(mc));
+		}
 		try {
 			// The levels the sky, fog and clouds are drawn with (the client's smoothed values at the frame's partial tick).
 			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
@@ -2100,6 +2104,29 @@ public final class Oracle {
 		recipesPacket = packet;
 	}
 
+	/** The chunk and light update packets of the probed column, in the order the client handled them. */
+	private final List<Map<String, Object>> lightWire = new ArrayList<>();
+
+	public void lightPacket(String name, int chunkX, int chunkZ, Packet<?> packet) {
+		if (scenario == null || scenario.lightProbe.length == 0 || !Minecraft.getInstance().isSameThread()
+				|| chunkX != scenario.lightProbe[0][0] >> 4 || chunkZ != scenario.lightProbe[0][2] >> 4) {
+			return;
+		}
+		Map<String, Object> p = new LinkedHashMap<>();
+		p.put("type", name);
+		p.put("wire", packetWire(packet));
+		lightWire.add(p);
+	}
+
+	private List<List<Integer>> probedLight(Minecraft mc) {
+		List<List<Integer>> out = new ArrayList<>();
+		for (int[] at : scenario.lightProbe) {
+			BlockPos pos = new BlockPos(at[0], at[1], at[2]);
+			out.add(List.of(mc.level.getBrightness(LightLayer.SKY, pos), mc.level.getBrightness(LightLayer.BLOCK, pos)));
+		}
+		return out;
+	}
+
 	/** A container packet the client handled; recorded in order with the packets it sent. */
 	public void received(String name, Packet<?> packet) {
 		Minecraft mc = Minecraft.getInstance();
@@ -2947,6 +2974,10 @@ public final class Oracle {
 			}
 			out.put("resources", resources);
 		}
+		if (scenario.lightProbe.length > 0) {
+			out.put("light_wire", new ArrayList<>(lightWire));
+		}
+		lightWire.clear();
 		List<Map<String, Object>> traffic = Capture.drainTraffic();
 		if (scenario.receivedWire) {
 			out.put("traffic", traffic);
