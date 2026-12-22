@@ -122,6 +122,8 @@ use mako_physics_v774::pose::remote_dimensions;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
+/// Game event 10: an elder guardian cursed the player with mining fatigue.
+const GAME_EVENT_ELDER_GUARDIAN: u8 = 10;
 /// An eighth of a texel: enough to put every pixel of an item icon inside one texel.
 const ICON_NUDGE: f32 = 0.125;
 
@@ -940,6 +942,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    elder: crate::v774_elder::Curse,
     effect_list: EffectList,
     ambient: v774_ambient::Ambient,
     particles: BlockParticles,
@@ -1256,6 +1259,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            elder: Default::default(),
             effect_list: EffectList::default(),
             ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
@@ -3358,6 +3362,20 @@ impl Game {
                     self.loading.chunks_coming(Instant::now());
                 }
                 self.weather.on_game_event(event.reason, event.value);
+                if event.reason == GAME_EVENT_ELDER_GUARDIAN {
+                    self.ready_effects();
+                    self.effects.start_curse();
+                    if event.value == 1.0 {
+                        let at = self.local.eye();
+                        self.sounds.play_event(
+                            "minecraft:entity.elder_guardian.curse",
+                            Some([at.x, at.y, at.z].map(f64::from)),
+                            1.0,
+                            1.0,
+                            mako_audio::Category::Hostile,
+                        );
+                    }
+                }
             }
             PlayEvent::SpawnEntity(spawn) => {
                 if Weather::is_lightning(self.world.entity_kind_name(spawn.kind)) {
@@ -5095,6 +5113,11 @@ impl Game {
                 }
             } else {
                 gfx.renderer.hand_v774_mut().clear();
+            }
+            // After the hand, which fills the mesh anew; the depth test keeps the hand in front.
+            let partial = f64::from(self.particle_clock / PARTICLE_TICK);
+            if let Some(age) = self.effects.curse_age(partial) {
+                self.elder.draw(age, gfx.renderer.hand_v774_mut());
             }
             // The renderer keeps the size from the last resize event; asking
             // the window costs a windowing round trip (about 60 us on X11).
