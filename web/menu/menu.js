@@ -314,7 +314,7 @@
         const shown = value(mod, "durability");
         return lines(...worn.map(([name, left, max]) => {
           const text = { "Remaining": left, "Remaining + Max": `${left}/${max}`, "Percentage": `${Math.round((left / max) * 100)}%`, "Bar": "▮▮▮▮▯", "None": "" }[shown];
-          return `${name} <span class="${value(mod, "durability_color") ? "good" : ""}">${text}</span>`;
+          return `${name}<br><span class="${value(mod, "durability_color") ? "good" : ""}">${text}</span>`;
         }));
       },
       potion_status: () => lines("Speed 1:30", "Fire resistance 3:00"),
