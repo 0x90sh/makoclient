@@ -31,6 +31,7 @@ use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::hud::{
     ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
 };
+use mako_protocol::v774::hud::{CustomSound, SoundHolder};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -2220,6 +2221,36 @@ fn crystal_data(line: &str) -> Vec<EntityDataEntry> {
     entries
 }
 
+/// The Sound packet of `playsound <sound> <source> <target> <x> <y> <z> <volume> <pitch>`.
+fn play_sound(line: &str) -> Result<mako_protocol::v774::hud::clientbound::Sound> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let [_, name, source, _, x, y, z, rest @ ..] = words.as_slice() else {
+        bail!("playsound needs a sound, a source, a target and a place");
+    };
+    let sources = [
+        "master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient",
+        "voice", "ui",
+    ];
+    let number = |raw: &str| -> Result<f64> { raw.parse().context("playsound number") };
+    let fixed = |v: f64| (v * 8.0) as i32;
+    Ok(mako_protocol::v774::hud::clientbound::Sound {
+        sound: SoundHolder::Direct(CustomSound {
+            name: (*name).to_string(),
+            fixed_range: None,
+        }),
+        source: sources
+            .iter()
+            .position(|s| s == source)
+            .context("playsound source")? as i32,
+        x: fixed(number(x)?),
+        y: fixed(number(y)? + f64::from(Y_SHIFT)),
+        z: fixed(number(z)?),
+        volume: rest.first().map_or(Ok(1.0), |v| number(v))? as f32,
+        pitch: rest.get(1).map_or(Ok(1.0), |v| number(v))? as f32,
+        seed: 0,
+    })
+}
+
 /// Experience points from `level` to the next one (Minecraft Wiki, Experience).
 fn points_for_level(level: i32) -> i32 {
     match level {
@@ -3363,6 +3394,7 @@ impl Shots {
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
             ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
+            ("playsound", _) => out.push(PlayEvent::Sound(Box::new(play_sound(line)?))),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {

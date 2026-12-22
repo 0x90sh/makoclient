@@ -974,6 +974,7 @@ pub struct Game {
     weather: Weather,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
+    captions: crate::v774_captions::Captions,
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
@@ -1278,6 +1279,7 @@ impl Game {
             weather: Weather::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
+            captions: Default::default(),
             ui_style,
             mod_hud,
             mod_menu: crate::v774_mod_menu::host(),
@@ -6042,6 +6044,43 @@ impl Game {
             if let Some(creative) = &self.creative {
                 self.creative_memory = creative.memory();
             }
+            let heard = self.sounds.take_heard();
+            // The lines of this frame, and whether a window will take them.
+            let windowed = self.inventory_open || self.server_screens.dims_world();
+            let mut subtitles = None;
+            if self.options.modern.on(Setting::ShowSubtitles) {
+                let time = self.options.modern.get(Setting::NotificationTime);
+                // The harness's tick clock where a shot runs on it, like the toasts.
+                self.captions.update(heard, toast_now, time);
+                // F1 hides them with the HUD, but not in a window.
+                if windowed || !self.hud_hidden {
+                    let box_alpha = if self.options.modern.on(Setting::BackgroundForChatOnly) {
+                        crate::v774_captions::BOX_ALPHA
+                    } else {
+                        self.options.modern.get(Setting::TextBackgroundOpacity)
+                    };
+                    let view = (self.view_cam.eye(), self.view_cam.forward());
+                    subtitles = Some(self.captions.lay_out(
+                        self.chat.lang(),
+                        view,
+                        toast_now,
+                        time,
+                        box_alpha,
+                    ));
+                }
+            } else {
+                self.captions.clear();
+            }
+            // Under every screen with the titles, or held back for a window to draw.
+            let under_window = if windowed {
+                subtitles
+            } else {
+                if let Some(subtitles) = subtitles {
+                    subtitles.draw(ui);
+                }
+                None
+            };
+            crate::v774_captions::set_under_window(under_window);
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
