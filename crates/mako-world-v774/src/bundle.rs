@@ -51,13 +51,14 @@ fn set_contents(stack: &mut Slot, held: Vec<Slot>) {
 
 /// The weight of one item of `stack`.
 fn unit_weight(items: &ItemRegistry, stack: &Slot, depth: u8) -> u64 {
+    // An empty bundle carries no contents component, so it is known by its name.
+    if is_bundle(items, stack) && depth < MAX_NESTING {
+        return UNITS / 16 + weight_at(items, contents(stack), depth + 1);
+    }
     let mut max = max_stack_size(items, stack.item_id);
     for component in &stack.added {
         match component {
             DataComponent::MaxStackSize(value) => max = *value,
-            DataComponent::BundleContents(held) if depth < MAX_NESTING => {
-                return UNITS / 16 + weight_at(items, held, depth + 1);
-            }
             DataComponent::Bees(bees) if !bees.is_empty() => return UNITS,
             _ => {}
         }
@@ -268,5 +269,20 @@ mod tests {
         assert_eq!(scrolled(None, 1, 3), Some(2));
         assert_eq!(scrolled(Some(2), -1, 3), Some(0));
         assert_eq!(scrolled(Some(0), 1, 3), Some(2));
+    }
+
+    #[test]
+    fn an_empty_bundle_inside_takes_a_sixteenth() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:bundle":{"components":{"minecraft:max_stack_size":1}}}"#,
+        )
+        .expect("items");
+        let inner = Slot {
+            count: 1,
+            item_id: i32::from(items.index("minecraft:bundle").expect("known")),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        assert_eq!(weight(&items, &[inner]), UNITS / 16);
     }
 }
