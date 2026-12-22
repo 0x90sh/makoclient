@@ -375,7 +375,8 @@ impl CosmeticModel {
             }
         }
         self.spark = if best.max_element() > 0.0 {
-            (best / best.max_element()).lerp(SPARK_WHITE, SPARK_WHITENESS)
+            let pale = (best / best.max_element()).lerp(SPARK_WHITE, SPARK_WHITENESS);
+            pale / pale.max_element()
         } else {
             SPARK_WHITE
         };
