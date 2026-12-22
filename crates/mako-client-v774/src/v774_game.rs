@@ -209,6 +209,8 @@ pub struct Assets {
     /// The ground shadow (`textures/misc/shadow.png`), RGBA.
     shadow: Vec<u8>,
     underwater: Option<mako_assets::Image>,
+    /// The title panorama behind the loading screen.
+    panorama: Option<[mako_assets::Image; 6]>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
@@ -1415,6 +1417,7 @@ pub fn load_assets_with(
         .ok()
         .filter(|image| [image.width, image.height] == [entities::SHADOW_CELL; 2])
         .map_or_else(entities::shadow_texture, |image| image.rgba);
+    let panorama = load_panorama(dir, &packs);
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1446,6 +1449,7 @@ pub fn load_assets_with(
         weather_textures,
         shadow,
         underwater,
+        panorama,
         vignette,
         freeze_overlay,
         label_font,
@@ -1460,6 +1464,31 @@ pub fn load_assets_with(
 /// there first. Without it every character outside the bitmap pages drew as a box.
 fn font_file_comes_from_assets(path: &str) -> bool {
     path.starts_with("assets/minecraft/font/")
+}
+
+/// The six faces of the title panorama. The client jar holds only placeholders: the pictures are
+/// objects of the asset index, which the launcher downloads with the game.
+fn load_panorama(
+    dir: &MinecraftDir,
+    packs: &[mako_assets::ResourcePack],
+) -> Option<[mako_assets::Image; 6]> {
+    let store = dir
+        .asset_index_for_version(VERSION_ID)
+        .and_then(|index| dir.asset_store(&index))
+        .ok()?
+        .with_packs(packs.to_vec());
+    let mut faces = Vec::with_capacity(6);
+    for face in 0..6 {
+        let name = format!("minecraft/textures/gui/title/background/panorama_{face}.png");
+        match store.read(&name).and_then(|bytes| decode_png(&bytes)) {
+            Ok(image) => faces.push(image),
+            Err(error) => {
+                log::warn!("cannot read the title panorama, the loading screen is flat: {error}");
+                return None;
+            }
+        }
+    }
+    crate::v774_loading::shrink_panorama(faces.try_into().ok()?)
 }
 
 /// The game's own font, from the font JSON in the jar and the unifont files in
@@ -1871,6 +1900,12 @@ impl Game {
             && !renderer.set_weather_textures(rain, snow)
         {
             log::warn!("the rain and snow textures were rejected, weather is not drawn");
+        }
+        // The title screen loads its own again when this game gives the window back.
+        if let Some(faces) = &self.assets.panorama
+            && !renderer.set_panorama_textures(faces)
+        {
+            log::warn!("the title panorama was rejected");
         }
         if let Some(underwater) = &self.assets.underwater
             && !renderer.set_water_overlay_texture(underwater)
@@ -5242,7 +5277,16 @@ impl Game {
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
             }
-            self.loading.draw(ui, self.chat.lang());
+            let panorama = self
+                .loading
+                .panorama_seconds(now)
+                .filter(|_| self.assets.panorama.is_some());
+            self.loading.draw(
+                ui,
+                self.chat.lang(),
+                &self.assets.containers,
+                panorama.is_some(),
+            );
             // Toasts lie over every screen; F1 hides them while their time runs on.
             let toast_time = self
                 .options
@@ -5309,11 +5353,14 @@ impl Game {
                     mods.visual.menu_backdrop(blur, true, true, true)
                 })
                 .flatten();
+            gfx.renderer.set_plain_panorama(panorama);
+            // The panorama blurs itself; the scene blur would draw the world over it.
             gfx.renderer.set_background_blur(
-                menu_look.is_some()
-                    || self.pause.wants_blur()
-                    || self.server_screens.wants_blur()
-                    || self.advancements.wants_blur(),
+                panorama.is_none()
+                    && (menu_look.is_some()
+                        || self.pause.wants_blur()
+                        || self.server_screens.wants_blur()
+                        || self.advancements.wants_blur()),
             );
             gfx.renderer
                 .set_background_look(menu_look.unwrap_or(mako_render::BlurLook::MENU));
