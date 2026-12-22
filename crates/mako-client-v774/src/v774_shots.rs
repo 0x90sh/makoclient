@@ -1806,6 +1806,8 @@ fn component(json: &Value) -> Nbt {
                             Nbt::List(parts.iter().map(|p| wrap(component(p))).collect())
                         }
                         (_, Value::String(s)) => Nbt::String(s.clone()),
+                        // Item components are data, not text: numbers and lists stay so.
+                        ("components", other) => json_nbt(other),
                         (_, other) => component(other),
                     };
                     (key.clone(), nbt)
