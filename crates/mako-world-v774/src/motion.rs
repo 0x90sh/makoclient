@@ -30,6 +30,10 @@ const MOVING_SQ: f64 = 0.0025;
 /// The pose entity data index and the swimming pose id.
 const POSE_INDEX: u8 = 6;
 const POSE_SWIMMING: i32 = 3;
+const POSE_FALL_FLYING: i32 = 1;
+/// The shared flags entry and its gliding bit.
+const FLAGS_INDEX: u8 = 0;
+const FLAG_GLIDING: u8 = 0x80;
 /// How far the swim lean moves each tick (toward 1 while swimming, toward 0 otherwise).
 pub const SWIM_LEAN_STEP: f32 = 0.09;
 
@@ -104,6 +108,9 @@ pub struct EntityPose {
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
+    /// Ticks since the shared flags began to say the entity glides, plus the partial tick;
+    /// `None` when they do not.
+    pub gliding: Option<f32>,
     /// How far the entity is ahead of the point its cape hangs toward, in blocks.
     pub cape_lag: [f32; 3],
 }
@@ -855,6 +862,7 @@ pub struct Motion {
     age: u32,
     swim: f32,
     prev_swim: f32,
+    gliding: Option<u32>,
     /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
     cape_chase: [f64; 3],
     prev_cape_lag: [f64; 3],
@@ -924,6 +932,7 @@ impl Motion {
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
+            gliding: None,
             cape_chase: entity.position,
             prev_cape_lag: [0.0; 3],
             cape_lag: [0.0; 3],
@@ -1089,11 +1098,18 @@ impl Motion {
         self.prev_limb_amount = self.limb_amount;
         self.prev_swing = self.swing;
         self.prev_swim = self.swim;
-        // The lean follows the pose in entity data (index 6) only, never the flags byte.
-        let swimming = matches!(
-            entity.metadata.get(&POSE_INDEX),
-            Some(EntityDataValue::Pose(POSE_SWIMMING))
+        let flying = matches!(
+            entity.metadata.get(&FLAGS_INDEX),
+            Some(EntityDataValue::Byte(flags)) if *flags as u8 & FLAG_GLIDING != 0
         );
+        self.gliding = flying.then(|| self.gliding.map_or(0, |ticks| ticks.saturating_add(1)));
+        // The swim stroke follows the pose: swimming, or the gliding pose without the gliding
+        // flag (a mannequin posed by a command).
+        let swimming = match entity.metadata.get(&POSE_INDEX) {
+            Some(EntityDataValue::Pose(POSE_SWIMMING)) => true,
+            Some(EntityDataValue::Pose(POSE_FALL_FLYING)) => !flying,
+            _ => false,
+        };
         self.swim = if swimming {
             (self.swim + SWIM_LEAN_STEP).min(1.0)
         } else {
@@ -1323,6 +1339,7 @@ impl Motion {
             swing_off_hand: self.swing_off_hand,
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
+            gliding: self.gliding.map(|ticks| ticks as f32 + t),
             cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
@@ -1622,6 +1639,27 @@ mod tests {
         assert!(pose.body_yaw.abs() < 1e-4, "{pose:?}");
         advance_ticks(&mut motions, &store, 40);
         assert!(motions.get(7).unwrap().sample(1.0).limb_amount < 0.01);
+    }
+
+    #[test]
+    fn the_gliding_pose_swims_only_without_the_gliding_flag() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+        let data = &mut store.get_mut(7).unwrap().metadata;
+        data.insert(POSE_INDEX, EntityDataValue::Pose(POSE_FALL_FLYING));
+        let mut motions = Motions::default();
+        motions.track(&store);
+        advance_ticks(&mut motions, &store, 20);
+        let pose = motions.get(7).unwrap().sample(1.0);
+        assert_eq!((pose.gliding, pose.swim), (None, 1.0));
+        store
+            .get_mut(7)
+            .unwrap()
+            .metadata
+            .insert(FLAGS_INDEX, EntityDataValue::Byte(FLAG_GLIDING as i8));
+        advance_ticks(&mut motions, &store, 20);
+        let pose = motions.get(7).unwrap().sample(1.0);
+        assert_eq!((pose.gliding, pose.swim), (Some(20.0), 0.0));
     }
 
     #[test]

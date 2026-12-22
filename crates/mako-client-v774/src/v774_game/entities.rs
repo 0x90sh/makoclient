@@ -1272,6 +1272,8 @@ pub struct OwnView<'a> {
     pub burning: bool,
     pub invisible: bool,
     pub left_handed: bool,
+    /// The displayed skin parts of the options, as the client information packet sends them.
+    pub skin_parts: u8,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1448,13 +1450,19 @@ impl EntitiesV774Client {
         entity.yaw = view.yaw;
         entity.pitch = view.pitch;
         entity.head_yaw = view.yaw;
-        let flags = u8::from(view.burning) | (u8::from(view.invisible) << 5);
+        let flags = u8::from(view.burning)
+            | (u8::from(view.invisible) << 5)
+            | (u8::from(view.pose == mako_physics_v774::Pose::FallFlying) << 7);
         entity
             .metadata
             .insert(0, EntityDataValue::Byte(flags as i8));
         entity
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
+        entity.metadata.insert(
+            META_PLAYER_SKIN_PARTS,
+            EntityDataValue::Byte(view.skin_parts as i8),
+        );
         entity.metadata.insert(
             AVATAR_MAIN_HAND,
             EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
@@ -2418,8 +2426,10 @@ impl EntitiesV774Client {
             mako_physics_v774::Pose::Standing
         };
         let sneaking = remote_pose == mako_physics_v774::Pose::Crouching;
-        let swimming = remote_pose == mako_physics_v774::Pose::Swimming;
-        let gliding = remote_pose == mako_physics_v774::Pose::FallFlying;
+        let gliding = pose.gliding.is_some();
+        // The gliding pose without the flag swims (a mannequin posed by a command).
+        let swimming = remote_pose == mako_physics_v774::Pose::Swimming
+            || (remote_pose == mako_physics_v774::Pose::FallFlying && !gliding);
         let swim_in_water = pose.swim > 0.0
             && scene
                 .water
@@ -2502,14 +2512,7 @@ impl EntitiesV774Client {
             } else {
                 pose.head_yaw
             },
-            head_pitch: if upside_down {
-                -pose.pitch
-            } else if gliding && model.name == "minecraft:mannequin" {
-                // A gliding mannequin summoned with pitch 45 lies flat in the real client.
-                0.0
-            } else {
-                pose.pitch
-            },
+            head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
             limb_swing: pose.limb_swing,
             limb_amount: pose.limb_amount,
             age: pose.age,
@@ -2530,6 +2533,9 @@ impl EntitiesV774Client {
             accessories: 0,
             cape: cape_swing(pose.cape_lag, pose.body_yaw),
             gliding,
+            glide_lean: pose
+                .gliding
+                .map_or(0.0, |ticks| (ticks * ticks / 100.0).clamp(0.0, 1.0)),
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
@@ -2798,6 +2804,31 @@ mod tests {
         assert!(alpha(0.4, 0.6) < 0.03);
         assert_eq!(alpha(5.0, 0.6), 1.0);
         assert_eq!(alpha(1.0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn the_own_body_carries_its_pose_and_displayed_skin_parts() {
+        let empty = Slot::default();
+        let mut client = EntitiesV774Client::default();
+        client.set_own(Some(OwnView {
+            id: 7,
+            uuid: 0,
+            feet: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            pose: mako_physics_v774::Pose::FallFlying,
+            burning: false,
+            invisible: false,
+            left_handed: false,
+            skin_parts: 0x7e,
+            equipment: [&empty; 6],
+        }));
+        let entity = client.own.store.get(7).unwrap();
+        assert_eq!(
+            mako_physics_v774::pose::remote_pose(entity),
+            mako_physics_v774::Pose::FallFlying
+        );
+        assert!(!model_shows_cape("minecraft:player", entity));
     }
 
     #[test]

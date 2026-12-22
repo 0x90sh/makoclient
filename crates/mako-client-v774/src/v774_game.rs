@@ -910,6 +910,8 @@ pub struct Game {
     #[cfg(feature = "dev")]
     shot_sneak: bool,
     #[cfg(feature = "dev")]
+    shot_jump: bool,
+    #[cfg(feature = "dev")]
     shot_forward: bool,
     #[cfg(feature = "dev")]
     shot_sprint: bool,
@@ -1170,6 +1172,8 @@ impl Game {
             shot_use: false,
             #[cfg(feature = "dev")]
             shot_sneak: false,
+            #[cfg(feature = "dev")]
+            shot_jump: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
             #[cfg(feature = "dev")]
@@ -4185,6 +4189,7 @@ impl Game {
                     own_uuid,
                     &self.empty_slot,
                     self.options.modern.int(Setting::MainHand) == 0,
+                    self.options.skin_parts_byte(),
                 )
             }));
             let scene = entities::EntityScene {
@@ -5342,6 +5347,7 @@ impl Game {
         uuid: u128,
         empty: &'a Slot,
         left_handed: bool,
+        skin_parts: u8,
     ) -> entities::OwnView<'a> {
         let inventory = &world.inventory;
         let slot = |index: usize| inventory.player_slots.get(index).unwrap_or(empty);
@@ -5355,6 +5361,7 @@ impl Game {
             burning: local.fire_overlay(),
             invisible: local.has_effect("minecraft:invisibility") || local.game_mode() == 3,
             left_handed,
+            skin_parts,
             equipment: [
                 held_stack(inventory, local),
                 inventory.offhand_item(),
@@ -6050,6 +6057,10 @@ impl Game {
         if frame.sneak != self.shot_sneak {
             self.shot_sneak = frame.sneak;
             self.action(Action::Sneak, frame.sneak);
+        }
+        if frame.jump != self.shot_jump {
+            self.shot_jump = frame.jump;
+            self.action(Action::Jump, frame.jump);
         }
         if frame.forward != self.shot_forward {
             self.shot_forward = frame.forward;

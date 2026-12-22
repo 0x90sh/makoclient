@@ -1308,6 +1308,8 @@ pub struct MobPose {
     pub cape: [f32; 2],
     /// Flying with an elytra: the body lies along the look direction.
     pub gliding: bool,
+    /// How far a glider has leant over, 0 to 1.
+    pub glide_lean: f32,
 }
 
 impl Default for MobPose {
@@ -1338,6 +1340,7 @@ impl Default for MobPose {
             accessories: 0,
             cape: [0.0; 2],
             gliding: false,
+            glide_lean: 0.0,
         }
     }
 }
@@ -1703,10 +1706,11 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
 /// the body turns from upright toward lying along the ground (crawling) or along the look
 /// direction (in water) by the swim amount.
 fn swim_lean(pose: &MobPose) -> Mat4 {
+    // A glider turns about its feet, without the swimmer's shift, over its first ten ticks
+    // (real-client model matrices).
     if pose.gliding {
-        let lean = (SWIM_LEAN_DEGREES - pose.head_pitch).to_radians();
-        return Mat4::from_rotation_x(lean)
-            * Mat4::from_translation(Vec3::new(0.0, SWIM_SHIFT[0], SWIM_SHIFT[1]));
+        let full = SWIM_LEAN_DEGREES - pose.head_pitch;
+        return Mat4::from_rotation_x((pose.glide_lean * full).to_radians());
     }
     if pose.swim <= 0.0 {
         return Mat4::IDENTITY;
