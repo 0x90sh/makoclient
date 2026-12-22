@@ -841,6 +841,7 @@ impl Shots {
                 .as_str()
                 .filter(|name| {
                     name.starts_with("credits_roll_")
+                        || name.starts_with("mod_menu:")
                         || matches!(
                             *name,
                             "pause"

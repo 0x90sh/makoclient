@@ -47,6 +47,7 @@ pub mod v774_item_use;
 pub mod v774_join;
 pub mod v774_level_events;
 pub mod v774_loading;
+pub mod v774_mod_menu;
 pub mod v774_more_particles;
 pub mod v774_motion_sounds;
 pub mod v774_music;

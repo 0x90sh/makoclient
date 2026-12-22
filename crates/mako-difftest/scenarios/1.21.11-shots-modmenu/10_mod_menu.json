@@ -1,0 +1,66 @@
+{
+ "name": "mod_menu",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "mod_menu:editor"
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "open": "mod_menu:mods"
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "open": "mod_menu:keystrokes"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "editor"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "mods"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "settings"
+  }
+ ]
+}

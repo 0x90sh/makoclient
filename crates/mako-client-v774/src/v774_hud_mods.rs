@@ -210,6 +210,8 @@ pub struct ModInput<'a> {
 
 pub struct ModHud {
     pub mods: Mods,
+    /// The last drawn frame's values and server name, for the HUD editor's input handling.
+    seen: Option<(ModInput<'static>, Option<String>)>,
     font: BitmapFont,
     items: ItemIcons,
     inventory: Inventory,
@@ -242,6 +244,7 @@ impl ModHud {
     pub fn new(mods: Mods, now: Instant) -> Self {
         Self {
             mods,
+            seen: None,
             // Unloaded: text falls back to the UI font the 1.21.11 HUD uses.
             font: BitmapFont::from_atlas(&[]),
             items: empty_items(),
@@ -458,18 +461,73 @@ impl ModHud {
         })
     }
 
-    /// `server` is where the boss bars and the sidebar are drawn.
+    /// Keeps what the menu's input handling needs from the frame being drawn.
+    pub fn remember(&mut self, input: &ModInput<'_>) {
+        let server = input.server.map(str::to_string);
+        let kept = ModInput {
+            server: None,
+            action_bar: None,
+            ..*input
+        };
+        self.seen = Some((kept, server));
+    }
+
+    /// `server` is where the boss bars and the sidebar are drawn; `sample` fills the widgets
+    /// with sample values, as the menu's preview does.
     pub fn draw(
         &mut self,
         ui: &mut Ui,
         input: &ModInput<'_>,
         server: &[(&'static str, Rect, f32)],
+        sample: bool,
         now: Instant,
     ) {
         let doll = self.mods.active(mako_mods::PAPER_DOLL)
             && (self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
                 || input.sprint != SprintState::Idle
                 || input.flying);
+        self.doll = doll;
+        let mut layout = std::mem::take(&mut self.layout);
+        self.with_frame(input, now, |mods, frame| {
+            let frame = HudFrame { sample, ..*frame };
+            hud_mods::draw_all_around(
+                ui,
+                &mods.config,
+                |id| supported(id) && mods.active(id),
+                &frame,
+                server,
+                &mut layout,
+            );
+        });
+        self.layout = layout;
+    }
+
+    /// Runs `f` with the mods and the frame of the last `remember`; nothing before the first.
+    pub fn with_seen<R>(
+        &mut self,
+        now: Instant,
+        f: impl FnOnce(&mut Mods, &HudFrame<'_>) -> R,
+    ) -> Option<R> {
+        let (input, server) = self.seen.take()?;
+        let result = self.with_frame(
+            &ModInput {
+                server: server.as_deref(),
+                ..input
+            },
+            now,
+            f,
+        );
+        self.seen = Some((input, server));
+        Some(result)
+    }
+
+    pub fn with_frame<R>(
+        &mut self,
+        input: &ModInput<'_>,
+        now: Instant,
+        f: impl FnOnce(&mut Mods, &HudFrame<'_>) -> R,
+    ) -> R {
+        let doll = self.doll;
         let memory = if self.mods.active(mako_mods::MEMORY) {
             self.mods.memory.bytes(now)
         } else {
@@ -521,16 +579,7 @@ impl ModHud {
             modern: Some(&self.modern),
             sample: false,
         };
-        let mods = &self.mods;
-        self.doll = doll;
-        hud_mods::draw_all_around(
-            ui,
-            &mods.config,
-            |id| supported(id) && mods.active(id),
-            &frame,
-            server,
-            &mut self.layout,
-        );
+        f(&mut self.mods, &frame)
     }
 }
 
