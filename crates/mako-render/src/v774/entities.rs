@@ -12,6 +12,7 @@ use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::player_model::entity_shade;
 use crate::queue_gate::GatedQueue;
 
+use super::end_crystal::BeamVertex;
 use super::mob_models::MobQuad;
 
 /// Sheet width in texels.
@@ -371,6 +372,24 @@ impl EntityMeshV774 {
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    /// An end crystal's beam: unshaded triangles, each corner with its own brightness.
+    pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
+        for triangle in triangles {
+            if !triangle.iter().all(|v| v.pos.is_finite()) {
+                continue;
+            }
+            let base = self.vertices.len() as u32;
+            for v in triangle {
+                self.vertices.push(EntityVertex {
+                    pos: v.pos.to_array(),
+                    uv: sheet_uv(slot, tex_size, v.uv),
+                    color: [v.shade, v.shade, v.shade, 1.0],
+                });
+            }
+            self.indices.extend_from_slice(&[base, base + 1, base + 2]);
         }
     }
 

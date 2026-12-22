@@ -913,6 +913,11 @@ public final class Oracle {
 			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
+		for (Entity e : mc.level.entitiesForRendering()) {
+			if (e instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal crystal) {
+				state.put("crystal_time", crystal.time);
+			}
+		}
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
 		}
@@ -2052,6 +2057,16 @@ public final class Oracle {
 	}
 
 	private static void configureTarget(Entity entity, Scenario.Target t) {
+		if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal crystal) {
+			// The client starts each crystal at a random time: from 0 the frames can be repeated.
+			crystal.time = 0;
+			if (t.showBottom != null) {
+				crystal.setShowBottom(t.showBottom);
+			}
+			if (t.beamTarget != null) {
+				crystal.setBeamTarget(new net.minecraft.core.BlockPos(t.beamTarget[0], t.beamTarget[1], t.beamTarget[2]));
+			}
+		}
 		if (t.floating) {
 			entity.setNoGravity(true);
 		}
