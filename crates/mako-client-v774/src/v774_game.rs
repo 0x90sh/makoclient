@@ -4035,7 +4035,7 @@ impl Game {
                     own_uuid,
                     &self.empty_slot,
                     self.options.modern.int(Setting::MainHand) == 0,
-                    self.options.modern.skin_parts_byte(),
+                    self.options.skin_parts_byte(),
                 )
             }));
             let scene = entities::EntityScene {
