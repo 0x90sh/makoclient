@@ -4985,6 +4985,7 @@ impl Game {
                     self.cursor.1 / scale.max(1.0),
                 );
                 crate::v774_options::set_button_sprites(button_sprites);
+                crate::v774_options::begin_buttons();
                 worlds.draw(ui, cursor, self.chat.lang(), &self.assets.containers);
                 if self.screenshot_pending {
                     gfx.renderer.request_screenshot();
