@@ -576,6 +576,27 @@ fn draw_axes(ui: &mut Ui, snapshot: &Snapshot) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_combination_asks_for_its_action_and_does_not_close_the_screen() {
+        let binds = ModernOptions::default();
+        let mut screen = DebugScreen::default();
+        assert!(!screen.key(KeyCode::KeyB, true, false, &binds));
+        screen.key(KeyCode::F3, true, false, &binds);
+        for (code, action) in [
+            (KeyCode::KeyB, DebugAction::Hitboxes),
+            (KeyCode::KeyG, DebugAction::ChunkBorders),
+            (KeyCode::KeyH, DebugAction::AdvancedTooltips),
+            (KeyCode::KeyQ, DebugAction::Help),
+        ] {
+            assert!(screen.key(code, true, false, &binds));
+            assert_eq!(screen.take_action(), Some(action));
+            assert!(screen.key(code, true, true, &binds));
+            assert_eq!(screen.take_action(), None);
+        }
+        screen.key(KeyCode::F3, false, false, &binds);
+        assert!(!screen.shown());
+    }
+
     fn snapshot(target: Option<Target>) -> Snapshot {
         Snapshot {
             fps: 144,
