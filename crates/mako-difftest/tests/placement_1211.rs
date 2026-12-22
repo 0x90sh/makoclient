@@ -950,7 +950,20 @@ fn server_block_packets(
             list.push((tick, ServerBlockPacket::Ack(read_var_int(&bytes, &mut at)?)));
         } else if name.ends_with(":block_update") || name.ends_with(":section_blocks_update") {
             for (at, id) in decode_block_updates(name, &bytes)? {
-                if !probes.iter().any(|probe| [probe.x, probe.y, probe.z] == at) {
+                // A cell the scenario does not watch can still matter: what the server set
+                // there is named in the scenario.
+                let named = scenario["server_states"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|cell| {
+                        cell["pos"].as_array().is_some_and(|p| {
+                            (0..3).all(|i| p[i].as_i64() == Some(i64::from(at[i])))
+                        })
+                    })
+                    .and_then(|cell| cell["state"].as_str());
+                if named.is_none() && !probes.iter().any(|probe| [probe.x, probe.y, probe.z] == at)
+                {
                     continue;
                 }
                 let silent = scenario["events"]
@@ -971,7 +984,7 @@ fn server_block_packets(
                     .and_then(Value::as_str);
                 let state_name = if id == 0 {
                     "minecraft:air".to_string()
-                } else if let Some(name) = silent.or(last_probe) {
+                } else if let Some(name) = silent.or(named).or(last_probe) {
                     name.to_string()
                 } else {
                     continue;

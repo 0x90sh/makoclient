@@ -13,7 +13,7 @@ use mako_physics_v774::{
     UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
     classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
     placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
-    snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    snow_layer_target_override, turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -378,6 +378,45 @@ pub struct VitalSigns {
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
+}
+
+/// The wire placed at `at` and the wires around it, which turn their arms to it at once.
+fn plan_wire(
+    view: &WorldCollider<'_>,
+    at: [i32; 3],
+    plan: &mut Vec<(mako_world_v774::BlockState, [i32; 3])>,
+) {
+    let registry = view.registry;
+    let block = |x, y, z| view.world.block(x, y, z);
+    let Some(placed) = wire_state(registry, block, at, "0") else {
+        return;
+    };
+    plan.push((placed, at));
+    let with_placed = |x, y, z| {
+        if [x, y, z] == at {
+            Some(placed)
+        } else {
+            view.world.block(x, y, z)
+        }
+    };
+    let [x, y, z] = at;
+    for (dx, dz) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+        for dy in [-1, 0, 1] {
+            let beside = [x + dx, y + dy, z + dz];
+            let Some(state) = view.world.block(beside[0], beside[1], beside[2]) else {
+                continue;
+            };
+            if registry.short_name(state) != Some("redstone_wire") {
+                continue;
+            }
+            let power = registry.property(state, "power").unwrap_or("0");
+            if let Some(joined) = wire_state(registry, with_placed, beside, power)
+                && joined != state
+            {
+                plan.push((joined, beside));
+            }
+        }
+    }
 }
 
 fn without_minecraft_prefix(name: &str) -> &str {
@@ -2130,6 +2169,10 @@ impl LocalPlayer {
         let Some(name) = view.registry.short_name(state) else {
             return;
         };
+        if name == "redstone_wire" {
+            plan_wire(view, target, &mut plan);
+            return;
+        }
         let click = mako_integrated_server::v774::PlacementClick {
             clicked: BlockPos {
                 x: hit.pos[0],

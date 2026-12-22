@@ -78,5 +78,6 @@
    "keys": ""
   }
  ],
- "name": "zz_refuse_place_held"
+ "name": "zz_refuse_place_held",
+ "server_states": [{"pos": [0, 4, 1], "state": "minecraft:stone"}, {"pos": [0, 5, 1], "state": "minecraft:stone"}]
 }

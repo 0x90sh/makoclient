@@ -161,7 +161,7 @@
     3,
     2
    ],
-   "state": "minecraft:scaffolding"
+   "state": "minecraft:air"
   },
   {
    "from": [
@@ -174,7 +174,7 @@
     3,
     2
    ],
-   "state": "minecraft:white_carpet"
+   "state": "minecraft:air"
   },
   {
    "from": [
@@ -370,5 +370,6 @@
  ],
  "name": "matrix_support_oak_pressure_plate_c",
  "predict": true,
- "sequence_from_trace": true
+ "sequence_from_trace": true,
+ "screen_from_tick": 17
 }

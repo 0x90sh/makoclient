@@ -16,6 +16,72 @@ fn holds(registry: &BlockRegistry, state: BlockState, face: Direction, support: 
         .unwrap_or_else(|| classify_block(registry, state).is_solid_support())
 }
 
+/// The sides a redstone wire in this cell reaches to, from its neighbours
+/// (minecraft.wiki/w/Redstone_Dust#Placement): wire beside it, one step up or down, and redstone
+/// parts. A wire with no connection across one axis runs straight through on the other.
+pub fn wire_state<F>(
+    registry: &BlockRegistry,
+    mut block_at: F,
+    [x, y, z]: [i32; 3],
+    power: &str,
+) -> Option<BlockState>
+where
+    F: FnMut(i32, i32, i32) -> Option<BlockState>,
+{
+    let is_wire = |state: Option<BlockState>| {
+        state.is_some_and(|s| registry.short_name(s) == Some("redstone_wire"))
+    };
+    let roofed = block_at(x, y + 1, z)
+        .is_some_and(|above| holds(registry, above, Direction::Down, Support::Full));
+    // North, east, south, west.
+    let mut sides = [(0, -1), (1, 0), (0, 1), (-1, 0)].map(|(dx, dz)| {
+        let beside = block_at(x + dx, y, z + dz);
+        if !roofed && is_wire(block_at(x + dx, y + 1, z + dz)) {
+            return "up";
+        }
+        let joins = beside.is_some_and(|s| wire_joins(registry, s, dx != 0));
+        let solid = beside.is_some_and(|s| holds(registry, s, Direction::Up, Support::Full));
+        if joins || (!solid && is_wire(block_at(x + dx, y - 1, z + dz))) {
+            "side"
+        } else {
+            "none"
+        }
+    });
+    let straight = [0, 1].map(|axis| sides[axis] == "none" && sides[axis + 2] == "none");
+    for (index, side) in sides.iter_mut().enumerate() {
+        // North and south extend when east and west are empty, and the other way round.
+        if *side == "none" && straight[(index + 1) % 2] {
+            *side = "side";
+        }
+    }
+    let [north, east, south, west] = sides;
+    registry.state_by_name(&format!(
+        "minecraft:redstone_wire[east={east},north={north},power={power},south={south},west={west}]"
+    ))
+}
+
+fn wire_joins(registry: &BlockRegistry, state: BlockState, along_x: bool) -> bool {
+    let Some(name) = registry.short_name(state) else {
+        return false;
+    };
+    match name {
+        "redstone_wire"
+        | "redstone_torch"
+        | "redstone_wall_torch"
+        | "redstone_block"
+        | "lever"
+        | "comparator"
+        | "daylight_detector"
+        | "target"
+        | "detector_rail"
+        | "trapped_chest" => true,
+        "repeater" => registry
+            .property(state, "facing")
+            .is_some_and(|facing| matches!(facing, "east" | "west") == along_x),
+        _ => name.ends_with("_button") || name.ends_with("_pressure_plate"),
+    }
+}
+
 /// Snow-on-snow clicks do not always use the generic replaceable-cell rule. Return
 /// `Some(true)` when the click stacks into the clicked cell, `Some(false)` when it
 /// uses the ordinary face neighbor, and `None` when this is not snow on snow.
@@ -131,6 +197,11 @@ where
                 })
         }
         "redstone_wire" => below_holds(Support::Full) || below_name == Some("hopper"),
+        "ladder" => HORIZONTAL.iter().any(|&facing| {
+            let (dx, _, dz) = facing.offset();
+            block_at(x - dx, y, z - dz)
+                .is_some_and(|wall| holds(registry, wall, facing, Support::Full))
+        }),
         "repeater" | "comparator" => below_holds(Support::Rigid),
         "rail" | "powered_rail" | "detector_rail" | "activator_rail" => below_holds(Support::Rigid),
         "cake" => below.is_some_and(|below| classify_block(registry, below).is_solid_support()),

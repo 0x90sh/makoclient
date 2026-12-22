@@ -38,7 +38,9 @@ pub use item_use::{
 };
 pub use math::view_vector;
 pub use mount::{JumpCharge, Mount, MountKind, MountStats, RiderKeys, default_stats, rider_keys};
-pub use placement::{placement_supported, slab_merge_target, snow_layer_target_override};
+pub use placement::{
+    placement_supported, slab_merge_target, snow_layer_target_override, wire_state,
+};
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
     movement_flags,
