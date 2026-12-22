@@ -83,6 +83,12 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
     from + wrap_degrees(to - from) * t
 }
 
+/// The share of the way the cape's point closes a tick (fitted on real frames of mannequins moved
+/// at 0.1, 0.2 and 0.4 blocks a tick, `1.21.11-shots-cape`).
+const CAPE_FOLLOW: f64 = 0.16;
+/// Past this the cape's point jumps to the entity.
+const CAPE_SNAP: f64 = 10.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntityPose {
     pub position: [f64; 3],
@@ -98,6 +104,8 @@ pub struct EntityPose {
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
+    /// How far the entity is ahead of the point its cape hangs toward, in blocks.
+    pub cape_lag: [f32; 3],
 }
 
 /// The tick values behind a pose, with the previous tick's: the entity's own rotation, head and body
@@ -118,7 +126,10 @@ pub struct RawMotion {
 pub enum MotionEvent {
     Swing,
     SwingOffHand,
+    /// The red flash alone (Hurt Animation).
     Hurt,
+    /// A Damage Event: the flash and a kick of the limbs.
+    Damage,
 }
 
 impl MotionEvent {
@@ -154,15 +165,16 @@ fn sine_table() -> &'static [f32; 65536] {
     })
 }
 
-/// The table index per radian (the real client's own constant: with it the seat of a camel at yaw 29.53 lands on the real client's table slot).
-const SIN_TABLE_SCALE: f32 = 10_430.378;
+/// Table steps per radian, in double precision (65536 / 2 pi): the angle is widened before the
+/// multiply, so a camel turned to exactly 45 degrees lands on the real client's slot.
+const TABLE_PER_RADIAN: f64 = 65536.0 / (2.0 * std::f64::consts::PI);
 
 fn table_sin(angle: f32) -> f32 {
-    sine_table()[((angle * SIN_TABLE_SCALE) as i32 & 65535) as usize]
+    sine_table()[((f64::from(angle) * TABLE_PER_RADIAN) as i64 & 65535) as usize]
 }
 
 fn table_cos(angle: f32) -> f32 {
-    sine_table()[((angle * SIN_TABLE_SCALE + 16384.0f32) as i32 & 65535) as usize]
+    sine_table()[((f64::from(angle) * TABLE_PER_RADIAN + 16384.0) as i64 & 65535) as usize]
 }
 
 /// What differs between entity types in how the real client moves them.
@@ -733,32 +745,71 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
     }
 }
 
+/// The limb swing a Damage Event starts, which then dies away like a walk that stopped
+/// (`hurt` trace: 0.9, 0.54, 0.324 over the next ticks).
+const DAMAGE_LIMB_AMOUNT: f32 = 1.5;
+
 /// Entity types whose swing the real client never counts down (measured: after an Animate
-/// packet `swingTime` stays -1; `swing_types` and `swing_empty_hands` traces). All 29 hostile
-/// types measured (zombie, husk, drowned, skeletons, creeper, spiders, enderman, witch, illagers,
-/// vex, blaze, piglins, warden, ...) do count down, so a type missing from here does too.
+/// packet `swingTime` stays -1; the `swing_types`, `swing_empty_hands` and `swing_rest` traces).
+/// Every other living type was measured too and does count down.
 const STILL_SWING_TYPES: &[&str] = &[
     "minecraft:allay",
+    "minecraft:armadillo",
     "minecraft:armor_stand",
+    "minecraft:axolotl",
     "minecraft:bat",
+    "minecraft:bee",
+    "minecraft:camel",
+    "minecraft:camel_husk",
     "minecraft:cat",
     "minecraft:chicken",
+    "minecraft:cod",
+    "minecraft:copper_golem",
     "minecraft:cow",
+    "minecraft:dolphin",
+    "minecraft:donkey",
+    "minecraft:ender_dragon",
+    "minecraft:fox",
+    "minecraft:frog",
     "minecraft:ghast",
+    "minecraft:glow_squid",
+    "minecraft:goat",
+    "minecraft:happy_ghast",
     "minecraft:hoglin",
     "minecraft:horse",
     "minecraft:iron_golem",
+    "minecraft:llama",
     "minecraft:magma_cube",
     "minecraft:mannequin",
+    "minecraft:mooshroom",
+    "minecraft:mule",
+    "minecraft:nautilus",
+    "minecraft:ocelot",
+    "minecraft:panda",
+    "minecraft:parrot",
     "minecraft:phantom",
     "minecraft:pig",
+    "minecraft:polar_bear",
+    "minecraft:pufferfish",
     "minecraft:rabbit",
+    "minecraft:salmon",
     "minecraft:sheep",
+    "minecraft:shulker",
+    "minecraft:skeleton_horse",
     "minecraft:slime",
+    "minecraft:sniffer",
     "minecraft:snow_golem",
+    "minecraft:squid",
+    "minecraft:strider",
+    "minecraft:tadpole",
+    "minecraft:trader_llama",
+    "minecraft:tropical_fish",
+    "minecraft:turtle",
     "minecraft:villager",
     "minecraft:wandering_trader",
     "minecraft:wolf",
+    "minecraft:zombie_horse",
+    "minecraft:zombie_nautilus",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -804,6 +855,10 @@ pub struct Motion {
     age: u32,
     swim: f32,
     prev_swim: f32,
+    /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
+    cape_chase: [f64; 3],
+    prev_cape_lag: [f64; 3],
+    cape_lag: [f64; 3],
     seat: Option<Seat>,
     rider: u8,
     rider_drop: f64,
@@ -869,6 +924,9 @@ impl Motion {
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
+            cape_chase: entity.position,
+            prev_cape_lag: [0.0; 3],
+            cape_lag: [0.0; 3],
             seat: None,
             rider: 0,
             rider_drop: 0.0,
@@ -986,6 +1044,10 @@ impl Motion {
                 }
             }
             MotionEvent::Hurt => self.hurt_time = HURT_TICKS,
+            MotionEvent::Damage => {
+                self.hurt_time = HURT_TICKS;
+                self.limb_amount = DAMAGE_LIMB_AMOUNT;
+            }
         }
     }
 
@@ -1109,6 +1171,12 @@ impl Motion {
         let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
+        // The legs of the dead stop where they started (`hurt` trace).
+        if matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
+        {
+            self.limb_amount = 0.0;
+            self.limb_swing = 0.0;
+        }
 
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
@@ -1199,6 +1267,11 @@ impl Motion {
         }
     }
 
+    /// How hard the limbs swing and how far through their cycle they are, as of this tick.
+    pub fn walk(&self) -> (f32, f32) {
+        (self.limb_amount, self.limb_swing)
+    }
+
     pub fn hurt_time(&self) -> i32 {
         self.hurt_time
     }
@@ -1206,6 +1279,22 @@ impl Motion {
     /// Ticks since the entity's health went to zero (0 while it lives).
     pub fn death_time(&self) -> i32 {
         self.death_time
+    }
+
+    fn follow_cape(&mut self) {
+        self.prev_cape_lag = self.cape_lag;
+        for ((chase, lag), pos) in self
+            .cape_chase
+            .iter_mut()
+            .zip(&mut self.cape_lag)
+            .zip(self.pos)
+        {
+            if (pos - *chase).abs() > CAPE_SNAP {
+                *chase = pos;
+            }
+            *chase += (pos - *chase) * CAPE_FOLLOW;
+            *lag = pos - *chase;
+        }
     }
 
     pub fn sample(&self, t: f32) -> EntityPose {
@@ -1234,6 +1323,7 @@ impl Motion {
             swing_off_hand: self.swing_off_hand,
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
+            cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
 }
@@ -1303,6 +1393,9 @@ impl Motions {
                 }
             }
             self.seat_riders(entities);
+            for motion in self.motions.values_mut() {
+                motion.follow_cape();
+            }
         }
     }
 

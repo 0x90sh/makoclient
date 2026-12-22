@@ -189,6 +189,11 @@ impl SentState {
     }
 }
 
+/// How high above the bed's block a sleeper is put.
+const SLEEPING_HEIGHT: f64 = 0.6875;
+/// How much of the fall a bed gives back (the float 0.66).
+const BED_BOUNCE: f64 = 0.66f32 as f64;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Player {
     pub position: [f64; 3],
@@ -231,6 +236,8 @@ pub struct Player {
     /// The velocity the last move used (after this tick's acceleration, before friction and
     /// gravity): what the splash and swim sounds measure.
     pub move_velocity: [f64; 3],
+    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads.
+    pub start_motion: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
     eyes_seen: bool,
@@ -311,6 +318,7 @@ impl Player {
             spin_ticks: 0,
             in_water: false,
             move_velocity: [0.0; 3],
+            start_motion: [0.0; 3],
             eyes_in_water: false,
             eyes_seen: false,
             in_lava: false,
@@ -643,6 +651,7 @@ impl Player {
             LAVA_PUSH
         };
         self.push_by_fluid(world, true, lava_push);
+        self.start_motion = self.velocity;
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
             self.fall_distance *= 0.5;
@@ -762,7 +771,7 @@ impl Player {
             self.abilities.flying = false;
         }
 
-        if self.can_fit_pose(Pose::Swimming, world) {
+        if self.pose != Pose::Sleeping && self.can_fit_pose(Pose::Swimming, world) {
             let wanted = if self.swimming {
                 Pose::Swimming
             } else if self.fall_flying {
@@ -1331,12 +1340,12 @@ impl Player {
 
         // The bounce is decided by the block landed on, after the move: from above, `support`
         // still names the air the player fell through (`slime_landing`).
-        if res.collided_y
-            && pre_vy < 0.0
-            && !input.shift
-            && self.block_below(world).kind == BlockKind::Slime
-        {
-            self.velocity[1] = -pre_vy;
+        if res.collided_y && pre_vy < 0.0 && !input.shift {
+            match self.block_below(world).kind {
+                BlockKind::Slime => self.velocity[1] = -pre_vy,
+                BlockKind::Bed => self.velocity[1] = -pre_vy * BED_BOUNCE,
+                _ => {}
+            }
         }
 
         let slide_scale = self.slide_down_honey(world);
@@ -1874,6 +1883,28 @@ impl Player {
             dmg *= 0.2;
         }
         (dmg.max(0.0) as f32).ceil()
+    }
+
+    /// The server put the player into the bed at `bed`: the real client moves there, looks
+    /// level to the south whichever way the bed faces and keeps falling until the mattress
+    /// holds it (`1.21.11-survival-loop`, `21_bed_sleep` and `40` to `42`).
+    pub fn lie_down(&mut self, bed: [i32; 3]) {
+        self.position = [
+            f64::from(bed[0]) + 0.5,
+            f64::from(bed[1]) + SLEEPING_HEIGHT,
+            f64::from(bed[2]) + 0.5,
+        ];
+        self.velocity[0] = 0.0;
+        self.velocity[2] = 0.0;
+        self.yaw = 0.0;
+        self.pitch = 0.0;
+        self.pose = Pose::Sleeping;
+    }
+
+    pub fn get_up(&mut self) {
+        if self.pose == Pose::Sleeping {
+            self.pose = Pose::Standing;
+        }
     }
 
     fn build_move_packet(&mut self) -> Option<MovePacket> {

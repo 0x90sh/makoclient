@@ -19,10 +19,13 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
+use crate::chat::Span;
 use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
+use crate::font::Format;
 use crate::game_options::{ChatVisibility, GameOptions};
 use crate::text_field;
+use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 
 const MAX_DEPTH: usize = 32;
@@ -35,6 +38,9 @@ const DELETED_KEY: &str = "chat.deleted_marker";
 const DELETED_TEXT: &str = "This chat message has been deleted by the server.";
 const MAX_SPANS: usize = 256;
 const MAX_LINES: usize = 100;
+const SCROLL_ROWS: i32 = 7;
+const SCROLLBAR_LEFT: f32 = 8.0;
+const SCROLLBAR_ALPHA: f32 = 96.0 / 255.0;
 const MAX_MESSAGES: usize = 256;
 const MAX_VISIBLE_CLOSED: usize = 10;
 const MAX_VISIBLE_OPEN: usize = 20;
@@ -51,7 +57,11 @@ const TAG_BAR_WIDTH: f32 = 2.0;
 /// Chat Text Size 0 would divide by zero; nothing is drawn below this anyway.
 const MIN_SCALE: f32 = 0.01;
 const BACKGROUND_EXTRA: f32 = 12.0;
-/// Where the text starts on screen: the chat is moved 4 GUI pixels in before it is scaled.
+/// Real frame `chat_queue-t2`: the pending row's background spans 2 to 328 at the default width,
+/// its white text is half as opaque as a message's.
+const QUEUE_LEFT: f32 = 2.0;
+const QUEUE_ALPHA: f32 = 128.0 / 255.0;
+/// Real frames at text sizes 1, 0.75, 0.5 and 0.25: the text starts 4 times the size from the left.
 const TEXT_ORIGIN: f32 = 4.0;
 const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
@@ -311,6 +321,24 @@ fn format_translation(
     push_legacy(&text, style, out);
 }
 
+/// How many arguments the `%s` and `%n$s` places of a translation take.
+fn arguments_needed(pattern: &str) -> usize {
+    let (mut plain, mut numbered) = (0, 0);
+    let mut rest = pattern;
+    while let Some(at) = rest.find('%') {
+        rest = &rest[at + 1..];
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if let Some(after) = rest.strip_prefix('%') {
+            rest = after;
+        } else if digits == 0 && rest.starts_with('s') {
+            plain += 1;
+        } else if rest[digits..].starts_with("$s") {
+            numbered = numbered.max(rest[..digits].parse().unwrap_or(0));
+        }
+    }
+    plain.max(numbered)
+}
+
 fn walk(
     tag: &Nbt,
     inherited: &Style,
@@ -349,6 +377,10 @@ fn walk(
                     _ => Vec::new(),
                 };
                 match lang.get(key) {
+                    // Too few arguments: the real client shows the pattern as it is.
+                    Some(pattern) if arguments_needed(pattern) > args.len() => {
+                        push_legacy(pattern, style, out);
+                    }
                     Some(pattern) => format_translation(pattern, &args, style, out),
                     None => {
                         push_legacy(key, style, out);
@@ -648,7 +680,33 @@ struct Line {
 
 struct ActionBar {
     spans: Vec<FlatSpan>,
+    /// The same line as the Action bar mod's widget draws it.
+    widget: Vec<Span>,
     at: Instant,
+}
+
+impl ActionBar {
+    fn new(spans: Vec<FlatSpan>, at: Instant) -> Self {
+        let widget = spans
+            .iter()
+            .map(|span| Span {
+                text: span.text.clone(),
+                color: rgb(span.color),
+                format: Format {
+                    bold: span.bold,
+                    ..Format::default()
+                },
+            })
+            .collect();
+        Self { spans, widget, at }
+    }
+
+    fn alpha(&self, now: Instant) -> Option<f32> {
+        let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(self.at));
+        let alpha = (left.as_secs_f32() / ACTION_BAR_FADE.as_secs_f32()).min(1.0);
+        // Below 8/255 the real client skips the text.
+        (alpha * 255.0 > 8.0).then_some(alpha)
+    }
 }
 
 struct Completion {
@@ -808,7 +866,7 @@ pub struct ChatLook {
     pub width: f32,
     pub lines_open: usize,
     pub lines_closed: usize,
-    /// Chat Text Size (0 to 1): the whole chat is drawn at this scale around its bottom left corner.
+    /// Chat Text Size (0 to 1): the whole chat is drawn at this scale.
     pub scale: f32,
     /// Chat Delay: how long a new message waits before it shows.
     pub delay: Duration,
@@ -860,6 +918,30 @@ impl ChatLook {
     }
 }
 
+/// The scrollbar's height and its gap above the chat's bottom, in chat pixels, for `shown` of
+/// `total` rows of `pitch` pixels scrolled `up` rows.
+fn scrollbar(total: usize, shown: usize, up: usize, pitch: usize) -> (f32, f32) {
+    let visible = shown * pitch;
+    let height = visible * visible / (total * pitch).max(1);
+    let lift = up * visible / total.max(1);
+    (height as f32, lift as f32)
+}
+
+/// A rectangle of the scaled chat, with its edges on whole screen pixels.
+fn scaled_rect(ui: &mut Ui, scale: f32, (x, y, w, h): (f32, f32, f32, f32), color: Color) {
+    let pixels = ui.scale();
+    let snap = |v: f32| (v * scale * pixels + 0.5).floor() / pixels;
+    let (left, top) = (snap(x), snap(y));
+    ui.rect(left, top, snap(x + w) - left, snap(y + h) - top, color, 0.0);
+}
+
+fn push_bounded(queue: &mut VecDeque<Message>, message: Message) {
+    queue.push_back(message);
+    while queue.len() > MAX_MESSAGES {
+        queue.pop_front();
+    }
+}
+
 pub struct ChatOverlay {
     look: ChatLook,
     lang: HashMap<String, String>,
@@ -871,7 +953,17 @@ pub struct ChatOverlay {
     /// only their messages can be deleted by signature.
     sessions: std::collections::HashSet<u128>,
     messages: VecDeque<Message>,
+    /// Player and disguised messages waiting for Chat Delay.
+    delayed: VecDeque<Message>,
+    last_delayed_shown: Option<Instant>,
+    queue_label: Option<(usize, FlatSpan)>,
+    /// Where the pending row was drawn on the open chat, in screen units.
+    queue_rect: Option<[f32; 4]>,
     lines: VecDeque<Line>,
+    /// How many rows the open chat is scrolled up from the newest, and whether rows arrived
+    /// while it was (the scrollbar then turns red).
+    scrolled: usize,
+    unseen: bool,
     action_bar: Option<ActionBar>,
     input: Option<InputState>,
     history: ChatHistory,
@@ -883,6 +975,8 @@ pub struct ChatOverlay {
     prompt: Option<LinkPrompt>,
     /// The line left in the box when the chat was closed with Escape.
     draft: String,
+    /// The Action bar mod draws the line, at the player's place.
+    action_bar_moved: bool,
 }
 
 impl ChatOverlay {
@@ -894,7 +988,13 @@ impl ChatOverlay {
             enforce_secure_chat: false,
             sessions: std::collections::HashSet::new(),
             messages: VecDeque::new(),
+            delayed: VecDeque::new(),
+            last_delayed_shown: None,
+            queue_label: None,
+            queue_rect: None,
             lines: VecDeque::new(),
+            scrolled: 0,
+            unseen: false,
             action_bar: None,
             input: None,
             history: ChatHistory::default(),
@@ -905,6 +1005,7 @@ impl ChatOverlay {
             hover_layout: None,
             prompt: None,
             draft: String::new(),
+            action_bar_moved: false,
         }
     }
 
@@ -942,45 +1043,63 @@ impl ChatOverlay {
         self.formats = formats;
     }
 
-    fn push(&mut self, spans: Vec<FlatSpan>, now: Instant) {
-        self.push_signed(spans, None, now);
-        if let Some(message) = self.messages.back_mut() {
-            message.server = true;
-        }
+    /// A system message or a line from the client itself: Chat Delay never holds these.
+    fn push_now(&mut self, spans: Vec<FlatSpan>, server: bool, now: Instant) {
+        push_bounded(
+            &mut self.messages,
+            Message {
+                spans,
+                signature: None,
+                at: now,
+                server,
+            },
+        );
     }
 
-    /// A message the player has already seen elsewhere (a client line): no Chat Delay.
-    fn push_now(&mut self, spans: Vec<FlatSpan>, now: Instant) {
-        self.messages.push_back(Message {
-            spans,
-            signature: None,
-            at: now,
-            server: false,
-        });
-        while self.messages.len() > MAX_MESSAGES {
-            self.messages.pop_front();
-        }
-    }
-
-    fn push_signed(
+    /// Player and disguised messages show at most one per Chat Delay; the rest wait in order and
+    /// the fade of each starts when it shows (real frames, scenarios `1.21.11-shots-chat-delay`).
+    fn push_delayed(
         &mut self,
         spans: Vec<FlatSpan>,
         signature: Option<Box<[u8; SIGNATURE_LEN]>>,
+        server: bool,
         now: Instant,
     ) {
         if spans.is_empty() {
             return;
         }
-        // Chat Delay holds the message back; its fade starts when it shows.
-        self.messages.push_back(Message {
-            spans,
-            signature,
-            at: now + self.look.delay,
-            server: false,
-        });
-        while self.messages.len() > MAX_MESSAGES {
-            self.messages.pop_front();
+        push_bounded(
+            &mut self.delayed,
+            Message {
+                spans,
+                signature,
+                at: now,
+                server,
+            },
+        );
+        self.release_delayed(now);
+    }
+
+    fn release_delayed(&mut self, now: Instant) {
+        while !self.delayed.is_empty() {
+            let waiting = !self.look.delay.is_zero()
+                && self
+                    .last_delayed_shown
+                    .is_some_and(|last| now < last + self.look.delay);
+            if waiting {
+                break;
+            }
+            self.show_next_delayed(now);
         }
+    }
+
+    fn show_next_delayed(&mut self, now: Instant) {
+        let Some(mut message) = self.delayed.pop_front() else {
+            return;
+        };
+        message.at = now;
+        self.last_delayed_shown = Some(now);
+        push_bounded(&mut self.messages, message);
     }
 
     pub fn system(&mut self, content: &Nbt, action_bar: bool, now: Instant) {
@@ -989,9 +1108,9 @@ impl ChatOverlay {
             return;
         }
         if action_bar {
-            self.action_bar = Some(ActionBar { spans, at: now });
+            self.action_bar = Some(ActionBar::new(spans, now));
         } else {
-            self.push(spans, now);
+            self.push_now(spans, true, now);
         }
     }
 
@@ -1005,6 +1124,7 @@ impl ChatOverlay {
                 bold: false,
                 marks: 0,
             }],
+            false,
             now,
         );
     }
@@ -1039,7 +1159,7 @@ impl ChatOverlay {
         } else {
             None
         };
-        self.push_signed(spans, signature, now);
+        self.push_delayed(spans, signature, false, now);
     }
 
     pub fn delete(&mut self, packet: &DeleteChat) {
@@ -1049,7 +1169,7 @@ impl ChatOverlay {
         let marker = self.deleted_marker();
         let matches =
             |stored: &Option<Box<[u8; SIGNATURE_LEN]>>| stored.as_ref() == Some(signature);
-        for message in &mut self.messages {
+        for message in self.messages.iter_mut().chain(&mut self.delayed) {
             if matches(&message.signature) {
                 message.spans.clone_from(&marker);
             }
@@ -1088,13 +1208,26 @@ impl ChatOverlay {
         }
         let content = flatten(&chat.message, &self.lang);
         let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
-        self.push(spans, now);
+        self.push_delayed(spans, None, true, now);
+    }
+
+    pub fn set_action_bar_moved(&mut self, moved: bool) {
+        self.action_bar_moved = moved;
+    }
+
+    /// The action bar line still showing, for the Action bar mod's widget.
+    pub fn action_line(&self, now: Instant) -> Option<ActionLine<'_>> {
+        let bar = self.action_bar.as_ref()?;
+        Some(ActionLine {
+            spans: &bar.widget,
+            alpha: bar.alpha(now)?,
+        })
     }
 
     pub fn set_action_bar(&mut self, text: &Nbt, now: Instant) {
         let spans = flatten(text, &self.lang);
         if !spans.is_empty() {
-            self.action_bar = Some(ActionBar { spans, at: now });
+            self.action_bar = Some(ActionBar::new(spans, now));
         }
     }
 
@@ -1191,6 +1324,23 @@ impl ChatOverlay {
         });
     }
 
+    /// Wheel notches on the open chat, up positive: seven rows a notch, one with Shift.
+    pub fn wheel(&mut self, notches: i32, shift: bool) {
+        let step = if shift { 1 } else { SCROLL_ROWS };
+        self.scroll_rows(notches.signum() * step);
+    }
+
+    fn scroll_rows(&mut self, rows: i32) {
+        if self.input.is_none() {
+            return;
+        }
+        let most = self.lines.len().saturating_sub(self.look.lines_open);
+        self.scrolled = self.scrolled.saturating_add_signed(rows as isize).min(most);
+        if self.scrolled == 0 {
+            self.unseen = false;
+        }
+    }
+
     pub fn key(
         &mut self,
         code: KeyCode,
@@ -1210,6 +1360,7 @@ impl ChatOverlay {
         }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
+        let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat => {
                 outcome.closed = true;
@@ -1227,6 +1378,10 @@ impl ChatOverlay {
                     input,
                     shift,
                 );
+            }
+            KeyCode::PageUp | KeyCode::PageDown => {
+                let page = self.look.lines_open.saturating_sub(1) as i32;
+                paged = if code == KeyCode::PageUp { page } else { -page };
             }
             KeyCode::ArrowUp if !repeat => {
                 input.completion = None;
@@ -1266,7 +1421,10 @@ impl ChatOverlay {
             };
             self.input = None;
             self.hover = None;
+            self.scrolled = 0;
+            self.unseen = false;
         }
+        self.scroll_rows(paged);
         outcome
     }
 
@@ -1289,6 +1447,10 @@ impl ChatOverlay {
                 Some(_) => {}
                 None => self.prompt = Some(prompt),
             }
+            return outcome;
+        }
+        if self.queue_rect.is_some_and(|rect| contains(rect, cursor)) {
+            self.show_next_delayed(Instant::now());
             return outcome;
         }
         let Some(events) = self.hover.clone() else {
@@ -1325,16 +1487,8 @@ impl ChatOverlay {
 
     fn wrap(&mut self, ui: &mut Ui, now: Instant) {
         let scale = self.look.scale.max(MIN_SCALE);
-        // A message still inside its Chat Delay waits; client lines (no delay) pass it.
-        let mut next = 0;
-        while next < self.messages.len() {
-            if self.messages[next].at > now {
-                next += 1;
-                continue;
-            }
-            let Some(message) = self.messages.remove(next) else {
-                break;
-            };
+        self.release_delayed(now);
+        while let Some(message) = self.messages.pop_front() {
             for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor()) {
                 self.lines.push_back(Line {
                     pieces,
@@ -1342,11 +1496,19 @@ impl ChatOverlay {
                     at: message.at,
                     server: message.server,
                 });
+                // A scrolled view stays on the same text.
+                if self.scrolled > 0 {
+                    self.scrolled += 1;
+                    self.unseen = true;
+                }
             }
         }
         while self.lines.len() > MAX_LINES {
             self.lines.pop_front();
         }
+        self.scrolled = self
+            .scrolled
+            .min(self.lines.len().saturating_sub(self.look.lines_open));
     }
 
     fn fade_alpha(at: Instant, open: bool, now: Instant) -> Option<f32> {
@@ -1380,13 +1542,36 @@ impl ChatOverlay {
         crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
     }
 
+    /// The "[+2 pending line(s)]" row under the chat, in chat space.
+    fn draw_queue(&mut self, ui: &mut Ui, bottom: f32) {
+        let count = self.delayed.len();
+        if self.queue_label.as_ref().is_none_or(|(n, _)| *n != count) {
+            let pattern = self
+                .lang
+                .get("chat.queue")
+                .map_or("[+%s pending line(s)]", String::as_str);
+            let text = pattern.replacen("%s", &count.to_string(), 1);
+            let span = FlatSpan {
+                events: None,
+                text,
+                color: WHITE,
+                bold: false,
+                marks: 0,
+            };
+            self.queue_label = Some((count, span));
+        }
+        let Some((_, label)) = &self.queue_label else {
+            return;
+        };
+        let alpha = QUEUE_ALPHA * self.look.text_alpha;
+        Self::draw_piece(ui, TEXT_ORIGIN, bottom + 1.0, label, alpha);
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
         self.wrap(ui, now);
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
-        // The real client keeps the lines at the same height with the chat open or closed.
-        let bottom = height - BOTTOM_MARGIN;
         let look = self.look;
         let limit = match (look.visibility, open) {
             (ChatVisibility::Hidden, _) => 0,
@@ -1394,39 +1579,58 @@ impl ChatOverlay {
             (_, true) => look.lines_open,
             (_, false) => look.lines_closed,
         };
-        // The lines are laid out at full size and then scaled around the bottom left corner;
-        // the cursor goes the other way.
+        // The lines are laid out at full size and then scaled; the cursor goes the other way.
         let scale = look.scale.max(MIN_SCALE);
-        let first_vertex = ui.vertex_count();
-        let line_cursor = (cursor.0 / scale, bottom - (bottom - cursor.1) / scale);
+        let line_cursor = (cursor.0 / scale, cursor.1 / scale);
+        // The real client keeps the lines at the same height with the chat open or closed, and
+        // rounds it down to a whole chat pixel (real frame at text size 0.75).
+        let bottom = ((height - BOTTOM_MARGIN) / scale).floor();
         // Real frames (oracle `chat_default`, `chat_scale`, `chat_size`): the row backgrounds end
         // 12 chat pixels past the chat width, whatever the text size.
         let chat_width = (look.width / scale).floor() + BACKGROUND_EXTRA;
-        for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
+        let skip = if open { self.scrolled } else { 0 };
+        // The backgrounds are placed on whole screen pixels before the text is scaled: a scaled soft
+        // edge would leave seams between the rows.
+        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
             let y = bottom - (row + 1) as f32 * look.line_height;
-            ui.rect(
-                0.0,
-                y,
-                chat_width,
-                look.line_height,
-                rgba(0x000000, look.background_alpha * fade),
-                0.0,
-            );
+            let color = rgba(0x000000, look.background_alpha * fade);
+            scaled_rect(ui, scale, (0.0, y, chat_width, look.line_height), color);
             if line.server {
                 // Real frames (oracle `chat_fade`): a 2 px bar of 0xd0d0d0 at the left edge, as high as the
                 // row, fading with the line.
-                ui.rect(
-                    0.0,
-                    y,
-                    TAG_BAR_WIDTH,
-                    look.line_height,
-                    rgba(0xd0d0d0, fade),
-                    0.0,
-                );
+                let bar = (0.0, y, TAG_BAR_WIDTH, look.line_height);
+                scaled_rect(ui, scale, bar, rgba(0xd0d0d0, fade));
             }
+        }
+        let show_queue = !self.delayed.is_empty() && limit > 0;
+        if show_queue {
+            let area = (QUEUE_LEFT, bottom, (look.width / scale).floor() + 6.0, LINE);
+            scaled_rect(ui, scale, area, rgba(0x000000, look.background_alpha));
+        }
+        if open && limit > 0 && self.lines.len() > limit {
+            let (total, shown) = (self.lines.len(), limit);
+            let (height, lift) = scrollbar(total, shown, self.scrolled, look.line_height as usize);
+            let x = (look.width / scale).ceil() + SCROLLBAR_LEFT;
+            let y = bottom - lift - height;
+            let colour = if self.unseen { 0xcc3333 } else { 0x3333aa };
+            scaled_rect(
+                ui,
+                scale,
+                (x, y, 1.0, height),
+                rgba(colour, SCROLLBAR_ALPHA),
+            );
+            let right = (x + 1.0, y, 1.0, height);
+            scaled_rect(ui, scale, right, rgba(0xcccccc, SCROLLBAR_ALPHA));
+        }
+        let first_vertex = ui.vertex_count();
+        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
+            let Some(fade) = Self::fade_alpha(line.at, open, now) else {
+                continue;
+            };
+            let y = bottom - (row + 1) as f32 * look.line_height;
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
@@ -1436,7 +1640,7 @@ impl ChatOverlay {
                 && self.prompt.is_none()
                 && line_cursor.1 >= row_top
                 && line_cursor.1 < row_top + look.line_height;
-            let mut pen = TEXT_ORIGIN / scale;
+            let mut pen = TEXT_ORIGIN;
             for piece in &line.pieces {
                 let start = pen;
                 pen += Self::draw_piece(ui, pen, y, piece, alpha);
@@ -1445,17 +1649,24 @@ impl ChatOverlay {
                 }
             }
         }
+        self.queue_rect = None;
+        if show_queue {
+            self.draw_queue(ui, bottom);
+            if open && self.prompt.is_none() {
+                self.queue_rect = Some(
+                    [QUEUE_LEFT, bottom, chat_width - 2.0 * QUEUE_LEFT, LINE].map(|v| v * scale),
+                );
+            }
+        }
         if scale != 1.0 {
-            ui.scale_since(first_vertex, (0.0, bottom), (scale, scale));
+            // Glyph edges that fall on a pixel centre round down on screen, as in the real client.
+            let centre = 1.0 / 64.0 / ui.scale() / (1.0 - scale);
+            ui.scale_since(first_vertex, (-centre, centre), (scale, scale));
         }
         self.hover = hovered;
-        let bar_alpha = self.action_bar.as_ref().map_or(0.0, |bar| {
-            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
-            (left.as_secs_f32() / ACTION_BAR_FADE.as_secs_f32()).min(1.0)
-        });
-        // Below 8/255 the real client skips the text.
         if let Some(bar) = &self.action_bar
-            && bar_alpha * 255.0 > 8.0
+            && !self.action_bar_moved
+            && let Some(bar_alpha) = bar.alpha(now)
         {
             let total = spans_width(ui, &bar.spans);
             let mut pen = ((width - total) / 2.0).max(0.0);
@@ -1793,7 +2004,6 @@ fn wrap_spans_with(
     wrap_width: f32,
     keep_space: bool,
 ) -> Vec<Vec<FlatSpan>> {
-    let space_width = ui.text_width(" ", TEXT_SIZE, Weight::Regular);
     let mut lines: Vec<Vec<FlatSpan>> = vec![Vec::new()];
     let mut width = 0.0f32;
     let mut at_line_start = true;
@@ -1826,8 +2036,8 @@ fn wrap_spans_with(
                 *width = 0.0;
                 *at_line_start = true;
                 if keep_space {
+                    // The indent does not count against the chat width (real frame `chat_size`).
                     piece.push(' ');
-                    *width = space_width;
                     *at_line_start = false;
                 }
             }
@@ -1934,6 +2144,13 @@ mod tests {
 
     fn text(s: &str) -> Nbt {
         Nbt::String(s.into())
+    }
+
+    #[test]
+    fn a_translation_short_of_arguments_shows_its_pattern() {
+        assert_eq!(arguments_needed("%s: %s"), 2);
+        assert_eq!(arguments_needed("%2$s and %1$s, 100%%"), 2);
+        assert_eq!(arguments_needed("100%% sure"), 0);
     }
 
     #[test]
@@ -2295,6 +2512,20 @@ mod tests {
     }
 
     #[test]
+    fn the_action_bar_mod_takes_the_line_from_the_chat() {
+        let now = Instant::now();
+        let mut overlay = open_overlay();
+        overlay.system(
+            &compound(vec![("text", text("hi")), ("color", text("red"))]),
+            true,
+            now,
+        );
+        let line = overlay.action_line(now).unwrap();
+        assert_eq!((line.spans[0].text.as_str(), line.alpha), ("hi", 1.0));
+        assert!(overlay.action_line(now + ACTION_BAR_SHOW).is_none());
+    }
+
+    #[test]
     fn messages_fade_after_ten_seconds_unless_open() {
         let now = Instant::now();
         assert_eq!(ChatOverlay::fade_alpha(now, false, now), Some(1.0));
@@ -2328,6 +2559,34 @@ mod tests {
     fn draw(overlay: &mut ChatOverlay, ui: &mut Ui, now: Instant) {
         ui.begin(1280, 720, 3.0);
         overlay.draw(ui, now, (-1.0, -1.0));
+    }
+
+    #[test]
+    fn a_scrolled_chat_keeps_its_place_when_a_line_arrives() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        for i in 0..50 {
+            overlay.system(&text(&format!("m{i}")), false, now);
+        }
+        let mut ui = Ui::new();
+        overlay.open("", now);
+        draw(&mut overlay, &mut ui, now);
+        overlay.wheel(1, false);
+        overlay.wheel(3, true);
+        assert_eq!((overlay.scrolled, overlay.unseen), (8, false));
+        overlay.system(&text("new"), false, now);
+        draw(&mut overlay, &mut ui, now);
+        assert_eq!((overlay.scrolled, overlay.unseen), (9, true));
+        overlay.wheel(-1, false);
+        overlay.wheel(-1, false);
+        assert_eq!((overlay.scrolled, overlay.unseen), (0, false));
+        // 51 rows, 20 shown.
+        for _ in 0..9 {
+            overlay.wheel(1, false);
+        }
+        assert_eq!(overlay.scrolled, 31);
+        assert_eq!(scrollbar(100, 20, 0, 9), (36.0, 0.0));
+        assert_eq!(scrollbar(100, 20, 80, 9), (36.0, 144.0));
     }
 
     #[test]
@@ -2668,17 +2927,18 @@ mod tests {
         let mut options = GameOptions::default();
         let look = ChatLook::from_options(&options);
         assert_eq!(look.scale, 1.0);
-        let draw_rows = |options: &GameOptions| {
+        let draw_text = |options: &GameOptions, line: &str| {
             let mut overlay = ChatOverlay::new(lang());
             overlay.set_chat_session(0, true);
             overlay.set_look(ChatLook::from_options(options));
             let now = Instant::now();
-            overlay.system(&text("hello"), false, now);
+            overlay.system(&text(line), false, now);
             let mut ui = Ui::new();
             ui.begin(1280, 720, 3.0);
             overlay.draw(&mut ui, now, (-1.0, -1.0));
             ui.extent_since(0).unwrap()
         };
+        let draw_rows = |options: &GameOptions| draw_text(options, "hello");
         let full = draw_rows(&options);
         options.chat_scale = 0.5;
         let half = draw_rows(&options);
@@ -2690,6 +2950,14 @@ mod tests {
         // Bottom left stays put.
         assert!((half[1] + half[3] - (full[1] + full[3])).abs() < 1.0);
         assert!((half[0] - full[0]).abs() < 1.0);
+        // 200 GUI px above the bottom is 266.67 chat pixels: the rows end at 266, so 199.5.
+        options.chat_scale = 0.75;
+        let three_quarters = draw_text(&options, " ");
+        assert!(
+            // 266 chat pixels are screen pixel 598.5, snapped to 599, plus the soft edge.
+            (three_quarters[1] + three_quarters[3] - 200.0).abs() < 0.1,
+            "{three_quarters:?}"
+        );
         options.chat_scale = 0.0;
         assert_eq!(ChatLook::from_options(&options).scale, 0.0);
         options.chat_scale = f32::NAN;
@@ -2715,7 +2983,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_delay_holds_a_message_back() {
+    fn chat_delay_lets_one_player_message_through_at_a_time() {
         use crate::v774_settings::Setting;
         let mut options = GameOptions::default();
         options.modern.set(Setting::ChatDelay, 2.0);
@@ -2724,21 +2992,42 @@ mod tests {
         overlay.set_look(ChatLook::from_options(&options));
         assert_eq!(overlay.look.delay, Duration::from_secs(2));
         let now = Instant::now();
-        overlay.system(&text("late"), false, now);
-        overlay.local_message("now", now);
+        overlay.player_chat(&player_chat("one"), now);
+        overlay.player_chat(&player_chat("two"), now);
+        overlay.player_chat(&player_chat("three"), now);
+        overlay.system(&text("system"), false, now);
         let mut ui = Ui::new();
         draw(&mut overlay, &mut ui, now + Duration::from_millis(1900));
-        assert_eq!(line_texts(&overlay), vec!["now".to_string()]);
-        draw(&mut overlay, &mut ui, now + Duration::from_millis(2000));
+        assert_eq!(overlay.lines.len(), 2);
+        assert_eq!(overlay.delayed.len(), 2);
         assert_eq!(
-            line_texts(&overlay),
-            vec!["now".to_string(), "late".to_string()]
+            overlay.queue_label.as_ref().unwrap().1.text,
+            "[+2 pending line(s)]"
         );
+        let later = now + Duration::from_secs(2);
+        draw(&mut overlay, &mut ui, later);
+        assert_eq!(overlay.delayed.len(), 1);
         // The fade starts when it shows, not when it arrived.
-        assert_eq!(
-            overlay.lines.back().unwrap().at,
-            now + Duration::from_secs(2)
-        );
+        assert_eq!(overlay.lines.back().unwrap().at, later);
+    }
+
+    #[test]
+    fn a_click_on_the_pending_row_shows_the_next_message() {
+        use crate::v774_settings::Setting;
+        let mut options = GameOptions::default();
+        options.modern.set(Setting::ChatDelay, 6.0);
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_chat_session(0, true);
+        overlay.set_look(ChatLook::from_options(&options));
+        let now = Instant::now();
+        overlay.player_chat(&player_chat("one"), now);
+        overlay.player_chat(&player_chat("two"), now);
+        overlay.open("", now);
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        overlay.draw(&mut ui, now, (20.0, 204.0));
+        overlay.press((20.0, 204.0));
+        assert!(overlay.delayed.is_empty());
     }
 
     #[test]

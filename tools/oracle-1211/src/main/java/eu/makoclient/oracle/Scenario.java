@@ -16,6 +16,9 @@ final class Scenario {
 	boolean adventure;
 	boolean spectator;
 	boolean wire;
+	/** Ask the real client what every entity does with every item (EntityUseProbe). */
+	@SerializedName("entity_use_probe")
+	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
 	boolean tooltips;
 	/** Records, for each slot of the first open container menu, which items it accepts. */
@@ -45,6 +48,9 @@ final class Scenario {
 	/** Keeps the View Bobbing option on for the shot runs (they switch it off otherwise). */
 	@SerializedName("bob_view")
 	boolean bobView;
+	/** Takes each shot right after the next rendered frame and writes that frame's partial tick and camera. */
+	@SerializedName("shot_after_frame")
+	boolean shotAfterFrame;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
@@ -59,9 +65,19 @@ final class Scenario {
 	boolean dumpDataSerializers;
 	/** Records the music manager's fields (timers, current track) each tick. */
 	boolean music;
+	/** The master volume for this scenario; the run is silent otherwise. */
+	@SerializedName("master_volume")
+	Double masterVolume;
+	/** Writes `registry-biomes.json`: every biome and dimension type as the client holds them, in network form. */
+	@SerializedName("dump_biomes")
+	boolean dumpBiomes;
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
 	@SerializedName("net_fixtures")
 	boolean netFixtures;
+
+	/** Writes `debug-fixtures.json`: vanilla's encoding of the debug, game test and report packets. */
+	@SerializedName("debug_fixtures")
+	boolean debugFixtures;
 	boolean riptide;
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
@@ -117,6 +133,12 @@ final class Scenario {
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
 	@SerializedName("record_particles")
 	boolean recordParticles;
+	/** Writes the model pose of every living entity drawn since the last tick. */
+	@SerializedName("record_model")
+	boolean recordModel;
+	/** Writes the first-person item matrix of every frame drawn since the last tick. */
+	@SerializedName("record_hand")
+	boolean recordHand;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;
@@ -238,6 +260,11 @@ final class Scenario {
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
+		/** The integrated server starts the glide of the fake player of this name. */
+		@SerializedName("server_swim")
+		String serverSwim;
+		@SerializedName("server_glide")
+		String serverGlide;
 		@SerializedName("server_tab_list")
 		TabText serverTabList;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */

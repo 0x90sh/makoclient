@@ -10,9 +10,9 @@ use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
     InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
     MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
-    UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
-    classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
+    UseAction, UseContext, UseKey, Viewer, WithEntityBoxes, WorldCollider, attack_knocks_back,
+    classify_block, entity_hit_point, held_item_key, movement_flags, passenger_attachment,
+    pick_entity, placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
     snow_layer_target_override, turn_with_boat, vehicle, view_vector,
 };
 use mako_protocol::v774::PlaySender;
@@ -60,9 +60,12 @@ const COMMAND_START_FALL_FLYING: i32 = 6;
 /// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
 const EQUIPMENT_SADDLE: u8 = 7;
 // Entity data indices of the player's own entity (Entity, then Player).
+const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
+const METADATA_SLEEPING_POS: u8 = 14;
+const METADATA_SCORE: u8 = 18;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
 /// Living entity flags; bit 0 is "hand active" (an item in use).
 const METADATA_LIVING_FLAGS: u8 = 8;
@@ -172,6 +175,8 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network id of `minecraft:max_health`.
+    max_health_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
     /// mounts the player steers move with.
     mount_attributes: [Option<i32>; 4],
@@ -283,6 +288,10 @@ impl DigData {
             let id = i32::try_from(id).ok()?;
             (attributes.name(id)? == "minecraft:scale").then_some(id)
         });
+        let max_health_attribute = (0..attributes.len()).find_map(|id| {
+            let id = i32::try_from(id).ok()?;
+            (attributes.name(id)? == "minecraft:max_health").then_some(id)
+        });
         let find = |wanted: &str| {
             (0..attributes.len()).find_map(|id| {
                 let id = i32::try_from(id).ok()?;
@@ -302,6 +311,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            max_health_attribute,
             mount_attributes,
             effects,
             gliders,
@@ -417,6 +427,8 @@ const KEEP_METADATA: u8 = 0x02;
 
 pub struct LocalPlayer {
     entity_id: i32,
+    /// The player's own uuid, which tamed animals name as their owner.
+    uuid: u128,
     player: Player,
     previous: [f64; 3],
     positioned: bool,
@@ -473,7 +485,14 @@ pub struct LocalPlayer {
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
     on_fire: bool,
+    /// The bed the player lies in.
+    bed: Option<[i32; 3]>,
+    score: i32,
     view_bob: ViewBob,
+    /// The field of view modifier before and after the last tick.
+    fov: [f32; 2],
+    #[cfg(feature = "dev")]
+    shot_partial: Option<f32>,
     hand_motion: HandMotion,
     /// Paddling a boat this tick: both hands lowered.
     hands_busy: bool,
@@ -1001,6 +1020,7 @@ impl LocalPlayer {
     pub fn new() -> Self {
         Self {
             entity_id: -1,
+            uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
@@ -1044,7 +1064,12 @@ impl LocalPlayer {
             riding: None,
             entity_names: Vec::new(),
             on_fire: false,
+            bed: None,
+            score: 0,
             view_bob: ViewBob::default(),
+            fov: [1.0; 2],
+            #[cfg(feature = "dev")]
+            shot_partial: None,
             hand_motion: HandMotion::default(),
             hands_busy: false,
             steps: StepTracker::new(),
@@ -1235,6 +1260,10 @@ impl LocalPlayer {
 
     /// How far into the next tick the clock is, from 0 to 1.
     fn tick_fraction(&self) -> f32 {
+        #[cfg(feature = "dev")]
+        if let Some(partial) = self.shot_partial {
+            return partial;
+        }
         (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
     }
 
@@ -1308,6 +1337,33 @@ impl LocalPlayer {
 
     pub fn flying(&self) -> bool {
         self.player.abilities.flying
+    }
+
+    pub fn sleeping(&self) -> bool {
+        self.bed.is_some()
+    }
+
+    pub fn score(&self) -> i32 {
+        self.score
+    }
+
+    /// The command that gets a sleeping player up.
+    pub fn leave_bed(&self) -> Option<Outgoing> {
+        self.bed.map(|_| {
+            Outgoing::PlayerCommand(PlayerCommand {
+                entity_id: self.entity_id,
+                action: COMMAND_LEAVE_BED,
+                jump_boost: 0,
+            })
+        })
+    }
+
+    fn lie_down(&mut self, bed: Option<[i32; 3]>) {
+        self.bed = bed;
+        match bed {
+            Some(bed) => self.player.lie_down(bed),
+            None => self.player.get_up(),
+        }
     }
 
     pub fn apply_position(&mut self, sync: &SyncPosition, out: &mut Vec<Outgoing>) {
@@ -1420,6 +1476,12 @@ impl LocalPlayer {
         self.view_bob.sample(self.tick_fraction())
     }
 
+    /// The screenshot harness draws a frame with the real client's partial tick.
+    #[cfg(feature = "dev")]
+    pub fn set_shot_partial(&mut self, partial: Option<f32>) {
+        self.shot_partial = partial;
+    }
+
     /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
     pub fn set_view_bob(&mut self, walked_o: f32, walked: f32, amount_o: f32, amount: f32) {
         self.view_bob = ViewBob::from_ticks(walked_o, walked, amount_o, amount);
@@ -1440,12 +1502,32 @@ impl LocalPlayer {
     /// ticks), with the square of the draw time in between. Measured on the real client's
     /// frames (`1.21.11-shots-use` `bowd`): the picture scales by 1.024, 1.040, 1.087, 1.156 and
     /// 1.216 at 7, 9, 13, 17 and 21 ticks of draw.
-    pub fn bow_fov_scale(&self) -> f32 {
+    fn bow_fov_scale(&self) -> f32 {
         if !self.item_user.is_using() || !matches!(self.active_use().action, UseAction::Bow) {
             return 1.0;
         }
-        let progress = ((self.item_user.use_ticks() as f32 + self.tick_fraction()) / 20.0).min(1.0);
+        let progress = (self.item_user.use_ticks() as f32 / 20.0).min(1.0);
         1.0 - 0.15 * progress * progress
+    }
+
+    /// The field of view moves half the way to its target each tick, from what the tick
+    /// started with (real client: 1, 1.075, 1.1125 into a sprint, `shots-bob-frames`).
+    fn tick_fov(&mut self) {
+        let target = if self.sprinting() {
+            1.15
+        } else if self.flying() {
+            1.1
+        } else {
+            1.0
+        } * self.bow_fov_scale();
+        self.fov[0] = self.fov[1];
+        self.fov[1] += (target - self.fov[1]) * 0.5;
+    }
+
+    /// The field of view this frame as a multiple of the option.
+    pub fn fov_scale(&self) -> f32 {
+        let [before, after] = self.fov;
+        before + (after - before) * self.tick_fraction()
     }
 
     /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
@@ -1638,6 +1720,10 @@ impl LocalPlayer {
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
+                (METADATA_SCORE, EntityDataValue::Int(score)) => self.score = *score,
+                (METADATA_SLEEPING_POS, EntityDataValue::OptionalBlockPos(bed)) => {
+                    self.lie_down(bed.map(|bed| [bed.x, bed.y, bed.z]));
+                }
                 (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => {
                     self.player.set_ticks_frozen(*ticks)
                 }
@@ -2021,6 +2107,10 @@ impl LocalPlayer {
     /// the connection-independent network id.
     pub fn scale_attribute_id(&self) -> Option<i32> {
         self.dig_data.scale_attribute
+    }
+
+    pub fn set_uuid(&mut self, uuid: u128) {
+        self.uuid = uuid;
     }
 
     pub fn release_attack(&mut self, out: &mut Vec<Outgoing>) {
@@ -2455,12 +2545,23 @@ impl LocalPlayer {
             has_ammo: self.has_arrows(world),
             wet: self.is_wet(),
         };
+        let viewer = Viewer {
+            entity_id: self.entity_id,
+            uuid: self.uuid,
+            sneaking: self.player.crouching,
+            creative: self.player.abilities.instabuild,
+        };
         let target_state = world.dig_world().and_then(|view| {
             let entity = view.world.entities.get(target)?;
             let name = view.world.registries.entity_type_name(entity.kind)?;
+            let max_health = self
+                .dig_data
+                .max_health_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map(|attribute| attribute.value() as f32);
             Some((
                 name,
-                EntityUseState::from_entity(name, entity, self.player.crouching, false),
+                EntityUseState::from_entity(name, entity, max_health, viewer),
             ))
         });
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
@@ -2477,26 +2578,17 @@ impl LocalPlayer {
                 )
             };
             let held_slot = if offhand { &self.offhand } else { &self.held };
-            let held_slot_item = if stack_empty {
-                None
-            } else {
-                world
-                    .dig_world()
-                    .and_then(|view| view.world.registries.item_name(held_slot.item_id))
-                    .and_then(mako_physics_v774::entity_use_item)
-            };
+            let held_name = (!stack_empty)
+                .then(|| {
+                    world
+                        .dig_world()
+                        .and_then(|view| view.world.registries.item_name(held_slot.item_id))
+                })
+                .flatten();
+            let item = held_item_key(held_name, held_slot, offhand);
             let kind = target_state
                 .as_ref()
-                .map(|(name, state)| {
-                    EntityUse::of_state(
-                        name,
-                        EntityUseState {
-                            held_item: !stack_empty,
-                            item: held_slot_item,
-                            ..*state
-                        },
-                    )
-                })
+                .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
             let (packets, consumed) =
                 self.interactor
@@ -2648,6 +2740,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.tick_fov();
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -2753,7 +2846,7 @@ impl LocalPlayer {
         }
         // The bob reads the motion, the ground flag and the pose the tick started with, not the
         // ones it ends with (`view_bob_1211`: the real client's amount lags the walk by one tick).
-        let [start_vx, _, start_vz] = self.player.velocity;
+        self.player.start_motion = self.player.velocity;
         let (start_ground, start_swimming) = (self.player.on_ground, self.player.swimming);
         if self.riding.is_some() {
             self.ride_tick(input, world, moving, out);
@@ -2763,6 +2856,7 @@ impl LocalPlayer {
         }
         let [x, _, z] = self.player.position;
         let [from_x, _, from_z] = self.previous;
+        let [start_vx, _, start_vz] = self.player.start_motion;
         self.view_bob.tick(BobTick {
             moved: (x - from_x).hypot(z - from_z),
             speed: start_vx.hypot(start_vz),
@@ -2867,6 +2961,12 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        // In bed the physics go on, without the keys.
+        let input = if self.bed.is_some() {
+            Input::default()
+        } else {
+            input
+        };
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
@@ -3868,6 +3968,16 @@ mod tests {
         assert_eq!(local.pitch(), MAX_PITCH_DEGREES);
         local.turn(0.0, -100_000.0);
         assert_eq!(local.pitch(), -MAX_PITCH_DEGREES);
+    }
+
+    #[test]
+    fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
+        let (mut local, _) = joined();
+        local.player.sprinting = true;
+        for real in [1.075, 1.1125, 1.13125, 1.140625] {
+            local.tick_fov();
+            assert!((local.fov[1] - real).abs() < 1e-6, "{}", local.fov[1]);
+        }
     }
 
     fn looking_down() -> LocalPlayer {
