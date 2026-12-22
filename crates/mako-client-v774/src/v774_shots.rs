@@ -677,7 +677,10 @@ impl Shots {
         {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
-                attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                // `C` is one click of the attack key in the oracle's scenarios.
+                attack: step["keys"]
+                    .as_str()
+                    .is_some_and(|k| k.contains(['L', 'C'])),
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
