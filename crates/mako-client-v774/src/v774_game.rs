@@ -17,7 +17,7 @@ use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::PickItemFromBlock;
+use mako_protocol::v774::play::serverbound::{PickItemFromBlock, SwingArm};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -49,7 +49,7 @@ use crate::v774_chat::{
 use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
-use crate::v774_creative::Creative;
+use crate::v774_creative::{Creative, SlotKey};
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
 use crate::v774_displays::{DisplayScene, Displays};
@@ -2106,33 +2106,87 @@ impl Game {
     }
 
     fn creative_click(&mut self, button: MouseButton, pressed: bool) {
-        if !pressed {
-            if let Some(creative) = &mut self.creative {
-                creative.release();
-            }
-            return;
-        }
         let button = match button {
             MouseButton::Left => 0,
             MouseButton::Right => 1,
+            MouseButton::Middle => 2,
             _ => return,
         };
         let (size, cursor) = self.gui_geometry();
-        let hotbar = self.world.inventory.player_slots[MENU_HOTBAR_FIRST..MENU_HOTBAR_END].to_vec();
         let Some(creative) = &mut self.creative else {
             return;
         };
-        let writes = creative.press(
+        let inventory = &mut self.world.inventory;
+        let writes = if pressed {
+            let double = creative.double_click(cursor, size, button);
+            creative.press(
+                cursor,
+                size,
+                button,
+                self.shift,
+                double,
+                inventory,
+                &self.assets.items,
+            )
+        } else {
+            creative.release(
+                cursor,
+                size,
+                button,
+                self.shift,
+                inventory,
+                &self.assets.items,
+            )
+        };
+        self.creative_writes(writes);
+    }
+
+    /// Sends what the creative screen wrote; a stack thrown out swings the arm first.
+    fn creative_writes(&mut self, writes: crate::v774_creative::Writes) {
+        for (slot, item) in writes {
+            if slot == crate::v774_creative::DROP_SLOT {
+                self.send(&SwingArm { hand: 0 }, "a swing");
+                self.hand.swing(false);
+                self.entities.own_event(MotionEvent::Swing);
+            }
+            self.send(&SetCreativeModeSlot { slot, item }, "a creative slot");
+        }
+    }
+
+    /// The creative screen's number, offhand and drop keys on the slot under the mouse.
+    fn creative_key(&mut self, code: KeyCode) -> bool {
+        let key = match code {
+            KeyCode::Digit1 => SlotKey::Hotbar(0),
+            KeyCode::Digit2 => SlotKey::Hotbar(1),
+            KeyCode::Digit3 => SlotKey::Hotbar(2),
+            KeyCode::Digit4 => SlotKey::Hotbar(3),
+            KeyCode::Digit5 => SlotKey::Hotbar(4),
+            KeyCode::Digit6 => SlotKey::Hotbar(5),
+            KeyCode::Digit7 => SlotKey::Hotbar(6),
+            KeyCode::Digit8 => SlotKey::Hotbar(7),
+            KeyCode::Digit9 => SlotKey::Hotbar(8),
+            KeyCode::KeyF => SlotKey::Offhand,
+            KeyCode::KeyQ => SlotKey::Drop,
+            _ => return false,
+        };
+        let (size, cursor) = self.gui_geometry();
+        let Some(creative) = &mut self.creative else {
+            return false;
+        };
+        let writes = creative.slot_key(
             cursor,
             size,
-            button,
-            self.shift,
-            &hotbar,
+            key,
+            self.ctrl,
+            &mut self.world.inventory,
             &self.assets.items,
         );
-        for (menu, item) in writes {
-            self.world.inventory.player_slots[menu as usize] = item.clone();
-            self.send(&SetCreativeModeSlot { slot: menu, item }, "a creative slot");
+        match writes {
+            Some(writes) => {
+                self.creative_writes(writes);
+                true
+            }
+            None => false,
         }
     }
 
@@ -2357,6 +2411,7 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                self.world.inventory.new_player();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 log::info!(
@@ -2464,6 +2519,7 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
+                self.world.inventory.new_player();
                 self.dimension_name = respawn.spawn.dimension.clone();
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
@@ -2517,6 +2573,11 @@ impl Game {
             PlayEvent::ContainerSetSlot(slot) => {
                 self.world.inventory.apply_slot(&slot);
                 self.container_changed();
+                // The real creative screen answers a slot from the server with what it has not told it.
+                if self.creative.is_some() {
+                    let writes = self.world.inventory.creative_changes();
+                    self.creative_writes(writes);
+                }
             }
             PlayEvent::DeclareRecipes(recipes) => {
                 self.world
@@ -4327,7 +4388,8 @@ impl Game {
                 (Some(creative), true) => {
                     let lookups = &self.world.registries;
                     let items = &self.assets.items;
-                    let carried = slot_icon(creative.cursor(), lookups, items, &mut resolve);
+                    let carried =
+                        slot_icon(&self.world.inventory.cursor, lookups, items, &mut resolve);
                     let grid = creative
                         .grid_icons(&mut |slot| slot_icon(slot, lookups, items, &mut resolve));
                     tab_icons = creative
@@ -4619,8 +4681,11 @@ impl Game {
             }
             if self.inventory_open
                 && let Some(creative) = &self.creative
-                && let Some(stack) =
-                    creative.hovered_slot((self.cursor.0 / scale, self.cursor.1 / scale), ui.size())
+                && let Some(stack) = creative.hovered_slot(
+                    (self.cursor.0 / scale, self.cursor.1 / scale),
+                    ui.size(),
+                    &self.world.inventory.player_slots,
+                )
                 && carried.is_empty()
             {
                 let lines = crate::v774_tooltip::lines(
@@ -5519,6 +5584,10 @@ impl Game {
             creative.remember(self.creative_memory);
             creative
         });
+        if self.creative.is_some() {
+            let writes = self.world.inventory.creative_changes();
+            self.creative_writes(writes);
+        }
         self.set_grab(false);
     }
 
@@ -6534,7 +6603,7 @@ impl ApplicationHandler for Game {
                 if self.inventory_open {
                     let (size, cursor) = self.gui_geometry();
                     if let Some(creative) = &mut self.creative {
-                        creative.drag(cursor, size);
+                        creative.drag(cursor, size, &self.world.inventory, &self.assets.items);
                     }
                     self.containers.drag(cursor, size);
                     self.inventory_drag();
@@ -6812,6 +6881,9 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.inventory_open {
+                    if pressed && self.creative_key(code) {
+                        return;
+                    }
                     if let Some(creative) = self.creative.as_mut().filter(|c| c.typing()) {
                         if pressed {
                             creative.key(code, event.text.as_deref());
