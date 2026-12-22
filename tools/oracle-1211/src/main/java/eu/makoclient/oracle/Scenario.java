@@ -62,6 +62,12 @@ final class Scenario {
 	boolean dumpDataSerializers;
 	/** Records the music manager's fields (timers, current track) each tick. */
 	boolean music;
+	/** The master volume for this scenario; the run is silent otherwise. */
+	@SerializedName("master_volume")
+	Double masterVolume;
+	/** Writes `registry-biomes.json`: every biome and dimension type as the client holds them, in network form. */
+	@SerializedName("dump_biomes")
+	boolean dumpBiomes;
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
 	@SerializedName("net_fixtures")
 	boolean netFixtures;
