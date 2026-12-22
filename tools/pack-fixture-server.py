@@ -18,7 +18,7 @@ the recorded join in `--join`, default traces/1.21.11-sound/join.json, which nee
 root as working directory), then play with one empty chunk. "config" lists events sent in
 configuration, "script" events sent "at" milliseconds after the player position, "end" is the
 run time in milliseconds. "stall": {"at": "login"|"config", "seconds": N} keeps silent for N
-seconds there, then goes on; OUT.json says how long it was quiet and whether the client left.
+seconds there ("keepalive": true sends configuration keep alives meanwhile), then goes on; OUT.json says how long it was quiet and whether the client left.
 An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
 {"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
@@ -143,8 +143,13 @@ def stall(sock, spec, log):
     started = time.monotonic()
     sock.settimeout(0.25)
     gave_up = False
+    beat = started
     while time.monotonic() - started < spec["seconds"]:
         try:
+            # Configuration keep alives, for a server that is slow but says it is there.
+            if spec.get("keepalive") and time.monotonic() - beat >= 10:
+                beat = time.monotonic()
+                sock.sendall(frame(0x04, struct.pack(">q", int(beat - started))))
             if not sock.recv(4096):
                 gave_up = True
                 break
