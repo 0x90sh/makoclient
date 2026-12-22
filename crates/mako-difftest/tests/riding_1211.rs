@@ -333,7 +333,7 @@ fn server_mount(scenario: &Value) -> Result<Option<(String, [f64; 3], f32)>> {
 enum Ride {
     None,
     /// A boat the rider steers on the client.
-    Boat(Boat),
+    Boat(Box<Boat>),
     /// A vehicle the server moves (a minecart): the trace says where it is.
     Server(String),
 }
@@ -426,7 +426,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
     let world = GridWorld::from_scenario(&scenario)?;
     let mut player = build_player(initial)?;
     let mut ride = match initial.get("vehicle") {
-        Some(v) => Ride::Boat(boat_from_trace(v, &world)?),
+        Some(v) => Ride::Boat(Box::new(boat_from_trace(v, &world)?)),
         None => Ride::None,
     };
     let mounting = server_mount(&scenario)?;
@@ -448,7 +448,7 @@ fn replay(path: &Path) -> Result<Vec<String>> {
                     .clone()
                     .ok_or("a vehicle appeared without server_mount")?;
                 ride = if vehicle::is_boat(&kind) {
-                    Ride::Boat(Boat::new(feet, vehicle_yaw))
+                    Ride::Boat(Box::new(Boat::new(feet, vehicle_yaw)))
                 } else {
                     Ride::Server(kind)
                 };
@@ -794,7 +794,7 @@ fn steered_place(want: &Value) -> Result<Option<[u64; 3]>> {
 }
 
 enum LateSeat {
-    Boat(Boat),
+    Boat(Box<Boat>),
     Mount(Mount, Option<String>),
 }
 
