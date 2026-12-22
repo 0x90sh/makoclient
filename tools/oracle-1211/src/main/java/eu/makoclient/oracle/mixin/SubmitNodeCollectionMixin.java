@@ -15,8 +15,6 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.item.ItemDisplayContext;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
-import org.joml.Vector3fc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -24,7 +22,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(SubmitNodeCollection.class)
 public abstract class SubmitNodeCollectionMixin {
-	@SuppressWarnings("unchecked")
 	@Inject(method = "submitModel", at = @At("HEAD"))
 	private <S> void makoOracleModel(Model<? super S> model, S state, PoseStack pose, RenderType type, int light,
 			int overlay, int tint, TextureAtlasSprite sprite, int outline,
@@ -32,13 +29,8 @@ public abstract class SubmitNodeCollectionMixin {
 		if (!DrawRecorder.recording()) {
 			return;
 		}
-		model.setupAnim(state);
 		DrawRecorder.call("model " + model.getClass().getSimpleName(), String.valueOf(type), pose, light, overlay,
-				tint, out -> {
-					PoseStack copy = new PoseStack();
-					copy.last().set(pose.last());
-					model.renderToBuffer(copy, out, light, overlay, tint);
-				});
+				tint);
 	}
 
 	@Inject(method = "submitModelPart", at = @At("HEAD"))
@@ -48,11 +40,7 @@ public abstract class SubmitNodeCollectionMixin {
 		if (!DrawRecorder.recording()) {
 			return;
 		}
-		DrawRecorder.call("part", String.valueOf(type), pose, light, overlay, tint, out -> {
-			PoseStack copy = new PoseStack();
-			copy.last().set(pose.last());
-			part.render(copy, out, light, overlay, tint);
-		});
+		DrawRecorder.call("part", String.valueOf(type), pose, light, overlay, tint);
 	}
 
 	@Inject(method = "submitCustomGeometry", at = @At("HEAD"))
@@ -61,8 +49,7 @@ public abstract class SubmitNodeCollectionMixin {
 		if (!DrawRecorder.recording()) {
 			return;
 		}
-		DrawRecorder.call("geometry", String.valueOf(type), pose, 0, 0, -1,
-				out -> geometry.render(pose.last().copy(), out));
+		DrawRecorder.call("geometry", String.valueOf(type), pose, 0, 0, -1);
 	}
 
 	@Inject(method = "submitItem", at = @At("HEAD"))
@@ -73,17 +60,8 @@ public abstract class SubmitNodeCollectionMixin {
 			return;
 		}
 		String sprite = quads.isEmpty() ? "" : String.valueOf(quads.get(0).sprite().contents().name());
-		DrawRecorder.call("item " + context + " " + sprite + " quads " + quads.size() + " foil " + foil,
-				String.valueOf(type), pose, light, overlay, -1, out -> {
-					Vector3f at = new Vector3f();
-					for (BakedQuad quad : quads) {
-						for (int corner = 0; corner < 4; corner++) {
-							Vector3fc from = quad.position(corner);
-							pose.last().pose().transformPosition(from, at);
-							out.addVertex(at.x, at.y, at.z);
-						}
-					}
-				});
+		DrawRecorder.call("item " + context + " " + sprite + " foil " + foil, String.valueOf(type), pose, light,
+				overlay, -1);
 	}
 
 	@Inject(method = "submitFlame", at = @At("HEAD"))

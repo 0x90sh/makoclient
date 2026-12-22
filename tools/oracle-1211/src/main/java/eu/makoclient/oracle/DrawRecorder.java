@@ -1,13 +1,11 @@
 package eu.makoclient.oracle;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.WeakHashMap;
-import java.util.function.Consumer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -16,16 +14,13 @@ import net.minecraft.world.entity.LivingEntity;
 
 /**
  * What the client hands to its renderer for every entity that is not alive: each call's render type,
- * light, overlay, tint and the vertices it produces, in blocks from the entity's drawn position.
+ * light, overlay, tint and pose. No vertices or texture coordinates: sizes are measured from frames.
  */
 public final class DrawRecorder {
 	private static final Map<EntityRenderState, Integer> IDS = new WeakHashMap<>();
 	private static final Map<Integer, Map<String, Object>> FRAMES = new TreeMap<>();
 	private static boolean on;
 	private static List<Map<String, Object>> calls;
-	private static double offsetX;
-	private static double offsetY;
-	private static double offsetZ;
 
 	private DrawRecorder() {
 	}
@@ -48,9 +43,6 @@ public final class DrawRecorder {
 			return;
 		}
 		calls = new ArrayList<>();
-		offsetX = x;
-		offsetY = y;
-		offsetZ = z;
 		Map<String, Object> frame = new TreeMap<>();
 		frame.put("id", id);
 		frame.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(state.entityType).toString());
@@ -73,7 +65,7 @@ public final class DrawRecorder {
 		return calls != null;
 	}
 
-	/** One renderer call without vertices of its own (the fire on a burning entity, say). */
+	/** One renderer call without a render type of its own (the fire on a burning entity, say). */
 	public static void note(String kind, PoseStack pose) {
 		Map<String, Object> call = new TreeMap<>();
 		call.put("kind", kind);
@@ -81,8 +73,7 @@ public final class DrawRecorder {
 		calls.add(call);
 	}
 
-	public static void call(String kind, String type, PoseStack pose, int light, int overlay, int tint,
-			Consumer<VertexConsumer> draw) {
+	public static void call(String kind, String type, PoseStack pose, int light, int overlay, int tint) {
 		Map<String, Object> call = new TreeMap<>();
 		call.put("kind", kind);
 		call.put("render_type", type);
@@ -90,9 +81,6 @@ public final class DrawRecorder {
 		call.put("overlay", overlay);
 		call.put("tint", Integer.toHexString(tint));
 		call.put("matrix", matrix(pose));
-		Vertices vertices = new Vertices();
-		draw.accept(vertices);
-		call.put("vertices", vertices.list);
 		calls.add(call);
 	}
 
@@ -112,60 +100,5 @@ public final class DrawRecorder {
 
 	private static double round(double value) {
 		return Double.isFinite(value) ? Math.round(value * 1e5) / 1e5 : 0.0;
-	}
-
-	/** Each vertex as x, y, z, u, v, argb, nx, ny, nz, line width. */
-	private static final class Vertices implements VertexConsumer {
-		final List<double[]> list = new ArrayList<>();
-		private double[] last;
-
-		@Override
-		public VertexConsumer addVertex(float x, float y, float z) {
-			last = new double[] {round(x - offsetX), round(y - offsetY), round(z - offsetZ), 0, 0, -1, 0, 0, 0, 0};
-			list.add(last);
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setColor(int r, int g, int b, int a) {
-			return setColor(a << 24 | r << 16 | g << 8 | b);
-		}
-
-		@Override
-		public VertexConsumer setColor(int argb) {
-			last[5] = argb;
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setUv(float u, float v) {
-			last[3] = round(u);
-			last[4] = round(v);
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setUv1(int u, int v) {
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setUv2(int u, int v) {
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setNormal(float x, float y, float z) {
-			last[6] = round(x);
-			last[7] = round(y);
-			last[8] = round(z);
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setLineWidth(float width) {
-			last[9] = round(width);
-			return this;
-		}
 	}
 }
