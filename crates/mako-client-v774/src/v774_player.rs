@@ -10,15 +10,16 @@ use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Glide,
     Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
-    Pusher, SpinTarget, UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider,
-    attack_knocks_back, boat_seat, boat_seat_position, clamp_to_boat, classify_block,
-    entity_hit_point, mob_seat, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, seat_offset, slab_merge_target,
-    snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    Pusher, Rear, SpinTarget, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes,
+    WorldCollider, attack_knocks_back, boat_seat, boat_seat_position, clamp_to_boat,
+    classify_block, entity_hit_point, held_item_key, mob_seat, movement_flags,
+    passenger_attachment, pick_entity, placement_supported, raycast_pick_block_in, rider_keys,
+    seat_offset, slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle,
+    view_vector,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
-    RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
+    EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
@@ -28,7 +29,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SteerBoat,
+    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -40,7 +41,7 @@ use mako_world_v774::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
-use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose};
+use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_use::{self, HeldUse};
@@ -62,9 +63,12 @@ const COMMAND_START_FALL_FLYING: i32 = 6;
 /// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
 const EQUIPMENT_SADDLE: u8 = 7;
 // Entity data indices of the player's own entity (Entity, then Player).
+const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
+const METADATA_SLEEPING_POS: u8 = 14;
+const METADATA_SCORE: u8 = 18;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
 /// Living entity flags; bit 0 is "hand active" (an item in use).
 const METADATA_LIVING_FLAGS: u8 = 8;
@@ -81,7 +85,9 @@ const ROCKET_ATTACHED_TO: u8 = 9;
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const ROCKET: &str = "minecraft:firework_rocket";
 /// Menu slot of the chest armour in the player inventory.
+const HEAD_MENU_SLOT: usize = 5;
 const CHEST_MENU_SLOT: usize = 6;
+const LEGS_MENU_SLOT: usize = 7;
 const FEET_MENU_SLOT: usize = 8;
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
@@ -174,6 +180,8 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network id of `minecraft:max_health`.
+    max_health_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
     /// mounts the player steers move with.
     mount_attributes: [Option<i32>; 4],
@@ -285,6 +293,10 @@ impl DigData {
             let id = i32::try_from(id).ok()?;
             (attributes.name(id)? == "minecraft:scale").then_some(id)
         });
+        let max_health_attribute = (0..attributes.len()).find_map(|id| {
+            let id = i32::try_from(id).ok()?;
+            (attributes.name(id)? == "minecraft:max_health").then_some(id)
+        });
         let find = |wanted: &str| {
             (0..attributes.len()).find_map(|id| {
                 let id = i32::try_from(id).ok()?;
@@ -304,6 +316,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            max_health_attribute,
             mount_attributes,
             effects,
             gliders,
@@ -419,6 +432,8 @@ const KEEP_METADATA: u8 = 0x02;
 
 pub struct LocalPlayer {
     entity_id: i32,
+    /// The player's own uuid, which tamed animals name as their owner.
+    uuid: u128,
     player: Player,
     previous: [f64; 3],
     positioned: bool,
@@ -438,6 +453,8 @@ pub struct LocalPlayer {
     pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
+    /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
+    slot_echo: Option<i16>,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
     offhand: Slot,
@@ -457,6 +474,9 @@ pub struct LocalPlayer {
     dig_effects: DigEffects,
     armor: f32,
     max_health: f32,
+    /// The attribute base values the server set, by attribute id: a Respawn keeps them even when
+    /// it drops the modifiers.
+    attribute_bases: BTreeMap<i32, f64>,
     absorption: f32,
     air: i32,
     eyes_in_water: bool,
@@ -477,7 +497,15 @@ pub struct LocalPlayer {
     /// Vehicles near the player as the real client has them before anyone sits on them.
     waiting: Vec<Waiting>,
     on_fire: bool,
+    /// The bed the player lies in.
+    bed: Option<[i32; 3]>,
+    score: i32,
     view_bob: ViewBob,
+    /// The field of view modifier before and after the last tick.
+    fov: [f32; 2],
+    fov_effects: f32,
+    #[cfg(feature = "dev")]
+    shot_partial: Option<f32>,
     hand_motion: HandMotion,
     /// Paddling a boat this tick: both hands lowered.
     hands_busy: bool,
@@ -568,6 +596,8 @@ struct PassiveRide {
     /// Set on a camel, whose seat goes down and up with it.
     camel: Option<Posture>,
     last_pose: Option<i64>,
+    rear: Rear,
+    last_standing: bool,
     boat: bool,
 }
 
@@ -587,6 +617,8 @@ impl PassiveRide {
             seat: passive_seat(mount),
             camel,
             last_pose: mount.pose,
+            rear: waiting.map_or_else(Rear::default, Waiting::rear),
+            last_standing: mount.standing,
             boat: vehicle::is_boat(mount.name),
         }
     }
@@ -599,6 +631,10 @@ impl PassiveRide {
             self.glide = Glide::new(mount.position, WALK_STEPS).turning(mount.yaw);
         }
         self.seat = passive_seat(mount);
+        if mount.standing != self.last_standing {
+            self.last_standing = mount.standing;
+            self.rear.set(mount.standing);
+        }
         if mount.pose != self.last_pose {
             self.last_pose = mount.pose;
             let sitting = mount.pose.is_some_and(|at| at < 0);
@@ -613,7 +649,11 @@ impl PassiveRide {
     /// One game tick: the rider's feet afterwards.
     fn tick(&mut self) -> [f64; 3] {
         self.glide.step(&mut self.at, &mut self.yaw);
-        let (mut up, forward, side) = self.seat;
+        let (mut up, mut forward, side) = self.seat;
+        self.rear.tick();
+        let (lift, back) = self.rear.seat();
+        up += lift;
+        forward += back;
         if let Some(posture) = &mut self.camel {
             posture.age = posture.age.saturating_add(1);
             up = posture.seat_up();
@@ -639,6 +679,7 @@ struct MountRide {
     last_boost: Option<i32>,
     last_cold: Option<bool>,
     last_pose: Option<i64>,
+    last_standing: bool,
     /// The rider sprints (camels only).
     sprint: bool,
 }
@@ -673,6 +714,7 @@ impl MountRide {
             last_boost: drive.boost,
             last_cold: drive.cold,
             last_pose: drive.pose,
+            last_standing: drive.standing,
             sprint: false,
         }
     }
@@ -681,7 +723,7 @@ impl MountRide {
     fn rider_position(&self) -> [f64; 3] {
         let [x, y, z] = self.mount.position;
         let up = self.mount.posture.map_or(self.seat.0, Posture::seat_up);
-        let (lift, back) = self.mount.rear_seat();
+        let (lift, back) = self.mount.rear.seat();
         let (dx, dz) = seat_offset(self.mount.yaw, self.seat.1 + back, 0.0);
         [x + dx, y + up + lift - PLAYER_RIDING_OFFSET, z + dz]
     }
@@ -689,6 +731,10 @@ impl MountRide {
     /// Takes the server's latest numbers for this mob; a changed boost or cold flag applies once.
     fn follow(&mut self, drive: &Drive) {
         self.mount.stats = drive.stats;
+        if drive.standing != self.last_standing {
+            self.last_standing = drive.standing;
+            self.mount.rear.set(drive.standing);
+        }
         if drive.boost != self.last_boost {
             if let Some(total) = drive.boost {
                 self.mount.boost(total);
@@ -719,6 +765,8 @@ struct Drive {
     seat: (f64, f64),
     velocity: [f64; 3],
     on_ground: bool,
+    /// The server's standing flag on a horse.
+    standing: bool,
     boost: Option<i32>,
     cold: Option<bool>,
     /// A camel's last change of posture: negative while it sits.
@@ -741,6 +789,8 @@ struct Mount<'a> {
     head_yaw: f32,
     /// A camel's last change of posture: negative while it sits.
     pose: Option<i64>,
+    /// The server's standing flag on a horse.
+    standing: bool,
     places: u32,
     teleports: u32,
     seatings: u32,
@@ -856,6 +906,7 @@ impl LocalPlayer {
                     pitch: entity.pitch,
                     head_yaw: entity.head_yaw,
                     pose: camel_pose(entity),
+                    standing: horse_standing(entity),
                     places: entity.places,
                     teleports: entity.teleports,
                     seatings: entity.seatings,
@@ -1086,6 +1137,7 @@ impl LocalPlayer {
             seat: kind.seat(name),
             velocity: [0.0; 3],
             on_ground: entity.on_ground,
+            standing: kind == MountKind::Horse && horse_standing(entity),
             boost: if boosted {
                 int_data(mako_physics_v774::mount::BOOST_DATA_INDEX)
             } else {
@@ -1338,6 +1390,7 @@ impl LocalPlayer {
     pub fn new() -> Self {
         Self {
             entity_id: -1,
+            uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
@@ -1352,6 +1405,7 @@ impl LocalPlayer {
             use_down: false,
             pending_use_swing: None,
             held_use: HeldUse::default(),
+            slot_echo: None,
             held: Slot::empty(),
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
@@ -1373,6 +1427,7 @@ impl LocalPlayer {
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
+            attribute_bases: BTreeMap::new(),
             pushers: Vec::new(),
             spin_targets: Vec::new(),
             rockets: 0,
@@ -1382,7 +1437,13 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             waiting: Vec::new(),
             on_fire: false,
+            bed: None,
+            score: 0,
             view_bob: ViewBob::default(),
+            fov: [1.0; 2],
+            fov_effects: 1.0,
+            #[cfg(feature = "dev")]
+            shot_partial: None,
             hand_motion: HandMotion::default(),
             hands_busy: false,
             steps: StepTracker::new(),
@@ -1441,7 +1502,9 @@ impl LocalPlayer {
 
     /// A Respawn packet: a new player in the new dimension. `kept` is the packet's data-kept mask
     /// (protocol wiki, Respawn): bit 0 keeps the attributes, bit 1 keeps the entity data. What a
-    /// bit does not keep starts over, as `join` does. Bits above those two mean nothing.
+    /// bit does not keep starts over, as `join` does, except that attribute base values always
+    /// survive (recorded: `respawn_keep` in `traces/1.21.11-server-play/loading.json`). Bits above
+    /// those two mean nothing.
     pub fn respawn(&mut self, entity_id: i32, game_mode: i8, hardcore: bool, kept: u8) {
         let attributes = (kept & KEEP_ATTRIBUTES != 0).then_some({
             (
@@ -1463,7 +1526,19 @@ impl LocalPlayer {
                 self.player.fall_flying,
             )
         });
+        let bases = std::mem::take(&mut self.attribute_bases);
         self.join(entity_id, game_mode, hardcore);
+        self.apply_attributes(&UpdateAttributes {
+            entity_id,
+            attributes: bases
+                .into_iter()
+                .map(|(id, base)| EntityAttribute {
+                    id,
+                    base,
+                    modifiers: Vec::new(),
+                })
+                .collect(),
+        });
         if let Some((attributes, armor, max_health, break_speed, efficiency, submerged)) =
             attributes
         {
@@ -1573,6 +1648,10 @@ impl LocalPlayer {
 
     /// How far into the next tick the clock is, from 0 to 1.
     fn tick_fraction(&self) -> f32 {
+        #[cfg(feature = "dev")]
+        if let Some(partial) = self.shot_partial {
+            return partial;
+        }
         (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
     }
 
@@ -1586,6 +1665,11 @@ impl LocalPlayer {
             .pose
             .scaled_dimensions(self.player.attributes.scale as f32)
             .height
+    }
+
+    /// The server's item cooldowns and how far the frame is into the next tick.
+    pub fn item_cooldowns(&self) -> (&ItemCooldowns, f32) {
+        (&self.cooldowns, self.tick_fraction())
     }
 
     /// The feet this frame, between the last two ticks.
@@ -1661,6 +1745,33 @@ impl LocalPlayer {
 
     pub fn flying(&self) -> bool {
         self.player.abilities.flying
+    }
+
+    pub fn sleeping(&self) -> bool {
+        self.bed.is_some()
+    }
+
+    pub fn score(&self) -> i32 {
+        self.score
+    }
+
+    /// The command that gets a sleeping player up.
+    pub fn leave_bed(&self) -> Option<Outgoing> {
+        self.bed.map(|_| {
+            Outgoing::PlayerCommand(PlayerCommand {
+                entity_id: self.entity_id,
+                action: COMMAND_LEAVE_BED,
+                jump_boost: 0,
+            })
+        })
+    }
+
+    fn lie_down(&mut self, bed: Option<[i32; 3]>) {
+        self.bed = bed;
+        match bed {
+            Some(bed) => self.player.lie_down(bed),
+            None => self.player.get_up(),
+        }
     }
 
     pub fn apply_position(&mut self, sync: &SyncPosition, out: &mut Vec<Outgoing>) {
@@ -1776,6 +1887,12 @@ impl LocalPlayer {
         self.view_bob.sample(self.tick_fraction())
     }
 
+    /// The screenshot harness draws a frame with the real client's partial tick.
+    #[cfg(feature = "dev")]
+    pub fn set_shot_partial(&mut self, partial: Option<f32>) {
+        self.shot_partial = partial;
+    }
+
     /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
     pub fn set_view_bob(&mut self, walked_o: f32, walked: f32, amount_o: f32, amount: f32) {
         self.view_bob = ViewBob::from_ticks(walked_o, walked, amount_o, amount);
@@ -1796,12 +1913,48 @@ impl LocalPlayer {
     /// ticks), with the square of the draw time in between. Measured on the real client's
     /// frames (`1.21.11-shots-use` `bowd`): the picture scales by 1.024, 1.040, 1.087, 1.156 and
     /// 1.216 at 7, 9, 13, 17 and 21 ticks of draw.
-    pub fn bow_fov_scale(&self) -> f32 {
+    fn bow_fov_scale(&self) -> f32 {
         if !self.item_user.is_using() || !matches!(self.active_use().action, UseAction::Bow) {
             return 1.0;
         }
-        let progress = ((self.item_user.use_ticks() as f32 + self.tick_fraction()) / 20.0).min(1.0);
+        let progress = (self.item_user.use_ticks() as f32 / 20.0).min(1.0);
         1.0 - 0.15 * progress * progress
+    }
+
+    /// The field of view moves half the way to its target each tick, from what the tick
+    /// started with, and stays between 0.1 and 1.5. The target is the mean of 1 and the
+    /// ground speed over the walking speed, a tenth more while flying, narrowed by a drawn
+    /// bow, and scaled towards 1 by the FOV Effects option (real client, `1.21.11-fov`).
+    fn tick_fov(&mut self) {
+        let walking = f64::from(self.player.abilities.walking_speed);
+        let mut target = 1.0;
+        if walking > 0.0 {
+            let sprint = if self.sprinting() {
+                1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER
+            } else {
+                1.0
+            };
+            let speed = self.player.attributes.movement_speed * sprint;
+            target = ((speed / walking + 1.0) / 2.0) as f32;
+        }
+        if self.flying() {
+            target *= 1.1;
+        }
+        target *= self.bow_fov_scale();
+        target = 1.0 + (target - 1.0) * self.fov_effects;
+        self.fov[0] = self.fov[1];
+        self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
+    }
+
+    /// The FOV Effects option, from 0 to 1.
+    pub fn set_fov_effects(&mut self, scale: f32) {
+        self.fov_effects = scale;
+    }
+
+    /// The field of view this frame as a multiple of the option.
+    pub fn fov_scale(&self) -> f32 {
+        let [before, after] = self.fov;
+        before + (after - before) * self.tick_fraction()
     }
 
     /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
@@ -1872,6 +2025,11 @@ impl LocalPlayer {
         self.xp_level
     }
 
+    /// Whether the first-person hand is drawn: a spectator has none.
+    pub fn has_hand(&self) -> bool {
+        self.game_mode != GAME_MODE_SPECTATOR
+    }
+
     pub fn game_mode(&self) -> i8 {
         self.game_mode
     }
@@ -1885,7 +2043,11 @@ impl LocalPlayer {
     }
 
     pub fn apply_held_slot(&mut self, slot: i32) {
+        let before = self.interactor.selected_slot();
         self.interactor.server_slot(slot);
+        if self.interactor.selected_slot() != before {
+            self.slot_echo.get_or_insert(before);
+        }
     }
 
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
@@ -1937,6 +2099,7 @@ impl LocalPlayer {
             let Some(name) = self.dig_data.attributes.name(attribute.id) else {
                 continue;
             };
+            self.attribute_bases.insert(attribute.id, attribute.base);
             let instance = AttributeInstance {
                 base: attribute.base,
                 modifiers: attribute
@@ -1994,6 +2157,10 @@ impl LocalPlayer {
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
+                (METADATA_SCORE, EntityDataValue::Int(score)) => self.score = *score,
+                (METADATA_SLEEPING_POS, EntityDataValue::OptionalBlockPos(bed)) => {
+                    self.lie_down(bed.map(|bed| [bed.x, bed.y, bed.z]));
+                }
                 (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => {
                     self.player.set_ticks_frozen(*ticks)
                 }
@@ -2126,17 +2293,27 @@ impl LocalPlayer {
             .get(CHEST_MENU_SLOT)
             .unwrap_or(&empty);
         self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
-        let feet = view
-            .world
-            .inventory
-            .player_slots
-            .get(FEET_MENU_SLOT)
-            .unwrap_or(&empty);
-        self.player.wears_leather_boots = !feet.is_empty()
-            && self
-                .dig_data
-                .item_name(feet.item_id, &view.world.registries)
-                .is_some_and(|name| without_minecraft_prefix(name) == "leather_boots");
+        let leather = |slot: usize, piece: &str| {
+            view.world
+                .inventory
+                .player_slots
+                .get(slot)
+                .filter(|item| !item.is_empty())
+                .and_then(|item| {
+                    self.dig_data
+                        .item_name(item.item_id, &view.world.registries)
+                })
+                .is_some_and(|name| {
+                    without_minecraft_prefix(name)
+                        .strip_prefix("leather_")
+                        .is_some_and(|rest| rest == piece)
+                })
+        };
+        self.player.wears_leather_boots = leather(FEET_MENU_SLOT, "boots");
+        self.player.wears_leather_armour = self.player.wears_leather_boots
+            || leather(HEAD_MENU_SLOT, "helmet")
+            || leather(CHEST_MENU_SLOT, "chestplate")
+            || leather(LEGS_MENU_SLOT, "leggings");
         let offhand = view.world.inventory.offhand_item();
         if *offhand != self.offhand {
             if self.using_offhand && offhand.item_id != self.offhand.item_id {
@@ -2348,6 +2525,35 @@ impl LocalPlayer {
         ]
     }
 
+    /// Whether there is a crosshair to draw. A spectator only has one over something whose
+    /// screen it can open.
+    pub fn crosshair_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        collider: &impl CollisionWorld,
+    ) -> bool {
+        if self.game_mode != GAME_MODE_SPECTATOR {
+            return true;
+        }
+        let block = self.crosshair_hit(collider);
+        let targets = pick_targets(world, self.scale_attribute_id());
+        match self.crosshair_entity(block.as_ref(), targets) {
+            Some(entity) => world
+                .entities
+                .get(entity.id)
+                .and_then(|entity| world.registries.entity_type_name(entity.kind))
+                .is_some_and(spectator_opens_entity),
+            None => block
+                .and_then(|hit| world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .is_some_and(|state| {
+                    registry.block_name(state).is_some_and(|name| {
+                        spectator_opens_block(name, registry.property(state, "has_book"))
+                    })
+                }),
+        }
+    }
+
     /// The entity under the crosshair: nearer than the block under it and within the
     /// entity interaction range. The own player is never a target.
     fn crosshair_entity(
@@ -2377,6 +2583,10 @@ impl LocalPlayer {
     /// the connection-independent network id.
     pub fn scale_attribute_id(&self) -> Option<i32> {
         self.dig_data.scale_attribute
+    }
+
+    pub fn set_uuid(&mut self, uuid: u128) {
+        self.uuid = uuid;
     }
 
     pub fn release_attack(&mut self, out: &mut Vec<Outgoing>) {
@@ -2811,12 +3021,24 @@ impl LocalPlayer {
             has_ammo: self.has_arrows(world),
             wet: self.is_wet(),
         };
+        let viewer = Viewer {
+            entity_id: self.entity_id,
+            uuid: self.uuid,
+            sneaking: self.player.crouching,
+            creative: self.player.abilities.instabuild,
+            spectator: self.game_mode == GAME_MODE_SPECTATOR,
+        };
         let target_state = world.dig_world().and_then(|view| {
             let entity = view.world.entities.get(target)?;
             let name = view.world.registries.entity_type_name(entity.kind)?;
+            let max_health = self
+                .dig_data
+                .max_health_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map(|attribute| attribute.value() as f32);
             Some((
                 name,
-                EntityUseState::from_entity(name, entity, self.player.crouching, false),
+                EntityUseState::from_entity(name, entity, max_health, viewer),
             ))
         });
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
@@ -2833,26 +3055,17 @@ impl LocalPlayer {
                 )
             };
             let held_slot = if offhand { &self.offhand } else { &self.held };
-            let held_slot_item = if stack_empty {
-                None
-            } else {
-                world
-                    .dig_world()
-                    .and_then(|view| view.world.registries.item_name(held_slot.item_id))
-                    .and_then(mako_physics_v774::entity_use_item)
-            };
+            let held_name = (!stack_empty)
+                .then(|| {
+                    world
+                        .dig_world()
+                        .and_then(|view| view.world.registries.item_name(held_slot.item_id))
+                })
+                .flatten();
+            let item = held_item_key(held_name, held_slot, offhand);
             let kind = target_state
                 .as_ref()
-                .map(|(name, state)| {
-                    EntityUse::of_state(
-                        name,
-                        EntityUseState {
-                            held_item: !stack_empty,
-                            item: held_slot_item,
-                            ..*state
-                        },
-                    )
-                })
+                .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
             let (packets, consumed) =
                 self.interactor
@@ -2861,7 +3074,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if stack_empty {
+            if stack_empty || viewer.spectator {
                 continue;
             }
             out.push(Outgoing::Interact(
@@ -2897,10 +3110,12 @@ impl LocalPlayer {
     }
 
     pub fn select_slot(&mut self, slot: i16, out: &mut Vec<Outgoing>) {
-        if self.dead {
+        // A spectator's number keys and wheel do not move the hotbar selection.
+        if self.dead || self.game_mode() == GAME_MODE_SPECTATOR {
             return;
         }
         if let Some(packet) = self.interactor.select_slot(slot) {
+            self.slot_echo = None;
             out.push(Outgoing::Interact(packet));
         }
     }
@@ -3004,6 +3219,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.tick_fov();
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -3021,6 +3237,16 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        // The real client answers a Set Held Slot that moved its selection with the same slot
+        // (`1.21.11-held-slot`).
+        if let Some(before) = self.slot_echo.take()
+            && before != self.selected_slot()
+        {
+            let slot = self.selected_slot();
+            out.push(Outgoing::Interact(InteractionPacket::HeldSlot(
+                SetHeldSlot { slot },
+            )));
+        }
         if let Some((hand, delay)) = &mut self.pending_use_swing {
             if *delay == 0 {
                 let hand = *hand;
@@ -3240,6 +3466,12 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        // In bed the physics go on, without the keys.
+        let input = if self.bed.is_some() {
+            Input::default()
+        } else {
+            input
+        };
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
@@ -3405,6 +3637,45 @@ impl LocalPlayer {
             out.push(Outgoing::Abilities(PlayerAbilities { flags: 0 }));
         }
     }
+}
+
+/// Blocks with a screen of their own, as the real client's spectator crosshair shows them.
+fn spectator_opens_block(name: &str, has_book: Option<&str>) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    (name == "lectern" && has_book == Some("true"))
+        || name.ends_with("shulker_box")
+        || name.ends_with("copper_chest")
+        || name.ends_with("anvil")
+        || matches!(
+            name,
+            "chest"
+                | "trapped_chest"
+                | "barrel"
+                | "furnace"
+                | "blast_furnace"
+                | "smoker"
+                | "dispenser"
+                | "dropper"
+                | "hopper"
+                | "brewing_stand"
+                | "beacon"
+                | "crafter"
+                | "crafting_table"
+                | "stonecutter"
+                | "loom"
+                | "grindstone"
+                | "cartography_table"
+                | "smithing_table"
+                | "enchanting_table"
+        )
+}
+
+/// Entities that are containers.
+fn spectator_opens_entity(name: &str) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(name, "chest_minecart" | "hopper_minecart")
+        || name.ends_with("_chest_boat")
+        || name.ends_with("_chest_raft")
 }
 
 /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
@@ -3611,6 +3882,74 @@ mod tests {
     }
 
     #[test]
+    fn a_spectator_crosshair_needs_something_to_open() {
+        // What the real 1.21.11 client showed and hid (scenarios `1.21.11-shots-spectator`);
+        // the stonecutter there was below the view ray.
+        let opens = |block: &str| spectator_opens_block(&format!("minecraft:{block}"), None);
+        for block in [
+            "anvil",
+            "barrel",
+            "beacon",
+            "blast_furnace",
+            "brewing_stand",
+            "cartography_table",
+            "chest",
+            "crafter",
+            "crafting_table",
+            "dispenser",
+            "dropper",
+            "enchanting_table",
+            "furnace",
+            "grindstone",
+            "hopper",
+            "loom",
+            "shulker_box",
+            "smithing_table",
+            "smoker",
+            "trapped_chest",
+        ] {
+            assert!(opens(block), "{block}");
+        }
+        for block in [
+            "stone",
+            "jukebox",
+            "note_block",
+            "ender_chest",
+            "lectern",
+            "oak_sign",
+            "spawner",
+            "bell",
+            "cauldron",
+            "composter",
+            "chiseled_bookshelf",
+            "decorated_pot",
+        ] {
+            assert!(!opens(block), "{block}");
+        }
+        assert!(spectator_opens_block("minecraft:lectern", Some("true")));
+        for entity in ["chest_minecart", "hopper_minecart", "oak_chest_boat"] {
+            assert!(
+                spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
+            );
+        }
+        for entity in [
+            "cow",
+            "villager",
+            "armor_stand",
+            "end_crystal",
+            "oak_boat",
+            "minecart",
+            "tnt_minecart",
+        ] {
+            assert!(
+                !spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
+            );
+        }
+    }
+
+    #[test]
     fn team_collision_rules_decide_who_pushes() {
         let always = team("a", 0);
         let never = team("n", COLLISION_NEVER);
@@ -3754,6 +4093,7 @@ mod tests {
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
+            standing: false,
             places: 0,
             teleports: 0,
             places: 0,
@@ -3808,6 +4148,7 @@ mod tests {
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
+            standing: false,
             places: 0,
             teleports: 0,
             places: 0,
@@ -3882,12 +4223,14 @@ mod tests {
                 boost: None,
                 cold: None,
                 pose: None,
+                standing: false,
             }),
             velocity: [0.0; 3],
             motions: 0,
             pitch: 0.0,
             head_yaw: 0.0,
             pose: None,
+            standing: false,
             places: 0,
             teleports: 0,
             places: 0,
@@ -3970,12 +4313,14 @@ mod tests {
                     boost: Some(0),
                     cold: Some(cold),
                     pose: None,
+                    standing: false,
                 }),
                 velocity: [0.0; 3],
                 motions: 0,
                 pitch: 0.0,
                 head_yaw: 0.0,
                 pose: None,
+                standing: false,
                 places: 0,
                 teleports: 0,
                 places: 0,
@@ -4357,6 +4702,51 @@ mod tests {
         assert_eq!(local.pitch(), MAX_PITCH_DEGREES);
         local.turn(0.0, -100_000.0);
         assert_eq!(local.pitch(), -MAX_PITCH_DEGREES);
+    }
+
+    #[test]
+    fn the_field_of_view_follows_speed_bow_and_the_effects_option() {
+        let settled = |movement: f64, walking: f32, effects: f32, flying: bool| {
+            let (mut local, _) = joined();
+            local.player.abilities.flying = flying;
+            local.player.attributes.movement_speed = movement;
+            local.player.abilities.walking_speed = walking;
+            local.set_fov_effects(effects);
+            for _ in 0..30 {
+                local.tick_fov();
+            }
+            local.fov[1]
+        };
+        for (movement, walking, effects, flying, real) in [
+            (0.14, 0.1, 1.0, false, 1.2),
+            (0.04, 0.1, 1.0, false, 0.7),
+            (0.2, 0.1, 1.0, false, 1.5),
+            (1.0, 0.1, 1.0, false, 1.5),
+            (0.0, 0.1, 1.0, false, 0.5),
+            (0.1, 0.2, 1.0, false, 0.75),
+            (0.1, 0.05, 1.0, false, 1.5),
+            (0.1, 0.0, 1.0, false, 1.0),
+            (0.14, 0.1, 0.5, false, 1.1),
+            (0.14, 0.1, 0.0, false, 1.0),
+            (0.1, 0.1, 1.0, true, 1.1),
+            (0.14, 0.1, 1.0, true, 1.32),
+        ] {
+            let ours = settled(movement, walking, effects, flying);
+            assert!(
+                (ours - real).abs() < 1e-4,
+                "{movement} {walking}: {ours} not {real}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
+        let (mut local, _) = joined();
+        local.player.sprinting = true;
+        for real in [1.075, 1.1125, 1.13125, 1.140625] {
+            local.tick_fov();
+            assert!((local.fov[1] - real).abs() < 1e-6, "{}", local.fov[1]);
+        }
     }
 
     fn looking_down() -> LocalPlayer {
@@ -4915,6 +5305,64 @@ mod tests {
         assert_eq!(interactions(&out).len(), 1);
     }
 
+    /// `1.21.11-held-slot`: the real client's held-slot packets while the server and the player
+    /// change the slot in turn.
+    #[test]
+    fn held_slot_packets_match_the_real_client() {
+        let scenario: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/scenarios/1.21.11-held-slot/01_server_slot.json"
+        ))
+        .unwrap();
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-held-slot/server_slot.json"
+        ))
+        .unwrap();
+        let ticks = trace
+            .as_array()
+            .or_else(|| trace["ticks"].as_array())
+            .unwrap();
+        let real: Vec<i64> = ticks
+            .iter()
+            .flat_map(|tick| tick["packets"].as_array().into_iter().flatten())
+            .filter(|packet| packet["type"] == "held_item")
+            .map(|packet| packet["slot"].as_i64().unwrap())
+            .collect();
+
+        let mut server = BTreeMap::new();
+        for event in scenario["events"].as_array().unwrap() {
+            server.insert(event["tick"].as_u64().unwrap(), event["held_slot"].clone());
+        }
+        let mut keys = BTreeMap::new();
+        let mut start = 0;
+        for step in scenario["steps"].as_array().unwrap() {
+            if let Some(slot) = step["slot"].as_i64() {
+                keys.insert(start, slot);
+            }
+            start += step["ticks"].as_u64().unwrap();
+        }
+        let (mut local, _) = joined();
+        let flat = world();
+        let mut out = Vec::new();
+        for tick in 0..start {
+            if let Some(slot) = server.get(&tick).and_then(serde_json::Value::as_i64) {
+                local.apply_held_slot(slot as i32);
+            }
+            if let Some(&slot) = keys.get(&tick) {
+                local.select_slot(slot as i16, &mut out);
+            }
+            local.advance(0.05, Input::default(), &flat, &mut out);
+        }
+        let ours: Vec<i64> = interactions(&out)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                InteractionPacket::HeldSlot(held) => Some(i64::from(held.slot)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ours, real);
+        assert_eq!(ours, [5, 7, 2]);
+    }
+
     #[test]
     fn set_health_tracks_vitals_and_the_sprint_food_level() {
         let (mut local, _) = joined();
@@ -5029,14 +5477,12 @@ mod tests {
         let speed = worn_player().player.attributes.movement_speed;
         assert!((speed - 0.15).abs() < 1e-9, "{speed}");
 
-        // 0x00 (a death): everything starts over, like a join.
+        // 0x00 (a death): everything starts over, but the attributes keep their base values.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x00);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals(), VitalSigns::default());
         assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
@@ -5054,11 +5500,9 @@ mod tests {
         // 0x02: entity data only.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x02);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals().health, 7.5);
         assert_eq!(local.vitals().food, VitalSigns::default().food);
         assert_eq!(
@@ -5081,10 +5525,8 @@ mod tests {
         // Bits the protocol does not define change nothing.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0xfc);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!(local.vitals(), VitalSigns::default());
     }
 
     #[test]
@@ -5353,5 +5795,23 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+
+    #[test]
+    fn a_spectator_has_no_hand() {
+        let mut local = LocalPlayer::new();
+        assert!(local.has_hand());
+        local.game_mode = GAME_MODE_SPECTATOR;
+        assert!(!local.has_hand());
+    }
+
+    #[test]
+    fn a_spectator_keeps_its_hotbar_slot() {
+        let mut local = LocalPlayer::new();
+        local.game_mode = GAME_MODE_SPECTATOR;
+        let mut out = Vec::new();
+        local.select_slot(3, &mut out);
+        assert_eq!(local.selected_slot(), 0);
+        assert!(out.is_empty());
     }
 }

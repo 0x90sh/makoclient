@@ -31,6 +31,8 @@ const SETS: &[&str] = &[
     "1.21.11-ride-finish-last",
 ];
 const TICK: f32 = 0.05;
+/// The relative motion bits of Player Position.
+const KEEP_MOTION: u32 = 0x20 | 0x40 | 0x80;
 /// The last bits of the float the real client keeps a seat's height in.
 const SEAT_SLACK: f64 = 3e-7;
 /// The height a walking strider's rider bobs by, which is not modelled.
@@ -484,7 +486,9 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
                         motion: [0.0; 3],
                         yaw: f32_at(answer, "yaw")?,
                         pitch: f32_at(answer, "pitch")?,
-                        relative: 0,
+                        // The recorder has no Player Position; the real client lands on the first tick
+                        // after getting off, so its motion was kept (`donkey_bare`).
+                        relative: KEEP_MOTION,
                     },
                     &mut out,
                 );

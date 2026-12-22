@@ -5,6 +5,7 @@ use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
 use super::registries::BIOME_NAMES;
+use super::terrain_v2::V2;
 use super::world::{LightOpacity, encode_chunk_biomes, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
@@ -228,6 +229,9 @@ pub struct TerrainWorld {
     /// The nine lake cells around the last column asked about (generation walks column by
     /// column, so this answers nearly every call without a hash lookup).
     lakes_near: Mutex<Option<NearLakes>>,
+    /// Set for worlds of the current generator; `None` keeps a world saved with the first
+    /// one (below) as it was.
+    v2: Option<V2>,
 }
 
 /// The lake cell a lookup was for and the lakes in the nine cells around it.
@@ -256,6 +260,15 @@ impl TerrainWorld {
             patch: Noise::new(seed as u64, 3),
             lakes: Mutex::new(HashMap::new()),
             lakes_near: Mutex::new(None),
+            v2: None,
+        }
+    }
+
+    /// A world of the current generator: see [`super::terrain_v2`].
+    pub fn current(dimension: Dimension, registry: &BlockRegistry, seed: i64) -> Self {
+        Self {
+            v2: Some(V2::new(registry, seed)),
+            ..Self::new(dimension, TerrainBlocks::from_registry(registry), seed)
         }
     }
 
@@ -623,6 +636,9 @@ impl TerrainWorld {
     }
 
     fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
+        if let Some(v2) = &self.v2 {
+            return v2.generate(self.dimension, cx, cz);
+        }
         let mut cells: Vec<Box<[BlockState; SECTION_BLOCKS]>> = (0..self.dimension.sections())
             .map(|_| Box::new([AIR; SECTION_BLOCKS]))
             .collect();
@@ -658,6 +674,9 @@ impl TerrainWorld {
     }
 
     pub fn surface_y(&self) -> i32 {
+        if let Some(v2) = &self.v2 {
+            return v2.spawn_block().1;
+        }
         let height = self.height_at(0, 0);
         if height >= SEA_LEVEL {
             height + 1
@@ -670,6 +689,9 @@ impl TerrainWorld {
     /// player does not start at the bottom of a lake. Falls back to the
     /// water surface above the origin.
     pub fn spawn_block(&self) -> (i32, i32, i32) {
+        if let Some(v2) = &self.v2 {
+            return v2.spawn_block();
+        }
         const STEP: i32 = 8;
         const RINGS: i32 = 64;
         for ring in 0..=RINGS {
@@ -755,6 +777,9 @@ impl TerrainWorld {
     /// the sky by. Plains by default, river for a lake, beach and ocean by the shore, stony and
     /// frozen peaks up high.
     pub fn biome_at(&self, x: i32, z: i32) -> u8 {
+        if let Some(v2) = &self.v2 {
+            return v2.biome_at(x, z);
+        }
         let name = if self.lake_at(x, z).is_some() {
             "minecraft:river"
         } else {

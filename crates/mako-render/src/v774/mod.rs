@@ -3,6 +3,7 @@ pub mod block_entities;
 pub mod dev_pose;
 pub mod entities;
 pub mod flames;
+pub mod glide;
 pub mod hand;
 pub mod hanging;
 pub mod mesher;
@@ -16,7 +17,7 @@ pub mod vehicles;
 
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, SHEET_HEIGHT,
-    SHEET_SIZE, SHEET_SLOTS, glint_scroll, sheet_uv,
+    SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, glint_scroll, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{DEFAULT_BIOME_BLEND, MesherV774, mesh_column, tint_rgb};

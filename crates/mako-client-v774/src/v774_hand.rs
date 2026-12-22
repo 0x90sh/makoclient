@@ -4,11 +4,11 @@
 
 use std::collections::HashMap;
 
-use glam::Mat4;
+use glam::{Mat3, Mat4};
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
 use mako_render::first_person::{Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
-use mako_render::v774::hand::{arm_part_quads, arm_quads, display_matrix, held_quads};
+use mako_render::v774::hand::{arm_part_quads, display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
@@ -49,7 +49,7 @@ impl Swing {
 const BOW: &str = "minecraft:bow";
 /// The stage models of a drawn bow: the item definition switches at 0.65 and 0.9 of a second of
 /// use (13 and 18 ticks).
-fn bow_stage(drawn: f32) -> &'static str {
+pub fn bow_stage(drawn: f32) -> &'static str {
     if drawn >= 18.0 {
         "minecraft:bow_pulling_2"
     } else if drawn >= 13.0 {
@@ -69,11 +69,21 @@ pub struct HandItem<'a> {
     pub lowered: f32,
 }
 
+/// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
+/// items stay.
+pub fn own_skin_hidden(invisibility_effect: bool, spectator: bool) -> bool {
+    invisibility_effect || spectator
+}
+
 /// What the hand needs to know each frame.
 pub struct HandScene<'a> {
     pub main: HandItem<'a>,
     pub off: HandItem<'a>,
+    /// The main hand is the left one.
+    pub left_handed: bool,
     pub skin: (u16, SkinModel),
+    /// The bare arms are not drawn.
+    pub invisible: bool,
     pub brightness: f32,
     pub yaw: f32,
     pub pitch: f32,
@@ -101,6 +111,15 @@ fn left_display(sprite: &HeldSprite) -> ItemDisplay {
     display.rotation[1] = -display.rotation[1];
     display.rotation[2] = -display.rotation[2];
     display
+}
+
+fn bare_arm(pose: &HandPose, model: SkinModel, light: Mat3, out: &mut Vec<MobQuad>) {
+    let part = if pose.left {
+        PartKind::LeftArm
+    } else {
+        PartKind::RightArm
+    };
+    arm_part_quads(pose.arm(), model, part, ArmPose::Empty, true, light, out);
 }
 
 #[derive(Default)]
@@ -144,6 +163,7 @@ impl Hand {
         mesh.clear();
         self.quads.clear();
         let pose = HandPose {
+            left: scene.left_handed,
             swing: self.swings[0].progress(),
             pitch: scene.pitch,
             bobbing: scene.bobbing,
@@ -156,15 +176,20 @@ impl Hand {
         if !two_handed {
             let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
             self.quads.clear();
-            arm_quads(pose.arm(), model, true, light, &mut self.quads);
-            mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            if !scene.invisible {
+                bare_arm(&pose, model, light, &mut self.quads);
+                mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
+            }
             return (pose.map_one_handed(), upload);
         }
         let arms = pose.map_arms();
         for (matrix, part) in [
             (arms.right, PartKind::RightArm),
             (arms.left, PartKind::LeftArm),
-        ] {
+        ]
+        .into_iter()
+        .filter(|_| !scene.invisible)
+        {
             arm_part_quads(
                 matrix,
                 model,
@@ -212,8 +237,9 @@ impl Hand {
             .using
             .filter(|(in_off_hand, _)| *in_off_hand == off_hand)
             .map(|(_, using)| using);
+        let left = off_hand != scene.left_handed;
         let pose = HandPose {
-            left: off_hand,
+            left,
             swing: self.swings[hand].progress(),
             pitch: scene.pitch,
             bobbing: scene.bobbing,
@@ -244,14 +270,14 @@ impl Hand {
             .and_then(Option::as_ref);
         let Some(sprite) = sprite else {
             // A bare main hand shows the arm; a bare off hand shows nothing.
-            if !off_hand {
+            if !off_hand && !scene.invisible {
                 let (slot, model) = scene.skin;
-                arm_quads(pose.arm(), model, true, light, &mut self.quads);
+                bare_arm(&pose, model, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
             return None;
         };
-        let display = if off_hand {
+        let display = if left {
             left_display(sprite)
         } else {
             sprite.model.first_person
@@ -313,6 +339,7 @@ mod tests {
             },
             special: None,
             first_person_left: None,
+            contexts: Box::default(),
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -328,7 +355,9 @@ mod tests {
                 lowered: 0.0,
             },
             off: HandItem::default(),
+            left_handed: false,
             skin: (3, SkinModel::Classic),
+            invisible: false,
             brightness: 1.0,
             yaw: 0.0,
             pitch: 0.0,
@@ -375,6 +404,19 @@ mod tests {
         );
         assert!(upload.iter().all(Option::is_none));
         assert_eq!(mesh.quad_count(), 12);
+    }
+
+    #[test]
+    fn an_invisible_player_shows_no_bare_arm() {
+        assert!(!own_skin_hidden(false, false));
+        assert!(own_skin_hidden(true, false) && own_skin_hidden(false, true));
+        let mut mesh = EntityMeshV774::default();
+        let hidden = HandScene {
+            invisible: true,
+            ..scene(None)
+        };
+        Hand::default().fill(&hidden, [1, 2], |_| None, &mut mesh);
+        assert_eq!(mesh.quad_count(), 0);
     }
 
     #[test]
@@ -477,6 +519,25 @@ mod tests {
         scene.off = HandItem::default();
         hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
         assert_eq!(mesh.quad_count(), 1);
+    }
+
+    #[test]
+    fn a_left_handed_player_holds_the_main_item_on_the_left() {
+        let middle = |left_handed| {
+            let mut hand = Hand::default();
+            let mut mesh = EntityMeshV774::default();
+            let mut scene = scene(None);
+            scene.left_handed = left_handed;
+            hand.fill(&scene, [60, 61], |_| None, &mut mesh);
+            let corners: Vec<f32> = hand
+                .quads
+                .iter()
+                .flat_map(|quad| quad.corners.map(|corner| corner.x))
+                .collect();
+            corners.iter().sum::<f32>() / corners.len() as f32
+        };
+        assert!(middle(false) > 0.2);
+        assert!(middle(true) < -0.2);
     }
 
     #[test]

@@ -16,6 +16,12 @@ use crate::widgets::Rect;
 pub(super) const TABS: [(&str, Glyph); 2] = [("Capes", Glyph::Locker), ("Hats", Glyph::Locker)];
 const TAB_ICONS: [usize; 2] = [0, 2];
 pub(super) const START_YAW: f32 = 155.0;
+
+/// Capes are shown from behind, hats from the front.
+pub(super) fn start_yaw(hat: bool) -> f32 {
+    START_YAW - if hat { 180.0 } else { 0.0 }
+}
+
 pub(super) const SPIN_DEGREES: f32 = 14.0;
 pub(super) const DRAG_DEGREES: f32 = 0.8;
 

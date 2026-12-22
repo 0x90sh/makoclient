@@ -1,4 +1,5 @@
-use mako_physics_v774::{Boat, CollisionWorld, Glide, Mount, Posture};
+use mako_physics_v774::mount;
+use mako_physics_v774::{Boat, CollisionWorld, Glide, Mount, Posture, Rear};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
 
@@ -19,6 +20,9 @@ pub struct Waiting {
     /// A camel's sitting down or standing up, seen from the server's posture changes.
     posture: Posture,
     last_pose: Option<i64>,
+    /// A horse the server stood up before the rider sat down.
+    rear: Rear,
+    last_standing: bool,
 }
 
 impl Waiting {
@@ -43,11 +47,18 @@ impl Waiting {
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
             posture: Posture::settled(false),
             last_pose: None,
+            rear: Rear::default(),
+            last_standing: false,
         }
     }
 
     pub fn observe(&mut self, entity: &Entity) {
         self.seen = true;
+        let standing = horse_standing(entity);
+        if standing != self.last_standing {
+            self.last_standing = standing;
+            self.rear.set(standing);
+        }
         let pose = camel_pose(entity);
         if pose != self.last_pose {
             self.last_pose = pose;
@@ -73,6 +84,7 @@ impl Waiting {
 
     pub fn tick(&mut self, world: &impl CollisionWorld) {
         self.posture.age = self.posture.age.saturating_add(1);
+        self.rear.tick();
         if let Some(boat) = &mut self.boat {
             boat.position = self.position;
             boat.settle(world);
@@ -100,6 +112,10 @@ impl Waiting {
 
     pub fn posture(&self) -> Posture {
         self.posture
+    }
+
+    pub fn rear(&self) -> Rear {
+        self.rear
     }
 
     pub fn glide(&self) -> Glide {
@@ -133,6 +149,7 @@ impl Waiting {
         mount.position = self.position;
         mount.velocity = self.velocity;
         mount.glide = self.glide;
+        mount.rear = self.rear;
     }
 }
 
@@ -144,4 +161,13 @@ pub(crate) fn camel_pose(entity: &Entity) -> Option<i64> {
         Some(EntityDataValue::Long(at)) => Some(*at),
         _ => None,
     }
+}
+
+/// Entity data index of a horse's flags.
+const HORSE_FLAGS: u8 = 17;
+
+/// Whether a horse's flags say it stands on its hind legs. Other mobs keep a number there.
+pub(crate) fn horse_standing(entity: &Entity) -> bool {
+    matches!(entity.metadata.get(&HORSE_FLAGS),
+        Some(EntityDataValue::Byte(flags)) if *flags as u8 & mount::HORSE_STANDING != 0)
 }

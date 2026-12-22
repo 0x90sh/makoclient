@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -19,10 +20,13 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
+use crate::chat::Span;
 use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
+use crate::font::Format;
 use crate::game_options::{ChatVisibility, GameOptions};
 use crate::text_field;
+use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 
 const MAX_DEPTH: usize = 32;
@@ -35,6 +39,9 @@ const DELETED_KEY: &str = "chat.deleted_marker";
 const DELETED_TEXT: &str = "This chat message has been deleted by the server.";
 const MAX_SPANS: usize = 256;
 const MAX_LINES: usize = 100;
+const SCROLL_ROWS: i32 = 7;
+const SCROLLBAR_LEFT: f32 = 8.0;
+const SCROLLBAR_ALPHA: f32 = 96.0 / 255.0;
 const MAX_MESSAGES: usize = 256;
 const MAX_VISIBLE_CLOSED: usize = 10;
 const MAX_VISIBLE_OPEN: usize = 20;
@@ -57,7 +64,7 @@ const QUEUE_LEFT: f32 = 2.0;
 const QUEUE_ALPHA: f32 = 128.0 / 255.0;
 /// Real frames at text sizes 1, 0.75, 0.5 and 0.25: the text starts 4 times the size from the left.
 const TEXT_ORIGIN: f32 = 4.0;
-const TEXT_SIZE: f32 = 8.0;
+pub(crate) const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
 /// Free space right of the line in the input strip: the real box is the window wide less 4 px and
@@ -75,6 +82,8 @@ const ACTION_BAR_FADE: Duration = Duration::from_secs(1);
 const WHITE: u32 = 0xffffff;
 const HOVER_MIN_WIDTH: f32 = 200.0;
 const TOOLTIP_PAD: f32 = 4.0;
+const TOOLTIP_PITCH: f32 = 10.0;
+const TOOLTIP_TITLE_GAP: f32 = 2.0;
 const PROMPT_MARGIN: f32 = 10.0;
 const PROMPT_BUTTON_WIDTH: f32 = 100.0;
 const PROMPT_BUTTON_GAP: f32 = 6.0;
@@ -315,6 +324,24 @@ fn format_translation(
     push_legacy(&text, style, out);
 }
 
+/// How many arguments the `%s` and `%n$s` places of a translation take.
+fn arguments_needed(pattern: &str) -> usize {
+    let (mut plain, mut numbered) = (0, 0);
+    let mut rest = pattern;
+    while let Some(at) = rest.find('%') {
+        rest = &rest[at + 1..];
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if let Some(after) = rest.strip_prefix('%') {
+            rest = after;
+        } else if digits == 0 && rest.starts_with('s') {
+            plain += 1;
+        } else if rest[digits..].starts_with("$s") {
+            numbered = numbered.max(rest[..digits].parse().unwrap_or(0));
+        }
+    }
+    plain.max(numbered)
+}
+
 fn walk(
     tag: &Nbt,
     inherited: &Style,
@@ -353,6 +380,10 @@ fn walk(
                     _ => Vec::new(),
                 };
                 match lang.get(key) {
+                    // Too few arguments: the real client shows the pattern as it is.
+                    Some(pattern) if arguments_needed(pattern) > args.len() => {
+                        push_legacy(pattern, style, out);
+                    }
                     Some(pattern) => format_translation(pattern, &args, style, out),
                     None => {
                         push_legacy(key, style, out);
@@ -393,11 +424,22 @@ pub fn flatten(tag: &Nbt, lang: &HashMap<String, String>) -> Vec<FlatSpan> {
 /// Like `flatten`, with parts that set no colour taking `color`, as a
 /// component nested in a coloured parent does.
 pub fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) -> Vec<FlatSpan> {
+    flatten_marked(tag, lang, color, 0)
+}
+
+/// Like `flatten_in`, with parts that set no mark of their own also taking
+/// `marks`.
+pub fn flatten_marked(
+    tag: &Nbt,
+    lang: &HashMap<String, String>,
+    color: u32,
+    marks: u8,
+) -> Vec<FlatSpan> {
     let mut out = Vec::new();
     let base = Style {
         color,
         bold: false,
-        marks: 0,
+        marks,
         events: None,
     };
     walk(tag, &base, lang, 0, &mut out);
@@ -627,6 +669,7 @@ struct LinkPrompt {
 pub struct ClickOutcome {
     pub send: Option<Send>,
     pub open_url: Option<String>,
+    pub open_file: Option<PathBuf>,
 }
 
 struct HoverLayout {
@@ -652,7 +695,33 @@ struct Line {
 
 struct ActionBar {
     spans: Vec<FlatSpan>,
+    /// The same line as the Action bar mod's widget draws it.
+    widget: Vec<Span>,
     at: Instant,
+}
+
+impl ActionBar {
+    fn new(spans: Vec<FlatSpan>, at: Instant) -> Self {
+        let widget = spans
+            .iter()
+            .map(|span| Span {
+                text: span.text.clone(),
+                color: rgb(span.color),
+                format: Format {
+                    bold: span.bold,
+                    ..Format::default()
+                },
+            })
+            .collect();
+        Self { spans, widget, at }
+    }
+
+    fn alpha(&self, now: Instant) -> Option<f32> {
+        let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(self.at));
+        let alpha = (left.as_secs_f32() / ACTION_BAR_FADE.as_secs_f32()).min(1.0);
+        // Below 8/255 the real client skips the text.
+        (alpha * 255.0 > 8.0).then_some(alpha)
+    }
 }
 
 struct Completion {
@@ -864,6 +933,15 @@ impl ChatLook {
     }
 }
 
+/// The scrollbar's height and its gap above the chat's bottom, in chat pixels, for `shown` of
+/// `total` rows of `pitch` pixels scrolled `up` rows.
+fn scrollbar(total: usize, shown: usize, up: usize, pitch: usize) -> (f32, f32) {
+    let visible = shown * pitch;
+    let height = visible * visible / (total * pitch).max(1);
+    let lift = up * visible / total.max(1);
+    (height as f32, lift as f32)
+}
+
 /// A rectangle of the scaled chat, with its edges on whole screen pixels.
 fn scaled_rect(ui: &mut Ui, scale: f32, (x, y, w, h): (f32, f32, f32, f32), color: Color) {
     let pixels = ui.scale();
@@ -897,6 +975,10 @@ pub struct ChatOverlay {
     /// Where the pending row was drawn on the open chat, in screen units.
     queue_rect: Option<[f32; 4]>,
     lines: VecDeque<Line>,
+    /// How many rows the open chat is scrolled up from the newest, and whether rows arrived
+    /// while it was (the scrollbar then turns red).
+    scrolled: usize,
+    unseen: bool,
     action_bar: Option<ActionBar>,
     input: Option<InputState>,
     history: ChatHistory,
@@ -908,6 +990,8 @@ pub struct ChatOverlay {
     prompt: Option<LinkPrompt>,
     /// The line left in the box when the chat was closed with Escape.
     draft: String,
+    /// The Action bar mod draws the line, at the player's place.
+    action_bar_moved: bool,
 }
 
 impl ChatOverlay {
@@ -924,6 +1008,8 @@ impl ChatOverlay {
             queue_label: None,
             queue_rect: None,
             lines: VecDeque::new(),
+            scrolled: 0,
+            unseen: false,
             action_bar: None,
             input: None,
             history: ChatHistory::default(),
@@ -934,6 +1020,7 @@ impl ChatOverlay {
             hover_layout: None,
             prompt: None,
             draft: String::new(),
+            action_bar_moved: false,
         }
     }
 
@@ -1036,7 +1123,7 @@ impl ChatOverlay {
             return;
         }
         if action_bar {
-            self.action_bar = Some(ActionBar { spans, at: now });
+            self.action_bar = Some(ActionBar::new(spans, now));
         } else {
             self.push_now(spans, true, now);
         }
@@ -1055,6 +1142,33 @@ impl ChatOverlay {
             false,
             now,
         );
+    }
+
+    /// The line that says a screenshot was saved: the file name underlined, a click
+    /// opens the file.
+    pub fn screenshot_saved(&mut self, path: &Path, now: Instant) {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let name = name.to_string_lossy();
+        let template = self.lang.get("screenshot.success");
+        let template = template.map_or("Saved screenshot as %s", String::as_str);
+        let (before, after) = template.split_once("%s").unwrap_or((template, ""));
+        let events = Arc::new(SpanEvents {
+            click: Some(ClickEvent::OpenFile(path.to_path_buf())),
+            hover: None,
+        });
+        let plain = |text: &str| FlatSpan {
+            text: text.to_string(),
+            color: WHITE,
+            bold: false,
+            marks: 0,
+            events: None,
+        };
+        let mut link = plain(&name);
+        link.marks = MARK_UNDERLINE;
+        link.events = Some(events);
+        let mut spans = vec![plain(before), link, plain(after)];
+        spans.retain(|span| !span.text.is_empty());
+        self.push_now(spans, false, now);
     }
 
     pub fn player_chat(&mut self, chat: &PlayerChat, now: Instant) {
@@ -1139,10 +1253,23 @@ impl ChatOverlay {
         self.push_delayed(spans, None, true, now);
     }
 
+    pub fn set_action_bar_moved(&mut self, moved: bool) {
+        self.action_bar_moved = moved;
+    }
+
+    /// The action bar line still showing, for the Action bar mod's widget.
+    pub fn action_line(&self, now: Instant) -> Option<ActionLine<'_>> {
+        let bar = self.action_bar.as_ref()?;
+        Some(ActionLine {
+            spans: &bar.widget,
+            alpha: bar.alpha(now)?,
+        })
+    }
+
     pub fn set_action_bar(&mut self, text: &Nbt, now: Instant) {
         let spans = flatten(text, &self.lang);
         if !spans.is_empty() {
-            self.action_bar = Some(ActionBar { spans, at: now });
+            self.action_bar = Some(ActionBar::new(spans, now));
         }
     }
 
@@ -1239,6 +1366,23 @@ impl ChatOverlay {
         });
     }
 
+    /// Wheel notches on the open chat, up positive: seven rows a notch, one with Shift.
+    pub fn wheel(&mut self, notches: i32, shift: bool) {
+        let step = if shift { 1 } else { SCROLL_ROWS };
+        self.scroll_rows(notches.signum() * step);
+    }
+
+    fn scroll_rows(&mut self, rows: i32) {
+        if self.input.is_none() {
+            return;
+        }
+        let most = self.lines.len().saturating_sub(self.look.lines_open);
+        self.scrolled = self.scrolled.saturating_add_signed(rows as isize).min(most);
+        if self.scrolled == 0 {
+            self.unseen = false;
+        }
+    }
+
     pub fn key(
         &mut self,
         code: KeyCode,
@@ -1258,6 +1402,7 @@ impl ChatOverlay {
         }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
+        let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat => {
                 outcome.closed = true;
@@ -1275,6 +1420,10 @@ impl ChatOverlay {
                     input,
                     shift,
                 );
+            }
+            KeyCode::PageUp | KeyCode::PageDown => {
+                let page = self.look.lines_open.saturating_sub(1) as i32;
+                paged = if code == KeyCode::PageUp { page } else { -page };
             }
             KeyCode::ArrowUp if !repeat => {
                 input.completion = None;
@@ -1314,7 +1463,10 @@ impl ChatOverlay {
             };
             self.input = None;
             self.hover = None;
+            self.scrolled = 0;
+            self.unseen = false;
         }
+        self.scroll_rows(paged);
         outcome
     }
 
@@ -1370,6 +1522,7 @@ impl ChatOverlay {
             Some(ClickEvent::OpenUrl(url)) => {
                 log::warn!("refusing to open {}", mako_auth::redact(url));
             }
+            Some(ClickEvent::OpenFile(path)) => outcome.open_file = Some(path.clone()),
             Some(ClickEvent::ChangePage(_)) | None => {}
         }
         outcome
@@ -1386,11 +1539,19 @@ impl ChatOverlay {
                     at: message.at,
                     server: message.server,
                 });
+                // A scrolled view stays on the same text.
+                if self.scrolled > 0 {
+                    self.scrolled += 1;
+                    self.unseen = true;
+                }
             }
         }
         while self.lines.len() > MAX_LINES {
             self.lines.pop_front();
         }
+        self.scrolled = self
+            .scrolled
+            .min(self.lines.len().saturating_sub(self.look.lines_open));
     }
 
     fn fade_alpha(at: Instant, open: bool, now: Instant) -> Option<f32> {
@@ -1470,9 +1631,10 @@ impl ChatOverlay {
         // Real frames (oracle `chat_default`, `chat_scale`, `chat_size`): the row backgrounds end
         // 12 chat pixels past the chat width, whatever the text size.
         let chat_width = (look.width / scale).floor() + BACKGROUND_EXTRA;
+        let skip = if open { self.scrolled } else { 0 };
         // The backgrounds are placed on whole screen pixels before the text is scaled: a scaled soft
         // edge would leave seams between the rows.
-        for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
+        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
@@ -1491,8 +1653,23 @@ impl ChatOverlay {
             let area = (QUEUE_LEFT, bottom, (look.width / scale).floor() + 6.0, LINE);
             scaled_rect(ui, scale, area, rgba(0x000000, look.background_alpha));
         }
+        if open && limit > 0 && self.lines.len() > limit {
+            let (total, shown) = (self.lines.len(), limit);
+            let (height, lift) = scrollbar(total, shown, self.scrolled, look.line_height as usize);
+            let x = (look.width / scale).ceil() + SCROLLBAR_LEFT;
+            let y = bottom - lift - height;
+            let colour = if self.unseen { 0xcc3333 } else { 0x3333aa };
+            scaled_rect(
+                ui,
+                scale,
+                (x, y, 1.0, height),
+                rgba(colour, SCROLLBAR_ALPHA),
+            );
+            let right = (x + 1.0, y, 1.0, height);
+            scaled_rect(ui, scale, right, rgba(0xcccccc, SCROLLBAR_ALPHA));
+        }
         let first_vertex = ui.vertex_count();
-        for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
+        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
@@ -1530,13 +1707,9 @@ impl ChatOverlay {
             ui.scale_since(first_vertex, (-centre, centre), (scale, scale));
         }
         self.hover = hovered;
-        let bar_alpha = self.action_bar.as_ref().map_or(0.0, |bar| {
-            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
-            (left.as_secs_f32() / ACTION_BAR_FADE.as_secs_f32()).min(1.0)
-        });
-        // Below 8/255 the real client skips the text.
         if let Some(bar) = &self.action_bar
-            && bar_alpha * 255.0 > 8.0
+            && !self.action_bar_moved
+            && let Some(bar_alpha) = bar.alpha(now)
         {
             let total = spans_width(ui, &bar.spans);
             let mut pen = ((width - total) / 2.0).max(0.0);
@@ -1624,10 +1797,22 @@ impl ChatOverlay {
         self.draw_overlays(ui, cursor);
     }
 
+    /// The item under the mouse in the chat: the caller draws its tooltip, which needs the
+    /// registries and the item list.
+    pub fn hovered_item(&self) -> Option<Arc<SpanEvents>> {
+        self.hover.clone().filter(|events| {
+            events
+                .hover
+                .as_ref()
+                .is_some_and(|hover| hover.item.is_some())
+        })
+    }
+
     fn draw_overlays(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
         let (width, height) = ui.size();
         if let Some(events) = self.hover.clone()
             && let Some(hover) = &events.hover
+            && hover.item.is_none()
         {
             let max = (width / 2.0).max(HOVER_MIN_WIDTH);
             let stale = !matches!(
@@ -1737,95 +1922,69 @@ fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
         && point.1 < rect[1] + rect[3]
 }
 
+/// The tooltip box and its text, the same for every tooltip of the game: lines 10 apart with
+/// 2 more under the first, at the cursor plus (12, -12), on a box 4 wider than the text on
+/// every side (measured on the real client's item, offer, tab and map tooltips, runs
+/// 50515828661, 50489123115 and 50498370824).
 pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
-    draw_tooltip_spaced(ui, lines, cursor, LINE, 0.0);
-}
-
-/// The real client's one line widget tooltip (the advancement tab titles): the real-style frame of the
-/// enchanting offer tooltip, 8 px wider than its text and 15 px tall, at the cursor plus (8, -16) GUI px
-/// (measured on `81_adv_tabs_click-tabhover`, run 50498370824).
-pub fn draw_tooltip_title(ui: &mut Ui, line: &[FlatSpan], cursor: (f32, f32)) {
-    let (screen_w, screen_h) = ui.size();
-    let w = spans_width(ui, line) + 2.0 * TOOLTIP_PAD;
-    let h = LINE + 6.0;
-    let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
-    if x + w > screen_w {
-        x = cursor.0 - 12.0 - w;
+    if lines.is_empty() {
+        return;
     }
-    let x = x.max(2.0);
-    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
-        .min(screen_h - h - 2.0)
-        .max(2.0);
-    ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
-    let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
-    ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
-    ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
-    ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-    ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-    let mut pen = x + TOOLTIP_PAD;
-    for piece in line {
-        pen += ChatOverlay::draw_piece(ui, pen, y + TOOLTIP_PAD, piece, 1.0);
-    }
-}
-
-/// `draw_tooltip` with its own line pitch and an extra gap after the first line (the real
-/// client's enchanting offer tooltip: pitch 10 and a 2 pixel gap, boxes of 38 and 48 pixels for
-/// three and four lines, measured in run 50489123115).
-pub fn draw_tooltip_spaced(
-    ui: &mut Ui,
-    lines: &[Vec<FlatSpan>],
-    cursor: (f32, f32),
-    pitch: f32,
-    gap: f32,
-) {
-    let (screen_w, screen_h) = ui.size();
     let widest = lines
         .iter()
         .map(|line| spans_width(ui, line))
         .fold(0.0f32, f32::max);
-    let w = widest + 2.0 * TOOLTIP_PAD;
-    let gap = if lines.len() > 1 { gap } else { 0.0 };
-    let h = lines.len() as f32 * pitch + 2.0 * TOOLTIP_PAD - 1.0 + (gap - 1.0).max(0.0);
-    // Vanilla puts the text at the cursor plus (12, -12); the padding sits around it.
-    let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
-    if x + w > screen_w {
-        x = cursor.0 - 12.0 - w;
-    }
-    let x = x.max(2.0);
-    // The tooltip sits at the pointer plus (12, -12) (real hover frames of 12 hotbar and
-    // inventory slots, run 50515828661: left and top edges equal, no extra lift). A tall framed tooltip ends one
-    // pixel above the bottom edge (real frames of a tall potion tooltip, run 50515828661).
-    let bottom = if gap > 0.0 { 1.0 } else { 2.0 };
-    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
-        .min(screen_h - h - bottom)
-        .max(2.0);
-    if gap > 0.0 {
-        // The real frame: the background alone, and a one pixel purple outline fading from
-        // 80,0,255 to 40,0,127 (31 % opaque) one pixel inside its edge.
-        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
-        let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
-        ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
-        ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
-        ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-        ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-    } else {
-        ui.rect(
-            x - 1.0,
-            y - 1.0,
-            w + 2.0,
-            h + 2.0,
-            rgba(0x2a0a5e, 0.95),
-            0.0,
-        );
-        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
-    }
+    let (x, y, w, h) = tooltip_rect(widest, lines.len(), cursor, ui.size());
+    draw_tooltip_box(ui, x, y, w, h);
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;
-        let line_y = y + TOOLTIP_PAD + row as f32 * pitch + if row > 0 { gap } else { 0.0 };
+        let gap = if row > 0 { TOOLTIP_TITLE_GAP } else { 0.0 };
+        let line_y = y + TOOLTIP_PAD + row as f32 * TOOLTIP_PITCH + gap;
         for piece in line {
             pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
         }
     }
+}
+
+/// Where the box goes: left of the cursor when the text would leave the screen on the right,
+/// and no lower than 3 above the bottom edge.
+fn tooltip_rect(
+    text_width: f32,
+    lines: usize,
+    cursor: (f32, f32),
+    screen: (f32, f32),
+) -> (f32, f32, f32, f32) {
+    // One line takes its glyph height alone; more take the pitch each, the gap included.
+    let text_height = if lines == 1 {
+        TOOLTIP_PITCH - TOOLTIP_TITLE_GAP
+    } else {
+        lines as f32 * TOOLTIP_PITCH
+    };
+    let mut x = cursor.0 + 12.0;
+    if x + text_width > screen.0 {
+        x = (x - 24.0 - text_width).max(4.0);
+    }
+    let y = (cursor.1 - 12.0).min(screen.1 - text_height - 3.0);
+    (
+        x - TOOLTIP_PAD,
+        y - TOOLTIP_PAD,
+        text_width + 2.0 * TOOLTIP_PAD,
+        text_height + 2.0 * TOOLTIP_PAD,
+    )
+}
+
+/// The dark box with its corner pixels cut away and, one pixel inside it, the purple outline
+/// fading from 80,0,255 to 40,0,127 (31 % opaque).
+fn draw_tooltip_box(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32) {
+    let back = rgba(0x100010, 0.94);
+    ui.rect(x + 1.0, y, w - 2.0, 1.0, back, 0.0);
+    ui.rect(x, y + 1.0, w, h - 2.0, back, 0.0);
+    ui.rect(x + 1.0, y + h - 1.0, w - 2.0, 1.0, back, 0.0);
+    let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
+    ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
+    ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
+    ui.gradient_rect((x + 1.0, y + 2.0, 1.0, h - 4.0), (from, to), 0.0);
+    ui.gradient_rect((x + w - 2.0, y + 2.0, 1.0, h - 4.0), (from, to), 0.0);
 }
 
 fn with_alpha(color: Color, alpha: f32) -> Color {
@@ -2014,6 +2173,26 @@ mod tests {
 
     fn text(s: &str) -> Nbt {
         Nbt::String(s.into())
+    }
+
+    #[test]
+    fn a_saved_screenshot_is_an_underlined_link_to_the_file() {
+        let mut overlay = ChatOverlay::new(lang());
+        let path = Path::new("/tmp/shots/2026-01-01_10.00.00.png");
+        overlay.screenshot_saved(path, Instant::now());
+        let spans = &overlay.messages.back().unwrap().spans;
+        assert_eq!(spans[0].text, "Saved screenshot as ");
+        assert_eq!(spans[1].text, "2026-01-01_10.00.00.png");
+        assert_eq!(spans[1].marks, MARK_UNDERLINE);
+        let click = spans[1].events.as_ref().unwrap().click.clone();
+        assert_eq!(click, Some(ClickEvent::OpenFile(path.to_path_buf())));
+    }
+
+    #[test]
+    fn a_translation_short_of_arguments_shows_its_pattern() {
+        assert_eq!(arguments_needed("%s: %s"), 2);
+        assert_eq!(arguments_needed("%2$s and %1$s, 100%%"), 2);
+        assert_eq!(arguments_needed("100%% sure"), 0);
     }
 
     #[test]
@@ -2375,6 +2554,20 @@ mod tests {
     }
 
     #[test]
+    fn the_action_bar_mod_takes_the_line_from_the_chat() {
+        let now = Instant::now();
+        let mut overlay = open_overlay();
+        overlay.system(
+            &compound(vec![("text", text("hi")), ("color", text("red"))]),
+            true,
+            now,
+        );
+        let line = overlay.action_line(now).unwrap();
+        assert_eq!((line.spans[0].text.as_str(), line.alpha), ("hi", 1.0));
+        assert!(overlay.action_line(now + ACTION_BAR_SHOW).is_none());
+    }
+
+    #[test]
     fn messages_fade_after_ten_seconds_unless_open() {
         let now = Instant::now();
         assert_eq!(ChatOverlay::fade_alpha(now, false, now), Some(1.0));
@@ -2408,6 +2601,34 @@ mod tests {
     fn draw(overlay: &mut ChatOverlay, ui: &mut Ui, now: Instant) {
         ui.begin(1280, 720, 3.0);
         overlay.draw(ui, now, (-1.0, -1.0));
+    }
+
+    #[test]
+    fn a_scrolled_chat_keeps_its_place_when_a_line_arrives() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        for i in 0..50 {
+            overlay.system(&text(&format!("m{i}")), false, now);
+        }
+        let mut ui = Ui::new();
+        overlay.open("", now);
+        draw(&mut overlay, &mut ui, now);
+        overlay.wheel(1, false);
+        overlay.wheel(3, true);
+        assert_eq!((overlay.scrolled, overlay.unseen), (8, false));
+        overlay.system(&text("new"), false, now);
+        draw(&mut overlay, &mut ui, now);
+        assert_eq!((overlay.scrolled, overlay.unseen), (9, true));
+        overlay.wheel(-1, false);
+        overlay.wheel(-1, false);
+        assert_eq!((overlay.scrolled, overlay.unseen), (0, false));
+        // 51 rows, 20 shown.
+        for _ in 0..9 {
+            overlay.wheel(1, false);
+        }
+        assert_eq!(overlay.scrolled, 31);
+        assert_eq!(scrollbar(100, 20, 0, 9), (36.0, 0.0));
+        assert_eq!(scrollbar(100, 20, 80, 9), (36.0, 144.0));
     }
 
     #[test]
@@ -3131,5 +3352,23 @@ mod tests {
         order.reset(1);
         assert!(order.accept(1, 0));
         assert!(!ChatOrder::default().accept(9, 5));
+    }
+
+    #[test]
+    fn tooltip_boxes_match_the_real_client() {
+        let screen = (427.0, 240.0);
+        let cursor = (213.0, 120.0);
+        // One line, as over an item: 16 high around text at the cursor plus (12, -12).
+        assert_eq!(
+            tooltip_rect(52.0, 1, cursor, screen),
+            (221.0, 104.0, 60.0, 16.0)
+        );
+        // Three and four lines: the enchanting offers' 38 and 48.
+        assert_eq!(tooltip_rect(52.0, 3, cursor, screen).3, 38.0);
+        assert_eq!(tooltip_rect(52.0, 4, cursor, screen).3, 48.0);
+        // No room on the right: left of the cursor.
+        assert_eq!(tooltip_rect(100.0, 1, (400.0, 120.0), screen).0, 284.0);
+        // Never below 3 from the bottom.
+        assert_eq!(tooltip_rect(52.0, 4, (100.0, 235.0), screen).1, 193.0);
     }
 }

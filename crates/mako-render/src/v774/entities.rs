@@ -54,6 +54,9 @@ fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
 
+/// The vertex alpha of a solid layer: its texture's alpha is ignored.
+pub const SOLID_ALPHA: f32 = 2.0;
+
 /// How far a hurt entity's texture is mixed toward the hit colour (measured on the real client:
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
 pub const HURT_MIX: f32 = 0.3;
@@ -292,6 +295,16 @@ impl EntityMeshV774 {
         }
     }
 
+    /// A ground shadow: black, and drawn however faint it is (the other draws drop pixels
+    /// under a tenth).
+    pub fn push_shadow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let first = self.translucent_vertices.len();
+        self.push_glow(quads, slot, tex_size, alpha);
+        for vertex in &mut self.translucent_vertices[first..] {
+            vertex.color[..3].fill(0.0);
+        }
+    }
+
     #[cfg(test)]
     pub fn vertices(&self) -> &[EntityVertex] {
         &self.vertices
@@ -496,7 +509,12 @@ impl EntitiesV774 {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
                     depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    // The glint lies only where its model left depth, not on clear texels.
+                    depth_compare: Some(if fragment == "fs_glint" {
+                        wgpu::CompareFunction::Equal
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),

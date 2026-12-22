@@ -107,10 +107,9 @@ impl MountKind {
             .unwrap_or(entity_type);
         // The real client keeps these as floats, so the rider's height has their rounding.
         let (up, forward) = match (self, name) {
-            (Self::Horse, "zombie_horse") => (1.46875f32, -0.7),
             (Self::Horse, "donkey") => (1.1125f32, 0.0),
             (Self::Horse, "mule") => (1.2125, 0.0),
-            (Self::Horse, "skeleton_horse") => (1.31875, 0.0),
+            (Self::Horse, "skeleton_horse" | "zombie_horse") => (1.31875, 0.0),
             (Self::HappyGhast, _) => (4.0, 1.7),
             (Self::Nautilus, _) => (1.1375, 0.0),
             (Self::Horse, _) => (1.44375, 0.0),
@@ -145,8 +144,58 @@ pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f64, f
 /// The seat of a sitting camel, as the recordings have it.
 const CAMEL_SITTING_SEAT: f32 = 0.770_000_1;
 
-/// Ticks a horse stands after its rider's jump.
-const REAR_TICKS: u32 = 19;
+/// The server's flag for a horse standing on its hind legs, in entity data index 17.
+pub const HORSE_STANDING: u8 = 0x20;
+/// The tick after the rider's jump on which the client takes the stand back.
+const REAR_TICKS: u32 = 20;
+
+/// A horse standing on its hind legs, which lifts the rider's seat and moves it back
+/// (`skeleton_horse_ride`, `zombie_horse_ride`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rear {
+    standing: bool,
+    /// Ticks since the rider's own jump stood the horse up.
+    since_jump: Option<u32>,
+    amount: f32,
+    /// What the seat shows: the amount of the tick before.
+    shown: f32,
+}
+
+impl Rear {
+    /// The server changed the standing flag.
+    pub fn set(&mut self, standing: bool) {
+        self.standing = standing;
+    }
+
+    /// The rider let a jump go.
+    pub fn jump(&mut self) {
+        self.standing = true;
+        self.since_jump = Some(0);
+    }
+
+    pub fn tick(&mut self) {
+        if let Some(ticks) = &mut self.since_jump {
+            *ticks += 1;
+            if *ticks >= REAR_TICKS {
+                self.standing = false;
+                self.since_jump = None;
+            }
+        }
+        self.shown = self.amount;
+        let s = self.amount;
+        self.amount = if self.standing {
+            (s + (1.0 - s) * 0.4 + 0.05).min(1.0)
+        } else {
+            (s + (0.8 * s * s * s - s) * 0.6 - 0.05).max(0.0)
+        };
+    }
+
+    /// How far the seat is lifted and moved back.
+    pub fn seat(&self) -> (f64, f64) {
+        let s = f64::from(self.shown);
+        (0.15 * s, -0.7 * s)
+    }
+}
 
 /// Ticks a camel takes to stand up and to sit down.
 pub const CAMEL_STAND_TICKS: u32 = 52;
@@ -265,9 +314,7 @@ pub struct Mount {
     /// on the ground.
     pending_jump: f32,
     jumping: bool,
-    /// Ticks a horse still stands up after its rider's jump, and how far up it is.
-    rear_ticks: u32,
-    rear: f32,
+    pub rear: Rear,
     /// Ticks until the camel can dash again.
     pub dash_cooldown: u32,
     /// The rider sprints: a camel runs.
@@ -305,8 +352,7 @@ impl Mount {
             stats,
             pending_jump: 0.0,
             jumping: false,
-            rear_ticks: 0,
-            rear: 0.0,
+            rear: Rear::default(),
             dash_cooldown: 0,
             sprinting: false,
             posture: None,
@@ -353,6 +399,9 @@ impl Mount {
 
     /// The rider let go of a charged jump (`power` is the percentage sent to the server).
     pub fn rider_jumped(&mut self, power: i32) {
+        if self.kind == MountKind::Horse {
+            self.rear.jump();
+        }
         let power = power.max(0);
         self.pending_jump = if power >= 90 {
             1.0
@@ -428,7 +477,7 @@ impl Mount {
     /// One tick. `yaw` and `pitch` are the rider's look; the mount turns to it at once and
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
-        self.animate_rear();
+        self.rear.tick();
         // A rider who presses forward gets a sitting camel up without waiting for the server.
         if let Some(posture) = &mut self.posture
             && posture.sitting
@@ -580,24 +629,6 @@ impl Mount {
         self.velocity = self.velocity.map(|part| part * drag);
     }
 
-    /// The stand a horse makes when its rider jumps, which lifts the seat and moves it back
-    /// (`skeleton_horse_ride`).
-    fn animate_rear(&mut self) {
-        let s = self.rear;
-        self.rear = if self.rear_ticks > 0 {
-            self.rear_ticks -= 1;
-            (s + (1.0 - s) * 0.4 + 0.05).min(1.0)
-        } else {
-            (s + (0.8 * s * s * s - s) * 0.6 - 0.05).max(0.0)
-        };
-    }
-
-    /// How far the rider's seat is lifted and moved back by the horse standing up.
-    pub fn rear_seat(&self) -> (f64, f64) {
-        let s = f64::from(self.rear);
-        (0.15 * s, -0.7 * s)
-    }
-
     /// A nautilus dashes where the rider looks, in or out of the water.
     fn dash(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
         let scale = self.pending_jump;
@@ -644,7 +675,6 @@ impl Mount {
             _ => {
                 self.velocity[1] = f64::from(jump * scale * jump_factor);
                 self.jumping = true;
-                self.rear_ticks = REAR_TICKS;
                 if forward > 0.0 {
                     let rad = self.yaw * DEG_TO_RAD;
                     self.velocity[0] += f64::from(-JUMP_PUSH * sin(rad) * scale);

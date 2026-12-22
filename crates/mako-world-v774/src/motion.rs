@@ -30,6 +30,22 @@ const MOVING_SQ: f64 = 0.0025;
 /// The pose entity data index and the swimming pose id.
 const POSE_INDEX: u8 = 6;
 const POSE_SWIMMING: i32 = 3;
+const POSE_FALL_FLYING: i32 = 1;
+/// The shared flags entry and its gliding bit.
+const FLAGS_INDEX: u8 = 0;
+const FLAG_GLIDING: u8 = 0x80;
+/// The part of the way the elytra wings move toward their spread in a tick.
+const WING_EASE: f32 = 0.3;
+
+/// The spread of a glider's wings for the step of one tick: full in level and rising flight,
+/// folding as it dives (`1.21.11-model-pose/own_glide.json`).
+fn wing_spread(step: [f64; 3]) -> f32 {
+    let length = step.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if length <= 1e-6 || step[1] >= 0.0 {
+        return 1.0;
+    }
+    (1.0 - (-step[1] / length).powf(1.5)) as f32
+}
 /// How far the swim lean moves each tick (toward 1 while swimming, toward 0 otherwise).
 pub const SWIM_LEAN_STEP: f32 = 0.09;
 
@@ -83,6 +99,12 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
     from + wrap_degrees(to - from) * t
 }
 
+/// The share of the way the cape's point closes a tick (fitted on real frames of mannequins moved
+/// at 0.1, 0.2 and 0.4 blocks a tick, `1.21.11-shots-cape`).
+const CAPE_FOLLOW: f64 = 0.16;
+/// Past this the cape's point jumps to the entity.
+const CAPE_SNAP: f64 = 10.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntityPose {
     pub position: [f64; 3],
@@ -98,6 +120,15 @@ pub struct EntityPose {
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
+    /// Ticks since the shared flags began to say the entity glides, plus the partial tick;
+    /// `None` when they do not.
+    pub gliding: Option<f32>,
+    /// The step of the last tick, blocks.
+    pub velocity: [f32; 3],
+    /// How far the elytra wings are spread, 0 (folded) to 1.
+    pub wing_spread: f32,
+    /// How far the entity is ahead of the point its cape hangs toward, in blocks.
+    pub cape_lag: [f32; 3],
 }
 
 /// The tick values behind a pose, with the previous tick's: the entity's own rotation, head and body
@@ -847,6 +878,13 @@ pub struct Motion {
     age: u32,
     swim: f32,
     prev_swim: f32,
+    gliding: Option<u32>,
+    wing_spread: f32,
+    prev_wing_spread: f32,
+    /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
+    cape_chase: [f64; 3],
+    prev_cape_lag: [f64; 3],
+    cape_lag: [f64; 3],
     seat: Option<Seat>,
     rider: u8,
     rider_drop: f64,
@@ -912,6 +950,12 @@ impl Motion {
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
+            gliding: None,
+            wing_spread: 0.0,
+            prev_wing_spread: 0.0,
+            cape_chase: entity.position,
+            prev_cape_lag: [0.0; 3],
+            cape_lag: [0.0; 3],
             seat: None,
             rider: 0,
             rider_drop: 0.0,
@@ -1074,11 +1118,18 @@ impl Motion {
         self.prev_limb_amount = self.limb_amount;
         self.prev_swing = self.swing;
         self.prev_swim = self.swim;
-        // The lean follows the pose in entity data (index 6) only, never the flags byte.
-        let swimming = matches!(
-            entity.metadata.get(&POSE_INDEX),
-            Some(EntityDataValue::Pose(POSE_SWIMMING))
+        let flying = matches!(
+            entity.metadata.get(&FLAGS_INDEX),
+            Some(EntityDataValue::Byte(flags)) if *flags as u8 & FLAG_GLIDING != 0
         );
+        self.gliding = flying.then(|| self.gliding.map_or(0, |ticks| ticks.saturating_add(1)));
+        // The swim stroke follows the pose: swimming, or the gliding pose without the gliding
+        // flag (a mannequin posed by a command).
+        let swimming = match entity.metadata.get(&POSE_INDEX) {
+            Some(EntityDataValue::Pose(POSE_SWIMMING)) => true,
+            Some(EntityDataValue::Pose(POSE_FALL_FLYING)) => !flying,
+            _ => false,
+        };
         self.swim = if swimming {
             (self.swim + SWIM_LEAN_STEP).min(1.0)
         } else {
@@ -1152,6 +1203,14 @@ impl Motion {
         self.prev_pitch = nearest_turn(self.prev_pitch, self.pitch);
         self.prev_head_yaw = nearest_turn(self.prev_head_yaw, self.head_yaw);
         self.prev_body_yaw = nearest_turn(self.prev_body_yaw, self.body_yaw);
+
+        self.prev_wing_spread = self.wing_spread;
+        let spread = if self.gliding.is_some() {
+            wing_spread(std::array::from_fn(|i| self.pos[i] - self.prev_pos[i]))
+        } else {
+            0.0
+        };
+        self.wing_spread += (spread - self.wing_spread) * WING_EASE;
 
         let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
@@ -1266,6 +1325,22 @@ impl Motion {
         self.death_time
     }
 
+    fn follow_cape(&mut self) {
+        self.prev_cape_lag = self.cape_lag;
+        for ((chase, lag), pos) in self
+            .cape_chase
+            .iter_mut()
+            .zip(&mut self.cape_lag)
+            .zip(self.pos)
+        {
+            if (pos - *chase).abs() > CAPE_SNAP {
+                *chase = pos;
+            }
+            *chase += (pos - *chase) * CAPE_FOLLOW;
+            *lag = pos - *chase;
+        }
+    }
+
     pub fn sample(&self, t: f32) -> EntityPose {
         let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
         let body_yaw = lerp_angle(self.prev_body_yaw, self.body_yaw, t);
@@ -1292,6 +1367,10 @@ impl Motion {
             swing_off_hand: self.swing_off_hand,
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
+            gliding: self.gliding.map(|ticks| ticks as f32 + t),
+            velocity: std::array::from_fn(|i| (self.pos[i] - self.prev_pos[i]) as f32),
+            wing_spread: self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
+            cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
 }
@@ -1361,6 +1440,9 @@ impl Motions {
                 }
             }
             self.seat_riders(entities);
+            for motion in self.motions.values_mut() {
+                motion.follow_cape();
+            }
         }
     }
 
@@ -1587,6 +1669,27 @@ mod tests {
         assert!(pose.body_yaw.abs() < 1e-4, "{pose:?}");
         advance_ticks(&mut motions, &store, 40);
         assert!(motions.get(7).unwrap().sample(1.0).limb_amount < 0.01);
+    }
+
+    #[test]
+    fn the_gliding_pose_swims_only_without_the_gliding_flag() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+        let data = &mut store.get_mut(7).unwrap().metadata;
+        data.insert(POSE_INDEX, EntityDataValue::Pose(POSE_FALL_FLYING));
+        let mut motions = Motions::default();
+        motions.track(&store);
+        advance_ticks(&mut motions, &store, 20);
+        let pose = motions.get(7).unwrap().sample(1.0);
+        assert_eq!((pose.gliding, pose.swim), (None, 1.0));
+        store
+            .get_mut(7)
+            .unwrap()
+            .metadata
+            .insert(FLAGS_INDEX, EntityDataValue::Byte(FLAG_GLIDING as i8));
+        advance_ticks(&mut motions, &store, 20);
+        let pose = motions.get(7).unwrap().sample(1.0);
+        assert_eq!((pose.gliding, pose.swim), (Some(20.0), 0.0));
     }
 
     #[test]

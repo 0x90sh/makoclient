@@ -13,7 +13,7 @@ use mako_integrated_server::{
     ChunkStore, GameMode, GameRules, PlayerData, SavedTiles, Saves, Terrain, now_ms, random_seed,
     read_player, read_tiles,
 };
-use mako_inventory::{Key, creative::KeyPress, items::armor_points, text_edit::EditKey};
+use mako_inventory::{Key, creative::KeyPress, items::armor_points};
 use mako_physics::{
     Aabb, ClickAction, ClickEnv, ClickInput, Clicker, Pick, adventure_outline, eye_medium,
     outline_box, pick,
@@ -96,7 +96,7 @@ use crate::lod_source::WorldSurface;
 use crate::map_view::{ITEM_FILLED_MAP, MapSlots};
 use crate::menu::{DisconnectKind, Menu, MenuEvent, PackMode, Page, config_dir, singleplayer_dir};
 use crate::mobs::{self, Mobs};
-use crate::mod_menu::{ModMenu, Viewport};
+use crate::mod_menu::{Handled, Held, ModMenu, Viewport};
 use crate::mods::{Mods, Potions, mods_path};
 use crate::needles::{NeedleView, Needles};
 use crate::net::{EntityEvent, NetSession, PlayerUpdate, Target, drop_packets, parse_uuid};
@@ -133,6 +133,7 @@ use crate::text::{LabelLayout, colored_glyphs, span_lines, spans_width};
 use crate::text_field;
 use crate::tile_view::TileView;
 use crate::ui_style::ChatStyle;
+use crate::v774_mod_menu::MenuInput;
 use crate::view::{Perspective, SelfModel, blocks_camera, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
@@ -1583,6 +1584,10 @@ impl App {
                 menu.set_direct_address(saved_address(&game_options.last_server));
                 if crate::safe_mode::active() {
                     menu.show_notice(&crate::safe_mode::NOTICE);
+                } else if options.benchmark.is_none()
+                    && let Some(notice) = crate::gpu_recovery::take_notice()
+                {
+                    menu.show_notice(notice);
                 }
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
@@ -1851,6 +1856,7 @@ impl App {
             (None, None) => bail!("no graphics backend is available"),
         };
         crate::startup::mark("graphics device opened");
+        crate::gpu_recovery::using(gpu.adapter_info().backend);
         let LoadedAssets {
             local_packs,
             assets,
@@ -5873,74 +5879,30 @@ impl App {
                 };
                 self.mod_menu.peakstone_capture(button, pressed)
             }
-            WindowEvent::MouseInput { state, button, .. } if self.mod_menu.capturing() => {
-                let code = crate::keybinds::input_code(None, Some(*button));
-                self.mod_menu
-                    .capture(code, *state == ElementState::Pressed, &mut self.mods)
-            }
-            WindowEvent::KeyboardInput { event, .. } if self.mod_menu.capturing() => {
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return true;
+            _ => {
+                let Some(input) = MenuInput::of(event) else {
+                    return matches!(event, WindowEvent::KeyboardInput { .. });
                 };
-                if event.repeat {
-                    return true;
-                }
-                let code = crate::keybinds::input_code(Some(code), None);
-                self.mod_menu
-                    .capture(code, event.state == ElementState::Pressed, &mut self.mods)
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                let (x, y) = (position.x as f32, position.y as f32);
-                self.mod_menu.cursor(x, y, view, &mut self.mods, &frame);
-                self.apply_mod_menu_options();
-                return true;
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button,
-                ..
-            } => self.mod_menu.press(*button, view, &mut self.mods, &frame),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button,
-                ..
-            } => {
-                self.mod_menu.release(*button, &mut self.mods);
-                self.apply_mod_menu_options();
-                return true;
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                self.mod_menu
-                    .scroll(*delta, self.shift, view, &mut self.mods, &frame);
-                return true;
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return true;
+                let held = Held {
+                    shift: self.shift,
+                    ctrl: self.ctrl,
                 };
-                if event.state != ElementState::Pressed
-                    || (event.repeat && code == KeyCode::ShiftRight)
-                {
-                    return true;
+                match self.mod_menu.handle(
+                    input,
+                    view,
+                    &mut self.mods,
+                    &frame,
+                    held,
+                    &mut self.clipboard,
+                ) {
+                    Handled::Done => return true,
+                    Handled::Changed => {
+                        self.apply_mod_menu_options();
+                        return true;
+                    }
+                    Handled::Outcome(outcome) => outcome,
                 }
-                if self.ctrl && code == KeyCode::KeyZ && self.mod_menu.undo(&mut self.mods) {
-                    return true;
-                }
-                let edit = match code {
-                    KeyCode::Backspace => Some(EditKey::Backspace),
-                    _ => text_field::edit_key(code, self.ctrl),
-                };
-                if let Some(edit) = edit
-                    && self
-                        .mod_menu
-                        .edit_search(edit, self.ctrl, self.shift, &mut self.clipboard)
-                {
-                    return true;
-                }
-                self.mod_menu
-                    .key(code, event.text.as_deref(), self.shift, &mut self.mods)
             }
-            _ => return false,
         };
         if outcome.click {
             self.sounds.ui_click();

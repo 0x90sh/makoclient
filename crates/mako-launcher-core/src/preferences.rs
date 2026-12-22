@@ -168,6 +168,15 @@ impl Preferences {
         Ok(())
     }
 
+    /// Counts how the game ended. A game that stopped because the Minecraft files are missing did not crash:
+    /// safe mode would not bring them back.
+    pub fn record_exit(&mut self, failed: bool, exit_code: Option<i32>) -> Recovery {
+        if exit_code == Some(mako_assets::MISSING_FILES_EXIT_CODE) {
+            return Recovery::default();
+        }
+        self.record_session(failed)
+    }
+
     pub fn record_session(&mut self, failed: bool) -> Recovery {
         if !failed {
             self.failed_sessions = 0;
@@ -457,6 +466,17 @@ mod tests {
             }
         );
         assert_eq!(preferences.enabled_mods, mods);
+    }
+
+    #[test]
+    fn missing_game_files_never_count_as_a_crash() {
+        let mut preferences = Preferences::default();
+        let missing = Some(mako_assets::MISSING_FILES_EXIT_CODE);
+        preferences.record_exit(true, Some(101));
+        assert_eq!(preferences.record_exit(true, missing), Recovery::default());
+        assert_eq!(preferences.record_exit(true, missing), Recovery::default());
+        assert!(!preferences.safe_mode);
+        assert!(preferences.record_exit(true, Some(101)).safe_mode);
     }
 
     #[test]

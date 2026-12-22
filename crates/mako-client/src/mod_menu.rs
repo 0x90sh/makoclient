@@ -28,6 +28,7 @@ use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
 use crate::widgets::{Field, Rect};
 
+mod input;
 mod locker;
 mod peakstone;
 mod profiles;
@@ -1111,8 +1112,12 @@ fn snap_axis(origin: f32, extent: f32, screen: f32, radius: f32) -> Option<(f32,
         .map(|(anchor, guide, _)| (anchor, guide))
 }
 
+pub use input::{Handled, Held};
+
 pub struct ModMenu {
     open: bool,
+    /// The mods the running game has; `None` is every mod and every page.
+    only: Option<fn(&str) -> bool>,
     themes_only: bool,
     locker_only: bool,
     locker_from_editor: bool,
@@ -2305,6 +2310,7 @@ impl ModMenu {
     pub fn new() -> Self {
         Self {
             open: false,
+            only: None,
             themes_only: false,
             locker_only: false,
             locker_from_editor: false,
@@ -2455,6 +2461,9 @@ impl ModMenu {
     }
 
     pub fn set_locker_tab(&mut self, tab: usize) {
+        if self.locker_tab != tab {
+            self.locker_yaw = locker::start_yaw(tab == 1);
+        }
         self.locker_tab = tab;
     }
 
@@ -2872,6 +2881,16 @@ impl ModMenu {
         self.open && mods.config.hud_editor.blur
     }
 
+    /// Offers only the mods `has` names, their settings and the HUD editor: no store,
+    /// locker, general settings, theme, profile or import pages.
+    pub fn limit_to(&mut self, has: fn(&str) -> bool) {
+        self.only = Some(has);
+    }
+
+    fn offers(&self, id: &str) -> bool {
+        self.only.is_none_or(|has| has(id))
+    }
+
     pub fn open(&mut self, page: Page) {
         self.open = true;
         self.themes_only = false;
@@ -3280,7 +3299,7 @@ impl ModMenu {
         self.editor_screen = view.gui_size();
         hud_mods::layout(
             &mods.config,
-            |id| mods.active(id),
+            |id| self.only.is_none_or(|has| has(id)) && mods.active(id),
             &editing,
             (self.editor_screen, view.gui()),
             &mut self.elements,
@@ -3311,10 +3330,9 @@ impl ModMenu {
     fn hub_blocks(&self, view: Viewport) -> bool {
         let menu = view.menu_scale();
         let size = (view.width as f32 / menu, view.height as f32 / menu);
-        let Some(&(button, _)) = editor_hub_buttons(size)
-            .iter()
-            .find(|(rect, _)| rect.contains(self.menu_point(view)))
-        else {
+        let Some(&(button, _)) = editor_hub_buttons(size).iter().find(|(rect, hit)| {
+            (self.only.is_none() || *hit == Hit::EditorMods) && rect.contains(self.menu_point(view))
+        }) else {
             return false;
         };
         let point = self.gui_point(view);
@@ -3950,7 +3968,7 @@ impl ModMenu {
             }
             Hit::PreviewReset => self.reset_store_preview(),
             Hit::LockerTab(n) => {
-                self.locker_tab = n;
+                self.set_locker_tab(n);
                 self.list_scroll.reset();
             }
             Hit::Hat(n) => {
@@ -4513,7 +4531,8 @@ impl ModMenu {
                 1.0,
             ),
         ] {
-            if (self.themes_only && hit != Hit::TabSettings)
+            if (self.only.is_some() && hit != Hit::TabMods)
+                || (self.themes_only && hit != Hit::TabSettings)
                 || (self.shop_frame() && !matches!(hit, Hit::TabLocker | Hit::TabStore))
                 || (!self.shop_frame() && hit == Hit::TabLocker)
             {
@@ -4918,7 +4937,7 @@ impl ModMenu {
                     let (filter, label, glyph) = FILTERS[i];
                     let count = BUILTIN
                         .iter()
-                        .filter(|info| matches(info, filter, "", mods))
+                        .filter(|info| self.offers(info.id) && matches(info, filter, "", mods))
                         .count();
                     (Hit::Filter(i), label, glyph, self.filter == i, Some(count))
                 }
@@ -5046,7 +5065,12 @@ impl ModMenu {
     }
 
     fn draw_mods(&mut self, ui: &mut Ui, body: Rect, mods: &Mods) {
-        let search = Rect::new(body.x, body.y, body.w - profiles::BAR_W - GAP, SEARCH_H);
+        let bar = if self.only.is_some() {
+            0.0
+        } else {
+            profiles::BAR_W + GAP
+        };
+        let search = Rect::new(body.x, body.y, body.w - bar, SEARCH_H);
         self.set_clip(ui, Some(search));
         self.draw_search(ui, search);
         self.set_clip(ui, None);
@@ -5056,7 +5080,9 @@ impl ModMenu {
             profiles::BAR_W,
             SEARCH_H,
         );
-        self.draw_profile_chip(ui, chip, mods);
+        if self.only.is_none() {
+            self.draw_profile_chip(ui, chip, mods);
+        }
 
         let chips_y = body.y + SEARCH_H + 5.0;
         let mut chip_x = body.x;
@@ -5081,7 +5107,7 @@ impl ModMenu {
         self.visible.clear();
         let filter = FILTERS[self.filter.min(FILTERS.len() - 1)].0;
         for (i, info) in BUILTIN.iter().enumerate() {
-            if matches(info, filter, &self.query, mods) {
+            if self.offers(info.id) && matches(info, filter, &self.query, mods) {
                 self.visible.push(i);
             }
         }
@@ -6722,7 +6748,9 @@ impl ModMenu {
         self.editor_hover = hovered;
         for &(id, rect, scale) in &self.elements {
             let active = hovered == Some(id);
+            ui.swap_mc_font();
             hud_mods::draw_scaled(ui, id, &mods.config, &editing, rect, scale);
+            ui.swap_mc_font();
             let edge = if active {
                 self.palette.accent
             } else {
@@ -6813,10 +6841,12 @@ impl ModMenu {
         self.push(main, Hit::EditorMods);
         let draw_shop: fn(&mut Ui, (f32, f32), f32, Color) = shop_icon;
         let [_, (shop, _), (locker, _)] = editor_hub_buttons((w, h));
-        for (hit, side, draw) in [
+        let sides = [
             (Hit::Shop, shop, draw_shop),
             (Hit::Locker, locker, cosmetics_icon),
-        ] {
+        ];
+        let sides: &[_] = if self.only.is_some() { &[] } else { &sides };
+        for &(hit, side, draw) in sides {
             let hovered = self.is_hovered(hit);
             if hovered {
                 ui.rect(side.x, side.y, side.w, side.h, glass(0.42), round);
@@ -6954,7 +6984,9 @@ fn preview(ui: &mut Ui, well: Rect, info: &ModInfo, mods: &Mods, frame: &HudFram
     };
     if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
         fitted(ui, well, size, 2.5, |ui, origin| {
+            ui.swap_mc_font();
             hud_mods::paint(ui, info.id, &mods.config, &sample, origin, size);
+            ui.swap_mc_font();
         });
     } else if let Some(size) = mod_preview::size(info.id) {
         fitted(ui, well, size, 4.0, |ui, origin| {
@@ -7203,6 +7235,100 @@ mod tests {
         assert_eq!(menu.pressed, Some(hit));
         menu.release(MouseButton::Left, &mut mods);
         assert_eq!(menu.pressed, None);
+    }
+
+    #[test]
+    fn a_screen_from_the_server_closes_the_1_21_11_menu_saved_and_lets_go_of_the_keys() {
+        use crate::v774_controls::Controls;
+        use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost, yield_to_screen};
+        use crate::v774_mod_menu_host::Host;
+
+        let fixture = Fixture::new();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("mods.json");
+        let mut mods = Mods::new(ModConfig::default(), Some(path.clone()));
+        mods.config.set_enabled(mako_mods::FPS, true);
+        let mut controls = Controls::new(&GameOptions::default());
+        let forward = GameOptions::default()
+            .keys
+            .get(crate::keybinds::Action::Forward);
+        controls.bind_changed(forward, true, false, Instant::now());
+        assert!(controls.input().forward);
+
+        let mut host = Host::new();
+        let screen = MenuScreen {
+            width: VIEW.width,
+            height: VIEW.height,
+            gui_scale: VIEW.gui_scale as f32,
+        };
+        host.open(screen);
+        let mut ui = Ui::new();
+        ui.begin(screen.width, screen.height, screen.gui_scale);
+        host.draw(&mut ui, screen, &mods, &fixture.frame());
+        let (_, rect, _) = *host
+            .menu
+            .elements
+            .iter()
+            .find(|(id, ..)| *id == mako_mods::FPS)
+            .expect("the FPS widget");
+        let g = screen.gui_scale;
+        let at = |dx: f32, dy: f32| MenuInput::Cursor {
+            x: (rect.x + rect.w / 2.0 + dx) * g,
+            y: (rect.y + rect.h / 2.0 + dy) * g,
+        };
+        let press = MenuInput::Button {
+            button: MouseButton::Left,
+            pressed: true,
+        };
+        for input in [at(0.0, 0.0), press, at(60.0, 40.0)] {
+            host.input(input, screen, false, false, &mut mods, &fixture.frame());
+        }
+
+        // The button is still down when the server's screen arrives.
+        assert!(yield_to_screen(&mut host, &mods, &mut controls));
+        assert!(!host.is_open());
+        assert!(!controls.input().forward);
+        let saved = ModConfig::load(&path).expect("mods.json");
+        assert!(saved.enabled(mako_mods::FPS));
+        assert!(saved.placement(mako_mods::FPS).is_some());
+        assert!(!yield_to_screen(&mut host, &mods, &mut controls));
+    }
+
+    #[test]
+    fn a_limited_menu_offers_only_its_mods_and_no_other_pages() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut config_on = |id| mods.config.set_enabled(id, true);
+        config_on(mako_mods::FPS);
+        config_on(mako_mods::CUSTOM_CROSSHAIR);
+        let mut menu = ModMenu::new();
+        menu.limit_to(crate::v774_mod_menu::has);
+        menu.open(Page::HudEditor);
+        draw(&mut menu, &mods, &fixture);
+        let has = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        assert!(has(&menu, Hit::EditorMods));
+        assert!(!has(&menu, Hit::Shop) && !has(&menu, Hit::Locker));
+        assert!(menu.elements.iter().any(|(id, ..)| *id == mako_mods::FPS));
+        click(&mut menu, &mut mods, &fixture, Hit::EditorMods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(has(&menu, Hit::TabMods));
+        for hit in [Hit::TabSettings, Hit::TabStore, Hit::TabPeakstone] {
+            assert!(!has(&menu, hit), "{hit:?}");
+        }
+        assert!(
+            menu.visible
+                .iter()
+                .all(|&i| crate::v774_mod_menu::has(BUILTIN[i].id))
+        );
+        assert_eq!(
+            menu.visible.len(),
+            BUILTIN
+                .iter()
+                .filter(|info| crate::v774_mod_menu::has(info.id))
+                .count()
+        );
+        assert!(menu.key(KeyCode::Escape, None, false, &mut mods).closed);
+        assert!(!menu.is_open());
     }
 
     #[test]
@@ -8956,6 +9082,27 @@ mod tests {
         menu.show(Page::Store);
         assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert_eq!(menu.page, Page::HudEditor);
+    }
+
+    #[test]
+    fn the_locker_shows_hats_from_the_front() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Locker);
+        let capes = menu.locker_yaw;
+        // The stage turns slowly by itself between two frames.
+        let near = |yaw: f32, wanted: f32| (yaw - wanted).abs() < 1.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 180.0), "{}", menu.locker_yaw);
+        menu.locker_yaw += 40.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 140.0), "{}", menu.locker_yaw);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(0));
+        assert!(near(menu.locker_yaw, capes), "{}", menu.locker_yaw);
     }
 
     #[test]
