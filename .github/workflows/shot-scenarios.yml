@@ -47,8 +47,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p mako-client --features mako-client/dev
       - name: Minecraft 1.21.11 files from Mojang (read at runtime; never committed)
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         run: MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
       - name: The built-in resource packs and the title panorama from Mojang's asset index
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         run: |
           set -euo pipefail
           assets="$HOME/.minecraft/assets"
@@ -60,10 +62,12 @@ jobs:
             echo "$hash  $assets/objects/${hash:0:2}/$hash" | sha1sum -c -
           done
       - uses: actions/setup-java@v5
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         with:
           distribution: temurin
           java-version: '21'
       - name: Block and item reports from Mojang's data generator (the client reads block states from them)
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
@@ -93,9 +97,12 @@ jobs:
             done
           done
           find real -mindepth 2 -name '*.state.json' -exec cp {} real/state/ \;
-          [ -n "$(find real/state -name '*.state.json' -print -quit)" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
+          # The 1.8.9 recorder names its state files <scenario>-<step>.json.
+          find real -mindepth 2 -name '*-view.json' -exec cp {} real/state/ \;
+          [ -n "$(find real/state -name '*.json' -print -quit)" ] || { echo "no state file in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=real/state" >> "$GITHUB_ENV"
       - name: Render
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
         shell: bash
         env:
           WGPU_BACKEND: vulkan
@@ -134,6 +141,27 @@ jobs:
           done
           find out -maxdepth 2 | sort | sed -n 1,50p
           exit "$failed"
+      # 1.8.9 scenarios are shown to the client by a fixture server; the whole folder is rendered.
+      - name: Render 1.8.9
+        if: ${{ startsWith(inputs.scenario_dir, '1.8.9') }}
+        shell: bash
+        env:
+          WGPU_BACKEND: vulkan
+          DIR: ${{ inputs.scenario_dir }}
+        run: |
+          set -euo pipefail
+          case "$DIR" in *[!A-Za-z0-9._-]*|*..*) echo "bad scenario_dir"; exit 1 ;; esac
+          bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
+          mkdir -p real/traces
+          for sc in "crates/mako-difftest/scenarios/$DIR"/*.json; do
+            find real -mindepth 2 -name "$(basename "$sc")" -exec cp {} real/traces/ \;
+          done
+          export SCENE_STATE_DIR="$PWD/real/traces"
+          VK_DRIVER_FILES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+          export VK_DRIVER_FILES
+          bash tools/scene-shots-189.sh "crates/mako-difftest/scenarios/$DIR" "$PWD/out" "$PWD/target/release/mako-client"
+          [ -z "$(grep -l FAILED out/*.log || true)" ]
+          ls out/*.png >/dev/null
       - uses: actions/upload-artifact@v7
         if: always()
         with:
