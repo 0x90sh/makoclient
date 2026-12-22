@@ -1,3 +1,4 @@
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -18,9 +19,14 @@ const MAX_OUTBOX: usize = 50;
 const MAX_BODY: usize = 64 * 1024;
 const MAX_BACKTRACE: usize = 48 * 1024;
 const MARKER: &str = "running";
+/// Locked by a running game for as long as it lives, so a second one does not report it as ended.
+const MARKER_LOCK: &str = "running.lock";
 /// Written by the launcher when the game process ends: `exit=<code>`, `exit=signal <n>` or `exit=stopped`.
 const LAST_EXIT: &str = "last-exit";
 const NOTE_EVERY: Duration = Duration::from_secs(30);
+/// The first minute of a run is timed to the second: a start that hangs never reaches the frame heartbeat.
+const START_TICK: Duration = Duration::from_secs(1);
+const START_TICKS: u32 = 60;
 /// How often a running game says it is still open, for the "playing now" count.
 const ONLINE_EVERY: Duration = Duration::from_secs(5 * 60);
 const INSTALL_ID: &str = "install-id";
@@ -144,6 +150,9 @@ static HEARTBEAT_STATE: AtomicU8 = AtomicU8::new(2);
 static HEARTBEAT_LAST_SECS: AtomicU64 = AtomicU64::new(0);
 static START_INSTANT: OnceLock<Instant> = OnceLock::new();
 static MARKER_WRITER: OnceLock<Sender<MarkerWrite>> = OnceLock::new();
+static HELD_LOCK: OnceLock<File> = OnceLock::new();
+static OTHER_RUNNING: AtomicBool = AtomicBool::new(false);
+static STARTED_BY: OnceLock<StartedBy> = OnceLock::new();
 
 enum MarkerWrite {
     Write(PathBuf, String),
@@ -186,17 +195,64 @@ struct Note {
     started: u64,
     alive: u64,
     in_game: bool,
+    /// The last [`Phase`] the start got to, empty in a marker from an older build.
+    reached: String,
+    /// A [`StartedBy`] name.
+    started_by: String,
     gpu: Gpu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartedBy {
+    Launcher,
+    QuickSetup,
+    Other,
+}
+
+impl StartedBy {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Launcher => "launcher",
+            Self::QuickSetup => "quick setup",
+            Self::Other => "something else",
+        }
+    }
+}
+
+/// How far the start of the game got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Process,
+    Window,
+    Device,
+    Assets,
+    Renderer,
+    FirstFrame,
+}
+
+impl Phase {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Process => "process start",
+            Self::Window => "window",
+            Self::Device => "graphics device",
+            Self::Assets => "assets",
+            Self::Renderer => "renderer",
+            Self::FirstFrame => "first frame",
+        }
+    }
 }
 
 impl Note {
     fn text(&self) -> String {
         format!(
-            "version={}\nstarted={}\nalive={}\nin_game={}\ngpu_name={}\ngpu_backend={}\ngpu_driver={}\n",
+            "version={}\nstarted={}\nalive={}\nin_game={}\nreached={}\nstarted_by={}\ngpu_name={}\ngpu_backend={}\ngpu_driver={}\n",
             one_line(&self.version),
             self.started,
             self.alive,
             u8::from(self.in_game),
+            one_line(&self.reached),
+            one_line(&self.started_by),
             one_line(&self.gpu.name),
             one_line(&self.gpu.backend),
             one_line(&self.gpu.driver),
@@ -218,6 +274,8 @@ impl Note {
                 "alive" => note.alive = value.parse().unwrap_or(0),
                 "version" => note.version = cap(value, 32),
                 "in_game" => note.in_game = value == "1",
+                "reached" => note.reached = cap(value, 24),
+                "started_by" => note.started_by = cap(value, 24),
                 "gpu_name" => note.gpu.name = cap(value, 128),
                 "gpu_backend" => note.gpu.backend = cap(value, 16),
                 "gpu_driver" => note.gpu.driver = cap(value, 128),
@@ -234,6 +292,15 @@ struct Run {
     written: std::time::Instant,
 }
 
+impl Run {
+    /// Writes on this thread: the process may end right after.
+    fn write_now(&mut self) {
+        self.note.alive = unix_now();
+        self.written = std::time::Instant::now();
+        let _ = std::fs::write(&self.marker, self.note.text());
+    }
+}
+
 fn one_line(text: &str) -> String {
     text.replace(['\n', '\r'], " ")
 }
@@ -248,13 +315,55 @@ fn dir() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("telemetry"))
 }
 
+/// Says who started this run. Call before [`start`].
+pub fn set_started_by(by: StartedBy) {
+    let _ = STARTED_BY.set(by);
+}
+
+fn started_by() -> StartedBy {
+    STARTED_BY.get().copied().unwrap_or(StartedBy::Other)
+}
+
+/// Writes how far the start got into the running marker, at once: what comes next may end the process.
+pub fn reached(phase: Phase) {
+    let Ok(mut run) = RUN.lock() else {
+        return;
+    };
+    if let Some(run) = run.as_mut() {
+        run.note.reached = phase.name().to_owned();
+        run.write_now();
+    }
+}
+
+fn time_the_start() {
+    let _ = std::thread::Builder::new()
+        .name("mako-start-timer".into())
+        .spawn(|| {
+            for _ in 0..START_TICKS {
+                std::thread::sleep(START_TICK);
+                let Ok(mut run) = RUN.lock() else {
+                    return;
+                };
+                let Some(run) = run.as_mut() else {
+                    return;
+                };
+                run.write_now();
+            }
+        });
+}
+
 pub fn set_gpu(info: &wgpu::AdapterInfo) {
     let _ = GPU.set(Gpu {
         name: cap(&info.name, 128),
         backend: format!("{:?}", info.backend),
         driver: cap(&format!("{} {}", info.driver, info.driver_info), 128),
     });
-    update_note(|note| note.gpu = gpu(), true);
+    if let Ok(mut run) = RUN.lock()
+        && let Some(run) = run.as_mut()
+    {
+        run.note.gpu = gpu();
+        run.write_now();
+    }
 }
 
 /// Called every frame. Rewrites the running marker when the player enters or leaves a world, and every 30 seconds.
@@ -273,10 +382,10 @@ pub fn heartbeat(activity: Activity) {
     }
     HEARTBEAT_STATE.store(state, Ordering::Relaxed);
     HEARTBEAT_LAST_SECS.store(now_secs, Ordering::Relaxed);
-    update_note(|note| note.in_game = in_game, false);
+    update_note(|note| note.in_game = in_game);
 }
 
-fn update_note(change: impl FnOnce(&mut Note), force: bool) {
+fn update_note(change: impl FnOnce(&mut Note)) {
     let Ok(mut run) = RUN.lock() else {
         return;
     };
@@ -284,14 +393,8 @@ fn update_note(change: impl FnOnce(&mut Note), force: bool) {
         return;
     };
     let was_in_game = run.note.in_game;
-    let changed = if force {
-        change(&mut run.note);
-        true
-    } else {
-        change(&mut run.note);
-        run.note.in_game != was_in_game
-    };
-    if !force && !changed && run.written.elapsed() < NOTE_EVERY {
+    change(&mut run.note);
+    if run.note.in_game == was_in_game && run.written.elapsed() < NOTE_EVERY {
         return;
     }
     run.note.alive = unix_now();
@@ -317,7 +420,19 @@ pub fn start(consent: Consent) {
     let Some(dir) = dir() else {
         return;
     };
-    prepare(&dir, consent);
+    match claim(&dir) {
+        Some(lock) => {
+            if let Some(lock) = lock {
+                let _ = HELD_LOCK.set(lock);
+            }
+            prepare(&dir, consent);
+            time_the_start();
+        }
+        None => {
+            OTHER_RUNNING.store(true, Ordering::Relaxed);
+            apply_consent(&dir, consent);
+        }
+    }
     if consent.analytics || consent.crash_reports || consent.daily_count {
         let outbox = dir.join(OUTBOX);
         let _ = std::thread::Builder::new()
@@ -382,7 +497,23 @@ fn random_hex() -> Option<String> {
     Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn prepare(dir: &Path, consent: Consent) {
+/// `None` when another running game holds the marker. `Some(None)` when the folder cannot be locked, which
+/// is treated as running alone.
+fn claim(dir: &Path) -> Option<Option<File>> {
+    let file = std::fs::create_dir_all(dir)
+        .and_then(|()| File::create(dir.join(MARKER_LOCK)))
+        .ok();
+    let Some(file) = file else {
+        return Some(None);
+    };
+    match file.try_lock() {
+        Ok(()) => Some(Some(file)),
+        Err(TryLockError::WouldBlock) => None,
+        Err(TryLockError::Error(_)) => Some(None),
+    }
+}
+
+fn apply_consent(dir: &Path, consent: Consent) {
     let outbox = dir.join(OUTBOX);
     if !consent.analytics {
         let _ = std::fs::remove_file(dir.join(INSTALL_ID));
@@ -397,6 +528,11 @@ fn prepare(dir: &Path, consent: Consent) {
         let _ = std::fs::remove_file(dir.join(DAILY));
         remove_kind(&outbox, "daily");
     }
+}
+
+fn prepare(dir: &Path, consent: Consent) {
+    apply_consent(dir, consent);
+    let outbox = dir.join(OUTBOX);
     let marker = dir.join(MARKER);
     let last_exit = std::fs::read_to_string(dir.join(LAST_EXIT)).ok();
     let _ = std::fs::remove_file(dir.join(LAST_EXIT));
@@ -419,6 +555,8 @@ fn prepare(dir: &Path, consent: Consent) {
             version: VERSION.to_owned(),
             started: now,
             alive: now,
+            reached: Phase::Process.name().to_owned(),
+            started_by: started_by().name().to_owned(),
             ..Note::default()
         };
         if consent.crash_reports {
@@ -498,7 +636,11 @@ pub fn startup_failed(error: &str) {
         return;
     };
     if CONSENT.get().is_some_and(|consent| consent.crash_reports) {
-        queue_startup_error(&dir.join(OUTBOX), error);
+        if started_by() == StartedBy::QuickSetup {
+            queue_startup_error(&dir.join(OUTBOX), &format!("quick setup: {error}"));
+        } else {
+            queue_startup_error(&dir.join(OUTBOX), error);
+        }
     }
     remove_marker(&dir);
 }
@@ -515,6 +657,9 @@ pub fn deliberate_exit() {
 
 fn remove_marker(dir: &Path) {
     end_run();
+    if OTHER_RUNNING.load(Ordering::Relaxed) {
+        return;
+    }
     let marker = dir.join(MARKER);
     if let Some(writer) = MARKER_WRITER.get() {
         let _ = writer.send(MarkerWrite::Remove(marker.clone()));
@@ -585,9 +730,17 @@ impl CrashBody {
                 }
                 .to_owned(),
             );
+            if !note.reached.is_empty() {
+                parts.push(format!("reached {}", note.reached));
+            }
+            if !note.started_by.is_empty() {
+                parts.push(format!("started by {}", note.started_by));
+            }
         }
         if let Some(exit) = exit {
             parts.push(format!("exit {exit}"));
+        } else if note.is_some_and(|note| !note.reached.is_empty()) {
+            parts.push("launcher saw no exit".to_owned());
         }
         // The crashed run may have been an older build than the one sending the report.
         let version = note
@@ -1382,11 +1535,15 @@ mod tests {
                 backend: "Vulkan".into(),
                 driver: "radv 26.0".into(),
             },
+            reached: "assets".into(),
+            started_by: "quick setup".into(),
         };
         let parsed = Note::parse(&note.text()).unwrap();
         assert_eq!(parsed.gpu.name, "Card with newline");
         assert_eq!(parsed.alive, 160);
         assert!(parsed.in_game);
+        assert_eq!(parsed.reached, "assets");
+        assert_eq!(parsed.started_by, "quick setup");
         assert_eq!(Note::parse(""), None);
     }
 
@@ -1408,6 +1565,8 @@ mod tests {
                 backend: "Dx12".into(),
                 driver: "26.1".into(),
             },
+            reached: "first frame".into(),
+            started_by: "launcher".into(),
         };
         std::fs::write(dir.path().join(MARKER), note.text()).unwrap();
         std::fs::write(dir.path().join(LAST_EXIT), "exit=0xC0000005\n").unwrap();
@@ -1416,13 +1575,48 @@ mod tests {
         assert_eq!(bodies.len(), 1);
         assert_eq!(
             bodies[0]["message"],
-            "ran about 754 s, in a world, exit 0xC0000005"
+            "ran about 754 s, in a world, reached first frame, started by launcher, exit 0xC0000005"
         );
         assert_eq!(bodies[0]["gpu"]["name"], "Radeon");
         assert_eq!(bodies[0]["version"], "0.1.0+0123456789ab");
         assert!(!dir.path().join(LAST_EXIT).exists());
         let fresh = Note::parse(&std::fs::read_to_string(dir.path().join(MARKER)).unwrap());
         assert!(fresh.is_some_and(|note| !note.in_game));
+    }
+
+    #[test]
+    fn a_start_that_left_no_exit_note_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = Note {
+            started: 100,
+            alive: 109,
+            reached: Phase::Device.name().into(),
+            started_by: StartedBy::Launcher.name().into(),
+            ..Note::default()
+        };
+        std::fs::write(dir.path().join(MARKER), note.text()).unwrap();
+        prepare(
+            dir.path(),
+            Consent {
+                analytics: false,
+                crash_reports: true,
+                daily_count: false,
+            },
+        );
+        assert_eq!(
+            queued_bodies(dir.path())[0]["message"],
+            "ran about 9 s, in the menus, reached graphics device, started by launcher, launcher saw no exit"
+        );
+    }
+
+    #[test]
+    fn a_second_game_cannot_take_the_marker_of_a_running_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = claim(dir.path());
+        assert!(first.as_ref().is_some_and(Option::is_some));
+        assert!(claim(dir.path()).is_none());
+        drop(first);
+        assert!(claim(dir.path()).is_some_and(|lock| lock.is_some()));
     }
 
     #[test]

@@ -255,6 +255,7 @@ fn start_quick_setup(
                 download::GameFiles::Own(dir) => Some(dir),
                 _ => None,
             },
+            exit_note_dir: crash::client_dir().map(|dir| dir.join("telemetry")),
         };
         let handle = app.clone();
         launcher.quick_setup.start(job, move |report, machine| {
