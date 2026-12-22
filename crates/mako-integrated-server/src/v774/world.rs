@@ -500,6 +500,21 @@ impl ServerWorld {
         }
     }
 
+    /// Whether what falls on this column is rain: deserts and savannas stay dry and cold
+    /// biomes get snow.
+    pub fn rains_at(&self, x: i32, z: i32) -> bool {
+        let Self::Generated(world) = self else {
+            return true;
+        };
+        super::registries::BIOME_NAMES
+            .get(usize::from(world.biome_at(x, z)))
+            .is_none_or(|name| {
+                !["desert", "savanna", "badlands", "snowy", "frozen"]
+                    .iter()
+                    .any(|dry| name.contains(dry))
+            })
+    }
+
     pub fn surface_y(&self) -> i32 {
         match self {
             Self::Flat(world) => world.surface_y(),
