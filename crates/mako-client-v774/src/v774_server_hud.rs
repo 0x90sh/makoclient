@@ -1782,6 +1782,7 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            seatings: 0,
             moves: 0,
             motions: 0,
         };
@@ -1961,6 +1962,7 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            seatings: 0,
             moves: 0,
             motions: 0,
         };
