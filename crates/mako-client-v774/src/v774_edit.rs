@@ -12,9 +12,6 @@ use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_containers::{TEXT_SIZE, label};
 
-/// The row above the glyphs, the nine of the line and one under it.
-const BAR_HEIGHT: f32 = 11.0;
-
 /// The modifiers held with a key.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Mods {
@@ -113,11 +110,12 @@ impl Field {
     }
 
     /// Draws the text with its glyph tops at `y`; `ground` is the colour of
-    /// the box behind it, which the selection turns blue.
+    /// the box behind it, which the selection turns blue. `rows` is how far the
+    /// cursor and selection reach, from the row above the glyphs.
     pub fn draw(
         &self,
         ui: &mut Ui,
-        (x, y, width): (f32, f32, f32),
+        (x, y, width, rows): (f32, f32, f32, f32),
         color: u32,
         ground: u32,
         focused: bool,
@@ -156,14 +154,7 @@ impl Field {
         if anchor != cursor {
             let (a, b) = (place(ui, cursor), place(ui, anchor) - 1.0);
             let (left, right) = (a.min(b), a.max(b));
-            ui.rect(
-                left,
-                y - 1.0,
-                right - left,
-                BAR_HEIGHT,
-                rgb(ground | 0xff),
-                0.0,
-            );
+            ui.rect(left, y - 1.0, right - left, rows, rgb(ground | 0xff), 0.0);
             let (from, to) = (
                 cursor.min(anchor).clamp(start, end),
                 cursor.max(anchor).clamp(start, end),
@@ -178,7 +169,7 @@ impl Field {
         }
         let at = place(ui, cursor);
         if cursor < count || count >= self.max {
-            ui.rect(at, y - 1.0, 1.0, BAR_HEIGHT, rgb(color), 0.0);
+            ui.rect(at, y - 1.0, 1.0, rows, rgb(color), 0.0);
         } else {
             label(ui, at, y, "_", color, true);
         }

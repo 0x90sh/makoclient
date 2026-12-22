@@ -2235,7 +2235,7 @@ impl ContainerScreen {
                 };
                 sprite(ui, field, 59.0, 20.0);
                 if editable {
-                    let at = (left + 62.0, top + 24.0, NAME_WIDTH);
+                    let at = (left + 62.0, top + 24.0, NAME_WIDTH, 11.0);
                     self.name
                         .draw(ui, at, 0xffffff, ANVIL_FIELD, self.name_focused);
                 }

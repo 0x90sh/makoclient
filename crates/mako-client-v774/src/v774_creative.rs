@@ -1620,7 +1620,8 @@ impl Creative {
             label(ui, x, y, "Search", 0x777777, false);
             return;
         }
-        let at = (x, y, SEARCH_WIDTH);
+        // The box is nine rows tall and cuts the last row off.
+        let at = (x, y, SEARCH_WIDTH, 10.0);
         self.query.draw(ui, at, 0xffffff, SEARCH_FIELD, self.typing);
     }
 

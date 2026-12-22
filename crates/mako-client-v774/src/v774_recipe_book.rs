@@ -1502,7 +1502,7 @@ impl RecipeBookUi {
             }
             return;
         }
-        let at = (x + 4.0, y + 3.0, SEARCH_WIDTH - 8.0);
+        let at = (x + 4.0, y + 3.0, SEARCH_WIDTH - 8.0, 11.0);
         self.search.draw(ui, at, 0xffffff, 0x000000, self.typing());
     }
 
