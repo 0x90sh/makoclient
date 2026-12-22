@@ -4053,6 +4053,10 @@ mod tests {
         }
     }
 
+    fn top(mesh: &EntityMesh) -> f32 {
+        mesh.positions().map(|p| p.y).fold(f32::MIN, f32::max)
+    }
+
     #[test]
     fn the_cosmetic_band_sits_between_the_skin_slots_and_the_hd_cape_band() {
         let mut seen = std::collections::HashSet::new();
