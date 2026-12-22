@@ -5869,7 +5869,9 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             if !self.hud_hidden {
-                self.titles.draw(ui);
+                let backdrop = (!self.options.modern.on(Setting::BackgroundForChatOnly))
+                    .then(|| self.options.modern.get(Setting::TextBackgroundOpacity));
+                self.titles.draw(ui, backdrop);
             }
             if !self.hud_hidden || self.chat.is_open() {
                 self.chat.draw(ui, now, chat_cursor);
@@ -5947,10 +5949,12 @@ impl Game {
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
             }
+            let panorama_speed = f64::from(self.options.modern.get(Setting::PanoramaSpeed));
             let panorama = self
                 .loading
                 .panorama_seconds(now)
-                .filter(|_| self.assets.panorama.is_some());
+                .filter(|_| self.assets.panorama.is_some())
+                .map(|seconds| seconds * panorama_speed);
             self.loading.draw(
                 ui,
                 self.chat.lang(),
@@ -6039,15 +6043,19 @@ impl Game {
             }
             gfx.renderer.set_plain_panorama(panorama);
             // The panorama blurs itself; the scene blur would draw the world over it.
+            let screen_look =
+                mako_render::BlurLook::menu(self.options.modern.int(Setting::MenuBlur));
             gfx.renderer.set_background_blur(
                 panorama.is_none()
                     && (menu_look.is_some()
-                        || self.pause.wants_blur()
-                        || self.server_screens.wants_blur()
-                        || self.advancements.wants_blur()),
+                        || screen_look.is_some()
+                            && (self.pause.wants_blur()
+                                || self.server_screens.wants_blur()
+                                || self.advancements.wants_blur())),
             );
-            gfx.renderer
-                .set_background_look(menu_look.unwrap_or(mako_render::BlurLook::MENU));
+            if let Some(look) = menu_look.or(screen_look) {
+                gfx.renderer.set_background_look(look);
+            }
             let pointer = self.advancements.cursor_icon(cursor);
             if pointer != self.cursor_icon {
                 self.cursor_icon = pointer;
