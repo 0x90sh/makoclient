@@ -30,11 +30,17 @@ if data.get("clouds") is False:
     override["renderClouds"] = "false"
 if data.get("view_distance"):
     override["renderDistance"] = str(data["view_distance"])
+if "fancy" in data:
+    override["fancyGraphics"] = "true" if data["fancy"] else "false"
+if "ao" in data:
+    override["ao"] = str(data["ao"])
 lines = [l for l in lines if l.split(":", 1)[0] not in override]
 lines += [f"{k}:{v}" for k, v in override.items()]
 open(os.path.join(target, "options.txt"), "w").write("\n".join(lines) + "\n")
 PY
-  python3 "$root/tools/scene-fixture-server.py" $port "$scenario" > "$out/$name.server.log" 2>&1 &
+  # SCENE_STATE_DIR holds the real run's state.json files: their probed light is served as it is.
+  SCENE_STATE=${SCENE_STATE_DIR:+$SCENE_STATE_DIR/$name-view.state.json} \
+    python3 "$root/tools/scene-fixture-server.py" $port "$scenario" > "$out/$name.server.log" 2>&1 &
   server=$!
   sleep 1
   MAKO_CONFIG_DIR=$scen_cfg xvfb-run -a -s "-screen 0 854x480x24" taskset -c 0-2 nice -n 10 timeout 180 \
