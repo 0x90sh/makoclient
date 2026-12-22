@@ -1293,6 +1293,7 @@ impl ChatOverlay {
         }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
+        let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat => {
                 outcome.closed = true;
@@ -1313,8 +1314,7 @@ impl ChatOverlay {
             }
             KeyCode::PageUp | KeyCode::PageDown => {
                 let page = self.look.lines_open.saturating_sub(1) as i32;
-                let rows = if code == KeyCode::PageUp { page } else { -page };
-                self.scroll_rows(rows);
+                paged = if code == KeyCode::PageUp { page } else { -page };
             }
             KeyCode::ArrowUp if !repeat => {
                 input.completion = None;
@@ -1357,6 +1357,7 @@ impl ChatOverlay {
             self.scrolled = 0;
             self.unseen = false;
         }
+        self.scroll_rows(paged);
         outcome
     }
 
