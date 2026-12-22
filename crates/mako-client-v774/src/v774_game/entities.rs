@@ -4,6 +4,7 @@
 
 mod armour;
 mod dropped;
+mod end_crystal;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
@@ -46,6 +47,8 @@ use crate::skins::cache_dir;
 pub use armour::armour_textures;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
 use hanging::{Hanging, Kind};
+
+pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
@@ -69,6 +72,9 @@ const PROJECTILE_CULL: f32 = 2.0;
 /// Half the size of the box that culls a painting, frame or orb: a 4 x 4
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
+const END_CRYSTAL: &str = "minecraft:end_crystal";
+/// Margin of the box that culls a crystal, its plate and the top of its beam.
+const CRYSTAL_CULL: f32 = 3.0;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
@@ -1282,6 +1288,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
+    crystals: end_crystal::Crystals,
     trims: trims::Trims,
     frame_maps: Vec<FrameMap>,
     /// The maps whose data has arrived: a frame holds a map's picture only for these (without
@@ -1349,6 +1356,62 @@ fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]
 }
 
 impl EntitiesV774Client {
+    fn draw_crystal(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::entities::Entity,
+        frustum: &Frustum,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(pose) = self.motions.sample(entity.id) else {
+            return;
+        };
+        if entity.is_invisible() {
+            return;
+        }
+        let camera = scene.camera;
+        let origin = camera.render_origin().as_dvec3();
+        let absolute = DVec3::from_array(pose.position);
+        let position = (absolute - origin).as_vec3();
+        // The beam reaches far past the crystal: what is culled is the box around both.
+        let far =
+            end_crystal::beam_target(entity).map_or(position, |block| (block - origin).as_vec3());
+        let reach = Vec3::splat(CRYSTAL_CULL);
+        if position.distance_squared(camera.eye_offset()) > max_distance * max_distance
+            || !frustum.intersects_aabb(position.min(far) - reach, position.max(far) + reach)
+        {
+            return;
+        }
+        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let age = mako_render::v774::crystal_age(pose.age);
+        self.crystals.draw(
+            entity,
+            position,
+            origin,
+            camera.eye_offset(),
+            age,
+            brightness,
+            mesh,
+        );
+        // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
+        // and far; `-shots-crystal` 13 and 14 show the same with the plate).
+        if end_crystal::beam_target(entity).is_none() {
+            let shadow = Shadow {
+                feet: absolute,
+                radius: shadow_radius(END_CRYSTAL, false, 0),
+                strength: 1.0,
+            };
+            push_shadow(
+                shadow,
+                camera,
+                scene.water.as_ref(),
+                &mut self.shadow_boxes,
+                mesh,
+            );
+        }
+    }
+
     /// Whether the fire frames are in the sheet, so burning entities can show flames.
     pub fn set_flames(&mut self, available: bool) {
         self.flames = available;
@@ -2055,6 +2118,10 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
+            if name == END_CRYSTAL {
+                self.draw_crystal(scene, entity, &frustum, max_distance, mesh);
+                continue;
+            }
             if let Some(kind) = hanging::kind_of(name) {
                 let (absolute, age) = if kind == Kind::Orb {
                     match self.motions.sample(entity.id) {
@@ -2601,7 +2668,15 @@ impl EntitiesV774Client {
         let aggressive = name != "minecraft:player"
             && !crossbow_piglin
             && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
+        let lying = matches!(
+            entity.metadata.get(&6),
+            Some(EntityDataValue::Pose(id)) if *id == mako_physics_v774::Pose::Sleeping.id()
+        )
+        .then(|| scene.water.as_ref())
+        .flatten()
+        .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let mob_pose = MobPose {
+            lying,
             spyglass,
             aggressive,
             bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
@@ -3058,6 +3133,7 @@ mod tests {
             ),
             (offhand_item_slot(), 1),
             (trims::trim_start(), trims::TRIM_SLOTS as u16),
+            (end_crystal::crystal_slot(), 2),
         ];
         for (i, &(start, len)) in blocks.iter().enumerate() {
             for &(other, other_len) in &blocks[i + 1..] {
