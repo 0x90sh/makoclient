@@ -1,0 +1,150 @@
+{
+ "name": "30_adv_star",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "advancement grant @a only mako:star/root",
+    "advancement grant @a only mako:star/k0",
+    "advancement grant @a only mako:star/k2",
+    "advancement grant @a only mako:star/k4"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 12.5,
+    "y": 97
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 12.5,
+    "y": 151
+   }
+  },
+  {
+   "tick": 151,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 12.5,
+    "y": 178
+   }
+  },
+  {
+   "tick": 196,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 197,
+   "ui": {
+    "scroll": 1
+   }
+  },
+  {
+   "tick": 227,
+   "ui": {
+    "scroll": 10
+   }
+  },
+  {
+   "tick": 257,
+   "ui": {
+    "scroll": -20
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "down"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "up"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "bottom"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "wheel_one"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "top_limit"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "bottom_limit"
+  }
+ ],
+ "received_wire": true,
+ "harness_tick_clock": true
+}

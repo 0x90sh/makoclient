@@ -1,0 +1,116 @@
+{
+ "name": "40_adv_toasts",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "advancement grant @a only mako:toast/root"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "advancement grant @a only mako:toast/1",
+    "advancement grant @a only mako:toast/2",
+    "advancement grant @a only mako:toast/3",
+    "advancement grant @a only mako:toast/4",
+    "advancement grant @a only mako:toast/5",
+    "advancement grant @a only mako:toast/6",
+    "advancement grant @a only mako:toast/7"
+   ]
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 93,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "slide"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "first"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "fade"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "between"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "titles"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "over_screen"
+  },
+  {
+   "ticks": 33,
+   "keys": "",
+   "screenshot": "leaving"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "second"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "second_titles"
+  }
+ ],
+ "received_wire": true,
+ "harness_tick_clock": true,
+ "toasts": true
+}

@@ -1,0 +1,67 @@
+{
+ "name": "50_recipe_toast",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "recipe take @a *"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "recipe give @a minecraft:crafting_table",
+    "recipe give @a minecraft:furnace",
+    "recipe give @a minecraft:stick"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "one"
+  },
+  {
+   "ticks": 34,
+   "keys": "",
+   "screenshot": "two"
+  },
+  {
+   "ticks": 34,
+   "keys": "",
+   "screenshot": "three"
+  }
+ ],
+ "received_wire": true,
+ "harness_tick_clock": true,
+ "toasts": true
+}

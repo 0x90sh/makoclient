@@ -1,0 +1,343 @@
+{
+ "name": "20_adv_chain",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "advancement grant @a only mako:chain/00",
+    "advancement grant @a only mako:chain/01",
+    "advancement grant @a only mako:chain/02",
+    "advancement grant @a only mako:chain/03 a",
+    "advancement grant @a only mako:chain/03 b",
+    "advancement grant @a only mako:chain/04",
+    "advancement grant @a only mako:chain/05 a",
+    "advancement grant @a only mako:chain/08",
+    "advancement grant @a only mako:chain/09 a",
+    "advancement grant @a only mako:chain/10"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -99.5,
+    "y": 124
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -71.5,
+    "y": 124
+   }
+  },
+  {
+   "tick": 151,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -43.5,
+    "y": 124
+   }
+  },
+  {
+   "tick": 196,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -15.5,
+    "y": 124
+   }
+  },
+  {
+   "tick": 241,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 96.5,
+    "y": 124
+   }
+  },
+  {
+   "tick": 286,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 124.5,
+    "y": 124
+   }
+  },
+  {
+   "tick": 331,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0.0,
+    "y": 124
+   }
+  },
+  {
+   "tick": 376,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 27.0,
+    "y": 124
+   }
+  },
+  {
+   "tick": 421,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 422,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -13.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 423,
+   "ui": {
+    "mouse": "drag",
+    "centered": true,
+    "x": -13.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 424,
+   "ui": {
+    "mouse": "drag",
+    "centered": true,
+    "x": 486.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 425,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 486.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 426,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 462,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 86.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 463,
+   "ui": {
+    "mouse": "drag",
+    "centered": true,
+    "x": 86.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 464,
+   "ui": {
+    "mouse": "drag",
+    "centered": true,
+    "x": -813.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 465,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -813.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 466,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 502,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -13.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 503,
+   "ui": {
+    "mouse": "drag",
+    "centered": true,
+    "x": -13.5,
+    "y": 90
+   }
+  },
+  {
+   "tick": 504,
+   "ui": {
+    "mouse": "drag",
+    "centered": true,
+    "x": 23.5,
+    "y": 150
+   }
+  },
+  {
+   "tick": 505,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 23.5,
+    "y": 150
+   }
+  },
+  {
+   "tick": 506,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "long"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "half"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "title"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "groups"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "far"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "farther"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "edge_left"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "edge_right"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "left_limit"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "right_limit"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "dragged"
+  }
+ ],
+ "received_wire": true,
+ "harness_tick_clock": true
+}

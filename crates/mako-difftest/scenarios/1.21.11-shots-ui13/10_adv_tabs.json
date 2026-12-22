@@ -1,0 +1,245 @@
+{
+ "name": "10_adv_tabs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "advancement revoke @a everything"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "advancement grant @a only mako:t/01",
+    "advancement grant @a only mako:t/02",
+    "advancement grant @a only mako:t/03",
+    "advancement grant @a only mako:t/04",
+    "advancement grant @a only mako:t/05",
+    "advancement grant @a only mako:t/06",
+    "advancement grant @a only mako:t/07",
+    "advancement grant @a only mako:t/08",
+    "advancement grant @a only mako:t/09",
+    "advancement grant @a only mako:t/10",
+    "advancement grant @a only mako:t/11",
+    "advancement grant @a only mako:t/12",
+    "advancement grant @a only mako:t/13",
+    "advancement grant @a only mako:t/14",
+    "advancement grant @a only mako:t/15",
+    "advancement grant @a only mako:t/16",
+    "advancement grant @a only mako:t/17",
+    "advancement grant @a only mako:t/18",
+    "advancement grant @a only mako:t/19",
+    "advancement grant @a only mako:t/20",
+    "advancement grant @a only mako:t/21",
+    "advancement grant @a only mako:t/22",
+    "advancement grant @a only mako:t/23",
+    "advancement grant @a only mako:t/24",
+    "advancement grant @a only mako:t/25",
+    "advancement grant @a only mako:t/26",
+    "advancement grant @a only mako:t/27"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "open": "advancements"
+   }
+  },
+  {
+   "tick": 15,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -48.5,
+    "y": 202
+   }
+  },
+  {
+   "tick": 91,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 137.5,
+    "y": 94
+   }
+  },
+  {
+   "tick": 121,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 137.5,
+    "y": 94
+   }
+  },
+  {
+   "tick": 122,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 137.5,
+    "y": 94
+   }
+  },
+  {
+   "tick": 121,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 151,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -140.5,
+    "y": 94
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -140.5,
+    "y": 94
+   }
+  },
+  {
+   "tick": 151,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 181,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -48.5,
+    "y": 202
+   }
+  },
+  {
+   "tick": 182,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -48.5,
+    "y": 202
+   }
+  },
+  {
+   "tick": 181,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  },
+  {
+   "tick": 211,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -48.5,
+    "y": 202
+   }
+  },
+  {
+   "tick": 212,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -48.5,
+    "y": 202
+   }
+  },
+  {
+   "tick": 211,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -153.5,
+    "y": 200
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "all"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "hover_bottom"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "hover_right"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "right_selected"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "left_selected"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "bottom_selected"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "bottom_again"
+  }
+ ],
+ "received_wire": true,
+ "harness_tick_clock": true
+}
