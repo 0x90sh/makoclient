@@ -44,7 +44,7 @@
     "flying": true
    },
    "commands": [
-    "tp @p ~ 60 ~"
+    "tp @p ~ ~2 ~"
    ]
   },
   {
