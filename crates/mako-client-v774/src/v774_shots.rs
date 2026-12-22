@@ -1447,9 +1447,12 @@ impl Shots {
                 }
             }
             if let Some((x, y)) = self.events[self.next_event - 1].hover {
-                // The 176x166 panel is centred in the 427x240 GUI with integer halves.
+                // The 176x166 panel is centred in the 427x240 GUI with integer halves, the
+                // creative panel is 195x136.
                 let at = if centered {
                     (middle + x, y)
+                } else if self.creative && !self.window_opened {
+                    (116.0 + x, 52.0 + y)
                 } else {
                     (125.0 + x, 37.0 + y)
                 };
@@ -3043,6 +3046,13 @@ impl Shots {
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
+                }));
+            }
+            // `op` and `deop`: the server tells the player its permission level (4 or 0).
+            ("op" | "deop", _) => {
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id: player_id,
+                    status: if word(0) == "op" { 28 } else { 24 },
                 }));
             }
             // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.

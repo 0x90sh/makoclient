@@ -135,8 +135,6 @@ const ENTITY_EVENT_TOTEM: i8 = 35;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
-/// The "Operator Items Tab" option of the real client, off by default.
-const OPERATOR_ITEMS_TAB: bool = false;
 const OPERATOR_LEVEL: i8 = 2;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
@@ -2672,7 +2670,10 @@ impl Game {
                 // creative screen's operator tab.
                 self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
                 if let Some(creative) = &mut self.creative {
-                    creative.set_operator(self.op_level >= OPERATOR_LEVEL);
+                    creative.set_operator(
+                        self.options.modern.on(Setting::OperatorItemsTab)
+                            && self.op_level >= OPERATOR_LEVEL,
+                    );
                 }
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
@@ -5491,6 +5492,10 @@ impl Game {
         }
     }
 
+    fn operator_items_tab(&self) -> bool {
+        self.options.modern.on(Setting::OperatorItemsTab) && self.op_level >= OPERATOR_LEVEL
+    }
+
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
         self.recipe_book.screen_opened(Screen::Inventory);
@@ -5498,7 +5503,7 @@ impl Game {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
             // The real client lists the operator items tab only when its option (off by default)
             // is on, even for operators (oracle run 50577188211, player with `op`).
-            creative.set_operator(OPERATOR_ITEMS_TAB && self.op_level >= OPERATOR_LEVEL);
+            creative.set_operator(self.operator_items_tab());
             creative.resolve_variants(&self.world.registries, &|slot| {
                 crate::v774_tooltip::lines(
                     slot,
