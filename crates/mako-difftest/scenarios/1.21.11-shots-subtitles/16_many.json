@@ -110,5 +110,6 @@
    "keys": "",
    "screenshot": "a"
   }
- ]
+ ],
+ "harness_tick_clock": true
 }

@@ -77,5 +77,6 @@
    "keys": "",
    "screenshot": "d"
   }
- ]
+ ],
+ "harness_tick_clock": true
 }

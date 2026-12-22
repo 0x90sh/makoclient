@@ -36,5 +36,6 @@
    "ticks": 10,
    "keys": ""
   }
- ]
+ ],
+ "harness_tick_clock": true
 }

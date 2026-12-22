@@ -924,6 +924,7 @@ pub struct Game {
     weather: Weather,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
+    captions: crate::v774_captions::Captions,
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
@@ -1224,6 +1225,7 @@ impl Game {
             weather: Weather::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
+            captions: Default::default(),
             ui_style,
             mod_hud,
             mod_menu: crate::v774_mod_menu::host(),
@@ -5841,6 +5843,19 @@ impl Game {
             );
             if !self.hud_hidden {
                 self.titles.draw(ui);
+            }
+            let heard = self.sounds.take_heard();
+            if self.options.modern.on(Setting::ShowSubtitles) {
+                let time = self.options.modern.get(Setting::NotificationTime);
+                // The harness's tick clock where a shot runs on it, like the toasts.
+                self.captions.update(heard, toast_now, time);
+                if !self.hud_hidden {
+                    let view = (self.view_cam.eye(), self.view_cam.forward());
+                    self.captions
+                        .draw(ui, self.chat.lang(), view, toast_now, time);
+                }
+            } else {
+                self.captions.clear();
             }
             if !self.hud_hidden || self.chat.is_open() {
                 self.chat.draw(ui, now, chat_cursor);
