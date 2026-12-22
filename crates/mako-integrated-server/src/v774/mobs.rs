@@ -90,6 +90,10 @@ const SPAWN_MAX_DISTANCE: f64 = 56.0;
 const DESPAWN_FAR: f64 = 128.0;
 const DESPAWN_NEAR: f64 = 32.0;
 const DESPAWN_CHANCE: f64 = 1.0 / 800.0;
+const NIGHT_DARKENING: i32 = 11;
+const ANIMAL_LIGHT: i32 = 9;
+/// Sky light arrays by chunk, for one spawn pack.
+type SkyCache = std::collections::HashMap<(i32, i32), Vec<Vec<u8>>>;
 const HOSTILE_CAP: usize = 70;
 const PASSIVE_CAP: usize = 10;
 const SPAWN_EVERY: u64 = 20;
@@ -3298,16 +3302,13 @@ impl Mobs {
 
     /// Light from blocks near a cell, as far as torches and the like reach (level 14 or 15 light
     /// is over 7 within 7 or 8 blocks).
-    fn block_lit(ctx: &mut World, x: i32, y: i32, z: i32) -> bool {
-        Self::lit(ctx, x, y, z, 8)
-    }
-
     fn lit(ctx: &mut World, x: i32, y: i32, z: i32, least: i32) -> bool {
-        for dx in -7..=7_i32 {
-            for dy in -7..=7_i32 {
-                for dz in -7..=7_i32 {
+        let reach = (15 - least).max(0);
+        for dx in -reach..=reach {
+            for dy in -reach..=reach {
+                for dz in -reach..=reach {
                     let distance = dx.abs() + dy.abs() + dz.abs();
-                    if distance > 7 {
+                    if distance > reach {
                         continue;
                     }
                     let Some(state) = ctx.world.block(x + dx, y + dy, z + dz) else {
@@ -3341,6 +3342,26 @@ impl Mobs {
         false
     }
 
+    /// Sky light in a cell, 0 to 15. Open sky needs no work; under a roof the chunk is lit once
+    /// and kept in `light`.
+    fn sky_light(ctx: &mut World, light: &mut SkyCache, x: i32, y: i32, z: i32) -> i32 {
+        if Self::sky_exposed(ctx, x, y - 1, z) {
+            return 15;
+        }
+        let offset = y - ctx.world.dimension().min_y;
+        if offset < 0 {
+            return 0;
+        }
+        let sections = light
+            .entry((x >> 4, z >> 4))
+            .or_insert_with(|| ctx.world.chunk_packet(x >> 4, z >> 4).light.sky);
+        let cell = ((offset & 15) << 8 | (z & 15) << 4 | (x & 15)) as usize;
+        sections
+            .get((offset >> 4) as usize)
+            .and_then(|section| section.get(cell / 2))
+            .map_or(15, |&pair| i32::from(pair >> (cell % 2 * 4) & 15))
+    }
+
     /// Whether `kind` may spawn at the feet position `at`.
     fn can_spawn(
         &mut self,
@@ -3348,6 +3369,7 @@ impl Mobs {
         kind: MobKind,
         at: [f64; 3],
         time_of_day: Option<i64>,
+        light: &mut SkyCache,
     ) -> bool {
         let (x, y, z) = (
             at[0].floor() as i32,
@@ -3370,22 +3392,25 @@ impl Mobs {
         {
             return false;
         }
-        let exposed = Self::sky_exposed(ctx, x, y + 1, z);
         if kind.hostile() {
-            if is_water(ctx.blocks, below) {
-                return false;
-            }
             let Some(time) = time_of_day else {
                 return false;
             };
-            if exposed && !is_night(time) {
+            if is_water(ctx.blocks, below) {
                 return false;
             }
-            !Self::block_lit(ctx, x, y, z)
+            // Two random thresholds (behaviour notes): the raw sky light, then the sky light
+            // as the hour dims it. Any block light at all forbids a monster.
+            let sky = Self::sky_light(ctx, light, x, y, z);
+            if sky > (self.rng().unit() * 32.0) as i32 || Self::lit(ctx, x, y, z, 1) {
+                return false;
+            }
+            let dimmed = sky - if is_night(time) { NIGHT_DARKENING } else { 0 };
+            dimmed <= (self.rng().unit() * 8.0) as i32
         } else {
             ctx.blocks.short_name(below) == Some("grass_block")
-                && exposed
-                && time_of_day.is_none_or(|time| !is_night(time))
+                && (Self::sky_light(ctx, light, x, y, z) >= ANIMAL_LIGHT
+                    || Self::lit(ctx, x, y, z, ANIMAL_LIGHT))
         }
     }
 
@@ -3406,6 +3431,7 @@ impl Mobs {
         let want = low + (self.rng().unit() * (high - low + 1) as f64) as usize;
         let want = want.min(high);
         let mut spawned = 0;
+        let mut light = SkyCache::new();
         for attempt in 0..want * 3 {
             if spawned >= want || self.list.len() >= MAX_MOBS {
                 break;
@@ -3425,7 +3451,7 @@ impl Mobs {
                 continue;
             }
             let time = hostile_rules.then_some(self.spawn_time);
-            if !self.can_spawn(ctx, kind, at, time) {
+            if !self.can_spawn(ctx, kind, at, time, &mut light) {
                 continue;
             }
             let yaw = self.rng().unit() as f32 * 360.0;
@@ -4088,6 +4114,39 @@ mod tests {
                 assert!((dx * dx + dz * dz).sqrt() >= SPAWN_MIN_DISTANCE - 1.0e-9);
             }
         }
+    }
+
+    #[test]
+    fn a_small_roof_in_daylight_is_too_bright_for_monsters_and_a_closed_room_is_dark() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface() as i32;
+        let mut mobs = quiet();
+        let mut cache = SkyCache::new();
+        let mut ctx = World {
+            world: &mut fx.world,
+            blocks: &fx.blocks,
+            items: &fx.items,
+            physics: &fx.physics,
+        };
+        ctx.world.set_block(8, ground + 3, 8, 1);
+        assert!(Mobs::sky_light(&mut ctx, &mut cache, 8, ground, 8) >= 13);
+        let at = [8.5, f64::from(ground), 8.5];
+        for _ in 0..200 {
+            assert!(!mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000), &mut cache));
+        }
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                for dy in 0..=3 {
+                    let wall = dx == -2 || dx == 2 || dz == -2 || dz == 2 || dy == 3;
+                    if wall {
+                        ctx.world.set_block(8 + dx, ground + dy, 8 + dz, 1);
+                    }
+                }
+            }
+        }
+        cache.clear();
+        assert_eq!(Mobs::sky_light(&mut ctx, &mut cache, 8, ground, 8), 0);
+        assert!(mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000), &mut cache));
     }
 
     #[test]
