@@ -260,7 +260,7 @@
   {
    "tick": 2,
    "commands": [
-    "gamemode spectator @p"
+    "gamemode survival @p"
    ]
   },
   {
