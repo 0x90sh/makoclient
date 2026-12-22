@@ -1629,8 +1629,13 @@ fn phase_sheet(phases: &[mako_assets::Image]) -> mako_assets::Image {
         }
         for (y, source) in image.rgba.chunks_exact(line).enumerate() {
             let at = ((phase / columns * height + y) * columns + phase % columns) * line;
-            let pixels = source.chunks_exact(4).rev();
-            for (to, from) in rgba[at..at + line].chunks_exact_mut(4).zip(pixels) {
+            let pixels = source.as_chunks::<4>().0.iter().rev();
+            for (to, from) in rgba[at..at + line]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(pixels)
+            {
                 to.copy_from_slice(from);
             }
         }
