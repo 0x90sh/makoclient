@@ -1506,7 +1506,7 @@ impl RecipeBookUi {
             0.0,
         );
         if self.search.text().is_empty() {
-            let top = y + SEARCH_HEIGHT / 2.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+            let top = y + 3.0;
             for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
                 ui.text_slanted(
                     x + 4.0 + offset,
