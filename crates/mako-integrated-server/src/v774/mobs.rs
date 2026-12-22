@@ -98,6 +98,9 @@ type SkyCache = std::collections::HashMap<(i32, i32), Vec<Vec<u8>>>;
 const HOSTILE_CAP: usize = 70;
 const PASSIVE_CAP: usize = 10;
 const IDLE_BEFORE_DESPAWN: u32 = 600;
+/// A kill counts as the player's this long after their last hit.
+const PLAYER_KILL_TICKS: u32 = 100;
+const RARE_DROP_CHANCE: f64 = 0.025;
 const SPAWN_EVERY: u64 = 20;
 const PACK_ATTEMPTS: usize = 4;
 const CHUNK_POPULATE_CHANCE: f64 = 0.1;
@@ -844,6 +847,8 @@ pub struct Mob {
     /// Ticks of invulnerability left after a hit.
     pub hurt_time: u32,
     last_damage: f32,
+    /// The age at which a player last hit it.
+    player_hit: Option<u32>,
     /// Ticks a monster has had nothing to do with anyone near, for despawning.
     idle: u32,
     /// Zero while alive; counts up to `DEATH_TICKS` once dead.
@@ -952,6 +957,7 @@ impl Mob {
             provoked: false,
             persistent: false,
             idle: 0,
+            player_hit: None,
             fall_distance: 0.0,
             sent_position: position,
             sent_velocity: [0.0; 3],
@@ -2956,10 +2962,39 @@ impl Mobs {
             return;
         }
         let mut rng = Rng::new(mob.id as u64 ^ self.ticks.rotate_left(17));
+        let by_player = mob
+            .player_hit
+            .is_some_and(|hit| mob.age.saturating_sub(hit) <= PLAYER_KILL_TICKS);
+        let at = [mob.position[0], mob.position[1] + 0.3, mob.position[2]];
+        let rare = match mob.kind {
+            MobKind::Zombie if by_player && rng.unit() < RARE_DROP_CHANCE => {
+                let pick = ((rng.unit() * 3.0) as usize).min(2);
+                Some(
+                    [
+                        "minecraft:iron_ingot",
+                        "minecraft:carrot",
+                        "minecraft:potato",
+                    ][pick],
+                )
+            }
+            MobKind::Spider if by_player && rng.unit() < 1.0 / 3.0 => Some("minecraft:spider_eye"),
+            _ => None,
+        };
+        if let Some(name) = rare {
+            self.pending_loot.push(PendingLoot {
+                name: name.to_string(),
+                count: 1,
+                position: at,
+            });
+        }
         for (name, low, high) in mob.kind.loot() {
             let name = match *name {
                 "minecraft:white_wool" if mob.farm.sheared => continue,
                 "minecraft:white_wool" => mob.farm.wool(),
+                "minecraft:porkchop" if mob.burning > 0 => "minecraft:cooked_porkchop",
+                "minecraft:beef" if mob.burning > 0 => "minecraft:cooked_beef",
+                "minecraft:mutton" if mob.burning > 0 => "minecraft:cooked_mutton",
+                "minecraft:chicken" if mob.burning > 0 => "minecraft:cooked_chicken",
                 other => other,
             };
             let count = low + (rng.unit() * f64::from(high - low + 1)) as i32;
@@ -2970,8 +3005,11 @@ impl Mobs {
             self.pending_loot.push(PendingLoot {
                 name: name.to_string(),
                 count,
-                position: [mob.position[0], mob.position[1] + 0.3, mob.position[2]],
+                position: at,
             });
+        }
+        if !by_player {
+            return;
         }
         let value = if mob.kind.hostile() && mob.farm.is_baby() {
             BABY_ZOMBIE_EXPERIENCE
@@ -3154,6 +3192,7 @@ impl Mobs {
             attacker.falling,
             attacker.sprinting,
         );
+        mob.player_hit = Some(mob.age);
         let (applied, _) = self.damage_mob(
             &mut mob,
             damage,
@@ -4012,6 +4051,22 @@ mod tests {
         }
         let pork = i32::from(fx.items.index("minecraft:porkchop").unwrap());
         assert_eq!(got.keys().copied().collect::<Vec<_>>(), vec![pork]);
+    }
+
+    #[test]
+    fn experience_needs_a_players_hit_and_burning_cooks_the_meat() {
+        let fx = Fixture::new();
+        let mut mobs = quiet();
+        mobs.spawn(MobKind::Pig, [0.5, 70.0, 0.5], 0.0);
+        mobs.spawn(MobKind::Cow, [3.5, 70.0, 0.5], 0.0);
+        let mut pig = mobs.list[0].clone();
+        pig.burning = 20;
+        mobs.drop_loot(&pig, &mut MobOutput::default());
+        assert_eq!(mobs.orb_count(), 0, "no player touched it");
+        assert_eq!(mobs.pending_loot[0].name, "minecraft:cooked_porkchop");
+        let id = mobs.list[1].id;
+        mobs.player_attack(id, attacker(100), 30.0, 1.6, &fx.items);
+        assert_eq!(mobs.orb_count(), 1);
     }
 
     #[test]
