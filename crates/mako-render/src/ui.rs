@@ -2121,7 +2121,7 @@ mod tests {
                     let x = 48.0 + 18.0 * f32::from(column);
                     ui.icon(x, 100.0, 16.0, 16.0, column, [1.0; 4]);
                     let (left, right) = (&ui.vertices[0], &ui.vertices[1]);
-                    let cell = (u32::from(column) * ICON_CELL) as f32;
+                    let cell = (u32::from(column) % ICON_COLS * ICON_CELL) as f32;
                     let width = right.pos[0] - left.pos[0];
                     (0..width as u32)
                         .map(|pixel| {
