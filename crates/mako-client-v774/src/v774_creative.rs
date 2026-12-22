@@ -213,6 +213,12 @@ pub struct PlayerModel {
     pub scale: f32,
 }
 
+/// The panel's right edge and top, where the effect list starts.
+pub fn panel_edge(width: f32, height: f32) -> (f32, f32) {
+    let (left, top) = origin(width, height);
+    (left + PANEL_WIDTH, top)
+}
+
 fn origin(width: f32, height: f32) -> (f32, f32) {
     (
         ((width - PANEL_WIDTH) / 2.0).floor(),
@@ -1673,12 +1679,12 @@ impl Creative {
     }
 
     fn draw_tooltip(&self, ui: &mut Ui, mouse: (f32, f32), label: &str) {
-        let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-        let (x, y) = (mouse.0 + 8.0, mouse.1 - 14.0);
-        ui.rect(x - 3.0, y, width + 6.0, 12.0, rgba(0x100010, 0.92), 0.0);
-        ui.stroke(x - 3.0, y, width + 6.0, 12.0, rgba(0x5000a0, 0.9), 0.0, 1.0);
-        let top = y + 6.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
-        ui.text(x, top, label, TEXT_SIZE, Weight::Regular, rgb(0xffffff));
+        let line = crate::v774_tooltip::TooltipLine {
+            text: label.to_string(),
+            color: 0xffffff,
+            italic: false,
+        };
+        crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(vec![line]), mouse);
     }
 }
 

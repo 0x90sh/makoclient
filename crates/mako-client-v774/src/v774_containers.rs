@@ -409,9 +409,11 @@ pub enum Sprite {
     StatItemPickedUp,
     StatItemDropped,
     ContainerSlot,
+    EffectBox,
+    EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 188] = [
+const SPRITES: [(&str, u32, u32); 190] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -636,6 +638,8 @@ const SPRITES: [(&str, u32, u32); 188] = [
     ("statistics/item_picked_up", 18, 18),
     ("statistics/item_dropped", 18, 18),
     ("container/slot", 18, 18),
+    ("container/inventory/effect_background", 32, 32),
+    ("container/inventory/effect_background_ambient", 32, 32),
 ];
 
 const TEXTURES: &str = "assets/minecraft/textures/";
@@ -954,7 +958,7 @@ impl ContainerTextures {
         let crafting = text("container.crafting", "Crafting");
         if table {
             let title = title.unwrap_or(&crafting);
-            label(ui, origin.0 + 28.0, origin.1 + 6.0, title, TEXT, false);
+            label(ui, origin.0 + 29.0, origin.1 + 6.0, title, TEXT, false);
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
         } else {

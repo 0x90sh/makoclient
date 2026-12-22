@@ -57,6 +57,7 @@ use crate::v774_creative::{Creative, SlotKey};
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
 use crate::v774_displays::{DisplayScene, Displays};
+use crate::v774_effect_list::EffectList;
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
 use crate::v774_hud::{
@@ -221,6 +222,25 @@ pub enum Exit {
     /// Back to the title screen, with the disconnect reason to show.
     Menu(Option<String>),
     Quit,
+}
+
+/// The right edge and top of the inventory panel the effects are listed beside, `None`
+/// when the screen has no list or there is no room.
+fn effect_list_panel(
+    creative: bool,
+    plain_inventory: bool,
+    recipe_book: &RecipeBookUi,
+    (width, height): (f32, f32),
+) -> Option<(f32, f32)> {
+    let panel = if creative {
+        crate::v774_creative::panel_edge(width, height)
+    } else if plain_inventory {
+        let (left, top) = crate::v774_hud::inventory_origin(recipe_book.layout(width), height);
+        (left + crate::v774_hud::INV_PANEL_WIDTH, top)
+    } else {
+        return None;
+    };
+    EffectList::fits(panel.0, width).then_some(panel)
 }
 
 /// Keeps the cartography table's map picture in the GUI atlas current: the map in its first
@@ -784,6 +804,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    effect_list: EffectList,
     ambient: crate::v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
@@ -1080,6 +1101,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            effect_list: EffectList::default(),
             ambient: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
@@ -4745,6 +4767,16 @@ impl Game {
                 s.phase(1, lap.lap());
             }
             self.glint_seconds = (self.glint_seconds + dt) % 3600.0;
+            // The inventory screens list the effects beside their panel instead of the HUD.
+            let gui_scale = if scale > 0.0 { scale } else { 1.0 };
+            let size = (width as f32 / gui_scale, height as f32 / gui_scale);
+            // A container or table screen has no effect list.
+            let plain = !self.containers.is_open(&self.world.inventory)
+                && !table_open(&self.world.inventory);
+            let list_panel = self
+                .inventory_open
+                .then(|| effect_list_panel(self.creative.is_some(), plain, &self.recipe_book, size))
+                .flatten();
             let looked_at = target.and_then(|pos| {
                 let state = self.world.block(pos[0], pos[1], pos[2])?;
                 let name = self.assets.registry.block_name(state)?;
@@ -4774,6 +4806,9 @@ impl Game {
                 return;
             }
             if !self.death.screen_open() && !self.hud_hidden {
+                if list_panel.is_some() {
+                    input.effects.clear();
+                }
                 self.hud.draw(ui, &input);
                 let ping = if self.singleplayer || !self.mod_hud.wants_ping() {
                     None
@@ -4950,6 +4985,13 @@ impl Game {
                     }
                 }
             }
+            let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+            let hovered_effect = list_panel.and_then(|panel| {
+                self.effect_list
+                    .update(self.local.status_effects(), self.chat.lang());
+                self.effect_list
+                    .draw(ui, &self.assets.containers, panel, mouse)
+            });
             if self.inventory_open
                 && let Some(creative) = &self.creative
                 && let Some(stack) = creative.hovered_slot(
@@ -4979,12 +5021,10 @@ impl Game {
                             },
                         );
                     }
-                    crate::v774_chat::draw_tooltip_spaced(
+                    crate::v774_chat::draw_tooltip(
                         ui,
                         &crate::v774_tooltip::spans(lines),
                         (self.cursor.0 / scale, self.cursor.1 / scale),
-                        10.0,
-                        2.0,
                     );
                 }
             }
@@ -5023,7 +5063,7 @@ impl Game {
                         self.chat.lang(),
                     );
                     if !lines.is_empty() {
-                        crate::v774_chat::draw_tooltip_spaced(ui, &lines, logical, 10.0, 2.0);
+                        crate::v774_chat::draw_tooltip(ui, &lines, logical);
                     }
                 }
                 if let Some(stack) = stack {
@@ -5048,15 +5088,18 @@ impl Game {
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
                     if !lines.is_empty() {
-                        crate::v774_chat::draw_tooltip_spaced(
+                        crate::v774_chat::draw_tooltip(
                             ui,
                             &crate::v774_tooltip::spans(lines),
                             logical,
-                            10.0,
-                            2.0,
                         );
                     }
                 }
+            }
+            if let Some(row) = hovered_effect
+                && carried.is_empty()
+            {
+                self.effect_list.tooltip(ui, row, mouse);
             }
             let chat_cursor = (
                 self.cursor.0 / scale.max(1.0),
