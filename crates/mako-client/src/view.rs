@@ -343,8 +343,9 @@ mod tests {
         fill(&mut world, [-8, 60, 2], [8, 80, 2], 1, 0);
         let eye = Vec3::new(0.5, 70.5, 0.5);
         let mut last = back_distance(&world, eye, 0.0, 0.0);
-        for degree in 1..=360 {
-            let gap = back_distance(&world, eye, (degree as f32).to_radians(), 0.0);
+        for quarter in 1..=1440 {
+            let degree = quarter as f32 * 0.25;
+            let gap = back_distance(&world, eye, degree.to_radians(), 0.0);
             assert!(gap > 0.3, "{degree}: {gap}");
             assert!((gap - last).abs() < 0.35, "{degree}: {last} {gap}");
             last = gap;
