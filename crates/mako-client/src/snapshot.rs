@@ -2214,6 +2214,76 @@ const HATS_DIR: &str = "brand/cosmetics/hats";
 const HATS_PER_SHOT: usize = 3;
 const DIAMOND_MATERIAL: u8 = 3;
 const DIAMOND_HELMET_SLOT: usize = 3;
+const HALO_FRAMES: u16 = 48;
+const HALO_NIGHT_PHASE: f32 = 0.2;
+const HALO_NIGHT_LAMP: [f32; 3] = [0.22, 0.22, 0.32];
+const HALO_RAISE: f64 = 1.0;
+const HALO_PITCH: f32 = 20.0;
+
+#[derive(Clone, Copy)]
+struct HaloShot {
+    phase: f32,
+    night: bool,
+}
+
+fn halo_shot(name: Option<&str>) -> Option<HaloShot> {
+    let rest = name?.strip_prefix("hats-halo-")?;
+    if rest == "night" {
+        return Some(HaloShot {
+            phase: HALO_NIGHT_PHASE,
+            night: true,
+        });
+    }
+    let frame = rest.parse::<u16>().ok().filter(|at| *at < HALO_FRAMES)?;
+    Some(HaloShot {
+        phase: f32::from(frame) / f32::from(HALO_FRAMES),
+        night: false,
+    })
+}
+
+fn halo_scene(renderer: &mut Renderer, shot: HaloShot, textured: bool) -> Result<()> {
+    let folder = std::env::var_os("MAKO_HATS_DIR")
+        .map_or_else(
+            || std::path::PathBuf::from(HATS_DIR),
+            std::path::PathBuf::from,
+        )
+        .join("hat_halo");
+    let read = |name: &str| {
+        std::fs::read(folder.join(name))
+            .with_context(|| format!("cannot read {}/{name}", folder.display()))
+    };
+    let (model, image) = crate::model_cosmetics::read_art(
+        "hat_halo",
+        &read("geometry.json")?,
+        &read("texture.png")?,
+        mako_render::Attach::Head,
+    )?;
+    anyhow::ensure!(
+        renderer.set_cosmetic_texture(0, &image),
+        "cannot upload the halo texture"
+    );
+    let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
+    let mesh = renderer.entities_mut();
+    mesh.clear();
+    if shot.night {
+        mesh.set_lamp(HALO_NIGHT_LAMP);
+    }
+    mesh.wear(mako_render::WornModel {
+        model: Arc::new(model),
+        texture: 0,
+        over_armour: false,
+        replaces_helmet: true,
+        phase: shot.phase,
+    });
+    mesh.player(&snapshot_player(
+        Vec3::new(x, y, z + 1.7),
+        160.0,
+        SkinModel::Classic,
+        (None, None),
+        textured,
+    ));
+    Ok(())
+}
 
 struct HatShot {
     side: bool,
@@ -2244,6 +2314,7 @@ fn snapshot_hats() -> Result<()> {
             .and_then(mako_render::Attach::from_name)
             .context("item.json needs a valid attach")?;
         let (model, image) = crate::model_cosmetics::read_art(
+            meta["item"].as_str().unwrap_or_default(),
             &read("geometry.json")?,
             &read("texture.png")?,
             attach,
@@ -2328,6 +2399,7 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             .and_then(mako_render::Attach::from_name)
             .context("item.json needs a valid attach")?;
         let (model, image) = crate::model_cosmetics::read_art(
+            item["item"].as_str().unwrap_or_default(),
             &read("geometry.json")?,
             &read("texture.png")?,
             attach,
@@ -2343,6 +2415,7 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             texture,
             over_armour: item["over_armour"].as_bool().unwrap_or(false),
             replaces_helmet: true,
+            phase: 0.0,
         });
     }
     let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
@@ -3753,6 +3826,17 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     } else if tiles_scene {
         spawn = (4.5, 61.0, 1.5, 0.0, 10.0);
     }
+    if let Some(shot) = halo_shot(scene.name) {
+        spawn.1 += HALO_RAISE;
+        spawn.4 = HALO_PITCH;
+        if shot.night {
+            renderer.set_sky_state(SkyState {
+                time: 18000.0,
+                dimension: Dimension::Overworld,
+                ..SkyState::default()
+            });
+        }
+    }
     sim.spawn(spawn.0, spawn.1, spawn.2, spawn.3, spawn.4);
     if matches!(
         scene.name,
@@ -4161,6 +4245,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     }
     if let Some(shot) = hat_shot(scene.name) {
         hats_scene(&mut renderer, &shot, textured)?;
+    }
+    if let Some(shot) = halo_shot(scene.name) {
+        halo_scene(&mut renderer, shot, textured)?;
     }
     if scene.name == Some("nametag-mod") {
         nametag_scene(&mut renderer, &font);
@@ -4781,7 +4868,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
     }
     if let Some(preview) = locker_preview {
-        crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref());
+        crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref(), 0);
         let worn = crate::cosmetics::hd_slot(preview.cape()).or_else(|| {
             let (_, png) = preview.cape().texture()?;
             let image = mako_assets::player_cape(&png).ok()?;

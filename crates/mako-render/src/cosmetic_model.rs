@@ -7,12 +7,16 @@
 //! rotation is applied about the pivot, bones nest through `parent`, and the whole chain is baked here, so drawing
 //! needs no skeleton of its own. Quads are stored in the player's body space (pixels, y down, origin at the neck)
 //! and each one names the player part it follows.
+//!
+//! An optional `mako_animation` object next to `minecraft:geometry` makes the model move and glow
+//! (`cosmetic_animation`). Blockbench and older clients do not know it.
 
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
 use serde::Deserialize;
 
+use crate::cosmetic_animation::Animation;
 use crate::player_model::{PartKind, SkinBox, box_faces};
 
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
@@ -115,6 +119,7 @@ pub struct CosmeticModel {
     parts: u8,
     bounds: (Vec3, Vec3),
     texture: (u32, u32),
+    animation: Option<Animation>,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +127,8 @@ struct File {
     format_version: String,
     #[serde(rename = "minecraft:geometry")]
     geometry: Vec<Geometry>,
+    #[serde(default, rename = "mako_animation")]
+    animation: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -328,7 +335,27 @@ impl CosmeticModel {
             parts,
             bounds: (low, high),
             texture,
+            animation: file.animation.as_ref().and_then(Animation::from_value),
         })
+    }
+
+    pub fn animation(&self) -> Option<&Animation> {
+        self.animation.as_ref()
+    }
+
+    /// Gives the model an animation unless its file already brings one.
+    pub fn animate_by_default(&mut self, animation: Animation) {
+        self.animation.get_or_insert(animation);
+    }
+
+    /// The point an animation turns and tilts the model about: on the head's axis for a head item, else the middle
+    /// of the model.
+    pub fn pivot(&self) -> Vec3 {
+        let centre = (self.bounds.0 + self.bounds.1) * 0.5;
+        match self.attach {
+            Attach::Head => Vec3::new(0.0, centre.y, 0.0),
+            _ => centre,
+        }
     }
 
     pub fn attach(&self) -> Attach {

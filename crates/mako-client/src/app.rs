@@ -7550,6 +7550,7 @@ impl App {
                     crate::model_cosmetics::wear(
                         mesh,
                         crate::model_cosmetics::hat_of(uuid).as_deref(),
+                        uuid,
                     );
                 }
                 mesh.set_ghost(entity.is_invisible());
@@ -7680,7 +7681,11 @@ impl App {
 
     fn wear_own_hat(&self, mesh: &mut EntityMesh) {
         if !self.mods.nick_hides_skin() && self.mods.cosmetics_allowed() {
-            crate::model_cosmetics::wear(mesh, crate::model_cosmetics::effective_hat().as_deref());
+            crate::model_cosmetics::wear(
+                mesh,
+                crate::model_cosmetics::effective_hat().as_deref(),
+                0,
+            );
         }
     }
 
@@ -9532,7 +9537,7 @@ impl App {
             if let Some(preview) = self.mod_menu.locker_preview() {
                 let look = self.own_skin_look();
                 let cape = self.cosmetic_cape(preview.cape()).or(look.cape);
-                crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat());
+                crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat(), 0);
                 preview.draw(&mut gui_models, &look, cape, self.skins_loaded);
             }
             for floating in self.mod_menu.floating_hats() {
