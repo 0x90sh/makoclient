@@ -1,8 +1,7 @@
 use std::time::{Duration, Instant};
 
-use mako_render::BookPose;
-
-use crate::enchant_ui::JavaRandom;
+use crate::BookPose;
+use crate::biome_colors::JavaRandom;
 
 const TICK: Duration = Duration::from_millis(50);
 const MAX_CATCH_UP: u32 = 5;
@@ -15,9 +14,11 @@ const PAGE_SHIFT_RIGHT: f32 = 0.75;
 const PAGE_RANGE: f32 = 1.6;
 const PAGE_LAG: f32 = 0.3;
 
-pub struct BookAnim {
+/// The GUI book's opening and page flips, ticked at 20 per second. `T` names the item on the
+/// table: a change of it starts a new flip.
+pub struct BookAnim<T> {
     random: JavaRandom,
-    item: Option<(u16, i16)>,
+    item: Option<T>,
     open: f32,
     open_before: f32,
     flip: f32,
@@ -29,7 +30,7 @@ pub struct BookAnim {
     carry: Duration,
 }
 
-impl BookAnim {
+impl<T: Copy + PartialEq> BookAnim<T> {
     pub fn new(seed: i64) -> Self {
         Self {
             random: JavaRandom::new(seed),
@@ -54,9 +55,14 @@ impl BookAnim {
         self.carry = Duration::ZERO;
     }
 
-    pub fn update(&mut self, now: Instant, item: Option<(u16, i16)>, offers: bool) {
+    pub fn update(&mut self, now: Instant, item: Option<T>, offers: bool) {
         let elapsed = self.last.map_or(Duration::ZERO, |last| now - last);
         self.last = Some(now);
+        self.advance(elapsed, item, offers);
+    }
+
+    /// As `update`, for a caller that keeps its own clock.
+    pub fn advance(&mut self, elapsed: Duration, item: Option<T>, offers: bool) {
         self.carry += elapsed;
         let mut steps = 0;
         while self.carry >= TICK {
@@ -72,13 +78,13 @@ impl BookAnim {
         }
     }
 
-    pub fn settle(&mut self, item: Option<(u16, i16)>, offers: bool, ticks: u32) {
+    pub fn settle(&mut self, item: Option<T>, offers: bool, ticks: u32) {
         for _ in 0..ticks {
             self.tick(item, offers);
         }
     }
 
-    fn tick(&mut self, item: Option<(u16, i16)>, offers: bool) {
+    fn tick(&mut self, item: Option<T>, offers: bool) {
         if item != self.item {
             self.item = item;
             loop {
@@ -125,10 +131,10 @@ mod tests {
     use super::*;
 
     fn run(
-        anim: &mut BookAnim,
+        anim: &mut BookAnim<(u16, i16)>,
         start: Instant,
         ticks: u32,
-        item: Option<(u16, i16)>,
+        item: Option<T>,
         offers: bool,
     ) {
         for i in 1..=ticks {

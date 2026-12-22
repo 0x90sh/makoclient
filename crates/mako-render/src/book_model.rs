@@ -3,7 +3,7 @@ use mako_assets::MobTexture;
 
 use crate::entities::EntityMesh;
 use crate::mob_model::texture_origin;
-use crate::player_model::{PartKind, SkinBox, inventory_light};
+use crate::player_model::{PIXEL, PartKind, SkinBox, box_faces, entity_shade, inventory_light};
 
 const BOOK_DEPTH: f32 = 50.0;
 const SPREAD_BASE: f32 = 1.25;
@@ -40,16 +40,103 @@ fn book_box(uv: [f32; 2], origin: [f32; 3], size: [f32; 3]) -> SkinBox {
     }
 }
 
+/// The seven boxes of the book (two covers, the spine, two page blocks and two loose
+/// pages), each with the transform `pose` puts it in.
+fn book_parts(base: Mat4, pose: &BookPose) -> [(SkinBox, Mat4); 7] {
+    let open = pose.open.clamp(0.0, 1.0);
+    let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
+    let pivot = |sign: f32, angle: f32| {
+        base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
+            * Mat4::from_rotation_y(angle)
+    };
+    let sweep = |angle: f32| {
+        base * Mat4::from_translation(Vec3::new(angle.sin(), 0.0, 0.0) / UNIT)
+            * Mat4::from_rotation_y(angle)
+    };
+    let t = SHEET_THICKNESS;
+    let pi = std::f32::consts::PI;
+    [
+        (
+            book_box([0.0, 0.0], [-6.0, -5.0, 0.0], [6.0, 10.0, t]),
+            pivot(0.0, pi + spread),
+        ),
+        (
+            book_box([16.0, 0.0], [0.0, -5.0, 0.0], [6.0, 10.0, t]),
+            pivot(0.0, -spread),
+        ),
+        (
+            book_box([12.0, 0.0], [-1.0, -5.0, 0.0], [2.0, 10.0, t]),
+            base,
+        ),
+        (
+            book_box([0.0, 10.0], [0.0, -4.0, -0.99], [5.0, 8.0, 1.0]),
+            pivot(1.0, spread),
+        ),
+        (
+            book_box([12.0, 10.0], [0.0, -4.0, -0.01], [5.0, 8.0, 1.0]),
+            pivot(-1.0, -spread),
+        ),
+        (
+            book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
+            sweep(spread - spread * 2.0 * pose.flip_right.clamp(0.0, 1.0)),
+        ),
+        (
+            book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
+            sweep(spread - spread * 2.0 * pose.flip_left.clamp(0.0, 1.0)),
+        ),
+    ]
+}
+
+/// Where the GUI book stands: centred on (`x`, `y`), `scale` pixels a block.
+fn gui_base((x, y): (f32, f32), scale: f32, pose: &BookPose) -> Mat4 {
+    let closed = 1.0 - pose.open.clamp(0.0, 1.0);
+    Mat4::from_translation(Vec3::new(x, y, BOOK_DEPTH))
+        * Mat4::from_scale(Vec3::new(scale, -scale, scale))
+        * Mat4::from_translation(OPEN_SHIFT * closed)
+        * Mat4::from_rotation_x(LOOK_DOWN.to_radians())
+        * Mat4::from_rotation_y((-closed * OPEN_TURN - OPEN_TURN).to_radians())
+        * Mat4::from_rotation_x(std::f32::consts::PI)
+}
+
+/// One face of the GUI book for a renderer that only draws flat quads.
+#[derive(Debug, Clone, Copy)]
+pub struct BookQuad {
+    /// Corners in GUI pixels.
+    pub pos: [[f32; 2]; 4],
+    /// The same corners in pixels of `enchanting_table_book.png`.
+    pub texels: [[f32; 2]; 4],
+    /// How bright the face is lit.
+    pub shade: f32,
+    depth: f32,
+}
+
+/// Replaces `out` with the faces of the GUI book that look at the viewer, back to front.
+pub fn gui_book_quads(center: (f32, f32), scale: f32, pose: &BookPose, out: &mut Vec<BookQuad>) {
+    out.clear();
+    let light = inventory_light();
+    for (b, m) in book_parts(gui_base(center, scale, pose), pose) {
+        for face in box_faces(&b) {
+            let normal = m.transform_vector3(face.normal).normalize_or_zero();
+            if normal.z <= 0.0 {
+                continue;
+            }
+            let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
+            let [u0, v0, u1, v1] = face.uv;
+            out.push(BookQuad {
+                pos: corners.map(|c| [c.x, c.y]),
+                texels: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                shade: entity_shade(light * normal),
+                depth: corners.iter().map(|c| c.z).sum::<f32>() / 4.0,
+            });
+        }
+    }
+    out.sort_unstable_by(|a, b| a.depth.total_cmp(&b.depth));
+}
+
 impl EntityMesh {
-    pub fn gui_book(&mut self, (x, y): (f32, f32), scale: f32, pose: &BookPose) {
-        let closed = 1.0 - pose.open.clamp(0.0, 1.0);
-        let gui = Mat4::from_translation(Vec3::new(x, y, BOOK_DEPTH))
-            * Mat4::from_scale(Vec3::new(scale, -scale, scale))
-            * Mat4::from_translation(OPEN_SHIFT * closed)
-            * Mat4::from_rotation_x(LOOK_DOWN.to_radians())
-            * Mat4::from_rotation_y((-closed * OPEN_TURN - OPEN_TURN).to_radians())
-            * Mat4::from_rotation_x(std::f32::consts::PI);
-        self.book_boxes(gui, pose, inventory_light());
+    pub fn gui_book(&mut self, center: (f32, f32), scale: f32, pose: &BookPose) {
+        let base = gui_base(center, scale, pose);
+        self.book_boxes(base, pose, inventory_light());
     }
 
     pub fn table_book(&mut self, table: Vec3, yaw: f32, pose: &BookPose) {
@@ -61,56 +148,13 @@ impl EntityMesh {
     }
 
     fn book_boxes(&mut self, base: Mat4, pose: &BookPose, light: Mat3) {
-        let open = pose.open.clamp(0.0, 1.0);
-        let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
-        let pivot = |sign: f32, angle: f32| {
-            base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
-                * Mat4::from_rotation_y(angle)
-        };
-        let sweep = |angle: f32| {
-            base * Mat4::from_translation(Vec3::new(angle.sin(), 0.0, 0.0) / UNIT)
-                * Mat4::from_rotation_y(angle)
-        };
         let origin = texture_origin(MobTexture::EnchantBook);
-        let white = [1.0; 4];
-        let extra = [1.0, 0.0];
-        let t = SHEET_THICKNESS;
-        let pi = std::f32::consts::PI;
-        let parts: [(SkinBox, Mat4); 7] = [
-            (
-                book_box([0.0, 0.0], [-6.0, -5.0, 0.0], [6.0, 10.0, t]),
-                pivot(0.0, pi + spread),
-            ),
-            (
-                book_box([16.0, 0.0], [0.0, -5.0, 0.0], [6.0, 10.0, t]),
-                pivot(0.0, -spread),
-            ),
-            (
-                book_box([12.0, 0.0], [-1.0, -5.0, 0.0], [2.0, 10.0, t]),
-                base,
-            ),
-            (
-                book_box([0.0, 10.0], [0.0, -4.0, -0.99], [5.0, 8.0, 1.0]),
-                pivot(1.0, spread),
-            ),
-            (
-                book_box([12.0, 10.0], [0.0, -4.0, -0.01], [5.0, 8.0, 1.0]),
-                pivot(-1.0, -spread),
-            ),
-            (
-                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
-                sweep(spread - spread * 2.0 * pose.flip_right.clamp(0.0, 1.0)),
-            ),
-            (
-                book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
-                sweep(spread - spread * 2.0 * pose.flip_left.clamp(0.0, 1.0)),
-            ),
-        ];
-        for (b, m) in &parts {
-            self.skin_box(b, *m, light, origin, white, extra);
+        for (b, m) in &book_parts(base, pose) {
+            self.skin_box(b, *m, light, origin, [1.0; 4], [1.0, 0.0]);
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

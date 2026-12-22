@@ -39,7 +39,6 @@ mod commands;
 mod containers;
 mod crash;
 mod crash_log;
-mod enchant_book;
 mod enchant_ui;
 mod environment;
 mod favicon;
