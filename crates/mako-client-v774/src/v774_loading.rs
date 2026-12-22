@@ -142,6 +142,16 @@ impl LoadingScreen {
         Some(now.saturating_duration_since(since).as_secs_f64())
     }
 
+    /// The frame of the portal texture to show while the screen is up over it: one a tick, as
+    /// the texture's metadata says, out of `frames`.
+    pub fn portal_frame(&self, now: Instant, frames: usize) -> Option<usize> {
+        if self.backdrop != LoadingBackdrop::Nether || frames == 0 {
+            return None;
+        }
+        let shown = now.saturating_duration_since(self.since?);
+        Some((shown.as_millis() / 50) as usize % frames)
+    }
+
     pub fn is_open(&self) -> bool {
         self.since.is_some()
     }
@@ -261,6 +271,24 @@ mod tests {
         let closed = screen.update(start + Duration::from_millis(250), true);
         assert_eq!(closed, Some(Duration::from_millis(250)));
         assert!(!screen.is_open());
+    }
+
+    #[test]
+    fn the_portal_shows_one_frame_a_tick_and_wraps() {
+        let start = Instant::now();
+        let mut screen = LoadingScreen::default();
+        screen.begin(start, LoadingBackdrop::Nether);
+        assert_eq!(screen.portal_frame(start, 32), Some(0));
+        assert_eq!(
+            screen.portal_frame(start + Duration::from_millis(99), 32),
+            Some(1)
+        );
+        assert_eq!(
+            screen.portal_frame(start + Duration::from_millis(1600), 32),
+            Some(0)
+        );
+        screen.begin(start, LoadingBackdrop::Plain);
+        assert_eq!(screen.portal_frame(start, 32), None);
     }
 
     #[test]
