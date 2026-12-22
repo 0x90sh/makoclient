@@ -42,7 +42,10 @@
    "abilities": {
     "allow": true,
     "flying": true
-   }
+   },
+   "commands": [
+    "tp @p ~ 60 ~"
+   ]
   },
   {
    "tick": 80,
