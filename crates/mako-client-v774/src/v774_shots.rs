@@ -1157,19 +1157,6 @@ impl Shots {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
                 }
-                // Fitting the bow pose: twelve numbers (start pose, drawn pose) from the scenario.
-                if let Some(pose) = json["harness_bow_pose"].as_array() {
-                    let numbers: Vec<f32> = pose
-                        .iter()
-                        .filter_map(|v| v.as_f64().map(|v| v as f32))
-                        .collect();
-                    if let Ok(numbers) = <[f32; 12]>::try_from(numbers) {
-                        let mut at = [[0.0; 6]; 2];
-                        at[0].copy_from_slice(&numbers[..6]);
-                        at[1].copy_from_slice(&numbers[6..]);
-                        mako_render::first_person::set_bow_pose(Some(at));
-                    }
-                }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
                     crate::v774_game::entities::SPOT_FORCE
