@@ -562,6 +562,8 @@ final class Scenario {
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
+		double[] mouse;
 	}
 
 	void validate(String file) {
