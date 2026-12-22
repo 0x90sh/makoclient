@@ -209,12 +209,6 @@
     "gamemode survival",
     "fill 0 4 0 0 6 0 minecraft:nether_portal[axis=x]"
    ]
-  },
-  {
-   "tick": 66,
-   "commands": [
-    "tp @a 0.5 4 4.5 0 5"
-   ]
   }
  ],
  "cleanup": [
