@@ -36,7 +36,7 @@ fn a_drawn_bow_sits_where_the_real_client_puts_it_1_21_11() -> Result<(), Box<dy
         let ours = pose.item_modern().transpose().to_cols_array();
         for (index, (ours, real)) in ours.iter().zip(matrix).enumerate() {
             assert!(
-                (ours - real).abs() < 2e-3,
+                (ours - real).abs() < 1e-4,
                 "drawn {drawn}, value {index}: ours {ours}, real {real}"
             );
         }

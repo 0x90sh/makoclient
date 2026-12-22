@@ -243,7 +243,7 @@ fn bow_modern(drawn: f32, side: f32) -> Mat4 {
     } else {
         0.0
     };
-    shift(side * -0.278_568_2, 0.183_443_87, 0.157_315_31)
+    shift(side * -0.278_57, 0.183_44, 0.157_32)
         * rot_x(-13.935)
         * rot_y(side * 35.3)
         * rot_z(side * -9.785)
