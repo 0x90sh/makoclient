@@ -121,7 +121,9 @@ const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
 const MESH_BUDGET: Duration = Duration::from_millis(4);
 const MAX_EVENTS_PER_FRAME: usize = 512;
-const MAX_PITCH_DEGREES: f32 = 89.0;
+// A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
+// `Camera::forward` backwards for everything that takes a right hand side from it.
+const MAX_PITCH_DEGREES: f32 = 89.999;
 const TICKS_PER_SECOND: f64 = 20.0;
 const DEFAULT_RENDER_DISTANCE: u32 = 8;
 const GAME_MODE_CREATIVE: i8 = 1;
