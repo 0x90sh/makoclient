@@ -59,7 +59,7 @@ impl EntityMesh {
 
     fn book_boxes(&mut self, base: Mat4, pose: &BookPose, light: Mat3) {
         let origin = texture_origin(MobTexture::EnchantBook);
-        for (b, m) in &book_parts(base, pose) {
+        for (b, m) in &book_parts(base, pose, -1.0) {
             self.skin_box(b, *m, light, origin, [1.0; 4], [1.0, 0.0]);
         }
     }
@@ -83,7 +83,8 @@ pub struct BookQuad {
 
 /// The faces of the book placed by `base`, for a renderer with its own vertex format.
 pub fn book_quads(base: Mat4, pose: &BookPose) -> impl Iterator<Item = BookQuad> {
-    book_parts(base, pose).into_iter().flat_map(|(b, m)| {
+    // Both page blocks lie on their covers, as the real 1.21.11 frames show them.
+    book_parts(base, pose, 1.0).into_iter().flat_map(|(b, m)| {
         box_faces(&b).into_iter().map(move |face| BookQuad {
             corners: face.corners.map(|c| m.transform_point3(c / UNIT)),
             uv: face.uv,
@@ -91,7 +92,9 @@ pub fn book_quads(base: Mat4, pose: &BookPose) -> impl Iterator<Item = BookQuad>
     })
 }
 
-fn book_parts(base: Mat4, pose: &BookPose) -> [(SkinBox, Mat4); 7] {
+/// `left` is the side of the spine the left page block's hinge is moved to: 1 lays it on its
+/// cover; the 1.8.9 pass keeps its -1.
+fn book_parts(base: Mat4, pose: &BookPose, left: f32) -> [(SkinBox, Mat4); 7] {
     // A lectern's book lies open wider than a table's ever does.
     let open = pose.open.clamp(0.0, 1.2);
     let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
@@ -124,7 +127,7 @@ fn book_parts(base: Mat4, pose: &BookPose) -> [(SkinBox, Mat4); 7] {
         ),
         (
             book_box([12.0, 10.0], [0.0, -4.0, -0.01], [5.0, 8.0, 1.0]),
-            pivot(-1.0, -spread),
+            pivot(left, -spread),
         ),
         (
             book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),

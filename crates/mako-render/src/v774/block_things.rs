@@ -6,7 +6,7 @@
 //! each function names.
 
 use super::block_entities::{
-    DOWN, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, face, map, model_box, turn, turns_of,
+    DOWN, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, entity_box, face, map, turn, turns_of,
 };
 
 /// The side of the pot's side textures (`decorated_pot_side` and every pottery pattern).
@@ -19,10 +19,28 @@ pub const POT_LEFT: usize = 1;
 pub const POT_RIGHT: usize = 2;
 pub const POT_OPPOSITE: usize = 3;
 
+/// A box of a block entity model standing upright: its texture's first square is the underside
+/// and its sides run from the bottom up (the bell's darker rows are at its foot on real frames).
+fn upright_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+    let mut quads = entity_box(min, u, v, w, h, d);
+    for quad in quads
+        .iter_mut()
+        .filter(|q| !matches!(q.direction, UP | DOWN))
+    {
+        let rows = quad.uvs.map(|uv| uv[1]);
+        let low = rows.into_iter().fold(f32::MAX, f32::min);
+        let high = rows.into_iter().fold(f32::MIN, f32::max);
+        for uv in &mut quad.uvs {
+            uv[1] = low + high - uv[1];
+        }
+    }
+    quads
+}
+
 /// The pot's neck, lip, top and bottom, in `decorated_pot_base` (32 by 32) texels.
 pub fn pot_base_quads() -> Vec<ShapeQuad> {
-    let mut quads = model_box([4.0, 17.0, 4.0], 0.0, 0.0, 8.0, 3.0, 8.0);
-    quads.extend(model_box([5.0, 16.0, 5.0], 0.0, 5.0, 6.0, 1.0, 6.0));
+    let mut quads = upright_box([4.0, 17.0, 4.0], 0.0, 0.0, 8.0, 3.0, 8.0);
+    quads.extend(upright_box([5.0, 16.0, 5.0], 0.0, 5.0, 6.0, 1.0, 6.0));
     let (min, max) = ([1.0, 0.0, 1.0], [15.0, 16.0, 15.0]);
     quads.push(face(
         min,
@@ -56,8 +74,8 @@ pub fn pot_wall_quad(wall: usize, facing: &str) -> ShapeQuad {
 
 /// The bell itself, in `bell_body` (32 by 32) texels, hanging from its pivot.
 pub fn bell_quads() -> Vec<ShapeQuad> {
-    let mut quads = model_box([5.0, 6.0, 5.0], 0.0, 0.0, 6.0, 7.0, 6.0);
-    quads.extend(model_box([4.0, 4.0, 4.0], 0.0, 13.0, 8.0, 2.0, 8.0));
+    let mut quads = upright_box([5.0, 6.0, 5.0], 0.0, 0.0, 6.0, 7.0, 6.0);
+    quads.extend(upright_box([4.0, 4.0, 4.0], 0.0, 13.0, 8.0, 2.0, 8.0));
     quads
 }
 
@@ -66,7 +84,7 @@ pub const BELL_PIVOT: [f32; 3] = [8.0, 12.0, 8.0];
 
 /// The shell of a conduit that is not active, in `conduit/base` (32 by 16) texels.
 pub fn conduit_shell_quads() -> Vec<ShapeQuad> {
-    model_box([5.0, 5.0, 5.0], 0.0, 0.0, 6.0, 6.0, 6.0)
+    upright_box([5.0, 5.0, 5.0], 0.0, 0.0, 6.0, 6.0, 6.0)
 }
 
 #[cfg(test)]

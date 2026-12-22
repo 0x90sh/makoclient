@@ -662,7 +662,7 @@
  "events": [
   {
    "tick": 2,
-   "gamemode": "spectator"
+   "gamemode": "survival"
   }
  ],
  "cleanup": [

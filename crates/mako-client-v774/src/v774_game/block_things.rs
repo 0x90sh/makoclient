@@ -788,3 +788,52 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
         translucent: false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sherds_name_the_pots_walls_in_order() {
+        let sherd = |name: &str| Nbt::String(name.into());
+        let data = Nbt::Compound(vec![(
+            "sherds".into(),
+            Nbt::List(vec![
+                sherd("minecraft:angler_pottery_sherd"),
+                sherd("minecraft:brick"),
+                sherd("minecraft:snort_pottery_sherd"),
+            ]),
+        )]);
+        assert_eq!(sherd_tiles(Some(&data)), [1, 0, 23, 0]);
+        assert_eq!(sherd_tiles(None), [0; 4]);
+    }
+
+    #[test]
+    fn a_bell_swings_away_from_the_hit_and_comes_to_rest() {
+        assert_eq!(swing_angle(0.0), 0.0);
+        assert!(swing_angle(5.0) > swing_angle(25.0));
+        assert!(swing_angle(15.0) < 0.0);
+        // Hit from the north, the bottom goes south first.
+        let bottom = bell_swing(2, 5.0).transform_vector3(-Vec3::Y);
+        assert!(bottom.z > 0.0);
+        let bottom = bell_swing(4, 5.0).transform_vector3(-Vec3::Y);
+        assert!(bottom.x > 0.0);
+    }
+
+    #[test]
+    fn a_beam_piece_never_runs_past_the_stacked_texture() {
+        let segment = Segment {
+            from: 65,
+            to: 320,
+            color: [1.0; 3],
+        };
+        let mut quads = Vec::new();
+        prism(Vec3::ZERO, BEAM_CORE, 0.0, &segment, 0.7, &mut quads);
+        assert!(!quads.is_empty());
+        for quad in &quads {
+            assert!(quad.uvs.iter().all(|[_, v]| (-1e-4..=1.0001).contains(v)));
+        }
+        let top = quads.iter().flat_map(|q| q.corners).map(|c| c.y);
+        assert!((top.fold(0.0, f32::max) - 320.0).abs() < 0.02);
+    }
+}
