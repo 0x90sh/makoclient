@@ -61,6 +61,7 @@ pub mod v774_pause;
 pub mod v774_player;
 pub mod v774_recipe_book;
 pub mod v774_registry_particles;
+pub mod v774_reload;
 pub mod v774_server_hud;
 pub mod v774_server_packs;
 pub mod v774_server_screens;
