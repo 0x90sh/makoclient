@@ -434,7 +434,7 @@ pub enum Sprite {
     EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 195] = [
+const SPRITES: [(&str, u32, u32); 203] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),

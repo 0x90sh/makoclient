@@ -21,7 +21,6 @@ const BUTTON_H: f32 = 20.0;
 const WHITE: u32 = 0xffffff;
 const GRAY: u32 = 0xa0a0a0;
 const TEXT: u32 = 0xe0e0e0;
-const HOVER: u32 = 0xffffa0;
 
 fn dim(ui: &mut Ui) {
     let (w, h) = ui.size();
