@@ -97,7 +97,7 @@ use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
-use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
+use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
@@ -1897,7 +1897,7 @@ impl Game {
             .unwrap_or((1280, 720));
         #[cfg(feature = "dev")]
         let (width, height) = if self.shots.is_some() {
-            crate::v774_shots::WINDOW
+            crate::v774_shots::window()
         } else {
             (width, height)
         };
@@ -6229,11 +6229,70 @@ impl Game {
         self.pack_effects(effects);
     }
 
+    fn show_download(&mut self, note: DownloadNote) {
+        let text = |key: &str, english: &str, values: [String; 2]| {
+            let mut text = self
+                .assets
+                .language
+                .get(key)
+                .map_or(english, String::as_str)
+                .to_owned();
+            for value in values {
+                text = text.replacen("%s", &value, 1);
+            }
+            text.replace("%%", "%")
+        };
+        let title = |index: usize, count: usize| {
+            let values = [index.to_string(), count.to_string()];
+            text(
+                "download.pack.title",
+                "Downloading resource pack %s/%s",
+                values,
+            )
+        };
+        let (title, message) = match note {
+            DownloadNote::Percent {
+                index,
+                count,
+                percent,
+            } => {
+                let message = text(
+                    "download.pack.progress.percent",
+                    "Progress: %s%%",
+                    [percent.to_string(), String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Bytes {
+                index,
+                count,
+                bytes,
+            } => {
+                let size = format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
+                let message = text(
+                    "download.pack.progress.bytes",
+                    "Progress: %s (total size unknown)",
+                    [size, String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Failed { failed, count } => {
+                let values = [failed.to_string(), count.to_string()];
+                let english = "%s out of %s pack(s) failed to download";
+                (text("download.pack.failed", english, values), None)
+            }
+        };
+        self.advancements.toasts.download(title, message);
+    }
+
     /// Steps of the server pack flow that finished off the main thread.
     fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_reload();
         let effects = self.server_packs.poll();
         self.pack_effects(effects);
+        if let Some(note) = self.server_packs.download_note() {
+            self.show_download(note);
+        }
         if let Some(reason) = self.pack_disconnect.take() {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
@@ -6997,7 +7056,7 @@ impl Game {
         }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         for (x, y) in frame.panel_clicks {
@@ -7009,7 +7068,7 @@ impl Game {
             self.cursor = ((left + x) * scale, (top + y) * scale);
             self.inventory_click(MouseButton::Left);
             self.inventory_release(MouseButton::Left);
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         for (x, y, right) in frame.container_clicks {
@@ -7021,7 +7080,7 @@ impl Game {
                 MouseButton::Left
             });
             self.containers.release();
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         for (x, y) in frame.clicks {
@@ -7058,11 +7117,24 @@ impl Game {
                 self.chat_clicked(outcome);
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
         }
         if frame.reload {
             self.reload_packs();
+        }
+        if let Some(percent) = frame.download {
+            self.show_download(match u64::try_from(percent) {
+                Ok(percent) => DownloadNote::Percent {
+                    index: 1,
+                    count: 1,
+                    percent,
+                },
+                Err(_) => DownloadNote::Failed {
+                    failed: 1,
+                    count: 1,
+                },
+            });
         }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);
@@ -7224,7 +7296,12 @@ impl Game {
     ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
         // Packs the server pushed while connecting, or a changed pack list, since the assets
         // were built.
-        if self.assets.stamp != v774_packs::Stamp::now(&self.options)
+        let stale = self.assets.stamp != v774_packs::Stamp::now(&self.options);
+        // A pack the server pushed while connecting comes in as the real client brings it in:
+        // by a reload under the overlay.
+        let server_pack = stale && !self.server_packs.stack().is_empty();
+        if stale
+            && !server_pack
             && let Err(error) = self.rebuild_assets()
         {
             log::warn!("the resource packs are not applied: {error:#}");
@@ -7240,6 +7317,9 @@ impl Game {
         self.install(&mut renderer);
         self.last_frame = Instant::now();
         self.gfx = Some(Gfx { window, renderer });
+        if server_pack {
+            self.reload_packs();
+        }
         Ok(())
     }
 
@@ -7609,7 +7689,7 @@ impl Game {
             }
         }
         self.worlds = Some(WorldScreen::new(saves));
-        let (width, height) = crate::v774_shots::WINDOW;
+        let (width, height) = crate::v774_shots::window();
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
 
@@ -7622,7 +7702,7 @@ impl Game {
                 menu.show(page);
             }
             self.set_grab(false);
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
@@ -7632,7 +7712,7 @@ impl Game {
         }
         if menu == "advancements" {
             self.open_advancements(false);
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
@@ -7649,7 +7729,7 @@ impl Game {
                 }
                 self.pack_screen = Some(screen);
             }
-            let (width, height) = crate::v774_shots::WINDOW;
+            let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
@@ -7662,7 +7742,7 @@ impl Game {
             .set_singleplayer(!connected && !self.server_screens.has_links());
         self.pause
             .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
-        let (width, height) = crate::v774_shots::WINDOW;
+        let (width, height) = crate::v774_shots::window();
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
 

@@ -31,6 +31,9 @@ const MAX_RECIPES: usize = 256;
 const NOTICE_W: f32 = 230.0;
 const NOTICE_WRAP: f32 = 200.0;
 const NOTICE_SHOWN_MS: f32 = 10_000.0;
+/// A download toast is as wide as its longer line, at least 160, plus 30 (measured on real frames,
+/// scenarios `1.21.11-pack-toast`).
+const DOWNLOAD_TEXT_MIN: f32 = 160.0;
 const NOTICE_SOURCE: (f32, f32) = (160.0, 64.0);
 /// Left, top, right, bottom.
 const NOTICE_BORDER: [f32; 4] = [17.0, 30.0, 4.0, 4.0];
@@ -65,6 +68,12 @@ enum Kind {
         /// The message's lines, wrapped on the first draw.
         lines: Vec<Vec<FlatSpan>>,
     },
+    /// The server pack download; no message once it failed.
+    Download {
+        title: String,
+        message: Option<String>,
+        updated: bool,
+    },
 }
 
 impl Kind {
@@ -87,7 +96,10 @@ fn notice_height(lines: usize) -> f32 {
 /// The nine pieces of a `w` by `h` box: each is its place in the box and in the sprite, as
 /// `[x, y, width, height]`.
 fn toast_slices(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
+    // A box smaller than the borders takes half of itself from each side, as vanilla does.
     let [left, top, right, bottom] = NOTICE_BORDER;
+    let (left, right) = (left.min(w / 2.0), right.min(w / 2.0));
+    let (top, bottom) = (top.min(h / 2.0), bottom.min(h / 2.0));
     let (sw, sh) = NOTICE_SOURCE;
     let columns = [
         (0.0, left, 0.0, left),
@@ -179,6 +191,26 @@ impl Toasts {
         });
     }
 
+    /// The server pack download toast: a later call changes the one on screen and starts its
+    /// time again.
+    pub fn download(&mut self, title: String, message: Option<String>) {
+        let open = self
+            .shown
+            .iter_mut()
+            .map(|s| &mut s.kind)
+            .chain(self.waiting.iter_mut())
+            .find(|k| matches!(k, Kind::Download { .. }));
+        let new = Kind::Download {
+            title,
+            message,
+            updated: true,
+        };
+        match open {
+            Some(kind) => *kind = new,
+            None => self.queue(new),
+        }
+    }
+
     /// Recipe Book Add: the recipes flagged for a notification join the one recipe toast.
     pub fn recipes(&mut self, packet: &RecipeBookAdd, heading: &str, text: &str) {
         let stack = |item_id: i32| {
@@ -231,7 +263,7 @@ impl Toasts {
         for kind in shown.chain(self.waiting.iter_mut()) {
             match kind {
                 Kind::Advancement { item, .. } => one(item),
-                Kind::Notice { .. } => {}
+                Kind::Notice { .. } | Kind::Download { .. } => {}
                 Kind::Recipes { entries, .. } => {
                     for (station, result) in entries {
                         one(station);
@@ -250,8 +282,9 @@ impl Toasts {
         self.shown.retain_mut(|shown| {
             let age = now.saturating_duration_since(shown.start);
             let seen = age.saturating_sub(SLIDE);
-            if let Kind::Recipes { added, .. } = &mut shown.kind
-                && std::mem::take(added)
+            if let Kind::Recipes { added: again, .. } | Kind::Download { updated: again, .. } =
+                &mut shown.kind
+                && std::mem::take(again)
             {
                 shown.refreshed = seen;
                 if let Some(out) = shown.out.take() {
@@ -334,6 +367,11 @@ impl Toasts {
                 draw_notice(ui, (x, y), textures, (title, message), lines);
                 continue;
             }
+            if let Kind::Download { title, message, .. } = &shown.kind {
+                let message = message.as_deref();
+                draw_download(ui, (screen_w, visible, y), textures, title, message);
+                continue;
+            }
             let x = screen_w - WIDTH * visible;
             let sprite = match shown.kind {
                 Kind::Recipes { .. } => Sprite::ToastRecipe,
@@ -345,7 +383,7 @@ impl Toasts {
             }
             let seen = age.saturating_sub(SLIDE).as_secs_f32() * 1000.0;
             match &mut shown.kind {
-                Kind::Notice { .. } => {}
+                Kind::Notice { .. } | Kind::Download { .. } => {}
                 Kind::Advancement {
                     heading,
                     frame,
@@ -422,15 +460,7 @@ fn draw_notice(
         *lines = wrap_spans(ui, &message, NOTICE_WRAP);
     }
     let h = notice_height(lines.len());
-    match textures.sprite(Sprite::ToastSystem) {
-        Some([u0, v0, _, _]) => {
-            for ([px, py, pw, ph], [u, v, uw, vh]) in toast_slices(NOTICE_W, h) {
-                let src = [u0 + u, v0 + v, uw, vh];
-                ui.sprite(x + px, y + py, pw, ph, src, rgb(0xffffff));
-            }
-        }
-        None => ui.rect(x, y, NOTICE_W, h, rgb(0x2b2b2b), 0.0),
-    }
+    draw_system_box(ui, (x, y), (NOTICE_W, h), textures);
     ui.text(
         x + 18.0,
         y + 7.0,
@@ -447,6 +477,56 @@ fn draw_notice(
             1.0,
             false,
         );
+    }
+}
+
+fn draw_system_box(
+    ui: &mut Ui,
+    (x, y): (f32, f32),
+    (w, h): (f32, f32),
+    textures: &ContainerTextures,
+) {
+    match textures.sprite(Sprite::ToastSystem) {
+        Some([u0, v0, _, _]) => {
+            for ([px, py, pw, ph], [u, v, uw, vh]) in toast_slices(w, h) {
+                let src = [u0 + u, v0 + v, uw, vh];
+                ui.sprite(x + px, y + py, pw, ph, src, rgb(0xffffff));
+            }
+        }
+        None => ui.rect(x, y, w, h, rgb(0x2b2b2b), 0.0),
+    }
+}
+
+/// `visible` is how much of the toast has slid in.
+fn draw_download(
+    ui: &mut Ui,
+    (screen_w, visible, y): (f32, f32, f32),
+    textures: &ContainerTextures,
+    title: &str,
+    message: Option<&str>,
+) {
+    let width_of = |ui: &mut Ui, text: &str| ui.text_width(text, TEXT_SIZE, Weight::Regular);
+    let mut width = DOWNLOAD_TEXT_MIN.max(width_of(ui, title));
+    if let Some(message) = message {
+        width = width.max(width_of(ui, message));
+    }
+    let width = width.ceil() + 30.0;
+    let x = screen_w - width * visible;
+    draw_system_box(ui, (x, y), (width, HEIGHT), textures);
+    let title_y = if message.is_some() { 7.0 } else { 12.0 };
+    let line = |ui: &mut Ui, at: f32, text: &str, color: u32| {
+        ui.text(
+            x + 18.0,
+            y + at,
+            text,
+            TEXT_SIZE,
+            Weight::Regular,
+            rgb(color),
+        );
+    };
+    line(ui, title_y, title, 0xffff00);
+    if let Some(message) = message {
+        line(ui, 18.0, message, 0xffffff);
     }
 }
 
