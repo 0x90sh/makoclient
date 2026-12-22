@@ -14,10 +14,9 @@ use crate::daylight::{
 };
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::queue_gate::GatedQueue;
+use crate::stars::STARS;
 
-const STAR_COUNT: usize = 1500;
-const STAR_MIN_LENGTH_SQUARED: f32 = 0.01;
-const STAR_SEED: u64 = 0x4D41_4B4F_5354_4152;
+const STANDING_EYE_HEIGHT: f32 = 1.62;
 const BODY_DISTANCE: f32 = 100.0;
 /// Half the width of the sun and moon pictures. Measured on the real 1.8.9 and 1.21.11 clients:
 /// looking straight up at FOV 70, the white core (8 of the 32 texels) covers 15 and 10 units.
@@ -32,7 +31,7 @@ const MOON_ROWS: u32 = 2;
 const PLANE_START: usize = 0;
 const PLANE_VERTICES: usize = 3;
 const STAR_START: usize = PLANE_START + PLANE_VERTICES;
-const STAR_VERTICES: usize = STAR_COUNT * 6;
+const STAR_VERTICES: usize = STARS.len() * 6;
 const SUN_START: usize = STAR_START + STAR_VERTICES;
 const MOON_START: usize = SUN_START + 6;
 const GLOW_START: usize = MOON_START + 6;
@@ -106,11 +105,23 @@ struct PreviewDraw {
     show_moon: bool,
 }
 
+/// Where the sun, the moon and the stars stand. Frames of the real 1.8.9 client show them
+/// around a point an eye height below the eye (stars within 0.05 degrees of the 1.21.11 ones,
+/// the low sun within 0.05 degrees); 1.21.11 shows them by direction alone, also while sneaking.
+fn celestial_matrix(env: &Environment) -> Mat4 {
+    let turn = Mat4::from_rotation_z(TAU * env.angle);
+    if env.modern_sky {
+        turn
+    } else {
+        Mat4::from_translation(Vec3::new(0.0, -STANDING_EYE_HEIGHT, 0.0)) * turn
+    }
+}
+
 fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
     SkyUniform {
         view_proj: view_proj.to_cols_array_2d(),
         inverse_view_proj: view_proj.inverse().to_cols_array_2d(),
-        celestial: Mat4::from_rotation_z(TAU * env.angle).to_cols_array_2d(),
+        celestial: celestial_matrix(env).to_cols_array_2d(),
         sky: [env.sky[0], env.sky[1], env.sky[2], 1.0],
         fog: [env.fog[0], env.fog[1], env.fog[2], 1.0],
         void_color: if env.void_plane {
@@ -192,37 +203,16 @@ fn plane_vertices() -> [SkyVertex; PLANE_VERTICES] {
     [corner(-1.0, -1.0), corner(3.0, -1.0), corner(-1.0, 3.0)]
 }
 
-struct SplitMix(u64);
-
-impl SplitMix {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    fn unit(&mut self) -> f32 {
-        (self.next() >> 40) as f32 / (1u64 << 24) as f32
-    }
-}
-
 fn star_vertices() -> Vec<SkyVertex> {
-    let mut rng = SplitMix(STAR_SEED);
     let mut out = Vec::with_capacity(STAR_VERTICES);
-    for _ in 0..STAR_COUNT {
-        let point = Vec3::new(rng.unit(), rng.unit(), rng.unit()) * 2.0 - Vec3::ONE;
-        let length_squared = point.length_squared();
-        if !(STAR_MIN_LENGTH_SQUARED..1.0).contains(&length_squared) {
-            continue;
-        }
-        let dir = point / length_squared.sqrt();
+    for (index, &[x, y, z, half]) in STARS.iter().enumerate() {
+        let dir = Vec3::new(f32::from(x), f32::from(y), f32::from(z)).normalize();
         let helper = if dir.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
         let side = dir.cross(helper).normalize();
         let top = dir.cross(side);
-        let size = 0.15 + rng.unit() * 0.1;
-        let (sin, cos) = (rng.unit() * TAU).sin_cos();
+        let size = f32::from(half) * 1e-4;
+        // The squares are a pixel or two wide, too small to measure how each one is turned.
+        let (sin, cos) = (index as f32 * 2.4).sin_cos();
         let a = (side * cos + top * sin) * size;
         let b = (top * cos - side * sin) * size;
         let center = dir * BODY_DISTANCE;
@@ -237,7 +227,6 @@ fn star_vertices() -> Vec<SkyVertex> {
             [1.0; 4],
         ));
     }
-    out.resize(STAR_VERTICES, BLANK);
     out
 }
 
@@ -606,7 +595,7 @@ impl SkyRenderer {
                 "stars",
                 "vs_celestial",
                 "fs_star",
-                Some(wgpu::BlendState::ALPHA_BLENDING),
+                Some(additive),
                 compare,
             ),
             body: make(
@@ -1081,10 +1070,9 @@ impl SkyRenderer {
         if !self.active {
             return;
         }
-        let stars = star_brightness(env.angle);
-        let uniform = sky_uniform(sky_view_proj, env, stars);
+        let uniform = sky_uniform(sky_view_proj, env, env.stars);
         uniforms.set(Slot::Sky, bytemuck::bytes_of(&uniform));
-        self.has_stars = stars > 0.0;
+        self.has_stars = env.stars > 0.0;
         let glow = horizon_glow(env.angle).map(|glow| Glow {
             alpha: glow.alpha * env.body_alpha(),
             ..glow
@@ -1234,43 +1222,16 @@ mod tests {
     }
 
     #[test]
-    fn stars_are_deterministic_and_on_the_sphere() {
-        let a = star_vertices();
-        let b = star_vertices();
-        assert_eq!(a.len(), STAR_VERTICES);
-        assert_eq!(
-            bytemuck::cast_slice::<_, u8>(&a),
-            bytemuck::cast_slice::<_, u8>(&b)
-        );
-        for star in a.chunks(6).filter(|quad| quad[0].pos != BLANK.pos) {
-            let center: Vec3 = star.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 6.0;
-            assert!((center.length() - BODY_DISTANCE).abs() < 1.0);
-        }
-    }
-
-    #[test]
-    fn about_half_the_random_points_become_stars_of_one_brightness() {
+    fn every_measured_star_is_a_square_on_the_sphere() {
         let stars = star_vertices();
-        let drawn = stars
-            .chunks(6)
-            .filter(|quad| quad[0].pos != BLANK.pos)
-            .count();
-        assert!((700..880).contains(&drawn), "{drawn}");
-        for quad in stars.chunks(6).take(drawn) {
-            assert!(quad.iter().all(|v| v.color == [1.0; 4]));
+        assert_eq!(stars.len(), STARS.len() * 6);
+        for (quad, star) in stars.chunks(6).zip(STARS) {
+            let center: Vec3 = quad.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 6.0;
+            assert!((center.length() - BODY_DISTANCE).abs() < 1.0);
             let side = (Vec3::from(quad[1].pos) - Vec3::from(quad[0].pos)).length();
-            assert!((0.15 * 2.0..=0.25 * 2.0 + 1e-3).contains(&side), "{side}");
+            assert!((side - f32::from(star[3]) * 2e-4).abs() < 1e-3, "{side}");
+            assert!(quad.iter().all(|v| v.color == [1.0; 4]));
         }
-    }
-
-    #[test]
-    fn stars_cover_both_halves_of_the_sky() {
-        let stars: Vec<_> = star_vertices()
-            .into_iter()
-            .filter(|v| v.pos != BLANK.pos)
-            .collect();
-        let up = stars.iter().filter(|v| v.pos[1] > 0.0).count();
-        assert!(up > stars.len() / 3 && up < stars.len() * 2 / 3);
     }
 
     #[test]

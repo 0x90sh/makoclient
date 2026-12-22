@@ -5,12 +5,13 @@
 // The list and the delete confirmation follow real 1.21.11 frames (oracle run
 // 50950549213, scenarios `1.21.11-worlds`).
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use mako_assets::Image;
 use mako_assets::MinecraftDir;
 use mako_integrated_server::GameMode;
-use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldTypeV774};
+use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774};
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
@@ -35,6 +36,8 @@ const BUTTON_H: f32 = 20.0;
 const HALF_W: f32 = 150.0;
 const SMALL_W: f32 = 71.0;
 const FULL_W: f32 = 200.0;
+/// Save and Cancel on the edit screen.
+const EDIT_W: f32 = 97.0;
 const MAX_NAME: usize = 32;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
@@ -49,6 +52,8 @@ const ERROR: u32 = 0xff5555;
 pub enum WorldAction {
     None,
     Play(String),
+    /// Show a world's folder in the system's file manager.
+    OpenFolder(PathBuf),
     Quit,
 }
 
@@ -113,6 +118,8 @@ struct Draft {
 enum Page {
     List,
     Create(Draft),
+    /// The text in the name field.
+    Edit(String),
     Delete,
 }
 
@@ -134,6 +141,12 @@ enum Button {
     GameRules,
     Experiments,
     DataPacks,
+    ResetIcon,
+    Folder,
+    Backup,
+    BackupsFolder,
+    Optimize,
+    Save,
     Confirm,
     Cancel,
 }
@@ -299,6 +312,19 @@ impl WorldScreen {
                 buttons.push((Button::Cancel, at(4.0, h - 26.0, HALF_W)));
                 buttons
             }
+            Page::Edit(_) => {
+                let shift = edit_shift(h);
+                let row = |b, y| (b, at(-100.0, y + shift, FULL_W));
+                vec![
+                    row(Button::ResetIcon, 67.0),
+                    row(Button::Folder, 92.0),
+                    row(Button::Backup, 117.0),
+                    row(Button::BackupsFolder, 142.0),
+                    row(Button::Optimize, 167.0),
+                    (Button::Save, at(-100.0, 217.0 + shift, EDIT_W)),
+                    (Button::Cancel, at(2.0, 217.0 + shift, EDIT_W)),
+                ]
+            }
             Page::Delete => {
                 let y = confirm_top(h) + 50.0;
                 vec![
@@ -313,8 +339,12 @@ impl WorldScreen {
         match (&self.page, button) {
             (Page::List, Button::Play) => self.selected_folder().is_some(),
             (Page::List, Button::Delete) => self.selected.is_some(),
-            // Not built yet.
-            (Page::List, Button::Edit | Button::Recreate) => false,
+            (Page::List, Button::Edit | Button::Recreate) => self.selected_folder().is_some(),
+            (Page::Edit(name), Button::Save) => !name.trim().is_empty(),
+            (
+                Page::Edit(_),
+                Button::ResetIcon | Button::Backup | Button::BackupsFolder | Button::Optimize,
+            ) => false,
             (Page::Create(draft), Button::Confirm) => draft.playable(),
             (Page::Create(draft), Button::Difficulty) => draft.mode != Mode::Hardcore,
             (
@@ -398,6 +428,26 @@ impl WorldScreen {
                 self.page = Page::Delete;
                 WorldAction::None
             }
+            (Page::List, Button::Edit) => {
+                if let Some(meta) = self.selected_meta() {
+                    self.page = Page::Edit(meta.name.clone());
+                }
+                WorldAction::None
+            }
+            (Page::List, Button::Recreate) => {
+                if let Some(meta) = self.selected_meta() {
+                    self.page = Page::Create(Draft::of(meta));
+                }
+                WorldAction::None
+            }
+            (Page::Edit(_), Button::Folder) => self
+                .selected_folder()
+                .and_then(|folder| self.saves.dir(&folder).ok())
+                .map_or(WorldAction::None, WorldAction::OpenFolder),
+            (Page::Edit(_), Button::Save) => {
+                self.rename();
+                WorldAction::None
+            }
             (Page::List, Button::Quit) => WorldAction::Quit,
             (Page::Create(draft), Button::Mode) => {
                 draft.mode = match draft.mode {
@@ -416,7 +466,7 @@ impl WorldScreen {
                 WorldAction::None
             }
             (Page::Create(_), Button::Confirm) => self.create(),
-            (Page::Create(_), Button::Cancel) | (Page::Delete, Button::Cancel) => {
+            (_, Button::Cancel) => {
                 self.refresh();
                 self.page = Page::List;
                 WorldAction::None
@@ -432,6 +482,27 @@ impl WorldScreen {
                 WorldAction::None
             }
             _ => WorldAction::None,
+        }
+    }
+
+    fn selected_meta(&self) -> Option<&WorldMetaV774> {
+        self.worlds.get(self.selected?)?.meta.as_ref().ok()
+    }
+
+    fn rename(&mut self) {
+        let Page::Edit(name) = &self.page else {
+            return;
+        };
+        if name.trim().is_empty() {
+            return;
+        }
+        let renamed = self
+            .selected_folder()
+            .map(|folder| self.saves.rename(&folder, name));
+        self.refresh();
+        self.page = Page::List;
+        if let Some(Err(error)) = renamed {
+            self.message = Some(format!("Cannot rename the world: {error}"));
         }
     }
 
@@ -483,6 +554,14 @@ impl WorldScreen {
                         type_into(field, text);
                     }
                 }
+            },
+            Page::Edit(name) => match code {
+                KeyCode::Backspace => {
+                    name.pop();
+                }
+                KeyCode::Enter | KeyCode::NumpadEnter => self.rename(),
+                KeyCode::Escape => return self.click(Button::Cancel),
+                _ => type_into(name, text),
             },
             Page::Delete if code == KeyCode::Escape => return self.click(Button::Cancel),
             Page::List => match code {
@@ -584,6 +663,19 @@ impl WorldScreen {
                 self.draw_list(ui, cursor, lang, textures);
             }
             Page::Create(draft) => self.draw_create(ui, draft, lang, textures),
+            Page::Edit(name) => {
+                centred(
+                    ui,
+                    w,
+                    15.0,
+                    tr(lang, "selectWorld.edit.title", "Edit World"),
+                    WHITE,
+                );
+                let label = tr(lang, "selectWorld.enterName", "World Name");
+                let y = 28.0 + edit_shift(h);
+                shadowed(ui, (w / 2.0).floor() - 100.0, y, label, DISABLED);
+                draw_field(ui, edit_field((w, h)), name, self.caret(), true);
+            }
             Page::Delete => {
                 let top = confirm_top(h);
                 let question = tr(
@@ -678,15 +770,19 @@ impl WorldScreen {
 
     /// The hovered button's explanation below it, as the real widgets show it.
     fn draw_tooltip(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang) {
-        let Page::Create(draft) = &self.page else {
-            return;
-        };
         let size = ui.size();
         let Some((button, rect)) = self
             .buttons(size)
             .into_iter()
             .find(|(_, rect)| rect.contains(cursor))
         else {
+            return;
+        };
+        let Page::Create(draft) = &self.page else {
+            if matches!(self.page, Page::Edit(_)) && !self.enabled(button) && button != Button::Save
+            {
+                draw_hover_text(ui, cursor, rect, UNSUPPORTED);
+            }
             return;
         };
         let key = match button {
@@ -704,17 +800,7 @@ impl WorldScreen {
             Some(text) => text,
             None => return,
         };
-        let span = FlatSpan {
-            events: None,
-            text: text.to_owned(),
-            color: WHITE,
-            bold: false,
-            marks: 0,
-        };
-        // Real tooltips (runs 50960239749, 50995912492) keep a 170 wide line and never one of 178.
-        let lines = wrap_spans(ui, &[span], 170.0);
-        let at = (cursor.0, rect.y + rect.h + 16.0);
-        crate::v774_chat::draw_tooltip(ui, &lines, at);
+        draw_hover_text(ui, cursor, rect, text);
     }
 
     fn caret(&self) -> &'static str {
@@ -898,6 +984,12 @@ impl WorldScreen {
             (_, Button::GameRules) => ("selectWorld.gameRules", "Game Rules"),
             (_, Button::Experiments) => ("selectWorld.experiments", "Experiments"),
             (_, Button::DataPacks) => ("selectWorld.dataPacks", "Data Packs"),
+            (_, Button::ResetIcon) => ("selectWorld.edit.resetIcon", "Reset Icon"),
+            (_, Button::Folder) => ("selectWorld.edit.openFolder", "Open World Folder"),
+            (_, Button::Backup) => ("selectWorld.edit.backup", "Make Backup"),
+            (_, Button::BackupsFolder) => ("selectWorld.edit.backupFolder", "Open Backups Folder"),
+            (_, Button::Optimize) => ("selectWorld.edit.optimize", "Optimize World"),
+            (_, Button::Save) => ("selectWorld.edit.save", "Save"),
             (Page::Delete, Button::Confirm) => ("selectWorld.deleteButton", "Delete"),
             (_, Button::Confirm) => ("selectWorld.create", "Create New World"),
             (_, Button::Cancel) => ("gui.cancel", "Cancel"),
@@ -918,6 +1010,28 @@ impl Mode {
 }
 
 impl Draft {
+    /// The create screen filled with a world's own settings (real frames of Re-Create, oracle
+    /// run 50995912492: same name, mode, type and seed).
+    fn of(meta: &WorldMetaV774) -> Self {
+        let mode = match meta.game_mode {
+            GameMode::Survival => Mode::Survival,
+            GameMode::Creative => Mode::Creative,
+        };
+        let world_type = WORLD_TYPES
+            .iter()
+            .position(|(_, _, kind)| *kind == Some(meta.world_type))
+            .unwrap_or(0);
+        Self {
+            tab: Tab::Game,
+            name: meta.name.clone(),
+            seed: meta.seed.to_string(),
+            typing: true,
+            mode,
+            difficulty: meta.difficulty.min(3),
+            world_type,
+        }
+    }
+
     /// Hardcore is always hard.
     fn shown_difficulty(&self) -> u8 {
         if self.mode == Mode::Hardcore {
@@ -972,6 +1086,31 @@ fn seed_of(text: &str) -> i64 {
             hash.wrapping_mul(31).wrapping_add(i32::from(unit))
         }))
     })
+}
+
+fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
+    let span = FlatSpan {
+        events: None,
+        text: text.to_owned(),
+        color: WHITE,
+        bold: false,
+        marks: 0,
+    };
+    // Real tooltips (runs 50960239749, 50995912492) keep a 170 wide line and never one of 178.
+    let lines = wrap_spans(ui, &[span], 170.0);
+    let at = (cursor.0, widget.y + widget.h + 16.0);
+    crate::v774_chat::draw_tooltip(ui, &lines, at);
+}
+
+/// The edit screen's column stays in the middle of a taller window; the title does not move
+/// (frames 240 and 480 high, runs 50950549213 and 51051886082).
+fn edit_shift(height: f32) -> f32 {
+    ((height - 240.0) / 2.0).floor().max(0.0)
+}
+
+fn edit_field((width, height): (f32, f32)) -> Rect {
+    let y = 42.0 + edit_shift(height);
+    Rect::new((width / 2.0).floor() - 100.0, y, FULL_W, BUTTON_H)
 }
 
 fn tab_rect(width: f32, index: usize) -> Rect {
@@ -1216,6 +1355,37 @@ mod tests {
             screen.press(centre_of(&screen, Button::Quit), SIZE),
             WorldAction::Quit
         );
+    }
+
+    #[test]
+    fn edit_renames_and_re_create_keeps_the_worlds_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        let (folder, _) = saves
+            .create("Old", 7, GameMode::Creative, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let mut screen = screen(dir.path());
+        assert!(!screen.enabled(Button::Edit) && !screen.enabled(Button::Recreate));
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.press(centre_of(&screen, Button::Edit), SIZE);
+        assert_eq!(screen.page, Page::Edit("Old".into()));
+        screen.key(KeyCode::KeyA, Some(" two"), SIZE.1);
+        screen.press(centre_of(&screen, Button::Save), SIZE);
+        assert_eq!(screen.page, Page::List);
+        let worlds = saves.list();
+        assert_eq!(worlds[0].folder, folder);
+        assert_eq!(worlds[0].meta.as_ref().unwrap().name, "Old two");
+
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.press(centre_of(&screen, Button::Recreate), SIZE);
+        let Page::Create(draft) = &screen.page else {
+            panic!("expected the create screen, got {:?}", screen.page);
+        };
+        assert_eq!(
+            (draft.name.as_str(), draft.seed.as_str(), draft.mode),
+            ("Old two", "7", Mode::Creative)
+        );
+        assert_eq!(WORLD_TYPES[draft.world_type].2, Some(WorldTypeV774::Flat));
     }
 
     #[test]

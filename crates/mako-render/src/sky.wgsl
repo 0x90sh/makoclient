@@ -93,7 +93,7 @@ fn fs_color(v: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_star(v: VertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(v.color.rgb, v.color.a * sky.params.x * sky.params.z);
+    return vec4<f32>(v.color.rgb * sky.params.x, v.color.a * sky.params.x * sky.params.z);
 }
 
 @fragment
