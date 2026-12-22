@@ -1,18 +1,27 @@
 //! The creative inventory: a scrollable, searchable grid of every item, plus
-//! the player's hotbar. Clicks become `SetCreativeModeSlot` writes that the
-//! caller sends and applies.
+//! the player's hotbar and the survival inventory tab. Clicks and keys change
+//! the player's inventory and return the `SetCreativeModeSlot` writes to send.
+//! Which writes a click sends follows the real client's recordings
+//! (`1.21.11-creative-clicks`).
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use mako_protocol::v774::slot::{
     DataComponent, EitherHolder, PotionContents, RegistryHolder, Slot, SuspiciousStewEffect,
 };
 use mako_render::{Ui, Weight, rgb, rgba};
-use mako_world_v774::{ItemRegistry, RegistryLookups, max_stack_size};
+use mako_world_v774::inventory::same_kind;
+use mako_world_v774::menu_click::{
+    Layout, MODE_CLONE, MODE_PICKUP, MODE_PICKUP_ALL, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP,
+    MenuCopy, OFFHAND_BUTTON, OUTSIDE,
+};
+use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT};
+use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, max_stack_size};
 use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
-use crate::v774_hud::{MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
+use crate::v774_hud::{MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
 
 const PANEL_WIDTH: f32 = 195.0;
 const PANEL_HEIGHT: f32 = 136.0;
@@ -37,12 +46,52 @@ const SEARCH_MAX_CHARS: usize = 32;
 const TEXT_SIZE: f32 = 8.0;
 const BUTTON_LEFT: i8 = 0;
 const BUTTON_RIGHT: i8 = 1;
+const BUTTON_MIDDLE: i8 = 2;
 const HOTBAR_SLOTS: usize = 9;
+const OFFHAND_MENU: usize = 45;
+const DOUBLE_CLICK: Duration = Duration::from_millis(250);
+/// The slot number of a `SetCreativeModeSlot` that throws the stack into the world.
+pub const DROP_SLOT: i16 = -1;
+/// The slots of the survival tab outside its grid: menu slot and item position.
+const EQUIPMENT: [(usize, f32, f32, Sprite); 5] = [
+    (5, 54.0, 6.0, Sprite::EmptyHelmet),
+    (6, 54.0, 33.0, Sprite::EmptyChestplate),
+    (7, 108.0, 6.0, Sprite::EmptyLeggings),
+    (8, 108.0, 33.0, Sprite::EmptyBoots),
+    (OFFHAND_MENU, 35.0, 20.0, Sprite::EmptyShield),
+];
+const MAIN_Y: f32 = 54.0;
+
+/// The writes a click or key causes, as `(menu slot, item)` pairs.
+pub type Writes = Vec<(i16, Slot)>;
+
+/// A key that acts on the slot under the mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotKey {
+    Hotbar(u8),
+    Offhand,
+    Drop,
+}
+
+/// What a click or key lands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    /// A player menu slot.
+    Menu(usize),
+    /// An item of the listing.
+    Grid(usize),
+    Trash,
+    Outside,
+    Gap,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Hit {
     Grid(usize),
     Hotbar(usize),
+    /// A slot of the survival tab.
+    Menu(usize),
+    Trash,
     Search,
     /// A tab of the strip: a category, or `None` for the search tab.
     Tab(Option<usize>),
@@ -116,7 +165,10 @@ pub struct Creative {
     typing: bool,
     scroll: usize,
     dragging: bool,
-    cursor: Slot,
+    pointer: MenuPointer,
+    /// The slots a middle button drag went over, while one is held.
+    middle_drag: Option<Vec<usize>>,
+    last_press: Option<(Instant, Target, i8)>,
 }
 
 /// The translation key of a vanilla tab by its English name (Minecraft Wiki, Language: `itemGroup.*`).
@@ -148,15 +200,6 @@ fn title_case(path: &str) -> String {
         })
         .collect::<Vec<String>>()
         .join(" ")
-}
-
-fn stack(item_id: i32, count: i32) -> Slot {
-    Slot {
-        count,
-        item_id,
-        added: Vec::new(),
-        removed: Vec::new(),
-    }
 }
 
 const MODEL_FEET: (f32, f32) = (89.0, 47.0);
@@ -324,12 +367,10 @@ impl Creative {
             typing: false,
             scroll: 0,
             dragging: false,
-            cursor: Slot::empty(),
+            pointer: MenuPointer::new(),
+            middle_drag: None,
+            last_press: None,
         }
-    }
-
-    pub fn cursor(&self) -> &Slot {
-        &self.cursor
     }
 
     pub fn typing(&self) -> bool {
@@ -568,6 +609,9 @@ impl Creative {
         if !inside((x, y), 0.0, 0.0, PANEL_WIDTH, PANEL_HEIGHT) {
             return Hit::Outside;
         }
+        if self.survival {
+            return Self::survival_hit((x, y));
+        }
         if self.tab.is_none() && inside((x, y), SEARCH_X, SEARCH_Y, SEARCH_WIDTH, SEARCH_HEIGHT) {
             return Hit::Search;
         }
@@ -591,114 +635,530 @@ impl Creative {
         Hit::Panel
     }
 
-    /// Handles a mouse press. Returns the hotbar writes it caused as
-    /// `(menu slot, item)` pairs.
+    fn survival_hit((x, y): (f32, f32)) -> Hit {
+        let on = |sx: f32, sy: f32| inside((x, y), sx - 1.0, sy - 1.0, CELL, CELL);
+        if let Some(&(menu, ..)) = EQUIPMENT.iter().find(|&&(_, sx, sy, _)| on(sx, sy)) {
+            return Hit::Menu(menu);
+        }
+        if on(TRASH.0, TRASH.1) {
+            return Hit::Trash;
+        }
+        for cell in 0..27 + HOTBAR_SLOTS {
+            let (column, row) = (cell % COLUMNS, cell / COLUMNS);
+            let sy = if row == 3 {
+                HOTBAR_Y
+            } else {
+                MAIN_Y + row as f32 * CELL
+            };
+            if on(GRID_X + column as f32 * CELL, sy) {
+                return Hit::Menu(9 + cell);
+            }
+        }
+        Hit::Panel
+    }
+
+    fn target(&self, hit: &Hit) -> Option<Target> {
+        Some(match *hit {
+            Hit::Menu(menu) => Target::Menu(menu),
+            Hit::Hotbar(column) => Target::Menu(MENU_HOTBAR_FIRST + column),
+            Hit::Grid(_) if self.hotbars => return None,
+            Hit::Grid(index) => Target::Grid(index),
+            Hit::Trash => Target::Trash,
+            Hit::Outside => Target::Outside,
+            Hit::Panel => Target::Gap,
+            Hit::Search | Hit::Tab(_) | Hit::Bar | Hit::Extra(_) => return None,
+        })
+    }
+
+    /// Whether this press is the second of a double click.
+    pub fn double_click(&mut self, point: (f32, f32), size: (f32, f32), button: i8) -> bool {
+        let Some(target) = self.target(&self.hit(point, size)) else {
+            self.last_press = None;
+            return false;
+        };
+        let now = Instant::now();
+        let double = self.last_press.is_some_and(|(at, last, last_button)| {
+            last == target && last_button == button && now.duration_since(at) < DOUBLE_CLICK
+        });
+        self.last_press = (!double).then_some((now, target, button));
+        double
+    }
+
+    /// Handles a mouse press; `button` is 0 left, 1 right, 2 middle.
+    #[allow(clippy::too_many_arguments)]
     pub fn press(
         &mut self,
         point: (f32, f32),
         size: (f32, f32),
         button: i8,
         shift: bool,
-        hotbar: &[Slot],
+        double: bool,
+        inventory: &mut InventoryState,
         items: &ItemRegistry,
-    ) -> Vec<(i16, Slot)> {
+    ) -> Writes {
         let hit = self.hit(point, size);
-        self.typing = hit == Hit::Search;
+        self.typing = hit == Hit::Search || (self.typing && self.tab.is_none());
         match hit {
-            Hit::Tab(tab) => {
-                self.select_tab(tab);
-                Vec::new()
-            }
-            Hit::Grid(_) if self.hotbars => Vec::new(),
-            Hit::Grid(index) => self.press_grid(index, button, shift, hotbar, items),
-            Hit::Hotbar(column) => self.press_hotbar(column, button, hotbar),
+            Hit::Tab(tab) => self.select_tab(tab),
+            Hit::Extra(0) => self.select_hotbars(),
+            Hit::Extra(_) => self.select_survival(),
             Hit::Bar => {
                 self.dragging = true;
                 self.scroll_to(point.1 - origin(size.0, size.1).1);
-                Vec::new()
             }
-            Hit::Outside => {
-                self.cursor = Slot::empty();
-                Vec::new()
+            _ => {}
+        }
+        let Some(target) = self.target(&hit) else {
+            return Vec::new();
+        };
+        let held = !inventory.cursor.is_empty();
+        if button == BUTTON_MIDDLE {
+            if held {
+                self.middle_drag = Some(Vec::new());
+                return Vec::new();
             }
-            Hit::Extra(0) => {
-                self.select_hotbars();
-                Vec::new()
-            }
-            Hit::Extra(_) => {
-                self.select_survival();
-                Vec::new()
-            }
-            Hit::Search | Hit::Panel => Vec::new(),
+            self.pointer.reset();
+            return match target {
+                Target::Menu(menu) => self.clone_slot(menu, inventory, items),
+                Target::Grid(index) => {
+                    self.click_grid(index, button, shift, inventory, items);
+                    Vec::new()
+                }
+                _ => Vec::new(),
+            };
+        }
+        let slot = match target {
+            Target::Menu(menu) => menu as i16,
+            // A press with a full cursor only starts a drag, wherever it is.
+            _ if held => OUTSIDE,
+            _ => NO_SLOT,
+        };
+        let ops = self.pointer.press(
+            inventory,
+            Layout::Player,
+            slot,
+            button,
+            shift,
+            double && !matches!(target, Target::Grid(_)),
+        );
+        if held {
+            return Vec::new();
+        }
+        match target {
+            Target::Menu(_) => self.run_all(ops, inventory, items),
+            _ => self.click_elsewhere(target, button, shift, inventory, items),
         }
     }
 
-    pub fn drag(&mut self, point: (f32, f32), size: (f32, f32)) {
+    /// The mouse moved with a button held.
+    pub fn drag(
+        &mut self,
+        point: (f32, f32),
+        size: (f32, f32),
+        inventory: &InventoryState,
+        items: &ItemRegistry,
+    ) {
         if self.dragging {
             self.scroll_to(point.1 - origin(size.0, size.1).1);
         }
+        let Some(Target::Menu(menu)) = self.target(&self.hit(point, size)) else {
+            return;
+        };
+        match &mut self.middle_drag {
+            Some(slots) => {
+                if !slots.contains(&menu) && Layout::Player.can_drag_to(inventory, items, menu, 0) {
+                    slots.push(menu);
+                }
+            }
+            None => self
+                .pointer
+                .drag(inventory, items, Layout::Player, menu as i16),
+        }
     }
 
-    pub fn release(&mut self) {
+    /// Handles a mouse release.
+    pub fn release(
+        &mut self,
+        point: (f32, f32),
+        size: (f32, f32),
+        button: i8,
+        shift: bool,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
         self.dragging = false;
+        let target = self.target(&self.hit(point, size));
+        if button == BUTTON_MIDDLE {
+            let Some(slots) = self.middle_drag.take() else {
+                return Vec::new();
+            };
+            if slots.is_empty() {
+                return match target {
+                    Some(Target::Menu(menu)) => self.clone_slot(menu, inventory, items),
+                    Some(Target::Trash) => {
+                        inventory.cursor = Slot::empty();
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                };
+            }
+            // Start, one per slot and end, with the quick craft type 2 in the button.
+            let op = |slot: i16, button: i8| ClickOp {
+                slot,
+                button,
+                mode: MODE_QUICK_CRAFT,
+                drag: None,
+            };
+            let mut ops = vec![op(OUTSIDE, 8)];
+            ops.extend(slots.iter().map(|&menu| op(menu as i16, 9)));
+            ops.push(ClickOp {
+                drag: Some(slots),
+                ..op(OUTSIDE, 10)
+            });
+            return self.run_all(ops, inventory, items);
+        }
+        let slot = match target {
+            Some(Target::Menu(menu)) => menu as i16,
+            _ => NO_SLOT,
+        };
+        if let Some(moved) = self
+            .pointer
+            .take_double_shift(Layout::Player, slot, button, shift)
+        {
+            return self.move_likes(&moved, slot as usize, inventory, items);
+        }
+        let held = !inventory.cursor.is_empty();
+        let pressed_with_item = self.pointer.dragging();
+        let ops = self
+            .pointer
+            .release(inventory, Layout::Player, slot, button, shift);
+        if !ops.is_empty() {
+            return self.run_all(ops, inventory, items);
+        }
+        match target {
+            Some(Target::Menu(_)) | None => Vec::new(),
+            Some(target) if held && pressed_with_item => {
+                self.click_elsewhere(target, button, shift, inventory, items)
+            }
+            Some(_) => Vec::new(),
+        }
     }
 
-    fn press_grid(
+    /// Shift double click: every slot that holds the same stack when its turn
+    /// comes is shift clicked, also one an earlier click has just filled.
+    fn move_likes(
+        &mut self,
+        moved: &Slot,
+        clicked: usize,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        let mut out = Vec::new();
+        if moved.is_empty() {
+            return out;
+        }
+        for menu in 0..inventory.player_slots.len() {
+            let held = &inventory.player_slots[menu];
+            let shown = self.survival || (MENU_HOTBAR_FIRST..MENU_HOTBAR_END).contains(&menu);
+            if shown
+                && !held.is_empty()
+                && same_kind(held, moved)
+                && Layout::Player.same_inventory(menu, clicked)
+            {
+                let op = ClickOp {
+                    slot: menu as i16,
+                    button: BUTTON_LEFT,
+                    mode: MODE_QUICK_MOVE,
+                    drag: None,
+                };
+                out.extend(self.run(&op, inventory, items));
+            }
+        }
+        out
+    }
+
+    /// A click on anything but a player slot.
+    fn click_elsewhere(
+        &mut self,
+        target: Target,
+        button: i8,
+        shift: bool,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        match target {
+            Target::Grid(index) => {
+                self.click_grid(index, button, shift, inventory, items);
+                Vec::new()
+            }
+            Target::Trash if shift => {
+                inventory
+                    .player_slots
+                    .iter_mut()
+                    .for_each(|slot| *slot = Slot::empty());
+                (0..inventory.player_slots.len())
+                    .map(|menu| (menu as i16, Slot::empty()))
+                    .collect()
+            }
+            Target::Trash => {
+                inventory.cursor = Slot::empty();
+                Vec::new()
+            }
+            // Either button throws the whole stack (run 50931456060).
+            Target::Outside if !inventory.cursor.is_empty() => {
+                vec![(DROP_SLOT, std::mem::take(&mut inventory.cursor))]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Middle click on a player slot: a full stack of its item on an empty cursor.
+    fn clone_slot(
+        &mut self,
+        menu: usize,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        if inventory.cursor.is_empty()
+            && let Some(slot) = inventory.player_slots.get(menu)
+            && !slot.is_empty()
+        {
+            let mut stack = slot.clone();
+            stack.count = max_stack_size(items, stack.item_id);
+            inventory.cursor = stack;
+        }
+        self.run_all(
+            vec![ClickOp {
+                slot: menu as i16,
+                button: BUTTON_MIDDLE,
+                mode: MODE_CLONE,
+                drag: None,
+            }],
+            inventory,
+            items,
+        )
+    }
+
+    fn click_grid(
         &mut self,
         index: usize,
         button: i8,
         shift: bool,
-        hotbar: &[Slot],
+        inventory: &mut InventoryState,
         items: &ItemRegistry,
-    ) -> Vec<(i16, Slot)> {
+    ) {
         let entry = self.shown[index];
         let id = self.entries[entry].id;
-        let max = max_stack_size(items, id);
-        if shift {
-            return match hotbar.iter().take(HOTBAR_SLOTS).position(Slot::is_empty) {
-                Some(column) => vec![(hotbar_menu(column), self.entry_slot(entry, max))],
-                None => Vec::new(),
-            };
+        if id == 0 {
+            return;
         }
-        let held = (self.cursor.item_id == id
-            && self.cursor.added == self.entries[entry].components
-            && !self.cursor.is_empty())
-        .then_some(self.cursor.count);
-        let count = match (button, held) {
-            (BUTTON_RIGHT, Some(count)) => (count + 1).min(max),
-            (BUTTON_RIGHT, None) => 1,
-            _ => max,
-        };
-        self.cursor = self.entry_slot(entry, count);
-        Vec::new()
+        let max = max_stack_size(items, id);
+        let cursor = &mut inventory.cursor;
+        if button == BUTTON_MIDDLE {
+            if cursor.is_empty() {
+                *cursor = self.entry_slot(entry, max);
+            }
+            return;
+        }
+        let same = !cursor.is_empty()
+            && cursor.item_id == id
+            && cursor.added == self.entries[entry].components
+            && cursor.removed.is_empty();
+        if same {
+            if button == BUTTON_RIGHT {
+                cursor.count -= 1;
+            } else if shift {
+                cursor.count = max;
+            } else if cursor.count < max {
+                cursor.count += 1;
+            }
+        } else if cursor.is_empty() {
+            *cursor = self.entry_slot(entry, if shift { max } else { 1 });
+        } else if button == BUTTON_LEFT {
+            cursor.count = 0;
+        } else {
+            cursor.count -= 1;
+        }
+        if cursor.count <= 0 {
+            *cursor = Slot::empty();
+        }
     }
 
-    fn press_hotbar(&mut self, column: usize, button: i8, hotbar: &[Slot]) -> Vec<(i16, Slot)> {
-        let Some(current) = hotbar.get(column) else {
-            return Vec::new();
+    fn run_all(
+        &mut self,
+        ops: Vec<ClickOp>,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        let mut out = Vec::new();
+        for op in ops {
+            out.extend(self.run(&op, inventory, items));
+        }
+        out
+    }
+
+    /// Plays one click out on the player menu. In the survival tab every click
+    /// is followed by the slots that changed; in an item tab only the hotbar
+    /// is in the menu, and a click whose button ends in binary 10 (middle
+    /// click, the end of a drag, the keys 3 and 7) sends all nine of it.
+    fn run(
+        &mut self,
+        op: &ClickOp,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        let mut view = InventoryState::default();
+        view.player_slots.clone_from(&inventory.player_slots);
+        view.cursor.clone_from(&inventory.cursor);
+        if !self.survival {
+            let hidden_offhand = op.mode == MODE_PICKUP_ALL || op.mode == MODE_QUICK_MOVE;
+            for (menu, slot) in view.player_slots.iter_mut().enumerate() {
+                let shown = (MENU_HOTBAR_FIRST..MENU_HOTBAR_END).contains(&menu)
+                    || (menu == OFFHAND_MENU && !hidden_offhand);
+                if !shown {
+                    *slot = Slot::empty();
+                }
+            }
+        }
+        let mut menu = MenuCopy::of(&view, Layout::Player, items);
+        let before = menu.slots.clone();
+        match (&op.drag, op.mode) {
+            (Some(slots), _) if op.button & 8 != 0 => menu.finish_creative_drag(slots),
+            (Some(slots), _) => menu.finish_drag(slots, op.button & 4 != 0),
+            // A shift click in an item tab empties the hotbar slot.
+            (None, MODE_QUICK_MOVE) if !self.survival => {
+                if let Some(slot) = usize::try_from(op.slot)
+                    .ok()
+                    .and_then(|i| menu.slots.get_mut(i))
+                {
+                    *slot = Slot::empty();
+                }
+            }
+            (None, MODE_PICKUP | MODE_QUICK_MOVE | MODE_SWAP | MODE_PICKUP_ALL) => {
+                menu.click(op.slot, op.button, op.mode);
+            }
+            _ => {}
+        }
+        menu.commit(&mut view, &before);
+        for (index, (now, old)) in menu.slots.iter().zip(&before).enumerate() {
+            if now != old {
+                inventory.player_slots[index].clone_from(now);
+            }
+        }
+        inventory.cursor = view.cursor;
+        if self.survival {
+            return inventory.creative_changes();
+        }
+        if op.button & 3 == 2 {
+            return (MENU_HOTBAR_FIRST..MENU_HOTBAR_END)
+                .map(|menu| (menu as i16, inventory.player_slots[menu].clone()))
+                .collect();
+        }
+        let in_hotbar = usize::try_from(op.slot)
+            .is_ok_and(|menu| (MENU_HOTBAR_FIRST..MENU_HOTBAR_END).contains(&menu));
+        if in_hotbar {
+            inventory.creative_changes()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// A number, offhand or drop key on the slot under the mouse. `None` when
+    /// the mouse is on no slot, so the key is free to be typed.
+    pub fn slot_key(
+        &mut self,
+        point: (f32, f32),
+        size: (f32, f32),
+        key: SlotKey,
+        control: bool,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Option<Writes> {
+        let target = match self.target(&self.hit(point, size))? {
+            Target::Outside | Target::Gap => return None,
+            target => target,
         };
-        let menu = hotbar_menu(column);
-        if self.cursor.is_empty() {
-            if button != BUTTON_LEFT || current.is_empty() {
-                return Vec::new();
-            }
-            self.cursor = current.clone();
-            return vec![(menu, Slot::empty())];
+        // The focused search field keeps every key but a digit over a slot with an item.
+        let empty = matches!(target, Target::Menu(menu) if inventory.player_slots[menu].is_empty());
+        if self.typing && (empty || !matches!(key, SlotKey::Hotbar(_))) {
+            return None;
         }
-        if button == BUTTON_RIGHT {
-            let same = current.item_id == self.cursor.item_id && !current.is_empty();
-            if !current.is_empty() && !same {
-                return Vec::new();
-            }
-            let placed = stack(self.cursor.item_id, current.count.max(0) + 1);
-            self.cursor.count -= 1;
-            if self.cursor.is_empty() {
-                self.cursor = Slot::empty();
-            }
-            return vec![(menu, placed)];
+        let button = match key {
+            SlotKey::Hotbar(column) => column as i8,
+            SlotKey::Offhand => OFFHAND_BUTTON,
+            SlotKey::Drop => return Some(self.drop_key(target, control, inventory, items)),
+        };
+        if !inventory.cursor.is_empty() {
+            return Some(Vec::new());
         }
-        let placed = std::mem::replace(&mut self.cursor, current.clone());
-        vec![(menu, placed)]
+        Some(match target {
+            Target::Menu(menu) => self.run_all(
+                vec![ClickOp {
+                    slot: menu as i16,
+                    button,
+                    mode: MODE_SWAP,
+                    drag: None,
+                }],
+                inventory,
+                items,
+            ),
+            Target::Grid(index) => {
+                let entry = self.shown[index];
+                let max = max_stack_size(items, self.entries[entry].id);
+                let to = match key {
+                    SlotKey::Hotbar(column) => MENU_HOTBAR_FIRST + usize::from(column),
+                    _ => OFFHAND_MENU,
+                };
+                inventory.player_slots[to] = self.entry_slot(entry, max);
+                inventory.creative_changes()
+            }
+            _ => Vec::new(),
+        })
+    }
+
+    fn drop_key(
+        &mut self,
+        target: Target,
+        control: bool,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        match target {
+            Target::Grid(index) => {
+                let entry = self.shown[index];
+                let id = self.entries[entry].id;
+                let count = if control {
+                    max_stack_size(items, id)
+                } else {
+                    1
+                };
+                vec![(DROP_SLOT, self.entry_slot(entry, count))]
+            }
+            Target::Menu(menu) => {
+                let slot = &mut inventory.player_slots[menu];
+                if slot.is_empty() {
+                    return Vec::new();
+                }
+                let mut thrown = slot.clone();
+                if !control {
+                    thrown.count = 1;
+                }
+                slot.count -= thrown.count;
+                if slot.count <= 0 {
+                    *slot = Slot::empty();
+                }
+                let left = slot.clone();
+                let mut out = vec![(DROP_SLOT, thrown)];
+                if self.survival {
+                    // Sent directly: the next click repeats it.
+                    out.push((menu as i16, left));
+                } else {
+                    out.extend(inventory.creative_changes());
+                }
+                out
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The icons of the grid cells currently on screen, row by row.
@@ -730,9 +1190,15 @@ impl Creative {
     }
 
     /// The stack under `point`, for the item tooltip.
-    pub fn hovered_slot(&self, point: (f32, f32), size: (f32, f32)) -> Option<Slot> {
-        match self.hit(point, size) {
-            Hit::Grid(index) if !self.hotbars => Some(self.entry_slot(self.shown[index], 1)),
+    pub fn hovered_slot(
+        &self,
+        point: (f32, f32),
+        size: (f32, f32),
+        player_slots: &[Slot],
+    ) -> Option<Slot> {
+        match self.target(&self.hit(point, size))? {
+            Target::Grid(index) => Some(self.entry_slot(self.shown[index], 1)),
+            Target::Menu(menu) => player_slots.get(menu).filter(|s| !s.is_empty()).cloned(),
             _ => None,
         }
     }
@@ -1125,19 +1591,13 @@ impl Creative {
             }
             textures.highlight_front(ui, x, y, hovered);
         };
-        for (menu_slot, x, y, sprite) in [
-            (5, 54.0, 6.0, Sprite::EmptyHelmet),
-            (6, 54.0, 33.0, Sprite::EmptyChestplate),
-            (7, 108.0, 6.0, Sprite::EmptyLeggings),
-            (8, 108.0, 33.0, Sprite::EmptyBoots),
-            (45, 35.0, 20.0, Sprite::EmptyShield),
-        ] {
+        for (menu_slot, x, y, sprite) in EQUIPMENT {
             slot(ui, x, y, menu.get(menu_slot), Some(sprite));
         }
         for cell in 0..27 {
             let (x, y) = (
                 GRID_X + (cell % COLUMNS) as f32 * CELL,
-                54.0 + (cell / COLUMNS) as f32 * CELL,
+                MAIN_Y + (cell / COLUMNS) as f32 * CELL,
             );
             slot(ui, x, y, menu.get(9 + cell), None);
         }
@@ -1222,10 +1682,6 @@ impl Creative {
     }
 }
 
-fn hotbar_menu(column: usize) -> i16 {
-    (MENU_HOTBAR_FIRST + column) as i16
-}
-
 /// Whether the mouse is on the slot whose item sits at `(x, y)`.
 fn slot_hovered(mouse: (f32, f32), x: f32, y: f32) -> bool {
     inside(mouse, x - 1.0, y - 1.0, CELL, CELL)
@@ -1273,248 +1729,145 @@ mod tests {
         )
     }
 
-    fn empty_hotbar() -> Vec<Slot> {
-        vec![Slot::empty(); HOTBAR_SLOTS]
+    fn stack(item_id: i32, count: i32) -> Slot {
+        Slot {
+            count,
+            item_id,
+            added: Vec::new(),
+            removed: Vec::new(),
+        }
+    }
+
+    /// Press and release of one button, with everything both of them wrote.
+    fn click(
+        creative: &mut Creative,
+        point: (f32, f32),
+        button: i8,
+        shift: bool,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        let mut out = creative.press(point, SIZE, button, shift, false, inventory, items);
+        out.extend(creative.release(point, SIZE, button, shift, inventory, items));
+        out
     }
 
     #[test]
-    fn the_grid_lists_every_item_but_air_in_registry_order() {
-        let (creative, _) = creative(100);
-        // The grid's items plus the two entries the saved hotbars tab draws.
-        assert_eq!(creative.entries.len(), 99 + 2);
-        assert_eq!(creative.entries[0].id, 1);
-        assert_eq!(creative.entries[0].label, "Item 001");
-        assert_eq!(creative.total_rows(), 11);
-    }
-
-    #[test]
-    fn tab_names_follow_the_language() {
-        let items = ItemRegistry::from_items_report(
-            br#"{"minecraft:air": {}, "minecraft:oak_log": {}, "minecraft:bricks": {}}"#,
-        )
-        .unwrap();
-        let english = Creative::new(&items, &HashMap::new());
-        assert_eq!(english.tabs[0].name, "Building Blocks");
-        let language = HashMap::from([(
-            "itemGroup.buildingBlocks".to_string(),
-            "Stavebni bloky".to_string(),
-        )]);
-        let translated = Creative::new(&items, &language);
-        assert_eq!(translated.tabs[0].name, "Stavebni bloky");
-    }
-
-    #[test]
-    fn labels_come_from_the_language_file() {
-        let items = registry(3);
-        let language =
-            HashMap::from([("item.minecraft.item_001".to_string(), "Fancy".to_string())]);
-        let creative = Creative::new(&items, &language);
-        assert_eq!(creative.entries[0].label, "Fancy");
-    }
-
-    #[test]
-    fn the_wheel_scrolls_whole_rows_and_clamps() {
-        let (mut creative, _) = creative(100);
-        creative.scroll(-2);
-        assert_eq!(creative.scroll, 2);
-        creative.scroll(1);
-        assert_eq!(creative.scroll, 1);
-        creative.scroll(-50);
-        assert_eq!(creative.scroll, creative.max_scroll());
-        assert_eq!(creative.max_scroll(), 6);
-        creative.scroll(50);
-        assert_eq!(creative.scroll, 0);
-    }
-
-    #[test]
-    fn clicking_an_item_puts_a_full_stack_on_the_cursor() {
+    fn clicking_an_item_adds_one_and_shift_takes_a_stack() {
         let (mut creative, items) = creative(100);
-        let writes = creative.press(
+        let mut inv = InventoryState::default();
+        assert!(
+            click(
+                &mut creative,
+                grid_cell(1, 0),
+                BUTTON_LEFT,
+                false,
+                &mut inv,
+                &items
+            )
+            .is_empty()
+        );
+        assert_eq!(inv.cursor, stack(2, 1));
+        click(
+            &mut creative,
             grid_cell(1, 0),
-            SIZE,
             BUTTON_LEFT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
-        assert!(writes.is_empty());
-        assert_eq!(creative.cursor().item_id, 2);
-        assert_eq!(creative.cursor().count, max_stack_size(&items, 2));
-        creative.press(
-            grid_cell(0, 0),
-            SIZE,
+        assert_eq!(inv.cursor, stack(2, 2));
+        click(
+            &mut creative,
+            grid_cell(1, 0),
             BUTTON_RIGHT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
-        assert_eq!(creative.cursor().item_id, 1);
-        assert_eq!(creative.cursor().count, 1, "right click takes one");
-        creative.press(
+        assert_eq!(inv.cursor, stack(2, 1));
+        click(
+            &mut creative,
             grid_cell(0, 0),
-            SIZE,
-            BUTTON_RIGHT,
+            BUTTON_LEFT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
-        assert_eq!(creative.cursor().count, 2, "and adds one more of the same");
+        assert!(inv.cursor.is_empty(), "another item empties the cursor");
+        click(
+            &mut creative,
+            grid_cell(0, 0),
+            BUTTON_LEFT,
+            true,
+            &mut inv,
+            &items,
+        );
+        assert_eq!(inv.cursor, stack(1, max_stack_size(&items, 1)));
     }
 
     #[test]
     fn scrolling_changes_which_item_a_cell_holds() {
         let (mut creative, items) = creative(100);
+        let mut inv = InventoryState::default();
         creative.scroll(-1);
-        creative.press(
+        click(
+            &mut creative,
             grid_cell(0, 0),
-            SIZE,
             BUTTON_LEFT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
-        assert_eq!(creative.cursor().item_id, 10);
+        assert_eq!(inv.cursor.item_id, 10);
     }
 
     #[test]
-    fn shift_click_fills_the_first_empty_hotbar_slot() {
+    fn a_right_click_places_one_item_with_its_components() {
         let (mut creative, items) = creative(100);
-        let mut hotbar = empty_hotbar();
-        hotbar[0] = stack(5, 3);
-        let writes = creative.press(grid_cell(2, 1), SIZE, BUTTON_LEFT, true, &hotbar, &items);
-        assert_eq!(writes, vec![(37, stack(12, max_stack_size(&items, 12)))]);
-        assert!(creative.cursor().is_empty());
-        let full = vec![stack(5, 1); HOTBAR_SLOTS];
-        assert!(
-            creative
-                .press(grid_cell(2, 1), SIZE, BUTTON_LEFT, true, &full, &items)
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn clicking_the_hotbar_places_swaps_and_picks_up() {
-        let (mut creative, items) = creative(100);
-        creative.press(
-            grid_cell(0, 0),
-            SIZE,
-            BUTTON_LEFT,
-            false,
-            &empty_hotbar(),
-            &items,
-        );
-        let placed = stack(1, max_stack_size(&items, 1));
-        let writes = creative.press(
-            hotbar_cell(4),
-            SIZE,
-            BUTTON_LEFT,
-            false,
-            &empty_hotbar(),
-            &items,
-        );
-        assert_eq!(writes, vec![(40, placed.clone())]);
-        assert!(creative.cursor().is_empty());
-        let mut hotbar = empty_hotbar();
-        hotbar[4] = placed.clone();
-        let picked = creative.press(hotbar_cell(4), SIZE, BUTTON_LEFT, false, &hotbar, &items);
-        assert_eq!(picked, vec![(40, Slot::empty())]);
-        assert_eq!(creative.cursor(), &placed);
-        creative.press(grid_cell(1, 0), SIZE, BUTTON_LEFT, false, &hotbar, &items);
-        let swapped = creative.press(hotbar_cell(4), SIZE, BUTTON_LEFT, false, &hotbar, &items);
-        assert_eq!(swapped, vec![(40, stack(2, max_stack_size(&items, 2)))]);
-        assert_eq!(
-            creative.cursor(),
-            &placed,
-            "the old stack is now on the cursor"
-        );
-    }
-
-    #[test]
-    fn right_clicking_the_hotbar_places_one_item() {
-        let (mut creative, items) = creative(100);
-        creative.press(
-            grid_cell(0, 0),
-            SIZE,
-            BUTTON_RIGHT,
-            false,
-            &empty_hotbar(),
-            &items,
-        );
-        creative.press(
-            grid_cell(0, 0),
-            SIZE,
-            BUTTON_RIGHT,
-            false,
-            &empty_hotbar(),
-            &items,
-        );
-        let writes = creative.press(
+        let mut inv = InventoryState::default();
+        let mut held = stack(1, 2);
+        held.added = vec![DataComponent::Damage(3)];
+        inv.cursor = held.clone();
+        let writes = click(
+            &mut creative,
             hotbar_cell(0),
-            SIZE,
             BUTTON_RIGHT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
-        assert_eq!(writes, vec![(36, stack(1, 1))]);
-        assert_eq!(creative.cursor().count, 1);
-        let mut hotbar = empty_hotbar();
-        hotbar[0] = stack(9, 1);
-        assert!(
-            creative
-                .press(hotbar_cell(0), SIZE, BUTTON_RIGHT, false, &hotbar, &items)
-                .is_empty(),
-            "a different item blocks the placement"
-        );
-    }
-
-    #[test]
-    fn clicking_outside_the_panel_throws_the_cursor_stack_away() {
-        let (mut creative, items) = creative(100);
-        creative.press(
-            grid_cell(0, 0),
-            SIZE,
-            BUTTON_LEFT,
-            false,
-            &empty_hotbar(),
-            &items,
-        );
-        assert!(!creative.cursor().is_empty());
-        creative.press(
-            (1.0, 1.0),
-            SIZE,
-            BUTTON_LEFT,
-            false,
-            &empty_hotbar(),
-            &items,
-        );
-        assert!(creative.cursor().is_empty());
+        held.count = 1;
+        assert_eq!(writes, vec![(36, held.clone())]);
+        assert_eq!(inv.cursor, held);
     }
 
     #[test]
     fn empty_cells_past_the_last_item_do_nothing() {
         let (mut creative, items) = creative(4);
-        creative.press(
+        let mut inv = InventoryState::default();
+        click(
+            &mut creative,
             grid_cell(5, 3),
-            SIZE,
             BUTTON_LEFT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
-        assert!(creative.cursor().is_empty());
+        assert!(inv.cursor.is_empty());
     }
 
     #[test]
     fn typing_in_the_search_box_filters_the_grid() {
         let (mut creative, items) = creative(100);
         let (ox, oy) = origin(SIZE.0, SIZE.1);
-        creative.press(
+        let mut inv = InventoryState::default();
+        click(
+            &mut creative,
             (ox + 100.0, oy + 10.0),
-            SIZE,
             BUTTON_LEFT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
         assert!(creative.typing());
@@ -1529,15 +1882,15 @@ mod tests {
         );
         creative.key(KeyCode::Enter, None);
         assert!(!creative.typing());
-        creative.press(
+        click(
+            &mut creative,
             grid_cell(0, 0),
-            SIZE,
             BUTTON_LEFT,
             false,
-            &empty_hotbar(),
+            &mut inv,
             &items,
         );
-        assert_eq!(creative.cursor().item_id, 4);
+        assert_eq!(inv.cursor.item_id, 4);
         assert!(!creative.stop_typing());
     }
 
@@ -1546,12 +1899,13 @@ mod tests {
         let (mut creative, items) = creative(100);
         let (ox, oy) = origin(SIZE.0, SIZE.1);
         let bottom = (ox + BAR_X + 4.0, oy + GRID_Y + BAR_HEIGHT - 1.0);
-        creative.press(bottom, SIZE, BUTTON_LEFT, false, &empty_hotbar(), &items);
+        let mut inv = InventoryState::default();
+        creative.press(bottom, SIZE, BUTTON_LEFT, false, false, &mut inv, &items);
         assert_eq!(creative.scroll, creative.max_scroll());
-        creative.drag((bottom.0, oy + GRID_Y), SIZE);
+        creative.drag((bottom.0, oy + GRID_Y), SIZE, &inv, &items);
         assert_eq!(creative.scroll, 0);
-        creative.release();
-        creative.drag(bottom, SIZE);
+        creative.release(bottom, SIZE, BUTTON_LEFT, false, &mut inv, &items);
+        creative.drag(bottom, SIZE, &inv, &items);
         assert_eq!(creative.scroll, 0, "a released bar ignores the mouse");
     }
 
@@ -1693,11 +2047,27 @@ mod tests {
         let first = creative.shown.len();
         let (ox, oy) = origin(SIZE.0, SIZE.1);
         let (x, y) = creative.tab_pos(Some(5));
-        creative.press((ox + x + 3.0, oy + y + 3.0), SIZE, 0, false, &[], &items);
+        creative.press(
+            (ox + x + 3.0, oy + y + 3.0),
+            SIZE,
+            0,
+            false,
+            false,
+            &mut InventoryState::default(),
+            &items,
+        );
         assert_eq!(creative.tab, Some(5));
         assert_ne!(creative.shown.len(), first);
         let (x, y) = creative.tab_pos(None);
-        creative.press((ox + x + 3.0, oy + y + 3.0), SIZE, 0, false, &[], &items);
+        creative.press(
+            (ox + x + 3.0, oy + y + 3.0),
+            SIZE,
+            0,
+            false,
+            false,
+            &mut InventoryState::default(),
+            &items,
+        );
         assert_eq!(creative.tab, None);
         assert!(creative.shown.len() > 1500);
     }

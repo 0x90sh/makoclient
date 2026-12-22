@@ -51,8 +51,35 @@ pub const WINDOW: (u32, u32) = (854, 480);
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
 
-/// Ends the item name of a scenario stack that lists enchantments.
-const ENCHANTED_MARK: &str = "\u{1}enchanted";
+/// `damage;id=level,id=level`, with ids in the oracle's enchantment registry order.
+fn worn_components(worn: &str) -> Vec<DataComponent> {
+    let (damage, list) = worn.split_once(';').unwrap_or((worn, ""));
+    let names: Vec<String> = serde_json::from_slice(include_bytes!(
+        "../../mako-difftest/traces/1.21.11-inventory/enchantments.json"
+    ))
+    .unwrap_or_default();
+    let enchantments: Vec<(i32, i32)> = list
+        .split(',')
+        .filter_map(|entry| {
+            let (name, level) = entry.split_once('=')?;
+            let id = names.iter().position(|known| known == name)?;
+            Some((id as i32, level.parse().ok()?))
+        })
+        .collect();
+    let mut out = Vec::new();
+    if let Ok(damage) = damage.parse::<i32>()
+        && damage > 0
+    {
+        out.push(DataComponent::Damage(damage));
+    }
+    if !enchantments.is_empty() {
+        out.push(DataComponent::Enchantments(enchantments));
+    }
+    out
+}
+
+/// Splits the item name of a scenario stack from its damage and enchantments.
+const WORN_MARK: &str = "\u{1}worn";
 /// Marks a stack that holds a lodestone tracker: `<item>\u{2}<dimension>|x|y|z`.
 const LODESTONE_MARK: &str = "\u{2}";
 
@@ -1037,7 +1064,17 @@ impl Shots {
                 .flatten()
                 .filter_map(|s| {
                     // An enchanted stack carries a marker the stack builder turns into enchantments.
-                    let enchanted = s["ench"].as_array().is_some_and(|e| !e.is_empty());
+                    let enchantments = s["ench"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|e| {
+                            let level = e["level"].as_i64()?;
+                            Some(format!("{}={level}", e["id"].as_str()?))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let damage = s["damage"].as_i64().unwrap_or(0);
                     // `"components": {"lodestone_tracker": {"dimension": .., "pos": [x, y, z]}}`
                     let tracker = &s["components"]["lodestone_tracker"];
                     let lodestone = tracker["pos"].as_array().and_then(|pos| {
@@ -1053,8 +1090,8 @@ impl Shots {
                     });
                     Some((
                         s["slot"].as_u64()? as usize,
-                        if enchanted {
-                            format!("{}{ENCHANTED_MARK}", s["item"].as_str()?)
+                        if !enchantments.is_empty() || damage != 0 {
+                            format!("{}{WORN_MARK}{damage};{enchantments}", s["item"].as_str()?)
                         } else if let Some(mark) = lodestone {
                             format!("{}{mark}", s["item"].as_str()?)
                         } else {
@@ -1474,9 +1511,12 @@ impl Shots {
                 frame.drags.push(drag.map(|(x, y)| (middle + x, y)));
             }
             if let Some((x, y)) = self.events[self.next_event - 1].hover {
-                // The 176x166 panel is centred in the 427x240 GUI with integer halves.
+                // The 176x166 panel is centred in the 427x240 GUI with integer halves, the
+                // creative panel is 195x136.
                 let at = if centered {
                     (middle + x, y)
+                } else if self.creative && !self.window_opened {
+                    (116.0 + x, 52.0 + y)
                 } else {
                     (125.0 + x, 37.0 + y)
                 };
@@ -1869,9 +1909,9 @@ impl Shots {
     }
 
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
-        let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
-            Some(name) => (name, true),
-            None => (name, false),
+        let (name, worn) = match name.split_once(WORN_MARK) {
+            Some((name, worn)) => (name, Some(worn)),
+            None => (name, None),
         };
         let (name, tracker) = match name.split_once(LODESTONE_MARK) {
             Some((name, rest)) => {
@@ -1902,11 +1942,9 @@ impl Shots {
         Some(Slot {
             count,
             item_id: i32::from(id),
-            // Any enchantment shows the glint; which one it is does not change the picture.
-            added: if enchanted {
-                vec![DataComponent::Enchantments(vec![(0, 1)])]
-            } else {
-                tracker.into_iter().collect()
+            added: match worn {
+                Some(worn) => worn_components(worn),
+                None => tracker.into_iter().collect(),
             },
             removed: Vec::new(),
         })
@@ -3102,6 +3140,13 @@ impl Shots {
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
+                }));
+            }
+            // `op` and `deop`: the server tells the player its permission level (4 or 0).
+            ("op" | "deop", _) => {
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id: player_id,
+                    status: if word(0) == "op" { 28 } else { 24 },
                 }));
             }
             // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
