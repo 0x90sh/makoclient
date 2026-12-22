@@ -126,6 +126,10 @@ impl Waiting {
         self.rear
     }
 
+    pub fn places(&self) -> u32 {
+        self.places
+    }
+
     pub fn glide(&self) -> Glide {
         self.glide
     }

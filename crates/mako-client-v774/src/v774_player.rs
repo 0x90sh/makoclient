@@ -12,11 +12,10 @@ use mako_physics_v774::{
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
     Pusher, Rear, SpinTarget, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes,
-    WorldCollider, attack_knocks_back, boat_seat, boat_seat_position, clamp_to_boat,
-    classify_block, click, entity_hit_point, held_item_key, mob_seat, movement_flags,
-    passenger_attachment, pick_entity, placement_supported, raycast_pick_block_in, rider_keys,
-    seat_offset, slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle,
-    view_vector, wire_state,
+    WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
+    entity_hit_point, held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity,
+    placement_supported, raycast_pick_block_in, rider_keys, seat_offset, slab_merge_target,
+    snow_layer_target_override, turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -648,10 +647,18 @@ impl PassiveRide {
                 Waiting::posture,
             )
         });
+        // A move that came after the seat in the same batch is walked to as well.
+        let glide = waiting.map_or(Glide::NONE, |waiting| {
+            if waiting.places() == mount.places {
+                waiting.glide()
+            } else {
+                Glide::new(mount.position, WALK_STEPS).turning(mount.yaw)
+            }
+        });
         Self {
             at: waiting.map_or(mount.position, Waiting::position),
             yaw: mount.yaw,
-            glide: waiting.map_or(Glide::NONE, Waiting::glide),
+            glide,
             seen: (mount.position, mount.yaw, mount.places),
             seat: passive_seat(mount),
             camel,
@@ -841,7 +848,7 @@ struct Mount<'a> {
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
 /// Boats and mobs this near on x or z are followed until the player sits on one.
-const WATCH_REACH: f64 = 8.0;
+const WATCH_REACH: f64 = 16.0;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
 const LIVING_HEALTH: u8 = 9;
@@ -896,7 +903,8 @@ impl LocalPlayer {
                 continue;
             };
             let boat = vehicle::is_boat(name);
-            if !boat && MountKind::of(name).is_none() {
+            let ridden_along = name.ends_with("nautilus") || name.ends_with("llama");
+            if !boat && !ridden_along && MountKind::of(name).is_none() {
                 continue;
             }
             match self
@@ -4205,7 +4213,6 @@ mod tests {
             standing: false,
             places: 0,
             teleports: 0,
-            places: 0,
             seatings: 0,
             index: 0,
             count: 1,
@@ -4260,7 +4267,6 @@ mod tests {
             standing: false,
             places: 0,
             teleports: 0,
-            places: 0,
             seatings: 0,
             index: 0,
             count: 1,
@@ -4342,7 +4348,6 @@ mod tests {
             standing: false,
             places: 0,
             teleports: 0,
-            places: 0,
             seatings: 0,
             index: 0,
             count: 1,
@@ -4432,7 +4437,6 @@ mod tests {
                 standing: false,
                 places: 0,
                 teleports: 0,
-                places: 0,
                 seatings: 0,
                 index: 0,
                 count: 1,
