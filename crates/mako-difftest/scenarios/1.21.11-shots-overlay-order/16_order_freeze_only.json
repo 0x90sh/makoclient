@@ -209,13 +209,20 @@
     "gamemode survival",
     "fill 1 4 0 1 5 0 minecraft:powder_snow"
    ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "tp @a 0.5 4 4.5 0 5"
+   ]
   }
  ],
  "cleanup": [
   "fill 0 4 0 1 6 0 minecraft:air",
   "effect clear @a",
   "clear @a",
-  "gamemode creative"
+  "gamemode creative",
+  "tp @a 0.5 4 0.5 0 5"
  ],
  "steps": [
   {
@@ -227,6 +234,10 @@
    "ticks": 20,
    "keys": "",
    "screenshot": "t50"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
   }
  ],
  "options": {
