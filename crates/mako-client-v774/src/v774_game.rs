@@ -36,8 +36,8 @@ use mako_render::v774::{
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
-    BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MotionEvent,
-    RegistryLookups, World,
+    BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
+    Motions, RegistryLookups, World,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -87,6 +87,7 @@ use crate::v774_item_use;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
+use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
@@ -100,7 +101,7 @@ use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
-use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
 use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sign_text::{SignScene, SignTexts};
@@ -114,6 +115,7 @@ use mako_integrated_server::GameMode;
 #[cfg(feature = "dev")]
 use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
+use mako_physics_v774::pose::remote_dimensions;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
@@ -230,6 +232,32 @@ pub enum NetMessage {
     Closed(String),
 }
 
+/// Waypoints of loaded entities move with them.
+fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
+    locator.unfollow();
+    if !locator.is_tracking() {
+        return;
+    }
+    for entity in world.entities.iter() {
+        if !locator.may_follow(entity.uuid) {
+            continue;
+        }
+        let Some(name) = world.registries.entity_type_name(entity.kind) else {
+            continue;
+        };
+        // A player's eyes go with the pose; other entities take the usual 85 % of their height.
+        let eye_height = if name == "minecraft:player" {
+            f64::from(remote_dimensions(entity, 1.0).eye_height)
+        } else {
+            entity_height(name, entity) * 0.85
+        };
+        let feet = motions
+            .sample(entity.id)
+            .map_or(entity.position, |pose| pose.position);
+        locator.follow(entity.uuid, feet, eye_height);
+    }
+}
+
 pub struct Assets {
     registry: BlockRegistry,
     physics: BlockPhysicsTable,
@@ -240,6 +268,7 @@ pub struct Assets {
     animations: Vec<mako_assets::TileAnimation>,
     tiles: Vec<[f32; 4]>,
     sprites: SpriteSheet,
+    locator: LocatorSprites,
     icons: ItemIcons,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
@@ -1402,6 +1431,7 @@ pub fn load_assets_with(
     );
     let tiles = models.tile_table(&atlas, true);
     let sprites = SpriteSheet::load(&mut jar);
+    let locator = LocatorSprites::load(&mut jar);
     let language = load_language(&mut jar, dir, &packs);
     let mut entity_textures = Vec::new();
     for (slot, path, tex_size) in entities::texture_plan() {
@@ -1541,6 +1571,7 @@ pub fn load_assets_with(
         animations,
         tiles,
         sprites,
+        locator,
         icons,
         containers,
         language,
@@ -2077,6 +2108,8 @@ impl Game {
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
         self.assets.sprites.upload(renderer);
+        self.assets.locator.upload(renderer);
+        self.hud.locator.set_sprites(self.assets.locator.clone());
         self.assets.containers.upload(renderer);
         if let Some(glint) = &self.assets.glint
             && !renderer.set_glint_texture(glint)
@@ -2527,12 +2560,26 @@ impl Game {
             .as_ref()
             .map_or(0, |open| open.id);
         self.send(&CloseContainer { container_id }, "a container close");
+        self.experience_screen_closing(container_id);
         self.world
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
         self.recipe_book.screen_closed();
         self.inventory_open = false;
+    }
+
+    /// Closing an anvil or an enchanting table brings the experience bar back for a moment.
+    fn experience_screen_closing(&mut self, container_id: i32) {
+        if let Some(open) = &self.world.inventory.open_container
+            && (container_id == 0 || open.id == container_id)
+            && matches!(
+                MenuKind::from_id(open.kind),
+                Some(MenuKind::Anvil | MenuKind::Enchantment)
+            )
+        {
+            self.hud.locator.experience_screen_closed();
+        }
     }
 
     fn container_player(&self) -> PlayerView {
@@ -2870,6 +2917,9 @@ impl Game {
             let in_air = self.in_loaded_air(sync.position);
             self.loading.placed(in_air);
         }
+        if let PlayEvent::Experience(experience) = &event {
+            self.hud.locator.experience(experience.progress);
+        }
         let slept = self.local.sleeping();
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
         // The score may arrive after the death it belongs to.
@@ -2893,6 +2943,7 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                self.hud.locator.clear();
                 self.world.inventory.new_player();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
@@ -3003,6 +3054,7 @@ impl Game {
                 self.restyle();
             }
             PlayEvent::Reconfigured => {
+                self.hud.locator.clear();
                 self.mod_hud.leave_server();
                 self.restyle();
             }
@@ -3013,6 +3065,7 @@ impl Game {
             PlayEvent::Respawn(respawn) => {
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
+                self.hud.locator.respawned();
                 self.dimension_name = respawn.spawn.dimension.clone();
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
@@ -3132,6 +3185,7 @@ impl Game {
             }
             PlayEvent::CloseContainer(container) => {
                 self.death.window_closed(container.container_id);
+                self.experience_screen_closing(container.container_id);
                 if self.world.inventory.close_container(&container) && self.inventory_open {
                     self.containers.close();
                     self.inventory_open = false;
@@ -3221,6 +3275,7 @@ impl Game {
                 self.world.players.apply_update(&p)
             }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
+            PlayEvent::TrackedWaypoint(p) => self.hud.locator.apply(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
             PlayEvent::Score(p) => {
@@ -5151,6 +5206,15 @@ impl Game {
                     .local
                     .crosshair_shown(&self.world, &self.assets.registry, &collider);
             input.mount_health = self.local.mount_health(&self.world);
+            follow_waypoints(&mut self.hud.locator, &self.world, &self.entities.motions);
+            let eye = self.view_cam.eye();
+            input.view = LocatorView {
+                eye: eye.to_array(),
+                feet: self.local.feet(),
+                yaw: 180.0 - self.view_cam.yaw.to_degrees(),
+                pitch: -self.view_cam.pitch.to_degrees(),
+                fov_y: self.camera.fov_y,
+            };
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
             }

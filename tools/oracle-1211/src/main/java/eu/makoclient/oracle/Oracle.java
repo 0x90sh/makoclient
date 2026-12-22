@@ -76,6 +76,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
+import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -1281,6 +1283,11 @@ public final class Oracle {
 	private static final EquipmentSlot[] ARMOR_SLOTS = {
 			EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
+	private static RegistryFriendlyByteBuf body(Minecraft mc, String hex) {
+		return new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(java.util.HexFormat.of().parseHex(hex)),
+				mc.level.registryAccess());
+	}
+
 	private void runEvents(Minecraft mc) {
 		for (Scenario.Event event : scenario.events) {
 			if (event.tick != tick) {
@@ -1289,6 +1296,12 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
+			}
+			for (String hex : event.clientWaypoint) {
+				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
+			}
+			for (String hex : event.clientExperience) {
+				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
 			if (event.levelEvent != null) {
 				Scenario.LevelEventSpec spec = event.levelEvent;
