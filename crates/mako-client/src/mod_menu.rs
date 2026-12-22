@@ -7234,6 +7234,63 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_from_the_server_closes_the_1_21_11_menu_saved_and_lets_go_of_the_keys() {
+        use crate::v774_controls::Controls;
+        use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost, yield_to_screen};
+        use crate::v774_mod_menu_host::Host;
+
+        let fixture = Fixture::new();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("mods.json");
+        let mut mods = Mods::new(ModConfig::default(), Some(path.clone()));
+        mods.config.set_enabled(mako_mods::FPS, true);
+        let mut controls = Controls::new(&GameOptions::default());
+        let forward = GameOptions::default()
+            .keys
+            .get(crate::keybinds::Action::Forward);
+        controls.bind_changed(forward, true, false, Instant::now());
+        assert!(controls.input().forward);
+
+        let mut host = Host::new();
+        let screen = MenuScreen {
+            width: VIEW.width,
+            height: VIEW.height,
+            gui_scale: VIEW.gui_scale as f32,
+        };
+        host.open(screen);
+        let mut ui = Ui::new();
+        ui.begin(screen.width, screen.height, screen.gui_scale);
+        host.draw(&mut ui, screen, &mods, &fixture.frame());
+        let (_, rect, _) = *host
+            .menu
+            .elements
+            .iter()
+            .find(|(id, ..)| *id == mako_mods::FPS)
+            .expect("the FPS widget");
+        let g = screen.gui_scale;
+        let at = |dx: f32, dy: f32| MenuInput::Cursor {
+            x: (rect.x + rect.w / 2.0 + dx) * g,
+            y: (rect.y + rect.h / 2.0 + dy) * g,
+        };
+        let press = MenuInput::Button {
+            button: MouseButton::Left,
+            pressed: true,
+        };
+        for input in [at(0.0, 0.0), press, at(60.0, 40.0)] {
+            host.input(input, screen, false, false, &mut mods, &fixture.frame());
+        }
+
+        // The button is still down when the server's screen arrives.
+        assert!(yield_to_screen(&mut host, &mods, &mut controls));
+        assert!(!host.is_open());
+        assert!(!controls.input().forward);
+        let saved = ModConfig::load(&path).expect("mods.json");
+        assert!(saved.enabled(mako_mods::FPS));
+        assert!(saved.placement(mako_mods::FPS).is_some());
+        assert!(!yield_to_screen(&mut host, &mods, &mut controls));
+    }
+
+    #[test]
     fn a_limited_menu_offers_only_its_mods_and_no_other_pages() {
         let fixture = Fixture::new();
         let mut mods = Mods::new(ModConfig::default(), None);

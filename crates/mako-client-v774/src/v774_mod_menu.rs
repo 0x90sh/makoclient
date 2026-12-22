@@ -9,6 +9,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 
 use crate::hud_mods::HudFrame;
 use crate::mods::Mods;
+use crate::v774_controls::Controls;
 
 /// The input the menu takes, the same in both games.
 #[derive(Debug, Clone, Copy)]
@@ -99,6 +100,17 @@ pub trait ModMenuHost {
 
     /// The shot harness opens a page by name: `editor`, `mods` or a mod's id.
     fn show(&mut self, page: &str);
+}
+
+/// A screen the server, a death or the game opens takes the menu's place: the menu saves what
+/// it was editing and closes, and no movement key stays held.
+pub fn yield_to_screen(menu: &mut dyn ModMenuHost, mods: &Mods, controls: &mut Controls) -> bool {
+    if !menu.is_open() {
+        return false;
+    }
+    menu.close(mods);
+    controls.clear();
+    true
 }
 
 static HOST: OnceLock<fn() -> Box<dyn ModMenuHost>> = OnceLock::new();

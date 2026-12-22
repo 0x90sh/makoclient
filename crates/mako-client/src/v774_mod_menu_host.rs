@@ -8,18 +8,24 @@ use crate::mod_menu::{Handled, Held, ModMenu, Page, Viewport};
 use crate::mods::Mods;
 use crate::v774_mod_menu::{MenuInput, MenuReply, MenuScreen, ModMenuHost};
 
-struct Host {
-    menu: ModMenu,
+pub(crate) struct Host {
+    pub(crate) menu: ModMenu,
     clipboard: SystemClipboard,
 }
 
+impl Host {
+    pub(crate) fn new() -> Self {
+        let mut menu = ModMenu::new();
+        menu.limit_to(crate::v774_mod_menu::has);
+        Self {
+            menu,
+            clipboard: SystemClipboard::new(),
+        }
+    }
+}
+
 pub fn host() -> Box<dyn ModMenuHost> {
-    let mut menu = ModMenu::new();
-    menu.limit_to(crate::v774_mod_menu::has);
-    Box::new(Host {
-        menu,
-        clipboard: SystemClipboard::new(),
-    })
+    Box::new(Host::new())
 }
 
 fn view(screen: MenuScreen) -> Viewport {

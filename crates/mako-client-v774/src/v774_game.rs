@@ -2392,7 +2392,8 @@ impl Game {
             self.death.set_message(text);
         }
         if self.death.apply_event(&event) {
-            // The death screen takes the mouse: no inventory may stay open over it.
+            // The death screen takes the mouse: no inventory or menu may stay open over it.
+            self.close_mod_menu();
             self.inventory_open = false;
             self.creative = None;
             self.set_grab(false);
@@ -2612,6 +2613,7 @@ impl Game {
                     .containers
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
+                    self.close_mod_menu();
                     self.inventory_open = true;
                     let book = self.containers.book_screen().unwrap_or(
                         if table_open(&self.world.inventory) {
@@ -6369,9 +6371,12 @@ impl Game {
 
     fn close_mod_menu(&mut self) {
         if let Some(menu) = &mut self.mod_menu
-            && menu.is_open()
+            && crate::v774_mod_menu::yield_to_screen(
+                menu.as_mut(),
+                &self.mod_hud.mods,
+                &mut self.controls,
+            )
         {
-            menu.close(&self.mod_hud.mods);
             self.restyle();
         }
     }
