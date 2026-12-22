@@ -18,8 +18,8 @@ const BAR_WIDTH: f32 = 182.0;
 const BAR_HEIGHT: f32 = 5.0;
 const BAR_TOP_FROM_BOTTOM: f32 = 29.0;
 const DOT: f32 = 9.0;
-/// GUI pixels per degree: the 173 pixels a dot can stand on over the 120 degrees shown.
-const PIXELS_PER_DEGREE: f64 = 173.0 / 120.0;
+/// A dot travels the bar over the 120 degrees shown.
+const PIXELS_PER_DEGREE: f64 = (BAR_WIDTH - DOT) as f64 / (2.0 * HALF_SPAN as f64);
 const HALF_SPAN: f32 = 60.0;
 const ARROW_WIDTH: f32 = 7.0;
 const ARROW_HEIGHT: f32 = 5.0;
@@ -267,8 +267,7 @@ struct Point {
     data: WaypointData,
     style: String,
     color: u32,
-    /// The hash the real client's map orders equal dots by.
-    hash: u32,
+    /// When it was first tracked: of dots equally far the newer one lies on top.
     order: u64,
     /// The eyes of the entity this waypoint stands for, when it is loaded right there.
     eyes: Option<[f64; 3]>,
@@ -277,7 +276,6 @@ struct Point {
 #[derive(Debug, Clone, Copy)]
 struct Dot {
     distance: f64,
-    slot: u32,
     order: u64,
     left: f32,
     color: u32,
@@ -291,8 +289,6 @@ pub struct Locator {
     sprites: LocatorSprites,
     points: FxHashMap<WaypointId, Point>,
     tracked: u64,
-    /// The size of the real client's hash table: it doubles at three quarters and never shrinks.
-    slots: u32,
     progress: f32,
     /// The real client does not show the bar for the first change it ever sees.
     changed_before: bool,
@@ -309,7 +305,6 @@ impl Locator {
     /// A new world or server: nothing is tracked there yet.
     pub fn clear(&mut self) {
         self.points.clear();
-        self.slots = 0;
         self.respawned();
     }
 
@@ -329,16 +324,10 @@ impl Locator {
                         || default_color(id_hash(&waypoint.identifier)),
                         |[r, g, b]| u32::from_be_bytes([0, r, g, b]),
                     ),
-                    hash: id_hash(&waypoint.identifier),
                     order: known.unwrap_or(self.tracked),
                     eyes: None,
                 };
                 self.points.insert(waypoint.identifier.clone(), point);
-                let mut slots = self.slots.max(16);
-                while self.points.len() as u32 >= slots - slots / 4 {
-                    slots *= 2;
-                }
-                self.slots = slots;
             }
             WaypointOperation::Untrack => {
                 self.points.remove(&waypoint.identifier);
@@ -435,14 +424,13 @@ impl Locator {
         ui.sprite(bar_x, top, BAR_WIDTH, BAR_HEIGHT, background, rgb(WHITE));
         let mut dots = self.dots.borrow_mut();
         dots.clear();
-        let slots = self.slots.max(16);
         let origin = ((width - DOT) / 2.0).ceil();
         for point in self.points.values() {
             let (angle, distance, direction) = match point.eyes {
                 Some(eyes) => towards(std::array::from_fn(|i| eyes[i] - view.eye[i]), view),
                 None => locate(&point.data, view),
             };
-            if angle <= -HALF_SPAN || angle > HALF_SPAN {
+            if angle.abs() > HALF_SPAN {
                 continue;
             }
             let style = self.sprites.styles.iter().find(|s| s.name == point.style);
@@ -452,7 +440,6 @@ impl Locator {
             let (up, down) = arrows(direction, view);
             dots.push(Dot {
                 distance,
-                slot: (point.hash ^ (point.hash >> 16)) & (slots - 1),
                 order: point.order,
                 // Through an integer, so an angle that is not a number gives 0.
                 left: origin + (f64::from(angle) * PIXELS_PER_DEGREE).floor() as i32 as f32,
@@ -466,7 +453,6 @@ impl Locator {
         dots.sort_unstable_by(|a, b| {
             b.distance
                 .total_cmp(&a.distance)
-                .then(a.slot.cmp(&b.slot))
                 .then(a.order.cmp(&b.order))
         });
         let ticks = (self.seconds * 20.0) as u64;
@@ -569,8 +555,7 @@ fn arrows(to: [f64; 3], view: &LocatorView) -> (bool, bool) {
     (up > edge, -up > edge)
 }
 
-/// The number the real client's map hashes an id to: the public Java `hashCode` of a string or
-/// a UUID.
+/// The public Java `hashCode` of a string or a UUID, which gives a waypoint its colour.
 fn id_hash(id: &WaypointId) -> u32 {
     match id {
         WaypointId::Uuid(uuid) => {

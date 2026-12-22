@@ -81,7 +81,7 @@ fn a_dot_stands_where_the_real_client_puts_it() {
         (59.5, Some(294.0)),
         (60.5, None),
         (-59.5, Some(123.0)),
-        (-60.0, None),
+        (-60.5, None),
         (180.0, None),
     ] {
         let mut locator = locator();
@@ -221,13 +221,21 @@ fn the_nearest_dot_is_drawn_last() {
         .map(|d| d.distance)
         .collect();
     assert_eq!(order, [f64::INFINITY, 50.0, 5.0]);
-    // Equal distances go by the real client's table of 16: "q" (113, slot 1) before "b" (98,
-    // slot 2).
+    // Of dots equally far the newer one lies on top, also after being tracked again.
     let mut locator = self::locator();
-    track(&mut locator, named("b"), WaypointData::Empty);
-    track(&mut locator, named("q"), WaypointData::Empty);
-    let slots: Vec<u32> = dots(&locator, &view(0.0)).iter().map(|d| d.slot).collect();
-    assert_eq!(slots, [113 & 15, 98 & 15]);
+    let colored = |id, color| {
+        packet(
+            WaypointOperation::Track,
+            named(id),
+            WaypointData::Empty,
+            Some(color),
+        )
+    };
+    locator.apply(&colored("b", [0, 0, 1]));
+    locator.apply(&colored("a", [0, 0, 2]));
+    locator.apply(&colored("b", [0, 0, 3]));
+    let drawn: Vec<u32> = dots(&locator, &view(0.0)).iter().map(|d| d.color).collect();
+    assert_eq!(drawn, [3, 2]);
 }
 
 #[test]

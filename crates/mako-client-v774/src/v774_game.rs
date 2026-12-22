@@ -245,10 +245,11 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
         let Some(name) = world.registries.entity_type_name(entity.kind) else {
             continue;
         };
-        let eye_height = match name {
-            "minecraft:player" => f64::from(remote_dimensions(entity, 1.0).eye_height),
-            "minecraft:armor_stand" => entity_height(name, entity) * 0.9,
-            _ => entity_height(name, entity) * 0.85,
+        // Players have eyes of their own; for other entities the top of the hitbox stands in.
+        let eye_height = if name == "minecraft:player" {
+            f64::from(remote_dimensions(entity, 1.0).eye_height)
+        } else {
+            entity_height(name, entity)
         };
         let feet = motions
             .sample(entity.id)
