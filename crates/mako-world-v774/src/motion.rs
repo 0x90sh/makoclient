@@ -34,6 +34,18 @@ const POSE_FALL_FLYING: i32 = 1;
 /// The shared flags entry and its gliding bit.
 const FLAGS_INDEX: u8 = 0;
 const FLAG_GLIDING: u8 = 0x80;
+/// The part of the way the elytra wings move toward their spread in a tick.
+const WING_EASE: f32 = 0.3;
+
+/// The spread of a glider's wings for the step of one tick: full in level and rising flight,
+/// folding as it dives (`1.21.11-model-pose/own_glide.json`).
+fn wing_spread(step: [f64; 3]) -> f32 {
+    let length = step.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if length <= 1e-6 || step[1] >= 0.0 {
+        return 1.0;
+    }
+    (1.0 - (-step[1] / length).powf(1.5)) as f32
+}
 /// How far the swim lean moves each tick (toward 1 while swimming, toward 0 otherwise).
 pub const SWIM_LEAN_STEP: f32 = 0.09;
 
@@ -111,6 +123,10 @@ pub struct EntityPose {
     /// Ticks since the shared flags began to say the entity glides, plus the partial tick;
     /// `None` when they do not.
     pub gliding: Option<f32>,
+    /// The step of the last tick, blocks.
+    pub velocity: [f32; 3],
+    /// How far the elytra wings are spread, 0 (folded) to 1.
+    pub wing_spread: f32,
     /// How far the entity is ahead of the point its cape hangs toward, in blocks.
     pub cape_lag: [f32; 3],
 }
@@ -863,6 +879,8 @@ pub struct Motion {
     swim: f32,
     prev_swim: f32,
     gliding: Option<u32>,
+    wing_spread: f32,
+    prev_wing_spread: f32,
     /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
     cape_chase: [f64; 3],
     prev_cape_lag: [f64; 3],
@@ -933,6 +951,8 @@ impl Motion {
             swim: 0.0,
             prev_swim: 0.0,
             gliding: None,
+            wing_spread: 0.0,
+            prev_wing_spread: 0.0,
             cape_chase: entity.position,
             prev_cape_lag: [0.0; 3],
             cape_lag: [0.0; 3],
@@ -1184,6 +1204,14 @@ impl Motion {
         self.prev_head_yaw = nearest_turn(self.prev_head_yaw, self.head_yaw);
         self.prev_body_yaw = nearest_turn(self.prev_body_yaw, self.body_yaw);
 
+        self.prev_wing_spread = self.wing_spread;
+        let spread = if self.gliding.is_some() {
+            wing_spread(std::array::from_fn(|i| self.pos[i] - self.prev_pos[i]))
+        } else {
+            0.0
+        };
+        self.wing_spread += (spread - self.wing_spread) * WING_EASE;
+
         let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
         self.limb_swing += self.limb_amount;
@@ -1340,6 +1368,8 @@ impl Motion {
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
+            velocity: std::array::from_fn(|i| (self.pos[i] - self.prev_pos[i]) as f32),
+            wing_spread: self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
             cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }

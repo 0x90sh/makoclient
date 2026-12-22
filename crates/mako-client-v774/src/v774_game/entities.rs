@@ -30,7 +30,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE,
-    fire_immune, flame_quads, mob_model, villager_layer_quads,
+    fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -2513,7 +2513,12 @@ impl EntitiesV774Client {
             },
             head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
             limb_swing: pose.limb_swing,
-            limb_amount: pose.limb_amount,
+            // A fast glider's arms and legs all but stop swinging.
+            limb_amount: if gliding {
+                pose.limb_amount / glide::limb_damp(pose.velocity)
+            } else {
+                pose.limb_amount
+            },
             age: pose.age,
             swing: pose.swing,
             swing_off_hand: pose.swing_off_hand != left_main,
@@ -2535,6 +2540,12 @@ impl EntitiesV774Client {
             glide_lean: pose
                 .gliding
                 .map_or(0.0, |ticks| (ticks * ticks / 100.0).clamp(0.0, 1.0)),
+            glide_roll: if gliding {
+                glide::roll(pose.body_yaw + pose.head_yaw, pose.velocity)
+            } else {
+                0.0
+            },
+            wing_spread: pose.wing_spread,
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
