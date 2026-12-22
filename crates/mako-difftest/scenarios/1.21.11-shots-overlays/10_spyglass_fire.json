@@ -154,7 +154,7 @@
   {
    "tick": 2,
    "commands": [
-    "give @a minecraft:spyglass",
+    "item replace entity @a weapon.mainhand with minecraft:spyglass",
     "effect give @a minecraft:fire_resistance 1000 0 true"
    ]
   },

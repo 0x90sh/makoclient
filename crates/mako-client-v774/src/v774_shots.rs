@@ -715,6 +715,29 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
     })
 }
 
+/// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
+/// the head slot.
+fn camera_overlay_component(components: &str) -> Option<DataComponent> {
+    let (_, rest) = components.split_once("camera_overlay:\"")?;
+    let (id, _) = rest.split_once('"')?;
+    let no_sound = || mako_protocol::v774::hud::SoundHolder::Registry(0);
+    Some(DataComponent::Equippable(Box::new(
+        mako_protocol::v774::slot::Equippable {
+            slot: 4,
+            sound: no_sound(),
+            model: None,
+            camera_overlay: Some(id.to_string()),
+            allowed_entities: None,
+            dispensable: true,
+            swappable: true,
+            damageable: true,
+            equip_on_interact: false,
+            shearable: false,
+            shearing_sound: no_sound(),
+        },
+    )))
+}
+
 impl Shots {
     pub fn unverified_toast(&self) -> bool {
         self.unverified_toast
@@ -3270,12 +3293,15 @@ impl Shots {
                     "armor.feet" => MENU_ARMOUR[0],
                     other => bail!("item replace slot {other} is not replayed"),
                 };
-                let item = word(6);
-                let stack = if item == "minecraft:air" {
+                let (item, components) = word(6)
+                    .split_once('[')
+                    .map_or((word(6), ""), |(item, rest)| (item, rest));
+                let mut stack = if item == "minecraft:air" {
                     Slot::empty()
                 } else {
                     Self::item_slot(items, item, 1).context("unknown item")?
                 };
+                stack.added.extend(camera_overlay_component(components));
                 out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
