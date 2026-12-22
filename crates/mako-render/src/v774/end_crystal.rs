@@ -40,6 +40,11 @@ const TILT: f32 = 60.0;
 /// outer cube at 1 block, the inner at 0.88 and the core at 0.66.
 const NEST: f32 = 0.875;
 /// The beam's end above its target block's lowest corner.
+///
+/// This and the constants below were fitted to three frames of `-refit/21_long` together: the
+/// silhouette is closest with eight sides (overlap 0.79; 6, 10, 12 and 16 give 0.63 to 0.73),
+/// the radii came out 0.751 and 0.142, the end 2.497 up, the texture 32.05 blocks long with
+/// its seam half way round, and it runs 2.6 of its 256 rows a tick.
 const BEAM_END: Vec3 = Vec3::new(0.5, 2.5, 0.5);
 /// The beam's radius at the crystal and at the far end.
 const BEAM_RADII: [f32; 2] = [0.75, 0.15];

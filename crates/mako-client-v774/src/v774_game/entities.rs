@@ -1381,18 +1381,22 @@ impl EntitiesV774Client {
             brightness,
             mesh,
         );
-        let shadow = Shadow {
-            feet: absolute,
-            radius: shadow_radius(END_CRYSTAL, false, 0),
-            strength: 1.0,
-        };
-        push_shadow(
-            shadow,
-            camera,
-            scene.water.as_ref(),
-            &mut self.shadow_boxes,
-            mesh,
-        );
+        // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
+        // and far; `-shots-crystal` 13 and 14 show the same with the plate).
+        if end_crystal::beam_target(entity).is_none() {
+            let shadow = Shadow {
+                feet: absolute,
+                radius: shadow_radius(END_CRYSTAL, false, 0),
+                strength: 1.0,
+            };
+            push_shadow(
+                shadow,
+                camera,
+                scene.water.as_ref(),
+                &mut self.shadow_boxes,
+                mesh,
+            );
+        }
     }
 
     /// Whether the fire frames are in the sheet, so burning entities can show flames.
