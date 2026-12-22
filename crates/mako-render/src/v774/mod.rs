@@ -2,6 +2,7 @@ pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
 pub mod dev_pose;
+pub mod end_crystal;
 pub mod entities;
 pub mod flames;
 pub mod glide;
@@ -16,6 +17,11 @@ pub mod projectiles;
 mod swim_stroke;
 pub mod vehicles;
 
+pub use end_crystal::{
+    BEAM_CELL_SIZE, BEAM_TEX_SIZE, BEAM_TEXTURE, BeamVertex, CRYSTAL_AGE_PIN, CRYSTAL_TEX_SIZE,
+    CRYSTAL_TEXTURE, beam_cell, beam_end, beam_triangles, centre_height, crystal_age,
+    crystal_quads,
+};
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, GlintClock,
     SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
@@ -33,4 +39,6 @@ pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
     trident_quads,
 };
-pub use vehicles::{VEHICLE_MODELS, VehiclePose, is_vehicle, pose_vehicle, vehicle_model};
+pub use vehicles::{
+    VEHICLE_MODELS, VehiclePose, hull_opening, is_vehicle, pose_vehicle, vehicle_model,
+};

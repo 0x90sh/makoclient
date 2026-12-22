@@ -53,7 +53,7 @@ jobs:
           set -euo pipefail
           assets="$HOME/.minecraft/assets"
           id="$(jq -r .assetIndex.id "$HOME/.minecraft/versions/1.21.11/1.21.11.json")"
-          for name in resourcepacks/high_contrast.zip resourcepacks/programmer_art.zip textures/gui/title/background/panorama_{0..5}.png; do
+          for name in sounds.json resourcepacks/high_contrast.zip resourcepacks/programmer_art.zip textures/gui/title/background/panorama_{0..5}.png; do
             hash="$(jq -r --arg n "minecraft/$name" '.objects[$n].hash' "$assets/indexes/$id.json")"
             mkdir -p "$assets/objects/${hash:0:2}"
             curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"
@@ -127,7 +127,7 @@ jobs:
             port=$((port+1))
             echo "== $sc"
             MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" MAKO_SHOT_STATE="$STATE_DIR" \
-              timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || { echo "exit $?"; failed=1; }
+              timeout 400 xvfb-run -a -s "-screen 0 1280x1024x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || { echo "exit $?"; failed=1; }
             if [ -z "$(find "out/$sc" -name '*.png' -print -quit 2>/dev/null)" ]; then
               echo "::error::$sc gave no frame"; tail -n 5 "out/$sc.log"; failed=1
             fi

@@ -9,7 +9,7 @@
 //! (shared math in `InventoryState`); everything else waits for the server.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mako_assets::{Image, VersionJar, decode_png};
 use mako_protocol::v774::PlaySender;
@@ -21,7 +21,7 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
-use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
 use mako_world_v774::inventory::max_stack_size;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
@@ -427,13 +427,19 @@ pub enum Sprite {
     WorldJoinHighlighted,
     EffectBox,
     EffectBoxAmbient,
+    BundleSlot,
+    BundleHighlightBack,
+    BundleHighlightFront,
+    BundleBarBorder,
+    BundleBarFill,
+    BundleBarFull,
     WidgetTab,
     WidgetTabSelected,
     GameModeSlot,
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 199] = [
+const SPRITES: [(&str, u32, u32); 205] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -665,6 +671,12 @@ const SPRITES: [(&str, u32, u32); 199] = [
     ("world_list/join_highlighted", 32, 32),
     ("container/inventory/effect_background", 32, 32),
     ("container/inventory/effect_background_ambient", 32, 32),
+    ("container/bundle/slot_background", 24, 24),
+    ("container/bundle/slot_highlight_back", 24, 24),
+    ("container/bundle/slot_highlight_front", 24, 24),
+    ("container/bundle/bundle_progressbar_border", 12, 12),
+    ("container/bundle/bundle_progressbar_fill", 6, 6),
+    ("container/bundle/bundle_progressbar_full", 6, 6),
     ("widget/tab", 130, 24),
     ("widget/tab_selected", 130, 24),
     ("gamemode_switcher/slot", 26, 26),
@@ -1279,6 +1291,9 @@ pub struct ContainerScreen {
     /// registry ids), the first visible row, and what the list was made from.
     /// The recipe book of a smelting screen is open: the window sits right of the panel.
     book_open: bool,
+    /// The enchanting table's book: its animation and this frame's faces.
+    book: BookAnim<i32>,
+    book_quads: Vec<ScreenBookFace>,
     loom_list: Vec<i32>,
     loom_row: usize,
     loom_key: Option<(i32, usize, i32, i32)>,
@@ -1415,6 +1430,8 @@ impl ContainerScreen {
             stonecutter_list: Vec::new(),
             stonecutter_row: 0,
             book_open: false,
+            book: BookAnim::new(0),
+            book_quads: Vec::new(),
             loom_list: Vec::new(),
             loom_row: 0,
             loom_key: None,
@@ -1869,6 +1886,28 @@ impl ContainerScreen {
         }
     }
 
+    /// Moves the enchanting table's book on by `elapsed` and rebuilds its faces. Any other
+    /// screen puts the book back to closed.
+    pub fn advance_book(&mut self, inventory: &InventoryState, elapsed: Duration) {
+        if !matches!(self.frame(), Some((MenuKind::Enchantment, _))) || !self.is_open(inventory) {
+            self.book.reset();
+            self.book_quads.clear();
+            return;
+        }
+        let item = inventory
+            .menu_slot(0)
+            .filter(|slot| !slot.is_empty())
+            .map(|slot| slot.item_id);
+        let offers = (0..3).any(|row| Self::property(inventory, row) > 0);
+        self.book.advance(elapsed, item, offers);
+        gui_book_faces(
+            BOOK_CENTER,
+            BOOK_SCALE,
+            &self.book.pose(),
+            &mut self.book_quads,
+        );
+    }
+
     /// Tells the window whether the recipe book beside it is open.
     pub fn set_book_open(&mut self, open: bool) {
         self.book_open = open;
@@ -1914,6 +1953,13 @@ impl ContainerScreen {
     fn frame(&self) -> Option<(MenuKind, Frame)> {
         let (_, kind) = self.open?;
         Some((kind, frame_of(kind)?))
+    }
+
+    /// Swaps the drawn icon of one menu slot, after [`Self::prepare`].
+    pub fn set_icon(&mut self, menu: usize, atlas: u16) {
+        if let Some(icon) = self.icons.get_mut(menu) {
+            icon.slot = Some(atlas);
+        }
     }
 
     /// Fills the icon buffers for the next draw; reuses their storage.
@@ -2441,7 +2487,7 @@ impl ContainerScreen {
             }
             MenuKind::Enchantment => {
                 let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
-                draw_enchant_book(ui, textures, left, top);
+                draw_enchant_book(ui, textures, &self.book_quads, (left, top));
                 for row in 0..3 {
                     let cost = Self::property(inventory, row as i16);
                     let (x, y) = (60.0, 14.0 + 19.0 * row as f32);
@@ -3282,6 +3328,7 @@ pub fn draw_dim(ui: &mut Ui) {
         (rgba(0x101010, 0.753), rgba(0x101010, 0.816)),
         0.0,
     );
+    crate::v774_captions::draw_under_window(ui);
 }
 
 fn draw_background(
@@ -3586,113 +3633,26 @@ impl ContainerTextures {
     }
 }
 
-/// The open book above the enchanting table's slots, drawn as flat textured pieces of the
-/// jar's `enchanting_table_book.png` at panel offsets measured in the real frames
-/// (`screen_enchanting-enchant`, GUI scale 2: the book fills x 16.5 to 49.5 and y 17.5 to 42.5
-/// of the panel). Each cover shows two texture columns (its side and the first column of its
-/// face, found by matching the real frame against every window of the texture), the pages are
-/// five strips a side whose top and bottom edges dip towards the spine, with the page block's
-/// dark lower edge, the covers' lit lower edge below it and the spine's end.
-fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: f32) {
+/// Where the enchanting screen's book stands in its panel and how many GUI pixels a block is.
+const BOOK_CENTER: (f32, f32) = (33.0, 31.0);
+const BOOK_SCALE: f32 = 40.0;
+
+/// The book above the enchanting table's slots: the block's model seen from the front, shaded
+/// per face, closed until there are offers.
+fn draw_enchant_book(
+    ui: &mut Ui,
+    textures: &ContainerTextures,
+    quads: &[ScreenBookFace],
+    at: (f32, f32),
+) {
     let Some([u, v, _, _]) = textures.sheet(Background::EnchantBook) else {
         return;
     };
-    let white = rgb(WHITE);
-    let column = |ui: &mut Ui, x: f32, y0: f32, y1: f32, col: f32| {
-        ui.quad(
-            left + x,
-            top,
-            &[[0.0, y0], [2.0, y0], [2.0, y1], [0.0, y1]],
-            &[
-                [u + col, v],
-                [u + col + 1.0, v],
-                [u + col + 1.0, v + 10.0],
-                [u + col, v + 10.0],
-            ],
-            white,
-        );
-    };
-    column(ui, 16.5, 17.5, 38.1, 0.0);
-    column(ui, 18.5, 17.9, 38.1, 1.0);
-    column(ui, 45.5, 17.9, 38.1, 20.0);
-    column(ui, 47.5, 17.5, 38.1, 21.0);
-    // Pages: five texel columns per side, edges curved towards the spine at x 33.
-    const STRIPS: usize = 5;
-    const PAGE_X: [(f32, f32); 2] = [(20.5, 33.0), (33.0, 45.5)];
-    const PAGE_U: [f32; 2] = [1.0, 13.0];
-    for (side, (x0, x1)) in PAGE_X.into_iter().enumerate() {
-        let dip = |x: f32| 1.0 - (x - 33.0).abs() / 12.5;
-        let width = (x1 - x0) / STRIPS as f32;
-        for i in 0..STRIPS {
-            let (a, b) = (x0 + width * i as f32, x0 + width * (i + 1) as f32);
-            let top_at = |x: f32| 18.75 + 0.85 * dip(x);
-            let bottom_at = |x: f32| 37.5 + 1.5 * dip(x);
-            let (ua, ub) = (
-                u + PAGE_U[side] + i as f32,
-                u + PAGE_U[side] + i as f32 + 1.0,
-            );
-            ui.quad(
-                left,
-                top,
-                &[
-                    [a, top_at(a)],
-                    [b, top_at(b)],
-                    [b, bottom_at(b)],
-                    [a, bottom_at(a)],
-                ],
-                &[
-                    [ua, v + 11.0],
-                    [ub, v + 11.0],
-                    [ub, v + 19.0],
-                    [ua, v + 19.0],
-                ],
-                white,
-            );
-            // The page block's lower edge in shadow, measured as 73,69,57 in the real frame.
-            let mid = (a + b) / 2.0;
-            ui.rect(
-                left + a,
-                top + bottom_at(mid),
-                b - a,
-                1.5,
-                rgb(0x494539),
-                0.0,
-            );
-            // The covers' lower edge: the first texture row of the cover, lit.
-            let lower = |x: f32| 40.6 + 1.9 * dip(x);
-            ui.quad(
-                left,
-                top,
-                &[
-                    [a, bottom_at(a) + 1.5],
-                    [b, bottom_at(b) + 1.5],
-                    [b, lower(b)],
-                    [a, lower(a)],
-                ],
-                &[
-                    [u + 2.25, v + 0.25],
-                    [u + 3.75, v + 0.25],
-                    [u + 3.75, v + 0.75],
-                    [u + 2.25, v + 0.75],
-                ],
-                white,
-            );
-        }
+    for quad in quads {
+        let level = (quad.shade.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let uv = quad.texels.map(|[x, y]| [u + x, v + y]);
+        ui.quad(at.0, at.1, &quad.pos, &uv, rgb(level * 0x01_0101));
     }
-    // The spine's upper end behind the pages and its lower end (the cover's dark brown, 118,77,34).
-    ui.rect(left + 30.5, top + 19.5, 7.0, 1.1, rgb(0x764d22), 0.0);
-    ui.quad(
-        left + 30.5,
-        top + 39.4,
-        &[[0.0, 0.0], [5.0, 0.0], [5.0, 3.1], [0.0, 3.1]],
-        &[
-            [u + 2.0, v + 3.0],
-            [u + 4.0, v + 3.0],
-            [u + 4.0, v + 6.0],
-            [u + 2.0, v + 6.0],
-        ],
-        white,
-    );
 }
 
 /// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.

@@ -851,7 +851,12 @@ pub fn make(
         }
         More::FallingDust => {
             let mut p = std(pos, [0.0; 3], 1.0, 0.0, Anim::None, GENERIC_CELL + 7);
-            p.behaviour = Behaviour::FallingDust;
+            // A random angle to start from and a turn of up to 18 degrees a tick either way.
+            p.roll = (rng.unit() as f32) * std::f32::consts::TAU;
+            p.prev_roll = p.roll;
+            p.behaviour = Behaviour::FallingDust {
+                spin: (rng.unit() as f32 - 0.5) * 36.0f32.to_radians(),
+            };
             p.collides = true;
             p.scale = base_scale(rng) * 0.675;
             let life = (32.0 / (0.2 + 0.8 * rng.unit())) as i32;
