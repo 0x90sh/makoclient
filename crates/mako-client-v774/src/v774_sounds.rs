@@ -31,6 +31,8 @@ const IMPACT_PITCH: f32 = 0.5;
 
 pub struct Sounds {
     audio: Audio,
+    /// The options' output device, which a rebuilt engine gets again.
+    device: String,
     events: SoundEventRegistry,
     rng: u64,
     volumes: Arc<Volumes>,
@@ -70,6 +72,7 @@ impl Sounds {
         };
         Self {
             audio,
+            device: String::new(),
             events,
             rng: 0x9E37_79B9_7F4A_7C15,
             volumes,
@@ -99,7 +102,14 @@ impl Sounds {
     /// the volumes.
     pub fn reload(&mut self, packs: Vec<mako_assets::ResourcePack>) {
         match MinecraftDir::locate() {
-            Ok(dir) => self.audio = Self::engine(&dir, packs, &self.volumes),
+            Ok(dir) => {
+                self.audio = Self::engine(&dir, packs, &self.volumes);
+                self.audio.set_device(
+                    Some(&self.device)
+                        .filter(|name| !name.is_empty())
+                        .map(String::as_str),
+                );
+            }
             Err(error) => log::warn!("1.21.11 sound stays as it was: {error:#}"),
         }
     }
@@ -111,6 +121,14 @@ impl Sounds {
             if let Some(category) = category {
                 self.volumes.set(category, options.modern.get(setting));
             }
+        }
+        if self.device != options.sound_device {
+            self.device.clone_from(&options.sound_device);
+            self.audio.set_device(
+                Some(&self.device)
+                    .filter(|name| !name.is_empty())
+                    .map(String::as_str),
+            );
         }
         self.voice = options.modern.get(Setting::VolumeVoice);
         self.ui = options.modern.get(Setting::VolumeUi);

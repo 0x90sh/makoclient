@@ -33,6 +33,8 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
+	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
 	@SerializedName("hide_parts")
 	List<String> hideParts = new ArrayList<>();
@@ -71,6 +73,8 @@ final class Scenario {
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
+	@SerializedName("dump_sound_devices")
+	boolean dumpSoundDevices;
 	@SerializedName("dump_sound_catalog")
 	boolean dumpSoundCatalog;
 	/** Writes `particle-types.json`: the particle type registry with network ids. */
@@ -239,6 +243,8 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A potion's type (minecraft:swiftness). */
+		String potion;
 		/** A bundle's contents. */
 		List<Stack> bundle;
 	}

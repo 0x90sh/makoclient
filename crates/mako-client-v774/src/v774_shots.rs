@@ -39,8 +39,8 @@ use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
-    ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
-    TrimMaterialData, TrimPatternData, WrittenBookContent,
+    ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
+    Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
@@ -77,6 +77,14 @@ fn worn_components(items: &ItemRegistry, stack: &Value) -> Vec<DataComponent> {
     if stack["unbreakable"].as_bool() == Some(true) {
         out.push(DataComponent::Unbreakable);
     }
+    if let Some(id) = stack["potion_id"].as_i64() {
+        out.push(DataComponent::PotionContents(Box::new(PotionContents {
+            potion_id: i32::try_from(id).ok(),
+            custom_color: None,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        })));
+    }
     if !enchantments.is_empty() {
         out.push(DataComponent::Enchantments(enchantments));
     }
@@ -102,6 +110,7 @@ fn is_worn(stack: &Value) -> bool {
     stack["ench"].as_array().is_some_and(|e| !e.is_empty())
         || stack["damage"].as_i64().is_some_and(|damage| damage != 0)
         || stack["unbreakable"].as_bool() == Some(true)
+        || stack["potion_id"].is_i64()
         || stack["bundle"].is_array()
 }
 
@@ -161,6 +170,8 @@ pub fn harness_cloud_layer() -> mako_render::clouds::CloudLayer {
     }
 }
 const TELEPORT_ID: i32 = 9000;
+/// Sync Position flags that add to the place and the motion (x, y, z and their deltas).
+const KEEP_PLACE_AND_MOTION: u32 = 0x01 | 0x02 | 0x04 | 0x20 | 0x40 | 0x80;
 /// The hosted world's lowest block and its section count.
 const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
@@ -328,6 +339,8 @@ pub struct Frame {
     pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
+    /// `harness_screenshot`: the file name of a screenshot saved now, for its chat line.
+    pub screenshot_message: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
     /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
@@ -438,6 +451,7 @@ struct Timed {
     menu: Option<String>,
     worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
+    screenshot_message: Option<String>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
     drag: Option<Option<(f32, f32)>>,
@@ -529,6 +543,9 @@ pub struct Shots {
     /// `harness_hold_player`: the player does not move before the first step (the real run
     /// started the player only with the first step, after the world was in).
     hold_player: bool,
+    /// `fall`: the player is in the air, so a step's `yaw` and `pitch` only turn it, as the
+    /// oracle does, instead of putting it back at the start.
+    falls: bool,
     scenario: String,
     dir: PathBuf,
     state_dir: Option<PathBuf>,
@@ -552,6 +569,8 @@ pub struct Shots {
     /// The scenario's off hand item.
     offhand: Option<String>,
     offhand_count: i32,
+    /// The scenario's window, [`WINDOW`] without one.
+    pub window: (u32, u32),
     /// Hotbar slots whose item a `custom_name` renames.
     hotbar_names: Vec<(usize, String)>,
     inventory: Vec<(usize, String, i32)>,
@@ -1093,6 +1112,7 @@ impl Shots {
                 });
             let worlds = world_fixtures(&event["ui"]["worlds"]);
             let wheel = event["ui"]["scroll"].as_i64().map(|v| v as i32);
+            let screenshot_message = event["harness_screenshot"].as_str().map(String::from);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -1221,6 +1241,7 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || wheel.is_some()
+                || screenshot_message.is_some()
                 || click.is_some()
                 || drag.is_some()
                 || hover.is_some()
@@ -1234,6 +1255,7 @@ impl Shots {
                     menu,
                     worlds,
                     wheel,
+                    screenshot_message,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
                     drag,
@@ -1330,6 +1352,7 @@ impl Shots {
         Ok(Self {
             hold_loading: false,
             hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
+            falls: json["fall"].as_bool().unwrap_or(false),
             scenario,
             dir,
             state_dir,
@@ -1352,6 +1375,10 @@ impl Shots {
                 }
             }),
             offhand_count: json["offhand"]["count"].as_i64().unwrap_or(1) as i32,
+            window: match (json["window"][0].as_u64(), json["window"][1].as_u64()) {
+                (Some(width), Some(height)) => (width as u32, height as u32),
+                _ => WINDOW,
+            },
             hotbar_names: json["hotbar"]
                 .as_array()
                 .map(Vec::as_slice)
@@ -1719,6 +1746,7 @@ impl Shots {
                 frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
             frame.wheel = self.events[self.next_event - 1].wheel;
+            frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             // An open book pushes a 176x166 window 77 to the right.
@@ -2452,14 +2480,19 @@ impl Shots {
         if let Some((yaw, pitch)) = self.steps.get(self.step).and_then(|s| s.look) {
             self.start.yaw = yaw.unwrap_or(self.start.yaw);
             self.start.pitch = pitch.unwrap_or(self.start.pitch);
-            let [x, y, z] = self.start.position;
+            let (position, relative) = if self.falls {
+                ([0.0; 3], KEEP_PLACE_AND_MOTION)
+            } else {
+                let [x, y, z] = self.start.position;
+                ([x, y + f64::from(Y_SHIFT), z], 0)
+            };
             out.push(PlayEvent::Position(play_cb::SyncPosition {
                 teleport_id: TELEPORT_ID + 1 + self.step as i32,
-                position: [x, y + f64::from(Y_SHIFT), z],
+                position,
                 motion: [0.0; 3],
                 yaw: self.start.yaw,
                 pitch: self.start.pitch,
-                relative: 0,
+                relative,
             }));
         }
         let Some(shot) = self.steps.get(self.step).and_then(|s| s.shot.clone()) else {
@@ -3507,7 +3540,14 @@ impl Shots {
                     "armor.chest" => MENU_ARMOUR[2],
                     "armor.legs" => MENU_ARMOUR[1],
                     "armor.feet" => MENU_ARMOUR[0],
-                    other => bail!("item replace slot {other} is not replayed"),
+                    other => match other
+                        .strip_prefix("hotbar.")
+                        .and_then(|n| n.parse::<i16>().ok())
+                        .filter(|n| (0..9).contains(n))
+                    {
+                        Some(n) => MENU_HOTBAR + n,
+                        None => bail!("item replace slot {other} is not replayed"),
+                    },
                 };
                 let (item, components) = word(6)
                     .split_once('[')

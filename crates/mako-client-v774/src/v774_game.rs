@@ -1779,8 +1779,9 @@ fn load_celestial(
     Ok((sun, phase_sheet(&phases)))
 }
 
-/// The eight phases in four columns and two rows. A phase of another size than the first (a
-/// resource pack) is left out.
+/// The eight phases in four columns and two rows, each mirrored left to right: that is how the real
+/// client's moon overhead lies against the sky renderer's quad (oracle run 51054100450). A phase
+/// of another size than the first (a resource pack) is left out.
 fn phase_sheet(phases: &[mako_assets::Image]) -> mako_assets::Image {
     let (width, height) = phases.first().map_or((1, 1), |p| (p.width, p.height));
     let (width, height) = (width as usize, height as usize);
@@ -1795,7 +1796,15 @@ fn phase_sheet(phases: &[mako_assets::Image]) -> mako_assets::Image {
         }
         for (y, source) in image.rgba.chunks_exact(line).enumerate() {
             let at = ((phase / columns * height + y) * columns + phase % columns) * line;
-            rgba[at..at + line].copy_from_slice(source);
+            let pixels = source.as_chunks::<4>().0.iter().rev();
+            for (to, from) in rgba[at..at + line]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(pixels)
+            {
+                to.copy_from_slice(from);
+            }
         }
     }
     mako_assets::Image {
@@ -2150,11 +2159,10 @@ impl Game {
             .and_then(|stats| stats.window)
             .unwrap_or((1280, 720));
         #[cfg(feature = "dev")]
-        let (width, height) = if self.shots.is_some() {
-            crate::v774_shots::WINDOW
-        } else {
-            (width, height)
-        };
+        let (width, height) = self
+            .shots
+            .as_ref()
+            .map_or((width, height), |shots| shots.window);
         let window = Arc::new(
             event_loop
                 .create_window(
@@ -4362,6 +4370,12 @@ impl Game {
             input.forward = true;
             input.sprint = true;
         }
+        // Its sneak and jump keys too: the harness holds no mouse, so the controls are not read.
+        #[cfg(feature = "dev")]
+        {
+            input.shift |= self.shot_sneak;
+            input.jump |= self.shot_jump_key;
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -6424,7 +6438,14 @@ impl Game {
             if zoom.is_held() && !zoom_playing {
                 zoom.cancel();
             }
-            let fov = (self.options.fov * self.local.fov_scale()).to_radians();
+            let water = if self.view_in_water {
+                self.local.water_fov_scale()
+            } else {
+                1.0
+            };
+            // The hand narrows with the world under water (real frames), not with speed.
+            gfx.renderer.set_hand_fov_scale(water);
+            let fov = (self.options.fov * self.local.fov_scale() * water).to_radians();
             self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
@@ -7550,6 +7571,10 @@ impl Game {
             } else {
                 self.open_shot_menu(&menu);
             }
+        }
+        if let Some(name) = &frame.screenshot_message {
+            self.chat
+                .screenshot_saved(std::path::Path::new(name), Instant::now());
         }
         if let Some(notches) = frame.wheel {
             if self.advancements.is_open() {
@@ -9660,11 +9685,12 @@ mod celestial_tests {
 
     #[test]
     fn the_moon_phases_fill_four_columns_of_two_rows() {
+        // Each phase: its number in the left column, 9 in the right one.
         let phases: Vec<_> = (0..8u8)
             .map(|n| mako_assets::Image {
                 width: 2,
                 height: 2,
-                rgba: vec![n; 16],
+                rgba: [[n; 4], [9; 4], [n; 4], [9; 4]].concat(),
             })
             .collect();
         let sheet = phase_sheet(&phases);
@@ -9672,7 +9698,7 @@ mod celestial_tests {
         let at = |x: usize, y: usize| sheet.rgba[(y * 8 + x) * 4];
         for n in 0..8 {
             let (x, y) = (n % 4 * 2, n / 4 * 2);
-            assert_eq!([at(x, y), at(x + 1, y + 1)], [n as u8; 2]);
+            assert_eq!([at(x, y), at(x + 1, y + 1)], [9, n as u8]);
         }
     }
 }
