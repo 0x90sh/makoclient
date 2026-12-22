@@ -5079,6 +5079,13 @@ mod tests {
             mobs.use_item(id, "minecraft:blue_dye", &mut out),
             ItemUse::Nothing
         );
+        mobs.list[0].farm.sheared = true;
+        assert_eq!(
+            mobs.use_item(id, "minecraft:red_dye", &mut out),
+            ItemUse::Nothing,
+            "a sheared sheep takes no dye"
+        );
+        assert_eq!(mobs.list[0].farm.colour, 11);
         assert_eq!(Husbandry::lamb_colour(11, 14, true), 10);
         assert_eq!(Husbandry::lamb_colour(14, 0, false), 6);
         assert_eq!(Husbandry::lamb_colour(12, 5, false), 5);

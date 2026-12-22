@@ -1,5 +1,6 @@
 //! Shearing, sheep colours and wool, feeding, breeding and baby animals. Packets as recorded
-//! (`1.21.11-mobs-husbandry`); times, chances and foods are the Minecraft Wiki's.
+//! (`1.21.11-mobs-husbandry`); times, chances, distances, speeds and foods are from our
+//! behaviour notes and the Minecraft Wiki, not measured.
 
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::entities::clientbound::EntityEvent;
@@ -391,7 +392,7 @@ impl Mobs {
             WOOL.iter()
                 .position(|wool| wool.strip_suffix("_wool") == Some(colour))
         }) {
-            if mob.kind != MobKind::Sheep || mob.farm.colour == dye as u8 {
+            if mob.kind != MobKind::Sheep || mob.farm.sheared || mob.farm.colour == dye as u8 {
                 return ItemUse::Nothing;
             }
             mob.farm.colour = dye as u8;
