@@ -876,7 +876,13 @@ impl Shots {
             });
         }
         let mut events = Vec::new();
-        for event in json["events"].as_array().into_iter().flatten() {
+        // The oracle starts a `spectator` scenario in spectator mode.
+        let spectate = (json["spectator"].as_bool() == Some(true))
+            .then(|| serde_json::json!({"tick": 0, "commands": ["gamemode spectator @p"]}));
+        for event in spectate
+            .iter()
+            .chain(json["events"].as_array().into_iter().flatten())
+        {
             let mut commands: Vec<String> = event["commands"]
                 .as_array()
                 .into_iter()
