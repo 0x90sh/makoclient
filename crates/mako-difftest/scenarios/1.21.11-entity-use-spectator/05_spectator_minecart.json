@@ -37,16 +37,15 @@
    "keys": ""
   }
  ],
- "name": "spectator_villager",
+ "name": "spectator_minecart",
  "entities": [
   {
-   "type": "mob",
+   "type": "object",
    "x": 0.5,
-   "y": 5.1325,
+   "y": 5.3,
    "z": 2.2,
-   "name": "minecraft:zombie_villager",
-   "floating": true,
-   "baby": true
+   "name": "minecraft:minecart",
+   "floating": true
   }
  ],
  "spectator": true
