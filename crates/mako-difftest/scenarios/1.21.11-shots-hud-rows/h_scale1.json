@@ -67,7 +67,15 @@
    "keys": ""
   },
   {
-   "ticks": 10,
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 2,
    "keys": "",
    "screenshot": "hud"
   }

@@ -622,6 +622,10 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
+		// The server hears of the main hand and skin parts only when the options are sent.
+		if (!target.options.isEmpty()) {
+			mc.options.broadcastOptions();
+		}
 		for (net.minecraft.world.entity.player.PlayerModelPart part : net.minecraft.world.entity.player.PlayerModelPart.values()) {
 			if (target.hideParts.contains(part.name().toLowerCase(java.util.Locale.ROOT))) {
 				mc.options.setModelPart(part, false);

@@ -1,5 +1,5 @@
 {
- "name": "h_scale3",
+ "name": "i_scale3",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -67,7 +67,15 @@
    "keys": ""
   },
   {
-   "ticks": 10,
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 2,
    "keys": "",
    "screenshot": "hud"
   }
