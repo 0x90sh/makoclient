@@ -60,6 +60,14 @@ final class Scenario {
 	@SerializedName("shot_after_frame")
 	boolean shotAfterFrame;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
+	@SerializedName("dump_light_table")
+	boolean dumpLightTable;
+	/**
+	 * Boxes (x0, y0, z0, x1, y1, z1) whose client sky light, block light and block states every
+	 * screenshot's state records; the chunk packets around them go into the trace as light_wire.
+	 */
+	@SerializedName("light_boxes")
+	int[][] lightBoxes = new int[0][];
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;
 	/** Writes `sounds-catalog.json`: the game's sounds.json reduced to attenuation distances and music events. */
