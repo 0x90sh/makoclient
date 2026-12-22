@@ -1266,6 +1266,7 @@ impl Shots {
                 || hover.is_some()
                 || key.is_some()
                 || !presses.is_empty()
+                || !inputs.is_empty()
                 || scroll.is_some()
             {
                 events.push(Timed {
