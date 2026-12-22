@@ -4911,6 +4911,8 @@ impl Game {
                 gfx.renderer.entities_v774_mut(),
             );
             let readers = block_things::book_readers(&self.world, &self.local);
+            // Opened once for all the textures a frame may load.
+            let mut jar = None;
             self.block_things.fill(
                 &self.world,
                 &self.assets.registry,
@@ -4921,8 +4923,10 @@ impl Game {
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                    if jar.is_none() {
+                        jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
+                    }
+                    jar.as_mut()?.read(path).ok()
                 },
             );
             self.lids.fill(
