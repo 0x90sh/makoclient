@@ -28,9 +28,9 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
-use mako_render::first_person::nausea_warp;
 use mako_render::screen_overlay::{
     FIRE_ALPHA, FireView, OverlayView, PortalView, freeze_alpha, portal_alpha, spyglass_scale,
+    view_distortion,
 };
 use mako_render::v774::biome_tint;
 use mako_render::v774::{
@@ -863,7 +863,7 @@ pub struct Game {
     /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
     vignette: f32,
     /// The camera overlay texture id the renderer holds.
-    camera_overlay: Option<Box<str>>,
+    camera_overlays: [Option<Box<str>>; 4],
     screenshot_pending: bool,
     mode_before_spectator: i8,
     day: DayClock,
@@ -1173,7 +1173,7 @@ impl Game {
             ultrawarm: false,
             hud_hidden: false,
             vignette: 1.0,
-            camera_overlay: None,
+            camera_overlays: Default::default(),
             screenshot_pending: false,
             mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
@@ -1371,7 +1371,10 @@ const MAX_OVERLAY_SIDE: u32 = 4096;
 
 /// The texture `namespace:path` names, read from the packs and the game. The id comes from
 /// the server, so anything that is not a plain resource id gives nothing.
-fn overlay_image(jar: &mut mako_assets::VersionJar, id: &str) -> Option<mako_assets::Image> {
+fn overlay_image(
+    jar: &mut mako_assets::VersionJar,
+    id: &str,
+) -> Option<(mako_assets::Image, bool)> {
     let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
     let plain = |part: &str, extra: &str| {
         !part.is_empty()
@@ -1386,11 +1389,64 @@ fn overlay_image(jar: &mut mako_assets::VersionJar, id: &str) -> Option<mako_ass
         return None;
     }
     let file = format!("assets/{namespace}/textures/{path}.png");
-    jar.read(&file)
+    let image = jar
+        .read(&file)
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the camera overlay {file}: {error}"))
         .ok()
-        .filter(|image| image.width.max(image.height) <= MAX_OVERLAY_SIDE)
+        .filter(|image| image.width.max(image.height) <= MAX_OVERLAY_SIDE)?;
+    // `texture.blur` in the texture's metadata file asks for smooth sampling.
+    let blur = jar
+        .read(&format!("{file}.mcmeta"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|meta| meta["texture"]["blur"].as_bool() == Some(true));
+    Some((image, blur))
+}
+
+/// The overlays drawn over each other as one picture, the first at the bottom.
+fn stack_overlays(
+    mut images: Vec<(mako_assets::Image, bool)>,
+) -> Option<(mako_assets::Image, bool)> {
+    if images.len() <= 1 {
+        return images.pop();
+    }
+    let width = images.iter().map(|(image, _)| image.width).max()?;
+    let height = images.iter().map(|(image, _)| image.height).max()?;
+    let blur = images.iter().any(|(_, blur)| *blur);
+    let mut rgba = vec![0u8; width as usize * height as usize * 4];
+    for (image, _) in &images {
+        if image.width == 0 || image.height == 0 {
+            continue;
+        }
+        for (at, under) in rgba.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (at as u64 % u64::from(width), at as u64 / u64::from(width));
+            let sx = x * u64::from(image.width) / u64::from(width);
+            let sy = y * u64::from(image.height) / u64::from(height);
+            let from = (sy * u64::from(image.width) + sx) as usize * 4;
+            let Some(over) = image.rgba.get(from..from + 4) else {
+                continue;
+            };
+            let top = f32::from(over[3]) / 255.0;
+            let bottom = f32::from(under[3]) / 255.0 * (1.0 - top);
+            let alpha = top + bottom;
+            if alpha > 0.0 {
+                for c in 0..3 {
+                    under[c] = ((f32::from(over[c]) * top + f32::from(under[c]) * bottom) / alpha)
+                        .round() as u8;
+                }
+                under[3] = (alpha * 255.0).round() as u8;
+            }
+        }
+    }
+    Some((
+        mako_assets::Image {
+            width,
+            height,
+            rgba,
+        },
+        blur,
+    ))
 }
 
 pub fn load_assets() -> Result<Assets> {
@@ -2148,7 +2204,7 @@ impl Game {
         if let Some(nausea) = &self.assets.nausea {
             renderer.set_nausea_texture(nausea);
         }
-        self.camera_overlay = None;
+        self.camera_overlays = Default::default();
         renderer.set_camera_overlay_texture(None);
         self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
@@ -3548,7 +3604,12 @@ impl Game {
             ID_DRIPSTONE_WATER
         };
         self.ready_effects();
-        let pos = [f64::from(x) + 0.5, f64::from(y) + 0.25, f64::from(z) + 0.5];
+        let offset = mako_world_v774::position::block_offset("pointed_dripstone", x, z);
+        let pos = [
+            f64::from(x) + 0.5 + offset[0],
+            f64::from(y) + 0.25,
+            f64::from(z) + 0.5 + offset[2],
+        ];
         self.effects.spawn_id(id, pos, [0.0; 3]);
     }
 
@@ -4689,18 +4750,22 @@ impl Game {
             } else {
                 self.options.modern.get(Setting::DamageTilt)
             };
-            // Distortion Effects scales the wobble by its square; what it takes off nausea
-            // shows as a green glow instead.
-            let distortion = self.options.modern.get(Setting::ScreenEffectScale);
+            // Distortion Effects scales the view distortion by its square; what it takes off
+            // nausea shows as a green picture instead, while no portal overlay is up.
+            let scale = self.options.modern.get(Setting::ScreenEffectScale);
             let portal = self.local.portal_intensity();
             let nausea = self.local.nausea_intensity();
-            let warp = nausea_warp(
-                portal.max(nausea) * distortion * distortion,
-                self.local.distortion_ticks(),
-                nausea > 0.0,
+            let distorted = view_distortion(
+                portal.max(nausea) * scale * scale,
+                self.local.distortion_angle(),
             );
-            gfx.renderer.set_view_warp(self.hurt_view.eye(tilt) * warp);
-            let glow = nausea * (1.0 - distortion);
+            gfx.renderer
+                .set_view_warp(self.hurt_view.eye(tilt) * distorted);
+            let glow = if portal > 0.0 {
+                0.0
+            } else {
+                nausea * (1.0 - scale)
+            };
             let glint = GlintClock::new(
                 f64::from(self.glint_seconds),
                 self.options.modern.get(Setting::GlintSpeed),
@@ -4718,16 +4783,28 @@ impl Game {
                 sky.max(self.world.block_light(x, y, z).unwrap_or(0))
             };
             self.vignette = vignette_next(self.vignette, eye_light, dt);
-            let worn = self.local.camera_overlay(&self.world);
-            if worn != self.camera_overlay.as_deref() {
-                let image = worn.and_then(|id| overlay_image(&mut self.assets.jar, id));
-                gfx.renderer.set_camera_overlay_texture(image.as_ref());
-                self.camera_overlay = worn.map(Into::into);
+            let worn = self.local.camera_overlays(&self.world);
+            if worn
+                .iter()
+                .zip(&self.camera_overlays)
+                .any(|(now, drawn)| *now != drawn.as_deref())
+            {
+                let jar = &mut self.assets.jar;
+                let images: Vec<_> = worn
+                    .iter()
+                    .flatten()
+                    .filter_map(|id| overlay_image(jar, id))
+                    .collect();
+                let image = stack_overlays(images);
+                gfx.renderer
+                    .set_camera_overlay_texture(image.as_ref().map(|(image, blur)| (image, *blur)));
+                self.camera_overlays = worn.map(|id| id.map(Into::into));
             }
+            let worn_overlay = self.camera_overlays.iter().any(Option::is_some);
             gfx.renderer.set_screen_overlay(OverlayView {
-                pumpkin: vignette_shown && first_person && self.camera_overlay.is_some(),
+                pumpkin: vignette_shown && first_person && worn_overlay,
                 portal: (vignette_shown && portal > 0.0).then(|| PortalView {
-                    frame: self.local.distortion_ticks() as u64,
+                    frame: u64::from(self.local.screen_ticks()),
                     alpha: portal_alpha(portal),
                 }),
                 nausea: (vignette_shown && glow > 0.0).then_some(glow),

@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use mako_assets::Image;
 
 use crate::queue_gate::GatedQueue;
@@ -63,6 +63,23 @@ pub struct OverlayView {
 /// frames, `1.21.11-shots-overlays` `spyglass`).
 pub fn spyglass_scale(ticks: f32) -> f32 {
     1.125 - 0.625 * 0.5f32.powf(ticks.max(0.0))
+}
+
+/// How the world is squeezed and turned at distortion strength `k` (0 to 1), the turning axis
+/// being at `angle` degrees: sideways stretched about an axis half way between up and towards
+/// the viewer. The stretch grows from nothing with the strength (real client's frames,
+/// `1.21.11-shots-overlay-measure` `nausea_full` and `portal_full`).
+pub fn view_distortion(k: f32, angle: f32) -> Mat4 {
+    if k <= 0.0 {
+        return Mat4::IDENTITY;
+    }
+    let k = k.min(1.0);
+    let squeeze = 5.0 / (k * k + 5.0) - 0.04 * k;
+    let axis = Vec3::new(0.0, 1.0, 1.0).normalize();
+    let turn = Quat::from_axis_angle(axis, angle.to_radians());
+    Mat4::from_quat(turn)
+        * Mat4::from_scale(Vec3::new(1.0 / (squeeze * squeeze), 1.0, 1.0))
+        * Mat4::from_quat(turn.inverse())
 }
 
 /// The scope in the middle, then black above, below, left and right of it.
@@ -458,21 +475,25 @@ impl ScreenOverlay {
 
     pub fn set_freeze_texture(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) {
         if valid_image(image, 1, 1) {
-            self.freeze = Some(self.group(device, queue, image, &self.linear));
+            // The texture ships without blur metadata, so it is sampled texel by texel.
+            self.freeze = Some(self.group(device, queue, image, &self.nearest));
         }
     }
 
     /// The texture of what the player wears over their eyes (a carved pumpkin, or any item
-    /// with a camera overlay), `None` to drop it.
+    /// with a camera overlay) and whether its metadata asks for blur, `None` to drop it.
     pub fn set_camera_overlay(
         &mut self,
         device: &wgpu::Device,
         queue: &GatedQueue,
-        image: Option<&Image>,
+        image: Option<(&Image, bool)>,
     ) {
         self.pumpkin = image
-            .filter(|image| valid_image(image, 1, 1))
-            .map(|image| self.group(device, queue, image, &self.linear));
+            .filter(|(image, _)| valid_image(image, 1, 1))
+            .map(|(image, blur)| {
+                let sampler = if blur { &self.linear } else { &self.nearest };
+                self.group(device, queue, image, sampler)
+            });
     }
 
     pub fn set_spyglass_texture(
@@ -630,8 +651,9 @@ impl ScreenOverlay {
     }
 }
 
-/// The nausea picture, twice the screen's size when it starts and the screen's size at full
-/// strength (fitted to the real client's frames, `1.21.11-shots-overlays` `nausea_off`).
+/// The nausea picture over the screen at strength `q`: a square `2 - q` times the screen's
+/// size about its middle, added with a tint that grows with `q` (Minecraft Wiki, Nausea; real
+/// client's frames, `1.21.11-shots-overlay-measure` `nausea_off`).
 fn nausea_quad(strength: f32) -> [Vertex; QUAD_VERTICES] {
     let strength = strength.clamp(0.0, 1.0);
     let size = 2.0 - strength;

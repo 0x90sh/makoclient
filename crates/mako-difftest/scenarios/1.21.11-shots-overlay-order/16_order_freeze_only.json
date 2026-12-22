@@ -1,5 +1,5 @@
 {
- "name": "15_order_all_pumpkin",
+ "name": "16_order_freeze_only",
  "harness_tick_clock": true,
  "harness_gamma": 0.5,
  "start": {
@@ -207,16 +207,7 @@
    "tick": 2,
    "commands": [
     "gamemode survival",
-    "fill 0 4 0 0 6 0 minecraft:nether_portal[axis=x]",
-    "fill 1 4 0 1 5 0 minecraft:powder_snow",
-    "effect give @a minecraft:nausea 1000 0 true",
-    "item replace entity @a armor.head with minecraft:carved_pumpkin"
-   ]
-  },
-  {
-   "tick": 75,
-   "commands": [
-    "tp @a 0.5 4 4.5 0 5"
+    "fill 1 4 0 1 5 0 minecraft:powder_snow"
    ]
   }
  ],

@@ -1430,7 +1430,7 @@ impl Renderer {
             .set_freeze_texture(&self.device, &self.queue, image);
     }
 
-    pub fn set_camera_overlay_texture(&mut self, image: Option<&Image>) {
+    pub fn set_camera_overlay_texture(&mut self, image: Option<(&Image, bool)>) {
         self.screen_overlay
             .set_camera_overlay(&self.device, &self.queue, image);
     }

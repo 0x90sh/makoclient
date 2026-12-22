@@ -100,6 +100,8 @@ const EFFECT_FLAG_AMBIENT: u8 = 0x01;
 const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 const EFFECT_FLAG_ICON: u8 = 0x04;
 const EFFECT_FLAG_PARTICLES: u8 = 0x02;
+/// The effect's screen distortion eases in (protocol documentation, Update Mob Effect).
+const EFFECT_FLAG_BLEND: u8 = 0x08;
 const EFFECT_INFINITE: i32 = -1;
 
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
@@ -480,8 +482,14 @@ const KEEP_METADATA: u8 = 0x02;
 const ARMOUR_SLOT_NAMES: [&str; 4] = ["head", "chest", "legs", "feet"];
 /// How fast the distortions build and the portal's fades, per tick.
 const PORTAL_GAIN: f32 = 1.0 / 80.0;
-const PORTAL_FADE: f32 = 0.05;
-const NAUSEA_GAIN: f32 = 1.0 / 160.0;
+const PORTAL_FADE: f32 = 1.0 / 20.0;
+const NAUSEA_GAIN: f32 = 1.0 / 150.0;
+const NAUSEA_FADE: f32 = 1.0 / 20.0;
+/// Nausea fades once this many ticks or fewer are left.
+const NAUSEA_LAST_TICKS: i32 = 60;
+/// How far the view distortion turns per tick, degrees.
+const PORTAL_TURN: f32 = 20.0;
+const NAUSEA_TURN: f32 = 7.0;
 /// The wire id of the `equippable` component.
 const EQUIPPABLE_COMPONENT: i32 = 32;
 
@@ -489,6 +497,8 @@ pub struct LocalPlayer {
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
     nausea: [f32; 2],
+    /// The angle of the distortion's turning axis, degrees, `[last tick, this tick]`.
+    turn: [f32; 2],
     /// Ticks since joining, which turns the distortion.
     screen_ticks: u32,
     /// The first-person camera is in use, as the game last said (the spyglass zooms only then).
@@ -1096,6 +1106,7 @@ impl LocalPlayer {
         Self {
             portal: [0.0; 2],
             nausea: [0.0; 2],
+            turn: [0.0; 2],
             screen_ticks: 0,
             first_person: true,
             entity_id: -1,
@@ -1668,10 +1679,11 @@ impl LocalPlayer {
         self.fov_effects = scale;
     }
 
-    /// The texture id of the picture the worn armour draws over the view (a carved pumpkin's
-    /// blur, or any `equippable` camera overlay), from the head down.
-    pub fn camera_overlay<'a>(&'a self, world: &'a World) -> Option<&'a str> {
-        (0..ARMOUR_SLOT_NAMES.len()).find_map(|index| {
+    /// The texture ids of the pictures the worn armour draws over the view (a carved pumpkin's
+    /// blur, or any `equippable` camera overlay), bottom one first: feet up to head.
+    pub fn camera_overlays<'a>(&'a self, world: &'a World) -> [Option<&'a str>; 4] {
+        std::array::from_fn(|from_feet| {
+            let index = ARMOUR_SLOT_NAMES.len() - 1 - from_feet;
             // Menu slots 5 to 8 are head, chest, legs, feet.
             let stack = world.inventory.player_slots.get(5 + index)?;
             if stack.is_empty() {
@@ -1682,7 +1694,8 @@ impl LocalPlayer {
                 _ => None,
             });
             if let Some(equippable) = patched {
-                // Equipment slot ids: feet 1, legs 2, chest 3, head 4.
+                // Equipment slot ids: feet 1, legs 2, chest 3, head 4 (the `equippable` component
+                // in the protocol documentation, minecraft.wiki Java_Edition_protocol/Slot_data).
                 let worn = equippable.slot == 4 - index as i32;
                 return equippable.camera_overlay.as_deref().filter(|_| worn);
             }
@@ -1714,8 +1727,8 @@ impl LocalPlayer {
         self.item_user.is_using().then_some(self.using_offhand)
     }
 
-    /// A nether portal builds its distortion over 80 ticks and it fades over 20; nausea
-    /// builds over 160 and stops with the effect (real client, `1.21.11-shots-overlays`).
+    /// The portal and nausea strengths and the turning of the distortion (Minecraft Wiki,
+    /// Nausea and Nether portal; real client, `1.21.11-shots-overlay-measure`).
     fn tick_distortion(&mut self, world: &impl CollisionWorld) {
         self.screen_ticks = self.screen_ticks.wrapping_add(1);
         let step = if self.in_nether_portal(world) {
@@ -1724,12 +1737,31 @@ impl LocalPlayer {
             -PORTAL_FADE
         };
         self.portal = [self.portal[1], (self.portal[1] + step).clamp(0.0, 1.0)];
-        let nausea = if self.has_effect("minecraft:nausea") {
-            (self.nausea[1] + NAUSEA_GAIN).min(1.0)
+        let left = self
+            .status_effects()
+            .find_map(|(name, effect)| (name == "minecraft:nausea").then_some(effect.duration));
+        self.nausea = match left {
+            None => [0.0; 2],
+            Some(left) => {
+                let step = if left == EFFECT_INFINITE || left > NAUSEA_LAST_TICKS {
+                    NAUSEA_GAIN
+                } else {
+                    -NAUSEA_FADE
+                };
+                [self.nausea[1], (self.nausea[1] + step).clamp(0.0, 1.0)]
+            }
+        };
+        // Each distortion turns at its own speed, both together by the mean of the two
+        // weighted by strength. The angle is kept when they end.
+        let (portal, nausea) = (self.portal[1], self.nausea[1]);
+        let both = portal + nausea;
+        let speed = if both > 0.0 {
+            (PORTAL_TURN * portal + NAUSEA_TURN * nausea) / both
         } else {
             0.0
         };
-        self.nausea = [self.nausea[1], nausea];
+        let before = self.turn[1] % 360.0;
+        self.turn = [before, before + speed];
     }
 
     /// Whether the player's box reaches into a nether portal's pane.
@@ -1774,9 +1806,15 @@ impl LocalPlayer {
         before + (after - before) * self.tick_fraction()
     }
 
-    /// The clock the distortion turns by, in ticks.
-    pub fn distortion_ticks(&self) -> f32 {
-        self.screen_ticks as f32 + self.tick_fraction()
+    /// The angle of the distortion's turning axis this frame, degrees.
+    pub fn distortion_angle(&self) -> f32 {
+        let [before, after] = self.turn;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// Ticks since the player appeared, which the portal texture animates by.
+    pub fn screen_ticks(&self) -> u32 {
+        self.screen_ticks
     }
 
     /// The field of view this frame as a multiple of the option.
@@ -2062,6 +2100,11 @@ impl LocalPlayer {
                 show_particles: packet.flags & EFFECT_FLAG_PARTICLES != 0,
             },
         );
+        if packet.flags & EFFECT_FLAG_BLEND == 0
+            && self.dig_data.effects.name(packet.effect_id) == Some("minecraft:nausea")
+        {
+            self.nausea = [1.0; 2];
+        }
         if let Some(slot) = self.effect_slot(packet.effect_id) {
             *slot = level;
         }
