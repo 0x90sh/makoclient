@@ -370,5 +370,6 @@
  ],
  "name": "matrix_support_lantern_b",
  "predict": true,
- "screen_from_tick": 22
+ "screen_from_tick": 22,
+ "sequence_from_trace": true
 }

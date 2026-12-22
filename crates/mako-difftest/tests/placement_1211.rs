@@ -203,6 +203,7 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
         ],
         "snow" => &[("layers", "1")],
         "lantern" => &[("hanging", "false"), ("waterlogged", "false")],
+        "ladder" => &[("facing", "north"), ("waterlogged", "false")],
         "repeater" => &[
             ("delay", "1"),
             ("facing", "north"),
@@ -262,6 +263,7 @@ fn placed_block_for_item(short: &str) -> Option<&str> {
         "oak_sapling" => Some("oak_sapling"),
         "oak_pressure_plate" => Some("oak_pressure_plate"),
         "white_carpet" => Some("white_carpet"),
+        "ladder" => Some("ladder"),
         "oak_sign" => Some("oak_sign"),
         _ => None,
     }
@@ -1063,7 +1065,9 @@ fn replay_checking(path: &Path, mut predictions: Option<&mut Vec<String>>) -> Re
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
     let mut fixture = Fixture::from_scenario(&scenario, &trace)?;
     let mut local = build_local_player(&fixture, &scenario, initial)?;
-    if scenario["received_wire"].as_bool().unwrap_or(false) {
+    if scenario["received_wire"].as_bool().unwrap_or(false)
+        || scenario["sequence_from_trace"].as_bool().unwrap_or(false)
+    {
         // The real client sends some Use Item On packets while the run is being set up, after
         // the initial snapshot (a use key still held from the scenario before): the sequence the
         // run's own first click carries is the one to start from.

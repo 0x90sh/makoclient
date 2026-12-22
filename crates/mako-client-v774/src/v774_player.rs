@@ -2112,7 +2112,7 @@ impl LocalPlayer {
         }
     }
 
-    /// Works out the state a directional block gets from this click with the server's own
+    /// Works out the state a block gets from this click with the server's own
     /// rules (`mako_integrated_server::v774::resolve_placement`) and keeps the cells the real
     /// client shows at once. The real client's world holds, on the tick of the click, the placed
     /// block with the state its own placement code chose: for a rail the default shape (the
@@ -2130,23 +2130,6 @@ impl LocalPlayer {
         let Some(name) = view.registry.short_name(state) else {
             return;
         };
-        let directional = name.ends_with("_stairs")
-            || name.ends_with("_slab")
-            || name.ends_with("_log")
-            || name.ends_with("_wood")
-            || name.ends_with("_stem")
-            || name.ends_with("_hyphae")
-            || name.ends_with("_door")
-            || name.ends_with("_bed")
-            || name.ends_with("_trapdoor")
-            || name.ends_with("_button")
-            || matches!(
-                name,
-                "rail" | "powered_rail" | "detector_rail" | "activator_rail"
-            );
-        if !directional {
-            return;
-        }
         let click = mako_integrated_server::v774::PlacementClick {
             clicked: BlockPos {
                 x: hit.pos[0],

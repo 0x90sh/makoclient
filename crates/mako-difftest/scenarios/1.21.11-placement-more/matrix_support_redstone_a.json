@@ -369,5 +369,6 @@
   }
  ],
  "name": "matrix_support_redstone_a",
- "predict": true
+ "predict": true,
+ "sequence_from_trace": true
 }

@@ -369,5 +369,6 @@
   }
  ],
  "name": "matrix_support_wheat_seeds_g",
- "predict": true
+ "predict": true,
+ "sequence_from_trace": true
 }
