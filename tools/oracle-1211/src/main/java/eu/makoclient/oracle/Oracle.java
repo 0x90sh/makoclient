@@ -76,6 +76,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
+import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -172,6 +174,8 @@ public final class Oracle {
 	private List<Map<String, Object>> trace;
 	private Input current;
 	private float yaw;
+	/** The mouse turned the player: leave the rotation alone until a step sets one. */
+	private boolean freeLook;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -347,6 +351,7 @@ public final class Oracle {
 			mc.options.bobView().set(scenario != null && scenario.bobView);
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
+		mc.options.glintSpeed().set(scenario != null && scenario.glintSpeed != null ? scenario.glintSpeed : 0.5);
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -363,6 +368,8 @@ public final class Oracle {
 				} else if (setupVisible(mc)) {
 					phase = Phase.SETTLE;
 					settled = 0;
+					freeLook = false;
+					mousePrimed = false;
 					yaw = scenario.start.yaw;
 					pitch = scenario.start.pitch;
 					pinRotation(mc);
@@ -684,6 +691,7 @@ public final class Oracle {
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+		mc.options.hideGui = false;
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -1281,6 +1289,11 @@ public final class Oracle {
 	private static final EquipmentSlot[] ARMOR_SLOTS = {
 			EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
+	private static RegistryFriendlyByteBuf body(Minecraft mc, String hex) {
+		return new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(java.util.HexFormat.of().parseHex(hex)),
+				mc.level.registryAccess());
+	}
+
 	private void runEvents(Minecraft mc) {
 		for (Scenario.Event event : scenario.events) {
 			if (event.tick != tick) {
@@ -1289,6 +1302,12 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
+			}
+			for (String hex : event.clientWaypoint) {
+				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
+			}
+			for (String hex : event.clientExperience) {
+				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
 			if (event.levelEvent != null) {
 				Scenario.LevelEventSpec spec = event.levelEvent;
@@ -1955,6 +1974,12 @@ public final class Oracle {
 		if (input.screenshotKey) {
 			pressKey(mc, 291);
 		}
+		if (input.f1) {
+			o.hideGui = !o.hideGui;
+		}
+		if (input.mouse != null) {
+			moveMouse(mc, input.mouse[0], input.mouse[1]);
+		}
 		for (int i = 0; i < input.f5; i++) {
 			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());
 		}
@@ -1975,6 +2000,9 @@ public final class Oracle {
 		}
 		if (input.pick) {
 			KeyMapping.click(o.keyPickItem.getDefaultKey());
+		}
+		if (input.yaw != null || input.pitch != null) {
+			freeLook = false;
 		}
 		if (input.yaw != null) {
 			yaw = input.yaw;
@@ -2285,6 +2313,9 @@ public final class Oracle {
 	}
 
 	private void pinRotation(Minecraft mc) {
+		if (freeLook) {
+			return;
+		}
 		mc.player.setYRot(yaw);
 		mc.player.setXRot(pitch);
 		mc.player.yRotO = yaw;
@@ -3490,8 +3521,56 @@ public final class Oracle {
 		}
 	}
 
+	/**
+	 * A mouse movement through the real mouse handler: take the GLFW cursor callback, call it, put
+	 * it back. The first call after the mouse is grabbed only sets where the cursor is.
+	 */
+	private void moveMouse(Minecraft mc, double dx, double dy) {
+		long handle = windowHandle(mc);
+		org.lwjgl.glfw.GLFWCursorPosCallback previous = org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(handle, null);
+		if (previous == null) {
+			throw new IllegalStateException("no cursor callback");
+		}
+		freeLook = true;
+		if (!mc.mouseHandler.isMouseGrabbed()) {
+			mc.mouseHandler.grabMouse();
+		}
+		if (!mousePrimed) {
+			previous.invoke(handle, mouseX, mouseY);
+			mousePrimed = true;
+		}
+		log("mouse " + dx + " " + dy + " grabbed " + mc.mouseHandler.isMouseGrabbed() + " active " + mc.isWindowActive()
+				+ " yaw " + mc.player.getYRot() + " pitch " + mc.player.getXRot());
+		mouseX += dx;
+		mouseY += dy;
+		previous.invoke(handle, mouseX, mouseY);
+		org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(handle, previous);
+	}
+
+	private double mouseX = 400.0;
+	private double mouseY = 300.0;
+	private boolean mousePrimed;
+
+	private long windowHandle(Minecraft mc) {
+		try {
+			Object window = mc.getWindow();
+			try {
+				return (Long) window.getClass().getMethod("handle").invoke(window);
+			} catch (NoSuchMethodException e) {
+				return (Long) window.getClass().getMethod("getWindow").invoke(window);
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("no window handle", e);
+		}
+	}
+
 	/** Drives the real screen the way the mouse and keyboard handlers do. */
 	private void ui(Minecraft mc, Scenario.Ui action) {
+		if (action.window != null) {
+			org.lwjgl.glfw.GLFW.glfwSetWindowSize(org.lwjgl.glfw.GLFW.glfwGetCurrentContext(), action.window[0],
+					action.window[1]);
+			return;
+		}
 		if ("inventory".equals(action.open)) {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;

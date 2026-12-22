@@ -1976,7 +1976,8 @@ pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
 }
 
 /// Where the box goes: left of the cursor when the text would leave the screen on the right,
-/// and no lower than 3 above the bottom edge.
+/// but not left of 4, and its text no lower than 3 above the bottom edge, even if the top then
+/// leaves the screen (short, tall and over-wide tooltips of run 51054841142).
 fn tooltip_rect(
     text_width: f32,
     lines: usize,
