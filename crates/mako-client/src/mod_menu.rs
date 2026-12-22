@@ -309,7 +309,7 @@ const SECTIONS: [(Section, &str, &str, Glyph); 7] = [
     (
         Section::Hud,
         "HUD",
-        "Your name tag, the HUD editor and the layout",
+        "Your name tag, hats, the HUD editor and the layout",
         Glyph::Hud,
     ),
     (
@@ -341,6 +341,7 @@ enum Flag {
     ReducedDebug,
     RecordPackets,
     OwnNameTag,
+    HatOverHelmet,
     Vsync,
     LowLatency,
     EntityShadows,
@@ -352,6 +353,7 @@ impl Flag {
         match self {
             Self::RecordPackets => options.record_packets,
             Self::OwnNameTag => options.own_name_tag,
+            Self::HatOverHelmet => options.hat_over_helmet,
             Self::ChatColors => options.chat_colors,
             Self::ChatLinks => options.chat_links,
             Self::ChatLinksPrompt => options.chat_links_prompt,
@@ -367,6 +369,7 @@ impl Flag {
         let value = match self {
             Self::RecordPackets => &mut options.record_packets,
             Self::OwnNameTag => &mut options.own_name_tag,
+            Self::HatOverHelmet => &mut options.hat_over_helmet,
             Self::ChatColors => &mut options.chat_colors,
             Self::ChatLinks => &mut options.chat_links,
             Self::ChatLinksPrompt => &mut options.chat_links_prompt,
@@ -528,6 +531,9 @@ impl Row {
                 Flag::OwnNameTag => {
                     "Shows your own name tag above your head in third person. Only you see it."
                 }
+                Flag::HatOverHelmet => {
+                    "Draws a hat on top of a helmet, a little bigger so it fits over it. Off hides the hat while a helmet is worn. For every player you see, you too."
+                }
                 Flag::Vsync => {
                     "Matches the frame rate to your screen. Stops tearing but can add delay."
                 }
@@ -607,6 +613,7 @@ impl Row {
                 Flag::ReducedDebug => ("Reduced debug info", "Shorter F3 screen"),
                 Flag::RecordPackets => ("Record server packets", "Saves what the server sends"),
                 Flag::OwnNameTag => ("Show own nametag", "Your name above you in third person"),
+                Flag::HatOverHelmet => ("Hats over helmets", "Show hats while a helmet is worn"),
                 Flag::Vsync => ("VSync", "Match the screen refresh rate"),
                 Flag::LowLatency => ("Low latency mode", "Show clicks sooner"),
                 Flag::EntityShadows => ("Entity shadows", "Dark spots under mobs and players"),
@@ -677,6 +684,7 @@ fn section_rows(section: Section) -> &'static [Row] {
         ],
         Section::Hud => &[
             Row::Flag(Flag::OwnNameTag),
+            Row::Flag(Flag::HatOverHelmet),
             Row::Guides,
             Row::Snap,
             Row::ResetLayout,
