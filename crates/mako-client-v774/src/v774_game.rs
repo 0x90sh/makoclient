@@ -128,6 +128,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
+mod block_things;
 mod dirty;
 pub(crate) mod entities;
 mod lids;
@@ -956,6 +957,7 @@ pub struct Game {
     sign_dirty: Vec<[i32; 3]>,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
+    block_things: block_things::BlockThings,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
     server_distance: u32,
@@ -1122,6 +1124,8 @@ impl Game {
             .as_ref()
             .map(|_| v774_settings::client_information(&options));
         mod_hud.name_tools(|key| language.get(key).map(String::as_str));
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.track_block_entities(block_things::tracked_states(&assets.registry));
         let mut game = Game {
             target_name,
             net,
@@ -1130,7 +1134,7 @@ impl Game {
             hosted: None,
             worlds,
             assets,
-            world: World::new(Dimension::OVERWORLD),
+            world,
             mesher: MesherV774::with_settings(terrain),
             biome_blend: DEFAULT_BIOME_BLEND,
             dirty: DirtyQueue::default(),
@@ -1241,6 +1245,7 @@ impl Game {
             sign_dirty: Vec::new(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
+            block_things: block_things::BlockThings::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
             terrain,
@@ -2711,6 +2716,7 @@ impl Game {
         self.lids.clear();
         self.signs.clear();
         self.skulls.clear();
+        self.block_things.clear();
         self.dirty.clear();
         self.weather.clear();
         if let Some(gfx) = &mut self.gfx {
@@ -3228,6 +3234,13 @@ impl Game {
                     event.block_id,
                 ) {
                     self.mark_block(at[0], at[1], at[2]);
+                }
+                let name = self
+                    .world
+                    .block(at[0], at[1], at[2])
+                    .and_then(|state| self.assets.registry.short_name(state));
+                if let Some(name) = name {
+                    self.block_things.on_event(at, name, event.b0, event.b1);
                 }
                 let note_block = self
                     .world
@@ -3865,7 +3878,18 @@ impl Game {
                 || name.ends_with("chest")
                 || name.ends_with("_head")
                 || name.ends_with("_skull")
-                || name.ends_with("_sign"))
+                || name.ends_with("_sign")
+                || matches!(
+                    name,
+                    "decorated_pot"
+                        | "bell"
+                        | "lectern"
+                        | "enchanting_table"
+                        | "conduit"
+                        | "beacon"
+                        | "end_portal"
+                        | "end_gateway"
+                ))
         };
         let emission = |state: mako_world_v774::BlockState| match registry.short_name(state) {
             Some("light") => registry
@@ -4886,6 +4910,21 @@ impl Game {
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
+            let readers = block_things::book_readers(&self.world, &self.local);
+            self.block_things.fill(
+                &self.world,
+                &self.assets.registry,
+                [eye.x, eye.y, eye.z],
+                &readers,
+                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                game_ticks,
+                Instant::now(),
+                gfx.renderer.entities_v774_mut(),
+                &mut |path| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.read(path).ok()
+                },
+            );
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
@@ -4904,6 +4943,13 @@ impl Game {
                 );
             }
             for (slot, image) in self.lids.drain_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.block_things.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],
@@ -6645,6 +6691,7 @@ impl Game {
         for _ in 0..ticks {
             self.tick_rain();
             self.tick_lids();
+            self.block_things.tick();
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();

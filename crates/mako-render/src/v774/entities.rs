@@ -244,6 +244,33 @@ impl EntityMeshV774 {
         }
     }
 
+    /// Quads drawn in one colour without face shading (a beacon beam, a portal's surface); an
+    /// alpha under one is blended over what is behind them, back faces left out.
+    pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
+        let (vertices, indices) = if color[3] < 1.0 {
+            (
+                &mut self.translucent_vertices,
+                &mut self.translucent_indices,
+            )
+        } else {
+            (&mut self.vertices, &mut self.indices)
+        };
+        for quad in quads {
+            if !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color,
+                });
+            }
+            indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
     /// A glowing layer (the eyes of a spider, enderman or phantom): the model's base quads again
     /// with `slot`, at full brightness and without face shading or the hurt flash. They share the
     /// base geometry, which the pass's less-or-equal depth test lets through; the texture is

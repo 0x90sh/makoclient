@@ -201,6 +201,15 @@ impl Section {
         }
     }
 
+    /// Whether any cell can hold one of `states` (a quick no from the palette).
+    fn may_hold(&self, states: &rustc_hash::FxHashSet<BlockState>) -> bool {
+        match self {
+            Self::Uniform(state) => states.contains(state),
+            Self::Palette { palette, .. } => palette.iter().any(|s| states.contains(s)),
+            Self::Direct(_) => true,
+        }
+    }
+
     pub fn set(&mut self, x: usize, y: usize, z: usize, state: BlockState) {
         let i = cell(x & 15, y & 15, z & 15);
         if self.get(x, y, z) == state {
@@ -453,6 +462,8 @@ pub struct World {
     pub registries: RegistryLookups,
     /// Chests whose lid swings as its own entity: the chunk mesh leaves their lid out.
     lidless: rustc_hash::FxHashSet<[i32; 3]>,
+    /// The states of the blocks whose block entity the client makes itself.
+    tracked: rustc_hash::FxHashSet<BlockState>,
     /// The dimension type's `has_skylight`.
     has_sky_light: bool,
 }
@@ -468,6 +479,7 @@ impl World {
             inventory: InventoryState::default(),
             registries: RegistryLookups::empty(),
             lidless: Default::default(),
+            tracked: Default::default(),
             has_sky_light: true,
         }
     }
@@ -510,6 +522,34 @@ impl World {
 
     pub fn is_lidless(&self, at: [i32; 3]) -> bool {
         !self.lidless.is_empty() && self.lidless.contains(&at)
+    }
+
+    /// Names the states of the blocks a real client gives a block entity as soon as they are
+    /// placed. The server sends no packet for one without data (a bell, an enchanting table), so
+    /// [`Self::block_entities_near`] would miss it.
+    pub fn track_block_entities(&mut self, states: rustc_hash::FxHashSet<BlockState>) {
+        self.tracked = states;
+    }
+
+    /// Adds or drops the block entity of a tracked block that changed from `old` to `new`.
+    fn track(
+        tracked: &rustc_hash::FxHashSet<BlockState>,
+        column: &mut Column,
+        key: (u8, i32, u8),
+        old: BlockState,
+        new: BlockState,
+    ) {
+        if tracked.contains(&new) {
+            column
+                .block_entities
+                .entry(key)
+                .or_insert(BlockEntityEntry {
+                    kind: 0,
+                    data: None,
+                });
+        } else if tracked.contains(&old) {
+            column.block_entities.remove(&key);
+        }
     }
 
     pub fn apply_registries(&mut self, session: &ConfiguredSession) -> Result<(), RegistryError> {
@@ -587,6 +627,24 @@ impl World {
                 },
             );
         }
+        // Our own integrated server lists no block entities, so the tracked ones are found here.
+        for (index, section) in sections.iter().enumerate() {
+            if self.tracked.is_empty() || !section.may_hold(&self.tracked) {
+                continue;
+            }
+            let base = self.dimension.min_y + 16 * index as i32;
+            for i in 0..SECTION_BLOCKS {
+                let (x, y, z) = (i & 15, i >> 8, (i >> 4) & 15);
+                if self.tracked.contains(&section.get(x, y, z)) {
+                    block_entities
+                        .entry((x as u8, base + y as i32, z as u8))
+                        .or_insert(BlockEntityEntry {
+                            kind: 0,
+                            data: None,
+                        });
+                }
+            }
+        }
         self.columns.insert(
             (chunk.x, chunk.z),
             Column {
@@ -663,17 +721,17 @@ impl World {
             return false;
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        match self
-            .columns
-            .get_mut(&(x >> 4, z >> 4))
-            .and_then(|c| c.sections.get_mut(section))
-        {
-            Some(s) => {
-                s.set((x & 15) as usize, local_y, (z & 15) as usize, state);
-                true
-            }
-            None => false,
-        }
+        let Some(column) = self.columns.get_mut(&(x >> 4, z >> 4)) else {
+            return false;
+        };
+        let Some(s) = column.sections.get_mut(section) else {
+            return false;
+        };
+        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        let old = s.get(lx, local_y, lz);
+        s.set(lx, local_y, lz, state);
+        Self::track(&self.tracked, column, (lx as u8, y, lz as u8), old, state);
+        true
     }
 
     pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<BiomeId> {
@@ -1034,16 +1092,16 @@ impl World {
         let Some(column) = self.columns.get_mut(&(update.section.x, update.section.z)) else {
             return 0;
         };
-        let Some(section) = column.sections.get_mut(section_idx) else {
-            return 0;
-        };
         for change in &update.records {
-            section.set(
-                usize::from(change.x & 15),
-                usize::from(change.y & 15),
-                usize::from(change.z & 15),
-                change.state,
-            );
+            let (x, y, z) = (change.x & 15, change.y & 15, change.z & 15);
+            let (x, y, z) = (usize::from(x), usize::from(y), usize::from(z));
+            let Some(section) = column.sections.get_mut(section_idx) else {
+                break;
+            };
+            let old = section.get(x, y, z);
+            section.set(x, y, z, change.state);
+            let key = (x as u8, section_y_base + y as i32, z as u8);
+            Self::track(&self.tracked, column, key, old, change.state);
         }
         update.records.len()
     }
@@ -1404,6 +1462,22 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn placed_blocks_get_the_block_entity_the_client_makes_itself() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        world.track_block_entities([77, 78].into_iter().collect());
+        let count = |world: &World| world.block_entities_near(8.0, 8.0, 4.0).count();
+        let before = count(&world);
+        assert!(world.set_block(3, 70, 3, 77));
+        assert!(world.block_entity(3, 70, 3).is_some());
+        // Turning the same block keeps one; breaking it takes it away.
+        world.set_block(3, 70, 3, 78);
+        assert_eq!(count(&world), before + 1);
+        world.set_block(3, 70, 3, 1);
+        assert_eq!(count(&world), before);
     }
 
     #[test]
