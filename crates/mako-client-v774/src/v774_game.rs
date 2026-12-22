@@ -23,6 +23,7 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
+use mako_render::first_person::HandUse;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
 use mako_render::v774::biome_tint;
 use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
@@ -56,7 +57,7 @@ use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
-use crate::v774_hand::{Hand, HandItem, HandScene};
+use crate::v774_hand::{self, Hand, HandItem, HandScene};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon,
     SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
@@ -4470,6 +4471,21 @@ impl Game {
                 .get(OFF_HAND_MENU_INDEX)
                 .copied()
                 .unwrap_or(SlotIcon::EMPTY);
+            // The item definition shows a bow being drawn as such everywhere, not only in hand.
+            if let Some((off_hand, HandUse::Bow { drawn })) = self.local.hand_use()
+                && let Some(stage) = resolve(v774_hand::bow_stage(drawn))
+            {
+                let icon = if off_hand {
+                    Some(&mut input.off_hand)
+                } else {
+                    input
+                        .hotbar
+                        .get_mut(usize::from(self.local.selected_slot().unsigned_abs()))
+                };
+                if let Some(icon) = icon {
+                    icon.slot = Some(stage);
+                }
+            }
             let mut tab_icons: Vec<SlotIcon> = Vec::new();
             let (carried, grid) = match (&self.creative, self.inventory_open) {
                 (Some(creative), true) => {
@@ -5851,6 +5867,7 @@ impl Game {
             self.open_shot_menu(&menu);
         }
         if let Some(notches) = frame.wheel {
+            self.chat.wheel(notches, false);
             let (size, _) = self.gui_geometry();
             self.pause.scroll(notches, size);
         }
@@ -5874,6 +5891,12 @@ impl Game {
                     Instant::now(),
                 );
                 self.screens_outcome(out);
+            }
+        }
+        for notches in frame.scrolls {
+            if self.server_screens.takes_wheel() {
+                let (size, _) = self.gui_geometry();
+                self.server_screens.scroll(notches, size);
             }
         }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
@@ -6418,6 +6441,14 @@ impl Game {
             warning: at(S::DialogWarningButton)
                 .zip(at(S::DialogWarningButtonHighlighted))
                 .map(|(plain, lit)| [plain, lit]),
+            checkbox: (|| {
+                Some([
+                    at(S::WidgetCheckbox)?,
+                    at(S::WidgetCheckboxHighlighted)?,
+                    at(S::WidgetCheckboxSelected)?,
+                    at(S::WidgetCheckboxSelectedHighlighted)?,
+                ])
+            })(),
             stats: (|| {
                 Some([
                     at(S::StatHeader)?,
@@ -6788,13 +6819,15 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let notches = crate::wheel::wheel_notches(delta);
-                if self.pack_screen.is_some() {
+                if self.chat.is_open() {
+                    self.chat.wheel(notches, self.shift);
+                } else if self.pack_screen.is_some() {
                     let (size, cursor) = self.gui_geometry();
                     if let Some(screen) = &mut self.pack_screen {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
-                } else if self.server_screens.wants_blur() {
+                } else if self.server_screens.wants_blur() || self.server_screens.takes_wheel() {
                     let (size, _) = self.gui_geometry();
                     self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {
