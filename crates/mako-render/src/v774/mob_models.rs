@@ -310,10 +310,14 @@ static WITHER_PARTS: [MobPart; 6] = [
 const OUTER: f32 = 0.25;
 const STRAY_HEAD_OUT: [Cube; 1] = [ZOMBIE_HEAD[0].grow(OUTER)];
 const STRAY_BODY_OUT: [Cube; 1] = [ZOMBIE_BODY.grow(OUTER)];
-const STRAY_ARM_OUT: [Cube; 1] = [SKELETON_ARM[0].grow(OUTER)];
-const STRAY_ARM_L_OUT: [Cube; 1] = [SKELETON_ARM_L[0].grow(OUTER)];
-const STRAY_LEG_OUT: [Cube; 1] = [SKELETON_LEG[0].grow(OUTER)];
-const STRAY_LEG_L_OUT: [Cube; 1] = [SKELETON_LEG_L[0].grow(OUTER)];
+// The clothes are cut for a player's four wide limbs, not the bones' two; the leg offsets put
+// a player's hip at 1.9 pixels under the skeleton's leg at 2.
+const STRAY_ARM_OUT: [Cube; 1] = [BIPED_ARM_R[0].grow(OUTER)];
+const STRAY_ARM_L_OUT: [Cube; 1] = [BIPED_ARM_L[0].grow(OUTER)];
+const STRAY_LEG_OUT: [Cube; 1] = [c([0.0, 16.0], [-1.9, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(OUTER)];
+const STRAY_LEG_L_OUT: [Cube; 1] = [c([0.0, 16.0], [-2.1, 0.0, -2.0], [4.0, 12.0, 4.0])
+    .flip()
+    .grow(OUTER)];
 
 /// The stray: a skeleton with a clothing layer in its own texture, inflated by a quarter pixel.
 static STRAY_PARTS: [MobPart; 12] = [
