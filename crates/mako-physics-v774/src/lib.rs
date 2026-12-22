@@ -1,5 +1,6 @@
 pub mod aabb;
 pub mod attributes;
+mod clicks;
 pub mod collision;
 pub mod combat;
 pub mod command;
@@ -10,7 +11,7 @@ pub mod interact;
 pub mod item_use;
 pub mod math;
 pub mod mount;
-pub mod pick;
+pub mod outline;
 pub mod placement;
 pub mod player;
 pub mod pose;
@@ -20,6 +21,7 @@ pub mod vehicle;
 
 pub use aabb::Aabb;
 pub use attributes::{Abilities, PlayerAttributes, PlayerEffects};
+pub use clicks::{Click, click, click_on};
 pub use collision::{
     BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,
     StairCorner, StairShape, WithEntityBoxes, WorldCollider, classify_block, collide_swept,
@@ -43,8 +45,9 @@ pub use mount::{
     JumpCharge, Mount, MountKind, MountStats, Posture, Rear, RiderKeys, default_stats, mob_seat,
     rider_keys,
 };
-pub use pick::{PickShapeProps, push_pick_boxes};
-pub use placement::{placement_supported, slab_merge_target, snow_layer_target_override};
+pub use placement::{
+    placement_supported, slab_merge_target, snow_layer_target_override, wire_state,
+};
 pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
