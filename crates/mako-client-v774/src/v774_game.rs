@@ -13,7 +13,9 @@ use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
 use mako_protocol::v774::entities::serverbound::{CloseContainer, HashedSlot, PlayerAction};
 use mako_protocol::v774::hud::clientbound::LevelEvent;
-use mako_protocol::v774::metadata::ParticleData;
+use mako_protocol::v774::metadata::{
+    EntityDataValue, Particle as WireParticle, ParticleData, PositionSource,
+};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
@@ -39,10 +41,11 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
-use crate::game_options::{GameOptions, Particles, SmoothLighting};
+use crate::game_options::{GameOptions, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
+use crate::v774_ambient;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
@@ -54,6 +57,7 @@ use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_effects::{self, Effects};
+use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
 use crate::v774_hand::{Hand, HandItem, HandScene};
 use crate::v774_hud::{
@@ -67,7 +71,7 @@ use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen};
-use crate::v774_more_particles::ItemTexture;
+use crate::v774_more_particles::{self, ItemTexture};
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Situation};
 use crate::v774_overlay;
@@ -135,6 +139,26 @@ const LEVEL_EVENT_INSTANT_POTION: i32 = 2007;
 const ENTITY_EVENT_TOTEM: i8 = 35;
 const ENTITY_EVENT_OP_FIRST: i8 = 24;
 const ENTITY_EVENT_OP_LAST: i8 = 28;
+const ID_DRIPSTONE_LAVA: i32 = 93;
+const ID_DRIPSTONE_WATER: i32 = 95;
+const ENTITY_EVENT_FIREWORK: i8 = 17;
+/// The entity data index of a rocket's item.
+const ROCKET_ITEM_INDEX: u8 = 8;
+
+/// The equipment slot whose item an entity event says has broken.
+fn broken_equipment(status: i8) -> Option<u8> {
+    Some(match status {
+        47 => 0,
+        48 => 1,
+        49 => 5,
+        50 => 4,
+        51 => 3,
+        52 => 2,
+        65 => 6,
+        68 => 7,
+        _ => return None,
+    })
+}
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
 /// The "Operator Items Tab" option of the real client, off by default.
 const OPERATOR_ITEMS_TAB: bool = false;
@@ -748,7 +772,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
-    ambient: crate::v774_ambient::Ambient,
+    ambient: v774_ambient::Ambient,
     particles: BlockParticles,
     particle_clock: f32,
     /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
@@ -2679,6 +2703,7 @@ impl Game {
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
                 self.totem_effect(p.entity_id);
             }
+            PlayEvent::EntityEvent(p) => self.entity_event(p.entity_id, p.status),
             PlayEvent::HurtAnimation(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
@@ -2709,6 +2734,12 @@ impl Game {
             PlayEvent::Explosion(explosion) => {
                 self.local.apply_explosion(explosion.player_knockback);
                 self.sounds.on_explosion(&explosion);
+                self.ready_effects();
+                let world = &self.world;
+                self.effects.explosion_packet(&explosion, |p| {
+                    let [x, y, z] = p.map(|v| v.floor() as i32);
+                    world.block(x, y, z) == Some(0)
+                });
             }
             PlayEvent::LevelEvent(packet) => {
                 let at = [packet.location.x, packet.location.y, packet.location.z];
@@ -2723,7 +2754,6 @@ impl Game {
                 self.level_event(&packet);
                 if packet.event == LEVEL_EVENT_BLOCK_BREAK
                     && !own
-                    && self.options.particles != Particles::Minimal
                     && let Some(texture) = self.particle_texture(packet.data as BlockState)
                 {
                     self.particles.destroy(at, texture);
@@ -2750,7 +2780,7 @@ impl Game {
                     .and_then(|state| self.assets.registry.short_name(state))
                     == Some("note_block");
                 if note_block {
-                    self.effects.set_setting(self.effect_setting());
+                    self.ready_effects();
                     self.effects.note_block(at, event.b1.min(24));
                 }
             }
@@ -2836,9 +2866,15 @@ impl Game {
                     .update(&packet, self.chat.lang(), Instant::now());
             }
             PlayEvent::SelectAdvancementsTab(packet) => self.advancements.select(&packet),
-            PlayEvent::LevelParticles(packet) => {
+            PlayEvent::LevelParticles(mut packet) => {
+                self.aim_vibration(&mut packet.particle);
                 let eye = self.local.eye();
                 let block = match packet.particle.data {
+                    ParticleData::BlockState(state)
+                        if packet.particle.id == v774_more_particles::ID_FALLING_DUST =>
+                    {
+                        self.dust_texture(state as BlockState)
+                    }
                     ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
                     _ => None,
                 };
@@ -2849,7 +2885,7 @@ impl Game {
                     _ => crate::v774_more_particles::fixed_item(packet.particle.id)
                         .and_then(|name| self.item_particle_texture_named(name)),
                 };
-                self.effects.set_setting(self.effect_setting());
+                self.ready_effects();
                 self.effects
                     .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
             }
@@ -2864,7 +2900,7 @@ impl Game {
             LEVEL_EVENT_SPLASH_POTION | LEVEL_EVENT_INSTANT_POTION
         ) {
             let item = self.item_particle_texture_named("splash_potion");
-            self.effects.set_setting(self.effect_setting());
+            self.ready_effects();
             self.effects.splash_potion(
                 [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
                 packet.data,
@@ -2918,9 +2954,40 @@ impl Game {
         }
     }
 
+    fn level_sound(&self, at: [i32; 3], event: &str, volume: f32, pitch: f32) {
+        let centre = at.map(|v| f64::from(v) + 0.5);
+        let name = format!("minecraft:{event}");
+        self.sounds.play_event(
+            &name,
+            Some(centre),
+            volume,
+            pitch,
+            mako_audio::Category::Block,
+        );
+    }
+
+    /// The drip level event 1504 makes at a stalactite's tip: water, or lava under lava.
+    fn event_drip(&mut self, at: [i32; 3]) {
+        let [x, y, z] = at;
+        let lava = (1..12).any(|up| {
+            self.world
+                .block(x, y + up, z)
+                .and_then(|state| self.assets.registry.short_name(state))
+                == Some("lava")
+        });
+        let id = if lava {
+            ID_DRIPSTONE_LAVA
+        } else {
+            ID_DRIPSTONE_WATER
+        };
+        self.ready_effects();
+        let pos = [f64::from(x) + 0.5, f64::from(y) + 0.25, f64::from(z) + 0.5];
+        self.effects.spawn_id(id, pos, [0.0; 3]);
+    }
+
     /// The particles of the level events that depend on the block they name.
     fn event_particles(&mut self, event: i32, data: i32, at: [i32; 3]) {
-        if !matches!(event, 1500 | 1505 | 2003 | 2006 | 2010..=2013 | 3002..=3021) {
+        if !matches!(event, 1500 | 1504 | 1505 | 2003 | 2006 | 2010..=2013 | 3002..=3021) {
             return;
         }
         let state = self.world.block(at[0], at[1], at[2]);
@@ -2935,7 +3002,8 @@ impl Game {
             1505 => {
                 target.bone_meal = match name {
                     Some("grass_block") => BoneMeal::Ground,
-                    Some("air" | "water" | "stone") | None => BoneMeal::None,
+                    Some("water") => BoneMeal::Water,
+                    Some("air" | "stone") | None => BoneMeal::None,
                     Some(_) => BoneMeal::Plant(
                         v774_overlay::shape_boxes(
                             &self.assets.models,
@@ -2948,20 +3016,49 @@ impl Game {
                     ),
                 };
             }
-            2013 => target.texture = state.and_then(|state| self.particle_texture(state)),
+            1504 => {
+                if name == Some("pointed_dripstone") {
+                    self.event_drip(at);
+                }
+            }
+            3006 => {
+                target.full = state.is_some_and(|state| {
+                    let shape = v774_overlay::shape_boxes(
+                        &self.assets.models,
+                        &self.assets.registry,
+                        Some(state),
+                    );
+                    v774_overlay::bounds(&shape) == [[0.0; 3], [1.0; 3]]
+                });
+                let charge = (data >> 6).clamp(0, 32) as f32;
+                if charge == 0.0 {
+                    self.level_sound(at, "block.sculk.charge", 1.0, 1.0);
+                } else if self.sounds.roll() < 0.3 + 0.1 * charge {
+                    let volume = 0.15 + 0.02 * charge * charge * self.sounds.roll();
+                    let pitch = 0.4 + 0.3 * charge * self.sounds.roll();
+                    self.level_sound(at, "block.sculk.charge", volume, pitch);
+                }
+            }
             3008 => {
-                if self.options.particles != Particles::Minimal
-                    && let Some(texture) = self.particle_texture(data as BlockState)
-                {
+                let brushed = match self.assets.registry.short_name(data as BlockState) {
+                    Some("suspicious_sand") => Some("item.brush.brushing.sand.complete"),
+                    Some("suspicious_gravel") => Some("item.brush.brushing.gravel.complete"),
+                    _ => None,
+                };
+                if let Some(event) = brushed {
+                    self.level_sound(at, event, 1.0, 1.0);
+                }
+                if let Some(texture) = self.particle_texture(data as BlockState) {
                     self.particles.destroy(at, texture);
                 }
             }
+            2013 => target.texture = state.and_then(|state| self.particle_texture(state)),
             _ => {}
         }
         let eye = (event == 2003)
             .then(|| self.item_particle_texture_named("ender_eye"))
             .flatten();
-        self.effects.set_setting(self.effect_setting());
+        self.ready_effects();
         v774_event_particles::draw(&mut self.effects, event, data, at, target, eye.as_ref());
     }
 
@@ -3042,8 +3139,16 @@ impl Game {
             return;
         };
         let motion = self.local.velocity();
-        self.effects.set_setting(self.effect_setting());
+        self.ready_effects();
         self.effects.sprint([x, y, z], motion, 0.6, texture);
+    }
+
+    /// Readies the effects for particles the client makes: the option and the camera.
+    fn ready_effects(&mut self) {
+        let setting = self.effect_setting();
+        let eye = self.local.eye();
+        self.effects.set_setting(setting);
+        self.effects.set_viewer([eye.x, eye.y, eye.z]);
     }
 
     fn effect_setting(&self) -> mako_particles::Setting {
@@ -3054,8 +3159,163 @@ impl Game {
         let Some((feet, width, height)) = self.entity_box(entity_id) else {
             return;
         };
-        self.effects.set_setting(self.effect_setting());
+        self.ready_effects();
         self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    fn entity_event(&mut self, entity_id: i32, status: i8) {
+        let Some((feet, width, height)) = self.entity_box(entity_id) else {
+            return;
+        };
+        self.ready_effects();
+        if status == ENTITY_EVENT_FIREWORK {
+            self.firework_effect(entity_id, feet);
+            return;
+        }
+        if let Some(slot) = broken_equipment(status) {
+            self.broken_item(entity_id, slot, feet, height);
+            return;
+        }
+        let entity = self.world.entities.get(entity_id);
+        let name = entity
+            .and_then(|e| self.world.registries.entity_type_name(e.kind))
+            .map(|name| name.trim_start_matches("minecraft:").to_string());
+        let name = name.as_deref();
+        let body = Body {
+            feet,
+            width,
+            height,
+            velocity: entity.map_or([0.0; 3], |e| e.velocity),
+            allay: name == Some("allay"),
+            colour: entity.and_then(|e| {
+                match e.metadata.get(&entities::projectiles::ARROW_COLOR_INDEX) {
+                    Some(EntityDataValue::Int(colour))
+                        if *colour != -1 && name == Some("arrow") =>
+                    {
+                        Some(*colour)
+                    }
+                    _ => None,
+                }
+            }),
+        };
+        match (status, name) {
+            (3, Some(name @ ("snowball" | "egg"))) => {
+                let item = self.item_particle_texture_named(name);
+                if let Some(item) = item {
+                    self.effects.item_burst(body.feet, &item);
+                }
+            }
+            (53 | 54, _) => {
+                let texture = self
+                    .assets
+                    .registry
+                    .default_state("minecraft:honey_block")
+                    .and_then(|state| self.particle_texture(state));
+                if let Some(texture) = texture {
+                    for _ in 0..if status == 53 { 5 } else { 10 } {
+                        self.effects.thrown_piece(body.feet, [0.0; 3], texture);
+                    }
+                }
+            }
+            // Status 0 on anything but a tipped arrow and 4 on anything but evoker fangs mean
+            // other things; 3 on a living entity is its death.
+            (0, Some("arrow")) | (4, Some("evoker_fangs")) => {
+                v774_entity_events::draw(&mut self.effects, status, &body);
+            }
+            (0 | 3 | 4, _) => {}
+            _ => v774_entity_events::draw(&mut self.effects, status, &body),
+        }
+    }
+
+    /// A rocket going off, with its sound (further off than 16 blocks it sounds far away).
+    fn firework_effect(&mut self, entity_id: i32, at: [f64; 3]) {
+        let Some(entity) = self.world.entities.get(entity_id) else {
+            return;
+        };
+        let is_rocket = self
+            .world
+            .registries
+            .entity_type_name(entity.kind)
+            .is_some_and(|name| name.ends_with("firework_rocket"));
+        if !is_rocket {
+            return;
+        }
+        let stars = match entity.metadata.get(&ROCKET_ITEM_INDEX) {
+            Some(EntityDataValue::ItemStack(slot)) => {
+                slot.added.iter().find_map(|component| match component {
+                    DataComponent::Fireworks(fireworks) => Some(fireworks.explosions.as_slice()),
+                    _ => None,
+                })
+            }
+            _ => None,
+        }
+        .unwrap_or_default();
+        if !stars.is_empty() {
+            let large = stars.len() >= 3 || stars.iter().any(|star| star.shape == 1);
+            let eye = self.local.eye();
+            let distance = (eye - DVec3::from_array(at)).length_squared();
+            let event = match (large, distance >= 256.0) {
+                (false, false) => "minecraft:entity.firework_rocket.blast",
+                (false, true) => "minecraft:entity.firework_rocket.blast_far",
+                (true, false) => "minecraft:entity.firework_rocket.large_blast",
+                (true, true) => "minecraft:entity.firework_rocket.large_blast_far",
+            };
+            let pitch = 0.95 + self.sounds.roll() * 0.1;
+            self.sounds
+                .play_event(event, Some(at), 20.0, pitch, mako_audio::Category::Ambient);
+        }
+        self.effects.firework(at, stars);
+    }
+
+    /// A tool or piece of armour that broke: its pieces and the breaking sound.
+    fn broken_item(&mut self, entity_id: i32, slot: u8, feet: [f64; 3], height: f64) {
+        let own = entity_id == self.local.entity_id();
+        let item = if own {
+            let inventory = &self.world.inventory;
+            match slot {
+                0 => Some(inventory.held_item()),
+                1 => inventory.player_slots.get(45),
+                // Feet, legs, chest, head are menu slots 8 down to 5.
+                2..=5 => inventory.player_slots.get(10 - usize::from(slot)),
+                _ => None,
+            }
+        } else {
+            self.world
+                .entities
+                .get(entity_id)
+                .and_then(|e| e.equipment.get(&slot))
+        };
+        let Some(item_id) = item
+            .filter(|item| !item.is_empty())
+            .map(|item| item.item_id)
+        else {
+            return;
+        };
+        let pitch = 0.8 + self.sounds.roll() * 0.4;
+        self.sounds.play_event(
+            "minecraft:entity.item.break",
+            Some(feet),
+            0.8,
+            pitch,
+            mako_audio::Category::Player,
+        );
+        let (eye, yaw, pitch) = if own {
+            (
+                self.local.eye().to_array(),
+                self.local.yaw(),
+                self.local.pitch(),
+            )
+        } else {
+            let (yaw, pitch) = self
+                .world
+                .entities
+                .get(entity_id)
+                .map_or((0.0, 0.0), |e| (e.yaw, e.pitch));
+            ([feet[0], feet[1] + height * 0.85, feet[2]], yaw, pitch)
+        };
+        if let Some(texture) = self.item_particle_texture(item_id) {
+            self.effects.eat_crumbs(eye, yaw, pitch, 5, texture);
+        }
     }
 
     /// The totem of undying burst around the entity.
@@ -3063,7 +3323,7 @@ impl Game {
         let Some((feet, width, height)) = self.entity_box(entity_id) else {
             return;
         };
-        self.effects.set_setting(self.effect_setting());
+        self.ready_effects();
         self.effects.totem_burst(feet, width, height);
     }
 
@@ -3424,7 +3684,7 @@ impl Game {
         let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
         for bite in crumbs {
             if let Some(texture) = self.item_particle_texture(bite.item_id) {
-                self.effects.set_setting(self.effect_setting());
+                self.ready_effects();
                 self.effects
                     .eat_crumbs(bite.eye, bite.yaw, bite.pitch, bite.count, texture);
             }
@@ -3453,7 +3713,7 @@ impl Game {
         if let Some(paddles) = paddles
             && let Some((id, _, _)) = self.local.controlled_vehicle()
         {
-            use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+            use mako_protocol::v774::metadata::EntityDataEntry;
             self.world.entities.apply_metadata(
                 &mako_protocol::v774::metadata::clientbound::SetEntityData {
                     entity_id: id,
@@ -3490,16 +3750,14 @@ impl Game {
             }
         }
         self.outgoing.clear();
-        if self.options.particles != Particles::Minimal {
-            for (at, state) in broken {
-                if let Some(state) = state {
-                    self.sounds
-                        .on_block_broken(&self.assets.registry, state, at);
-                    self.own_break = Some((at, Instant::now()));
-                }
-                if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
-                    self.particles.destroy(at, texture);
-                }
+        for (at, state) in broken {
+            if let Some(state) = state {
+                self.sounds
+                    .on_block_broken(&self.assets.registry, state, at);
+                self.own_break = Some((at, Instant::now()));
+            }
+            if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
+                self.particles.destroy(at, texture);
             }
         }
         // Vanilla widens the view while sprinting and eases toward the new
@@ -5134,6 +5392,43 @@ impl Game {
 
     /// The particle texture and tint of a block state, `None` for air,
     /// liquids and states without a model.
+    /// What colours the dust under a falling block: its own colour for the blocks that have one,
+    /// else the tint of its pieces. Blocks without a model drop none.
+    fn dust_texture(&self, state: BlockState) -> Option<Texture> {
+        let texture = self.particle_texture(state)?;
+        let name = self
+            .assets
+            .registry
+            .block(state)
+            .map_or("", |entry| &entry.short_name);
+        Some(Texture {
+            tint: v774_more_particles::dust_colour(name).unwrap_or(texture.tint),
+            ..texture
+        })
+    }
+
+    /// A vibration on its way to an entity goes to where that entity is now.
+    fn aim_vibration(&self, particle: &mut WireParticle) {
+        let ParticleData::Vibration {
+            source:
+                PositionSource::Entity {
+                    entity_id,
+                    eye_height,
+                },
+            ticks,
+        } = particle.data
+        else {
+            return;
+        };
+        if let Some((feet, _, _)) = self.entity_box(entity_id) {
+            particle.data = ParticleData::Trail {
+                target: [feet[0], feet[1] + f64::from(eye_height), feet[2]],
+                color: 0,
+                duration: ticks,
+            };
+        }
+    }
+
     fn particle_texture(&self, state: BlockState) -> Option<Texture> {
         let assets = &self.assets;
         let model = assets
@@ -5251,16 +5546,31 @@ impl Game {
         if !self.in_world_view() {
             return;
         }
-        let eye = self.local.eye();
-        self.effects.set_setting(self.effect_setting());
-        let night = crate::v774_ambient::is_night(self.day.time());
-        self.ambient.tick(
-            &self.world,
-            &self.assets.registry,
-            &mut self.effects,
-            [eye.x, eye.y, eye.z],
-            night,
-        );
+        self.ready_effects();
+        let held = self.creative.is_some().then(|| {
+            self.world
+                .inventory
+                .held_item_name(&self.world.registries)
+                .map(|name| name.trim_start_matches("minecraft:"))
+        });
+        let weather = self.weather.state().view_combined();
+        let world = &self.world;
+        let biome_name = |at: [i32; 3]| {
+            let id = world.biome(at[0], at[1], at[2])?;
+            world.registries.name("minecraft:worldgen/biome", id as i32)
+        };
+        let feet = self.local.position();
+        let sample = v774_ambient::Sample {
+            feet: [feet[0], feet[1], feet[2]],
+            night: v774_ambient::is_night(self.day.time()),
+            game_time: self.game_ticks as i64,
+            raining: weather.rain > 0.2,
+            thundering: weather.thunder > 0.9,
+            held: held.flatten(),
+            biome_name: &biome_name,
+        };
+        self.ambient
+            .tick(world, &self.assets.registry, &mut self.effects, &sample);
     }
 
     /// The potion swirl around every entity that has visible mob effects.
@@ -5268,7 +5578,7 @@ impl Game {
         if !self.in_world_view() {
             return;
         }
-        self.effects.set_setting(self.effect_setting());
+        self.ready_effects();
         for trail in self.entities.drain_arrow_trails() {
             match trail {
                 entities::projectiles::Trail::Crit { from, motion } => {
@@ -5295,6 +5605,14 @@ impl Game {
                 )
             {
                 self.effects.spectral_arrow_trail(entity.position);
+            }
+            if self
+                .world
+                .registries
+                .entity_type_name(entity.kind)
+                .is_some_and(|name| name.ends_with("firework_rocket"))
+            {
+                self.effects.rocket_trail(entity.position, entity.velocity);
             }
             if entity.effects.is_empty() {
                 continue;
@@ -5403,7 +5721,7 @@ impl Game {
                 }
                 self.hit_ticks += 1;
             }
-            let Some(hit) = digging.filter(|_| self.options.particles == Particles::All) else {
+            let Some(hit) = digging else {
                 continue;
             };
             let [x, y, z] = hit.pos;

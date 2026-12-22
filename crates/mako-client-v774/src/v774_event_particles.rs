@@ -10,6 +10,9 @@ use crate::v774_particles::Texture;
 
 const DRAGON_BREATH: i32 = 8;
 const FLAME: i32 = 32;
+const SCULK_CHARGE: i32 = 38;
+/// A sculk charge is at most this much (the data has no real limit).
+const MAX_CHARGE: i32 = 32;
 const SCULK_CHARGE_POP: i32 = 39;
 const SOUL_FIRE_FLAME: i32 = 40;
 const HAPPY_VILLAGER: i32 = 43;
@@ -52,6 +55,8 @@ pub enum BoneMeal {
     Plant(f64),
     /// A grass block: over the ground around it.
     Ground,
+    /// Underwater: the same spread, inside the block.
+    Water,
 }
 
 /// What the client knows about the block the event names.
@@ -60,6 +65,8 @@ pub struct EventBlock {
     /// The level of a composter.
     pub composter: Option<u8>,
     pub bone_meal: BoneMeal,
+    /// Whether the block fills its whole space (a sculk charge popping on it).
+    pub full: bool,
     /// The texture of the block at the event's place (smash attacks).
     pub texture: Option<Texture>,
 }
@@ -108,11 +115,16 @@ pub fn draw(
                     effects.spawn_id(HAPPY_VILLAGER, pos, [0.0; 3]);
                 }
             }
-            BoneMeal::Ground => {
+            BoneMeal::Ground | BoneMeal::Water => {
+                let rise = if target.bone_meal == BoneMeal::Water {
+                    0.0
+                } else {
+                    1.0
+                };
                 for _ in 0..data.clamp(0, MAX_BONE_MEAL) * 3 {
                     let pos = [
                         centre[0] + effects.signed() * 3.0,
-                        y + 1.0 + effects.unit(),
+                        y + rise + effects.unit(),
                         centre[2] + effects.signed() * 3.0,
                     ];
                     effects.spawn_id(HAPPY_VILLAGER, pos, [0.0; 3]);
@@ -160,10 +172,10 @@ pub fn draw(
                 let mut pos = centre;
                 let mut velocity = [0.0; 3];
                 for axis in 0..3 {
-                    let jitter = if normal[axis] == 0.0 {
-                        (effects.unit() - 0.5) * 0.5
-                    } else {
+                    let jitter = if normal[[2, 1, 0][axis]] == 0.0 {
                         0.0
+                    } else {
+                        (effects.unit() - 0.5) * 0.5
                     };
                     pos[axis] += normal[axis] * 0.61 + jitter;
                     velocity[axis] = normal[axis] * speed + effects.gaussian() * 0.01;
@@ -193,11 +205,23 @@ pub fn draw(
                 effects.thrown_piece([centre[0] + dx, y + 1.0, centre[2] + dz], velocity, texture);
             }
         }
-        3002 => {
-            if data == -1 {
-                on_faces(effects, ELECTRIC_SPARK, centre, [0.12; 3]);
+        // Data 0 to 2 is the axis of a lightning rod; anything else is copper on every face.
+        3002 => match usize::try_from(data).ok().filter(|axis| *axis < 3) {
+            Some(axis) => {
+                let count = 10 + (effects.unit() * 10.0) as usize;
+                for _ in 0..count {
+                    let mut pos = centre;
+                    for (i, v) in pos.iter_mut().enumerate() {
+                        *v += effects.signed() * if i == axis { 0.5 } else { 0.125 };
+                    }
+                    let mut velocity = [0.0; 3];
+                    velocity[axis] = effects.signed();
+                    effects.spawn_id(ELECTRIC_SPARK, pos, velocity);
+                }
             }
-        }
+            None => on_faces(effects, ELECTRIC_SPARK, centre, [0.48; 3]),
+        },
+        3006 => sculk_charge(effects, data, centre, target.full),
         3003 => on_faces(effects, WAX_ON, centre, [0.002, 0.005, 0.002]),
         3004 => on_faces(effects, WAX_OFF, centre, [0.002, 0.005, 0.002]),
         3005 => on_faces(effects, SCRAPE, centre, [0.005; 3]),
@@ -274,6 +298,46 @@ pub fn draw(
             }
         }
         _ => {}
+    }
+}
+
+/// A sculk charge spreading: with a charge, up to that many on each covered face (every face
+/// when none is named); without one it pops all over the block.
+fn sculk_charge(effects: &mut Effects, data: i32, centre: [f64; 3], full: bool) {
+    let charge = (data >> 6).clamp(0, MAX_CHARGE);
+    let mask = data & 63;
+    if charge == 0 {
+        let (count, spread) = if full { (40, 0.45) } else { (20, 0.25) };
+        for _ in 0..count {
+            let kick = [0; 3].map(|_| effects.signed());
+            let pos = [0, 1, 2].map(|i| centre[i] + kick[i] * spread);
+            effects.spawn_id(SCULK_CHARGE_POP, pos, kick.map(|v| v * 0.07));
+        }
+        return;
+    }
+    for (face, normal) in FACES.iter().enumerate() {
+        if mask != 0 && mask & (1 << face) == 0 {
+            continue;
+        }
+        let offset = match (mask, face) {
+            (0, 0 | 1) => 0.65,
+            (0, _) => 0.57,
+            _ => 0.35,
+        };
+        let count = (effects.unit() * f64::from(charge + 1)) as i32;
+        for _ in 0..count {
+            let mut pos = centre;
+            let mut velocity = [0.0; 3];
+            for axis in 0..3 {
+                if normal[axis] == 0.0 {
+                    pos[axis] += effects.unit() - 0.5;
+                    velocity[axis] = effects.signed() * 0.005;
+                } else {
+                    pos[axis] += normal[axis] * offset;
+                }
+            }
+            effects.spawn_id(SCULK_CHARGE, pos, velocity);
+        }
     }
 }
 

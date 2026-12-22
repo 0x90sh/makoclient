@@ -246,10 +246,12 @@ pub fn particles(id: i32, data: i32, at: [i32; 3], rng: &mut Rng, emit: Emit<'_>
                 let mut pos = centre;
                 let mut velocity = [0.0; 3];
                 for axis in 0..3 {
-                    let jitter = if normal[axis] == 0.0 {
-                        (rng.unit() - 0.5) * 0.5
-                    } else {
+                    // Recorded: x spreads on the north and south faces, y on the top and bottom,
+                    // z on the west and east ones.
+                    let jitter = if normal[[2, 1, 0][axis]] == 0.0 {
                         0.0
+                    } else {
+                        (rng.unit() - 0.5) * 0.5
                     };
                     pos[axis] += normal[axis] * 0.61 + jitter;
                     velocity[axis] = normal[axis] * speed + rng.gaussian() * 0.01;
@@ -534,7 +536,7 @@ mod tests {
         for (face, axis, sign) in [(0, 1, -1.0), (1, 1, 1.0), (2, 2, -1.0), (5, 0, 1.0)] {
             for (_, pos, velocity) in collect(2000, face) {
                 let centre = [10.5, 64.5, -4.5][axis];
-                assert!((pos[axis] - centre) * sign > 0.5, "{face} {pos:?}");
+                assert!((pos[axis] - centre) * sign > 0.3, "{face} {pos:?}");
                 assert!(velocity[axis] * sign > -0.05, "{face} {velocity:?}");
             }
         }
