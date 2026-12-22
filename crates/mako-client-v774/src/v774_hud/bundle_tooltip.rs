@@ -20,6 +20,13 @@ const BAR_GAP: f32 = 4.0;
 const BAR_HEIGHT: f32 = 13.0;
 const BOTTOM: f32 = 4.0;
 const DESCRIPTION_PITCH: f32 = 9.0;
+/// The picked stack's name stands this far above the bundle's, centred over the
+/// contents (seven names of different widths, oracle run 51049433130).
+const NAME_RISE: f32 = 15.0;
+/// From the bundle's name to the contents below it.
+const NAME_TO_CONTENTS: f32 = 12.0;
+/// Where [`draw_tooltip`] puts its text, from the pointer it is given.
+const TEXT_FROM_POINTER: (f32, f32) = (12.0, -12.0);
 const GRAY: u32 = 0xaaaaaa;
 const GRAY_SHADOW: u32 = 0x2a2a2a;
 const WHITE: u32 = 0xffffff;
@@ -121,10 +128,11 @@ pub fn draw(
     if view.selected.is_some() && !view.selected_name.is_empty() {
         let width = spans_width(ui, &view.selected_name);
         let left = x + WIDTH / 2.0 - (width / 2.0).floor();
+        let top = y - NAME_TO_CONTENTS - NAME_RISE;
         draw_tooltip(
             ui,
             std::slice::from_ref(&view.selected_name),
-            (left - 12.0, y - 15.0),
+            (left - TEXT_FROM_POINTER.0, top - TEXT_FROM_POINTER.1),
         );
     }
 }
@@ -173,6 +181,8 @@ fn draw_bar(
     (x, y): (f32, f32),
 ) {
     let full = weight >= bundle::UNITS;
+    // The fill stays inside the bar's frame and grows by whole pixels (ten
+    // weights on the real client, oracle run 51049433130).
     let filled = (weight.min(bundle::UNITS) * (WIDTH as u64 - 2) / bundle::UNITS) as f32;
     let fill = if full {
         Sprite::BundleBarFull

@@ -1,13 +1,18 @@
 //! Bundles: what they hold, how heavy it is, which item is selected and what
-//! the two mouse buttons do with them. The rules are the public wiki's, checked
-//! against recorded 1.21.11 clicks (`1.21.11-bundle-tooltip`).
+//! the two mouse buttons do with them.
+//!
+//! How much each thing weighs is from the Minecraft Wiki (Bundle), its
+//! stacks, nesting and totem also read off the real client's bar (oracle run
+//! 51049433130). Scrolling, picks and click results are what recorded 1.21.11
+//! sessions show (`1.21.11-bundle-tooltip`).
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
 use crate::inventory::{InventoryState, max_stack_size, same_kind};
 use crate::registry::ItemRegistry;
 
-/// A bundle's weight units: a bundle holds this many.
+/// A bundle's room, in units that 64, 16, 1 and the largest stack size of 99
+/// all divide.
 pub const UNITS: u64 = 6336;
 /// Data component id of `bundle_contents`.
 const CONTENTS_ID: i32 = 48;
@@ -73,16 +78,17 @@ pub fn weight(items: &ItemRegistry, held: &[Slot]) -> u64 {
     weight_at(items, held, 0)
 }
 
-/// How many of `len` stacks the tooltip shows, and so the wheel steps through:
-/// all of up to twelve, else what leaves whole rows and a cell for the rest.
+/// How many of `len` stacks the tooltip shows, and so the wheel steps through.
+/// Up to twelve all of them; above that a full row of four, a row of three
+/// beside the count of the rest, and on top what `len` leaves over after whole
+/// rows (four when nothing). Fitted to 4 to 20 stacks on the real client (oracle
+/// run 51049433130).
 pub fn shown(len: usize) -> usize {
-    let cells = if len > GRID_CELLS {
-        GRID_CELLS - 1
+    if len <= GRID_CELLS {
+        len
     } else {
-        GRID_CELLS
-    };
-    let blank = (4 - len % 4) % 4;
-    len.min(cells.saturating_sub(blank))
+        3 + 4 + (len - 1) % 4 + 1
+    }
 }
 
 /// The selection after the wheel moved: down (negative) goes on, up goes back.
@@ -251,8 +257,8 @@ mod tests {
     #[test]
     fn the_tooltip_keeps_whole_rows_and_a_cell_for_the_rest() {
         assert_eq!(
-            [0, 1, 3, 12, 13, 14, 16].map(shown),
-            [0, 1, 3, 12, 8, 9, 11]
+            [0, 1, 4, 5, 8, 9, 11, 12, 13, 14, 15, 16, 17, 20].map(shown),
+            [0, 1, 4, 5, 8, 9, 11, 12, 8, 9, 10, 11, 8, 11]
         );
     }
 
