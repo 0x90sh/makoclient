@@ -2555,7 +2555,16 @@ impl Game {
             PlayEvent::MerchantOffers(offers) => self
                 .containers
                 .set_offers(&mut self.world.inventory, &offers),
-            PlayEvent::RecipeBookAdd(add) => self.recipe_book.add(&add, &self.world.registries),
+            PlayEvent::RecipeBookAdd(add) => {
+                let lang = self.chat.lang();
+                let tr = |key, fallback| lang.get(key).map_or(fallback, String::as_str);
+                self.advancements.toasts.recipes(
+                    &add,
+                    tr("recipe.toast.title", "New Recipes Unlocked!"),
+                    tr("recipe.toast.description", "Check your recipe book"),
+                );
+                self.recipe_book.add(&add, &self.world.registries);
+            }
             PlayEvent::RecipeBookRemove(remove) => self.recipe_book.remove(&remove.display_ids),
             PlayEvent::RecipeBookSettings(settings) => self.recipe_book.settings(&settings),
             PlayEvent::PlaceGhostRecipe(ghost) => {

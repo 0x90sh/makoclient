@@ -1,5 +1,5 @@
-//! The 1.21.11 toasts in the top right corner: "Advancement Made!" and "Chat messages can't be
-//! verified". (The music toast is not one of them: `v774_music`.)
+//! The 1.21.11 toasts in the top right corner: "Advancement Made!", "Chat messages can't be
+//! verified" and the new recipe toast. (The music toast is not one of them: `v774_music`.)
 //!
 //! Five slots of 32 pixels; a toast waits until one is free, slides in over 600 ms on `p^2`,
 //! stays for its display time and leaves on `q^2`. The curves and the advancement layout were
@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use mako_protocol::v774::recipe_book::clientbound::RecipeBookAdd;
 use mako_protocol::v774::screens::clientbound::FRAME_CHALLENGE;
 use mako_protocol::v774::slot::Slot;
 use mako_render::{Ui, Weight, rgb};
@@ -23,6 +24,7 @@ const SLOTS: usize = 5;
 const SLIDE: Duration = Duration::from_millis(600);
 const SHOWN_MS: f32 = 5000.0;
 const MAX_WAITING: usize = 64;
+const MAX_RECIPES: usize = 256;
 /// The "Chat messages can't be verified" toast (real 1.21.11 frames, oracle run 50614914693):
 /// 230 GUI pixels of `toast/system`, a nine-sliced 160x64 sprite (its mcmeta borders), the title
 /// and the message wrapped at 200 pixels, 12 pixels a line (56 high: two slots), shown 10 s.
@@ -34,6 +36,8 @@ const NOTICE_SOURCE: (f32, f32) = (160.0, 64.0);
 const NOTICE_BORDER: [f32; 4] = [17.0, 30.0, 4.0, 4.0];
 const TITLE_WRAP: f32 = 125.0;
 const TEXT_SIZE: f32 = 8.0;
+const RECIPE_TITLE: u32 = 0x500050;
+const STATION_SCALE: f32 = 0.6;
 
 struct Icon {
     item: Slot,
@@ -47,6 +51,13 @@ enum Kind {
         title: Vec<FlatSpan>,
         lines: Vec<Vec<FlatSpan>>,
         item: Icon,
+    },
+    /// The crafting station and the result of each recipe.
+    Recipes {
+        entries: Vec<(Icon, Icon)>,
+        heading: String,
+        text: String,
+        added: bool,
     },
     Notice {
         title: String,
@@ -98,6 +109,8 @@ struct Shown {
     at: usize,
     kind: Kind,
     start: Instant,
+    /// When the latest recipe joined, counted from the end of the slide in.
+    refreshed: Duration,
     out: Option<Instant>,
 }
 
@@ -164,6 +177,48 @@ impl Toasts {
         });
     }
 
+    /// Recipe Book Add: the recipes flagged for a notification join the one recipe toast.
+    pub fn recipes(&mut self, packet: &RecipeBookAdd, heading: &str, text: &str) {
+        let stack = |item_id: i32| {
+            let mut item = Slot::empty();
+            item.item_id = item_id;
+            item.count = 1;
+            Icon { item, icon: None }
+        };
+        for entry in &packet.entries {
+            if entry.flags & 1 == 0 {
+                continue;
+            }
+            let (Some((result, _)), Some((station, _))) = (
+                entry.display.result().shown_item(),
+                entry.display.station().shown_item(),
+            ) else {
+                continue;
+            };
+            let pair = (stack(station), stack(result));
+            let open = self
+                .shown
+                .iter_mut()
+                .map(|s| &mut s.kind)
+                .chain(self.waiting.iter_mut())
+                .find(|k| matches!(k, Kind::Recipes { .. }));
+            match open {
+                Some(Kind::Recipes { entries, added, .. }) => {
+                    if entries.len() < MAX_RECIPES {
+                        entries.push(pair);
+                    }
+                    *added = true;
+                }
+                _ => self.queue(Kind::Recipes {
+                    entries: vec![pair],
+                    heading: heading.to_owned(),
+                    text: text.to_owned(),
+                    added: false,
+                }),
+            }
+        }
+    }
+
     pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&Slot) -> SlotIcon) {
         let mut one = |icon: &mut Icon| {
             if icon.icon.is_none() {
@@ -175,6 +230,12 @@ impl Toasts {
             match kind {
                 Kind::Advancement { item, .. } => one(item),
                 Kind::Notice { .. } => {}
+                Kind::Recipes { entries, .. } => {
+                    for (station, result) in entries {
+                        one(station);
+                        one(result);
+                    }
+                }
             }
         }
     }
@@ -187,13 +248,25 @@ impl Toasts {
         let time = time.clamp(0.5, 10.0);
         self.shown.retain_mut(|shown| {
             let age = now.saturating_duration_since(shown.start);
+            let seen = age.saturating_sub(SLIDE);
+            if let Kind::Recipes { added, .. } = &mut shown.kind
+                && std::mem::take(added)
+            {
+                shown.refreshed = seen;
+                if let Some(out) = shown.out.take() {
+                    // It comes back from where it is.
+                    let visible = slid_out(now.saturating_duration_since(out));
+                    shown.start = now - SLIDE.mul_f32(visible.sqrt());
+                    shown.refreshed = Duration::ZERO;
+                }
+            }
             let ms = match shown.kind {
                 Kind::Notice { .. } => NOTICE_SHOWN_MS,
                 _ => SHOWN_MS,
             };
             let stay = Duration::from_secs_f32(ms * time / 1000.0);
             match shown.out {
-                None if age >= SLIDE + stay => {
+                None if age >= SLIDE && seen >= shown.refreshed + stay => {
                     shown.out = Some(now);
                     sounds.leaves = true;
                 }
@@ -236,6 +309,7 @@ impl Toasts {
                 at,
                 kind,
                 start: now,
+                refreshed: Duration::ZERO,
                 out: None,
             });
         }
@@ -263,7 +337,11 @@ impl Toasts {
                 continue;
             }
             let x = screen_w - WIDTH * visible;
-            match textures.sprite(Sprite::ToastAdvancement) {
+            let sprite = match shown.kind {
+                Kind::Recipes { .. } => Sprite::ToastRecipe,
+                _ => Sprite::ToastAdvancement,
+            };
+            match textures.sprite(sprite) {
                 Some(src) => ui.sprite(x, y, WIDTH, HEIGHT, src, rgb(0xffffff)),
                 None => ui.rect(x, y, WIDTH, HEIGHT, rgb(0x2b2b2b), 0.0),
             }
@@ -287,6 +365,39 @@ impl Toasts {
                     };
                     draw_advancement(ui, (x, y), (heading, color), lines, seen);
                     if let Some(icon) = item.icon {
+                        draw_item(ui, x + 8.0, y + 8.0, icon);
+                    }
+                }
+                Kind::Recipes {
+                    entries,
+                    heading,
+                    text,
+                    ..
+                } => {
+                    let size = TEXT_SIZE;
+                    ui.text(
+                        x + 30.0,
+                        y + 7.0,
+                        heading,
+                        size,
+                        Weight::Regular,
+                        rgb(RECIPE_TITLE),
+                    );
+                    ui.text(x + 30.0, y + 18.0, text, size, Weight::Regular, rgb(0));
+                    let time = SHOWN_MS / entries.len().max(1) as f32;
+                    let at = (seen / time.max(1.0)) as usize % entries.len().max(1);
+                    let Some((station, result)) = entries.get(at) else {
+                        continue;
+                    };
+                    if let Some(SlotIcon {
+                        slot: Some(slot), ..
+                    }) = station.icon
+                    {
+                        let at = 3.0 * STATION_SCALE;
+                        let cell = 16.0 * STATION_SCALE;
+                        ui.icon(x + at, y + at, cell, cell, slot, rgb(0xffffff));
+                    }
+                    if let Some(icon) = result.icon {
                         draw_item(ui, x + 8.0, y + 8.0, icon);
                     }
                 }
