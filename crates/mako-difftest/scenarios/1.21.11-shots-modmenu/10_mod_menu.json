@@ -36,9 +36,21 @@
    }
   },
   {
-   "tick": 60,
+   "tick": 44,
    "ui": {
-    "open": "mod_menu:keystrokes"
+    "scroll": -3
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "open": "mod_menu:armor_status"
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "open": "mod_menu:potion_status"
    }
   }
  ],
@@ -53,14 +65,19 @@
    "screenshot": "editor"
   },
   {
-   "ticks": 30,
+   "ticks": 40,
    "keys": "",
-   "screenshot": "mods"
+   "screenshot": "mods_scrolled"
   },
   {
    "ticks": 30,
    "keys": "",
-   "screenshot": "settings"
+   "screenshot": "armor"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "potion"
   }
  ]
 }

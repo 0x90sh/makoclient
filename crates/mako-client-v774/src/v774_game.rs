@@ -5889,6 +5889,10 @@ impl Game {
             self.open_shot_menu(&menu);
         }
         if let Some(notches) = frame.wheel {
+            if self.mod_menu_open() {
+                let delta = winit::event::MouseScrollDelta::LineDelta(0.0, notches as f32);
+                self.mod_menu_input(MenuInput::Wheel(delta));
+            }
             let (size, _) = self.gui_geometry();
             self.pause.scroll(notches, size);
         }
@@ -6390,6 +6394,10 @@ impl Game {
         let Some(input) = MenuInput::of(event) else {
             return matches!(event, WindowEvent::KeyboardInput { .. });
         };
+        self.mod_menu_input(input)
+    }
+
+    fn mod_menu_input(&mut self, input: MenuInput<'_>) -> bool {
         match input {
             MenuInput::Cursor { x, y } => self.cursor = (x, y),
             MenuInput::Key { code, pressed, .. } => self.track_key(code, pressed),
