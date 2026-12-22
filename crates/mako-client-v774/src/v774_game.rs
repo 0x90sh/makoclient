@@ -7140,6 +7140,10 @@ impl Game {
                 self.open_shot_menu(&menu);
             }
         }
+        if let Some(name) = &frame.screenshot_message {
+            self.chat
+                .screenshot_saved(std::path::Path::new(name), Instant::now());
+        }
         if let Some(notches) = frame.wheel {
             if self.advancements.is_open() {
                 self.advancements.wheel(notches);

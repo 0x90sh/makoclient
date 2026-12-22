@@ -315,6 +315,8 @@ pub struct Frame {
     pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
+    /// `harness_screenshot`: the file name of a screenshot saved now, for its chat line.
+    pub screenshot_message: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
     /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
@@ -422,6 +424,7 @@ struct Timed {
     menu: Option<String>,
     worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
+    screenshot_message: Option<String>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
     drag: Option<Option<(f32, f32)>>,
@@ -1019,6 +1022,7 @@ impl Shots {
                 });
             let worlds = world_fixtures(&event["ui"]["worlds"]);
             let wheel = event["ui"]["scroll"].as_i64().map(|v| v as i32);
+            let screenshot_message = event["harness_screenshot"].as_str().map(String::from);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -1140,6 +1144,7 @@ impl Shots {
                 || screen.is_some()
                 || menu.is_some()
                 || wheel.is_some()
+                || screenshot_message.is_some()
                 || click.is_some()
                 || drag.is_some()
                 || hover.is_some()
@@ -1152,6 +1157,7 @@ impl Shots {
                     menu,
                     worlds,
                     wheel,
+                    screenshot_message,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
                     drag,
@@ -1632,6 +1638,7 @@ impl Shots {
                 frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
             frame.wheel = self.events[self.next_event - 1].wheel;
+            frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {

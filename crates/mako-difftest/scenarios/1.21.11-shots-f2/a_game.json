@@ -38,5 +38,11 @@
    "keys": "",
    "screenshot": "after"
   }
+ ],
+ "events": [
+  {
+   "tick": 41,
+   "harness_screenshot": "2026-12-22_12.22.56.png"
+  }
  ]
 }
