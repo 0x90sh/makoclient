@@ -669,6 +669,9 @@ const CAPE_REST: f32 = 0.1;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
+/// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
+/// 51038635567, `hold_side`), where any other item's arm is at 18.
+const SPEAR_ARM: f32 = FRAC_PI_4;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
 /// What a glider in level flight tends to: 20 degrees back and straight out.
@@ -1293,6 +1296,8 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
+    /// The item in the right or left hand is a spear: a player holds that arm further out.
+    pub spear: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
     /// aim the bow.
     pub aggressive: bool,
@@ -1346,6 +1351,7 @@ impl Default for MobPose {
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
+            spear: [false; 2],
             sneaking: false,
             riding: false,
             swim: 0.0,
@@ -1494,8 +1500,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     "left_arm" => Some(1),
                     _ => None,
                 };
-                if side.is_some_and(|side| pose.holding[side]) {
-                    a.x = a.x * 0.5 - PI / 10.0;
+                if let Some(side) = side.filter(|&side| pose.holding[side]) {
+                    let raise = if player && pose.spear[side] {
+                        SPEAR_ARM
+                    } else {
+                        PI / 10.0
+                    };
+                    a.x = a.x * 0.5 - raise;
                 }
                 if (player || piglin)
                     && let Some(side) = side
@@ -2841,6 +2852,25 @@ mod tests {
                 "{sneaking} {side}"
             );
         }
+    }
+
+    #[test]
+    fn a_player_holds_a_spear_further_forward_than_another_item() {
+        let model = mob_model("minecraft:player").unwrap();
+        let hand = model.part_index("right_arm").unwrap();
+        let forward = |spear| {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                holding: [true, false],
+                spear: [spear, false],
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            mats[hand].transform_vector3(Vec3::Y).normalize()
+        };
+        let apart = forward(true).angle_between(forward(false));
+        assert!((apart - (SPEAR_ARM - PI / 10.0)).abs() < 1e-3, "{apart}");
     }
 
     #[test]
