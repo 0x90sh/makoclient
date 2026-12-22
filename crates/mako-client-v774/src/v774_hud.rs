@@ -1453,6 +1453,7 @@ pub struct HudInput {
     pub hardcore: bool,
     pub selected_slot: i16,
     pub grabbed: bool,
+    pub crosshair: bool,
     pub freecam: bool,
     pub hotbar: [SlotIcon; 9],
     /// The off hand's stack: it gets a slot beside the hotbar, on the side away from the main hand.
@@ -1529,6 +1530,7 @@ impl HudInput {
             hardcore: player.hardcore(),
             selected_slot: player.selected_slot(),
             grabbed,
+            crosshair: true,
             freecam,
             hotbar: [SlotIcon::EMPTY; 9],
             off_hand: SlotIcon::EMPTY,
@@ -1644,19 +1646,30 @@ impl Hud {
             return;
         }
         let (width, height) = ui.size();
-        if input.grabbed {
+        // The real client draws it whether or not the mouse is held, under open screens too.
+        if input.crosshair {
             let (x, y) = crosshair_pos(width, height);
+            // The real crosshair and the indicator under it invert what is behind them; a
+            // theme's own crosshair colour is drawn as it is.
+            let themed = self.colors.crosshair;
+            if themed.is_none() {
+                ui.begin_invert();
+            }
             ui.sprite(
                 x,
                 y,
                 CROSSHAIR_SIZE,
                 CROSSHAIR_SIZE,
                 CROSSHAIR.src(),
-                rgb(self.colors.crosshair.unwrap_or(WHITE)),
+                rgb(themed.unwrap_or(WHITE)),
             );
+            if themed.is_some() {
+                ui.begin_invert();
+            }
             if input.attack_indicator == AttackIndicator::Crosshair {
                 crosshair_attack_indicator(ui, width, height, input);
             }
+            ui.end_invert();
         }
         if !hotbar_visible(input.game_mode) {
             return;
@@ -2043,6 +2056,7 @@ mod tests {
             hardcore: false,
             selected_slot: 0,
             grabbed: true,
+            crosshair: true,
             freecam: false,
             hotbar: [SlotIcon::EMPTY; 9],
             off_hand: SlotIcon::EMPTY,
@@ -2265,7 +2279,27 @@ mod tests {
         );
         let mut ungrabbed = input();
         ungrabbed.grabbed = false;
-        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count - 1);
+        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count);
+        let mut third_person = input();
+        third_person.crosshair = false;
+        assert_eq!(quads(&third_person, 1280, 720, 3.0), count - 1);
+    }
+
+    #[test]
+    fn the_vanilla_crosshair_is_inverted_and_a_themed_one_is_not() {
+        let inverted = |colour: Option<u32>| {
+            let mut hud = Hud::default();
+            hud.set_colors(mako_mods::HudColors {
+                crosshair: colour,
+                ..Default::default()
+            });
+            let mut ui = Ui::new();
+            ui.begin(1280, 720, 3.0);
+            hud.draw(&mut ui, &input());
+            ui.inverted()
+        };
+        assert_eq!(inverted(None), 0..6);
+        assert!(inverted(Some(0xff0000)).is_empty());
     }
 
     #[test]
