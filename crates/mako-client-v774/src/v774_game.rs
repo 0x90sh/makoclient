@@ -714,6 +714,8 @@ pub struct Game {
     vignette: f32,
     fov_scale: f32,
     screenshot_pending: bool,
+    /// The player list generation the chat has the names of.
+    chat_players: u64,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -986,6 +988,7 @@ impl Game {
             vignette: 1.0,
             fov_scale: 1.0,
             screenshot_pending: false,
+            chat_players: 0,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -2581,6 +2584,9 @@ impl Game {
             PlayEvent::TitleTimes(p) => self.titles.set_times(&p),
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
+            PlayEvent::Commands(commands) => {
+                self.chat.set_commands(commands.nodes, commands.root);
+            }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
@@ -3472,6 +3478,22 @@ impl Game {
     }
 
     /// Closes the loading screen once the chunk column under the player is in.
+    /// Keeps the chat's player names current and sends what its input line asks the server.
+    fn serve_chat_suggestions(&mut self) {
+        let generation = self.world.players.generation();
+        if self.chat_players != generation {
+            self.chat_players = generation;
+            let names = self.world.players.names().map(str::to_string).collect();
+            self.chat.set_players(names);
+        }
+        if let Some(send) = self.chat.take_request()
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
+        }
+    }
+
     fn update_loading(&mut self, now: Instant) {
         if !self.loading.is_open() {
             return;
@@ -3568,6 +3590,7 @@ impl Game {
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
         self.update_loading(now);
+        self.serve_chat_suggestions();
         if self.freecam {
             let speed = if self.controls.fast() {
                 FLY_SPEED * FAST_FLY_FACTOR
