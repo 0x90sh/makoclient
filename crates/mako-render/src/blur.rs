@@ -5,8 +5,8 @@ pub struct BlurLook {
     pub radius: f32,
     pub saturation: f32,
     pub brightness: f32,
-    /// A 13 tap Gaussian with one tap per `sigma / 2` pixels instead of the five tap kernel
-    /// of the older looks, which streaks sharp detail (the HUD under the 1.21.11 menus).
+    /// A Gaussian with a tap every two screen pixels instead of the five tap kernel of the
+    /// older looks, which streaks sharp detail (the HUD under the 1.21.11 menus).
     pub smooth: bool,
 }
 
