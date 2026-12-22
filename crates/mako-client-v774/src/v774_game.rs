@@ -1435,6 +1435,25 @@ pub fn load_assets_with(
     } else {
         log::warn!("missing dragon texture; dragon heads are not drawn");
     }
+    let (slot, path, [w, h]) = entities::crystal_texture();
+    if let Some(image) = jar.entity_texture(path, w, h) {
+        entity_textures.push((slot, [w, h], image.rgba));
+    } else {
+        log::warn!("missing entity texture {path}");
+    }
+    let [w, h] = mako_render::v774::BEAM_TEX_SIZE;
+    if let Some(cell) = jar
+        .entity_texture(entities::beam_texture(), w, h)
+        .and_then(|image| mako_render::v774::beam_cell(&image.rgba))
+    {
+        entity_textures.push((
+            entities::beam_slot(),
+            mako_render::v774::BEAM_CELL_SIZE,
+            cell,
+        ));
+    } else {
+        log::warn!("missing end crystal beam texture");
+    }
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
         // The item glint and, right of it in the same cell, the armour one.

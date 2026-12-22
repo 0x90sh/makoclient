@@ -2017,15 +2017,61 @@ fn listed_entities(json: &serde_json::Value) -> Vec<String> {
         .filter_map(|e| {
             // With a decimal point, so that summon does not move it to a block's middle.
             let at = |key: &str| e[key].as_f64().map(|v| format!("{v:?}"));
+            let name = e["name"].as_str()?;
+            let mut nbt = String::from("NoAI:1b");
+            // The oracle sets an end crystal's plate and beam on the entity itself; without
+            // `show_bottom` its crystal has no plate.
+            if name == "minecraft:end_crystal" {
+                let plate = u8::from(e["show_bottom"].as_bool().unwrap_or(false));
+                nbt.push_str(&format!(",ShowBottom:{plate}b"));
+                if let Some([x, y, z]) = block_of(&e["beam_target"]) {
+                    nbt.push_str(&format!(",beam_target:[{x},{y},{z}]"));
+                }
+            }
             Some(format!(
-                "summon {} {} {} {} {{NoAI:1b}}",
-                e["name"].as_str()?,
+                "summon {name} {} {} {} {{{nbt}}}",
                 at("x")?,
                 at("y")?,
                 at("z")?
             ))
         })
         .collect()
+}
+
+/// A block written as `[x, y, z]`.
+fn block_of(value: &serde_json::Value) -> Option<[i32; 3]> {
+    let at = |i: usize| value.get(i)?.as_i64().map(|v| v as i32);
+    Some([at(0)?, at(1)?, at(2)?])
+}
+
+/// The entity data of a summoned end crystal, from its NBT in the command.
+fn crystal_data(line: &str) -> Vec<EntityDataEntry> {
+    let mut entries = Vec::new();
+    if line.contains("ShowBottom:0b") {
+        entries.push(EntityDataEntry {
+            index: 9,
+            value: EntityDataValue::Boolean(false),
+        });
+    }
+    let target = line.split("beam_target:[").nth(1).and_then(|rest| {
+        let mut parts = rest
+            .split(']')
+            .next()?
+            .split(',')
+            .map(|v| v.trim().parse::<i32>().ok());
+        Some(BlockPos {
+            x: parts.next()??,
+            y: parts.next()?? + Y_SHIFT,
+            z: parts.next()??,
+        })
+    });
+    if let Some(target) = target {
+        entries.push(EntityDataEntry {
+            index: 8,
+            value: EntityDataValue::OptionalBlockPos(Some(target)),
+        });
+    }
+    entries
 }
 
 /// Experience points from `level` to the next one (Minecraft Wiki, Experience).
@@ -2368,6 +2414,11 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        let crystal = state["crystal_time"]
+            .as_f64()
+            .map_or(f32::NAN, |t| t as f32);
+        mako_render::v774::CRYSTAL_AGE_PIN
+            .store(crystal.to_bits(), std::sync::atomic::Ordering::Relaxed);
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
         self.glint_millis = state["nano_millis"].as_f64();
@@ -3737,6 +3788,15 @@ impl Shots {
                     head_yaw: angle(yaw),
                     data: if hanging { direction } else { 0 },
                 })));
+                if raw_type == "minecraft:end_crystal" {
+                    let entries = crystal_data(line);
+                    if !entries.is_empty() {
+                        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                            entity_id,
+                            entries,
+                        }));
+                    }
+                }
                 // attributes:[{id:"minecraft:scale",base:3.0d}] in the NBT.
                 if let Some(scale) = line
                     .split("minecraft:scale\",base:")
@@ -5563,6 +5623,25 @@ mod tests {
         assert_eq!(
             listed_entities(&json),
             ["summon minecraft:cow 0.5 4.0 -2.0 {NoAI:1b}"]
+        );
+        let crystal = serde_json::json!({"entities": [
+            {"type": "object", "name": "minecraft:end_crystal", "x": 0.5, "y": 4.0, "z": 3.5,
+             "beam_target": [-4, 8, 9]}
+        ]});
+        let line = &listed_entities(&crystal)[0];
+        assert_eq!(
+            line,
+            "summon minecraft:end_crystal 0.5 4.0 3.5 {NoAI:1b,ShowBottom:0b,beam_target:[-4,8,9]}"
+        );
+        let data = crystal_data(line);
+        assert_eq!(data[0].value, EntityDataValue::Boolean(false));
+        assert_eq!(
+            data[1].value,
+            EntityDataValue::OptionalBlockPos(Some(BlockPos {
+                x: -4,
+                y: 8 + Y_SHIFT,
+                z: 9
+            }))
         );
         assert_eq!([0, 16, 30, 31].map(points_for_level), [7, 42, 112, 121]);
     }
