@@ -573,6 +573,17 @@ impl Effects {
         }
     }
 
+    /// The cloud at the centre of an Explosion packet: the particle the packet names.
+    /// The real server sends no Particle packet for it.
+    pub fn explosion_cloud(&mut self, id: i32, center: [f64; 3]) {
+        match id {
+            ID_EXPLOSION_EMITTER => {
+                self.level_particle(Dust::ExplosionEmitter, center, [1.0, 0.0, 0.0]);
+            }
+            _ => self.spawn_id(id, center, [1.0, 0.0, 0.0]),
+        }
+    }
+
     /// A raindrop splashing on the ground at `at`.
     pub fn rain_drop(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
@@ -1014,6 +1025,16 @@ mod tests {
     }
 
     /// An item with a texture cell shows the texels of one quarter of its icon, not a flat colour.
+    #[test]
+    fn an_explosion_packet_draws_its_cloud() {
+        let mut effects = Effects::new(1);
+        effects.explosion_cloud(ID_EXPLOSION, [0.0; 3]);
+        assert_eq!(effects.particles().len(), 1);
+        effects.explosion_cloud(ID_EXPLOSION_EMITTER, [0.0; 3]);
+        effects.tick(|_, _, _| [15, 15]);
+        assert!(effects.particles().len() > 1, "the emitter puffs");
+    }
+
     #[test]
     fn crumbs_of_an_item_with_a_cell_show_its_texels() {
         let rects = [

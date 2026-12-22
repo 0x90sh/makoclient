@@ -2794,6 +2794,9 @@ impl Game {
             PlayEvent::Explosion(explosion) => {
                 self.local.apply_explosion(explosion.player_knockback);
                 self.sounds.on_explosion(&explosion);
+                self.effects.set_setting(self.effect_setting());
+                self.effects
+                    .explosion_cloud(explosion.particle.id, explosion.center);
             }
             PlayEvent::LevelEvent(packet) => {
                 let at = [packet.location.x, packet.location.y, packet.location.z];
