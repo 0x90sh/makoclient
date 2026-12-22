@@ -14,6 +14,8 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
+mod farm;
+
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
@@ -27,6 +29,7 @@ use super::vitals::fall_reset_states;
 use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
+use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, now_ms};
 
 const TICK: Duration = Duration::from_millis(50);
@@ -170,6 +173,9 @@ impl LocalServer {
         config.blocks = target.blocks.clone();
         let mut world = match target.meta.world_type {
             WorldTypeV774::Flat => ServerWorld::flat(config.dimension, blocks),
+            WorldTypeV774::Generated if target.meta.generator >= GENERATOR_VERSION => {
+                ServerWorld::generated_current(config.dimension, &target.blocks, target.meta.seed)
+            }
             WorldTypeV774::Generated => ServerWorld::generated(
                 config.dimension,
                 TerrainBlocks::from_registry(&target.blocks),
@@ -597,6 +603,7 @@ impl State {
                 entity_id: peer.session.entity_id(),
                 position: peer.session.position(),
                 targetable: peer.session.vulnerable(),
+                held: peer.session.held_ids(),
                 radius,
             })
             .collect();
@@ -799,7 +806,7 @@ impl State {
                 .get(&id)
                 .is_some_and(|peer| peer.session.phase() == Phase::Play)
             && let Ok(interact) = Interact::decode(payload)
-            && self.attack_mob(id, &interact)
+            && (self.attack_mob(id, &interact) || self.use_on_mob(id, &interact))
         {
             return;
         }
@@ -1052,6 +1059,10 @@ impl State {
                 continue;
             }
             if peer.session.tick(&mut out).is_err()
+                || peer
+                    .session
+                    .tick_freezing(&mut self.world, &mut out)
+                    .is_err()
                 || peer
                     .session
                     .environment_tick(&mut self.world, raining, &mut out)

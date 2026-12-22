@@ -1725,7 +1725,7 @@ mod tests {
     fn prepare_on(book: &mut RecipeBookUi, screen: Screen, inventory: &InventoryState) {
         let items = ItemRegistry::empty();
         with_ctx(inventory, &items, &HashMap::new(), |ctx| {
-            book.prepare(screen, ctx, &mut |_| None);
+            book.prepare(screen, ctx, &mut |_: &str| None);
         });
     }
 
@@ -2168,7 +2168,7 @@ mod tests {
         let inventory = InventoryState::default();
         let run = |book: &mut RecipeBookUi| {
             with_ctx(&inventory, &items, &language, |ctx| {
-                book.prepare(Screen::Table, ctx, &mut |_| None);
+                book.prepare(Screen::Table, ctx, &mut |_: &str| None);
             });
         };
         assert!(
@@ -2237,7 +2237,7 @@ mod tests {
             book.open = true;
             book.tab = tab;
             book.dirty = true;
-            book.prepare(screen, &ctx, &mut |_| None);
+            book.prepare(screen, &ctx, &mut |_: &str| None);
             book.view.len()
         };
         let smoker = listed(Screen::Smoker, 0);

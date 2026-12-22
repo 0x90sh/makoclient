@@ -683,7 +683,8 @@ impl Pause {
         }
         let title = self.options.tr("menu.game", "Game Menu");
         let title_w = ui.text_width(title, TITLE_SIZE, Weight::Regular);
-        crate::v774_options::shadowed(ui, (w / 2.0 - title_w / 2.0).floor(), TITLE_Y, title, WHITE);
+        let title_x = (w / 2.0).floor() - (title_w / 2.0).floor();
+        crate::v774_options::shadowed(ui, title_x, TITLE_Y, title, WHITE);
         for (widget, rect) in self.widgets((w, h)) {
             let hover = rect.contains(cursor);
             let label = match widget {

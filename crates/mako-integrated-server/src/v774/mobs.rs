@@ -21,6 +21,10 @@ use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::slot::{Slot, clientbound::SetEquipment};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
+mod husbandry;
+
+pub use husbandry::{Husbandry, ItemUse};
+
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
 use super::mob_sounds as snd;
@@ -62,6 +66,8 @@ const FLAG_ON_FIRE: i8 = 1;
 const LIVING_FLAGS_INDEX: u8 = 8;
 const LIVING_USING_ITEM: i8 = 1;
 const MOB_FLAGS_INDEX: u8 = 15;
+const SPIDER_FLAGS_INDEX: u8 = 16;
+const SPIDER_CLIMBING: i8 = 1;
 const MOB_AGGRESSIVE: i8 = 4;
 /// Entity event 3: the entity died. 60: the poof of its removal.
 const EVENT_DEATH: i8 = 3;
@@ -99,6 +105,15 @@ const BOW_TARGET_DELAY: u32 = 2;
 /// Ticks a zombie or creeper walks at its target before it raises its arms.
 const ARMS_DELAY: u32 = 4;
 const BOW_DRAW: u32 = 20;
+/// How far past its own box a mob's swing reaches, to each side.
+const MELEE_REACH: f64 = 0.828;
+/// Block light a spider takes for daylight, and how often it looks.
+const SPIDER_BRIGHT: i32 = 12;
+const SPIDER_LOOK_EVERY: u32 = 10;
+const SPIDER_GIVE_UP: f64 = 1.0 / 200.0;
+const LEAP_NEAR: f64 = 2.0;
+const LEAP_FAR: f64 = 4.0;
+const LEAP_CHANCE: f64 = 1.0 / 6.0;
 const BOW_WAIT: i32 = 40;
 const BOW_WAIT_HARD: i32 = 20;
 const BOW_MEMORY: i32 = 60;
@@ -130,6 +145,8 @@ pub struct PlayerRef {
     pub position: [f64; 3],
     /// Survival and not dead: the only players mobs attack.
     pub targetable: bool,
+    /// Item ids in the main and off hand, 0 for an empty one.
+    pub held: [i32; 2],
     /// The loaded area around the player, in chunks.
     pub radius: i32,
 }
@@ -825,6 +842,7 @@ pub struct Mob {
     /// Creeper fuse in ticks, 0 while idle.
     pub fuse: i32,
     pub swelling: bool,
+    pub farm: Husbandry,
     target: Option<i32>,
     provoked: bool,
     persistent: bool,
@@ -856,6 +874,9 @@ pub struct Mob {
     chase_ticks: u32,
     sent_living_flags: i8,
     sent_mob_flags: i8,
+    sent_climbing: i8,
+    /// A spider's last look at the light around it.
+    bright: bool,
     step_distance: f64,
     rng: Rng,
 }
@@ -908,6 +929,7 @@ impl Mob {
             attack_cooldown: 0,
             fuse: 0,
             swelling: false,
+            farm: Husbandry::default(),
             target: None,
             provoked: false,
             persistent: false,
@@ -933,6 +955,8 @@ impl Mob {
             chase_ticks: 0,
             sent_living_flags: 0,
             sent_mob_flags: 0,
+            sent_climbing: 0,
+            bright: false,
             step_distance: 0.0,
             rng,
         }
@@ -1009,6 +1033,15 @@ impl Mob {
         .ok()
     }
 
+    /// A spider pushing into a wall goes up it.
+    fn climbing(&self) -> i8 {
+        if self.kind == MobKind::Spider && self.blocked && !self.is_dead() {
+            SPIDER_CLIMBING
+        } else {
+            0
+        }
+    }
+
     /// Data entries for the flags that changed since they were last sent.
     fn changed_entries(&mut self) -> Vec<EntityDataEntry> {
         let mut entries = Vec::new();
@@ -1025,6 +1058,8 @@ impl Mob {
         note(FLAGS_INDEX, fire, &mut self.sent_flags);
         note(LIVING_FLAGS_INDEX, living, &mut self.sent_living_flags);
         note(MOB_FLAGS_INDEX, mob, &mut self.sent_mob_flags);
+        let climbing = self.climbing();
+        note(SPIDER_FLAGS_INDEX, climbing, &mut self.sent_climbing);
         entries
     }
 
@@ -1051,10 +1086,17 @@ impl Mob {
             });
         }
         entries.push(self.health_entry());
+        self.farm_entries(&mut entries);
         if self.mob_flags() != 0 {
             entries.push(EntityDataEntry {
                 index: MOB_FLAGS_INDEX,
                 value: EntityDataValue::Byte(self.mob_flags()),
+            });
+        }
+        if self.climbing() != 0 {
+            entries.push(EntityDataEntry {
+                index: SPIDER_FLAGS_INDEX,
+                value: EntityDataValue::Byte(self.climbing()),
             });
         }
         if self.kind == MobKind::Creeper && self.swelling {
@@ -1206,7 +1248,7 @@ impl Mob {
     }
 
     fn centre(&self) -> [f64; 3] {
-        let (_, height) = self.kind.size();
+        let (_, height) = self.size();
         [
             self.position[0],
             self.position[1] + height / 2.0,
@@ -1493,12 +1535,26 @@ impl Mobs {
 
     /// Adds a mob and returns the packets that show it.
     pub fn spawn(&mut self, kind: MobKind, position: [f64; 3], yaw: f32) -> (i32, Vec<Vec<u8>>) {
+        let payloads = self.spawn_with(kind, position, yaw, Husbandry::default(), false);
+        (self.list.last().map_or(0, |mob| mob.id), payloads)
+    }
+
+    fn spawn_with(
+        &mut self,
+        kind: MobKind,
+        position: [f64; 3],
+        yaw: f32,
+        farm: Husbandry,
+        persistent: bool,
+    ) -> Vec<Vec<u8>> {
         let id = self.allocate();
         let seed = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ self.ticks;
-        let mob = Mob::new(id, kind, position, yaw, seed);
+        let mut mob = Mob::new(id, kind, position, yaw, seed);
+        mob.farm = farm;
+        mob.persistent = persistent;
         let payloads = mob.spawn_payloads();
         self.list.push(mob);
-        (id, payloads)
+        payloads
     }
 
     /// Drops experience as one orb (a dead player's points) and returns its packets.
@@ -1540,6 +1596,10 @@ impl Mobs {
                     health: mob.health,
                     age: mob.age,
                     persistent: mob.persistent,
+                    colour: mob.farm.colour,
+                    sheared: mob.farm.sheared,
+                    growth: mob.farm.growth,
+                    breed_wait: mob.farm.breed_wait(),
                 })
                 .collect(),
             populated,
@@ -1559,6 +1619,10 @@ impl Mobs {
                 mob.health = entry.health.clamp(0.5, kind.max_health());
                 mob.age = entry.age;
                 mob.persistent = entry.persistent;
+                mob.farm.colour = entry.colour.min(15);
+                mob.farm.sheared = entry.sheared;
+                mob.farm.growth = entry.growth.clamp(0, 24_000);
+                mob.farm.set_breed_wait(entry.breed_wait);
             }
         }
     }
@@ -1606,7 +1670,6 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
-        let night = is_night(time_of_day);
         let day_tick = time_of_day.rem_euclid(DAY_LENGTH);
         let sunny = !(12_542..23_460).contains(&day_tick);
         let mut dead_ids = Vec::new();
@@ -1623,7 +1686,7 @@ impl Mobs {
             if (far || (peaceful && mob.kind.hostile())) && !mob.is_dead() {
                 remove = true;
             } else if near_distance <= reach || mob.is_dead() {
-                remove = self.step_mob(&mut mob, ctx, players, night, sunny, out);
+                remove = self.step_mob(&mut mob, ctx, players, sunny, out);
             }
             if !remove
                 && mob.kind.hostile()
@@ -1654,6 +1717,7 @@ impl Mobs {
         {
             out.broadcast.push(payload);
         }
+        self.breed(out);
         self.tick_arrows(ctx, players, out);
         self.tick_orbs(ctx, players, out);
         self.flush_loot(ctx.items, out);
@@ -1668,7 +1732,6 @@ impl Mobs {
         mob: &mut Mob,
         ctx: &mut World,
         players: &[PlayerRef],
-        night: bool,
         sunny: bool,
         out: &mut MobOutput,
     ) -> bool {
@@ -1695,7 +1758,7 @@ impl Mobs {
             return true;
         }
         // Burning in the sun.
-        let (_, height) = mob.kind.size();
+        let (_, height) = mob.size();
         let x = mob.position[0].floor() as i32;
         let z = mob.position[2].floor() as i32;
         let head_y = (mob.position[1] + height).floor() as i32;
@@ -1719,7 +1782,20 @@ impl Mobs {
             mob.bow.item = ctx.items.index("minecraft:bow").map_or(0, i32::from);
             out.broadcast.extend(mob.equipment_payload());
         }
-        let mut intent = self.think(mob, ctx, players, night, out);
+        let mut intent = self.think(mob, ctx, players, sunny, out);
+        if let Some(name) = mob.farm_tick(ctx, out) {
+            self.pending_loot.push(PendingLoot {
+                name: name.to_string(),
+                count: 1,
+                position: mob.position,
+            });
+        }
+        if mob.is_eating() && !mob.is_panicking() {
+            intent.walk_to = None;
+            intent.hold = true;
+        } else {
+            self.farm_intent(mob, ctx, players, &mut intent);
+        }
         Self::steer(mob, ctx, &mut intent);
         let changed = mob.changed_entries();
         if !changed.is_empty() {
@@ -1835,7 +1911,11 @@ impl Mobs {
         if moved_goal > PATH_GOAL_DRIFT {
             mob.path.clear();
         }
-        if mob.path.is_empty() && mob.stuck >= STUCK_TICKS && mob.path_cooldown == 0 {
+        if mob.kind != MobKind::Spider
+            && mob.path.is_empty()
+            && mob.stuck >= STUCK_TICKS
+            && mob.path_cooldown == 0
+        {
             let mut shapes = Shapes {
                 world: ctx.world,
                 blocks: ctx.blocks,
@@ -1859,7 +1939,7 @@ impl Mobs {
     /// Moves the mob one tick in the order the real game uses: the jump and the walking push
     /// first, then the move, then gravity and friction on the speed it keeps.
     fn physics(mob: &mut Mob, ctx: &mut World, intent: Intent) {
-        let size = mob.kind.size();
+        let size = mob.size();
         let [x, y, z] = mob.position;
         let (fx, fz) = (x.floor() as i32, z.floor() as i32);
         let in_water = water_at(ctx.world, ctx.blocks, fx, y.floor() as i32, fz)
@@ -1915,19 +1995,20 @@ impl Mobs {
             mob.velocity[2] *= 0.5;
         }
         // The jump: onto a ledge the mob walked into, and up out of water.
-        if walking && mob.on_ground && mob.blocked {
+        if walking && mob.on_ground && mob.blocked && mob.kind != MobKind::Spider {
             mob.velocity[1] = JUMP_POWER;
             mob.on_ground = false;
         }
         // Ladders and vines: the same rules as the player's (clamped sideways and falling speed,
         // pushing into the wall climbs), so a mob walking at a ladder goes up it.
         let on_climbable = !in_water
-            && ctx
-                .world
-                .block(fx, y.floor() as i32, fz)
-                .is_some_and(|state| {
-                    state != AIR && ctx.physics.get(ctx.blocks, state).kind.is_climbable()
-                });
+            && (mob.climbing() != 0
+                || ctx
+                    .world
+                    .block(fx, y.floor() as i32, fz)
+                    .is_some_and(|state| {
+                        state != AIR && ctx.physics.get(ctx.blocks, state).kind.is_climbable()
+                    }));
         if on_climbable {
             mob.fall_distance = 0.0;
             mob.velocity[0] = mob.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
@@ -2032,7 +2113,7 @@ impl Mobs {
         mob: &mut Mob,
         ctx: &mut World,
         players: &[PlayerRef],
-        night: bool,
+        sunny: bool,
         out: &mut MobOutput,
     ) -> Intent {
         let mut intent = Intent::default();
@@ -2040,7 +2121,7 @@ impl Mobs {
         let aggressive = match mob.kind {
             MobKind::Zombie | MobKind::Skeleton | MobKind::Creeper => true,
             // Spiders hunt in the dark and fight back when hit.
-            MobKind::Spider => night || mob.provoked,
+            MobKind::Spider => self.spider_hunts(mob, ctx, sunny),
             _ => false,
         };
         let prey = players
@@ -2064,7 +2145,7 @@ impl Mobs {
         let prey = prey.filter(|(player, ..)| {
             mob.target.is_some() || mob.age >= delay && Self::sees(mob, ctx, player.position)
         });
-        if aggressive && let Some((player, distance, dy)) = prey {
+        if aggressive && let Some((player, _, dy)) = prey {
             mob.target = Some(player.entity_id);
             let aim = [
                 player.position[0],
@@ -2089,8 +2170,8 @@ impl Mobs {
                 }
                 _ => {
                     intent.walk_to = Some(([player.position[0], player.position[2]], 1.0));
-                    let (width, _) = mob.kind.size();
-                    let reach = width * 2.0 + PLAYER_WIDTH;
+                    let (width, height) = mob.kind.size();
+                    let reach = width / 2.0 + MELEE_REACH + PLAYER_WIDTH / 2.0;
                     // The real zombie stops about 1.3 blocks from the player (recording
                     // `1.21.11-mobs-ai3`: 1.26 and 1.31 at the stops) and its walk dies down.
                     let flat = (player.position[0] - mob.position[0])
@@ -2105,9 +2186,27 @@ impl Mobs {
                             mob.aggressive = true;
                         }
                     }
-                    if distance * distance <= reach * reach
-                        && dy.abs() < 1.5
+                    if mob.kind == MobKind::Spider
+                        && mob.on_ground
+                        && (LEAP_NEAR..=LEAP_FAR).contains(&flat)
+                        && mob.rng.unit() < LEAP_CHANCE
+                    {
+                        let toward = [
+                            (player.position[0] - mob.position[0]) / flat,
+                            (player.position[2] - mob.position[2]) / flat,
+                        ];
+                        mob.velocity[0] = toward[0] * 0.4 + mob.velocity[0] * 0.2;
+                        mob.velocity[1] = 0.4;
+                        mob.velocity[2] = toward[1] * 0.4 + mob.velocity[2] * 0.2;
+                        mob.on_ground = false;
+                        out.broadcast.extend(mob.motion_payload());
+                    }
+                    if (player.position[0] - mob.position[0]).abs() < reach
+                        && (player.position[2] - mob.position[2]).abs() < reach
+                        && dy < height
+                        && dy > -PLAYER_HEIGHT
                         && mob.attack_cooldown == 0
+                        && Self::sees(mob, ctx, player.position)
                     {
                         mob.attack_cooldown = MELEE_COOLDOWN;
                         mob.chase_ticks = 0;
@@ -2205,6 +2304,20 @@ impl Mobs {
             }
         }
         intent
+    }
+
+    /// A spider starts on a player only in the dark, and in the light may lose interest; one
+    /// that was hit fights on anywhere.
+    fn spider_hunts(&mut self, mob: &mut Mob, ctx: &mut World, sunny: bool) -> bool {
+        if mob.age % SPIDER_LOOK_EVERY == 1 {
+            let [x, y, z] = mob.position.map(|v| v.floor() as i32);
+            mob.bright =
+                sunny && Self::sky_exposed(ctx, x, y, z) || Self::lit(ctx, x, y, z, SPIDER_BRIGHT);
+        }
+        if mob.provoked || !mob.bright {
+            return true;
+        }
+        mob.target.is_some() && mob.rng.unit() >= SPIDER_GIVE_UP
     }
 
     /// Whether a straight line from the mob's eyes to a player's eyes clears every block shape.
@@ -2715,8 +2828,9 @@ impl Mobs {
             mob.hurt_time = HURT_INVULNERABLE;
         }
         mob.health = (mob.health - dealt).max(0.0);
-        mob.provoked = true;
+        mob.provoked |= cause.is_some();
         mob.persistent = true;
+        mob.farm.end_love();
         let died = mob.health <= 0.0;
         out.broadcast.extend(
             (DamageEvent {
@@ -2767,15 +2881,23 @@ impl Mobs {
     }
 
     fn drop_loot(&mut self, mob: &Mob, out: &mut MobOutput) {
+        if mob.farm.is_baby() {
+            return;
+        }
         let mut rng = Rng::new(mob.id as u64 ^ self.ticks.rotate_left(17));
         for (name, low, high) in mob.kind.loot() {
+            let name = match *name {
+                "minecraft:white_wool" if mob.farm.sheared => continue,
+                "minecraft:white_wool" => mob.farm.wool(),
+                other => other,
+            };
             let count = low + (rng.unit() * f64::from(high - low + 1)) as i32;
             let count = count.min(*high);
             if count <= 0 {
                 continue;
             }
             self.pending_loot.push(PendingLoot {
-                name: (*name).to_string(),
+                name: name.to_string(),
                 count,
                 position: [mob.position[0], mob.position[1] + 0.3, mob.position[2]],
             });
@@ -3100,6 +3222,10 @@ impl Mobs {
     /// Light from blocks near a cell, as far as torches and the like reach (level 14 or 15 light
     /// is over 7 within 7 or 8 blocks).
     fn block_lit(ctx: &mut World, x: i32, y: i32, z: i32) -> bool {
+        Self::lit(ctx, x, y, z, 8)
+    }
+
+    fn lit(ctx: &mut World, x: i32, y: i32, z: i32, least: i32) -> bool {
         for dx in -7..=7_i32 {
             for dy in -7..=7_i32 {
                 for dz in -7..=7_i32 {
@@ -3129,7 +3255,7 @@ impl Mobs {
                         Some("soul_torch" | "soul_wall_torch" | "soul_lantern") => 10,
                         _ => 0,
                     };
-                    if level - distance > 7 {
+                    if level - distance >= least {
                         return true;
                     }
                 }
@@ -3226,8 +3352,15 @@ impl Mobs {
                 continue;
             }
             let yaw = self.rng().unit() as f32 * 360.0;
-            let (_, payloads) = self.spawn(kind, at, yaw);
-            out.broadcast.extend(payloads);
+            let colour = if kind == MobKind::Sheep {
+                Husbandry::wild_colour(self.rng().unit())
+            } else {
+                0
+            };
+            let baby = !kind.hostile() && spawned > 0 && Husbandry::wild_baby(self.rng().unit());
+            let farm = Husbandry::wild(colour, baby);
+            out.broadcast
+                .extend(self.spawn_with(kind, at, yaw, farm, false));
             spawned += 1;
         }
         spawned
@@ -3368,7 +3501,7 @@ mod tests {
         "minecraft:arrow": {}, "minecraft:gunpowder": {}, "minecraft:string": {},
         "minecraft:beef": {}, "minecraft:leather": {}, "minecraft:feather": {},
         "minecraft:chicken": {}, "minecraft:mutton": {}, "minecraft:white_wool": {},
-        "minecraft:dirt": {}
+        "minecraft:dirt": {}, "minecraft:wheat": {}, "minecraft:bucket": {}, "minecraft:egg": {}
     }"#;
 
     struct Fixture {
@@ -3411,6 +3544,7 @@ mod tests {
             entity_id: 1,
             position: at,
             targetable: true,
+            held: [0; 2],
             radius: 8,
         }
     }
@@ -4827,5 +4961,273 @@ mod tests {
         assert_eq!(ours.len(), 2, "{ours:?}");
         assert!(ours[0].1 == 4 && (ours[0].0 - raised).abs() <= 5);
         assert_eq!(ours[1], (first_hit, 0));
+    }
+
+    fn husbandry_wire(name: &str, packet: &str) -> Vec<(i64, String)> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.21.11-mobs-husbandry")
+            .join(name);
+        let trace: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        trace["traffic"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["name"] == packet)
+            .map(|t| {
+                (
+                    t["tick"].as_i64().unwrap(),
+                    t["wire"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn holding(at: [f64; 3], item: &str, items: &ItemRegistry) -> PlayerRef {
+        PlayerRef {
+            held: [i32::from(items.index(item).unwrap()), 0],
+            ..player(at)
+        }
+    }
+
+    #[test]
+    fn shearing_a_sheep_sends_what_the_real_server_sends() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Sheep, [0.5, ground, 2.5], 0.0);
+        mobs.list[0].farm.colour = 14;
+        let mut out = MobOutput::default();
+        assert_eq!(
+            mobs.use_item(id, "minecraft:shears", &mut out),
+            ItemUse::Wore
+        );
+        let data = out
+            .broadcast
+            .iter()
+            .find(|p| mako_protocol::packet::packet_id(p).ok() == Some(SetEntityData::ID))
+            .unwrap();
+        // Index 17, a byte: sheared and red, as recorded.
+        let recorded = husbandry_wire("01_shear.json", "minecraft:set_entity_data");
+        let tail = hex(&data[data.len() - 4..]);
+        assert_eq!(tail, "11001eff");
+        assert!(recorded.iter().any(|(_, wire)| wire.ends_with(&tail)));
+        assert!((1..=3).contains(&mobs.pending_loot.len()));
+        assert!(
+            mobs.pending_loot
+                .iter()
+                .all(|loot| loot.name == "minecraft:red_wool" && loot.count == 1)
+        );
+        let mut again = MobOutput::default();
+        assert_eq!(
+            mobs.use_item(id, "minecraft:shears", &mut again),
+            ItemUse::Nothing
+        );
+        assert!(again.broadcast.is_empty());
+    }
+
+    #[test]
+    fn two_fed_cows_court_and_have_a_calf_like_the_real_ones() {
+        let hearts = husbandry_wire("03_breed.json", "minecraft:entity_event");
+        let fed: Vec<i64> = hearts
+            .iter()
+            .filter(|(_, wire)| wire.ends_with("12"))
+            .map(|(tick, _)| *tick)
+            .collect();
+        let real = fed[2] - fed[1];
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (a, _) = mobs.spawn(MobKind::Cow, [-0.3, ground, 2.3], 0.0);
+        let (b, _) = mobs.spawn(MobKind::Cow, [1.3, ground, 2.3], 0.0);
+        let players = [player([0.5, ground, 0.5])];
+        let mut out = MobOutput::default();
+        assert_eq!(
+            mobs.use_item(a, "minecraft:wheat", &mut out),
+            ItemUse::Eaten
+        );
+        assert_eq!(
+            mobs.use_item(a, "minecraft:wheat", &mut out),
+            ItemUse::Nothing
+        );
+        assert_eq!(
+            mobs.use_item(b, "minecraft:wheat", &mut out),
+            ItemUse::Eaten
+        );
+        let born = (1..200)
+            .find(|_| {
+                fx.tick(&mut mobs, &players, 6000, &mut out);
+                mobs.len() == 3
+            })
+            .expect("a calf");
+        assert!((born - real).abs() <= 3, "{born} vs {real}");
+        let calf = mobs.iter().find(|m| m.id != a && m.id != b).unwrap();
+        assert_eq!(calf.size(), (0.45, 0.7));
+        assert_eq!(mobs.orb_count(), 1);
+        assert_eq!(
+            mobs.use_item(a, "minecraft:wheat", &mut MobOutput::default()),
+            ItemUse::Nothing,
+            "parents wait five minutes"
+        );
+    }
+
+    #[test]
+    fn a_cow_follows_wheat_and_stops_short_of_the_player() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Cow, [0.5, ground, 8.5], 0.0);
+        let players = [holding([0.5, ground, 0.5], "minecraft:wheat", &fx.items)];
+        let mut out = MobOutput::default();
+        for _ in 0..300 {
+            fx.tick(&mut mobs, &players, 6000, &mut out);
+        }
+        let z = mobs.get(id).unwrap().position[2];
+        assert!((1.5..=3.2).contains(&z), "{z}");
+    }
+
+    #[test]
+    fn a_calf_walks_after_a_grown_cow() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.spawn(MobKind::Cow, [0.5, ground, 0.5], 0.0);
+        let (calf, _) = mobs.spawn(MobKind::Cow, [0.5, ground, 7.5], 0.0);
+        mobs.list[1].farm = Husbandry::wild(0, true);
+        let players = [player([20.5, ground, 0.5])];
+        let mut out = MobOutput::default();
+        let mut closest = f64::MAX;
+        for _ in 0..100 {
+            fx.tick(&mut mobs, &players, 6000, &mut out);
+            let adult = mobs.iter().find(|m| m.id != calf).unwrap().position;
+            let young = mobs.get(calf).unwrap().position;
+            closest = closest.min((adult[0] - young[0]).hypot(adult[2] - young[2]));
+        }
+        assert!(closest < 3.5, "{closest}");
+    }
+
+    #[test]
+    fn hens_lay_and_cows_give_milk() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (hen, _) = mobs.spawn(MobKind::Chicken, [0.5, ground, 0.5], 0.0);
+        let (cow, _) = mobs.spawn(MobKind::Cow, [4.5, ground, 0.5], 0.0);
+        let players = [player([0.5, ground, 3.5])];
+        let egg = i32::from(fx.items.index("minecraft:egg").unwrap());
+        let mut out = MobOutput::default();
+        for _ in 0..12_001 {
+            fx.tick(&mut mobs, &players, 6000, &mut out);
+        }
+        assert!(out.drops.iter().any(|drop| drop.stack.item_id == egg));
+        let mut milk = MobOutput::default();
+        assert_eq!(
+            mobs.use_item(cow, "minecraft:bucket", &mut milk),
+            ItemUse::Milked
+        );
+        assert_eq!(
+            mobs.use_item(hen, "minecraft:bucket", &mut milk),
+            ItemUse::Nothing
+        );
+    }
+
+    #[test]
+    fn dyes_colour_sheep_and_mix_in_lambs() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Sheep, [0.5, ground, 0.5], 0.0);
+        let mut out = MobOutput::default();
+        assert_eq!(
+            mobs.use_item(id, "minecraft:blue_dye", &mut out),
+            ItemUse::Eaten
+        );
+        assert_eq!(mobs.list[0].farm.colour, 11);
+        assert_eq!(
+            mobs.use_item(id, "minecraft:blue_dye", &mut out),
+            ItemUse::Nothing
+        );
+        mobs.list[0].farm.sheared = true;
+        assert_eq!(
+            mobs.use_item(id, "minecraft:red_dye", &mut out),
+            ItemUse::Nothing,
+            "a sheared sheep takes no dye"
+        );
+        assert_eq!(mobs.list[0].farm.colour, 11);
+        assert_eq!(Husbandry::lamb_colour(11, 14, true), 10);
+        assert_eq!(Husbandry::lamb_colour(14, 0, false), 6);
+        assert_eq!(Husbandry::lamb_colour(12, 5, false), 5);
+    }
+
+    #[test]
+    fn a_spider_climbs_a_wall_to_get_to_the_player() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        for x in -6..=6 {
+            for y in 0..4 {
+                fx.world.set_block(x, ground as i32 + y, 4, 1);
+            }
+        }
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Spider, [0.5, ground, 0.5], 0.0);
+        alert(&mut mobs);
+        let players = [player([0.5, ground, 9.5])];
+        let (mut highest, mut flags) = (ground, Vec::new());
+        for tick in 0..200 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            sent_bytes(&out.broadcast, SPIDER_FLAGS_INDEX, tick, &mut flags);
+            highest = highest.max(mobs.get(id).unwrap().position[1]);
+        }
+        assert!(highest >= ground + 4.0, "{highest}");
+        assert!(mobs.get(id).unwrap().position[2] > 5.0, "over the wall");
+        assert_eq!(flags.first().map(|f| f.1), Some(1));
+        assert_eq!(flags.last().map(|f| f.1), Some(0));
+    }
+
+    #[test]
+    fn a_spider_leaps_from_a_few_blocks_and_bites_only_up_close() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Spider, [0.5, ground, 0.5], 0.0);
+        let players = [player([0.5, ground, 8.5])];
+        let mut highest = ground;
+        for _ in 0..200 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            let mob = mobs.get(id).unwrap();
+            highest = highest.max(mob.position[1]);
+            if !out.hits.is_empty() {
+                assert!((players[0].position[2] - mob.position[2]).abs() < 1.83);
+            }
+        }
+        assert!(highest > ground + 0.5, "it leapt: {highest}");
+    }
+
+    #[test]
+    fn a_spider_leaves_you_alone_in_the_light_until_hit() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Spider, [0.5, ground, 0.5], 0.0);
+        let players = [player([0.5, ground, 8.5])];
+        let mut out = MobOutput::default();
+        for _ in 0..100 {
+            fx.tick(&mut mobs, &players, 6_000, &mut out);
+        }
+        assert_eq!(mobs.list[0].target, None, "daylight");
+        let mut close = attacker(100);
+        close.position = mobs.get(id).unwrap().position;
+        let (hit, _) = mobs.player_attack(id, close, 1.0, 4.0, &fx.items);
+        assert!(hit);
+        for _ in 0..40 {
+            fx.tick(&mut mobs, &players, 6_000, &mut out);
+        }
+        assert_eq!(mobs.list[0].target, Some(1));
     }
 }
