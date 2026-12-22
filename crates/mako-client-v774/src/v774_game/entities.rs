@@ -7,10 +7,12 @@ mod dropped;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
+mod trims;
 pub(super) mod vehicles;
 mod worn_head;
 
 use crate::v774_displays::Placement;
+use crate::v774_hand::{hand_model, is_spear};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -1271,6 +1273,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
+    trims: trims::Trims,
     frame_maps: Vec<FrameMap>,
     /// The maps whose data has arrived: a frame holds a map's picture only for these (without
     /// data the real client draws the item in a plain frame).
@@ -1296,9 +1299,6 @@ impl Default for LightingState {
         Self(mako_render::Lighting::FULL)
     }
 }
-
-/// A dye overlay sits this far above its base layer, so the two never z-fight.
-const ARMOUR_OVERLAY_GROW: f32 = 0.01;
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
@@ -1486,7 +1486,7 @@ impl EntitiesV774Client {
             if !stack.is_empty()
                 && let Some(name) = world.item_name(stack.item_id)
             {
-                self.dropped.ensure(name, bake);
+                self.dropped.ensure(hand_model(name), bake);
             }
         }
         // The own model's held items (third person) need cells too.
@@ -1500,7 +1500,7 @@ impl EntitiesV774Client {
                     .filter(|stack| !stack.is_empty())
                     .and_then(|stack| world.item_name(stack.item_id))
                 {
-                    self.dropped.ensure(name, bake);
+                    self.dropped.ensure(hand_model(name), bake);
                 }
             }
         }
@@ -1514,6 +1514,54 @@ impl EntitiesV774Client {
     ) -> Option<(u32, u32)> {
         self.dropped.ensure(name, bake);
         self.dropped.icon_origin(name)
+    }
+
+    /// Bakes the trims of the armour worn near `center`, by the player and in the own
+    /// inventory; `read` returns a file of the player's jar.
+    pub fn prepare_trims(
+        &mut self,
+        world: &World,
+        center: [f64; 3],
+        range: f64,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        self.trims.next_frame();
+        let near = world.entities.iter().filter(|entity| {
+            let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
+            square(0) + square(1) + square(2) <= range * range
+        });
+        let worn = near.flat_map(|entity| {
+            ArmourPiece::ALL.into_iter().filter_map(move |piece| {
+                let stack = entity.equipment.get(&armour::equipment_slot(piece))?;
+                Some((piece, stack))
+            })
+        });
+        // Menu slots 5 to 8 are the player's helmet down to the boots.
+        let own = ArmourPiece::ALL
+            .into_iter()
+            .rev()
+            .zip(world.inventory.player_slots.iter().skip(5));
+        let trimmed = |stack: &Slot| {
+            stack
+                .added
+                .iter()
+                .any(|component| matches!(component, DataComponent::Trim(_)))
+        };
+        for (piece, stack) in worn.chain(own).filter(|(_, stack)| trimmed(stack)) {
+            if let Some(worn) = world
+                .item_name(stack.item_id)
+                .filter(|_| !stack.is_empty())
+                .and_then(|item| armour::worn(item, stack, piece))
+                && let Some(look) =
+                    trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer())
+            {
+                self.trims.ensure(look, read);
+            }
+        }
+    }
+
+    pub fn drain_trim_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.trims.drain_uploads()
     }
 
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
@@ -1566,7 +1614,7 @@ impl EntitiesV774Client {
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| {
                     let glints = crate::v774_hud::glints(stack, &world.registries);
-                    Some((world.item_name(stack.item_id)?, glints))
+                    Some((hand_model(world.item_name(stack.item_id)?), glints))
                 })
         };
         // The right arm's item, then the left's.
@@ -1579,6 +1627,7 @@ impl EntitiesV774Client {
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
             holding: items.map(|item| item.is_some()),
+            spear: items.map(|item| item.is_some_and(|(name, _)| is_spear(name))),
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
@@ -1631,9 +1680,9 @@ impl EntitiesV774Client {
             if crate::v774_hud::glints(stack, &world.registries) {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
+            // The overlay and the trim lie exactly on the armour: drawn later they win, and the
+            // glint, which tests for equal depth, covers them too.
             if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
-                place(&mut self.armour_quads);
                 mesh.push(
                     &self.armour_quads,
                     false,
@@ -1642,6 +1691,10 @@ impl EntitiesV774Client {
                     1.0,
                     false,
                 );
+            }
+            let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
+            if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+                mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
             }
         }
         for (item, (part, left)) in items
@@ -2194,6 +2247,12 @@ impl EntitiesV774Client {
                 if let Some((stack, context)) = display::item(entity)
                     && let Some(name) = world.item_name(stack.item_id)
                 {
+                    // In the four hand contexts, the model the hand shows.
+                    let name = if (1..=4).contains(&context) {
+                        hand_model(name)
+                    } else {
+                        name
+                    };
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
@@ -2424,6 +2483,7 @@ impl EntitiesV774Client {
                 .get(&hand)
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| world.item_name(stack.item_id))
+                .map(hand_model)
         };
         let hands = [held(MAIN_HAND), held(OFF_HAND)];
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
@@ -2518,6 +2578,10 @@ impl EntitiesV774Client {
                 [off_item, main_item]
             } else {
                 [main_item, off_item]
+            },
+            spear: {
+                let [main, off] = hands.map(|item| item.is_some_and(is_spear));
+                if left_main { [off, main] } else { [main, off] }
             },
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
@@ -2754,9 +2818,19 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;
                 mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
+            }
+            let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
+            if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+                mesh.push(
+                    &self.armour_quads,
+                    false,
+                    cell,
+                    ARMOUR_TEX_SIZE,
+                    brightness,
+                    false,
+                );
             }
         }
         if let Some(part) = model.part_index("head") {
@@ -2930,6 +3004,7 @@ mod tests {
                 super::super::banners::RING_SLOTS as u16,
             ),
             (offhand_item_slot(), 1),
+            (trims::trim_start(), trims::TRIM_SLOTS as u16),
         ];
         for (i, &(start, len)) in blocks.iter().enumerate() {
             for &(other, other_len) in &blocks[i + 1..] {
