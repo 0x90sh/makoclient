@@ -6087,6 +6087,8 @@ impl Game {
             } else {
                 1.0
             };
+            // The hand narrows with the world under water (real frames), not with speed.
+            gfx.renderer.set_hand_fov_scale(water);
             let fov = (self.options.fov * self.local.fov_scale() * water).to_radians();
             self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
