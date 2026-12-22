@@ -7203,7 +7203,7 @@ fn held_shape(
     for (from, to) in image
         .rgba
         .chunks_exact(row)
-        .zip(rgba.chunks_exact_mut(SIZE as usize * 4))
+        .zip(rgba.chunks_mut(SIZE as usize * 4))
     {
         to[..row].copy_from_slice(from);
     }
