@@ -10,11 +10,19 @@ The setup already exists. Full description: `docs/04-compatibility-and-performan
 - `tools/anticheat-test.ps1` / `.sh`: runs every `--bot` scenario and prints a table.
 - `tools/grim-report.ps1` / `.sh`: counts flags per check in a log range.
 
-Automated runs: the `Anticheat` workflow (`.github/workflows/anticheat.yml`) runs every scenario plus 10 extra `hit-stand` runs on the self-hosted runner `mako-runner` (LXC 110 on the Proxmox host, labels `mako` and `grim`). It runs on pull requests that touch the client, protocol, physics, world or inventory crates, nightly at 02:30 UTC, and by hand (Actions > Anticheat > Run workflow, with scenarios and the number of extra `hit-stand` runs). The result table goes to the job summary and as a comment on the PR; any flag fails the job. The runner has `MAKO_ACCEPT_EULA=1` in `/home/runner/actions-runner/.env`: the founder accepted the Minecraft EULA for this runner on 2026-11-18. The runner reads `.env` only when its service starts.
+Automated runs: the `Anticheat` workflow (`.github/workflows/anticheat.yml`) runs every scenario plus 10 extra `hit-stand` runs on the self-hosted runner `mako-runner` (LXC 110 on the Proxmox host, labels `mako` and `grim`). It runs nightly at 02:30 UTC (both versions, everything), by hand (Actions > Anticheat > Run workflow: `versions` = both, 1.8.9 or 1.21.11, plus scenarios and the number of extra `hit-stand` runs), and on pull requests only by label (see "When it runs"). The result table goes to the job summary and as a comment on the PR; any flag fails the job. The runner has `MAKO_ACCEPT_EULA=1` in `/home/runner/actions-runner/.env`: the founder accepted the Minecraft EULA for this runner on 2026-11-18. The runner reads `.env` only when its service starts.
 
 Why Paper 1.8.8: most big 1.8 PvP networks run a 1.8.8 server fork, and the 1.8.9 client joins it natively, with no ViaVersion between. A newer Paper with ViaVersion changes the packets the server sees. Use `-McVersion latest` for that second setup.
 
 Java: Paper 1.8.8 runs on Java 25 (installed here) with `java.nio` and `java.lang` opened. No Java 8 needed.
+
+### When it runs
+
+- 1.8.9 (live, real players): once before merge and every night. On a pull request, add the label `anticheat`. A push while the label is present runs it again. Adding any other label starts nothing and cancels nothing.
+- 1.21.11 (not released to everyone yet): every night and before a release. On a pull request only with the label `anticheat-1211`. When 1.21.11 is released to everyone, it gets the 1.8.9 rule.
+- Code shared by both versions counts as 1.8.9. Only `crates/mako-client-v774/src`, `crates/mako-physics-v774`, `crates/mako-world-v774` and `tools/anticheat-1211` count as 1.21.11 only. The list is in `tools/anticheat-guard.sh` and must match the `paths` of the workflow.
+- The job `grim-189-before-merge` (a few seconds, no build) fails when a pull request changes a 1.8.9 or shared path and has no passing 1.8.9 Grim run for its latest commit. It turns green by itself after the labelled run passes. Docs-only and 1.21.11-only pull requests do not get this failure. It is not a required check: merge only when it is green.
+- The quick CI (`ci.yml`) is unchanged and runs on every pull request. Pull requests from forks use only the `pull_request` event: no secrets, no PR comment, read-only token.
 
 EULA: the founder accepts the Minecraft EULA by running `grim-server` with `-AcceptEula` (or `MAKO_ACCEPT_EULA=1`). Agents must not accept it for the founder.
 
