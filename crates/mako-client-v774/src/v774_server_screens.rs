@@ -1733,7 +1733,7 @@ fn draw_dialog(
             let lw = crate::v774_chat::spans_width(ui, line);
             draw_spans(
                 ui,
-                ((cx - lw / 2.0).floor(), d.body_y[i] + row as f32 * LINE),
+                (cx - (lw / 2.0).floor(), d.body_y[i] + row as f32 * LINE),
                 line,
                 1.0,
                 true,
