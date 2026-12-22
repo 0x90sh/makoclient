@@ -6385,7 +6385,7 @@ impl Game {
         self.pack_effects(effects);
     }
 
-    fn show_download(&mut self, note: DownloadNote) {
+    fn show_download(&mut self, (note, over): (DownloadNote, bool)) {
         let text = |key: &str, english: &str, values: [String; 2]| {
             let mut text = self
                 .assets
@@ -6407,6 +6407,7 @@ impl Game {
             )
         };
         let (title, message) = match note {
+            DownloadNote::Title { index, count } => (title(index, count), None),
             DownloadNote::Percent {
                 index,
                 count,
@@ -6424,7 +6425,7 @@ impl Game {
                 count,
                 bytes,
             } => {
-                let size = format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
+                let size = size_text(bytes);
                 let message = text(
                     "download.pack.progress.bytes",
                     "Progress: %s (total size unknown)",
@@ -6438,7 +6439,7 @@ impl Game {
                 (text("download.pack.failed", english, values), None)
             }
         };
-        self.advancements.toasts.download(title, message);
+        self.advancements.toasts.download(title, message, over);
     }
 
     /// Steps of the server pack flow that finished off the main thread.
@@ -9134,6 +9135,17 @@ fn spectate_request(op_level: i8, mode: i8, before: i8) -> Option<(i32, i8)> {
     } else {
         (i32::from(GAME_MODE_SPECTATOR), mode)
     })
+}
+
+/// A download's size as the real toast writes it: units of 1024, `KB` below one `MB` (run
+/// 51050072890, `toast_nolength`: "366.5 KB", "916.2 KB", "1.3 MB").
+fn size_text(bytes: u64) -> String {
+    const MEGA: u64 = 1024 * 1024;
+    if bytes < MEGA {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / MEGA as f64)
+    }
 }
 
 #[cfg(test)]

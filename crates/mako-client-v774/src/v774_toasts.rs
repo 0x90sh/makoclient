@@ -31,9 +31,9 @@ const MAX_RECIPES: usize = 256;
 const NOTICE_W: f32 = 230.0;
 const NOTICE_WRAP: f32 = 200.0;
 const NOTICE_SHOWN_MS: f32 = 10_000.0;
-/// A download toast is as wide as its longer line, at least 160, plus 30 (measured on real frames,
-/// scenarios `1.21.11-pack-toast`).
-const DOWNLOAD_TEXT_MIN: f32 = 160.0;
+/// A download toast is as wide as its longer line plus 30 (real frames, run 50994930648: 190 and
+/// 217), and never narrower than the sprite (160 under the short Chinese title, run 51052406522).
+const DOWNLOAD_PAD: f32 = 30.0;
 const NOTICE_SOURCE: (f32, f32) = (160.0, 64.0);
 /// Left, top, right, bottom.
 const NOTICE_BORDER: [f32; 4] = [17.0, 30.0, 4.0, 4.0];
@@ -68,11 +68,12 @@ enum Kind {
         /// The message's lines, wrapped on the first draw.
         lines: Vec<Vec<FlatSpan>>,
     },
-    /// The server pack download; no message once it failed.
+    /// The server pack download; no message without progress to report, or once it failed.
     Download {
         title: String,
         message: Option<String>,
         updated: bool,
+        over: bool,
     },
 }
 
@@ -192,9 +193,9 @@ impl Toasts {
         });
     }
 
-    /// The server pack download toast: a later call changes the one on screen and starts its
-    /// time again.
-    pub fn download(&mut self, title: String, message: Option<String>) {
+    /// The server pack download toast: a later call changes the one on screen. It stays until
+    /// the download is `over` and it has had its time.
+    pub fn download(&mut self, title: String, message: Option<String>, over: bool) {
         let open = self
             .shown
             .iter_mut()
@@ -205,6 +206,7 @@ impl Toasts {
             title,
             message,
             updated: true,
+            over,
         };
         match open {
             Some(kind) => *kind = new,
@@ -283,11 +285,15 @@ impl Toasts {
         self.shown.retain_mut(|shown| {
             let age = now.saturating_duration_since(shown.start);
             let seen = age.saturating_sub(SLIDE);
+            // New content starts a recipe toast's time again; a download's only brings it back.
+            let is_download = matches!(shown.kind, Kind::Download { .. });
             if let Kind::Recipes { added: again, .. } | Kind::Download { updated: again, .. } =
                 &mut shown.kind
                 && std::mem::take(again)
             {
-                shown.refreshed = seen;
+                if !is_download {
+                    shown.refreshed = seen;
+                }
                 if let Some(out) = shown.out.take() {
                     // It comes back from where it is.
                     let visible = slid_out(now.saturating_duration_since(out));
@@ -300,8 +306,11 @@ impl Toasts {
                 _ => SHOWN_MS,
             };
             let stay = Duration::from_secs_f32(ms * time / 1000.0);
+            // Real frames, run 51050072890: an 8 s download keeps its toast and it leaves as
+            // soon as that is done; a cached pack's stays 5 s.
+            let downloading = matches!(shown.kind, Kind::Download { over: false, .. });
             match shown.out {
-                None if age >= SLIDE && seen >= shown.refreshed + stay => {
+                None if age >= SLIDE && seen >= shown.refreshed + stay && !downloading => {
                     shown.out = Some(now);
                     sounds.leaves = true;
                 }
@@ -507,11 +516,11 @@ fn draw_download(
     message: Option<&str>,
 ) {
     let width_of = |ui: &mut Ui, text: &str| ui.text_width(text, TEXT_SIZE, Weight::Regular);
-    let mut width = DOWNLOAD_TEXT_MIN.max(width_of(ui, title));
+    let mut width = width_of(ui, title);
     if let Some(message) = message {
         width = width.max(width_of(ui, message));
     }
-    let width = width.ceil() + 30.0;
+    let width = (width.ceil() + DOWNLOAD_PAD).max(WIDTH);
     let x = screen_w - width * visible;
     draw_system_box(ui, (x, y), (width, HEIGHT), textures);
     let title_y = if message.is_some() { 7.0 } else { 12.0 };
@@ -659,5 +668,23 @@ mod tests {
             assert!((got - gone).abs() < 0.06, "{ms} ms: {got} vs {gone}");
         }
         assert!((slid_in(SLIDE / 2) - 0.25).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_download_toast_waits_for_its_download_and_then_five_seconds() {
+        let start = Instant::now();
+        let at = |seconds: f32| start + Duration::from_secs_f32(seconds);
+        let mut toasts = Toasts::default();
+        toasts.download("t".into(), None, false);
+        toasts.update(at(0.0), 1.0);
+        assert!(!toasts.update(at(8.0), 1.0).leaves);
+        toasts.download("t".into(), None, true);
+        assert!(toasts.update(at(8.1), 1.0).leaves);
+
+        let mut cached = Toasts::default();
+        cached.download("t".into(), None, true);
+        cached.update(at(0.0), 1.0);
+        assert!(!cached.update(at(5.4), 1.0).leaves);
+        assert!(cached.update(at(5.7), 1.0).leaves);
     }
 }

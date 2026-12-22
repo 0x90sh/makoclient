@@ -63,6 +63,11 @@ pub struct PackEffects {
 /// What the download toast says now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownloadNote {
+    /// No answer from a server: not yet, or none was needed (the pack was cached).
+    Title {
+        index: usize,
+        count: usize,
+    },
     Percent {
         index: usize,
         count: usize,
@@ -88,7 +93,9 @@ struct Batch {
     done: Arc<AtomicU64>,
     /// Zero while unknown.
     total: Arc<AtomicU64>,
-    shown: Option<DownloadNote>,
+    /// The server answered the latest download.
+    answered: Arc<AtomicBool>,
+    shown: Option<(DownloadNote, bool)>,
     /// The note the batch ended with, until it is taken.
     last: Option<DownloadNote>,
 }
@@ -99,9 +106,17 @@ impl Batch {
             return None;
         }
         let (index, count) = (self.started, self.started + waiting - 1);
+        Some(self.progress(index, count))
+    }
+
+    /// What the latest download has to say.
+    fn progress(&self, index: usize, count: usize) -> DownloadNote {
+        if !self.answered.load(Ordering::Relaxed) {
+            return DownloadNote::Title { index, count };
+        }
         let done = self.done.load(Ordering::Relaxed);
-        Some(match self.total.load(Ordering::Relaxed) {
-            0 if done > 0 => DownloadNote::Bytes {
+        match self.total.load(Ordering::Relaxed) {
+            0 => DownloadNote::Bytes {
                 index,
                 count,
                 bytes: done,
@@ -109,13 +124,9 @@ impl Batch {
             total => DownloadNote::Percent {
                 index,
                 count,
-                percent: done
-                    .saturating_mul(100)
-                    .checked_div(total)
-                    .unwrap_or(0)
-                    .min(100),
+                percent: (done.saturating_mul(100) / total).min(100),
             },
-        })
+        }
     }
 
     fn end(&mut self) {
@@ -129,18 +140,18 @@ impl Batch {
                 count,
             }
         } else {
-            DownloadNote::Percent {
-                index: count,
-                count,
-                percent: 100,
-            }
+            self.progress(count, count)
         });
         self.started = 0;
         self.failed = 0;
     }
 
-    fn note(&mut self, waiting: usize) -> Option<DownloadNote> {
-        let now = self.last.take().or_else(|| self.running(waiting))?;
+    /// The toast's text when it changed, and whether the batch is over.
+    fn note(&mut self, waiting: usize) -> Option<(DownloadNote, bool)> {
+        let now = match self.last.take() {
+            Some(last) => (last, true),
+            None => (self.running(waiting)?, false),
+        };
         (self.shown.replace(now) != Some(now)).then_some(now)
     }
 }
@@ -208,7 +219,7 @@ impl PlayPacks {
     }
 
     /// What the download toast should say, when that changed.
-    pub fn download_note(&mut self) -> Option<DownloadNote> {
+    pub fn download_note(&mut self) -> Option<(DownloadNote, bool)> {
         self.batch.note(self.flow.downloading())
     }
 
@@ -234,7 +245,9 @@ impl PlayPacks {
                     self.batch.started += 1;
                     self.batch.done = Arc::new(AtomicU64::new(0));
                     self.batch.total = Arc::new(AtomicU64::new(0));
+                    self.batch.answered = Arc::new(AtomicBool::new(false));
                     let (done, total) = (self.batch.done.clone(), self.batch.total.clone());
+                    let answered = self.batch.answered.clone();
                     let failed = self.sender.clone();
                     let uuid = offer.uuid;
                     let spawned = std::thread::Builder::new()
@@ -243,6 +256,7 @@ impl PlayPacks {
                             let result = fetch(&offer, &cancelled, &|got, length| {
                                 done.store(got, Ordering::Relaxed);
                                 total.store(length.unwrap_or(0), Ordering::Relaxed);
+                                answered.store(true, Ordering::Relaxed);
                             });
                             let _ = sender.send((offer.uuid, result));
                         });
@@ -456,39 +470,41 @@ mod tests {
         let mut batch = Batch::default();
         assert_eq!(batch.note(0), None);
         batch.started = 1;
-        let percent = |index, count, percent| {
-            Some(DownloadNote::Percent {
-                index,
-                count,
-                percent,
-            })
+        let title = |index, count| DownloadNote::Title { index, count };
+        let percent = |index, count, percent| DownloadNote::Percent {
+            index,
+            count,
+            percent,
         };
-        assert_eq!(batch.note(2), percent(1, 2, 0));
+        assert_eq!(batch.note(2), Some((title(1, 2), false)));
         assert_eq!(batch.note(2), None);
+        batch.answered.store(true, Ordering::Relaxed);
         batch.total.store(200, Ordering::Relaxed);
         batch.done.store(50, Ordering::Relaxed);
-        assert_eq!(batch.note(2), percent(1, 2, 25));
+        assert_eq!(batch.note(2), Some((percent(1, 2, 25), false)));
         batch.started = 2;
         batch.total.store(0, Ordering::Relaxed);
-        assert_eq!(
-            batch.note(1),
-            Some(DownloadNote::Bytes {
-                index: 2,
-                count: 2,
-                bytes: 50
-            })
-        );
+        let bytes = DownloadNote::Bytes {
+            index: 2,
+            count: 2,
+            bytes: 50,
+        };
+        assert_eq!(batch.note(1), Some((bytes, false)));
+        // The same text once more, now final.
         batch.end();
-        assert_eq!(batch.note(0), percent(2, 2, 100));
+        assert_eq!(batch.note(0), Some((bytes, true)));
+        // A cached pack: nothing to report from start to end.
+        batch.answered.store(false, Ordering::Relaxed);
+        batch.started = 1;
+        batch.end();
+        assert_eq!(batch.note(0), Some((title(1, 1), true)));
         batch.started = 1;
         batch.failed = 1;
         batch.end();
-        assert_eq!(
-            batch.note(0),
-            Some(DownloadNote::Failed {
-                failed: 1,
-                count: 1
-            })
-        );
+        let failed = DownloadNote::Failed {
+            failed: 1,
+            count: 1,
+        };
+        assert_eq!(batch.note(0), Some((failed, true)));
     }
 }
