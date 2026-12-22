@@ -1048,6 +1048,9 @@ impl Shots {
                 ))
             })
             .collect();
+        // Models are picked by position: pick them as at the oracle's height.
+        mako_render::v774::models::PICK_Y_OFFSET
+            .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
         Ok(Self {
             hold_loading: false,
             hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),

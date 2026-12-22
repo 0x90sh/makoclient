@@ -67,7 +67,19 @@ fn offset_range(short_name: &str) -> Option<(f32, f32)> {
     })
 }
 
-/// The shift of a plant and its outline inside the cell at `x`, `z`; zero for other blocks.
+/// The shift of the outline of a block: that of its model, except for the grasses, roots and
+/// tall plants, whose outline stays in the middle of the cell.
+pub fn outline_offset(short_name: &str, x: i32, z: i32) -> [f64; 3] {
+    match short_name {
+        "short_grass" | "fern" | "short_dry_grass" | "tall_dry_grass" | "small_dripleaf"
+        | "tall_seagrass" | "sunflower" | "lilac" | "rose_bush" | "peony" | "tall_grass"
+        | "large_fern" | "pitcher_plant" | "warped_roots" | "nether_sprouts" | "crimson_roots"
+        | "hanging_roots" => [0.0; 3],
+        _ => block_offset(short_name, x, z),
+    }
+}
+
+/// The shift of a plant's model inside the cell at `x`, `z`; zero for other blocks.
 /// Every height of a column shifts the same way.
 pub fn block_offset(short_name: &str, x: i32, z: i32) -> [f64; 3] {
     let Some((sideways, down)) = offset_range(short_name) else {

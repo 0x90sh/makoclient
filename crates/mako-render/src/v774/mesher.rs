@@ -526,6 +526,16 @@ impl MesherV774 {
                     let Some(primary) = models.model(state) else {
                         continue;
                     };
+                    // A block with no face to show needs no model picked for it.
+                    if primary.enclosed
+                        && FACE_OFFSETS.iter().all(|&offset| {
+                            models
+                                .model(cells.padded[i.wrapping_add_signed(offset)])
+                                .is_some_and(|neighbour| neighbour.occludes)
+                        })
+                    {
+                        continue;
+                    }
                     let at = [
                         pos.x * 16 + x as i32,
                         pos.y * 16 + y as i32,
@@ -1333,5 +1343,107 @@ mod tests {
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
         assert_eq!(mesh.counts[PASS_OPAQUE], 10 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 0);
+    }
+
+    /// Timing only: `cargo test -p mako-render --release mesh_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing"]
+    fn mesh_speed() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:dirt": {"states": [{"id": 2, "default": true}]},
+            "minecraft:grass_block": {"states": [{"id": 3, "default": true}]},
+            "minecraft:short_grass": {"states": [{"id": 4, "default": true}]},
+            "minecraft:poppy": {"states": [{"id": 5, "default": true}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let mut files = sample_assets();
+        for name in ["stone", "dirt", "grass_block"] {
+            let model = format!(r#"{{"model": "minecraft:block/{name}""#);
+            files.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                format!(
+                    r#"{{"variants": {{"": [{model}}}, {model}, "y": 90}}, {model}, "y": 180}}, {model}, "y": 270}}]}}}}"#
+                )
+                .into_bytes(),
+            );
+            files.insert(
+                format!("assets/minecraft/models/block/{name}.json"),
+                format!(
+                    r#"{{"parent": "minecraft:block/cube_all", "textures": {{"all": "minecraft:block/{name}"}}}}"#
+                )
+                .into_bytes(),
+            );
+        }
+        let cross = r##"{"textures": {"particle": "#cross"}, "elements": [
+            {"from": [1, 0, 8], "to": [15, 16, 8], "faces": {"north": {"texture": "#cross"}, "south": {"texture": "#cross"}}},
+            {"from": [8, 0, 1], "to": [8, 16, 15], "faces": {"west": {"texture": "#cross"}, "east": {"texture": "#cross"}}}]}"##;
+        files.insert(
+            "assets/minecraft/models/block/cross.json".into(),
+            cross.into(),
+        );
+        for name in ["short_grass", "poppy"] {
+            files.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                format!(r#"{{"variants": {{"": {{"model": "minecraft:block/{name}"}}}}}}"#)
+                    .into_bytes(),
+            );
+            files.insert(
+                format!("assets/minecraft/models/block/{name}.json"),
+                format!(
+                    r#"{{"parent": "minecraft:block/cross", "textures": {{"cross": "minecraft:block/{name}"}}}}"#
+                )
+                .into_bytes(),
+            );
+        }
+        let models = ModelSetV774::build(&reg, &mut |p| files.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                world.load_chunk(&empty_chunk(cx, cz, 15, 0)).unwrap();
+            }
+        }
+        // Solid stone under a grass plain with flowers: sections -4 and -3.
+        for x in -16..32 {
+            for z in -16..32 {
+                for y in -64..-48 {
+                    assert!(world.set_block(x, y, z, 1));
+                }
+                for y in -48..-44 {
+                    assert!(world.set_block(x, y, z, 2));
+                }
+                assert!(world.set_block(x, -44, z, 3));
+                let plant = match (x * 7 + z * 13).rem_euclid(9) {
+                    0 | 1 => 4,
+                    2 => 5,
+                    _ => 0,
+                };
+                assert!(world.set_block(x, -43, z, plant));
+            }
+        }
+        let mut mesher = MesherV774::with_settings(TerrainSettings::default());
+        for (label, section) in [("stone", -4), ("grass plain", -3)] {
+            let pos = SectionPos {
+                x: 0,
+                y: section,
+                z: 0,
+            };
+            let rounds: Vec<f64> = (0..7)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    for _ in 0..3000 {
+                        std::hint::black_box(mesher.mesh_section(&world, &reg, &models, pos));
+                    }
+                    start.elapsed().as_secs_f64() * 1e6 / 3000.0
+                })
+                .collect();
+            let mut sorted = rounds.clone();
+            sorted.sort_by(f64::total_cmp);
+            println!(
+                "mesh {label}: median {:.2} us, rounds {rounds:.2?}",
+                sorted[3]
+            );
+        }
     }
 }
