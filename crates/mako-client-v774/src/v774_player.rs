@@ -1644,6 +1644,11 @@ impl LocalPlayer {
         self.xp_level
     }
 
+    /// Whether the first-person hand is drawn: a spectator has none.
+    pub fn has_hand(&self) -> bool {
+        self.game_mode != GAME_MODE_SPECTATOR
+    }
+
     pub fn game_mode(&self) -> i8 {
         self.game_mode
     }
@@ -5271,6 +5276,14 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+
+    #[test]
+    fn a_spectator_has_no_hand() {
+        let mut local = LocalPlayer::new();
+        assert!(local.has_hand());
+        local.game_mode = GAME_MODE_SPECTATOR;
+        assert!(!local.has_hand());
     }
 
     #[test]

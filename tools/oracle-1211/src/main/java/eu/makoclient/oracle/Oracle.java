@@ -1252,6 +1252,40 @@ public final class Oracle {
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
+			if (event.levelEvent != null) {
+				Scenario.LevelEventSpec spec = event.levelEvent;
+				server.execute(() -> {
+					var pos = new net.minecraft.core.BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]);
+					if (spec.global) {
+						server.overworld().globalLevelEvent(spec.type, pos, spec.data);
+					} else {
+						server.overworld().levelEvent(null, spec.type, pos, spec.data);
+					}
+				});
+			}
+			if (event.sendParticles != null) {
+				Scenario.ParticleSpec spec = event.sendParticles;
+				server.execute(() -> {
+					var type = (net.minecraft.core.particles.SimpleParticleType) BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(spec.type));
+					server.overworld().sendParticles(type, spec.force, spec.always, spec.pos[0], spec.pos[1], spec.pos[2],
+							spec.count, spec.spread[0], spec.spread[1], spec.spread[2], spec.speed);
+				});
+			}
+			if (event.entityEvent != null) {
+				Scenario.EntityEventSpec spec = event.entityEvent;
+				server.execute(() -> {
+					var level = server.overworld();
+					if (spec.tag == null) {
+						level.broadcastEntityEvent(server.getPlayerList().getPlayers().get(0), (byte) spec.status);
+						return;
+					}
+					for (var entity : level.getAllEntities()) {
+						if (entity.getTags().contains(spec.tag)) {
+							level.broadcastEntityEvent(entity, (byte) spec.status);
+						}
+					}
+				});
+			}
 			if (event.awardStats != null) {
 				List<Scenario.StatAward> awards = event.awardStats;
 				server.execute(() -> awardStats(server, awards));
@@ -3230,6 +3264,7 @@ public final class Oracle {
 			case "language" -> new String[] {"net.minecraft.client.gui.screens.options.LanguageSelectScreen"};
 			case "controls" -> new String[] {"net.minecraft.client.gui.screens.options.controls.ControlsScreen"};
 			case "keybinds" -> new String[] {"net.minecraft.client.gui.screens.options.controls.KeyBindsScreen"};
+			case "worlds" -> new String[] {"net.minecraft.client.gui.screens.worldselection.SelectWorldScreen"};
 			default -> throw new IllegalStateException("unknown screen " + which);
 		};
 		try {
@@ -3238,6 +3273,7 @@ public final class Oracle {
 				new Object[] {null, mc.options, mc.getLanguageManager()},
 				new Object[] {null, mc.options},
 				new Object[] {true},
+				new Object[] {null},
 			};
 			for (Object candidate : candidates) {
 				Object[] args = (Object[]) candidate;
@@ -3261,6 +3297,29 @@ public final class Oracle {
 			throw new IllegalStateException("no usable constructor on " + names[0]);
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot open " + which, e);
+		}
+	}
+
+	/** Copies this world's level.dat into one folder per fixture, under the fixture's name and dates. */
+	private void writeWorlds(Minecraft mc, List<Scenario.WorldFixture> worlds) {
+		java.nio.file.Path saves = mc.gameDirectory.toPath().resolve("saves");
+		try {
+			net.minecraft.nbt.CompoundTag own = net.minecraft.nbt.NbtIo.readCompressed(
+				saves.resolve(WORLD).resolve("level.dat"), net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+			for (Scenario.WorldFixture world : worlds) {
+				net.minecraft.nbt.CompoundTag tag = own.copy();
+				net.minecraft.nbt.CompoundTag data = tag.getCompoundOrEmpty("Data");
+				data.putString("LevelName", world.name);
+				data.putLong("LastPlayed", world.played);
+				data.putInt("GameType", world.mode);
+				data.putBoolean("hardcore", world.hardcore);
+				data.putBoolean("allowCommands", world.cheats);
+				java.nio.file.Path folder = saves.resolve(world.folder);
+				java.nio.file.Files.createDirectories(folder);
+				net.minecraft.nbt.NbtIo.writeCompressed(tag, folder.resolve("level.dat"));
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("cannot write the world fixtures", e);
 		}
 	}
 
@@ -3302,6 +3361,9 @@ public final class Oracle {
 			return;
 		}
 		if (action.open != null) {
+			if (action.worlds != null) {
+				writeWorlds(mc, action.worlds);
+			}
 			openOptionsScreen(mc, action.open);
 			return;
 		}
@@ -3559,7 +3621,12 @@ public final class Oracle {
 						}
 						if (type == int.class || type == float.class || type == double.class || type == boolean.class
 								|| type == long.class) {
-							entry.putIfAbsent(field.getName(), field.get(particle));
+							Object value = field.get(particle);
+							// Gson refuses NaN and the infinities, which some particles hold.
+							if (!(value instanceof Double d && !Double.isFinite(d))
+									&& !(value instanceof Float f && !Float.isFinite(f))) {
+								entry.putIfAbsent(field.getName(), value);
+							}
 						} else if (type.getSimpleName().equals("TextureAtlasSprite") && field.get(particle) != null) {
 							Object sprite = field.get(particle);
 							Object contents = sprite.getClass().getMethod("contents").invoke(sprite);

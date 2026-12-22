@@ -243,10 +243,41 @@ final class Scenario {
 		int duration = 1000000;
 	}
 
+	/** A level event (World Event packet) the integrated server sends to everyone near `pos`. */
+	static final class LevelEventSpec {
+		int type;
+		int[] pos;
+		int data;
+		boolean global;
+	}
+
+	/** Particles the integrated server sends (the Level Particles packet), with both of its flags. */
+	static final class ParticleSpec {
+		String type;
+		double[] pos;
+		double[] spread = new double[3];
+		double speed;
+		int count = 1;
+		boolean force;
+		boolean always;
+	}
+
+	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
+	static final class EntityEventSpec {
+		String tag;
+		int status;
+	}
+
 	static final class Event {
 		/** The integrated server puts the item's cooldown group on cooldown. */
 		Cooldown cooldown;
 		int tick;
+		@SerializedName("send_particles")
+		ParticleSpec sendParticles;
+		@SerializedName("entity_event")
+		EntityEventSpec entityEvent;
+		@SerializedName("level_event")
+		LevelEventSpec levelEvent;
 		@SerializedName("held_slot")
 		Integer heldSlot;
 		Effect effect;
@@ -384,8 +415,19 @@ final class Scenario {
 		int[] pos;
 	}
 
+	/** A saved world written into `saves` before the world list opens. */
+	static final class WorldFixture {
+		String folder;
+		String name;
+		long played;
+		int mode;
+		boolean hardcore;
+		boolean cheats;
+	}
+
 	static final class Ui {
 		String open;
+		List<WorldFixture> worlds;
 		String close;
 		String mouse;
 		Integer slot;
