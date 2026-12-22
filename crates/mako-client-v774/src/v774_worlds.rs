@@ -617,7 +617,7 @@ impl WorldScreen {
     fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, textures: &ContainerTextures) {
         let (w, h) = ui.size();
         let centre = (w / 2.0).floor();
-        crate::v774_options::draw_list_chrome(ui, w, 24.0, h - 35.0);
+        crate::v774_options::draw_separators(ui, w, 24.0, h - 35.0);
         for (index, (tab, key, fallback)) in TABS.into_iter().enumerate() {
             let rect = tab_rect(w, index);
             let selected = tab == draft.tab;
@@ -708,6 +708,7 @@ impl WorldScreen {
             bold: false,
             marks: 0,
         };
+        // Real tooltips (runs 50960239749, 50995912492) keep a 170 wide line and never one of 178.
         let lines = wrap_spans(ui, &[span], 170.0);
         let at = (cursor.0, rect.y + rect.h + 16.0);
         crate::v774_chat::draw_tooltip(ui, &lines, at);
@@ -953,8 +954,9 @@ impl Draft {
     }
 }
 
-/// An empty seed is random, a number is itself and any other text its Java string hash, so a
-/// seed typed here makes the same world number as in the real game.
+/// An empty seed is random, a number is itself and any other text is turned into a number with
+/// Java's `String.hashCode` (Minecraft Wiki, "World seed"; it also says spaces around a seed are
+/// trimmed), so a seed typed here makes the same world number as in the real game.
 fn seed_of(text: &str) -> i64 {
     let text = text.trim();
     if text.is_empty() {
