@@ -60,9 +60,12 @@ const COMMAND_START_FALL_FLYING: i32 = 6;
 /// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
 const EQUIPMENT_SADDLE: u8 = 7;
 // Entity data indices of the player's own entity (Entity, then Player).
+const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
+const METADATA_SLEEPING_POS: u8 = 14;
+const METADATA_SCORE: u8 = 18;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
 /// Living entity flags; bit 0 is "hand active" (an item in use).
 const METADATA_LIVING_FLAGS: u8 = 8;
@@ -476,6 +479,9 @@ pub struct LocalPlayer {
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
     on_fire: bool,
+    /// The bed the player lies in.
+    bed: Option<[i32; 3]>,
+    score: i32,
     view_bob: ViewBob,
     hand_motion: HandMotion,
     /// Paddling a boat this tick: both hands lowered.
@@ -1048,6 +1054,8 @@ impl LocalPlayer {
             riding: None,
             entity_names: Vec::new(),
             on_fire: false,
+            bed: None,
+            score: 0,
             view_bob: ViewBob::default(),
             hand_motion: HandMotion::default(),
             hands_busy: false,
@@ -1326,6 +1334,33 @@ impl LocalPlayer {
 
     pub fn flying(&self) -> bool {
         self.player.abilities.flying
+    }
+
+    pub fn sleeping(&self) -> bool {
+        self.bed.is_some()
+    }
+
+    pub fn score(&self) -> i32 {
+        self.score
+    }
+
+    /// The command that gets a sleeping player up.
+    pub fn leave_bed(&self) -> Option<Outgoing> {
+        self.bed.map(|_| {
+            Outgoing::PlayerCommand(PlayerCommand {
+                entity_id: self.entity_id,
+                action: COMMAND_LEAVE_BED,
+                jump_boost: 0,
+            })
+        })
+    }
+
+    fn lie_down(&mut self, bed: Option<[i32; 3]>) {
+        self.bed = bed;
+        match bed {
+            Some(bed) => self.player.lie_down(bed),
+            None => self.player.get_up(),
+        }
     }
 
     pub fn apply_position(&mut self, sync: &SyncPosition, out: &mut Vec<Outgoing>) {
@@ -1657,6 +1692,10 @@ impl LocalPlayer {
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
+                (METADATA_SCORE, EntityDataValue::Int(score)) => self.score = *score,
+                (METADATA_SLEEPING_POS, EntityDataValue::OptionalBlockPos(bed)) => {
+                    self.lie_down(bed.map(|bed| [bed.x, bed.y, bed.z]));
+                }
                 (METADATA_FROZEN_TICKS, EntityDataValue::Int(ticks)) => {
                     self.player.set_ticks_frozen(*ticks)
                 }
@@ -2887,6 +2926,12 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        // In bed the physics go on, without the keys.
+        let input = if self.bed.is_some() {
+            Input::default()
+        } else {
+            input
+        };
         let tick = self
             .player
             .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
