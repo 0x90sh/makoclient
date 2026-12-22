@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3};
 use serde::Deserialize;
 
-use crate::player_model::{ARMOUR_OVERLAY_GROW, PartKind, SkinBox, armour_boxes, box_faces};
+use crate::player_model::{PartKind, SkinBox, box_faces};
 
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
 pub const MAX_BONES: usize = 64;
@@ -28,11 +28,6 @@ const MAX_ANGLE: f32 = 720.0;
 const NECK: f32 = 24.0;
 const UV_SLACK: f32 = 0.001;
 const FACES: usize = 6;
-const HELMET_SLOT: usize = 3;
-const FIT_MARGIN: f32 = 0.1;
-const FIT_LIMIT: f32 = 1.5;
-const FLAT: f32 = 1e-3;
-const FIT_PASSES: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Attach {
@@ -120,7 +115,6 @@ pub struct CosmeticModel {
     parts: u8,
     bounds: (Vec3, Vec3),
     texture: (u32, u32),
-    helmet_fit: f32,
 }
 
 #[derive(Deserialize)]
@@ -328,18 +322,12 @@ impl CosmeticModel {
                 high = high.max(corner);
             }
         }
-        let helmet_fit = if attach == Attach::Head {
-            fit_over_helmet(&quads)
-        } else {
-            1.0
-        };
         Ok(Self {
             attach,
             quads: quads.into_boxed_slice(),
             parts,
             bounds: (low, high),
             texture,
-            helmet_fit,
         })
     }
 
@@ -363,75 +351,6 @@ impl CosmeticModel {
     pub fn texture_size(&self) -> (u32, u32) {
         self.texture
     }
-
-    /// How much a head cosmetic grows about `helmet_centre` to stand clear of the helmet: 1 when it already does.
-    pub fn helmet_fit(&self) -> f32 {
-        self.helmet_fit
-    }
-}
-
-/// The middle of the head box in pixels of the player's body space, which a helmet and a hat over it grow from.
-pub fn helmet_centre() -> Vec3 {
-    let head = &armour_boxes(HELMET_SLOT)[0];
-    head.origin + head.size * 0.5
-}
-
-fn helmet_reach() -> f32 {
-    let head = &armour_boxes(HELMET_SLOT)[0];
-    head.size.max_element() * 0.5 + head.inflate + ARMOUR_OVERLAY_GROW
-}
-
-fn faces_out(quad: &ModelQuad, centre: Vec3) -> bool {
-    let middle = quad.corners.iter().copied().sum::<Vec3>() / 4.0;
-    quad.normal.dot(middle - centre) > 0.0
-}
-
-/// The least growth about the head centre that keeps every outward face off the helmet, the overlay of a dyed helmet
-/// included: no face lies inside the helmet's box, and none lies flat against one of its sides. The helmet is a cube
-/// about the head centre, so a face is inside it while its farthest corner is within the reach of the box.
-fn fit_over_helmet(quads: &[ModelQuad]) -> f32 {
-    let centre = helmet_centre();
-    let reach = helmet_reach();
-    let mut grow = 1.0f32;
-    for quad in quads.iter().filter(|quad| faces_out(quad, centre)) {
-        let far = quad
-            .corners
-            .iter()
-            .map(|corner| (*corner - centre).abs().max_element())
-            .fold(0.0, f32::max);
-        if far > 0.0 {
-            grow = grow.max((reach + FIT_MARGIN) / far);
-        }
-    }
-    for _ in 0..FIT_PASSES {
-        let mut moved = false;
-        for quad in quads.iter().filter(|quad| faces_out(quad, centre)) {
-            for axis in 0..3 {
-                let along = quad.corners.map(|corner| (corner - centre)[axis]);
-                let level = along[0];
-                let flat = along.iter().all(|at| (at - level).abs() < FLAT);
-                let distance = level.abs();
-                let over_the_side = (0..3).filter(|other| *other != axis).all(|other| {
-                    let spread = quad.corners.map(|corner| (corner - centre)[other]);
-                    let low = spread.into_iter().fold(f32::MAX, f32::min);
-                    let high = spread.into_iter().fold(f32::MIN, f32::max);
-                    low < reach && high > -reach
-                });
-                if flat
-                    && over_the_side
-                    && distance > FLAT
-                    && (grow * distance - reach).abs() < FIT_MARGIN * 0.5
-                {
-                    grow = (reach + FIT_MARGIN) / distance;
-                    moved = true;
-                }
-            }
-        }
-        if !moved {
-            break;
-        }
-    }
-    grow.min(FIT_LIMIT)
 }
 
 fn bone_matrices(bones: &[Bone]) -> Result<Vec<Mat4>, ModelError> {
@@ -813,114 +732,6 @@ mod tests {
                 (-8.0..=-4.0).contains(&front),
                 "{name} at the front: {front}"
             );
-        }
-    }
-
-    fn outer_quads(model: &CosmeticModel) -> impl Iterator<Item = &ModelQuad> {
-        let centre = helmet_centre();
-        model.quads().iter().filter(move |quad| {
-            let middle = quad.corners.iter().copied().sum::<Vec3>() / 4.0;
-            quad.normal.dot(middle - centre) > 0.0
-        })
-    }
-
-    fn grown(quad: &ModelQuad, fit: f32) -> [Vec3; 4] {
-        let centre = helmet_centre();
-        quad.corners.map(|corner| centre + (corner - centre) * fit)
-    }
-
-    fn helmet_half() -> f32 {
-        4.0 + crate::player_model::ARMOUR_OUTER + ARMOUR_OVERLAY_GROW
-    }
-
-    #[test]
-    fn a_hat_that_sinks_into_the_helmet_grows_until_its_outer_faces_clear_it() {
-        let text = geometry(
-            32,
-            &bone(
-                "hat",
-                None,
-                "",
-                r#"{"origin":[-4,28,-4],"size":[8,2,8],"uv":[0,0],"inflate":0.5}"#,
-            ),
-        );
-        let model = parse(&text, Attach::Head).unwrap();
-        let fit = model.helmet_fit();
-        assert!(fit > 1.0, "{fit}");
-        let wall = outer_quads(&model)
-            .map(|quad| grown(quad, fit))
-            .map(|corners| {
-                corners
-                    .iter()
-                    .map(|at| (*at - helmet_centre()).abs().max_element())
-                    .fold(0.0, f32::max)
-            })
-            .fold(f32::MAX, f32::min);
-        assert!(wall >= helmet_half() + 0.09, "{wall}");
-        let high = parse(
-            &geometry(
-                32,
-                &bone(
-                    "hat",
-                    None,
-                    "",
-                    r#"{"origin":[-4,40,-4],"size":[8,2,8],"uv":[0,0]}"#,
-                ),
-            ),
-            Attach::Head,
-        )
-        .unwrap();
-        assert_eq!(high.helmet_fit(), 1.0);
-        let body = parse(&text, Attach::Body).unwrap();
-        assert_eq!(body.helmet_fit(), 1.0);
-    }
-
-    #[test]
-    fn every_shipped_hat_clears_the_helmet_and_its_overlay_after_the_fit() {
-        let hats = shipped!(
-            "hat_shark_beanie" => (64, 64),
-            "hat_gold_crown" => (64, 64),
-            "hat_top_hat" => (64, 64),
-            "hat_halo" => (64, 64),
-            "hat_tricorn" => (64, 64),
-            "hat_winter" => (64, 64),
-        );
-        let centre = helmet_centre();
-        let half = helmet_half();
-        for (name, bytes, size) in hats {
-            let model = CosmeticModel::parse(bytes, Attach::Head, size).unwrap();
-            let fit = model.helmet_fit();
-            assert!((1.0..=1.1).contains(&fit), "{name} grows by {fit}");
-            assert_eq!(name == "hat_halo", fit == 1.0, "{name} {fit}");
-            for quad in outer_quads(&model) {
-                let corners = grown(quad, fit);
-                let far = corners
-                    .iter()
-                    .map(|at| (*at - centre).abs().max_element())
-                    .fold(0.0, f32::max);
-                assert!(far >= half + 0.09, "{name} lies inside the helmet: {far}");
-                for axis in 0..3 {
-                    let along = corners.map(|at| (at - centre)[axis]);
-                    if along.iter().all(|at| (at - along[0]).abs() < 1e-3) {
-                        let gap = (along[0].abs() - half).abs();
-                        let beside = (0..3).filter(|other| *other != axis).all(|other| {
-                            let low = corners
-                                .iter()
-                                .map(|at| (*at - centre)[other])
-                                .fold(f32::MAX, f32::min);
-                            let high = corners
-                                .iter()
-                                .map(|at| (*at - centre)[other])
-                                .fold(f32::MIN, f32::max);
-                            low < half && high > -half
-                        });
-                        assert!(
-                            gap >= 0.04 || !beside,
-                            "{name} lies flat on the helmet: {gap}"
-                        );
-                    }
-                }
-            }
         }
     }
 }

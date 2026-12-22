@@ -431,7 +431,7 @@ pub struct GameOptions {
     pub force_unicode_font: bool,
     pub record_packets: bool,
     pub own_name_tag: bool,
-    pub hat_over_helmet: bool,
+    pub hat_replaces_helmet: bool,
     pub chat_visibility: ChatVisibility,
     pub chat_colors: bool,
     pub chat_links: bool,
@@ -493,7 +493,7 @@ impl Default for GameOptions {
             force_unicode_font: false,
             record_packets: false,
             own_name_tag: true,
-            hat_over_helmet: true,
+            hat_replaces_helmet: true,
             chat_visibility: ChatVisibility::Shown,
             chat_colors: true,
             chat_links: true,
@@ -1240,7 +1240,7 @@ impl GameOptions {
             }
             "makoHatOverHelmet" => {
                 if let Some(v) = parse_bool(value) {
-                    self.hat_over_helmet = v;
+                    self.hat_replaces_helmet = v;
                 }
             }
             "chatVisibility" => {
@@ -1390,7 +1390,7 @@ impl GameOptions {
         line("forceUnicodeFont", self.force_unicode_font.to_string());
         line("makoRecordPackets", self.record_packets.to_string());
         line("makoOwnNameTag", self.own_name_tag.to_string());
-        line("makoHatOverHelmet", self.hat_over_helmet.to_string());
+        line("makoHatOverHelmet", self.hat_replaces_helmet.to_string());
         line("chatVisibility", (self.chat_visibility as u8).to_string());
         line("chatColors", self.chat_colors.to_string());
         line("chatLinks", self.chat_links.to_string());
@@ -1862,11 +1862,11 @@ mod tests {
     }
 
     #[test]
-    fn hats_show_over_helmets_unless_an_old_file_or_the_player_says_otherwise() {
-        assert!(GameOptions::default().hat_over_helmet);
-        assert!(GameOptions::parse("fov:70\nmakoOwnNameTag:false\n").hat_over_helmet);
-        assert!(!GameOptions::parse("makoHatOverHelmet:false\n").hat_over_helmet);
-        assert!(GameOptions::parse("makoHatOverHelmet:maybe\n").hat_over_helmet);
+    fn hats_replace_helmets_unless_an_old_file_or_the_player_says_otherwise() {
+        assert!(GameOptions::default().hat_replaces_helmet);
+        assert!(GameOptions::parse("fov:70\nmakoOwnNameTag:false\n").hat_replaces_helmet);
+        assert!(!GameOptions::parse("makoHatOverHelmet:false\n").hat_replaces_helmet);
+        assert!(GameOptions::parse("makoHatOverHelmet:maybe\n").hat_replaces_helmet);
     }
 
     #[test]
@@ -1884,7 +1884,7 @@ mod tests {
             force_unicode_font: true,
             record_packets: true,
             own_name_tag: false,
-            hat_over_helmet: false,
+            hat_replaces_helmet: false,
             chat_visibility: ChatVisibility::CommandsOnly,
             chat_colors: false,
             chat_links: false,

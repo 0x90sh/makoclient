@@ -2342,7 +2342,7 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             model: Arc::new(model),
             texture,
             over_armour: item["over_armour"].as_bool().unwrap_or(false),
-            over_helmet: true,
+            replaces_helmet: true,
         });
     }
     let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);

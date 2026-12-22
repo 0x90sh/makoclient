@@ -10,7 +10,7 @@ use mako_world::SkinModel;
 use wgpu::util::DeviceExt;
 
 use crate::badge::{BADGE_ADVANCE, BADGE_RUNS, Badge};
-use crate::cosmetic_model::{Attach, CosmeticModel, helmet_centre};
+use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::FogUniform;
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
@@ -263,7 +263,7 @@ pub struct WornModel {
     pub model: std::sync::Arc<CosmeticModel>,
     pub texture: u16,
     pub over_armour: bool,
-    pub over_helmet: bool,
+    pub replaces_helmet: bool,
 }
 
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
@@ -354,28 +354,14 @@ fn hidden_by_gear(
     if crowned && attach == Attach::Head {
         return true;
     }
-    let spared = item.over_helmet && attach == Attach::Head;
-    !spared
+    !replaces_helmet(item, crowned)
         && attach
             .armour_slot()
             .is_some_and(|slot| armour[slot].is_some())
 }
 
-fn helmet_growth(item: &WornModel, armour: &[Option<Armour>; ARMOUR_SLOTS]) -> Option<Mat4> {
-    let grows = item.over_helmet
-        && !item.over_armour
-        && item.model.attach() == Attach::Head
-        && item
-            .model
-            .attach()
-            .armour_slot()
-            .is_some_and(|slot| armour[slot].is_some());
-    grows.then(|| {
-        let centre = helmet_centre() * PIXEL;
-        Mat4::from_translation(centre)
-            * Mat4::from_scale(Vec3::splat(item.model.helmet_fit()))
-            * Mat4::from_translation(-centre)
-    })
+fn replaces_helmet(item: &WornModel, crowned: bool) -> bool {
+    item.replaces_helmet && !item.over_armour && !crowned && item.model.attach() == Attach::Head
 }
 
 fn fit_square(image: &Image, size: u32) -> Option<Vec<u8>> {
@@ -635,14 +621,12 @@ impl EntityMesh {
                 if hidden_by_gear(item, &player.armour, crowned) {
                     continue;
                 }
-                let growth = helmet_growth(item, &player.armour).unwrap_or(Mat4::IDENTITY);
                 let mut matrices = [Mat4::IDENTITY; 6];
                 for part in PARTS {
                     if item.model.follows(part) {
                         matrices[part as usize] = root
                             * skeleton.joint(part).matrix()
-                            * Mat4::from_translation(-rest.joint(part).pivot * PIXEL)
-                            * growth;
+                            * Mat4::from_translation(-rest.joint(part).pivot * PIXEL);
                     }
                 }
                 self.cosmetic_quads(&item.model, item.texture, &matrices, light, hurt);
@@ -1023,8 +1007,18 @@ impl EntityMesh {
             self.cape_cloth(&rows, light, (origin, scale));
         }
         let armour_hurt = if self.armour_hurt { hurt } else { 0.0 };
+        let mut armour = player.armour;
+        if let Some(helmet) = Attach::Head.armour_slot()
+            && !self.ghost
+            && self
+                .worn
+                .iter()
+                .any(|item| replaces_helmet(item, crown.is_some()))
+        {
+            armour[helmet] = None;
+        }
         self.armour_set(
-            &player.armour,
+            &armour,
             |part| skeleton.joint(part).matrix(),
             root,
             light,
@@ -3959,30 +3953,14 @@ mod tests {
 
     const HAT: &str = r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.t","texture_width":32,"texture_height":32},"bones":[{"name":"hat","cubes":[{"origin":[-4,32,-4],"size":[8,2,8],"uv":[0,0]}]}]}]}"#;
 
-    const CROWN: &str = r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.t","texture_width":32,"texture_height":32},"bones":[{"name":"hat","cubes":[{"origin":[-4,29,-4],"size":[8,3,8],"uv":[0,0],"inflate":0.9}]}]}]}"#;
-
     fn hat(over_armour: bool, texture: u16) -> WornModel {
         let model = CosmeticModel::parse(HAT.as_bytes(), Attach::Head, (32, 32)).unwrap();
         WornModel {
             model: std::sync::Arc::new(model),
             texture,
             over_armour,
-            over_helmet: false,
+            replaces_helmet: false,
         }
-    }
-
-    fn crown(over_helmet: bool) -> WornModel {
-        let model = CosmeticModel::parse(CROWN.as_bytes(), Attach::Head, (32, 32)).unwrap();
-        WornModel {
-            model: std::sync::Arc::new(model),
-            texture: 0,
-            over_armour: false,
-            over_helmet,
-        }
-    }
-
-    fn top(mesh: &EntityMesh) -> f32 {
-        mesh.positions().map(|p| p.y).fold(f32::MIN, f32::max)
     }
 
     #[test]
@@ -4060,45 +4038,40 @@ mod tests {
         }
     }
 
-    fn headless_suit() -> PlayerInstance {
-        let mut armour = suit(1, None);
-        armour[3] = None;
-        PlayerInstance {
-            armour,
-            ..player(SkinModel::Classic, true)
+    fn headless(mut player: PlayerInstance) -> PlayerInstance {
+        player.armour[3] = None;
+        player
+    }
+
+    fn replacing(over_armour: bool) -> WornModel {
+        WornModel {
+            replaces_helmet: true,
+            ..hat(over_armour, 0)
         }
     }
 
-    #[test]
-    fn with_the_setting_on_a_hat_shows_over_a_helmet_and_clears_it() {
-        let mut plain = EntityMesh::default();
-        plain.player(&helmeted());
-        let mut off = EntityMesh::default();
-        off.wear(crown(false));
-        off.player(&helmeted());
-        assert_eq!(off.quad_count(), plain.quad_count());
-        let mut on = EntityMesh::default();
-        on.wear(crown(true));
-        on.player(&helmeted());
-        assert_eq!(on.quad_count(), plain.quad_count() + 6);
-        let rise = top(&on) - top(&plain);
-        assert!((0.004..0.03).contains(&rise), "{rise}");
+    fn drawn(item: Option<WornModel>, player: &PlayerInstance) -> EntityMesh {
+        let mut mesh = EntityMesh::default();
+        if let Some(item) = item {
+            mesh.wear(item);
+        }
+        mesh.player(player);
+        mesh
+    }
+
+    fn same(a: &EntityMesh, b: &EntityMesh) -> bool {
+        a.quad_count() == b.quad_count() && a.positions().zip(b.positions()).all(|(a, b)| a == b)
     }
 
     #[test]
-    fn a_hat_is_not_grown_without_a_helmet() {
-        let mut bare = EntityMesh::default();
-        bare.wear(crown(false));
-        bare.player(&headless_suit());
-        let mut on = EntityMesh::default();
-        on.wear(crown(true));
-        on.player(&headless_suit());
-        assert_eq!(on.quad_count(), bare.quad_count());
-        assert!(on.positions().zip(bare.positions()).all(|(a, b)| a == b));
-    }
-
-    #[test]
-    fn a_grown_hat_keeps_the_head_pose() {
+    fn with_the_setting_on_a_hat_replaces_the_helmet_and_keeps_the_rest() {
+        let mut leather = PlayerInstance {
+            armour: suit(LEATHER_MATERIAL, Some(0x123456)),
+            ..player(SkinModel::Classic, true)
+        };
+        if let Some(helmet) = &mut leather.armour[3] {
+            helmet.enchanted = true;
+        }
         let sneaking = PlayerInstance {
             pose: PlayerPose {
                 sneaking: true,
@@ -4108,18 +4081,20 @@ mod tests {
             },
             ..helmeted()
         };
-        let mut plain = EntityMesh::default();
-        plain.player(&sneaking);
-        let mut on = EntityMesh::default();
-        on.wear(crown(true));
-        on.player(&sneaking);
-        let rise = top(&on) - top(&plain);
-        assert!(rise > -0.001 && rise < 0.1, "{rise}");
-        assert_eq!(on.quad_count(), plain.quad_count() + 6);
+        for wearer in [helmeted(), leather, sneaking] {
+            let with_hat = drawn(Some(replacing(false)), &wearer);
+            let bare_head = drawn(Some(replacing(false)), &headless(wearer));
+            assert!(same(&with_hat, &bare_head));
+            let armour_only = drawn(None, &headless(wearer));
+            assert_eq!(with_hat.quad_count(), armour_only.quad_count() + 6);
+        }
     }
 
     #[test]
-    fn a_head_block_or_a_ghost_still_hides_the_hat_over_a_helmet() {
+    fn the_helmet_is_back_when_the_hat_is_hidden() {
+        let plain = drawn(None, &helmeted());
+        assert!(same(&drawn(Some(hat(false, 0)), &helmeted()), &plain));
+
         let model = sword();
         let crowned = HeadItem {
             held: HeldItem {
@@ -4131,44 +4106,41 @@ mod tests {
             },
             skull: true,
         };
-        let mut plain = EntityMesh::default();
-        plain.player_dressed(&helmeted(), None, Some(&crowned));
+        let mut blocked = EntityMesh::default();
+        blocked.player_dressed(&helmeted(), None, Some(&crowned));
         let mut hidden = EntityMesh::default();
-        hidden.wear(crown(true));
+        hidden.wear(replacing(false));
         hidden.player_dressed(&helmeted(), None, Some(&crowned));
-        assert_eq!(hidden.quad_count(), plain.quad_count());
+        assert!(same(&hidden, &blocked));
 
-        let mut ghost = EntityMesh::default();
-        ghost.set_ghost(true);
-        ghost.wear(crown(true));
-        ghost.player(&helmeted());
         let mut faint = EntityMesh::default();
         faint.set_ghost(true);
         faint.player(&helmeted());
-        assert_eq!(ghost.quad_count(), faint.quad_count());
+        let mut ghost = EntityMesh::default();
+        ghost.set_ghost(true);
+        ghost.wear(replacing(false));
+        ghost.player(&helmeted());
+        assert!(same(&ghost, &faint));
+
+        let mut next = drawn(Some(replacing(false)), &helmeted());
+        let first = next.quad_count();
+        next.player(&helmeted());
+        assert_eq!(next.quad_count() - first, plain.quad_count());
     }
 
     #[test]
-    fn an_over_armour_hat_is_drawn_as_authored_with_the_setting_on_or_off() {
-        let mut plain = EntityMesh::default();
-        plain.player(&helmeted());
-        for over_helmet in [false, true] {
-            let mut item = hat(true, 0);
-            item.over_helmet = over_helmet;
-            let mut mesh = EntityMesh::default();
-            mesh.wear(item);
-            mesh.player(&helmeted());
-            assert_eq!(mesh.quad_count(), plain.quad_count() + 6);
-        }
-        let mut off = EntityMesh::default();
-        off.wear(hat(true, 0));
-        off.player(&helmeted());
-        let mut on = EntityMesh::default();
-        let mut item = hat(true, 0);
-        item.over_helmet = true;
-        on.wear(item);
-        on.player(&helmeted());
-        assert!(on.positions().zip(off.positions()).all(|(a, b)| a == b));
+    fn an_over_armour_hat_or_another_cosmetic_keeps_the_helmet() {
+        let plain = drawn(None, &helmeted());
+        let over = drawn(Some(replacing(true)), &helmeted());
+        assert_eq!(over.quad_count(), plain.quad_count() + 6);
+        let shoulder = WornModel {
+            model: std::sync::Arc::new(
+                CosmeticModel::parse(HAT.as_bytes(), Attach::Back, (32, 32)).unwrap(),
+            ),
+            ..replacing(false)
+        };
+        let back = drawn(Some(shoulder), &helmeted());
+        assert_eq!(back.quad_count(), plain.quad_count() + 6);
     }
 
     #[test]

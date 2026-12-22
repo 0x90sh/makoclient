@@ -251,14 +251,14 @@ impl Slots {
     }
 }
 
-static HATS_OVER_HELMETS: AtomicBool = AtomicBool::new(true);
+static HATS_REPLACE_HELMETS: AtomicBool = AtomicBool::new(true);
 
-pub fn set_hats_over_helmets(on: bool) {
-    HATS_OVER_HELMETS.store(on, Ordering::Relaxed);
+pub fn set_hats_replace_helmets(on: bool) {
+    HATS_REPLACE_HELMETS.store(on, Ordering::Relaxed);
 }
 
-pub fn hats_over_helmets() -> bool {
-    HATS_OVER_HELMETS.load(Ordering::Relaxed)
+pub fn hats_replace_helmets() -> bool {
+    HATS_REPLACE_HELMETS.load(Ordering::Relaxed)
 }
 
 pub fn worn(item: &str) -> Option<WornModel> {
@@ -268,7 +268,7 @@ pub fn worn(item: &str) -> Option<WornModel> {
         model: item.model.clone(),
         texture,
         over_armour: item.over_armour,
-        over_helmet: hats_over_helmets(),
+        replaces_helmet: hats_replace_helmets(),
     })
 }
 
