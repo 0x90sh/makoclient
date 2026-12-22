@@ -9,7 +9,7 @@ use mako_assets::{BlockAtlas, Image};
 use crate::blur::{BackgroundBlur, BlurLook};
 use crate::boxes::{BoxRenderer, Boxes};
 use crate::camera::{Camera, world_far};
-use crate::clouds::{CloudRenderer, CloudSettings, Weather};
+use crate::clouds::{CloudLayer, CloudRenderer, CloudSettings, Weather};
 use crate::crack::{Crack, CrackRenderer, FaceCrack};
 use crate::daylight::{
     Dimension, Environment, FogUniform, SkyState, VANILLA_HURT_FLASH, WeatherView, celestial_angle,
@@ -1442,6 +1442,10 @@ impl Renderer {
 
     pub fn set_cloud_texture(&mut self, image: &Image) -> bool {
         self.clouds.set_mask(image)
+    }
+
+    pub fn set_cloud_layer(&mut self, layer: Option<CloudLayer>) {
+        self.clouds.set_layer(layer);
     }
 
     pub fn set_cloud_settings(&mut self, settings: CloudSettings) {

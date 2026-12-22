@@ -259,6 +259,7 @@ pub struct Assets {
     portal_frames: Vec<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
+    cloud_mask: Option<mako_assets::Image>,
     /// The sun, and the eight moon phases side by side in two rows.
     celestial: Option<(mako_assets::Image, mako_assets::Image)>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
@@ -906,6 +907,8 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    /// The real client's world age at the frame a shot mirrors.
+    shot_world_time: Option<f64>,
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
@@ -1213,6 +1216,7 @@ impl Game {
             shot_local_seconds: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
+            shot_world_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
             #[cfg(feature = "dev")]
@@ -1494,6 +1498,11 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let cloud_mask = jar
+        .read("assets/minecraft/textures/environment/clouds.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the cloud texture: {error}"))
+        .ok();
     let celestial = load_celestial(&mut jar)
         .map_err(|error| log::warn!("cannot read the sun and moon, they are not drawn: {error}"))
         .ok();
@@ -1545,6 +1554,7 @@ pub fn load_assets_with(
         panorama,
         portal_frames,
         vignette,
+        cloud_mask,
         celestial,
         freeze_overlay,
         label_font,
@@ -2126,6 +2136,12 @@ impl Game {
         }
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
+        }
+        if let Some(mask) = &self.assets.cloud_mask {
+            if !renderer.set_cloud_texture(mask) {
+                log::warn!("the cloud texture is not 256x256, clouds are not drawn");
+            }
+            renderer.set_cloud_layer(Some(mako_render::clouds::MODERN_LAYER));
         }
         if let Some((sun, moon)) = &self.assets.celestial
             && !renderer.set_sky_textures(sun, moon)
@@ -4949,6 +4965,14 @@ impl Game {
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
             });
+            // Clouds move with the world's age, which a shot takes from the real client's run.
+            gfx.renderer
+                .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
+            #[cfg(feature = "dev")]
+            if self.shots.is_some() {
+                gfx.renderer
+                    .set_cloud_layer(Some(crate::v774_shots::harness_cloud_layer()));
+            }
             for frame_map in self.entities.drain_frame_maps() {
                 self.map_draw.draw(
                     &self.maps,
@@ -7132,6 +7156,7 @@ impl Game {
         }
         self.shot_jump_rest = frame.jump_cooldown > 0;
         self.shot_game_time = frame.game_time;
+        self.shot_world_time = frame.real_time;
         // The real client's texture animations count world ticks, so a shot that carries the
         // real world time plays the fire frames of that tick.
         if let Some(time) = frame.real_time {
@@ -7572,6 +7597,7 @@ impl Game {
                 renderer.set_face_cracks(&[]);
                 renderer.set_outline_boxes(&[]);
                 renderer.set_cloud_weather(0.0, 0.0);
+                renderer.set_cloud_layer(None);
                 renderer.set_weather(WeatherView::default());
                 renderer.set_sky_state(SkyState::default());
                 (window, renderer)

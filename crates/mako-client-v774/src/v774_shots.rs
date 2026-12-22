@@ -150,6 +150,15 @@ const PLAYER_SKIN_PARTS: u8 = 16;
 const NOON: i64 = 6000;
 /// Our void world spawns the player at y -60; the oracle's platform top is at y 4.
 const Y_SHIFT: i32 = -64;
+
+/// The cloud layer in the harness world, which sits lower than the real client's.
+pub fn harness_cloud_layer() -> mako_render::clouds::CloudLayer {
+    let layer = mako_render::clouds::MODERN_LAYER;
+    mako_render::clouds::CloudLayer {
+        height: layer.height + f64::from(Y_SHIFT),
+        ..layer
+    }
+}
 const TELEPORT_ID: i32 = 9000;
 /// The hosted world's lowest block and its section count.
 const MIN_Y: i32 = -64;
