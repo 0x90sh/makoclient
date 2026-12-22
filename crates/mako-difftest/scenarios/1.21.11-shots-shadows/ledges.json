@@ -4,10 +4,10 @@
  "harness_tick_clock": true,
  "start": {
   "x": 0.5,
-  "y": 7.0,
-  "z": 0.5,
+  "y": 8.0,
+  "z": 0.0,
   "yaw": 0.0,
-  "pitch": 40.0
+  "pitch": 45.0
  },
  "entity_state": true,
  "blocks": [
@@ -69,8 +69,8 @@
    "tick": 0,
    "commands": [
     "tp @e[type=!minecraft:player] 0 -60 0",
-    "summon minecraft:zombie 1.0 5 4.5 {NoAI:1b,Silent:1b,NoGravity:1b,Rotation:[180f,0f]}",
-    "summon minecraft:zombie -1.8 4.5 4.5 {NoAI:1b,Silent:1b,NoGravity:1b,Rotation:[180f,0f]}"
+    "summon minecraft:husk 1.0 5 4.5 {NoAI:1b,Silent:1b,NoGravity:1b,Rotation:[180f,0f]}",
+    "summon minecraft:husk -1.8 4.5 4.5 {NoAI:1b,Silent:1b,NoGravity:1b,Rotation:[180f,0f]}"
    ]
   }
  ],
