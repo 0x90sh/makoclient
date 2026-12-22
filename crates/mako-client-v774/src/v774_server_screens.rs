@@ -1578,6 +1578,10 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     let mut y = top;
     for (i, (lines, width)) in d.body.iter_mut().enumerate() {
         *lines = wrap(ui, lines, *width - 8.0);
+        // The space a line breaks at takes no part in centring it.
+        for span in lines.iter_mut().filter_map(|line| line.last_mut()) {
+            span.text.truncate(span.text.trim_end().len());
+        }
         d.body_y[i] = y + 4.0;
         y += lines.len() as f32 * LINE + 4.0 + 14.0;
     }
@@ -1589,8 +1593,10 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
                 *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
                 y += BUTTON_H + 10.0;
             }
-            InputState::Bool { rect, .. } => {
-                *rect = Rect::new(cx - 100.0, y, 17.0, 17.0);
+            InputState::Bool { rect, label, .. } => {
+                // The box and its label are one widget, centred like the others.
+                let width = 17.0 + 4.0 + ui.text_width(label, TEXT_SIZE, Weight::Regular);
+                *rect = Rect::new((cx - width / 2.0).floor(), y, width, 17.0);
                 y += 17.0 + 10.0;
             }
             InputState::Choice { rect, .. } | InputState::Range { rect, .. } => {
