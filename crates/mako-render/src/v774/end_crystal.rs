@@ -59,8 +59,8 @@ pub fn crystal_quads(feet: Vec3, eye: Vec3, age: f32, show_bottom: bool, out: &m
         1.0 / CRYSTAL_TEX_SIZE[1] as f32,
     ];
     if show_bottom {
-        let plate = Mat4::from_translation(feet - Vec3::Y * 0.75)
-            * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
+        // The crystal's model has y up, unlike a mob's: the plate's lighter square is on top.
+        let plate = Mat4::from_translation(feet - Vec3::Y * 0.75);
         let cube = c([0.0, 32.0], [-12.0, -4.0, -12.0], [24.0, 8.0, 24.0]);
         push_cube(out, plate, &cube, uv, "base", false, false);
     }
@@ -76,7 +76,7 @@ pub fn crystal_quads(feet: Vec3, eye: Vec3, age: f32, show_bottom: bool, out: &m
     let glass = c([0.0, 0.0], [-8.0; 3], [16.0; 3]);
     push_cube(
         out,
-        at(core, NEST * NEST),
+        at(core, NEST * NEST * NEST),
         &c([64.0, 0.0], [-8.0; 3], [16.0; 3]),
         uv,
         "core",
@@ -97,6 +97,14 @@ pub fn crystal_quads(feet: Vec3, eye: Vec3, age: f32, show_bottom: bool, out: &m
             (true, true) => 3,
         }
     });
+    // A pane seen from behind is lit as if it faced the viewer: the far panes at the top are dark
+    // and the far ones at the bottom bright.
+    for quad in &mut out[start..] {
+        let middle = quad.corners.iter().sum::<Vec3>() / 4.0;
+        if quad.normal.dot(eye - middle) <= 0.0 {
+            quad.normal = -quad.normal;
+        }
+    }
 }
 
 /// One corner of a beam triangle: where it is, where it reads [`BEAM_CELL_SIZE`] and how bright
@@ -252,6 +260,11 @@ mod tests {
         assert!(quads[6..12].iter().all(|q| q.part == "core"));
         assert_eq!(quads[12].part, "outer");
         assert_eq!(quads[23].part, "outer");
+        // Every pane is lit on the side the viewer sees.
+        for quad in &quads[12..] {
+            let middle = quad.corners.iter().sum::<Vec3>() / 4.0;
+            assert!(quad.normal.dot(eye - middle) >= 0.0);
+        }
         crystal_quads(Vec3::ZERO, eye, 12.0, false, &mut quads);
         assert_eq!(quads.len(), 18);
     }

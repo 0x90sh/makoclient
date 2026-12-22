@@ -13,9 +13,9 @@ const BEAM_TARGET: u8 = 8;
 /// Entity data index of whether the base plate is drawn; it is when the server says nothing.
 const SHOW_BOTTOM: u8 = 9;
 
-/// The texture cell of the crystal, the first after the maps.
+/// The texture cell of the crystal, the first after the armour trims.
 pub fn crystal_slot() -> u16 {
-    super::super::maps::maps_end()
+    super::trims::trim_start() + super::trims::TRIM_SLOTS as u16
 }
 
 /// The texture cell of the beam.
@@ -93,7 +93,9 @@ mod tests {
 
     #[test]
     fn the_crystal_cells_are_free() {
-        let dragon = super::super::dragon_slot();
-        assert!(beam_slot() < dragon, "beam cell {}", beam_slot());
+        use super::super::super::block_things;
+        let block_things_end = block_things::start() + block_things::CELLS;
+        assert!(block_things_end <= crystal_slot(), "{block_things_end}");
+        assert!(beam_slot() < super::super::dragon_slot());
     }
 }
