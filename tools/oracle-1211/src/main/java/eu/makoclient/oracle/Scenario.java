@@ -140,6 +140,12 @@ final class Scenario {
 	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
 	boolean projectiles;
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
+	/**
+	 * Positions whose client light (sky, block) every screenshot's state records; the chunk and light update
+	 * packets of the first position's column go into the trace as light_wire.
+	 */
+	@SerializedName("light_probe")
+	int[][] lightProbe = new int[0][];
 	@SerializedName("record_particles")
 	boolean recordParticles;
 	/** Writes the model pose of every living entity drawn since the last tick. */
