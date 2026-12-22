@@ -2334,6 +2334,11 @@ public final class Oracle {
 			} catch (RuntimeException e) {
 				p.put("wire_error", String.valueOf(e.getMessage()));
 			}
+		} else if (packet.getClass().getSimpleName().equals("ServerboundChangeGameModePacket")
+				|| packet.getClass().getSimpleName().equals("ServerboundChatCommandPacket")) {
+			p.put("type", "other");
+			p.put("class", packet.getClass().getSimpleName());
+			p.put("wire", packetWire(packet));
 		} else if ((scenario.combat || scenario.allPackets) && packet.getClass().getName().contains(".Serverbound")) {
 			p.put("type", "other");
 			p.put("class", packet.getClass().getSimpleName());
@@ -3232,6 +3237,32 @@ public final class Oracle {
 		}
 	}
 
+	/** Keys through the real keyboard handler: take its GLFW key callback, call it, put it back. */
+	private void keys(Minecraft mc, List<Integer> press, List<Integer> lift) {
+		try {
+			Object window = mc.getWindow();
+			long handle;
+			try {
+				handle = (Long) window.getClass().getMethod("handle").invoke(window);
+			} catch (NoSuchMethodException e) {
+				handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
+			}
+			org.lwjgl.glfw.GLFWKeyCallback previous = org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, null);
+			if (previous == null) {
+				throw new IllegalStateException("no key callback");
+			}
+			for (int key : press) {
+				previous.invoke(handle, key, 0, org.lwjgl.glfw.GLFW.GLFW_PRESS, 0);
+			}
+			for (int key : lift) {
+				previous.invoke(handle, key, 0, org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
+			}
+			org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, previous);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot press keys", e);
+		}
+	}
+
 	/** Drives the real screen the way the mouse and keyboard handlers do. */
 	private void ui(Minecraft mc, Scenario.Ui action) {
 		if ("inventory".equals(action.open)) {
@@ -3248,25 +3279,11 @@ public final class Oracle {
 			return;
 		}
 		if ("debug".equals(action.open)) {
-			// F3 through the real keyboard handler: take its GLFW key callback, call it, put it back.
-			try {
-				Object window = mc.getWindow();
-				long handle;
-				try {
-					handle = (Long) window.getClass().getMethod("handle").invoke(window);
-				} catch (NoSuchMethodException e) {
-					handle = (Long) window.getClass().getMethod("getWindow").invoke(window);
-				}
-				org.lwjgl.glfw.GLFWKeyCallback previous = org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, null);
-				if (previous == null) {
-					throw new IllegalStateException("no key callback");
-				}
-				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_PRESS, 0);
-				previous.invoke(handle, 292, 0, org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
-				org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, previous);
-			} catch (ReflectiveOperationException e) {
-				throw new IllegalStateException("cannot press F3", e);
-			}
+			keys(mc, List.of(292), List.of(292));
+			return;
+		}
+		if (!action.press.isEmpty() || !action.lift.isEmpty()) {
+			keys(mc, action.press, action.lift);
 			return;
 		}
 		if (action.open != null) {

@@ -17,7 +17,7 @@ use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{PickItemFromBlock, SwingArm};
+use mako_protocol::v774::play::serverbound::{ChangeGameMode, PickItemFromBlock, SwingArm};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -808,7 +808,7 @@ pub struct Game {
     vignette: f32,
     fov_scale: f32,
     screenshot_pending: bool,
-    mode_before_spectator: &'static str,
+    mode_before_spectator: i8,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1107,7 +1107,7 @@ impl Game {
             vignette: 1.0,
             fov_scale: 1.0,
             screenshot_pending: false,
-            mode_before_spectator: "creative",
+            mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -6069,18 +6069,22 @@ impl Game {
                 }
             }
             DebugAction::Spectate => {
-                let spectating = self.local.game_mode() == GAME_MODE_SPECTATOR;
-                let mode = if spectating {
-                    self.mode_before_spectator
-                } else {
-                    self.mode_before_spectator = match self.local.game_mode() {
-                        0 => "survival",
-                        2 => "adventure",
-                        _ => "creative",
-                    };
-                    "spectator"
+                let request = spectate_request(
+                    self.op_level,
+                    self.local.game_mode(),
+                    self.mode_before_spectator,
+                );
+                let Some((mode, before)) = request else {
+                    self.chat
+                        .debug_feedback("debug.creative_spectator.error", true, now);
+                    return;
                 };
-                self.send_command(format!("gamemode {mode}"));
+                self.mode_before_spectator = before;
+                if let Some(net) = &self.net
+                    && let Err(error) = net.sender.send(&ChangeGameMode { mode })
+                {
+                    log::warn!("cannot ask for a game mode: {error}");
+                }
             }
             DebugAction::Help => {
                 say(&mut self.chat, "debug.help.message");
@@ -6099,14 +6103,6 @@ impl Game {
                 self.reload_packs();
                 say(&mut self.chat, "debug.reload_resourcepacks.message");
             }
-        }
-    }
-
-    fn send_command(&mut self, command: String) {
-        if let Some(net) = &self.net
-            && let Err(error) = crate::v774_chat::Send::Command(command).deliver(&net.sender)
-        {
-            log::warn!("cannot send a command: {error}");
         }
     }
 
@@ -7939,6 +7935,31 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+/// F3+N: the mode to ask for and the one to return to afterwards, or `None` without the
+/// permission to change it.
+fn spectate_request(op_level: i8, mode: i8, before: i8) -> Option<(i32, i8)> {
+    if op_level < OPERATOR_LEVEL {
+        return None;
+    }
+    Some(if mode == GAME_MODE_SPECTATOR {
+        (i32::from(before), before)
+    } else {
+        (i32::from(GAME_MODE_SPECTATOR), mode)
+    })
+}
+
+#[cfg(test)]
+mod spectate_tests {
+    use super::spectate_request;
+
+    #[test]
+    fn spectating_needs_permission_and_returns_to_the_old_mode() {
+        assert_eq!(spectate_request(1, 0, 1), None);
+        assert_eq!(spectate_request(2, 2, 1), Some((3, 2)));
+        assert_eq!(spectate_request(2, 3, 2), Some((2, 2)));
+    }
 }
 
 #[cfg(test)]
