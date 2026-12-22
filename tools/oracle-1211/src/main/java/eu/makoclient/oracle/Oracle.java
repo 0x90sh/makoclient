@@ -1400,6 +1400,11 @@ public final class Oracle {
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
+			if (event.cooldown != null) {
+				Scenario.Cooldown cooldown = event.cooldown;
+				server.execute(() -> serverPlayer(mc).getCooldowns()
+						.addCooldown(new ItemStack(item(cooldown.item)), cooldown.ticks));
+			}
 			if (event.command != null) {
 				String command = event.command;
 				server.execute(() -> {
@@ -1488,6 +1493,13 @@ public final class Oracle {
 		}
 		if (spec.unbreakable) {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		}
+		if (spec.bundle != null) {
+			List<ItemStack> contents = new ArrayList<>();
+			for (Scenario.Stack inner : spec.bundle) {
+				contents.add(stack(inner, registryAccess));
+			}
+			stack.set(DataComponents.BUNDLE_CONTENTS, new net.minecraft.world.item.component.BundleContents(contents));
 		}
 		return stack;
 	}
