@@ -302,8 +302,8 @@ const SOUNDS: &[Row] = &[
 
 /// Video settings that change something in this client. The vanilla entries Biome Blend, Chunk
 /// Builder, Simulation Distance, Clouds, Entity Shadows, Entity Distance, Cloud Distance,
-/// Texture Filtering, Anisotropic Filtering, Improved Transparency, Autosave Indicator, Show
-/// Vignette and Chunk Fade Time are left out until the renderer has them; the saved values stay
+/// Texture Filtering, Anisotropic Filtering, Improved Transparency, Autosave Indicator and
+/// Chunk Fade Time are left out until the renderer has them; the saved values stay
 /// in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
@@ -317,7 +317,7 @@ const VIDEO: &[Row] = &[
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
     Row::Header("options.video.preferences.header", "Preferences"),
-    Row::Left(m(Setting::AttackIndicator)),
+    pair(m(Setting::AttackIndicator), m(Setting::Vignette)),
 ];
 
 const CONTROLS: &[Row] = &[
@@ -2898,6 +2898,7 @@ mod tests {
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
             m(Setting::AttackIndicator),
+            m(Setting::Vignette),
         ];
         for row in VIDEO {
             let items: Vec<Item> = match *row {
