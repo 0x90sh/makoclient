@@ -39,8 +39,8 @@ use mako_protocol::v774::recipe_book::clientbound as recipe_cb;
 use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
-    ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
-    TrimMaterialData, TrimPatternData, WrittenBookContent,
+    ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
+    Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
@@ -77,6 +77,14 @@ fn worn_components(items: &ItemRegistry, stack: &Value) -> Vec<DataComponent> {
     if stack["unbreakable"].as_bool() == Some(true) {
         out.push(DataComponent::Unbreakable);
     }
+    if let Some(id) = stack["potion_id"].as_i64() {
+        out.push(DataComponent::PotionContents(Box::new(PotionContents {
+            potion_id: i32::try_from(id).ok(),
+            custom_color: None,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        })));
+    }
     if !enchantments.is_empty() {
         out.push(DataComponent::Enchantments(enchantments));
     }
@@ -102,6 +110,7 @@ fn is_worn(stack: &Value) -> bool {
     stack["ench"].as_array().is_some_and(|e| !e.is_empty())
         || stack["damage"].as_i64().is_some_and(|damage| damage != 0)
         || stack["unbreakable"].as_bool() == Some(true)
+        || stack["potion_id"].is_i64()
         || stack["bundle"].is_array()
 }
 
@@ -557,6 +566,8 @@ pub struct Shots {
     /// The scenario's off hand item.
     offhand: Option<String>,
     offhand_count: i32,
+    /// The scenario's window, [`WINDOW`] without one.
+    pub window: (u32, u32),
     /// Hotbar slots whose item a `custom_name` renames.
     hotbar_names: Vec<(usize, String)>,
     inventory: Vec<(usize, String, i32)>,
@@ -1358,6 +1369,10 @@ impl Shots {
                 }
             }),
             offhand_count: json["offhand"]["count"].as_i64().unwrap_or(1) as i32,
+            window: match (json["window"][0].as_u64(), json["window"][1].as_u64()) {
+                (Some(width), Some(height)) => (width as u32, height as u32),
+                _ => WINDOW,
+            },
             hotbar_names: json["hotbar"]
                 .as_array()
                 .map(Vec::as_slice)

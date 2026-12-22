@@ -349,6 +349,10 @@ public final class Oracle {
 		}
 		if (shots) {
 			mc.options.bobView().set(scenario != null && scenario.bobView);
+			int[] size = scenario != null && scenario.window != null ? scenario.window : new int[] {854, 480};
+			if (mc.getWindow().getScreenWidth() != size[0] || mc.getWindow().getScreenHeight() != size[1]) {
+				mc.getWindow().setWindowed(size[0], size[1]);
+			}
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
 		mc.options.glintSpeed().set(scenario != null && scenario.glintSpeed != null ? scenario.glintSpeed : 0.5);
@@ -624,6 +628,10 @@ public final class Oracle {
 				}
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
+		}
+		// The server hears of the main hand and skin parts only when the options are sent.
+		if (!target.options.isEmpty()) {
+			mc.options.broadcastOptions();
 		}
 		for (net.minecraft.world.entity.player.PlayerModelPart part : net.minecraft.world.entity.player.PlayerModelPart.values()) {
 			if (target.hideParts.contains(part.name().toLowerCase(java.util.Locale.ROOT))) {
@@ -1663,6 +1671,11 @@ public final class Oracle {
 		}
 		if (spec.unbreakable) {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		}
+		if (spec.potion != null) {
+			stack.set(DataComponents.POTION_CONTENTS, new net.minecraft.world.item.alchemy.PotionContents(registryAccess
+					.lookupOrThrow(Registries.POTION)
+					.getOrThrow(ResourceKey.create(Registries.POTION, Identifier.parse(spec.potion)))));
 		}
 		if (spec.bundle != null) {
 			List<ItemStack> contents = new ArrayList<>();
