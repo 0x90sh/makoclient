@@ -139,6 +139,10 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.FixedBiomeSource;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorPreset;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorPresets;
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
@@ -1030,11 +1034,14 @@ public final class Oracle {
 					types.getOrThrow(BuiltinDimensionTypes.OVERWORLD);
 			Map<ResourceKey<LevelStem>, LevelStem> stems = new HashMap<>();
 			stems.put(LevelStem.OVERWORLD, new LevelStem(overworld, new FlatLevelSource(settings)));
-			// Scenario folders with "normalworld" in their name get the game's own terrain, so the
+			// Scenario folders with "normalworld" in their name get a generator that is not flat, so the
 			// client is told the world is not flat (that moves the sky's horizon).
 			if (System.getProperty("mako.oracle.scenarios", "").contains("normalworld")) {
-				stems.put(LevelStem.OVERWORLD,
-						WorldPresets.createNormalWorldDimensions(provider).dimensions().get(LevelStem.OVERWORLD));
+				// The End's generator under the overworld's sky: nothing but air a few hundred
+				// blocks out from the middle, so the whole sky shows down past the horizon.
+				stems.put(LevelStem.OVERWORLD, new LevelStem(overworld, new NoiseBasedChunkGenerator(
+						new FixedBiomeSource(provider.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS)),
+						provider.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.END))));
 			}
 			// Scenario folders with "dimension" in their name change dimension, so the Nether and
 			// the End exist too, with the game's own generators (a flat generator in them crashed

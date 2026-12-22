@@ -1,7 +1,7 @@
 {
  "name": "01_below63",
  "start": {
-  "x": 0.5,
+  "x": 600.5,
   "y": 40,
   "z": 0.5,
   "yaw": 0.0,
@@ -10,27 +10,14 @@
  "blocks": [
   {
    "from": [
-    -24,
-    40,
-    -24
+    599,
+    39,
+    -1
    ],
    "to": [
-    24,
-    110,
-    24
-   ],
-   "state": "minecraft:air"
-  },
-  {
-   "from": [
-    -24,
+    601,
     39,
-    -24
-   ],
-   "to": [
-    24,
-    39,
-    24
+    1
    ],
    "state": "minecraft:stone"
   }
@@ -62,22 +49,22 @@
    "ticks": 20,
    "keys": "",
    "yaw": 0.0,
-   "pitch": -20.0,
-   "screenshot": "up20"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "yaw": 0.0,
-   "pitch": -45.0,
-   "screenshot": "up45"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "yaw": 0.0,
    "pitch": 30.0,
    "screenshot": "down30"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 60.0,
+   "screenshot": "down60"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0,
+   "screenshot": "up20"
   }
  ],
  "selected": 0
