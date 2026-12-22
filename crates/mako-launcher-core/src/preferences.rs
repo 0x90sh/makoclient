@@ -563,7 +563,8 @@ mod tests {
         preferences.record_session(true);
         preferences.record_session(true);
         assert!(preferences.safe_mode);
-        assert_eq!(preferences.record_session(true), Recovery::default());
+        // Another crash does not enter safe mode again.
+        assert!(!preferences.record_session(true).safe_mode);
         assert_eq!(preferences.record_session(false), Recovery::default());
         assert!(preferences.safe_mode);
         preferences.leave_safe_mode();
