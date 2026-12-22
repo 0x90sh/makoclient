@@ -9,8 +9,8 @@ use mako_physics_v774::{
 };
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::{
-    EntityMeshV774, MobQuad, PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, glint_scroll,
-    shake_tilt, trident_quads,
+    ENTITY_GLINT_REPEAT, EntityMeshV774, MobQuad, PROJECTILE_TEX_SIZE, arrow_quads,
+    flight_rotation, shake_tilt, trident_quads,
 };
 use mako_world_v774::{Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
@@ -265,7 +265,7 @@ impl Projectiles {
         local: (i32, [f64; 3]),
     ) {
         self.track(world);
-        self.glint_seconds = (self.glint_seconds + dt.clamp(0.0, 1.0)) % 600.0;
+        self.glint_seconds = (self.glint_seconds + dt.clamp(0.0, 1.0)) % ENTITY_GLINT_REPEAT;
         self.accumulator += f64::from(dt.max(0.0));
         let mut ticks = 0;
         while self.accumulator >= TICK_SECONDS {
@@ -368,12 +368,11 @@ impl Projectiles {
                         brightness,
                         false,
                     );
-                    let inverse = rotation.inverse();
-                    mesh.push_glint(
+                    mesh.push_entity_glint(
                         &self.quads,
-                        |corner| inverse.transform_point3(corner - position),
+                        PROJECTILE_TEX_SIZE,
                         first_cell + GLINT_CELL,
-                        glint_scroll(self.glint_seconds),
+                        self.glint_seconds,
                     );
                     return;
                 }

@@ -68,7 +68,8 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
 }
 
 // The enchantment glint: v.uv holds glint tiles (turned and scrolled on the CPU), v.color.xy the
-// sheet position of the glint texture. Two layers are added onto what is behind them.
+// sheet position of the glint texture. Its layers are added onto what is behind them. v.color.z is
+// the strength of a layer the real client tints no further, or 0 for the fitted tint.
 const GLINT_TILE: vec2<f32> = vec2<f32>(64.0 / 2048.0, 64.0 / 3072.0);
 // Fitted to the real 1.21.11 thrown trident frames (`projectile-shots`: the glint adds (21, 13, 48) to the
 // trident colours on average over four frames, ours with the 1.8.9 tint (0.5, 0.25, 0.8) added (22, 10, 111); fitted by rendering again, the masks make it not linear).
@@ -77,7 +78,8 @@ const GLINT_TINT: vec3<f32> = vec3<f32>(0.48, 0.31, 0.45);
 @fragment
 fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSampleLevel(sheet, sheet_sampler, v.color.xy + fract(v.uv) * GLINT_TILE, 0.0);
-    let c = texel.rgb * GLINT_TINT;
+    let tint = select(GLINT_TINT, vec3<f32>(v.color.z), v.color.z > 0.0);
+    let c = texel.rgb * tint;
     let f = fog_factor(length(v.rel));
     return vec4<f32>(c * c * (1.0 - f), 1.0);
 }

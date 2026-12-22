@@ -65,10 +65,33 @@ pub const HURT_MIX: f32 = 0.3;
 const GLINT_SCALE: f32 = 1.0;
 /// Seconds per tile of the two glint layers; the second runs the other way.
 const GLINT_LAYER_PERIODS: [f32; 2] = [3.0, -4.873];
+/// The 1.21.11 entity glint, one layer on the model's own texture coordinates: half their size,
+/// turned by 10 degrees and moved by the clock (the real client's texture matrix,
+/// `1.21.11-model-pose`), at the default glint speed and strength.
+const ENTITY_GLINT_SCALE: f32 = 0.5;
+const ENTITY_GLINT_ANGLE: f32 = 10.0;
+const ENTITY_GLINT_STRENGTH: f32 = 0.75;
+/// Milliseconds per tile along u and v, at a clock that runs 8 times the default speed 0.5.
+const ENTITY_GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
+/// Seconds after which both scrolls of the entity glint are back where they started.
+pub const ENTITY_GLINT_REPEAT: f32 = 165.0;
 /// Angles of the two glint layers in degrees.
 const GLINT_LAYER_ANGLES: [f32; 2] = [30.0, -60.0];
 /// Side of the glint texture, which fills a sheet cell's corner.
 pub const GLINT_TEX_SIZE: u32 = 64;
+
+/// Where the entity glint is sampled, in tiles, for a model texture coordinate `uv` (0 to 1).
+fn entity_glint_uv(uv: [f32; 2], seconds: f32) -> [f32; 2] {
+    let clock = if seconds.is_finite() {
+        f64::from(seconds) * 4000.0
+    } else {
+        0.0
+    };
+    let [f, g] = ENTITY_GLINT_PERIODS.map(|period| (clock.rem_euclid(period) / period) as f32);
+    let (sin, cos) = ENTITY_GLINT_ANGLE.to_radians().sin_cos();
+    let [u, v] = uv.map(|c| c * ENTITY_GLINT_SCALE);
+    [cos * u - sin * v - f, sin * u + cos * v + g]
+}
 
 /// The scroll of the two glint layers in tiles at `seconds`: first layer in `x, y`, second in
 /// `z, w`, wrapped to one tile.
@@ -167,6 +190,45 @@ impl EntityMeshV774 {
                     base + 1,
                 ]);
             }
+        }
+    }
+
+    /// Lays the entity enchantment glint over `quads` (already pushed), whose texture
+    /// coordinates are texels of a `tex_size` texture, with the glint texture in sheet cell
+    /// `slot` as it looks at `seconds` of the game's clock.
+    pub fn push_entity_glint(
+        &mut self,
+        quads: &[MobQuad],
+        tex_size: [u32; 2],
+        slot: u16,
+        seconds: f32,
+    ) {
+        let [ox, oy] = cell_origin(slot);
+        let origin = [
+            ox as f32 / SHEET_SIZE as f32,
+            oy as f32 / SHEET_HEIGHT as f32,
+        ];
+        for quad in quads {
+            if quad.overlay || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = self.glint_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                let uv = [uv[0] / tex_size[0] as f32, uv[1] / tex_size[1] as f32];
+                self.glint_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: entity_glint_uv(uv, seconds),
+                    color: [origin[0], origin[1], ENTITY_GLINT_STRENGTH, 1.0],
+                });
+            }
+            self.glint_indices.extend_from_slice(&[
+                base,
+                base + 3,
+                base + 2,
+                base,
+                base + 2,
+                base + 1,
+            ]);
         }
     }
 
@@ -748,6 +810,25 @@ mod tests {
         assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 3072.0]);
         mesh.clear();
         assert!(mesh.is_empty());
+    }
+
+    #[test]
+    fn the_entity_glint_uses_the_real_clients_texture_matrix() {
+        // Recorded at 20445 ms: columns (0.492404, 0.086824), (-0.086824, 0.492404) and
+        // translation (-0.743455, 0.726).
+        for uv in [[0.0, 0.0], [1.0, 0.0], [0.25, 0.75]] {
+            let [u, v] = entity_glint_uv(uv, 20.445);
+            let real = [
+                0.492404 * uv[0] - 0.086824 * uv[1] - 0.743455,
+                0.086824 * uv[0] + 0.492404 * uv[1] + 0.726,
+            ];
+            assert!((u - real[0]).abs() < 1e-5, "{u} {real:?}");
+            assert!((v - real[1]).abs() < 1e-5, "{v} {real:?}");
+        }
+        let later = entity_glint_uv([0.3, 0.4], 12.0 + ENTITY_GLINT_REPEAT);
+        let now = entity_glint_uv([0.3, 0.4], 12.0);
+        assert!((later[0] - now[0]).abs() < 1e-4 && (later[1] - now[1]).abs() < 1e-4);
+        assert_eq!(entity_glint_uv([0.0, 0.0], f32::NAN), [0.0, 0.0]);
     }
 
     #[test]
