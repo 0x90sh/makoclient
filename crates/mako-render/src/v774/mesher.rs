@@ -521,6 +521,115 @@ impl Cells<'_> {
     }
 }
 
+/// The light on a block that is drawn on its own (a falling block), as if it stood in a cell of
+/// the world: the same corner shading as in the chunk mesh.
+pub struct LoneBlockLight {
+    padded: Box<[BlockState; PAD_VOLUME]>,
+    sky: Box<[u8; PAD_VOLUME]>,
+    block: Box<[u8; PAD_VOLUME]>,
+    /// Each side twice: lit from the block's own cell, and from the cell in front of it.
+    sides: [[VertexLight; 4]; 12],
+}
+
+/// The light at one corner of a lone block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CornerLight {
+    /// Light levels, 0 to 15.
+    pub sky: f32,
+    pub block: f32,
+    /// What the blocks around leave of the light, 1 in the open.
+    pub open: f32,
+}
+
+impl Default for LoneBlockLight {
+    fn default() -> Self {
+        Self {
+            padded: boxed(AIR),
+            sky: boxed(15),
+            block: boxed(0),
+            sides: [[VertexLight::flat(15, 0); 4]; 12],
+        }
+    }
+}
+
+impl LoneBlockLight {
+    /// The pad coordinate the block's cell is copied to, and how far around it cells are read.
+    const MIDDLE: i32 = 8;
+    const REACH: i32 = 2;
+
+    /// Reads the cells around `at` for a block of `state`. `smooth` is the terrain's setting.
+    pub fn look(
+        &mut self,
+        world: &World,
+        registry: &BlockRegistry,
+        models: &ModelSetV774,
+        state: BlockState,
+        at: [i32; 3],
+        smooth: u8,
+    ) {
+        let origin = at.map(|v| v.wrapping_sub(Self::MIDDLE));
+        let near = Self::MIDDLE - Self::REACH..=Self::MIDDLE + Self::REACH;
+        for y in near.clone() {
+            for z in near.clone() {
+                for x in near.clone() {
+                    let [wx, wy, wz] = [
+                        origin[0].wrapping_add(x),
+                        origin[1].wrapping_add(y),
+                        origin[2].wrapping_add(z),
+                    ];
+                    let i = y as usize * PAD_LAYER + z as usize * PAD + x as usize;
+                    self.padded[i] = world.block(wx, wy, wz).unwrap_or(AIR);
+                    self.sky[i] = world.sky_light(wx, wy, wz).unwrap_or(15);
+                    self.block[i] = world.block_light(wx, wy, wz).unwrap_or(0);
+                }
+            }
+        }
+        let cells = Cells {
+            padded: &self.padded,
+            sky: &self.sky,
+            block: &self.block,
+            registry,
+            models,
+            world,
+            origin,
+            fancy: true,
+        };
+        let own = Self::MIDDLE as usize * (PAD_LAYER + PAD + 1);
+        let shaded = models.model(state).is_some_and(|m| m.ambient_occlusion);
+        let smooth = if shaded && !models.emits(state) {
+            smooth
+        } else {
+            0
+        };
+        for (slot, side) in self.sides.iter_mut().enumerate() {
+            let (face, flush) = (slot / 2, slot % 2 == 1);
+            let cell = if flush {
+                own.wrapping_add_signed(FACE_OFFSETS[face])
+            } else {
+                own
+            };
+            *side = cells.face_lights(cell, face, smooth);
+        }
+        if models.emissive(state) {
+            self.sides = [[VertexLight::flat(15, 15); 4]; 12];
+        }
+    }
+
+    /// The light at `corner` (0 to 1 over the cell) of a quad that faces `face` (up, down, north,
+    /// south, east, west). `flush`: the quad lies on the side of the cell.
+    pub fn at(&self, corner: [f32; 3], face: usize, flush: bool) -> CornerLight {
+        let face = face.min(5);
+        let units = corner
+            .map(|v| (v.clamp(0.0, 1.0) * MODEL_UNITS as f32).round() as u16 + MODEL_BIAS as u16);
+        let light = blend(&self.sides[face * 2 + usize::from(flush)], face, &units);
+        CornerLight {
+            sky: light.sky as f32 / 16.0,
+            block: light.block as f32 / 16.0,
+            open: 1.0 - light.ao as f32 / 10.0,
+        }
+    }
+}
+
 pub struct MesherV774 {
     padded: Box<[BlockState; PAD_VOLUME]>,
     sky: Box<[u8; PAD_VOLUME]>,
@@ -1573,6 +1682,42 @@ mod tests {
         // With the east wall as one of the two, the stand-in is that wall.
         let east = [[6, -62, 5], [5, -62, 4], [6, -61, 5], [5, -61, 4]];
         assert_eq!(floor_corners(1, &east)[&(true, false)], 6);
+    }
+
+    #[test]
+    fn a_lone_block_is_shaded_like_the_same_block_in_the_chunk() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let assets = sample_assets();
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let walls = [[4, -62, 5], [4, -62, 4]];
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        for [x, y, z] in walls {
+            assert!(world.set_block(x, y, z, 1));
+        }
+        let mut light = LoneBlockLight::default();
+        light.look(&world, &reg, &models, 1, [5, -63, 5], 2);
+        for ((x, z), ao) in floor_corners(1, &walls) {
+            let corner = [f32::from(u8::from(x)), 1.0, f32::from(u8::from(z))];
+            let lit = light.at(corner, 0, true);
+            assert!(
+                (lit.open - (1.0 - ao as f32 / 10.0)).abs() < 1e-6,
+                "{x} {z}"
+            );
+            assert_eq!((lit.sky, lit.block), (15.0, 0.0));
+        }
+        // Half way along the edge the shading is half way too.
+        let middle = light.at([0.0, 1.0, 1.0], 0, true).open;
+        let end = light.at([1.0, 1.0, 1.0], 0, true).open;
+        let between = light.at([0.5, 1.0, 1.0], 0, true).open;
+        assert!((between - (middle + end) / 2.0).abs() < 0.051);
+        // Without smooth lighting there is none.
+        light.look(&world, &reg, &models, 1, [5, -63, 5], 0);
+        assert_eq!(light.at([0.0, 1.0, 0.0], 0, true).open, 1.0);
     }
 
     #[test]
