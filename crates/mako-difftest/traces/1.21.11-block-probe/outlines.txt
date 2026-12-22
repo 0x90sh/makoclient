@@ -746,7 +746,7 @@ dark_prismarine_stairs|facing=west,half=bottom,shape=outer_left,waterlogged=true
 dark_prismarine_stairs|facing=east,half=bottom,shape=inner_left,waterlogged=false|0,0,0,1,0.5,1;0,0.5,0,1,1,0.5;0.5,0.5,0.5,1,1,1
 prismarine_brick_slab|type=double,waterlogged=true|0,0,0,1,1,1
 lime_carpet||0,0,0,1,0.0625,1
-lilac|half=lower|0.25,0,0.25,1.25,1,1.25
+lilac|half=lower|0,0,0,1,1,1
 white_banner|rotation=8|0.25,0,0.25,0.75,1,0.75
 orange_banner|rotation=9|0.25,0,0.25,0.75,1,0.75
 magenta_banner|rotation=10|0.25,0,0.25,0.75,1,0.75
@@ -1628,7 +1628,7 @@ wildflowers|facing=east,flower_amount=3|0,0,0,1,0.1875,1
 leaf_litter|facing=east,segment_amount=4|0,0,0,1,0.0625,1
 big_dripleaf|facing=south,tilt=full,waterlogged=false|0.3125,0,0.0625,0.6875,0.8125,0.4375
 big_dripleaf_stem|facing=north,waterlogged=true|0.3125,0,0.5625,0.6875,1,0.9375
-small_dripleaf|facing=west,half=upper,waterlogged=false|0.375,0.1,0.375,1.125,0.9125,1.125
+small_dripleaf|facing=west,half=upper,waterlogged=false|0.125,0,0.125,0.875,0.8125,0.875
 cobbled_deepslate_stairs|facing=north,half=top,shape=inner_left,waterlogged=true|0,0,0,0.5,1,1;0.5,0,0,1,1,0.5;0.5,0.5,0.5,1,1,1
 cobbled_deepslate_stairs|facing=north,half=bottom,shape=outer_right,waterlogged=false|0,0,0,1,0.5,1;0.5,0.5,0,1,1,0.5
 cobbled_deepslate_stairs|facing=south,half=bottom,shape=outer_left,waterlogged=true|0,0,0,1,0.5,1;0.5,0.5,0.5,1,1,1

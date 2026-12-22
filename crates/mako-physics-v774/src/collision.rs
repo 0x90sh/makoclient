@@ -3,7 +3,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockSta
 use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::math::floor_double;
 use crate::outline::{self, Outline};
-use mako_world_v774::position::block_offset;
+use mako_world_v774::position::outline_offset;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
@@ -821,7 +821,7 @@ impl CollisionWorld for WorldCollider<'_> {
             return;
         };
         let name = self.registry.short_name(state).unwrap_or_default();
-        outline::push(shape, block_offset(name, x, z), [x, y, z], out);
+        outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {

@@ -90,7 +90,7 @@ pub fn boxes(shape: Outline) -> &'static [[f64; 6]] {
 }
 
 /// Pushes `shape` at `pos`, moved by `offset` inside the cell (see
-/// [`mako_world_v774::position::block_offset`]).
+/// [`mako_world_v774::position::outline_offset`]).
 pub fn push(shape: Outline, offset: [f64; 3], pos: [i32; 3], out: &mut Vec<Aabb>) {
     let [x, y, z] = pos.map(f64::from);
     let [dx, dy, dz] = offset;

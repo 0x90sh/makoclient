@@ -17,23 +17,37 @@ SAMPLE = ROOT / "crates/mako-difftest/traces/1.21.11-block-probe/outlines.txt"
 SAMPLE_EVERY = 17
 
 
-def boxes(shape):
-    out = []
-    for box in shape.split(";")[:-1]:
-        # Offsets were subtracted again after the client added them; drop that rounding.
-        out.append(",".join(f"{round(float(v), 9):g}" for v in box.split(",")))
-    return ";".join(out)
+def boxes(shape, offsets_blocks):
+    parsed = [[float(v) for v in box.split(",")] for box in shape.split(";")[:-1]]
+    back = [0.0, 0.0, 0.0]
+    if offsets_blocks and parsed:
+        # The probe took the block's offset off the shape. A shape that is now off centre by a
+        # quarter never had it: grasses, roots and tall plants keep their outline still.
+        centre = (min(b[0] for b in parsed) + max(b[3] for b in parsed)) / 2
+        if abs(centre - 0.75) < 1e-6:
+            down = min(b[1] for b in parsed) if min(b[1] for b in parsed) <= 0.2 + 1e-6 else 0.0
+            if offsets_blocks == "hanging_roots":
+                down = 0.0
+            back = [0.25, down, 0.25]
+    return ";".join(
+        ",".join(f"{round(v - back[i % 3], 9):g}" for i, v in enumerate(box)) for box in parsed
+    )
 
 
 def main():
     probe = json.loads(Path(sys.argv[1]).read_text())
-    shapes = [boxes(shape) for shape in probe["shapes"]]
+    offsets = {name.removeprefix("minecraft:") for name in probe["offsets"]}
+    shapes, seen_shapes = [], {}
     blocks, ids = {}, {}
     for line in probe["states"]:
         state, shape, _, _, _, text = line.split(" ", 5)
         name, props = re.match(r"Block\{minecraft:([a-z0-9_]+)\}(?:\[(.*)\])?$", text).groups()
         props = dict(p.split("=") for p in props.split(",")) if props else {}
-        blocks.setdefault(name, []).append((props, int(shape)))
+        fixed = boxes(probe["shapes"][int(shape)], name if name in offsets else None)
+        shape = seen_shapes.setdefault(fixed, len(seen_shapes))
+        if shape == len(shapes):
+            shapes.append(fixed)
+        blocks.setdefault(name, []).append((props, shape))
         ids[int(state)] = (name, props, int(shape))
 
     used, lines = {}, []
