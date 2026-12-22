@@ -645,12 +645,66 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     if baby { base * 0.5 } else { base }
 }
 
-/// The round ground shadow of radius `radius` under `position` (nothing for 0).
-fn push_shadow(radius: f32, position: Vec3, mesh: &mut EntityMeshV774) {
+/// How far down the ground is looked for under an entity in the air. Past two blocks the
+/// shadow has faded out anyway.
+const FALL_SHADOW_DEPTH: i32 = 3;
+
+/// How much of its strength a ground shadow keeps `height` blocks above the ground and at
+/// `distance_sq` squared blocks from the eye (the fade of the display entity shadows, which the
+/// Minecraft Wiki describes for all shadows: weaker with height and gone at 16 blocks).
+fn shadow_fade(distance_sq: f32, height: f32) -> f32 {
+    (1.0 - distance_sq / 256.0 - height * 0.5).clamp(0.0, 1.0)
+}
+
+/// How far above the ground the feet at `feet` are: 0 when the block at or under them is not
+/// air but not a full one either (slabs, carpets: the shadow stays at the feet), `None` when
+/// there is no ground close enough to show a shadow on.
+fn height_over_ground(blocks: &mako_physics_v774::WorldCollider<'_>, feet: DVec3) -> Option<f32> {
+    let (x, z) = (feet.x.floor() as i32, feet.z.floor() as i32);
+    let under = (feet.y - 1e-3).floor() as i32;
+    for y in (under - FALL_SHADOW_DEPTH..=under).rev() {
+        let class = blocks
+            .world
+            .block(x, y, z)
+            .map(|state| blocks.registry.render_class(state));
+        match class {
+            Some(mako_world_v774::BlockRenderClass::Opaque) => {
+                return Some((feet.y - f64::from(y + 1)) as f32);
+            }
+            None | Some(mako_world_v774::BlockRenderClass::Air) => {}
+            Some(_) if y == under => return Some(0.0),
+            Some(_) => {}
+        }
+    }
+    None
+}
+
+/// The round ground shadow of radius `radius` under an entity at `position` (relative to the
+/// render origin), on the ground below it (nothing for a radius of 0).
+fn push_shadow(
+    radius: f32,
+    position: Vec3,
+    on_ground: bool,
+    camera: &Camera,
+    blocks: Option<&mako_physics_v774::WorldCollider<'_>>,
+    mesh: &mut EntityMeshV774,
+) {
     if radius <= 0.0 {
         return;
     }
-    let centre = position + Vec3::Y * 0.01;
+    let absolute = position.as_dvec3() + camera.render_origin().as_dvec3();
+    let height = match blocks.filter(|_| !on_ground) {
+        Some(blocks) => match height_over_ground(blocks, absolute) {
+            Some(height) => height.max(0.0),
+            None => return,
+        },
+        None => 0.0,
+    };
+    let alpha = shadow_fade((absolute - camera.eye()).length_squared() as f32, height);
+    if alpha <= 0.0 {
+        return;
+    }
+    let centre = position + Vec3::Y * (0.01 - height);
     let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
     let quad = mako_render::v774::MobQuad {
         corners: [
@@ -665,13 +719,12 @@ fn push_shadow(radius: f32, position: Vec3, mesh: &mut EntityMeshV774) {
         overlay: false,
         translucent: false,
     };
-    mesh.push(
+    // The real client draws a shadow straight under an entity at half opacity.
+    mesh.push_glow(
         &[quad],
-        false,
         shadow_slot(),
         [SHADOW_SIZE, SHADOW_SIZE],
-        1.0,
-        false,
+        alpha * 0.5 / SHADOW_ALPHA,
     );
 }
 
@@ -1295,7 +1348,7 @@ pub struct EntityScene<'a> {
     pub dt: f32,
     pub local_id: i32,
     pub render_distance: u32,
-    /// Where the blocks are, to tell whether a swimming player is in water.
+    /// Where the blocks are: for the water at a swimming player and the ground under a shadow.
     pub water: Option<mako_physics_v774::WorldCollider<'a>>,
 }
 
@@ -2264,7 +2317,14 @@ impl EntitiesV774Client {
                         self.dropped.draw_glint(self.glint_seconds, mesh);
                     }
                 }
-                push_shadow(dropped::shadow_radius(stack.count), position, mesh);
+                push_shadow(
+                    dropped::shadow_radius(stack.count),
+                    position,
+                    entity.on_ground,
+                    camera,
+                    scene.water.as_ref(),
+                    mesh,
+                );
             }
             return;
         }
@@ -2649,7 +2709,14 @@ impl EntitiesV774Client {
         if let Some(part) = model.part_index("head") {
             self.draw_worn_head(world, entity, part, brightness, pose.hurt, mesh);
         }
-        push_shadow(shadow_radius(name, baby, slime_size), position, mesh);
+        push_shadow(
+            shadow_radius(name, baby, slime_size),
+            position,
+            entity.on_ground,
+            camera,
+            scene.water.as_ref(),
+            mesh,
+        );
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
@@ -2702,6 +2769,14 @@ mod tests {
             head_yaw: 0,
             data: 0,
         }
+    }
+
+    #[test]
+    fn a_shadow_fades_with_height_and_distance() {
+        assert_eq!(shadow_fade(0.0, 0.0), 1.0);
+        assert_eq!(shadow_fade(0.0, 1.0), 0.5);
+        assert_eq!(shadow_fade(0.0, 2.0), 0.0);
+        assert_eq!(shadow_fade(256.0, 0.0), 0.0);
     }
 
     #[test]
