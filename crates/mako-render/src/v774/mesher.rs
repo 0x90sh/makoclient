@@ -1607,7 +1607,7 @@ mod tests {
                 .into_bytes(),
             );
         }
-        let cross = r##"{"textures": {"particle": "#cross"}, "elements": [
+        let cross = r##"{"ambientocclusion": false, "textures": {"particle": "#cross"}, "elements": [
             {"from": [1, 0, 8], "to": [15, 16, 8], "faces": {"north": {"texture": "#cross"}, "south": {"texture": "#cross"}}},
             {"from": [8, 0, 1], "to": [8, 16, 15], "faces": {"west": {"texture": "#cross"}, "east": {"texture": "#cross"}}}]}"##;
         files.insert(
