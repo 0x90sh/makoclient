@@ -2635,6 +2635,18 @@ impl EntitiesV774Client {
                         }
                     }
                 }
+                // A wing is painted on one face only. Seen from its other side the real client
+                // shades that face as if it looked at the camera (dark under a crouching wing,
+                // `1.21.11-shots-shadows/rest_side`).
+                if accessories & 2 != 0 {
+                    let eye =
+                        (scene.camera.eye() - scene.camera.render_origin().as_dvec3()).as_vec3();
+                    for quad in &mut self.accessory_quads {
+                        if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
+                            quad.normal = -quad.normal;
+                        }
+                    }
+                }
                 // A cape is solid whatever its texture holds; wings cut their clear texels.
                 let alpha = if accessories & 1 != 0 {
                     SOLID_ALPHA
