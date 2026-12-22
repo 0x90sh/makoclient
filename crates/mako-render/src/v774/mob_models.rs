@@ -1957,8 +1957,14 @@ impl MobModel {
         // diff with the legs forward).
         let hanging_legs =
             pose.riding && matches!(self.name, "minecraft:villager" | "minecraft:witch");
+        // Getting into bed moves a sleeper, which is no step: the recorded legs are at rest.
         let walk_pose = MobPose {
             riding: pose.riding && !hanging_legs,
+            limb_amount: if pose.lying.is_some() {
+                0.0
+            } else {
+                pose.limb_amount
+            },
             ..*pose
         };
         pose_joints(&mut joints, self.parts, &walk_pose, pose);

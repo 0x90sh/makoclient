@@ -7103,7 +7103,11 @@ impl Game {
         for event in frame.events {
             self.apply(event);
         }
-        for _ in 0..frame.f5 {
+        // The key does nothing on the sleeper's screen.
+        for _ in 0..frame
+            .f5
+            .min(if self.local.sleeping() { 0 } else { u32::MAX })
+        {
             self.perspective = self.perspective.next();
         }
         if frame.sneak != self.shot_sneak {
