@@ -1558,6 +1558,7 @@ impl EntitiesV774Client {
         &mut self,
         world: &World,
         uuid: u128,
+        selected: i16,
         look: mako_render::player_model::InventoryLook,
         matrix: Mat4,
         mesh: &mut EntityMeshV774,
@@ -1639,7 +1640,7 @@ impl EntitiesV774Client {
         let held = world
             .inventory
             .player_slots
-            .get(36 + usize::from(world.inventory.held_slot).min(8))
+            .get(36 + selected.clamp(0, 8) as usize)
             .filter(|stack| !stack.is_empty())
             .and_then(|stack| world.item_name(stack.item_id));
         if let (Some(item), Some(part)) = (held, model.part_index("right_arm")) {

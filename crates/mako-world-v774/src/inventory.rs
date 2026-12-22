@@ -145,6 +145,7 @@ pub struct InventoryState {
     pub player_slots: Vec<Slot>,
     pub player_state_id: i32,
     pub cursor: Slot,
+    /// The integrated server's. The client's selected slot is its player's, and this stays 0 there.
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
     pub cooldowns: FxHashMap<String, i32>,
@@ -370,7 +371,11 @@ impl InventoryState {
     }
 
     pub fn held_item(&self) -> &Slot {
-        &self.player_slots[HOTBAR_START + usize::from(self.held_slot.min(8))]
+        self.hotbar_item(i16::from(self.held_slot))
+    }
+
+    pub fn hotbar_item(&self, slot: i16) -> &Slot {
+        &self.player_slots[HOTBAR_START + slot.clamp(0, 8) as usize]
     }
 
     pub fn held_item_name<'a>(&self, lookups: &'a RegistryLookups) -> Option<&'a str> {

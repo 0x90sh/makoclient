@@ -868,6 +868,9 @@ impl Shots {
             if let Some(mode) = event["gamemode"].as_str() {
                 commands.push(format!("gamemode {mode}"));
             }
+            if let Some(slot) = event["held_slot"].as_i64() {
+                commands.push(format!("held_slot {slot}"));
+            }
             let menu = event["ui"]["open"]
                 .as_str()
                 .filter(|name| {
@@ -3124,6 +3127,9 @@ impl Shots {
                     entity_id: vehicle,
                     passengers: vec![rider],
                 }));
+            }
+            ("held_slot", _) => {
+                out.push(PlayEvent::HeldSlot(word(1).parse().context("a slot")?));
             }
             ("gamemode", _) => {
                 let mode = match word(1) {
