@@ -356,6 +356,8 @@ final class Scenario {
 		String tag;
 		/** `main` or `off`. */
 		String hand = "main";
+		/** The recorded player swings, not the tagged entities. */
+		boolean self;
 	}
 
 	static final class Window {
