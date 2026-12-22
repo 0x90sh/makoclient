@@ -545,7 +545,7 @@ impl Row {
                     "Draws the dark spots under mobs and players. Off saves GPU time."
                 }
                 Flag::AnimatedTextures => {
-                    "Moves water, lava and portals. Off freezes them and saves some GPU time. Fire always moves."
+                    "Moves portals, sea lanterns and prismarine. Off freezes them and saves a little GPU time. Water, lava and fire always move."
                 }
             },
             Self::Cycle(cycle) => match cycle {
@@ -622,7 +622,7 @@ impl Row {
                 Flag::EntityShadows => ("Entity shadows", "Dark spots under mobs and players"),
                 Flag::AnimatedTextures => (
                     "Animated textures",
-                    "Moving water and lava, fire always moves",
+                    "Portals and more. Water, lava, fire always move",
                 ),
             },
             Self::Cycle(cycle) => match cycle {
