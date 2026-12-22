@@ -5640,6 +5640,7 @@ impl Game {
             self.open_shot_menu(&menu);
         }
         if let Some(notches) = frame.wheel {
+            self.chat.wheel(notches, false);
             let (size, _) = self.gui_geometry();
             self.pause.scroll(notches, size);
         }
@@ -6543,7 +6544,9 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let notches = crate::wheel::wheel_notches(delta);
-                if self.pack_screen.is_some() {
+                if self.chat.is_open() {
+                    self.chat.wheel(notches, self.shift);
+                } else if self.pack_screen.is_some() {
                     let (size, cursor) = self.gui_geometry();
                     if let Some(screen) = &mut self.pack_screen {
                         screen.scroll(cursor, size, notches);
