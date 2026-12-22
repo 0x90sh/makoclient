@@ -794,7 +794,7 @@ fn steered_place(want: &Value) -> Result<Option<[u64; 3]>> {
 }
 
 enum LateSeat {
-    Boat(Box<Boat>),
+    Boat(Boat),
     Mount(Mount, Option<String>),
 }
 
