@@ -60,6 +60,19 @@ fn at(time_of_day: i64) -> SleepConditions {
     }
 }
 
+/// A player asleep in the bed at the returned position, for the server's own tests.
+pub(in crate::v774) fn sleeper() -> (ServerConfig, ServerWorld, Session, BlockPos) {
+    let mut room = room();
+    room.click(at(13_000));
+    assert!(room.session.is_sleeping());
+    (
+        room.session.config.clone(),
+        room.world,
+        room.session,
+        room.bed,
+    )
+}
+
 /// The chat messages of `out` as (translation key, action bar).
 fn said(out: &Output) -> Vec<(String, bool)> {
     out.own
