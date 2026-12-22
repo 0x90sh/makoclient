@@ -134,7 +134,7 @@ mod tests {
         anim: &mut BookAnim<(u16, i16)>,
         start: Instant,
         ticks: u32,
-        item: Option<T>,
+        item: Option<(u16, i16)>,
         offers: bool,
     ) {
         for i in 1..=ticks {
@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn a_long_pause_does_not_replay_every_tick() {
         let start = Instant::now();
-        let mut anim = BookAnim::new(3);
+        let mut anim = BookAnim::<(u16, i16)>::new(3);
         anim.update(start, None, false);
         anim.update(start + Duration::from_secs(60), None, true);
         assert!(anim.ticks <= MAX_CATCH_UP + 1);

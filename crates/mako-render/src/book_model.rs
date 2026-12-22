@@ -3,7 +3,7 @@ use mako_assets::MobTexture;
 
 use crate::entities::EntityMesh;
 use crate::mob_model::texture_origin;
-use crate::player_model::{PIXEL, PartKind, SkinBox, box_faces, entity_shade, inventory_light};
+use crate::player_model::{PIXEL, PartKind, SkinBox, box_faces, inventory_light};
 
 const BOOK_DEPTH: f32 = 50.0;
 const SPREAD_BASE: f32 = 1.25;
@@ -13,6 +13,11 @@ const SHEET_THICKNESS: f32 = 0.02;
 const OPEN_SHIFT: Vec3 = Vec3::new(0.2, 0.1, 0.25);
 const OPEN_TURN: f32 = 90.0;
 const SCREEN_CLOSED_SHIFT: f32 = -0.2;
+/// Measured on the 1.21.11 screen: faces towards the viewer keep the texture's colours, a page
+/// seen at a slant is darker.
+const SCREEN_AMBIENT: f32 = 0.4;
+const SCREEN_DIFFUSE: f32 = 0.72;
+const TEXEL_INSET: f32 = 0.005;
 const LOOK_DOWN: f32 = 25.0;
 const UNIT: f32 = 16.0;
 const TABLE_TOP: f32 = 0.75;
@@ -63,7 +68,6 @@ pub fn gui_book_faces(
     out: &mut Vec<ScreenBookFace>,
 ) {
     out.clear();
-    let light = inventory_light();
     let open = pose.open.clamp(0.0, 1.0);
     let base = Mat4::from_translation(Vec3::new(center.0, center.1, BOOK_DEPTH))
         * Mat4::from_scale(Vec3::new(scale, -scale, scale))
@@ -78,11 +82,17 @@ pub fn gui_book_faces(
                 continue;
             }
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
+            // A hair inside the face's rectangle, so its edge pixels never sample a neighbour.
             let [u0, v0, u1, v1] = face.uv;
+            let (du, dv) = (
+                (u1 - u0).signum() * TEXEL_INSET,
+                (v1 - v0).signum() * TEXEL_INSET,
+            );
+            let [u0, v0, u1, v1] = [u0 + du, v0 + dv, u1 - du, v1 - dv];
             out.push(ScreenBookFace {
                 pos: corners.map(|c| [c.x, c.y]),
                 texels: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
-                shade: entity_shade(light * normal),
+                shade: (SCREEN_AMBIENT + SCREEN_DIFFUSE * normal.z).min(1.0),
                 depth: corners.iter().map(|c| c.z).sum::<f32>() / 4.0,
             });
         }
