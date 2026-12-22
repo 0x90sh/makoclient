@@ -122,7 +122,7 @@
 .mk-art svg { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
 .mk-card h3, .mk-card p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-card h3 { font-weight: 600; font-size: max(calc(6.6 * var(--u)), 11px); line-height: 1.45; color: rgba(255, 255, 255, 0.82); }
-.mk-card p { margin: 0 calc(-4 * var(--u)); font-size: max(calc(4.6 * var(--u)), 7.6px); line-height: 1.45; color: rgba(255, 255, 255, 0.7); }
+.mk-card p { margin: 0 calc(-4 * var(--u)); font-size: max(calc(4.6 * var(--u)), 7.6px); line-height: max(calc(6.67 * var(--u)), 11px); color: rgba(255, 255, 255, 0.7); }
 .mk-card.on h3, .mk-card.on .mk-art { color: #fff; }
 .mk-row { display: flex; gap: calc(4 * var(--u)); margin-top: calc(4 * var(--u)); }
 
