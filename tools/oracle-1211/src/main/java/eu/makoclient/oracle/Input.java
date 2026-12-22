@@ -23,6 +23,10 @@ final class Input {
 	final int f5;
 	final boolean tab;
 	final boolean chat;
+	/** F2 goes down on this tick, through the keyboard handler, so it also reaches an open screen. */
+	final boolean screenshotKey;
+	/** Wheel turns of this tick, as the window reports them, before the tick runs. */
+	final double[] scroll;
 
 	Input(Scenario.Step step, boolean first) {
 		int bits = 0;
@@ -54,6 +58,8 @@ final class Input {
 		chat = step.chat;
 		drop = first && step.drop_key;
 		swap = first && step.swap_key;
+		screenshotKey = first && step.screenshotKey;
+		scroll = first ? step.scroll : null;
 		yaw = step.yaw;
 		pitch = step.pitch;
 		velocity = first ? step.velocity : null;

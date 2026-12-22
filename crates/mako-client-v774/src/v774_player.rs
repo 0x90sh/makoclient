@@ -5025,12 +5025,12 @@ mod tests {
             "../../mako-difftest/traces/1.21.11-held-key/key_slot.json"
         ))
         .unwrap();
-        let real: Vec<(u64, i64)> = trace["ticks"]
+        let real: Vec<(i64, i64)> = trace["ticks"]
             .as_array()
             .unwrap()
             .iter()
             .flat_map(|tick| {
-                let at = tick["tick"].as_u64().unwrap();
+                let at = tick["tick"].as_i64().unwrap();
                 tick["packets"]
                     .as_array()
                     .unwrap()
@@ -5065,7 +5065,7 @@ mod tests {
             local.advance(0.05, Input::default(), &flat, &mut out);
             for packet in interactions(&out) {
                 if let InteractionPacket::HeldSlot(held) = packet {
-                    ours.push((tick, i64::from(held.slot)));
+                    ours.push((tick as i64, i64::from(held.slot)));
                 }
             }
             out.clear();
