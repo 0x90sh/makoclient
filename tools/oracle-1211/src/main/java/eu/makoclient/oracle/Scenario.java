@@ -118,6 +118,9 @@ final class Scenario {
 	/** The FOV Effects option, 1 unless the scenario says otherwise. */
 	@SerializedName("fov_effects")
 	Double fovEffects;
+	/** The Glint Speed option, 0.5 unless the scenario says otherwise. */
+	@SerializedName("glint_speed")
+	Double glintSpeed;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
@@ -349,6 +352,12 @@ final class Scenario {
 		String command;
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
+		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
+		@SerializedName("client_waypoint")
+		List<String> clientWaypoint = new ArrayList<>();
+		/** Set Experience packet bodies (hex), handled the same way. */
+		@SerializedName("client_experience")
+		List<String> clientExperience = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
@@ -444,6 +453,8 @@ final class Scenario {
 
 	static final class Ui {
 		String open;
+		/** New window size in pixels, as a player dragging the window's corner. */
+		int[] window;
 		List<WorldFixture> worlds;
 		String close;
 		String mouse;
