@@ -17,6 +17,9 @@ final class Scenario {
 	boolean spectator;
 	boolean wire;
 	/** Ask the real client what every entity does with every item (EntityUseProbe). */
+	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
+	@SerializedName("block_use_probe")
+	boolean blockUseProbe;
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
