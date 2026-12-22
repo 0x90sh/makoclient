@@ -3990,8 +3990,9 @@ mod tests {
 
     #[test]
     fn the_field_of_view_follows_speed_bow_and_the_effects_option() {
-        let settled = |movement: f64, walking: f32, effects: f32| {
+        let settled = |movement: f64, walking: f32, effects: f32, flying: bool| {
             let (mut local, _) = joined();
+            local.player.abilities.flying = flying;
             local.player.attributes.movement_speed = movement;
             local.player.abilities.walking_speed = walking;
             local.set_fov_effects(effects);
@@ -4000,19 +4001,21 @@ mod tests {
             }
             local.fov[1]
         };
-        for (movement, walking, effects, real) in [
-            (0.14, 0.1, 1.0, 1.2),
-            (0.04, 0.1, 1.0, 0.7),
-            (0.2, 0.1, 1.0, 1.5),
-            (1.0, 0.1, 1.0, 1.5),
-            (0.0, 0.1, 1.0, 0.5),
-            (0.1, 0.2, 1.0, 0.75),
-            (0.1, 0.05, 1.0, 1.5),
-            (0.1, 0.0, 1.0, 1.0),
-            (0.14, 0.1, 0.5, 1.1),
-            (0.14, 0.1, 0.0, 1.0),
+        for (movement, walking, effects, flying, real) in [
+            (0.14, 0.1, 1.0, false, 1.2),
+            (0.04, 0.1, 1.0, false, 0.7),
+            (0.2, 0.1, 1.0, false, 1.5),
+            (1.0, 0.1, 1.0, false, 1.5),
+            (0.0, 0.1, 1.0, false, 0.5),
+            (0.1, 0.2, 1.0, false, 0.75),
+            (0.1, 0.05, 1.0, false, 1.5),
+            (0.1, 0.0, 1.0, false, 1.0),
+            (0.14, 0.1, 0.5, false, 1.1),
+            (0.14, 0.1, 0.0, false, 1.0),
+            (0.1, 0.1, 1.0, true, 1.1),
+            (0.14, 0.1, 1.0, true, 1.32),
         ] {
-            let ours = settled(movement, walking, effects);
+            let ours = settled(movement, walking, effects, flying);
             assert!(
                 (ours - real).abs() < 1e-4,
                 "{movement} {walking}: {ours} not {real}"
