@@ -333,6 +333,8 @@ pub struct Frame {
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
+    /// The resource packs are loaded again (the step's `reload`), as after a pack change.
+    pub reload: bool,
 }
 
 /// A saved world of a `worlds` scenario.
@@ -368,6 +370,7 @@ struct Step {
     sprint: bool,
     strafe: [bool; 3],
     f5: u32,
+    reload: bool,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -799,6 +802,7 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 jump: step["keys"].as_str().is_some_and(|k| k.contains('J')),
+                reload: step["reload"].as_bool() == Some(true),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
@@ -1678,6 +1682,7 @@ impl Shots {
         if self.begin_pending {
             self.begin_pending = false;
             frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
+            frame.reload = self.steps.get(self.step).is_some_and(|step| step.reload);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
