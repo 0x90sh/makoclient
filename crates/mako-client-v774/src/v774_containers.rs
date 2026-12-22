@@ -369,9 +369,17 @@ pub enum Sprite {
     FurnaceOverlayDisabledHighlighted,
     DialogWarningButton,
     DialogWarningButtonHighlighted,
+    StatHeader,
+    StatBlockMined,
+    StatItemBroken,
+    StatItemCrafted,
+    StatItemUsed,
+    StatItemPickedUp,
+    StatItemDropped,
+    ContainerSlot,
 }
 
-const SPRITES: [(&str, u32, u32); 152] = [
+const SPRITES: [(&str, u32, u32); 160] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -560,6 +568,14 @@ const SPRITES: [(&str, u32, u32); 152] = [
     ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
     ("dialog/warning_button", 20, 20),
     ("dialog/warning_button_highlighted", 20, 20),
+    ("statistics/header", 18, 18),
+    ("statistics/block_mined", 18, 18),
+    ("statistics/item_broken", 18, 18),
+    ("statistics/item_crafted", 18, 18),
+    ("statistics/item_used", 18, 18),
+    ("statistics/item_picked_up", 18, 18),
+    ("statistics/item_dropped", 18, 18),
+    ("container/slot", 18, 18),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
@@ -815,15 +831,26 @@ impl ContainerTextures {
     /// An item in a slot of the sheet backgrounds, with the vanilla hover
     /// highlight around it. `(x, y)` is the item's corner.
     pub fn draw_slot(&self, ui: &mut Ui, x: f32, y: f32, icon: SlotIcon, hovered: bool) {
+        self.highlight_back(ui, x, y, hovered);
+        draw_item(ui, x, y, icon);
+        self.highlight_front(ui, x, y, hovered);
+    }
+
+    /// The part of the hover highlight under the item at `(x, y)`.
+    pub fn highlight_back(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
         if hovered && let Some(src) = self.sprite(Sprite::HighlightBack) {
             ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE));
         }
-        draw_item(ui, x, y, icon);
-        if hovered {
-            match self.sprite(Sprite::HighlightFront) {
-                Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
-                None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
-            }
+    }
+
+    /// The part of the hover highlight over the item at `(x, y)`.
+    pub fn highlight_front(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
+        if !hovered {
+            return;
+        }
+        match self.sprite(Sprite::HighlightFront) {
+            Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
+            None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
         }
     }
 
@@ -833,6 +860,7 @@ impl ContainerTextures {
         table: bool,
         origin: (f32, f32),
         language: &HashMap<String, String>,
+        title: Option<&str>,
     ) {
         let text = |key: &str, fallback: &'static str| -> String {
             language
@@ -842,7 +870,8 @@ impl ContainerTextures {
         };
         let crafting = text("container.crafting", "Crafting");
         if table {
-            label(ui, origin.0 + 28.0, origin.1 + 6.0, &crafting, TEXT, false);
+            let title = title.unwrap_or(&crafting);
+            label(ui, origin.0 + 28.0, origin.1 + 6.0, title, TEXT, false);
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
         } else {
@@ -1168,7 +1197,10 @@ pub fn item_label(
         .unwrap_or_else(|| path.to_string())
 }
 
-fn flat_text(tag: &mako_protocol::v774::nbt::Nbt, language: &HashMap<String, String>) -> String {
+pub fn flat_text(
+    tag: &mako_protocol::v774::nbt::Nbt,
+    language: &HashMap<String, String>,
+) -> String {
     crate::v774_chat::flatten(tag, language)
         .into_iter()
         .map(|span| span.text)

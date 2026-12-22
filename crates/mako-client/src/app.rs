@@ -1581,7 +1581,9 @@ impl App {
             menu: {
                 let mut menu = Menu::new(&options.name);
                 menu.set_direct_address(saved_address(&game_options.last_server));
-                menu.set_safe_mode_notice(crate::safe_mode::active());
+                if crate::safe_mode::active() {
+                    menu.show_notice(&crate::safe_mode::NOTICE);
+                }
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
                 }
@@ -1888,6 +1890,14 @@ impl App {
             info.driver,
             info.driver_info
         );
+        if info.device_type == wgpu::DeviceType::Cpu {
+            log::warn!(
+                "no graphics card in use: {} draws on the processor",
+                info.name
+            );
+            crate::crash::note_software_renderer();
+            self.menu.show_notice(&crate::software_renderer::NOTICE);
+        }
         self.tile_view = TileView::load(atlas, &renderer);
         match assets {
             Ok(assets) => {
@@ -3893,7 +3903,6 @@ impl App {
                             block_ticks::sky_dimming(day_time as f64),
                         );
                         let out = ticks.output();
-                        broken.append(&mut out.dirty);
                         for cue in out.sounds.drain(..) {
                             sounds.named(cue.name, cue.at, cue.volume, cue.pitch);
                         }
@@ -4157,6 +4166,11 @@ impl App {
                     }
                 }
             })?;
+        if let Some(ticks) = &mut self.block_ticks {
+            let dirty = &mut ticks.output().dirty;
+            self.mesh_queue.push(dirty);
+            dirty.clear();
+        }
         if peakstone_ticks > 0 {
             let policy = &self.mods.policy;
             self.peakstone
@@ -4247,6 +4261,7 @@ impl App {
         if !self.broken.is_empty() {
             self.broken.sort_unstable_by_key(|p| (p.x, p.z, p.y));
             self.broken.dedup();
+            self.mesh_queue.supersede(&self.broken);
             if let Some(gfx) = &mut self.gfx {
                 let settings = gfx.renderer.world().terrain_settings();
                 for (pos, mesh) in mesh_sections_with(&self.world, &self.broken, settings) {
@@ -4507,6 +4522,7 @@ impl App {
             vignette,
             portal,
             sleep,
+            freeze: None,
         }
     }
 

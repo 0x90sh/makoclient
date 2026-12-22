@@ -62,6 +62,10 @@ final class Scenario {
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
 	@SerializedName("net_fixtures")
 	boolean netFixtures;
+
+	/** Writes `debug-fixtures.json`: vanilla's encoding of the debug, game test and report packets. */
+	@SerializedName("debug_fixtures")
+	boolean debugFixtures;
 	boolean riptide;
 	/** Records the gliding and spin attack flags and the nearby rockets each tick. */
 	boolean flight;
@@ -262,6 +266,16 @@ final class Scenario {
 		Boolean trade;
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
+		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
+		@SerializedName("award_stats")
+		List<StatAward> awardStats;
+	}
+
+	/** kind: mined, crafted, used, broken, picked_up, dropped (items and blocks), killed, killed_by (entity types). */
+	static final class StatAward {
+		String kind;
+		String id;
+		int count = 1;
 	}
 
 	static final class BlockEventSpec {

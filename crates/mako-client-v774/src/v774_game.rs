@@ -23,7 +23,7 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView};
+use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
 use mako_render::v774::biome_tint;
 use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
@@ -175,6 +175,8 @@ pub struct Assets {
     underwater: Option<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
+    /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
+    freeze_overlay: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -817,6 +819,8 @@ pub struct Game {
     server_packs: PlayPacks,
     consent: Option<Consent>,
     pack_screen: Option<PackScreen>,
+    /// The open link prompt came from the Credits page: its end leads back there.
+    credits_link: bool,
     pack_disconnect: Option<String>,
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
@@ -1067,6 +1071,7 @@ impl Game {
             server_packs: PlayPacks::new(pack_flow),
             consent: None,
             pack_screen: None,
+            credits_link: false,
             pack_disconnect: None,
             frame_stats: FrameStats::from_env(),
             #[cfg(feature = "dev")]
@@ -1277,6 +1282,11 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let freeze_overlay = jar
+        .read("assets/minecraft/textures/misc/powder_snow_outline.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the freeze overlay, it is not drawn: {error}"))
+        .ok();
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1308,6 +1318,7 @@ pub fn load_assets_with(
         weather_textures,
         underwater,
         vignette,
+        freeze_overlay,
         label_font,
         text_font,
         fire,
@@ -1387,52 +1398,47 @@ fn load_language(
     }
 }
 
-/// The General statistics of an Award Statistics packet: the entries of the `minecraft:custom`
-/// type, named from the registries report. Anything the report cannot name is left out.
-fn general_statistics(
+/// The three tabs of the Statistics screen from an Award Statistics packet: the entries of the
+/// `minecraft:custom` type for General, the item and block types for Items and the entity types
+/// for Mobs, named from the registries report. Anything the report cannot name is left out.
+fn statistics_data(
     packet: &mako_protocol::v774::hud::clientbound::Statistics,
-) -> Vec<crate::v774_pause::StatRow> {
-    const REGISTRIES: [&str; 2] = ["minecraft:stat_type", "minecraft:custom_stat"];
+) -> crate::v774_pause::StatsData {
+    use crate::v774_pause::StatsData;
+    const REGISTRIES: [&str; 5] = [
+        "minecraft:stat_type",
+        "minecraft:custom_stat",
+        "minecraft:block",
+        "minecraft:item",
+        "minecraft:entity_type",
+    ];
     let Some(path) = mako_assets::MinecraftDir::locate()
         .ok()
         .and_then(|dir| dir.registries_report_path(VERSION_ID))
     else {
         log::warn!("no registries report: the statistics stay unnamed");
-        return Vec::new();
+        return StatsData::default();
     };
     let names = match mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) {
         Ok(names) => names,
         Err(error) => {
             log::warn!("cannot read the statistic names: {error}");
-            return Vec::new();
+            return StatsData::default();
         }
     };
-    let [types, custom] = names.as_slice() else {
-        return Vec::new();
+    let [types, custom, blocks, items, entities] = names.as_slice() else {
+        return StatsData::default();
     };
-    // The real screen lists every statistic of the type, zero when the server sent none.
-    let mut rows = Vec::new();
-    let mut id = 0;
-    while let Some(name) = custom.name(id) {
-        rows.push(crate::v774_pause::StatRow {
-            name: name.strip_prefix("minecraft:").unwrap_or(name).to_string(),
-            value: 0,
-        });
-        id += 1;
-    }
-    for entry in packet
-        .entries
-        .iter()
-        .filter(|entry| types.name(entry.category_id) == Some("minecraft:custom"))
-    {
-        if let Some(row) = usize::try_from(entry.statistic_id)
-            .ok()
-            .and_then(|index| rows.get_mut(index))
-        {
-            row.value = entry.value;
-        }
-    }
-    rows
+    crate::v774_pause::stats_from_entries(
+        &packet.entries,
+        &crate::v774_pause::StatNames {
+            types,
+            custom,
+            blocks,
+            items,
+            entities,
+        },
+    )
 }
 
 /// The entity type names in id order from the game's registries report: a vanilla server does
@@ -1782,6 +1788,9 @@ impl Game {
             None,
             self.assets.vignette.clone(),
         ]);
+        if let Some(freeze) = &self.assets.freeze_overlay {
+            renderer.set_freeze_overlay_texture(freeze);
+        }
         self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
@@ -2062,7 +2071,7 @@ impl Game {
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
-        self.recipe_book.clear_ghost();
+        self.recipe_book.screen_closed();
         self.inventory_open = false;
     }
 
@@ -2673,7 +2682,7 @@ impl Game {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
             PlayEvent::DamageEvent(p) => {
-                self.entities.event(p.entity_id, MotionEvent::Hurt);
+                self.entities.event(p.entity_id, MotionEvent::Damage);
             }
             PlayEvent::TakeItemEntity(take) => {
                 if let Some(entity) = self.world.entities.get(take.item_entity_id) {
@@ -2810,8 +2819,8 @@ impl Game {
                 }
             }
             PlayEvent::Statistics(packet) => {
-                let rows = general_statistics(&packet);
-                self.pause.set_statistics(&rows);
+                let data = statistics_data(&packet);
+                self.pause.set_statistics(&data);
             }
             PlayEvent::ChangeDifficulty(packet) => {
                 self.pause
@@ -3249,10 +3258,11 @@ impl Game {
     /// The camera tilt starts when the server says the player was hurt.
     fn apply_hurt(&mut self, event: &PlayEvent) {
         let own = self.local.entity_id();
-        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own)
-            || matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own)
-        {
+        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own) {
             self.entities.own_event(MotionEvent::Hurt);
+        }
+        if matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own) {
+            self.entities.own_event(MotionEvent::Damage);
         }
         match event {
             PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
@@ -3749,6 +3759,8 @@ impl Game {
                     alpha: FIRE_ALPHA,
                 }),
                 vignette: vignette_shown.then_some(self.vignette),
+                freeze: Some(freeze_alpha(self.local.frozen_ticks()))
+                    .filter(|alpha| vignette_shown && *alpha > 0.0),
                 ..OverlayView::default()
             });
             self.map_draw.begin_frame();
@@ -4110,6 +4122,13 @@ impl Game {
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
                 && !table_open(&self.world.inventory);
+            let creative_model = self
+                .creative
+                .as_ref()
+                .filter(|_| self.inventory_open)
+                .and_then(|creative| {
+                    creative.player_model((width as f32 / scale, height as f32 / scale))
+                });
             #[allow(unused_mut)]
             let mut preview_uuid = own_uuid;
             #[cfg(feature = "dev")]
@@ -4133,6 +4152,16 @@ impl Game {
                     ),
                     scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
                 })
+            } else if let Some(model) = creative_model {
+                let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+                Some(PreviewPlace {
+                    at: model.feet,
+                    look: (
+                        (model.look.0 - mouse.0).round(),
+                        (model.look.1 - mouse.1).round(),
+                    ),
+                    scale: model.scale,
+                })
             } else if !self.inventory_open {
                 self.mod_hud
                     .doll_view(self.local.pitch())
@@ -4144,6 +4173,20 @@ impl Game {
             } else {
                 None
             };
+            // The model holds the selected item, which needs its texture cell like a mob's.
+            let held = place
+                .and_then(|_| {
+                    let menu = 36 + usize::from(self.world.inventory.held_slot).min(8);
+                    self.world.inventory.player_slots.get(menu)
+                })
+                .filter(|stack| !stack.is_empty())
+                .and_then(|stack| self.world.item_name(stack.item_id));
+            if let Some(name) = held {
+                self.entities.item_icon_origin(name, &mut |name| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                });
+            }
             refresh_player_preview(
                 PreviewInput {
                     place,
@@ -4157,6 +4200,14 @@ impl Game {
                 &mut gfx.renderer,
             );
             let renderer = &gfx.renderer;
+            if self.pause.is_open() {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                self.pause.resolve_roll_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             if let Some(screen) = &mut self.pack_screen {
                 let icons = &mut self.assets.icons;
                 let mut upload =
@@ -4250,6 +4301,7 @@ impl Game {
                     None => icon_cache.slot(name, &mut upload),
                 }
             };
+            self.pause.resolve_stat_icons(&mut resolve);
             let icons = menu_icons(
                 &self.world.inventory,
                 &self.world.registries,
@@ -4265,6 +4317,10 @@ impl Game {
             input
                 .hotbar
                 .copy_from_slice(&icons[MENU_HOTBAR_FIRST..MENU_HOTBAR_END]);
+            input.off_hand = icons
+                .get(OFF_HAND_MENU_INDEX)
+                .copied()
+                .unwrap_or(SlotIcon::EMPTY);
             let mut tab_icons: Vec<SlotIcon> = Vec::new();
             let (carried, grid) = match (&self.creative, self.inventory_open) {
                 (Some(creative), true) => {
@@ -4514,7 +4570,17 @@ impl Game {
                         }
                     }
                     None => {
+                        let title = self
+                            .world
+                            .inventory
+                            .open_container
+                            .as_ref()
+                            .filter(|_| table.is_some())
+                            .map(|open| {
+                                crate::v774_containers::flat_text(&open.title, self.chat.lang())
+                            });
                         let backdrop = Backdrop {
+                            title: title.as_deref(),
                             layout: self.recipe_book.layout(ui.size().0),
                             textures: Some(&self.assets.containers),
                             language: Some(self.chat.lang()),
@@ -5571,6 +5637,10 @@ impl Game {
         if let Some(menu) = frame.menu {
             self.open_shot_menu(&menu);
         }
+        if let Some(notches) = frame.wheel {
+            let (size, _) = self.gui_geometry();
+            self.pause.scroll(notches, size);
+        }
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
@@ -5651,6 +5721,10 @@ impl Game {
                     .press(MouseButton::Left, cursor, size, &mut self.options);
                 self.pause_action(action, event_loop);
                 self.pause.release();
+            } else if self.chat.is_open() {
+                let (_, cursor) = self.gui_geometry();
+                let outcome = self.chat.press(cursor);
+                self.chat_clicked(outcome);
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -6021,7 +6095,11 @@ impl Game {
             self.chat.open(&text, Instant::now());
         }
         if self.server_screens.take_reopen_pause() {
-            self.pause.open();
+            if std::mem::take(&mut self.credits_link) {
+                self.pause.open_credits(&self.options);
+            } else {
+                self.pause.open();
+            }
         }
         if out.closed {
             self.set_grab(true);
@@ -6052,11 +6130,18 @@ impl Game {
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
             return;
         }
-        if menu == "packs" {
+        if menu == "packs" || menu == "packs_prog" {
             // The pack list over the blurred world (the pause menu stays open under it for the blur).
             self.open_pause();
             if let Ok(dir) = MinecraftDir::locate() {
-                self.pack_screen = Some(PackScreen::open(&dir, &self.options));
+                let mut screen = PackScreen::open(&dir, &self.options);
+                if menu == "packs_prog" {
+                    // The search box with "prog" typed into it.
+                    for c in ["p", "r", "o", "g"] {
+                        screen.key(KeyCode::KeyA, Some(c));
+                    }
+                }
+                self.pack_screen = Some(screen);
             }
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -6093,6 +6178,18 @@ impl Game {
             warning: at(S::DialogWarningButton)
                 .zip(at(S::DialogWarningButtonHighlighted))
                 .map(|(plain, lit)| [plain, lit]),
+            stats: (|| {
+                Some([
+                    at(S::StatHeader)?,
+                    at(S::StatBlockMined)?,
+                    at(S::StatItemBroken)?,
+                    at(S::StatItemCrafted)?,
+                    at(S::StatItemUsed)?,
+                    at(S::StatItemPickedUp)?,
+                    at(S::StatItemDropped)?,
+                    at(S::ContainerSlot)?,
+                ])
+            })(),
         })
     }
 
@@ -6202,7 +6299,8 @@ impl Game {
                     },
                 ));
             }
-            PauseAction::OpenUrl(url) => {
+            PauseAction::OpenUrl(url) | PauseAction::OpenCreditsUrl(url) => {
+                self.credits_link = matches!(action, PauseAction::OpenCreditsUrl(_));
                 if self.server_screens.open_link_prompt(url) {
                     self.screen_opened();
                 }

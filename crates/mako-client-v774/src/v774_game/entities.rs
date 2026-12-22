@@ -1177,6 +1177,7 @@ pub struct EntitiesV774Client {
     flames: bool,
     lighting: LightingState,
     display_motion: crate::v774_displays::Interpolator,
+    frame_dt: f32,
 }
 
 struct LightingState(mako_render::Lighting);
@@ -1754,6 +1755,7 @@ impl EntitiesV774Client {
         } else {
             scene.dt
         };
+        self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
         let mut left = dt;
         while left > 0.4 {
@@ -2043,7 +2045,12 @@ impl EntitiesV774Client {
             exact: true,
             ..motion_rules("minecraft:player")
         });
-        own.motions.advance(scene.dt, &own.store);
+        let own_dt = if SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
+            self.frame_dt
+        } else {
+            scene.dt
+        };
+        own.motions.advance(own_dt, &own.store);
         if let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.motions.sample(own.id))
         {
             if let Some(yaw) = own.ride_yaw {
@@ -2458,6 +2465,7 @@ impl EntitiesV774Client {
                 );
             }
         }
+        // Armour never takes the red hurt flash (measured, `1.21.11-shots-flash3`).
         for piece in ArmourPiece::ALL {
             let Some(stack) = entity
                 .equipment
@@ -2483,20 +2491,13 @@ impl EntitiesV774Client {
                 worn.cell,
                 ARMOUR_TEX_SIZE,
                 brightness,
-                pose.hurt,
+                false,
                 worn.tint,
             );
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;
-                mesh.push(
-                    quads,
-                    false,
-                    overlay,
-                    ARMOUR_TEX_SIZE,
-                    brightness,
-                    pose.hurt,
-                );
+                mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
             }
         }
         if let Some(part) = model.part_index("head") {

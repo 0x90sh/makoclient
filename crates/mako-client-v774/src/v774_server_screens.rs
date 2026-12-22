@@ -304,6 +304,8 @@ struct UrlPrompt {
     /// run 50552004375, scenario `links_copy`: the next screen is "Game Menu").
     copy_to_pause: bool,
     buttons: [Rect; 3],
+    /// The address wrapped for the screen width it was last drawn at.
+    wrapped: (f32, Vec<String>),
 }
 
 struct LinkEntry {
@@ -615,6 +617,7 @@ impl ServerScreens {
             trusted: true,
             copy_to_pause: false,
             buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+            wrapped: (0.0, Vec::new()),
         });
         true
     }
@@ -1164,6 +1167,7 @@ impl ServerScreens {
                         copy_to_pause: from_links,
                         then_close: apply_after,
                         buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
+                        wrapped: (0.0, Vec::new()),
                     });
                     return;
                 }
@@ -1484,92 +1488,95 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
         layout_links(ui, d, (w, h));
         return;
     }
+    // Measured on the real 1.21.11 client (oracle run 50612411833, scenarios 31-38, 427 x 240
+    // GUI): the title and the 20 square warning button as one row at y 13 and 7; the content
+    // from y 63 (text 4 lower) when it fits, 10 apart, paragraphs 18 apart, the first widget 14
+    // under the last body line; check boxes 17 high with the label 4 lower, other widgets 20
+    // high, a text field's label 14 above its box; action buttons 150 wide 2 apart in rows 22
+    // apart; the footer button(s) 150 wide at y 214, 8 apart.
     let cx = (w / 2.0).floor();
-    let mut y = 0.0f32;
     let wrap = |ui: &mut Ui, lines: &[Vec<FlatSpan>], width: f32| -> Vec<Vec<FlatSpan>> {
         lines
             .iter()
             .flat_map(|l| wrap_spans(ui, l, width))
             .collect()
     };
-    d.title = wrap(ui, &d.title, 300.0);
-    d.title_y = y;
-    y += d.title.len() as f32 * LINE + 2.0 * GAP;
+    // The title stays one row, as the real client draws it.
+    let tw = d
+        .title
+        .first()
+        .map_or(0.0, |line| crate::v774_chat::spans_width(ui, line));
+    d.title.truncate(1);
+    let row = tw + 10.0 + BUTTON_H;
+    d.title_x = ((w - row) / 2.0).floor();
+    d.title_y = 13.0;
+    d.icon = Rect::new(d.title_x + tw + 10.0, 7.0, BUTTON_H, BUTTON_H);
+    let footer_y = h - 26.0;
+    let in_footer = matches!(
+        d.dialog.kind,
+        Kind::Confirmation { .. } | Kind::Notice { .. }
+    );
+    let top = 63.0f32;
+    let mut y = top;
     for (i, (lines, width)) in d.body.iter_mut().enumerate() {
         *lines = wrap(ui, lines, *width);
-        d.body_y[i] = y;
-        y += lines.len() as f32 * LINE + GAP;
+        d.body_y[i] = y + 4.0;
+        y += lines.len() as f32 * LINE + 4.0 + 14.0;
     }
     for input in &mut d.inputs {
         match input {
             InputState::Text { rect, label, .. } => {
                 *label = wrap(ui, label, 300.0);
-                y += label.len() as f32 * LINE;
+                y += label.len() as f32 * LINE + 4.0;
                 *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
-                y += BUTTON_H + GAP;
+                y += BUTTON_H + 10.0;
             }
-            InputState::Bool { rect, .. }
-            | InputState::Choice { rect, .. }
-            | InputState::Range { rect, .. } => {
+            InputState::Bool { rect, .. } => {
+                *rect = Rect::new(cx - 100.0, y, 17.0, 17.0);
+                y += 17.0 + 10.0;
+            }
+            InputState::Choice { rect, .. } | InputState::Range { rect, .. } => {
                 *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
-                y += BUTTON_H + GAP;
+                y += BUTTON_H + 10.0;
             }
         }
     }
-    let columns = match &d.dialog.kind {
-        Kind::MultiAction { columns, .. }
-        | Kind::ServerLinks { columns, .. }
-        | Kind::DialogList { columns, .. } => *columns,
-        Kind::Confirmation { .. } => 2,
-        Kind::Notice { .. } => 1,
-    };
-    let count = d.buttons.len();
-    let mut row_y = y;
-    let mut index = 0;
-    while index < count {
-        let take = columns.min(count - index);
-        let widths: f32 = d.buttons[index..index + take]
-            .iter()
-            .map(|b| b.width)
-            .sum::<f32>()
-            + GAP * (take as f32 - 1.0);
-        let mut x = cx - widths / 2.0;
-        for b in &mut d.buttons[index..index + take] {
-            b.rect = Rect::new(x, row_y, b.width, BUTTON_H);
-            x += b.width + GAP;
+    if in_footer {
+        let count = d.buttons.len() as f32;
+        let total: f32 =
+            d.buttons.iter().map(|b| b.width).sum::<f32>() + 8.0 * (count - 1.0).max(0.0);
+        let mut x = cx - total / 2.0;
+        for b in &mut d.buttons {
+            b.rect = Rect::new(x, footer_y, b.width, BUTTON_H);
+            x += b.width + 8.0;
         }
-        row_y += BUTTON_H + GAP;
-        index += take;
-    }
-    y = row_y;
-    if let Some(exit) = &mut d.exit {
-        exit.rect = Rect::new(cx - exit.width / 2.0, y + GAP, exit.width, BUTTON_H);
-        y += BUTTON_H + 2.0 * GAP;
-    }
-    // Centre the column vertically; it starts at the top when it is taller than the window.
-    let top = ((h - y) / 2.0).floor().max(4.0);
-    d.title_y += top;
-    for b in &mut d.body_y {
-        *b += top;
-    }
-    for input in &mut d.inputs {
-        let rect = match input {
-            InputState::Text { rect, label, .. } => {
-                let extra = label.len() as f32 * LINE;
-                let _ = extra;
-                rect
-            }
-            InputState::Bool { rect, .. }
-            | InputState::Choice { rect, .. }
-            | InputState::Range { rect, .. } => rect,
+    } else {
+        let columns = match &d.dialog.kind {
+            Kind::MultiAction { columns, .. }
+            | Kind::ServerLinks { columns, .. }
+            | Kind::DialogList { columns, .. } => *columns,
+            _ => 1,
         };
-        rect.y += top;
+        let count = d.buttons.len();
+        let mut index = 0;
+        while index < count {
+            let take = columns.min(count - index);
+            let widths: f32 = d.buttons[index..index + take]
+                .iter()
+                .map(|b| b.width)
+                .sum::<f32>()
+                + 2.0 * (take as f32 - 1.0);
+            let mut x = cx - widths / 2.0;
+            for b in &mut d.buttons[index..index + take] {
+                b.rect = Rect::new(x, y, b.width, BUTTON_H);
+                x += b.width + 2.0;
+            }
+            y += BUTTON_H + 2.0;
+            index += take;
+        }
     }
-    for b in &mut d.buttons {
-        b.rect.y += top;
-    }
-    if let Some(e) = &mut d.exit {
-        e.rect.y += top;
+    if let Some(exit) = &mut d.exit {
+        exit.rect = Rect::new(cx - exit.width / 2.0, footer_y, exit.width, BUTTON_H);
     }
     d.laid_out = Some((w, h));
 }
@@ -1712,18 +1719,14 @@ fn draw_dialog(
         draw_links(ui, d, size, cursor);
         return;
     }
-    let (w, h) = size;
-    ui.rect(0.0, 0.0, w, h, rgba(0x101010, 0.7), 0.0);
+    let (w, _h) = size;
+    // Real frames: the world is only blurred, nothing dims it (oracle run 50612411833).
     let cx = (w / 2.0).floor();
-    for (row, line) in d.title.iter().enumerate() {
-        let lw = crate::v774_chat::spans_width(ui, line);
-        draw_spans(
-            ui,
-            ((cx - lw / 2.0).floor(), d.title_y + row as f32 * LINE),
-            line,
-            1.0,
-            true,
-        );
+    if let Some(line) = d.title.first() {
+        draw_spans(ui, (d.title_x, d.title_y), line, 1.0, true);
+    }
+    if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
+        ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     }
     for (i, (lines, _)) in d.body.iter().enumerate() {
         for (row, line) in lines.iter().enumerate() {
@@ -1744,7 +1747,7 @@ fn draw_dialog(
                 for (row, line) in label.iter().enumerate() {
                     draw_spans(
                         ui,
-                        (rect.x, rect.y - (label.len() - row) as f32 * LINE),
+                        (rect.x, rect.y - 4.0 - (label.len() - row) as f32 * LINE),
                         line,
                         1.0,
                         true,
@@ -1786,17 +1789,32 @@ fn draw_dialog(
                 ui.set_clip(None);
             }
             (_, InputState::Bool { value, rect, label }) => {
-                draw_button(
-                    ui,
-                    Rect::new(rect.x, rect.y, 20.0, 20.0),
-                    if *value { "x" } else { "" },
-                    true,
-                    rect.contains(cursor),
-                    WHITE,
+                ui.rect(
+                    rect.x,
+                    rect.y,
+                    17.0,
+                    17.0,
+                    rgb(if rect.contains(cursor) {
+                        0xffffff
+                    } else {
+                        0x000000
+                    }),
+                    0.0,
                 );
+                ui.rect(rect.x + 1.0, rect.y + 1.0, 15.0, 15.0, rgb(0x2b2b2b), 0.0);
+                if *value {
+                    ui.text(
+                        rect.x + 4.0,
+                        rect.y + 4.0,
+                        "\u{2713}",
+                        TEXT_SIZE,
+                        Weight::Regular,
+                        rgb(WHITE),
+                    );
+                }
                 ui.text(
-                    rect.x + 24.0,
-                    rect.y + 6.0,
+                    rect.x + 17.0 + 4.0,
+                    rect.y + 4.0,
                     label,
                     TEXT_SIZE,
                     Weight::Regular,
@@ -1844,46 +1862,44 @@ fn draw_dialog(
     }
 }
 
-/// The note about custom screens (real frame `links_info`, oracle run 50527630411): the title from y 49,
-/// the text wrapped at about 366 and centred from y 66 with a blank row between paragraphs, and Disconnect
-/// and Back (150 wide, 4 apart) at y 171.
+/// The note about custom screens (real frames, oracle runs 50527630411 and 50912725382 in five
+/// languages): title, 8 px, the text wrapped 50 short of the screen, 24 px, Disconnect and Back (150
+/// wide, 4 apart), the whole column centred.
 fn draw_info(
     ui: &mut Ui,
     buttons: &mut [Rect; 2],
-    (w, _h): (f32, f32),
+    (w, h): (f32, f32),
     cursor: (f32, f32),
     lang: &Lang,
 ) {
     crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
+    let contents = translate(
+        lang,
+        "menu.custom_screen_info.contents",
+        "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
+    );
+    let lines = wrap_spans(ui, &[plain_span(contents)], w - 50.0);
+    let text_height = lines.len() as f32 * LINE;
+    let top = column_top(h, note_height(text_height));
     let title = translate(
         lang,
         "menu.custom_screen_info.title",
         "Note about custom screens",
     );
     let tw = ui.text_width(title, TEXT_SIZE, Weight::Regular);
-    crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), 49.0, title, WHITE);
-    let contents = translate(
-        lang,
-        "menu.custom_screen_info.contents",
-        "The contents of this screen are controlled by third-party servers and maps that are not owned, operated, or supervised by Mojang Studios or Microsoft.\n\nHandle with care! Always be careful when following links and never give away your personal information, including login details.\n\nIf this screen prevents you from playing, you can also disconnect from the current server by using the button below.",
-    );
-    let mut y = 65.0;
-    for paragraph in contents.split('\n') {
-        if paragraph.is_empty() {
-            y += LINE;
-            continue;
-        }
-        for line in wrap_spans(ui, &[plain_span(paragraph)], 367.0) {
-            let text: String = line.iter().map(|span| span.text.as_str()).collect();
-            let text = text.trim_end();
-            let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-            crate::v774_options::shadowed(ui, (cx - lw / 2.0).floor() + 1.0, y, text, WHITE);
-            y += LINE;
-        }
+    crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), top, title, WHITE);
+    let mut y = top + LINE + 8.0;
+    for line in &lines {
+        let text: String = line.iter().map(|span| span.text.as_str()).collect();
+        let text = text.trim_end();
+        let lw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        // The real widget halves the line's width in whole pixels.
+        crate::v774_options::shadowed(ui, cx - (lw / 2.0).floor(), y, text, WHITE);
+        y += LINE;
     }
-    buttons[0] = Rect::new(cx - 152.0, 171.0, 150.0, BUTTON_H);
-    buttons[1] = Rect::new(cx + 2.0, 171.0, 150.0, BUTTON_H);
+    buttons[0] = Rect::new(cx - 152.0, y + 24.0, 150.0, BUTTON_H);
+    buttons[1] = Rect::new(cx + 2.0, y + 24.0, 150.0, BUTTON_H);
     let labels = [
         translate(lang, "menu.disconnect", "Disconnect"),
         translate(lang, "gui.back", "Back"),
@@ -1893,6 +1909,21 @@ fn draw_info(
     }
 }
 
+/// Title, 8 px, text, 24 px, buttons.
+fn note_height(text_height: f32) -> f32 {
+    LINE + 8.0 + text_height + 24.0 + BUTTON_H
+}
+
+/// The note's column with the warning, which the pause menu's own links leave out, under the address.
+fn confirm_height(url_height: f32, trusted: bool) -> f32 {
+    note_height(url_height) + if trusted { 0.0 } else { 8.0 + LINE }
+}
+
+/// Where a vertically centred column of widgets starts on a screen `h` high.
+fn column_top(h: f32, height: f32) -> f32 {
+    ((h - height) / 2.0).floor().max(0.0)
+}
+
 fn draw_prompt(
     ui: &mut Ui,
     prompt: &mut UrlPrompt,
@@ -1900,58 +1931,57 @@ fn draw_prompt(
     cursor: (f32, f32),
     lang: &Lang,
 ) {
-    // The real ConfirmLinkScreen (oracle run 50455189593, scenario `links_play`, 427 x 240 GUI):
-    // the menu shade over the blurred world, three centred lines 17 apart from y 75 (the url
-    // white, the warning pink 0xffcccc), and three 100 wide buttons 4 apart at y 144.
+    // The real ConfirmLinkScreen (oracle runs 50455189593, 50527630411 and 50912725382): one column
+    // centred on the screen, of the heading, 8 px, the address wrapped 50 short of the screen, 8 px,
+    // the warning (not for the pause menu's own links), 24 px and three 100 wide buttons 4 apart.
     crate::v774_pause::Pause::draw_shade(ui);
-    // The pause menu's own links (oracle run 50527630411, scenario `feedback_play`, widgets
-    // measured): two lines from y 85 and the buttons at y 135.
-    let top = if prompt.trusted { 85.0 } else { 75.0 };
-    let button_y = if prompt.trusted { 135.0 } else { 144.0 };
-    let lines = [
-        (
-            if prompt.trusted {
-                translate(
-                    lang,
-                    "chat.link.confirmTrusted",
-                    "Do you want to open this link or copy it to your clipboard?",
-                )
-            } else {
-                translate(
-                    lang,
-                    "chat.link.confirm",
-                    "Are you sure you want to open the following website?",
-                )
-            },
-            top,
-            WHITE,
-        ),
-        (prompt.url.as_str(), top + 17.0, WHITE),
-        (
-            translate(
-                lang,
-                "chat.link.warning",
-                "Never open links from people that you don't trust!",
-            ),
-            top + 34.0,
-            0xffcccc,
-        ),
-    ];
-    let shown = if prompt.trusted { 2 } else { 3 };
-    for &(text, y, color) in &lines[..shown] {
-        let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-        ui.set_clip(Some((8.0, y, w - 16.0, LINE)));
-        ui.text(
-            ((w - tw) / 2.0).max(8.0).floor(),
-            y,
-            text,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(color),
-        );
-        ui.set_clip(None);
+    if prompt.wrapped.0 != w {
+        let lines = wrap_spans(ui, &[plain_span(&prompt.url)], w - 50.0)
+            .iter()
+            .map(|line| line.iter().map(|span| span.text.as_str()).collect())
+            .collect();
+        prompt.wrapped = (w, lines);
     }
-    let _ = h;
+    let url_height = prompt.wrapped.1.len() as f32 * LINE;
+    let height = confirm_height(url_height, prompt.trusted);
+    let top = column_top(h, height);
+    let heading = if prompt.trusted {
+        translate(
+            lang,
+            "chat.link.confirmTrusted",
+            "Do you want to open this link or copy it to your clipboard?",
+        )
+    } else {
+        translate(
+            lang,
+            "chat.link.confirm",
+            "Are you sure you want to open the following website?",
+        )
+    };
+    let centred = |ui: &mut Ui, text: &str, y: f32, color: u32, nudge: f32| {
+        let tw = ui.text_width(text, TEXT_SIZE, Weight::Regular);
+        let x = ((w - tw) / 2.0).max(8.0).floor() - nudge;
+        ui.set_clip(Some((8.0, y, w - 16.0, LINE + 1.0)));
+        crate::v774_options::shadowed(ui, x, y, text, color);
+        ui.set_clip(None);
+    };
+    // The trusted prompt's heading starts 1 px left of the centre (real widget at x 64, oracle run
+    // 50610935430, frame diff 0 after the shift).
+    let nudge = if prompt.trusted { 1.0 } else { 0.0 };
+    centred(ui, heading, top, WHITE, nudge);
+    let mut y = top + LINE + 8.0;
+    for line in &prompt.wrapped.1 {
+        centred(ui, line, y, WHITE, 0.0);
+        y += LINE;
+    }
+    if !prompt.trusted {
+        let warning = translate(
+            lang,
+            "chat.link.warning",
+            "Never open links from people that you don't trust!",
+        );
+        centred(ui, warning, y + 8.0, 0xffcccc, 0.0);
+    }
     let labels = if prompt.trusted {
         [
             translate(lang, "chat.link.open", "Open in Browser"),
@@ -1969,7 +1999,7 @@ fn draw_prompt(
     for (i, label) in labels.into_iter().enumerate() {
         let rect = Rect::new(
             left.floor() + i as f32 * (100.0 + GAP),
-            button_y,
+            top + height - BUTTON_H,
             100.0,
             BUTTON_H,
         );
@@ -2446,9 +2476,10 @@ mod tests {
         assert!(screens.info.is_some());
         draw(&mut screens, (0.0, 0.0));
         let [disconnect, back] = screens.info.unwrap();
+        // The test font wraps the text into eight lines (the game's font into nine: y 171).
         assert_eq!(
             [disconnect, back].map(|r| (r.x, r.y, r.w)),
-            [(61.0, 171.0, 150.0), (215.0, 171.0, 150.0)]
+            [(61.0, 166.0, 150.0), (215.0, 166.0, 150.0)]
         );
         screens.press(
             MouseButton::Left,
@@ -2473,6 +2504,50 @@ mod tests {
             now(),
         );
         assert!(screens.take_disconnect());
+    }
+
+    /// The column is centred: the real widgets put the buttons of a one line address at y 143 and of
+    /// the pause menu's own links at y 135, and a longer address moves them down.
+    #[test]
+    fn the_confirm_screen_centres_its_column() {
+        let mut screens = ServerScreens::new();
+        let buttons_y = |screens: &mut ServerScreens| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            screens.draw(
+                &mut ui,
+                (0.0, 0.0),
+                &lang(),
+                now(),
+                &ContainerTextures::empty(),
+            );
+            screens.prompt.as_ref().map(|p| p.buttons[0].y)
+        };
+        assert!(screens.open_link_prompt("https://example.com/"));
+        assert_eq!(buttons_y(&mut screens), Some(135.0));
+        let prompt = screens.prompt.as_mut().unwrap();
+        prompt.trusted = false;
+        assert_eq!(buttons_y(&mut screens), Some(143.0));
+        let prompt = screens.prompt.as_mut().unwrap();
+        prompt.url = "a".repeat(200);
+        prompt.wrapped.0 = 0.0;
+        assert!(buttons_y(&mut screens) > Some(143.0));
+    }
+
+    /// The widget rows the real client reported for the note in English, German and Chinese (9, 10
+    /// and 6 lines) and for confirm screens with one and three address lines (oracle run
+    /// 50912725382).
+    #[test]
+    fn the_columns_start_where_the_real_widgets_do() {
+        for (lines, top) in [(9.0, 49.0), (10.0, 44.0), (6.0, 62.0)] {
+            assert_eq!(column_top(240.0, note_height(lines * LINE)), top);
+        }
+        for (lines, trusted, top) in [(1.0, false, 76.0), (3.0, false, 67.0), (1.0, true, 85.0)] {
+            assert_eq!(
+                column_top(240.0, confirm_height(lines * LINE, trusted)),
+                top
+            );
+        }
     }
 
     #[test]

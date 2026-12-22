@@ -86,6 +86,7 @@ mod screen_effects;
 mod settings;
 mod sim;
 mod snapshot;
+mod software_renderer;
 mod sound;
 mod startup;
 mod tab_complete;

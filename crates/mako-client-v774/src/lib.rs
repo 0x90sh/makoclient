@@ -26,6 +26,7 @@ pub mod v774_containers;
 pub mod v774_controls;
 pub mod v774_crafting;
 pub mod v774_creative;
+pub mod v774_credits;
 pub mod v774_death;
 pub mod v774_debug;
 pub mod v774_dialog;
