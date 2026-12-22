@@ -92,10 +92,12 @@ test("a failed or slow source gives nothing and is not asked again at once", asy
   clock = 31_000;
   assert.equal(await source(50), null);
   assert.equal(calls, 2);
+  const connection = setTimeout(() => {}, 5000);
   const slow = createStatsSource({ fetchImpl: (url, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))) });
   const started = Date.now();
   assert.equal(await slow(40), null);
   assert.ok(Date.now() - started < 1000);
+  clearTimeout(connection);
 });
 
 function site(data) {
