@@ -7040,14 +7040,6 @@ impl ApplicationHandler for Game {
                 {
                     return;
                 }
-                if pressed
-                    && !event.repeat
-                    && !self.pause.capturing()
-                    && let Some(action) = self.controls.works_everywhere(Bind::Key(code))
-                {
-                    self.action(action, true);
-                    return;
-                }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -7193,6 +7185,14 @@ impl ApplicationHandler for Game {
                 }
                 let zoom_code = crate::keybinds::input_code(Some(code), None);
                 if self.zoom_input(zoom_code, pressed, event.repeat) {
+                    return;
+                }
+                if pressed
+                    && !event.repeat
+                    && !self.pause.capturing()
+                    && let Some(action) = self.controls.works_everywhere(Bind::Key(code))
+                {
+                    self.action(action, true);
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
