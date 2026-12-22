@@ -677,15 +677,12 @@ mod tests {
     #[test]
     fn the_toast_slides_in_stays_and_leaves() {
         assert_eq!(slid_in(0.0), 0.0);
-        assert!((slid_in(0.3) - 0.75).abs() < 1e-6);
+        assert!((slid_in(0.3) - 0.25).abs() < 1e-6);
+        assert!((slid_in(5.9) - 0.75).abs() < 1e-6);
         assert_eq!(slid_in(3.0), 1.0);
         assert_eq!(slid_in(6.5), 0.0);
     }
 
-    /// Right edges of the toast in the real client's frames: sliding in at
-    /// ticks 110, 112 and 116 (width 306, run 50912970022) and out at ticks
-    /// 200 and 202 (width 254, run 50929090678). The same time per tick has
-    /// to explain every pair.
     #[test]
     fn the_toast_moves_as_in_the_real_frames() {
         // Milliseconds since the run's first frame, and the pixels of the 228 wide toast on
