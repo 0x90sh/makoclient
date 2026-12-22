@@ -600,7 +600,7 @@ pub struct Shots {
     /// Summoned entities with a `UUID` of their own, which `tp @e[tag=..]` moves.
     with_uuid: Vec<i32>,
     /// The game mode id of the last `gamemode`, which a respawn keeps.
-    game_mode: u8,
+    game_mode: i8,
     /// The scenario's `mount`: the mob the player rides (type, feet, saddled) and, once it is
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
@@ -3392,7 +3392,7 @@ impl Shots {
                     "spectator" => 3,
                     other => bail!("game mode {other} is not supported"),
                 };
-                self.game_mode = mode as u8;
+                self.game_mode = mode as i8;
                 // The game event is what changes the player; the info update is the tab list.
                 out.push(PlayEvent::GameEvent(play_cb::GameEvent {
                     reason: 3,
