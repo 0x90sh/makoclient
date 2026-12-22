@@ -872,6 +872,7 @@ pub struct Game {
     shot_use: bool,
     #[cfg(feature = "dev")]
     shot_sneak: bool,
+    #[cfg(feature = "dev")]
     shot_jump: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
@@ -1130,6 +1131,7 @@ impl Game {
             shot_use: false,
             #[cfg(feature = "dev")]
             shot_sneak: false,
+            #[cfg(feature = "dev")]
             shot_jump: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
