@@ -5913,8 +5913,7 @@ impl Game {
                 }
                 self.hud.draw(ui, &input);
                 if input.game_mode == GAME_MODE_SPECTATOR
-                    && let Some((menu, alpha)) =
-                        self.spectator_menu.menu(self.toast_clock(Instant::now()))
+                    && let Some((menu, alpha)) = self.spectator_menu.menu(toast_now)
                 {
                     let title = menu.title(self.chat.lang());
                     let heads = &self.server_hud.heads;
