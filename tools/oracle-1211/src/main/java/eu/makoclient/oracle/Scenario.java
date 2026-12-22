@@ -567,10 +567,14 @@ final class Scenario {
 		String screenshot;
 		/** Presses the perspective key (F5) this many times on the first tick of this step. */
 		int f5;
+		/** Presses F1 (hide the HUD) on the first tick of this step. */
+		boolean f1;
 		/** Holds the player list key (Tab) during this step. */
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
+		double[] mouse;
 	}
 
 	void validate(String file) {

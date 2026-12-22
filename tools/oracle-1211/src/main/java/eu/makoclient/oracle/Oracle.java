@@ -174,6 +174,8 @@ public final class Oracle {
 	private List<Map<String, Object>> trace;
 	private Input current;
 	private float yaw;
+	/** The mouse turned the player: leave the rotation alone until a step sets one. */
+	private boolean freeLook;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -366,6 +368,8 @@ public final class Oracle {
 				} else if (setupVisible(mc)) {
 					phase = Phase.SETTLE;
 					settled = 0;
+					freeLook = false;
+					mousePrimed = false;
 					yaw = scenario.start.yaw;
 					pitch = scenario.start.pitch;
 					pinRotation(mc);
@@ -687,6 +691,7 @@ public final class Oracle {
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+		mc.options.hideGui = false;
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -1933,6 +1938,12 @@ public final class Oracle {
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
+		if (input.f1) {
+			o.hideGui = !o.hideGui;
+		}
+		if (input.mouse != null) {
+			moveMouse(mc, input.mouse[0], input.mouse[1]);
+		}
 		for (int i = 0; i < input.f5; i++) {
 			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());
 		}
@@ -1944,6 +1955,9 @@ public final class Oracle {
 		}
 		if (input.pick) {
 			KeyMapping.click(o.keyPickItem.getDefaultKey());
+		}
+		if (input.yaw != null || input.pitch != null) {
+			freeLook = false;
 		}
 		if (input.yaw != null) {
 			yaw = input.yaw;
@@ -2254,6 +2268,9 @@ public final class Oracle {
 	}
 
 	private void pinRotation(Minecraft mc) {
+		if (freeLook) {
+			return;
+		}
 		mc.player.setYRot(yaw);
 		mc.player.setXRot(pitch);
 		mc.player.yRotO = yaw;
@@ -3456,6 +3473,49 @@ public final class Oracle {
 			org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, previous);
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot press keys", e);
+		}
+	}
+
+	/**
+	 * A mouse movement through the real mouse handler: take the GLFW cursor callback, call it, put
+	 * it back. The first call after the mouse is grabbed only sets where the cursor is.
+	 */
+	private void moveMouse(Minecraft mc, double dx, double dy) {
+		long handle = windowHandle(mc);
+		org.lwjgl.glfw.GLFWCursorPosCallback previous = org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(handle, null);
+		if (previous == null) {
+			throw new IllegalStateException("no cursor callback");
+		}
+		freeLook = true;
+		if (!mc.mouseHandler.isMouseGrabbed()) {
+			mc.mouseHandler.grabMouse();
+		}
+		if (!mousePrimed) {
+			previous.invoke(handle, mouseX, mouseY);
+			mousePrimed = true;
+		}
+		log("mouse " + dx + " " + dy + " grabbed " + mc.mouseHandler.isMouseGrabbed() + " active " + mc.isWindowActive()
+				+ " yaw " + mc.player.getYRot() + " pitch " + mc.player.getXRot());
+		mouseX += dx;
+		mouseY += dy;
+		previous.invoke(handle, mouseX, mouseY);
+		org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(handle, previous);
+	}
+
+	private double mouseX = 400.0;
+	private double mouseY = 300.0;
+	private boolean mousePrimed;
+
+	private long windowHandle(Minecraft mc) {
+		try {
+			Object window = mc.getWindow();
+			try {
+				return (Long) window.getClass().getMethod("handle").invoke(window);
+			} catch (NoSuchMethodException e) {
+				return (Long) window.getClass().getMethod("getWindow").invoke(window);
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("no window handle", e);
 		}
 	}
 

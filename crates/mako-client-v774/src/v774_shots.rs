@@ -131,6 +131,7 @@ const TICK: Duration = Duration::from_millis(50);
 const SETTLE: Duration = Duration::from_secs(3);
 const FLAG_AMBIENT: u8 = 0x01;
 const FLAG_PARTICLES: u8 = 0x02;
+const FLAG_BLEND: u8 = 0x08;
 const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
@@ -363,6 +364,8 @@ pub struct Frame {
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
+    /// F1 at the start of this step.
+    pub f1: bool,
     /// The resource packs are loaded again (the step's `reload`), as after a pack change.
     pub reload: bool,
 }
@@ -400,6 +403,7 @@ struct Step {
     sprint: bool,
     strafe: [bool; 3],
     f5: u32,
+    f1: bool,
     reload: bool,
     tab: bool,
     chat: bool,
@@ -801,6 +805,29 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
     })
 }
 
+/// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
+/// the head slot.
+fn camera_overlay_component(components: &str) -> Option<DataComponent> {
+    let (_, rest) = components.split_once("camera_overlay:\"")?;
+    let (id, _) = rest.split_once('"')?;
+    let no_sound = || mako_protocol::v774::hud::SoundHolder::Registry(0);
+    Some(DataComponent::Equippable(Box::new(
+        mako_protocol::v774::slot::Equippable {
+            slot: 4,
+            sound: no_sound(),
+            model: None,
+            camera_overlay: Some(id.to_string()),
+            allowed_entities: None,
+            dispensable: true,
+            swappable: true,
+            damageable: true,
+            equip_on_interact: false,
+            shearable: false,
+            shearing_sound: no_sound(),
+        },
+    )))
+}
+
 impl Shots {
     pub fn unverified_toast(&self) -> bool {
         self.unverified_toast
@@ -861,6 +888,7 @@ impl Shots {
                 strafe: ['S', 'A', 'D']
                     .map(|c| step["keys"].as_str().is_some_and(|k| k.contains(c))),
                 f5: step["f5"].as_u64().unwrap_or(0) as u32,
+                f1: step["f1"].as_bool().unwrap_or(false),
                 tab: step["tab"].as_bool().unwrap_or(false),
                 chat: step["chat"].as_bool().unwrap_or(false),
                 shot: step["screenshot"].as_str().map(str::to_string),
@@ -1778,6 +1806,7 @@ impl Shots {
         if self.begin_pending {
             self.begin_pending = false;
             frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
+            frame.f1 = self.steps.get(self.step).is_some_and(|step| step.f1);
             frame.reload = self.steps.get(self.step).is_some_and(|step| step.reload);
             self.begin_step(entity_id, &mut frame.events);
         }
@@ -2572,19 +2601,23 @@ impl Shots {
                 duration as i32,
                 // The oracle gives its own effects with the particles hidden and records
                 // `particles` (visible) per effect; older state files have none, so hidden.
-                if effect["particles"].as_bool().unwrap_or(false) {
-                    FLAG_PARTICLES
-                } else {
-                    0
-                } | if effect["icon"].as_bool().unwrap_or(true) {
-                    FLAG_ICON
-                } else {
-                    0
-                } | if effect["ambient"].as_bool().unwrap_or(false) {
-                    FLAG_AMBIENT
-                } else {
-                    0
-                },
+                // Blend, or re-sending a running nausea would jump to full strength.
+                FLAG_BLEND
+                    | if effect["particles"].as_bool().unwrap_or(false) {
+                        FLAG_PARTICLES
+                    } else {
+                        0
+                    }
+                    | if effect["icon"].as_bool().unwrap_or(true) {
+                        FLAG_ICON
+                    } else {
+                        0
+                    }
+                    | if effect["ambient"].as_bool().unwrap_or(false) {
+                        FLAG_AMBIENT
+                    } else {
+                        0
+                    },
             ));
         }
         for effect_id in std::mem::replace(&mut self.effects_shown, shown) {
@@ -3060,7 +3093,8 @@ impl Shots {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
                 let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
                 let hide = word(6) == "true";
-                let flags = FLAG_ICON | if hide { 0 } else { FLAG_PARTICLES };
+                // The server sends /effect with the blend flag: the recorded nausea eases in.
+                let flags = FLAG_ICON | FLAG_BLEND | if hide { 0 } else { FLAG_PARTICLES };
                 if word(3) == "minecraft:absorption" {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,
@@ -3475,12 +3509,15 @@ impl Shots {
                     "armor.feet" => MENU_ARMOUR[0],
                     other => bail!("item replace slot {other} is not replayed"),
                 };
-                let item = word(6);
-                let stack = if item == "minecraft:air" {
+                let (item, components) = word(6)
+                    .split_once('[')
+                    .map_or((word(6), ""), |(item, rest)| (item, rest));
+                let mut stack = if item == "minecraft:air" {
                     Slot::empty()
                 } else {
                     Self::item_slot(items, item, 1).context("unknown item")?
                 };
+                stack.added.extend(camera_overlay_component(components));
                 out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
@@ -4445,6 +4482,45 @@ impl Shots {
                         relative: 0,
                         on_ground: false,
                     }));
+                }
+            }
+            // `tp @a x y z yaw pitch`: the server moves the player.
+            ("tp", "@a" | "@p") => {
+                let number = |i: usize| -> Result<f64> {
+                    word(i)
+                        .parse()
+                        .with_context(|| format!("tp needs a number at {i}"))
+                };
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID + 101,
+                    position: [number(2)?, number(3)? + f64::from(Y_SHIFT), number(4)?],
+                    motion: [0.0; 3],
+                    yaw: word(5).parse().unwrap_or(0.0),
+                    pitch: word(6).parse().unwrap_or(0.0),
+                    relative: 0,
+                }));
+            }
+            // `fill x1 y1 z1 x2 y2 z2 state`, for a few blocks.
+            ("fill", _) => {
+                let mut ends = [0i32; 6];
+                for (i, end) in ends.iter_mut().enumerate() {
+                    *end = word(i + 1).parse().context("fill needs six coordinates")?;
+                }
+                let state = Self::state_id(blocks, word(7)).context("unknown block")?;
+                let span = |a: i32, b: i32| a.min(b)..=a.max(b);
+                for x in span(ends[0], ends[3]) {
+                    for y in span(ends[1], ends[4]) {
+                        for z in span(ends[2], ends[5]) {
+                            out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
+                                location: BlockPos {
+                                    x,
+                                    y: y + Y_SHIFT,
+                                    z,
+                                },
+                                block_state: state as i32,
+                            }));
+                        }
+                    }
                 }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
