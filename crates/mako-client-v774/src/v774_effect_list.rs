@@ -49,8 +49,8 @@ impl EffectList {
         screen_width - panel_right - GAP >= BOX
     }
 
-    /// Takes the player's effects, in the order they are listed. Those without a HUD icon are
-    /// listed too, as on the real client.
+    /// Takes the player's effects, in the order they are listed. Those whose HUD icon is
+    /// switched off (`show_icon` false) are listed too, as on the real client.
     pub fn update<'a>(
         &mut self,
         effects: impl Iterator<Item = (&'a str, ActiveEffect)>,

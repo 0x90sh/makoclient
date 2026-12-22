@@ -34,7 +34,7 @@ fn centered_weight(ui: &mut Ui, y: f32, text: &str, color: u32, weight: Weight) 
     let (w, _) = ui.size();
     let width = ui.text_width(text, SIZE, weight);
     ui.text(
-        (w / 2.0 - width / 2.0).floor(),
+        (w / 2.0).floor() - (width / 2.0).floor(),
         y,
         text,
         SIZE,
