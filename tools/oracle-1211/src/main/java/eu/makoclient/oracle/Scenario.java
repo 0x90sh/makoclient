@@ -130,6 +130,12 @@ final class Scenario {
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
 	@SerializedName("record_particles")
 	boolean recordParticles;
+	/** Writes the model pose of every living entity drawn since the last tick. */
+	@SerializedName("record_model")
+	boolean recordModel;
+	/** Writes the first-person item matrix of every frame drawn since the last tick. */
+	@SerializedName("record_hand")
+	boolean recordHand;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;
@@ -251,6 +257,11 @@ final class Scenario {
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
+		/** The integrated server starts the glide of the fake player of this name. */
+		@SerializedName("server_swim")
+		String serverSwim;
+		@SerializedName("server_glide")
+		String serverGlide;
 		@SerializedName("server_tab_list")
 		TabText serverTabList;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */

@@ -410,6 +410,7 @@ public final class Oracle {
 					packets = new ArrayList<>();
 					capturing = true;
 					Capture.recordSounds(true);
+					ModelRecorder.start(scenario.recordModel);
 					phase = Phase.RUN;
 				}
 				break;
@@ -497,6 +498,13 @@ public final class Oracle {
 				}
 				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
+				}
+				if (scenario.recordModel) {
+					state.put("models", ModelRecorder.take());
+					state.put("glint", ModelRecorder.glint(mc.options.glintSpeed().get()));
+				}
+				if (scenario.recordHand) {
+					state.put("hand", HandRecorder.take());
 				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
@@ -1225,6 +1233,12 @@ public final class Oracle {
 				server.execute(() -> server.getPlayerList().broadcastAll(
 						new net.minecraft.network.protocol.game.ClientboundTabListPacket(
 								Component.literal(text.header), Component.literal(text.footer))));
+			}
+			if (event.serverSwim != null) {
+				server.execute(() -> FakePlayer.swim(event.serverSwim));
+			}
+			if (event.serverGlide != null) {
+				server.execute(() -> FakePlayer.glide(event.serverGlide));
 			}
 			if (event.serverSwing != null) {
 				Scenario.Swing spec = event.serverSwing;
@@ -3254,8 +3268,11 @@ public final class Oracle {
 		}
 		if (action.mouse == null && action.scroll != null && current != null
 				&& !(current instanceof AbstractContainerScreen<?>)) {
-			current.mouseScrolled(mc.getWindow().getGuiScaledWidth() / 2.0,
-					mc.getWindow().getGuiScaledHeight() / 2.0, 0.0, action.scroll);
+			double x = action.x == null && !action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0
+					: (action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0 : 0.0) + (action.x == null ? 0.0 : action.x);
+			double y = action.y == null ? mc.getWindow().getGuiScaledHeight() / 2.0 : action.y;
+			log("ui scroll " + action.scroll + " on " + current.getClass().getName());
+			current.mouseScrolled(x, y, 0.0, action.scroll);
 			return;
 		}
 		if (action.centered && current != null && action.mouse != null) {

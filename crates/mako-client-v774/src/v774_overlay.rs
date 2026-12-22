@@ -5,7 +5,8 @@
 use glam::Vec3;
 use mako_render::crack::{Crack, FaceCrack};
 use mako_render::outline::MAX_OUTLINE_BOXES;
-use mako_render::v774::ModelSetV774;
+use mako_render::v774::{ModelSetV774, V774Model};
+use mako_world_v774::position::outline_offset;
 use mako_world_v774::{BlockRegistry, BlockState};
 
 const STAGES: u8 = 10;
@@ -26,7 +27,18 @@ fn contains(outer: &Box3, inner: &Box3) -> bool {
     (0..3).all(|axis| outer[0][axis] <= inner[0][axis] && inner[1][axis] <= outer[1][axis])
 }
 
-/// The boxes to outline for a block state, in block units. Liquids and air
+/// The models the block at `at` is drawn with.
+fn drawn_models(
+    models: &ModelSetV774,
+    state: BlockState,
+    at: [i32; 3],
+) -> impl Iterator<Item = &V774Model> {
+    let placed = models.placed_models(state, at);
+    let single = placed.is_none().then(|| models.model(state)).flatten();
+    single.into_iter().chain(placed.into_iter().flatten())
+}
+
+/// The boxes to outline for a block state at `at`, in block units. Liquids and air
 /// have none and a state without a model is the full cube. Boxes inside
 /// another box are dropped, and a shape of more boxes than the renderer draws
 /// becomes the one box around all of them.
@@ -34,6 +46,7 @@ pub fn shape_boxes(
     models: &ModelSetV774,
     registry: &BlockRegistry,
     state: Option<BlockState>,
+    at: [i32; 3],
 ) -> Vec<Box3> {
     let Some(state) = state.filter(|&state| !registry.is_air(state)) else {
         return Vec::new();
@@ -45,12 +58,19 @@ pub fn shape_boxes(
         return Vec::new();
     }
     let mut kept: Vec<Box3> = Vec::new();
-    for candidate in models.boxes(model) {
+    for candidate in drawn_models(models, state, at).flat_map(|model| models.boxes(model)) {
         if kept.iter().any(|keep| contains(keep, candidate)) {
             continue;
         }
         kept.retain(|keep| !contains(candidate, keep));
         kept.push(*candidate);
+    }
+    let name = registry.short_name(state).unwrap_or_default();
+    let shift = outline_offset(name, at[0], at[2]).map(|v| v as f32);
+    for part in &mut kept {
+        for corner in part.iter_mut() {
+            *corner = (Vec3::from_array(*corner) + Vec3::from_array(shift)).to_array();
+        }
     }
     match kept.len() {
         0 => vec![CUBE],
@@ -106,13 +126,16 @@ pub fn crack(
 ) -> Option<BlockCrack> {
     let (block, progress) = dig?;
     let stage = crack_stage(progress)?;
-    if shape_boxes(models, registry, state).is_empty() {
+    if shape_boxes(models, registry, state, block).is_empty() {
         return None;
     }
-    let faces: Vec<_> = state
-        .and_then(|state| models.model(state))
-        .map(|model| models.faces(model).collect())
-        .unwrap_or_default();
+    let faces: Vec<_> = state.map_or_else(Vec::new, |state| {
+        let shift = Vec3::from_array(models.offset(registry, state, block));
+        drawn_models(models, state, block)
+            .flat_map(|model| models.faces(model))
+            .map(|face| face.map(|corner| (Vec3::from_array(corner) + shift).to_array()))
+            .collect()
+    });
     if faces.is_empty() {
         let min = Vec3::new(block[0] as f32, block[1] as f32, block[2] as f32);
         return Some(BlockCrack::Cube(Crack {
@@ -232,7 +255,7 @@ mod tests {
     }
 
     fn shape(fx: &Fixture, state: BlockState) -> Vec<Box3> {
-        shape_boxes(&fx.models, &fx.registry, Some(state))
+        shape_boxes(&fx.models, &fx.registry, Some(state), [0; 3])
     }
 
     #[test]
@@ -284,7 +307,12 @@ mod tests {
         let fx = fixture();
         let boxes = shape(&fx, 4);
         assert_eq!(boxes.len(), 1);
-        let [min, max] = boxes[0];
+        let [mut min, mut max] = boxes[0];
+        // At the origin the seed is zero, which shifts a flower a quarter block north-west.
+        for axis in [0, 2] {
+            min[axis] += 0.25;
+            max[axis] += 0.25;
+        }
         assert!(min[0] > 0.1 && min[0] < 0.3 && max[0] > 0.7 && max[0] < 0.9);
         assert!(min[2] > 0.1 && min[2] < 0.3 && max[2] > 0.7 && max[2] < 0.9);
         assert_eq!((min[1], max[1]), (0.0, 1.0));
@@ -296,7 +324,7 @@ mod tests {
         assert_eq!(shape(&fx, 8), vec![CUBE]);
         assert!(shape(&fx, 0).is_empty());
         assert!(shape(&fx, 5).is_empty());
-        assert!(shape_boxes(&fx.models, &fx.registry, None).is_empty());
+        assert!(shape_boxes(&fx.models, &fx.registry, None, [0; 3]).is_empty());
     }
 
     #[test]
