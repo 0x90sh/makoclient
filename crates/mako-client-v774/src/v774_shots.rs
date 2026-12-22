@@ -597,6 +597,10 @@ pub struct Shots {
     summoned: Vec<(i32, u128, String, Vec<String>)>,
     /// Where each summoned entity stood when it was made, for `ride`.
     summoned_at: HashMap<i32, [f64; 3]>,
+    /// Summoned entities with a `UUID` of their own, which `tp @e[tag=..]` moves.
+    with_uuid: Vec<i32>,
+    /// The game mode id of the last `gamemode`, which a respawn keeps.
+    game_mode: u8,
     /// The scenario's `mount`: the mob the player rides (type, feet, saddled) and, once it is
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
@@ -659,6 +663,17 @@ struct Fake {
 }
 
 /// The id a server in offline mode gives a player: the version 3 UUID of `OfflinePlayer:<name>`.
+/// The `UUID:[I;a,b,c,d]` of a summon command.
+fn summon_uuid(line: &str) -> Option<u128> {
+    let list = line.split("UUID:[I;").nth(1)?.split(']').next()?;
+    let mut parts = list.split(',').map(|part| part.trim().parse::<i32>().ok());
+    let mut uuid = 0u128;
+    for _ in 0..4 {
+        uuid = uuid << 32 | u128::from(parts.next()?? as u32);
+    }
+    Some(uuid)
+}
+
 /// The uuid whose default skin (slim ari, index 1) is the oracle player's.
 pub(crate) const ORACLE_OWN_UUID: u128 = 19;
 
@@ -974,6 +989,12 @@ impl Shots {
             if let Some(item) = event["cooldown"]["item"].as_str() {
                 let ticks = event["cooldown"]["ticks"].as_i64().unwrap_or(0);
                 commands.push(format!("cooldown {item} {ticks}"));
+            }
+            if event["server_close"].as_bool() == Some(true) {
+                commands.push("server_close".into());
+            }
+            if event["respawn"].as_bool() == Some(true) {
+                commands.push("respawn".into());
             }
             // The oracle changes the game mode through the server, not by a command.
             if let Some(mode) = event["gamemode"].as_str() {
@@ -1426,6 +1447,8 @@ impl Shots {
             team_text: HashMap::new(),
             summoned: Vec::new(),
             summoned_at: HashMap::new(),
+            with_uuid: Vec::new(),
+            game_mode: 0,
             weather: WeatherRamp::default(),
             time_pin: None,
             listed_entities: listed_entities(&json),
@@ -3369,6 +3392,7 @@ impl Shots {
                     "spectator" => 3,
                     other => bail!("game mode {other} is not supported"),
                 };
+                self.game_mode = mode as u8;
                 // The game event is what changes the player; the info update is the tab list.
                 out.push(PlayEvent::GameEvent(play_cb::GameEvent {
                     reason: 3,
@@ -3527,7 +3551,7 @@ impl Shots {
                         dimension_type: 0,
                         dimension: dimension.to_string(),
                         hashed_seed: 0,
-                        game_mode: 0,
+                        game_mode: self.game_mode,
                         previous_game_mode: 255,
                         debug: false,
                         flat: true,
@@ -3593,6 +3617,48 @@ impl Shots {
                     &mut hex_bytes(hex).as_slice(),
                 )?,
             )),
+            ("server_close", _) => out.push(PlayEvent::CloseContainer(entity_cb::CloseContainer {
+                container_id: 0,
+            })),
+            // The player is back at the start with full health, as after an immediate respawn.
+            ("respawn", _) => {
+                out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
+                    spawn: mako_protocol::v774::play::SpawnInfo {
+                        dimension_type: 0,
+                        dimension: "minecraft:overworld".to_string(),
+                        hashed_seed: 0,
+                        game_mode: self.game_mode,
+                        previous_game_mode: 255,
+                        debug: false,
+                        flat: true,
+                        death: None,
+                        portal_cooldown: 0,
+                        sea_level: 63,
+                    },
+                    copy_metadata: 0,
+                })));
+                out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                    reason: 13,
+                    value: 0.0,
+                }));
+                let [x, y, z] = self.start.position;
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID + 101,
+                    position: [x, y + f64::from(Y_SHIFT), z],
+                    motion: [0.0; 3],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    relative: 0,
+                }));
+                self.health = 20.0;
+                out.push(PlayEvent::Health(play_cb::SetHealth {
+                    health: self.health,
+                    food: self.food,
+                    saturation: 5.0,
+                }));
+            }
+            // The death screen never shows with an immediate respawn.
+            ("gamerule", "minecraft:immediate_respawn") => {}
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
@@ -3746,6 +3812,13 @@ impl Shots {
                 self.summoned
                     .push((entity_id, uuid, raw_type.to_string(), tags));
                 self.summoned_at.insert(entity_id, position);
+                if let Some(explicit) = summon_uuid(line) {
+                    uuid = explicit;
+                    self.with_uuid.push(entity_id);
+                    if let Some(last) = self.summoned.last_mut() {
+                        last.1 = explicit;
+                    }
+                }
                 out.push(PlayEvent::SpawnEntity(Box::new(entity_cb::SpawnEntity {
                     entity_id,
                     // An odd default-skin hash gives the slim Alex skin, which the real mannequin wears.
@@ -4303,6 +4376,28 @@ impl Shots {
             // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
             ("tp", target) if target.contains("distance=") => {}
             ("kill", "@p") => self.die(entity_id, &mut out),
+            // `tp @e[tag=w,limit=1] x y z`: moves a summoned entity that has its own UUID.
+            ("tp", target) if !self.with_uuid.is_empty() && target.starts_with("@e[tag=") => {
+                let tag = target["@e[tag=".len()..]
+                    .split([',', ']'])
+                    .next()
+                    .unwrap_or("");
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                let moved = self.summoned.iter().find(|(id, _, _, tags)| {
+                    self.with_uuid.contains(id) && tags.iter().any(|t| t == tag)
+                });
+                if let Some(&(entity_id, ..)) = moved {
+                    out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                        entity_id,
+                        position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                        motion: [0.0; 3],
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        relative: 0,
+                        on_ground: false,
+                    }));
+                }
+            }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 // The dragon's bar goes with the dragon.
@@ -4313,6 +4408,7 @@ impl Shots {
                     })));
                 }
                 self.summoned.clear();
+                self.with_uuid.clear();
                 if !self.spawned.is_empty() {
                     out.push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
                         entity_ids: std::mem::take(&mut self.spawned),
