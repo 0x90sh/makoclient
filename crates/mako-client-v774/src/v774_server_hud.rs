@@ -1192,6 +1192,15 @@ impl ShownBar {
     }
 }
 
+/// The filled part of a bar in pixels: any health above zero shows at least one.
+fn boss_fill(health: f32) -> f32 {
+    if health > 0.0 {
+        (health * (BOSS_WIDTH - 1.0)).floor() + 1.0
+    } else {
+        0.0
+    }
+}
+
 /// Boss bars in the order the server added them, easing toward a new health
 /// over a tenth of a second like vanilla's.
 #[derive(Debug, Default)]
@@ -1307,9 +1316,7 @@ impl BossBars {
         let x = center - (BOSS_WIDTH / 2.0).floor();
         let mut y = top;
         for bar in &self.bars {
-            let fill = (bar.progress(now) * (BOSS_WIDTH + 1.0))
-                .floor()
-                .min(BOSS_WIDTH);
+            let fill = boss_fill(bar.progress(now));
             let colour = bar.color * 2;
             let notch = bar.notches.map(|n| (BOSS_COLOURS.len() + n) * 2);
             ui.sprite(
@@ -1355,7 +1362,7 @@ impl BossBars {
                 draw_spans(ui, (tx, y - LINE), &bar.title, 1.0, true);
             }
             y += BOSS_STEP;
-            if y - top + BOSS_TOP + style.offset >= h / 3.0 {
+            if y - top + BOSS_TOP + style.offset >= (h / 3.0).floor() {
                 break;
             }
         }
@@ -2175,6 +2182,14 @@ mod tests {
         assert_eq!(tab.key, key);
         tab.draw(&mut ui, style);
         assert!(TabList::shows(&world, true));
+    }
+
+    #[test]
+    fn a_boss_bar_shows_a_pixel_for_any_health() {
+        assert_eq!(boss_fill(0.0), 0.0);
+        assert_eq!(boss_fill(0.001), 1.0);
+        assert_eq!(boss_fill(0.5), 91.0);
+        assert_eq!(boss_fill(1.0), BOSS_WIDTH);
     }
 
     #[test]
