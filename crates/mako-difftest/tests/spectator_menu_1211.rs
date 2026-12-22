@@ -153,13 +153,12 @@ fn recorded(ticks: &[Value]) -> Vec<(u64, String)> {
         .collect()
 }
 
-fn replay_menu(name: &str) -> Result<usize> {
+/// Replays one recording into `menu`, its tick 0 at `start`.
+fn replay_menu(name: &str, menu: &mut SpectatorMenu, start: Instant) -> Result<usize> {
     let scenario = read("scenarios", name)?;
     let trace = read("traces", name)?;
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
-    let start = Instant::now();
     let lang = HashMap::new();
-    let mut menu = SpectatorMenu::default();
     let mut teams = Teams::default();
     let mut tab = Value::Null;
     let mut wheel = 0.0;
@@ -204,21 +203,29 @@ fn replay_menu(name: &str) -> Result<usize> {
     Ok(real.len())
 }
 
+/// Scenarios one client ran in a row, faster than the menu's 5 s: the next one found the menu
+/// the last one left. Each with its tick 0 in milliseconds after the first one's, from the
+/// real client's clock at the screenshots of oracle run 51052195568.
+const LEFT_OPEN: [(&str, u64); 3] = [("q2_wheel", 0), ("q3_alone", 12314), ("q4_teams", 18520)];
+
 #[test]
 fn the_menu_teleports_where_the_real_one_does() -> Result {
+    let start = Instant::now();
     let mut teleports = 0;
     for name in [
         "p3_team",
         "q1_pages",
-        "q3_alone",
-        "q4_teams",
         "r2_snapshot",
         "r3_teams",
         "r5_up",
         "r6_timer",
         "r7_names",
     ] {
-        teleports += replay_menu(name)?;
+        teleports += replay_menu(name, &mut SpectatorMenu::default(), start)?;
+    }
+    let mut menu = SpectatorMenu::default();
+    for (name, at) in LEFT_OPEN {
+        teleports += replay_menu(name, &mut menu, start + Duration::from_millis(at))?;
     }
     assert!(teleports > 0, "no teleport was compared");
     Ok(())
