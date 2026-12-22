@@ -46,6 +46,8 @@
   const art = (mod) => `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">${mod.icon}</svg>`;
   const rgba = (hex) => `#${hex}`;
 
+  const GAME_TEXT = (4.6 / 111.75) * 0.95;
+
   window.MakoMenu = function (host) {
     const state = {
       open: true, page: "mods", mod: null, wide: false, filter: 0, query: "", section: 0, settingsQuery: "",
@@ -131,6 +133,29 @@
       <p class="mk-empty" hidden></p>
     </div>`);
     const grid = modsView.querySelector(".mk-grid");
+
+    const fitted = new WeakMap();
+    const fit = new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        if (!target.clientWidth || fitted.get(target) === target.clientWidth) continue;
+        fitted.set(target, target.clientWidth);
+        target.style.fontSize = "";
+        if (target.scrollWidth <= target.clientWidth) continue;
+        const size = (parseFloat(getComputedStyle(target).fontSize) * target.clientWidth) / (target.scrollWidth + 1);
+        if (size >= target.clientWidth * GAME_TEXT) target.style.fontSize = `${size}px`;
+      }
+    });
+    const refit = () => {
+      for (const card of cards.values()) {
+        const about = card.querySelector("p");
+        fitted.delete(about);
+        fit.unobserve(about);
+        fit.observe(about);
+      }
+    };
+    refit();
+    document.fonts?.ready.then(refit);
+    document.fonts?.addEventListener("loadingdone", refit);
     const scroller = modsView.querySelector(".mk-scroll");
     const empty = modsView.querySelector(".mk-empty");
     modsView.querySelector("input").addEventListener("input", (event) => {
