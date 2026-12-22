@@ -210,6 +210,7 @@ impl OracleWorld {
             let state_name = b["state"].as_str().ok_or("state")?;
             let state = registry
                 .state_by_name(state_name)
+                .or_else(|| registry.default_state(state_name))
                 .ok_or_else(|| format!("unknown test block state {state_name}"))?;
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
