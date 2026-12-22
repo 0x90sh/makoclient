@@ -21,6 +21,8 @@ const DISABLED: u32 = 0xa0a0a0;
 
 const TITLE_SIZE: f32 = 16.0;
 const TITLE_Y: f32 = 60.0;
+const SCORE_Y: f32 = 100.0;
+const SCORE_COLOUR: u32 = 0xffff55;
 const LABEL_SIZE: f32 = 8.0;
 const BUTTON_W: f32 = 200.0;
 const BUTTON_H: f32 = 20.0;
@@ -46,6 +48,8 @@ pub struct Death {
     dead_for: f32,
     /// The server's death message (Player Combat Kill), under the title.
     message: String,
+    /// The score line: its text before the number, and the number.
+    score: (String, String),
 }
 
 impl Death {
@@ -56,6 +60,13 @@ impl Death {
     /// Keeps the death message of the server; hostile text is cut to a screen's worth.
     pub fn set_message(&mut self, text: String) {
         self.message = text.chars().take(256).collect();
+    }
+
+    /// `translation` is the language file's line with `%s` for the number, if it has one.
+    pub fn set_score(&mut self, score: i32, translation: Option<&str>) {
+        let line = translation.unwrap_or("Score: %s");
+        let label = line.split("%s").next().unwrap_or(line);
+        self.score = (label.chars().take(64).collect(), score.to_string());
     }
 
     pub fn is_dead(&self) -> bool {
@@ -167,6 +178,19 @@ impl Death {
                 rgb(WHITE),
             );
         }
+        let (label, score) = &self.score;
+        let width = ui.text_width(label, LABEL_SIZE, Weight::Regular);
+        let total = width + ui.text_width(score, LABEL_SIZE, Weight::Regular);
+        let x = (w / 2.0 - total / 2.0).floor();
+        ui.text(x, SCORE_Y, label, LABEL_SIZE, Weight::Regular, rgb(WHITE));
+        ui.text(
+            x + width,
+            SCORE_Y,
+            score,
+            LABEL_SIZE,
+            Weight::Regular,
+            rgb(SCORE_COLOUR),
+        );
         if hardcore {
             return;
         }
@@ -206,6 +230,34 @@ impl Death {
             rgb(color),
         );
     }
+}
+
+/// The "Leave Bed" button of a sleeping player.
+pub fn bed_button(width: f32, height: f32) -> Rect {
+    Rect::new(
+        (width / 2.0).floor() - BUTTON_W / 2.0,
+        height - 40.0,
+        BUTTON_W,
+        BUTTON_H,
+    )
+}
+
+pub fn draw_bed(ui: &mut Ui, cursor: (f32, f32), translation: Option<&str>) {
+    let (w, h) = ui.size();
+    let rect = bed_button(w, h);
+    let hover = rect.contains(cursor);
+    let fill = rgba(if hover { 0x4a4a4a } else { 0x3a3a3a }, 0.8);
+    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
+    let label = translation.unwrap_or("Leave Bed");
+    let label_width = ui.text_width(label, LABEL_SIZE, Weight::Regular);
+    ui.text(
+        rect.x + ((rect.w - label_width) / 2.0).floor(),
+        rect.y + ((rect.h - ui.line_height(LABEL_SIZE)) / 2.0).floor(),
+        label,
+        LABEL_SIZE,
+        Weight::Regular,
+        rgb(if hover { HOVER } else { TEXT }),
+    );
 }
 
 #[cfg(test)]

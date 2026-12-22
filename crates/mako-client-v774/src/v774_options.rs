@@ -2189,6 +2189,9 @@ pub struct ButtonSprites {
     pub warning: Option<[[f32; 4]; 2]>,
     /// `widget/unlocked_button`, `unlocked_button_highlighted`: the difficulty lock.
     pub unlocked: Option<[[f32; 4]; 2]>,
+    /// `widget/checkbox`, `checkbox_highlighted`, `checkbox_selected`,
+    /// `checkbox_selected_highlighted`.
+    pub checkbox: Option<[[f32; 4]; 4]>,
     /// The Statistics screen's `statistics/header`, `block_mined`, `item_broken`, `item_crafted`,
     /// `item_used`, `item_picked_up`, `item_dropped` and the item frame `container/slot`.
     pub stats: Option<[[f32; 4]; 8]>,
@@ -2204,6 +2207,14 @@ pub fn stat_sprites() -> Option<[[f32; 4]; 8]> {
 /// Tells the menu drawing where the real widget sprites are.
 pub fn set_button_sprites(sprites: Option<ButtonSprites>) {
     BUTTON_SPRITES.with(|cell| cell.set(sprites));
+}
+
+/// The 17 square check box of the jar, when the sprites are known.
+pub fn checkbox_sprite(checked: bool, hover: bool) -> Option<[f32; 4]> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .and_then(|sprites| sprites.checkbox)
+        .map(|four| four[usize::from(checked) * 2 + usize::from(hover)])
 }
 
 /// The 20 square yellow warning button of the jar (`dialog/warning_button`), when the sprites are known.
@@ -2243,6 +2254,16 @@ fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) ->
         rgb(WHITE),
     );
     true
+}
+
+/// A slider with its label, for screens outside the options.
+pub(crate) fn draw_slider(ui: &mut Ui, rect: Rect, t: f32, lit: bool, label: &str) {
+    if !draw_slider_widget(ui, rect, t, lit, false) {
+        draw_frame(ui, rect, false, true);
+        let knob = Rect::new(rect.x + t * (rect.w - KNOB_W), rect.y, KNOB_W, rect.h);
+        draw_frame(ui, knob, lit, true);
+    }
+    draw_label(ui, rect, label, lit, true, WHITE);
 }
 
 pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
