@@ -18,10 +18,14 @@ final class Input {
 	final double[] velocity;
 	final Integer slot;
 	final int f5;
+	/** F1: flips whether the HUD is hidden. */
+	final boolean f1;
 	final boolean tab;
 	final boolean chat;
 	/** F2 goes down on this tick, through the keyboard handler, so it also reaches an open screen. */
 	final boolean screenshotKey;
+	/** The mouse moved this far (window pixels) on this tick, or null. */
+	final double[] mouse;
 
 	Input(Scenario.Step step, boolean first) {
 		int bits = 0;
@@ -49,9 +53,11 @@ final class Input {
 		useClick = keys.indexOf('V') >= 0 || useHeld && first;
 		pick = keys.indexOf('M') >= 0 && first;
 		f5 = first ? step.f5 : 0;
+		f1 = first && step.f1;
 		tab = step.tab;
 		chat = step.chat;
 		screenshotKey = first && step.screenshotKey;
+		mouse = first ? step.mouse : null;
 		yaw = step.yaw;
 		pitch = step.pitch;
 		velocity = first ? step.velocity : null;
