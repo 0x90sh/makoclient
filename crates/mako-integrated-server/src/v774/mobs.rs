@@ -21,6 +21,10 @@ use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::slot::{Slot, clientbound::SetEquipment};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
+mod husbandry;
+
+pub use husbandry::{Husbandry, ItemUse};
+
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
 use super::mob_sounds as snd;
@@ -825,6 +829,7 @@ pub struct Mob {
     /// Creeper fuse in ticks, 0 while idle.
     pub fuse: i32,
     pub swelling: bool,
+    pub farm: Husbandry,
     target: Option<i32>,
     provoked: bool,
     persistent: bool,
@@ -908,6 +913,7 @@ impl Mob {
             attack_cooldown: 0,
             fuse: 0,
             swelling: false,
+            farm: Husbandry::default(),
             target: None,
             provoked: false,
             persistent: false,
@@ -1051,6 +1057,7 @@ impl Mob {
             });
         }
         entries.push(self.health_entry());
+        self.farm_entries(&mut entries);
         if self.mob_flags() != 0 {
             entries.push(EntityDataEntry {
                 index: MOB_FLAGS_INDEX,
@@ -1206,7 +1213,7 @@ impl Mob {
     }
 
     fn centre(&self) -> [f64; 3] {
-        let (_, height) = self.kind.size();
+        let (_, height) = self.size();
         [
             self.position[0],
             self.position[1] + height / 2.0,
@@ -1493,12 +1500,26 @@ impl Mobs {
 
     /// Adds a mob and returns the packets that show it.
     pub fn spawn(&mut self, kind: MobKind, position: [f64; 3], yaw: f32) -> (i32, Vec<Vec<u8>>) {
+        let payloads = self.spawn_with(kind, position, yaw, Husbandry::default(), false);
+        (self.list.last().map_or(0, |mob| mob.id), payloads)
+    }
+
+    fn spawn_with(
+        &mut self,
+        kind: MobKind,
+        position: [f64; 3],
+        yaw: f32,
+        farm: Husbandry,
+        persistent: bool,
+    ) -> Vec<Vec<u8>> {
         let id = self.allocate();
         let seed = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ self.ticks;
-        let mob = Mob::new(id, kind, position, yaw, seed);
+        let mut mob = Mob::new(id, kind, position, yaw, seed);
+        mob.farm = farm;
+        mob.persistent = persistent;
         let payloads = mob.spawn_payloads();
         self.list.push(mob);
-        (id, payloads)
+        payloads
     }
 
     /// Drops experience as one orb (a dead player's points) and returns its packets.
@@ -1540,6 +1561,9 @@ impl Mobs {
                     health: mob.health,
                     age: mob.age,
                     persistent: mob.persistent,
+                    colour: mob.farm.colour,
+                    sheared: mob.farm.sheared,
+                    growth: mob.farm.growth,
                 })
                 .collect(),
             populated,
@@ -1559,6 +1583,9 @@ impl Mobs {
                 mob.health = entry.health.clamp(0.5, kind.max_health());
                 mob.age = entry.age;
                 mob.persistent = entry.persistent;
+                mob.farm.colour = entry.colour.min(15);
+                mob.farm.sheared = entry.sheared;
+                mob.farm.growth = entry.growth.max(0);
             }
         }
     }
@@ -1654,6 +1681,7 @@ impl Mobs {
         {
             out.broadcast.push(payload);
         }
+        self.breed(out);
         self.tick_arrows(ctx, players, out);
         self.tick_orbs(ctx, players, out);
         self.flush_loot(ctx.items, out);
@@ -1695,7 +1723,7 @@ impl Mobs {
             return true;
         }
         // Burning in the sun.
-        let (_, height) = mob.kind.size();
+        let (_, height) = mob.size();
         let x = mob.position[0].floor() as i32;
         let z = mob.position[2].floor() as i32;
         let head_y = (mob.position[1] + height).floor() as i32;
@@ -1720,6 +1748,15 @@ impl Mobs {
             out.broadcast.extend(mob.equipment_payload());
         }
         let mut intent = self.think(mob, ctx, players, night, out);
+        mob.farm_tick(ctx, out);
+        if mob.is_eating() {
+            intent.walk_to = None;
+            intent.hold = true;
+        } else if mob.panic_speed <= 1.0
+            && let Some(partner) = self.partner_of(mob)
+        {
+            intent.walk_to = Some((partner, 1.0));
+        }
         Self::steer(mob, ctx, &mut intent);
         let changed = mob.changed_entries();
         if !changed.is_empty() {
@@ -1859,7 +1896,7 @@ impl Mobs {
     /// Moves the mob one tick in the order the real game uses: the jump and the walking push
     /// first, then the move, then gravity and friction on the speed it keeps.
     fn physics(mob: &mut Mob, ctx: &mut World, intent: Intent) {
-        let size = mob.kind.size();
+        let size = mob.size();
         let [x, y, z] = mob.position;
         let (fx, fz) = (x.floor() as i32, z.floor() as i32);
         let in_water = water_at(ctx.world, ctx.blocks, fx, y.floor() as i32, fz)
@@ -2767,15 +2804,23 @@ impl Mobs {
     }
 
     fn drop_loot(&mut self, mob: &Mob, out: &mut MobOutput) {
+        if mob.farm.is_baby() {
+            return;
+        }
         let mut rng = Rng::new(mob.id as u64 ^ self.ticks.rotate_left(17));
         for (name, low, high) in mob.kind.loot() {
+            let name = match *name {
+                "minecraft:white_wool" if mob.farm.sheared => continue,
+                "minecraft:white_wool" => mob.farm.wool(),
+                other => other,
+            };
             let count = low + (rng.unit() * f64::from(high - low + 1)) as i32;
             let count = count.min(*high);
             if count <= 0 {
                 continue;
             }
             self.pending_loot.push(PendingLoot {
-                name: (*name).to_string(),
+                name: name.to_string(),
                 count,
                 position: [mob.position[0], mob.position[1] + 0.3, mob.position[2]],
             });
@@ -3226,8 +3271,16 @@ impl Mobs {
                 continue;
             }
             let yaw = self.rng().unit() as f32 * 360.0;
-            let (_, payloads) = self.spawn(kind, at, yaw);
-            out.broadcast.extend(payloads);
+            let farm = Husbandry {
+                colour: if kind == MobKind::Sheep {
+                    Husbandry::wild_colour(self.rng().unit())
+                } else {
+                    0
+                },
+                ..Husbandry::default()
+            };
+            out.broadcast
+                .extend(self.spawn_with(kind, at, yaw, farm, false));
             spawned += 1;
         }
         spawned
