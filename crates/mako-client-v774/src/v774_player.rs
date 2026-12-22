@@ -82,7 +82,9 @@ const ROCKET_ATTACHED_TO: u8 = 9;
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const ROCKET: &str = "minecraft:firework_rocket";
 /// Menu slot of the chest armour in the player inventory.
+const HEAD_MENU_SLOT: usize = 5;
 const CHEST_MENU_SLOT: usize = 6;
+const LEGS_MENU_SLOT: usize = 7;
 const FEET_MENU_SLOT: usize = 8;
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
@@ -1819,17 +1821,27 @@ impl LocalPlayer {
             .get(CHEST_MENU_SLOT)
             .unwrap_or(&empty);
         self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
-        let feet = view
-            .world
-            .inventory
-            .player_slots
-            .get(FEET_MENU_SLOT)
-            .unwrap_or(&empty);
-        self.player.wears_leather_boots = !feet.is_empty()
-            && self
-                .dig_data
-                .item_name(feet.item_id, &view.world.registries)
-                .is_some_and(|name| without_minecraft_prefix(name) == "leather_boots");
+        let leather = |slot: usize, piece: &str| {
+            view.world
+                .inventory
+                .player_slots
+                .get(slot)
+                .filter(|item| !item.is_empty())
+                .and_then(|item| {
+                    self.dig_data
+                        .item_name(item.item_id, &view.world.registries)
+                })
+                .is_some_and(|name| {
+                    without_minecraft_prefix(name)
+                        .strip_prefix("leather_")
+                        .is_some_and(|rest| rest == piece)
+                })
+        };
+        self.player.wears_leather_boots = leather(FEET_MENU_SLOT, "boots");
+        self.player.wears_leather_armour = self.player.wears_leather_boots
+            || leather(HEAD_MENU_SLOT, "helmet")
+            || leather(CHEST_MENU_SLOT, "chestplate")
+            || leather(LEGS_MENU_SLOT, "leggings");
         let offhand = view.world.inventory.offhand_item();
         if *offhand != self.offhand {
             if self.using_offhand && offhand.item_id != self.offhand.item_id {
