@@ -185,26 +185,28 @@ impl EntityMeshV774 {
         };
     }
 
-    /// Lays the item glint over `quads` (already pushed), whose texture coordinates are texels
-    /// of the item's texture, with the glint textures in sheet cell `slot`.
-    pub fn push_item_glint(&mut self, quads: &[MobQuad], slot: u16) {
+    /// Lays the item glint over `quads` (already pushed) of an item texture `tex_size` texels
+    /// wide and high, with the glint textures in sheet cell `slot`.
+    pub fn push_item_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
         let clock = self.glint.clock;
-        self.push_glint(quads, slot, 0, |uv| clock.item_uv(uv));
-    }
-
-    /// Lays the armour glint over armour `quads` of a `tex_size` layer texture.
-    pub fn push_armour_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
-        let clock = self.glint.clock;
-        self.push_glint(quads, slot, GLINT_TEX_SIZE, |uv| {
-            clock.uv([0, 1].map(|i| uv[i] * ARMOUR_GLINT_SCALE / tex_size[i] as f32))
+        self.push_glint(quads, slot, 0, |uv| {
+            clock.item_uv([0, 1].map(|i| uv[i] * tex_size[i] as f32))
         });
     }
 
-    /// Lays the entity glint (a thrown trident's) over `quads` of a `tex_size` texture.
-    pub fn push_entity_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
+    /// Lays the armour glint over armour `quads`.
+    pub fn push_armour_glint(&mut self, quads: &[MobQuad], slot: u16) {
+        let clock = self.glint.clock;
+        self.push_glint(quads, slot, GLINT_TEX_SIZE, |uv| {
+            clock.uv(uv.map(|c| c * ARMOUR_GLINT_SCALE))
+        });
+    }
+
+    /// Lays the entity glint (a thrown trident's) over `quads`.
+    pub fn push_entity_glint(&mut self, quads: &[MobQuad], slot: u16) {
         let clock = self.glint.clock;
         self.push_glint(quads, slot, 0, |uv| {
-            clock.uv([0, 1].map(|i| uv[i] * ENTITY_GLINT_SCALE / tex_size[i] as f32))
+            clock.uv(uv.map(|c| c * ENTITY_GLINT_SCALE))
         });
     }
 
@@ -433,6 +435,7 @@ pub struct EntitiesV774 {
     world: Batch,
     translucent: Batch,
     glint: Batch,
+    hand_glint: Batch,
     glint_pipeline: wgpu::RenderPipeline,
     hand: Batch,
     gui: Batch,
@@ -620,6 +623,7 @@ impl EntitiesV774 {
                 },
             ),
             glint: Batch::EMPTY,
+            hand_glint: Batch::EMPTY,
             sheet,
             bind_group,
             hand_bind_group,
@@ -715,11 +719,14 @@ impl EntitiesV774 {
         mesh: &EntityMeshV774,
     ) {
         self.hand = Batch::EMPTY;
+        self.hand_glint = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
         uniforms.set_view(Slot::HandV774, projection, Vec3::ZERO);
         self.hand.prepare(arena, &mesh.vertices, &mesh.indices);
+        self.hand_glint
+            .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
     }
 
     /// Prepares a model drawn in the GUI (the inventory's player). Its vertices are in GUI
@@ -787,6 +794,10 @@ impl EntitiesV774 {
         pass.set_pipeline(&self.hand_pipeline);
         pass.set_bind_group(0, &self.hand_bind_group, &[]);
         self.hand.draw(pass);
+        if self.hand_glint.index_count > 0 {
+            pass.set_pipeline(&self.glint_pipeline);
+            self.hand_glint.draw(pass);
+        }
     }
 }
 
@@ -839,13 +850,34 @@ mod tests {
         let mut mesh = EntityMeshV774::default();
         let mut bad = quad(0.0);
         bad.corners[0].x = f32::NAN;
-        mesh.push_item_glint(&[quad(0.0), bad], 7);
+        mesh.push_item_glint(&[quad(0.0), bad], [16, 16], 7);
         assert_eq!(mesh.glint_vertices.len(), 4);
         assert_eq!(mesh.glint_indices.len(), 6);
         mesh.clear();
         mesh.set_glint(GlintClock::new(1.0, 0.5), 0.0);
-        mesh.push_item_glint(&[quad(0.0)], 7);
+        mesh.push_item_glint(&[quad(0.0)], [16, 16], 7);
         assert!(mesh.is_empty());
+    }
+
+    /// Quad coordinates run 0 to 1 over their texture: a 16 texel item covers 16 atlas texels of
+    /// glint, and an armour layer 0.16 of a tile.
+    #[test]
+    fn glint_coordinates_cover_the_recorded_part_of_the_texture() {
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_glint(GlintClock::new(0.0, 0.5), 0.75);
+        let span = |mesh: &EntityMeshV774| {
+            let uv: Vec<[f32; 2]> = mesh.glint_vertices.iter().map(|v| v.uv).collect();
+            uv.iter()
+                .map(|a| (a[0] - uv[0][0]).hypot(a[1] - uv[0][1]))
+                .fold(0.0, f32::max)
+        };
+        let mut whole = quad(0.0);
+        whole.uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        mesh.push_item_glint(std::slice::from_ref(&whole), [16, 16], 7);
+        assert!((span(&mesh) - 0.125f32.hypot(0.25)).abs() < 1e-6);
+        mesh.clear();
+        mesh.push_armour_glint(&[whole], 7);
+        assert!((span(&mesh) - 0.16f32.hypot(0.16)).abs() < 1e-6);
     }
 
     fn noop_device() -> (wgpu::Device, wgpu::Queue) {

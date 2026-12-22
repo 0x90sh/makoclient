@@ -288,7 +288,11 @@ impl Hand {
             false,
         );
         if side.glint {
-            mesh.push_item_glint(&self.quads, crate::v774_game::entities::glint_slot());
+            mesh.push_item_glint(
+                &self.quads,
+                [HELD_ATLAS; 2],
+                crate::v774_game::entities::glint_slot(),
+            );
         }
         let name = item?;
         if self.uploaded[hand].as_deref() == Some(name) {

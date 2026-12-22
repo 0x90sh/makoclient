@@ -365,11 +365,7 @@ impl Projectiles {
                         brightness,
                         false,
                     );
-                    mesh.push_entity_glint(
-                        &self.quads,
-                        PROJECTILE_TEX_SIZE,
-                        first_cell + GLINT_CELL,
-                    );
+                    mesh.push_entity_glint(&self.quads, first_cell + GLINT_CELL);
                     return;
                 }
                 TRIDENT_CELL

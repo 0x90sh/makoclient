@@ -486,7 +486,7 @@ impl DroppedItems {
 
     /// The enchantment glint over what was drawn last.
     pub fn draw_glint(&self, mesh: &mut EntityMeshV774) {
-        mesh.push_item_glint(&self.quads, glint_slot());
+        mesh.push_item_glint(&self.quads, [HELD_ATLAS; 2], glint_slot());
     }
 
     /// Draws one item entity at `position` (camera-relative feet). Items

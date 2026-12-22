@@ -1623,7 +1623,7 @@ impl EntitiesV774Client {
                 worn.tint,
             );
             if crate::v774_hud::glints(stack, &world.registries) {
-                mesh.push_armour_glint(&self.armour_quads, ARMOUR_TEX_SIZE, glint_slot());
+                mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
@@ -2702,7 +2702,7 @@ impl EntitiesV774Client {
                 worn.tint,
             );
             if crate::v774_hud::glints(stack, &world.registries) {
-                mesh.push_armour_glint(&self.armour_quads, ARMOUR_TEX_SIZE, glint_slot());
+                mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
