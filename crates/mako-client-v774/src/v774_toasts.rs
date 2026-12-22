@@ -1,0 +1,398 @@
+//! The 1.21.11 toasts in the top right corner: "Advancement Made!" and the new recipe toast.
+//!
+//! Five slots of 32 pixels; a toast waits until one is free, slides in over 600 ms on `p^2`,
+//! stays for its display time and leaves on `q^2`. The curves and the advancement layout were
+//! measured on real frames (scenarios `31_screen_toast_*`, `40_adv_toasts`).
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use mako_protocol::v774::recipe_book::clientbound::RecipeBookAdd;
+use mako_protocol::v774::screens::clientbound::FRAME_CHALLENGE;
+use mako_protocol::v774::slot::Slot;
+use mako_render::{Ui, Weight, rgb};
+
+use crate::v774_chat::{FlatSpan, wrap_spans};
+use crate::v774_containers::{ContainerTextures, Sprite, draw_item};
+use crate::v774_hud::SlotIcon;
+use crate::v774_server_hud::draw_spans;
+
+const WIDTH: f32 = 160.0;
+const HEIGHT: f32 = 32.0;
+const SLOTS: usize = 5;
+const SLIDE: Duration = Duration::from_millis(600);
+const SHOWN_MS: f32 = 5000.0;
+const MAX_WAITING: usize = 64;
+const MAX_RECIPES: usize = 256;
+const TITLE_WRAP: f32 = 125.0;
+const TEXT_SIZE: f32 = 8.0;
+const RECIPE_TITLE: u32 = 0x500050;
+const STATION_SCALE: f32 = 0.6;
+
+struct Icon {
+    item: Slot,
+    icon: Option<SlotIcon>,
+}
+
+enum Kind {
+    Advancement {
+        heading: String,
+        frame: i32,
+        title: Vec<FlatSpan>,
+        lines: Vec<Vec<FlatSpan>>,
+        item: Icon,
+    },
+    /// The crafting station and the result of each recipe.
+    Recipes {
+        entries: Vec<(Icon, Icon)>,
+        heading: String,
+        text: String,
+        added: bool,
+    },
+}
+
+struct Shown {
+    kind: Kind,
+    start: Instant,
+    /// When the latest recipe joined, counted from the end of the slide in.
+    refreshed: Duration,
+    out: Option<Instant>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ToastSounds {
+    pub appears: bool,
+    pub leaves: bool,
+    pub challenge: bool,
+}
+
+#[derive(Default)]
+pub struct Toasts {
+    waiting: VecDeque<Kind>,
+    slots: [Option<Shown>; SLOTS],
+}
+
+/// How much of a toast is on screen `t` into its slide in.
+fn slid_in(t: Duration) -> f32 {
+    let p = (t.as_secs_f32() / SLIDE.as_secs_f32()).clamp(0.0, 1.0);
+    p * p
+}
+
+/// How much is still on screen `t` into its slide out.
+fn slid_out(t: Duration) -> f32 {
+    1.0 - slid_in(t)
+}
+
+impl Toasts {
+    pub fn is_empty(&self) -> bool {
+        self.waiting.is_empty() && self.slots.iter().all(Option::is_none)
+    }
+
+    pub fn clear(&mut self) {
+        self.waiting.clear();
+        self.slots = Default::default();
+    }
+
+    fn queue(&mut self, kind: Kind) {
+        if self.waiting.len() >= MAX_WAITING {
+            self.waiting.pop_front();
+        }
+        self.waiting.push_back(kind);
+    }
+
+    pub fn advancement(&mut self, heading: String, frame: i32, title: Vec<FlatSpan>, item: Slot) {
+        self.queue(Kind::Advancement {
+            heading,
+            frame,
+            title,
+            lines: Vec::new(),
+            item: Icon { item, icon: None },
+        });
+    }
+
+    /// Recipe Book Add: the recipes flagged for a notification join the one recipe toast.
+    pub fn recipes(&mut self, packet: &RecipeBookAdd, heading: &str, text: &str) {
+        let stack = |item_id: i32| {
+            let mut item = Slot::empty();
+            item.item_id = item_id;
+            item.count = 1;
+            Icon { item, icon: None }
+        };
+        for entry in &packet.entries {
+            if entry.flags & 1 == 0 {
+                continue;
+            }
+            let (Some((result, _)), Some((station, _))) = (
+                entry.display.result().shown_item(),
+                entry.display.station().shown_item(),
+            ) else {
+                continue;
+            };
+            let pair = (stack(station), stack(result));
+            let open = self
+                .slots
+                .iter_mut()
+                .flatten()
+                .map(|s| &mut s.kind)
+                .chain(self.waiting.iter_mut())
+                .find(|k| matches!(k, Kind::Recipes { .. }));
+            match open {
+                Some(Kind::Recipes { entries, added, .. }) => {
+                    if entries.len() < MAX_RECIPES {
+                        entries.push(pair);
+                    }
+                    *added = true;
+                }
+                _ => self.queue(Kind::Recipes {
+                    entries: vec![pair],
+                    heading: heading.to_owned(),
+                    text: text.to_owned(),
+                    added: false,
+                }),
+            }
+        }
+    }
+
+    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&Slot) -> SlotIcon) {
+        let mut one = |icon: &mut Icon| {
+            if icon.icon.is_none() {
+                icon.icon = Some(resolve(&icon.item));
+            }
+        };
+        let shown = self.slots.iter_mut().flatten().map(|s| &mut s.kind);
+        for kind in shown.chain(self.waiting.iter_mut()) {
+            match kind {
+                Kind::Advancement { item, .. } => one(item),
+                Kind::Recipes { entries, .. } => {
+                    for (station, result) in entries {
+                        one(station);
+                        one(result);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Moves the toasts to `now`: leaves, frees and fills the slots. `time` is the player's
+    /// notification display time multiplier.
+    pub fn update(&mut self, now: Instant, time: f32) -> ToastSounds {
+        let mut sounds = ToastSounds::default();
+        let stay = Duration::from_secs_f32(SHOWN_MS * time.clamp(0.5, 10.0) / 1000.0);
+        for slot in &mut self.slots {
+            let Some(shown) = slot else { continue };
+            let age = now.saturating_duration_since(shown.start);
+            let seen = age.saturating_sub(SLIDE);
+            if let Kind::Recipes { added, .. } = &mut shown.kind
+                && std::mem::take(added)
+            {
+                shown.refreshed = seen;
+                if let Some(out) = shown.out.take() {
+                    // It comes back from where it is.
+                    let visible = slid_out(now.saturating_duration_since(out));
+                    shown.start = now - SLIDE.mul_f32(visible.sqrt());
+                    shown.refreshed = Duration::ZERO;
+                }
+            }
+            match shown.out {
+                None if age >= SLIDE && seen >= shown.refreshed + stay => {
+                    shown.out = Some(now);
+                    sounds.leaves = true;
+                }
+                Some(out) if now.saturating_duration_since(out) > SLIDE => *slot = None,
+                _ => {}
+            }
+        }
+        for slot in &mut self.slots {
+            if slot.is_some() {
+                continue;
+            }
+            let Some(kind) = self.waiting.pop_front() else {
+                break;
+            };
+            sounds.appears = true;
+            sounds.challenge |= matches!(
+                kind,
+                Kind::Advancement {
+                    frame: FRAME_CHALLENGE,
+                    ..
+                }
+            );
+            *slot = Some(Shown {
+                kind,
+                start: now,
+                refreshed: Duration::ZERO,
+                out: None,
+            });
+        }
+        sounds.leaves &= !sounds.appears;
+        sounds
+    }
+
+    pub fn draw(&mut self, ui: &mut Ui, now: Instant, textures: &ContainerTextures) {
+        let (screen_w, _) = ui.size();
+        for (row, slot) in self.slots.iter_mut().enumerate() {
+            let Some(shown) = slot else { continue };
+            let age = now.saturating_duration_since(shown.start);
+            let visible = match shown.out {
+                Some(out) => slid_out(now.saturating_duration_since(out)),
+                None => slid_in(age),
+            };
+            let x = screen_w - WIDTH * visible;
+            let y = row as f32 * HEIGHT;
+            let sprite = match shown.kind {
+                Kind::Advancement { .. } => Sprite::ToastAdvancement,
+                Kind::Recipes { .. } => Sprite::ToastRecipe,
+            };
+            match textures.sprite(sprite) {
+                Some(src) => ui.sprite(x, y, WIDTH, HEIGHT, src, rgb(0xffffff)),
+                None => ui.rect(x, y, WIDTH, HEIGHT, rgb(0x2b2b2b), 0.0),
+            }
+            let seen = age.saturating_sub(SLIDE).as_secs_f32() * 1000.0;
+            match &mut shown.kind {
+                Kind::Advancement {
+                    heading,
+                    frame,
+                    title,
+                    lines,
+                    item,
+                } => {
+                    if lines.is_empty() {
+                        *lines = wrap_spans(ui, title, TITLE_WRAP);
+                    }
+                    let color = if *frame == FRAME_CHALLENGE {
+                        0xff88ff
+                    } else {
+                        0xffff00
+                    };
+                    draw_advancement(ui, (x, y), (heading, color), lines, seen);
+                    if let Some(icon) = item.icon {
+                        draw_item(ui, x + 8.0, y + 8.0, icon);
+                    }
+                }
+                Kind::Recipes {
+                    entries,
+                    heading,
+                    text,
+                    ..
+                } => {
+                    let size = TEXT_SIZE;
+                    ui.text(
+                        x + 30.0,
+                        y + 7.0,
+                        heading,
+                        size,
+                        Weight::Regular,
+                        rgb(RECIPE_TITLE),
+                    );
+                    ui.text(x + 30.0, y + 18.0, text, size, Weight::Regular, rgb(0));
+                    let time = SHOWN_MS / entries.len().max(1) as f32;
+                    let at = (seen / time.max(1.0)) as usize % entries.len().max(1);
+                    let Some((station, result)) = entries.get(at) else {
+                        continue;
+                    };
+                    if let Some(SlotIcon {
+                        slot: Some(slot), ..
+                    }) = station.icon
+                    {
+                        let at = 3.0 * STATION_SCALE;
+                        let cell = 16.0 * STATION_SCALE;
+                        ui.icon(x + at, y + at, cell, cell, slot, rgb(0xffffff));
+                    }
+                    if let Some(icon) = result.icon {
+                        draw_item(ui, x + 8.0, y + 8.0, icon);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One title line sits under the type. A longer title takes the toast over after 1.5 s.
+fn draw_advancement(
+    ui: &mut Ui,
+    (x, y): (f32, f32),
+    (heading, color): (&str, u32),
+    lines: &[Vec<FlatSpan>],
+    seen: f32,
+) {
+    let fade = |from: f32| ((seen - from) / 300.0).clamp(0.0, 1.0);
+    let type_line = |ui: &mut Ui, at: f32, alpha: f32| {
+        let mut tint = rgb(color);
+        tint[3] *= alpha;
+        ui.text(x + 30.0, y + at, heading, TEXT_SIZE, Weight::Regular, tint);
+    };
+    if lines.len() <= 1 {
+        type_line(ui, 7.0, 1.0);
+        if let Some(line) = lines.first() {
+            draw_spans(ui, (x + 30.0, y + 18.0), line, 1.0, false);
+        }
+    } else if seen < 1500.0 {
+        type_line(ui, 11.0, 1.0 - fade(1200.0));
+    } else {
+        let first = 16.0 - ((9 * lines.len()) / 2) as f32;
+        let alpha = fade(1500.0) * 252.0 / 255.0;
+        for (i, line) in lines.iter().enumerate() {
+            let at = (x + 30.0, y + first + 9.0 * i as f32);
+            draw_spans(ui, at, line, alpha, false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn add(toasts: &mut Toasts, frame: i32) {
+        toasts.advancement("Advancement Made!".into(), frame, Vec::new(), Slot::empty());
+    }
+
+    fn shown(toasts: &Toasts) -> usize {
+        toasts.slots.iter().flatten().count()
+    }
+
+    #[test]
+    fn five_show_and_the_rest_wait_for_a_slot() {
+        let mut toasts = Toasts::default();
+        for _ in 0..7 {
+            add(&mut toasts, 0);
+        }
+        let t0 = Instant::now();
+        assert!(toasts.update(t0, 1.0).appears);
+        assert_eq!((shown(&toasts), toasts.waiting.len()), (5, 2));
+        let ms = |ms| t0 + Duration::from_millis(ms);
+        assert!(!toasts.update(ms(5550), 1.0).leaves);
+        assert!(toasts.update(ms(5600), 1.0).leaves);
+        assert_eq!(shown(&toasts), 5);
+        assert!(toasts.update(ms(6220), 1.0).appears);
+        assert_eq!((shown(&toasts), toasts.waiting.len()), (2, 0));
+    }
+
+    #[test]
+    fn the_display_time_option_stretches_the_stay() {
+        let mut toasts = Toasts::default();
+        add(&mut toasts, FRAME_CHALLENGE);
+        let t0 = Instant::now();
+        assert!(toasts.update(t0, 2.0).challenge);
+        assert!(
+            !toasts
+                .update(t0 + Duration::from_millis(10_550), 2.0)
+                .leaves
+        );
+        assert!(
+            toasts
+                .update(t0 + Duration::from_millis(10_600), 2.0)
+                .leaves
+        );
+    }
+
+    #[test]
+    fn a_toast_slides_on_the_curve_measured_on_the_real_client() {
+        // Real frames: the toast's left edge was 0.040, 0.256, 0.475 and 0.856 of its width in
+        // from the end of its slide out, 110, 290, 400 and 540 ms into it (`31_screen_toast_exit`).
+        for (ms, gone) in [(110, 0.04), (290, 0.256), (400, 0.475), (540, 0.856)] {
+            let got = 1.0 - slid_out(Duration::from_millis(ms));
+            assert!((got - gone).abs() < 0.06, "{ms} ms: {got} vs {gone}");
+        }
+        assert!((slid_in(SLIDE / 2) - 0.25).abs() < 0.01);
+    }
+}
