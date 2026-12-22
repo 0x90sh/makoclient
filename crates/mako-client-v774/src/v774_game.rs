@@ -5793,7 +5793,8 @@ impl Game {
                     ui.size(),
                     &self.world.inventory.player_slots,
                 )
-                && carried.is_empty()
+                // A bundle keeps its tooltip with a stack on the mouse.
+                && (carried.is_empty() || bundle_view.is_some())
             {
                 let lines = crate::v774_tooltip::lines(
                     &stack,
@@ -5859,7 +5860,9 @@ impl Game {
                             .menu_slot(menu)
                             .or_else(|| self.world.inventory.player_slots.get(menu))
                     })
-                    .filter(|slot| !slot.is_empty() && carried.is_empty());
+                    .filter(|slot| {
+                        !slot.is_empty() && (carried.is_empty() || bundle_view.is_some())
+                    });
                 let offer = if container && stack.is_none() {
                     self.containers.enchant_offer(&self.world.inventory)
                 } else {
@@ -7301,8 +7304,12 @@ impl Game {
                 self.server_screens.scroll(notches, size);
             }
         }
-        if frame.close_inventory {
-            self.close_inventory();
+        if frame.close_inventory && self.inventory_open {
+            // Without the packet: the harness server answers it with its own inventory.
+            self.containers.close();
+            self.bundle_close();
+            self.recipe_book.screen_closed();
+            self.inventory_open = false;
         }
         let click_button = if frame.click_right {
             MouseButton::Right
