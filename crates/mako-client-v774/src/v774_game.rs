@@ -88,10 +88,11 @@ use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 
-/// A loyalty trident starting back plays this sound at volume 10, on the client
-/// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
 /// An eighth of a texel: enough to put every pixel of an item icon inside one texel.
 const ICON_NUDGE: f32 = 0.125;
+
+/// A loyalty trident starting back plays this sound at volume 10, on the client
+/// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
