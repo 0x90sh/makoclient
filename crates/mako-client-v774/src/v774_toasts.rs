@@ -96,8 +96,9 @@ fn notice_height(lines: usize) -> f32 {
 /// The nine pieces of a `w` by `h` box: each is its place in the box and in the sprite, as
 /// `[x, y, width, height]`.
 fn toast_slices(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
-    // A box shorter than the borders keeps the bottom one and takes the rest from the top
-    // (the real 32 high download toast shows the whole "!").
+    // Compared row by row with `toast/system.png`: the real 32 high download toast is the
+    // sprite's rows from the top and then its last four (the bottom border), with no error
+    // (run 50994930648, frames `play_140` and `play_160`).
     let [left, top, right, bottom] = NOTICE_BORDER;
     let top = top.min(h - bottom);
     let (sw, sh) = NOTICE_SOURCE;
