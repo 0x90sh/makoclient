@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
+use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
@@ -4900,21 +4901,21 @@ fn front_only(
 fn faces_front(
     registry: &mako_world_v774::BlockRegistry,
     state: mako_world_v774::BlockState,
-    face: Direction,
+    face: Dir,
 ) -> bool {
     if registry.short_name(state) == Some("bell") {
-        return !matches!(face, Direction::Up | Direction::Down);
+        return !matches!(face, Dir::Up | Dir::Down);
     }
     if !front_only(registry, state) {
         return true;
     }
     let face = match face {
-        Direction::North => "north",
-        Direction::South => "south",
-        Direction::West => "west",
-        Direction::East => "east",
-        Direction::Up => "up",
-        Direction::Down => "down",
+        Dir::North => "north",
+        Dir::South => "south",
+        Dir::West => "west",
+        Dir::East => "east",
+        Dir::Up => "up",
+        Dir::Down => "down",
     };
     registry.property(state, "facing") == Some(face)
 }
