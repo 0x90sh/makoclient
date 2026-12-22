@@ -864,7 +864,7 @@ mod tests {
                     "hat",
                     None,
                     "",
-                    r#"{"origin":[-8,40,-8],"size":[16,2,16],"uv":[0,0]}"#,
+                    r#"{"origin":[-4,40,-4],"size":[8,2,8],"uv":[0,0]}"#,
                 ),
             ),
             Attach::Head,
