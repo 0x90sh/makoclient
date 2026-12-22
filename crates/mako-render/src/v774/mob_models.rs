@@ -1579,11 +1579,11 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     a.z = -pose.cape[1];
                 } else if pose.sneaking {
                     a.x = WING_SNEAK_X;
-                    a.z = side * WING_SNEAK_Z;
+                    a.z = -side * WING_SNEAK_Z;
                 } else {
                     let spread = pose.wing_spread;
                     a.x = WING_REST_X + spread * (WING_GLIDE_X - WING_REST_X);
-                    a.z = side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
+                    a.z = -side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
                 }
             }
             PartAnim::Tail => {
@@ -2775,6 +2775,35 @@ mod tests {
             position: Vec3::new(1.0, 64.0, -3.0),
             on_ground: true,
             ..MobPose::default()
+        }
+    }
+
+    /// The real client's `elytraRotZ` is negative on the left wing, so a level glider's wings
+    /// reach out past the shoulders instead of crossing behind the back.
+    #[test]
+    fn a_gliders_wings_reach_outward() {
+        for name in ["minecraft:player", "minecraft:player_slim"] {
+            let pose = MobPose {
+                accessories: 2,
+                gliding: true,
+                wing_spread: 1.0,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            let mut parts = [Mat4::IDENTITY; MAX_PARTS];
+            mob_model(name)
+                .unwrap()
+                .quads_and_parts(&pose, &mut quads, &mut parts);
+            for (part, outward) in [("left_wing", 1.0), ("right_wing", -1.0)] {
+                let xs: Vec<f32> = quads
+                    .iter()
+                    .filter(|q| q.part == part)
+                    .flat_map(|q| q.corners.map(|c| c.x * outward))
+                    .collect();
+                let far = xs.iter().copied().fold(f32::MIN, f32::max);
+                let near = xs.iter().copied().fold(f32::MAX, f32::min);
+                assert!(far > 1.4 && near > 0.0, "{name} {part}: {near} to {far}");
+            }
         }
     }
 
