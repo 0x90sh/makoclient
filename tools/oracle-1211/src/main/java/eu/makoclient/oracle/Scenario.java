@@ -48,6 +48,9 @@ final class Scenario {
 	/** Keeps the View Bobbing option on for the shot runs (they switch it off otherwise). */
 	@SerializedName("bob_view")
 	boolean bobView;
+	/** Takes each shot right after the next rendered frame and writes that frame's partial tick and camera. */
+	@SerializedName("shot_after_frame")
+	boolean shotAfterFrame;
 	/** Writes `block-sounds.json` and `sound-events.json` next to this trace. */
 	@SerializedName("dump_block_sounds")
 	boolean dumpBlockSounds;

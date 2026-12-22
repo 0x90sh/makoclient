@@ -3562,17 +3562,7 @@ impl Game {
                 }
             }
         }
-        // Vanilla widens the view while sprinting and eases toward the new
-        // value; the step here is frame-rate independent.
-        let target = if self.local.sprinting() {
-            1.15
-        } else if self.local.flying() {
-            1.1
-        } else {
-            1.0
-        } * self.local.bow_fov_scale();
-        let ease = 1.0 - 0.5f32.powf(dt / 0.05);
-        self.fov_scale += (target - self.fov_scale) * ease;
+        self.fov_scale = self.local.fov_scale();
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
@@ -5775,6 +5765,10 @@ impl Game {
         self.shot_jump = frame.jump_scale;
         if let Some([walked_o, walked, amount_o, amount]) = frame.bob {
             self.local.set_view_bob(walked_o, walked, amount_o, amount);
+        }
+        self.local.set_shot_partial(frame.partial_tick);
+        if let Some(at) = frame.camera_pos {
+            self.view_cam.set_eye(DVec3::from_array(at));
         }
         self.shot_jump_rest = frame.jump_cooldown > 0;
         self.shot_game_time = frame.game_time;
