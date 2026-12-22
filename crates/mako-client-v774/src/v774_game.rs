@@ -4427,6 +4427,7 @@ impl Game {
         self.hand.advance(dt);
         let first_person = self.perspective.is_first();
         let third_person = !first_person && self.in_world_view();
+        let in_bed = self.local.sleeping() && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
             && !self.hud_hidden
@@ -4798,7 +4799,7 @@ impl Game {
                 .map(|v| v.2);
             self.entities.set_own_ride_yaw(boat_yaw);
             // A sleeper sees their own body lying in the bed (real frames, `1.21.11-shots-sleep`).
-            let own_shown = third_person || (self.in_world_view() && self.local.sleeping());
+            let own_shown = third_person || in_bed;
             self.entities.set_own(own_shown.then(|| {
                 Self::own_view(
                     &self.local,
