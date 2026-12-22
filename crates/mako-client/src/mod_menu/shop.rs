@@ -668,7 +668,7 @@ impl ModMenu {
         let hat = matches!(self.store_view, StoreView::Detail(index)
             if index >= crate::store::items().len());
         self.store_zoom = 1.0;
-        self.locker_yaw = super::locker::START_YAW - if hat { 180.0 } else { 0.0 };
+        self.locker_yaw = super::locker::start_yaw(hat);
     }
 
     pub fn set_store_query(&mut self, query: &str) {

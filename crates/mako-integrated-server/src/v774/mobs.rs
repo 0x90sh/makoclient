@@ -3425,6 +3425,7 @@ mod tests {
     }"#;
     const ITEMS: &[u8] = br#"{
         "minecraft:porkchop": {}, "minecraft:rotten_flesh": {}, "minecraft:bone": {},
+        "minecraft:bow": {},
         "minecraft:arrow": {}, "minecraft:gunpowder": {}, "minecraft:string": {},
         "minecraft:beef": {}, "minecraft:leather": {}, "minecraft:feather": {},
         "minecraft:chicken": {}, "minecraft:mutton": {}, "minecraft:white_wool": {},
@@ -3484,6 +3485,14 @@ mod tests {
     }
 
     /// A mobs set with the spawn cycle and chunk population kept quiet.
+    /// Mobs that already know the player: these tests hide it behind blocks, and a mob only
+    /// starts hunting what it sees.
+    fn alert(mobs: &mut Mobs) {
+        for mob in &mut mobs.list {
+            mob.target = Some(1);
+        }
+    }
+
     fn quiet() -> Mobs {
         let mut mobs = Mobs::new(7);
         mobs.set_spawning(false);
@@ -3559,6 +3568,7 @@ mod tests {
         }
         let mut mobs = quiet();
         let (id, _) = mobs.spawn(MobKind::Zombie, [0.5, ground, 0.5], -90.0);
+        alert(&mut mobs);
         // A player beyond the wall draws the zombie east.
         let players = [player([12.5, ground, 0.5])];
         let mut out = MobOutput::default();
@@ -4461,6 +4471,7 @@ mod tests {
         }
         let mut mobs = quiet();
         let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        alert(&mut mobs);
         let players = [player([0.5, f64::from(ground), 8.5])];
         let mut out = MobOutput::default();
         let mut crossed = None;
@@ -4497,6 +4508,7 @@ mod tests {
         for _ in 0..10 {
             mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
         }
+        alert(&mut mobs);
         let players = [player([0.5, f64::from(ground), 8.5])];
         for tick in 0..700 {
             let mut out = MobOutput::default();
@@ -4535,6 +4547,7 @@ mod tests {
         }
         let mut mobs = quiet();
         let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        alert(&mut mobs);
         let players = [player([0.5, f64::from(ground + 6), 4.5])];
         let mut top = None;
         for tick in 0..300 {
@@ -4818,21 +4831,18 @@ mod tests {
             let mob = mobs.get(id).unwrap();
             track.push((tick, mob.position[0], mob.position[2]));
         }
-        // The recorded packet after its entity id: main hand, one bow, no components.
+        // The recorded packet after its entity id: main hand, one bow (item 894 there, the test
+        // registry's own id here), no components.
         let payload = equipment.expect("the bow is shown");
-        let tail: String = payload[payload.len() - 6..]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let bow = u8::try_from(fx.items.index("minecraft:bow").unwrap()).unwrap();
+        assert!(bow < 0x80);
+        assert_eq!(payload[payload.len() - 5..], [0, 1, bow, 0, 0]);
         let recorded = real
             .iter()
             .flat_map(|t| t["packets"].as_array().cloned().unwrap_or_default())
             .find(|p| p["type"] == "recv_set_equipment")
             .unwrap();
-        assert!(
-            recorded["wire"].as_str().unwrap().ends_with(&tail),
-            "{tail}"
-        );
+        assert!(recorded["wire"].as_str().unwrap().ends_with("0001fe060000"));
         let real_using: Vec<(i64, u8)> = real_bytes(&real, LIVING_FLAGS_INDEX)
             .into_iter()
             .filter(|(t, _)| *t <= 200)
