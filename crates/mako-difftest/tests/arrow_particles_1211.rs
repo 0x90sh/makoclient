@@ -30,8 +30,8 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
         let name = file.file_name().to_string_lossy().into_owned();
         let trace: Value = serde_json::from_str(&fs::read_to_string(file.path())?)?;
         let mut stuck_for: HashMap<i64, u32> = HashMap::new();
-        // The full draw (01) shows its first stuck particle 4 ticks after the flag, unexplained.
-        let delay = if name.starts_with("01_") { 4 } else { 0 };
+
+
         for tick in trace["ticks"].as_array().ok_or("ticks")? {
             let at = tick["tick"].as_i64().ok_or("tick")?;
             for arrow in tick["projectiles"].as_array().ok_or("projectiles")? {
@@ -61,7 +61,7 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
                 let expected = match (colour, stuck) {
                     (None, _) | (Some("-1"), _) => 0,
                     (Some(_), false) => 2,
-                    (Some(_), true) => usize::from(age > delay && (age - 1 - delay) % 5 == 0),
+                    (Some(_), true) => usize::from(age > 0 && (age - 1) % 5 == 0),
                 };
                 // Particles of other things in the scene (a splash, a fall) are not arrows': only
                 // the scenes with one arrow and no other effect are counted.
