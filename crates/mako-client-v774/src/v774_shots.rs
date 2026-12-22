@@ -48,7 +48,7 @@ use serde_json::Value;
 use crate::v774_edit::Mods;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
-const WINDOW: (u32, u32) = (854, 480);
+pub const WINDOW: (u32, u32) = (854, 480);
 
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
 pub const GUI_SCALE: u8 = 2;
