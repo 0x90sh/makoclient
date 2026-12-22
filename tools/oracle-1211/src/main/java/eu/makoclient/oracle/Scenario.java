@@ -142,6 +142,9 @@ final class Scenario {
 	@SerializedName("tab_state")
 	boolean tabState;
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
+	/** Records each tick the flying and walking speed, the abilities, the camera entity and the open screen. */
+	@SerializedName("spectator_state")
+	boolean spectatorState;
 	@SerializedName("camera_eye")
 	boolean cameraEye;
 	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
@@ -506,6 +509,17 @@ final class Scenario {
 		List<Integer> press = new ArrayList<>();
 		/** GLFW key codes let go of through the real keyboard handler, after the presses. */
 		List<Integer> lift = new ArrayList<>();
+		/** Wheel notches through the real mouse handler, positive is away from the user. */
+		Double wheel;
+		/** Sideways wheel notches through the real mouse handler. */
+		@SerializedName("wheel_x")
+		Double wheelX;
+		/** GLFW mouse buttons pressed through the real mouse handler; they stay down. */
+		@SerializedName("buttons_press")
+		List<Integer> buttonsPress = new ArrayList<>();
+		/** GLFW mouse buttons let go of through the real mouse handler, after the presses. */
+		@SerializedName("buttons_lift")
+		List<Integer> buttonsLift = new ArrayList<>();
 	}
 
 	static final class ServerBlock {

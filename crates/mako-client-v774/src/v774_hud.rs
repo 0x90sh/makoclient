@@ -16,7 +16,8 @@ pub use item_bars::ItemBar;
 use crate::v774_chat::{FlatSpan, spans_width};
 use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
-use crate::v774_server_hud::draw_spans;
+use crate::v774_server_hud::{draw_spans, team_rgb};
+use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
 use crate::vitals::{Tick as VitalsTick, Vitals};
 
 const WHITE: u32 = 0xffffff;
@@ -477,20 +478,24 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
     }
     item_bars::draw(ui, x, y, &icon);
     if icon.count > 1 {
-        let text = icon.count.to_string();
-        let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
-        let top = y + COUNT_CENTER_Y - ui.cap_middle(0.0, COUNT_SIZE, Weight::Regular);
-        let left = x + COUNT_RIGHT - advance;
-        for (offset, color) in [(1.0, COUNT_SHADOW), (0.0, WHITE)] {
-            ui.text(
-                left + offset,
-                top + offset,
-                &text,
-                COUNT_SIZE,
-                Weight::Regular,
-                rgb(color),
-            );
-        }
+        draw_count(ui, x, y, &icon.count.to_string(), 1.0);
+    }
+}
+
+/// The number at the bottom right of the slot icon at `x`, `y`.
+fn draw_count(ui: &mut Ui, x: f32, y: f32, text: &str, alpha: f32) {
+    let advance = ui.text_width(text, COUNT_SIZE, Weight::Regular);
+    let top = y + COUNT_CENTER_Y - ui.cap_middle(0.0, COUNT_SIZE, Weight::Regular);
+    let left = x + COUNT_RIGHT - advance;
+    for (offset, color) in [(1.0, COUNT_SHADOW), (0.0, WHITE)] {
+        ui.text(
+            left + offset,
+            top + offset,
+            text,
+            COUNT_SIZE,
+            Weight::Regular,
+            rgba(color, alpha),
+        );
     }
 }
 
@@ -987,7 +992,37 @@ const JUMP_BAR_COOLDOWN: Sprite = Sprite::new(
     5,
 );
 
+const fn spectator_sprite(path: &'static str, cell: u32) -> Sprite {
+    Sprite::new(path, 400 + cell * 18, 0, 16, 16)
+}
+
+const SPECTATOR_TELEPORT: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/teleport_to_player.png",
+    0,
+);
+const SPECTATOR_TEAM_TELEPORT: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/teleport_to_team.png",
+    1,
+);
+const SPECTATOR_CLOSE: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/close.png",
+    2,
+);
+const SPECTATOR_PREVIOUS: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/scroll_left.png",
+    3,
+);
+const SPECTATOR_NEXT: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/scroll_right.png",
+    4,
+);
+
 const SPRITES: &[Sprite] = &[
+    SPECTATOR_TELEPORT,
+    SPECTATOR_TEAM_TELEPORT,
+    SPECTATOR_CLOSE,
+    SPECTATOR_PREVIOUS,
+    SPECTATOR_NEXT,
     HOTBAR,
     HOTBAR_SELECTION,
     HOTBAR_OFFHAND_LEFT,
@@ -1036,6 +1071,10 @@ const SPRITES: &[Sprite] = &[
 
 const VARIANT_ROW: u32 = 80;
 const EFFECT_ICON_ROW: u32 = 130;
+const SPECTATOR_TITLE_LIFT: f32 = 35.0;
+/// A quarter of the sprite's brightness, as measured on the real client's frames.
+const SPECTATOR_DISABLED: u32 = 0x404040;
+const DIGITS: [&str; SLOTS] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const HUD_SPRITES: &str = "assets/minecraft/textures/gui/sprites/hud/";
 const EFFECT_TEXTURES: &str = "assets/minecraft/textures/mob_effect/";
 
@@ -1662,6 +1701,79 @@ const HARDCORE_HEARTS: HeartSprites = HeartSprites {
     half_blinking: HEART_HARDCORE_HALF_BLINKING,
 };
 
+/// Draws a member's face at a point of the GUI with an alpha.
+type HeadDraw<'a> = dyn FnMut(&mut Ui, &Member, (f32, f32), f32) + 'a;
+
+/// The spectator menu in the hotbar's place: it sinks by its own height as it fades.
+pub fn draw_spectator_menu(
+    ui: &mut Ui,
+    menu: &Menu,
+    alpha: f32,
+    title: &[FlatSpan],
+    colors: &mako_mods::HudColors,
+    head: &mut HeadDraw,
+) {
+    let (width, height) = ui.size();
+    let x = hotbar_left(width);
+    let y = hotbar_top(height) + (HOTBAR_HEIGHT * (1.0 - alpha)).floor();
+    let tint = rgba(colors.hotbar_tint.unwrap_or(WHITE), alpha);
+    ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
+    if let Some(slot) = menu.selected() {
+        ui.sprite(
+            x - 1.0 + slot as f32 * SLOT_STEP,
+            y - 1.0,
+            SELECTION_WIDTH,
+            SELECTION_HEIGHT,
+            HOTBAR_SELECTION.src(),
+            rgba(colors.hotbar_selection.unwrap_or(WHITE), alpha),
+        );
+    }
+    for (slot, digit) in DIGITS.iter().enumerate() {
+        let (ix, iy) = (x + 3.0 + slot as f32 * SLOT_STEP, y + 3.0);
+        let entry = menu.entry(slot);
+        let shade = if entry.enabled() {
+            WHITE
+        } else {
+            SPECTATOR_DISABLED
+        };
+        let sprite = match entry {
+            Entry::Empty => continue,
+            Entry::Teleport { .. } => Some(SPECTATOR_TELEPORT),
+            Entry::TeamTeleport { .. } => Some(SPECTATOR_TEAM_TELEPORT),
+            Entry::Previous => Some(SPECTATOR_PREVIOUS),
+            Entry::Next { .. } => Some(SPECTATOR_NEXT),
+            Entry::Close => Some(SPECTATOR_CLOSE),
+            Entry::Player(member) => {
+                head(ui, member, (ix + 2.0, iy + 2.0), alpha);
+                None
+            }
+            Entry::Team(team) => {
+                if let Some(color) = team.color.and_then(team_rgb) {
+                    ui.rect(ix + 1.0, iy + 1.0, 14.0, 14.0, rgba(color, alpha), 0.0);
+                }
+                if let Some(member) = team.members.get(team.face) {
+                    head(ui, member, (ix + 2.0, iy + 2.0), alpha);
+                }
+                None
+            }
+        };
+        if let Some(sprite) = sprite {
+            ui.sprite(ix, iy, 16.0, 16.0, sprite.src(), rgba(shade, alpha));
+        }
+        if entry.enabled() {
+            draw_count(ui, ix, iy, digit, alpha);
+        }
+    }
+    let left = ((width - spans_width(ui, title)) / 2.0).floor();
+    draw_spans(
+        ui,
+        (left, height - SPECTATOR_TITLE_LIFT),
+        title,
+        alpha,
+        true,
+    );
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Bar {
     Experience,
@@ -1681,6 +1793,10 @@ pub struct Hud {
 }
 
 impl Hud {
+    pub fn colors(&self) -> mako_mods::HudColors {
+        self.colors
+    }
+
     pub fn set_colors(&mut self, colors: mako_mods::HudColors) {
         self.colors = colors;
     }
