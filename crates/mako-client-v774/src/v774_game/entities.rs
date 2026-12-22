@@ -648,13 +648,12 @@ fn push_shadow(
         overlay: false,
         translucent: false,
     };
-    mesh.push(
+    // The real client draws a shadow straight under an entity at half opacity.
+    mesh.push_glow(
         &[quad],
-        false,
         shadow_slot(),
         [SHADOW_SIZE, SHADOW_SIZE],
-        alpha,
-        false,
+        alpha * 0.5 / SHADOW_ALPHA,
     );
 }
 
