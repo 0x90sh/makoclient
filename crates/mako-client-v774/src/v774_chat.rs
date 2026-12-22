@@ -38,6 +38,9 @@ const DELETED_KEY: &str = "chat.deleted_marker";
 const DELETED_TEXT: &str = "This chat message has been deleted by the server.";
 const MAX_SPANS: usize = 256;
 const MAX_LINES: usize = 100;
+const SCROLL_ROWS: i32 = 7;
+const SCROLLBAR_LEFT: f32 = 8.0;
+const SCROLLBAR_ALPHA: f32 = 96.0 / 255.0;
 const MAX_MESSAGES: usize = 256;
 const MAX_VISIBLE_CLOSED: usize = 10;
 const MAX_VISIBLE_OPEN: usize = 20;
@@ -893,6 +896,15 @@ impl ChatLook {
     }
 }
 
+/// The scrollbar's height and its gap above the chat's bottom, in chat pixels, for `shown` of
+/// `total` rows of `pitch` pixels scrolled `up` rows.
+fn scrollbar(total: usize, shown: usize, up: usize, pitch: usize) -> (f32, f32) {
+    let visible = shown * pitch;
+    let height = visible * visible / (total * pitch).max(1);
+    let lift = up * visible / total.max(1);
+    (height as f32, lift as f32)
+}
+
 /// A rectangle of the scaled chat, with its edges on whole screen pixels.
 fn scaled_rect(ui: &mut Ui, scale: f32, (x, y, w, h): (f32, f32, f32, f32), color: Color) {
     let pixels = ui.scale();
@@ -926,6 +938,10 @@ pub struct ChatOverlay {
     /// Where the pending row was drawn on the open chat, in screen units.
     queue_rect: Option<[f32; 4]>,
     lines: VecDeque<Line>,
+    /// How many rows the open chat is scrolled up from the newest, and whether rows arrived
+    /// while it was (the scrollbar then turns red).
+    scrolled: usize,
+    unseen: bool,
     action_bar: Option<ActionBar>,
     input: Option<InputState>,
     history: ChatHistory,
@@ -955,6 +971,8 @@ impl ChatOverlay {
             queue_label: None,
             queue_rect: None,
             lines: VecDeque::new(),
+            scrolled: 0,
+            unseen: false,
             action_bar: None,
             input: None,
             history: ChatHistory::default(),
@@ -1284,6 +1302,23 @@ impl ChatOverlay {
         });
     }
 
+    /// Wheel notches on the open chat, up positive: seven rows a notch, one with Shift.
+    pub fn wheel(&mut self, notches: i32, shift: bool) {
+        let step = if shift { 1 } else { SCROLL_ROWS };
+        self.scroll_rows(notches.signum() * step);
+    }
+
+    fn scroll_rows(&mut self, rows: i32) {
+        if self.input.is_none() {
+            return;
+        }
+        let most = self.lines.len().saturating_sub(self.look.lines_open);
+        self.scrolled = self.scrolled.saturating_add_signed(rows as isize).min(most);
+        if self.scrolled == 0 {
+            self.unseen = false;
+        }
+    }
+
     pub fn key(
         &mut self,
         code: KeyCode,
@@ -1303,6 +1338,7 @@ impl ChatOverlay {
         }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
+        let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat => {
                 outcome.closed = true;
@@ -1320,6 +1356,10 @@ impl ChatOverlay {
                     input,
                     shift,
                 );
+            }
+            KeyCode::PageUp | KeyCode::PageDown => {
+                let page = self.look.lines_open.saturating_sub(1) as i32;
+                paged = if code == KeyCode::PageUp { page } else { -page };
             }
             KeyCode::ArrowUp if !repeat => {
                 input.completion = None;
@@ -1359,7 +1399,10 @@ impl ChatOverlay {
             };
             self.input = None;
             self.hover = None;
+            self.scrolled = 0;
+            self.unseen = false;
         }
+        self.scroll_rows(paged);
         outcome
     }
 
@@ -1431,11 +1474,19 @@ impl ChatOverlay {
                     at: message.at,
                     server: message.server,
                 });
+                // A scrolled view stays on the same text.
+                if self.scrolled > 0 {
+                    self.scrolled += 1;
+                    self.unseen = true;
+                }
             }
         }
         while self.lines.len() > MAX_LINES {
             self.lines.pop_front();
         }
+        self.scrolled = self
+            .scrolled
+            .min(self.lines.len().saturating_sub(self.look.lines_open));
     }
 
     fn fade_alpha(at: Instant, open: bool, now: Instant) -> Option<f32> {
@@ -1515,9 +1566,10 @@ impl ChatOverlay {
         // Real frames (oracle `chat_default`, `chat_scale`, `chat_size`): the row backgrounds end
         // 12 chat pixels past the chat width, whatever the text size.
         let chat_width = (look.width / scale).floor() + BACKGROUND_EXTRA;
+        let skip = if open { self.scrolled } else { 0 };
         // The backgrounds are placed on whole screen pixels before the text is scaled: a scaled soft
         // edge would leave seams between the rows.
-        for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
+        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
@@ -1536,8 +1588,23 @@ impl ChatOverlay {
             let area = (QUEUE_LEFT, bottom, (look.width / scale).floor() + 6.0, LINE);
             scaled_rect(ui, scale, area, rgba(0x000000, look.background_alpha));
         }
+        if open && limit > 0 && self.lines.len() > limit {
+            let (total, shown) = (self.lines.len(), limit);
+            let (height, lift) = scrollbar(total, shown, self.scrolled, look.line_height as usize);
+            let x = (look.width / scale).ceil() + SCROLLBAR_LEFT;
+            let y = bottom - lift - height;
+            let colour = if self.unseen { 0xcc3333 } else { 0x3333aa };
+            scaled_rect(
+                ui,
+                scale,
+                (x, y, 1.0, height),
+                rgba(colour, SCROLLBAR_ALPHA),
+            );
+            let right = (x + 1.0, y, 1.0, height);
+            scaled_rect(ui, scale, right, rgba(0xcccccc, SCROLLBAR_ALPHA));
+        }
         let first_vertex = ui.vertex_count();
-        for (row, line) in self.lines.iter().rev().take(limit).enumerate() {
+        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
@@ -2463,6 +2530,34 @@ mod tests {
     fn draw(overlay: &mut ChatOverlay, ui: &mut Ui, now: Instant) {
         ui.begin(1280, 720, 3.0);
         overlay.draw(ui, now, (-1.0, -1.0));
+    }
+
+    #[test]
+    fn a_scrolled_chat_keeps_its_place_when_a_line_arrives() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        for i in 0..50 {
+            overlay.system(&text(&format!("m{i}")), false, now);
+        }
+        let mut ui = Ui::new();
+        overlay.open("", now);
+        draw(&mut overlay, &mut ui, now);
+        overlay.wheel(1, false);
+        overlay.wheel(3, true);
+        assert_eq!((overlay.scrolled, overlay.unseen), (8, false));
+        overlay.system(&text("new"), false, now);
+        draw(&mut overlay, &mut ui, now);
+        assert_eq!((overlay.scrolled, overlay.unseen), (9, true));
+        overlay.wheel(-1, false);
+        overlay.wheel(-1, false);
+        assert_eq!((overlay.scrolled, overlay.unseen), (0, false));
+        // 51 rows, 20 shown.
+        for _ in 0..9 {
+            overlay.wheel(1, false);
+        }
+        assert_eq!(overlay.scrolled, 31);
+        assert_eq!(scrollbar(100, 20, 0, 9), (36.0, 0.0));
+        assert_eq!(scrollbar(100, 20, 80, 9), (36.0, 144.0));
     }
 
     #[test]
