@@ -220,6 +220,8 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Press F3.
     pub toggle_debug: bool,
+    /// Press F1.
+    pub toggle_hud: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
@@ -291,6 +293,8 @@ enum Screen {
     Inventory,
     /// F3, as the oracle's `ui.open = "debug"` presses it.
     Debug,
+    /// F1 (`ui.open = "hide_gui"`).
+    HideGui,
     Window {
         kind: i32,
         title: String,
@@ -502,6 +506,9 @@ pub struct Shots {
     glint_millis: Option<f64>,
     lid_openness: Option<f32>,
     player_name: String,
+    /// `harness_death`: the death message and score the real server would send.
+    death_message: Option<Nbt>,
+    death_score: i32,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
     /// The team each named member joined, for `team leave`.
@@ -758,6 +765,8 @@ impl Shots {
                 Some(Screen::Inventory)
             } else if event["ui"]["open"].as_str() == Some("debug") {
                 Some(Screen::Debug)
+            } else if event["ui"]["open"].as_str() == Some("hide_gui") {
+                Some(Screen::HideGui)
             } else if event["trade"].as_bool() == Some(true) {
                 Some(Screen::Trade)
             } else if let Some(window) = event["open"].as_object() {
@@ -1251,6 +1260,8 @@ impl Shots {
             glint_millis: None,
             lid_openness: None,
             player_name: String::new(),
+            death_message: json["harness_death"].get("message").map(json_nbt),
+            death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
             fakes: Vec::new(),
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
@@ -1477,6 +1488,7 @@ impl Shots {
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
                 Some(Screen::Debug) => frame.toggle_debug = true,
+                Some(Screen::HideGui) => frame.toggle_hud = true,
                 Some(screen) => {
                     self.window_opened = true;
                     self.open_window(screen, items, &mut frame.events);
@@ -1596,6 +1608,7 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     Some(match code {
         256 => KeyCode::Escape,
+        258 => KeyCode::Tab,
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,
         261 => KeyCode::Delete,
@@ -2487,7 +2500,7 @@ impl Shots {
                 data,
             } => (kind, title, items, book, data),
             Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
-            Screen::Inventory | Screen::Debug => return,
+            Screen::Inventory | Screen::Debug | Screen::HideGui => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,
@@ -2854,6 +2867,9 @@ impl Shots {
                     source_direct_id: None,
                     source_position: None,
                 })));
+                if word(1) == "@p" && self.death_message.is_some() {
+                    self.die(entity_id, &mut out);
+                }
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
@@ -3959,6 +3975,7 @@ impl Shots {
             // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
             // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
             ("tp", target) if target.contains("distance=") => {}
+            ("kill", "@p") => self.die(entity_id, &mut out),
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 // The dragon's bar goes with the dragon.
@@ -3978,6 +3995,43 @@ impl Shots {
             _ => bail!("not supported by the shot harness"),
         }
         Ok(out)
+    }
+
+    /// What the real server sends a player who dies: the message for the screen and the chat,
+    /// the score and no health. The message is `harness_death.message`, else `/kill`'s.
+    fn die(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        let message = self.death_message.clone().unwrap_or_else(|| {
+            let name = Nbt::Compound(vec![("text".into(), Nbt::String(self.player_name.clone()))]);
+            Nbt::Compound(vec![
+                (
+                    "translate".into(),
+                    Nbt::String("death.attack.genericKill".into()),
+                ),
+                ("with".into(), Nbt::List(vec![name])),
+            ])
+        });
+        out.push(PlayEvent::PlayerCombatKill(hud_cb::PlayerCombatKill {
+            player_id: entity_id,
+            message: message.clone(),
+        }));
+        out.push(PlayEvent::Chat {
+            text: message.plain_text(),
+            content: message,
+            action_bar: false,
+        });
+        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+            entity_id,
+            entries: vec![EntityDataEntry {
+                index: 18,
+                value: EntityDataValue::Int(self.death_score),
+            }],
+        }));
+        self.health = 0.0;
+        out.push(PlayEvent::Health(play_cb::SetHealth {
+            health: 0.0,
+            food: self.food,
+            saturation: 5.0,
+        }));
     }
 
     /// `server_fake_player`: add, change or remove second players the way the oracle's server does.

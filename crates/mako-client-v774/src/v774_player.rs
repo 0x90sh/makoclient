@@ -421,6 +421,9 @@ enum HitUseResult {
     Fail,
 }
 
+/// A dead player's body stays for 20 ticks.
+const BODY_TICKS: u8 = 20;
+
 /// Respawn data-kept mask bits (protocol wiki, Respawn).
 const KEEP_ATTRIBUTES: u8 = 0x01;
 const KEEP_METADATA: u8 = 0x02;
@@ -487,6 +490,10 @@ pub struct LocalPlayer {
     on_fire: bool,
     /// The bed the player lies in.
     bed: Option<[i32; 3]>,
+    /// Ticks in bed up to 100; after waking it runs on to 110 while the darkness fades.
+    sleep_ticks: u8,
+    /// Ticks since the player died; its body is gone after `BODY_TICKS`.
+    dead_ticks: u8,
     score: i32,
     view_bob: ViewBob,
     hand_motion: HandMotion,
@@ -1061,6 +1068,8 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             on_fire: false,
             bed: None,
+            sleep_ticks: 0,
+            dead_ticks: 0,
             score: 0,
             view_bob: ViewBob::default(),
             hand_motion: HandMotion::default(),
@@ -1330,6 +1339,28 @@ impl LocalPlayer {
 
     pub fn sleeping(&self) -> bool {
         self.bed.is_some()
+    }
+
+    /// The alpha, out of 255, of the dark sheet over a sleeper's picture (up to 220).
+    pub fn sleep_darkness(&self) -> u8 {
+        let ticks = u16::from(self.sleep_ticks);
+        let share = if ticks <= 100 {
+            ticks
+        } else {
+            110u16.saturating_sub(ticks) * 10
+        };
+        (share * 220 / 100).min(220) as u8
+    }
+
+    fn sleep_tick(&mut self) {
+        if self.bed.is_some() {
+            self.sleep_ticks = (self.sleep_ticks + 1).min(100);
+        } else if self.sleep_ticks > 0 {
+            self.sleep_ticks = self.sleep_ticks.max(100) + 1;
+            if self.sleep_ticks >= 110 {
+                self.sleep_ticks = 0;
+            }
+        }
     }
 
     pub fn score(&self) -> i32 {
@@ -2703,6 +2734,17 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.dead_ticks = if self.dead {
+            self.dead_ticks.saturating_add(1)
+        } else {
+            0
+        };
+        if self.dead_ticks > BODY_TICKS {
+            // The real client stops moving a dead player once its body is taken away: no more
+            // position packets until the respawn (`1.21.11-death-screen` traces).
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -2720,6 +2762,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.sleep_tick();
         if let Some((hand, delay)) = &mut self.pending_use_swing {
             if *delay == 0 {
                 let hand = *hand;
@@ -3297,6 +3340,27 @@ mod tests {
             suffix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             members: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_sleepers_darkness_grows_for_100_ticks_and_fades_in_10() {
+        let mut player = LocalPlayer::new();
+        player.bed = Some([0, 4, 1]);
+        for _ in 0..10 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 22);
+        for _ in 0..200 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 220);
+        player.bed = None;
+        player.sleep_tick();
+        assert_eq!(player.sleep_darkness(), 198);
+        for _ in 0..9 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 0);
     }
 
     #[test]
