@@ -187,6 +187,7 @@ public final class Oracle {
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
 	private ItemStack lastHeld;
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
+	private Entity serverVehicle;
 	private Vec3 motionAfterPacket;
 	/** The motion the player had when the tick began, before this tick's packets and input. */
 	private Vec3 motionHead;
@@ -483,6 +484,24 @@ public final class Oracle {
 				if (mounted != null && mc.player.getVehicle() != mounted) {
 					state.put("left_vehicle", vehicleState(mounted));
 				}
+				if (serverVehicle != null) {
+					Entity seen = mc.level.getEntity(serverVehicle.getId());
+					if (seen != null) {
+						Map<String, Object> extra = vehicleState(seen);
+						extra.put("id", seen.getId());
+						extra.put("fall_distance", bits(seen.fallDistance));
+						extra.put("riding", mc.player.getVehicle() == seen);
+						String status = fieldText(seen, "status");
+						if (status != null) {
+							extra.put("status", status);
+						}
+						String old = fieldText(seen, "oldStatus");
+						if (old != null) {
+							extra.put("old_status", old);
+						}
+						state.put("client_vehicle", extra);
+					}
+				}
 				if (scenario.recordTargets) {
 					List<Map<String, Object>> states = new ArrayList<>();
 					for (Entity target : targets) {
@@ -717,6 +736,7 @@ public final class Oracle {
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
+		serverVehicle = null;
 		if (!scenario.cleanup.isEmpty()) {
 			runCommands(mc, scenario.cleanup);
 		}
@@ -1555,10 +1575,47 @@ public final class Oracle {
 					entity.setXRot(0.0F);
 					configureMount(entity, m);
 					player.level().addFreshEntity(entity);
+					seatPassenger(player.level(), entity, m);
 					if (!player.startRiding(entity)) {
 						log("the server refused to seat the player on " + m.name);
 					}
 				});
+			}
+			if (event.serverVehicle != null) {
+				Scenario.Mount m = event.serverVehicle;
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(m.name));
+					Entity entity = type.create(player.level(), EntitySpawnReason.COMMAND);
+					if (entity == null) {
+						throw new IllegalStateException("cannot create server vehicle " + m.name);
+					}
+					entity.setPos(m.x, m.y, m.z);
+					entity.setYRot(m.yaw);
+					entity.setXRot(0.0F);
+					configureMount(entity, m);
+					player.level().addFreshEntity(entity);
+					seatPassenger(player.level(), entity, m);
+					serverVehicle = entity;
+				});
+			}
+			if (Boolean.TRUE.equals(event.serverRide)) {
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					if (serverVehicle == null || !player.startRiding(serverVehicle)) {
+						log("the server refused to seat the player on its vehicle");
+					}
+				});
+			}
+			if (event.serverVehicleMove != null) {
+				Scenario.Position p = event.serverVehicleMove;
+				server.execute(() -> serverPlayer(mc).connection.send(
+						new net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket(
+								new Vec3(p.x, p.y, p.z), p.yaw, p.pitch)));
+			}
+			if (event.serverPosition != null) {
+				Scenario.Position p = event.serverPosition;
+				server.execute(() -> serverPlayer(mc).connection.teleport(p.x, p.y, p.z, p.yaw, p.pitch));
 			}
 			if (Boolean.TRUE.equals(event.serverDismount)) {
 				server.execute(() -> serverPlayer(mc).stopRiding());
@@ -2009,7 +2066,12 @@ public final class Oracle {
 		if (input.pitch != null) {
 			pitch = input.pitch;
 		}
-		pinRotation(mc);
+		if (!scenario.freeLook || input.first && (input.yaw != null || input.pitch != null)) {
+			pinRotation(mc);
+		}
+		if (input.turn != null) {
+			mc.player.turn(input.turn[0] / 0.15, input.turn[1] / 0.15);
+		}
 		if (input.velocity != null) {
 			mc.player.setDeltaMovement(input.velocity[0], input.velocity[1], input.velocity[2]);
 		}
@@ -2193,6 +2255,9 @@ public final class Oracle {
 		if (m.saddled && entity instanceof Mob mob) {
 			mob.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(item("minecraft:saddle"), 1));
 		}
+		if (m.harnessed && entity instanceof Mob mob) {
+			mob.setItemSlot(EquipmentSlot.BODY, new ItemStack(item("minecraft:white_harness"), 1));
+		}
 		if (m.tamed) {
 			// Horses moved packages across versions; reach setTamed by name instead.
 			try {
@@ -2203,12 +2268,41 @@ public final class Oracle {
 		}
 	}
 
+	private void seatPassenger(ServerLevel level, Entity vehicle, Scenario.Mount m) {
+		if (m.passenger == null) {
+			return;
+		}
+		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(m.passenger));
+		Entity rider = type.create(level, EntitySpawnReason.COMMAND);
+		rider.setPos(vehicle.getX(), vehicle.getY(), vehicle.getZ());
+		if (rider instanceof Mob mob) {
+			mob.setNoAi(true);
+		}
+		level.addFreshEntity(rider);
+		if (!rider.startRiding(vehicle)) {
+			log("the server refused to seat " + m.passenger);
+		}
+	}
+
 	private void removeMount(Minecraft mc) {
 		if (mounted != null) {
 			mc.player.stopRiding();
 			mc.level.removeEntity(mounted.getId(), Entity.RemovalReason.DISCARDED);
 			mounted = null;
 		}
+	}
+
+	private static String fieldText(Object target, String name) {
+		for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+			try {
+				Field field = type.getDeclaredField(name);
+				field.setAccessible(true);
+				return String.valueOf(field.get(target));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// Try the superclass.
+			}
+		}
+		return null;
 	}
 
 	private static Map<String, Object> vehicleState(Entity e) {
