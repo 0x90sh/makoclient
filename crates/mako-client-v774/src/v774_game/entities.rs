@@ -1231,6 +1231,16 @@ pub struct OwnView<'a> {
     pub equipment: [&'a Slot; 6],
 }
 
+/// What the player in the inventory picture holds.
+#[derive(Clone, Copy)]
+pub struct PreviewHands {
+    /// The selected hotbar slot.
+    pub selected: i16,
+    pub left_handed: bool,
+    /// The skin is not drawn (invisible or spectator); armour and held items are.
+    pub hidden: bool,
+}
+
 /// The local player as the entity pass sees it: one entity of its own, so it moves, turns,
 /// swings and flashes with the code that draws the other players.
 #[derive(Default)]
@@ -1467,6 +1477,14 @@ impl EntitiesV774Client {
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
         self.dropped.prepare(world, center, range, bake);
+        // So may the inventory picture's: the hotbar (menu slots 36 to 44) and the off hand (45).
+        for stack in world.inventory.player_slots.iter().skip(36).take(10) {
+            if !stack.is_empty()
+                && let Some(name) = world.item_name(stack.item_id)
+            {
+                self.dropped.ensure(name, bake);
+            }
+        }
         // The own model's held items (third person) need cells too.
         if self.own.active
             && let Some(entity) = self.own.store.iter().next()
@@ -1521,7 +1539,7 @@ impl EntitiesV774Client {
         &mut self,
         world: &World,
         uuid: u128,
-        selected: i16,
+        hands: PreviewHands,
         look: mako_render::player_model::InventoryLook,
         matrix: Mat4,
         mesh: &mut EntityMeshV774,
@@ -1536,10 +1554,24 @@ impl EntitiesV774Client {
         let Some(model) = mob_model(name) else {
             return;
         };
+        let held = |menu: usize| {
+            world
+                .inventory
+                .player_slots
+                .get(menu)
+                .filter(|stack| !stack.is_empty())
+                .and_then(|stack| world.item_name(stack.item_id))
+        };
+        // The right arm's item, then the left's.
+        let mut items = [held(36 + hands.selected.clamp(0, 8) as usize), held(45)];
+        if hands.left_handed {
+            items.swap(0, 1);
+        }
         let pose = MobPose {
             body_yaw: look.body_yaw,
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
+            holding: items.map(|item| item.is_some()),
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
@@ -1550,8 +1582,10 @@ impl EntitiesV774Client {
                 }
             }
         };
-        place(&mut self.quads);
-        mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
+        if !hands.hidden {
+            place(&mut self.quads);
+            mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
+        }
         for piece in ArmourPiece::ALL {
             let menu = match piece {
                 ArmourPiece::Head => 5,
@@ -1600,15 +1634,14 @@ impl EntitiesV774Client {
                 );
             }
         }
-        let held = world
-            .inventory
-            .player_slots
-            .get(36 + selected.clamp(0, 8) as usize)
-            .filter(|stack| !stack.is_empty())
-            .and_then(|stack| world.item_name(stack.item_id));
-        if let (Some(item), Some(part)) = (held, model.part_index("right_arm")) {
-            let arm = matrix * self.part_mats.0[part];
-            self.dropped.draw_held(item, arm, false, 1.0, mesh);
+        for (item, (part, left)) in items
+            .into_iter()
+            .zip([("right_arm", false), ("left_arm", true)])
+        {
+            if let (Some(item), Some(part)) = (item, model.part_index(part)) {
+                let arm = matrix * self.part_mats.0[part];
+                self.dropped.draw_held(item, arm, left, 1.0, mesh);
+            }
         }
     }
 
@@ -2577,6 +2610,18 @@ impl EntitiesV774Client {
                     for quad in &mut self.accessory_quads {
                         for uv in &mut quad.uvs {
                             uv[1] *= 2.0;
+                        }
+                    }
+                }
+                // A wing is painted on one face only. Seen from its other side the real client
+                // shades that face as if it looked at the camera (dark under a crouching wing,
+                // `1.21.11-shots-shadows/rest_side`).
+                if accessories & 2 != 0 {
+                    let eye =
+                        (scene.camera.eye() - scene.camera.render_origin().as_dvec3()).as_vec3();
+                    for quad in &mut self.accessory_quads {
+                        if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
+                            quad.normal = -quad.normal;
                         }
                     }
                 }

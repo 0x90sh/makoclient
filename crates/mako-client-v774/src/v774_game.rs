@@ -408,9 +408,14 @@ struct PreviewPlace {
 
 struct PreviewInput {
     place: Option<PreviewPlace>,
+    /// The skin is not drawn (invisible or spectator).
+    hidden: bool,
+    left_handed: bool,
     uuid: u128,
     selected: i16,
 }
+
+const OFF_HAND_MENU: usize = 45;
 
 /// Keeps the GUI player model current (inventory preview, paper doll). It is a GPU model drawn
 /// with the GUI projection (the world's own player mesh); its quads are rebuilt only when the
@@ -439,9 +444,11 @@ fn refresh_player_preview(
         place.look.0 as i32,
         place.look.1 as i32,
         place.scale.to_bits(),
+        input.hidden,
+        input.left_handed,
     )
         .hash(&mut hasher);
-    for menu in (5..9).chain(std::iter::once(hotbar_menu(input.selected))) {
+    for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
         world
             .inventory
             .player_slots
@@ -461,7 +468,11 @@ fn refresh_player_preview(
     entities.fill_inventory_player(
         world,
         input.uuid,
-        input.selected,
+        entities::PreviewHands {
+            selected: input.selected,
+            left_handed: input.left_handed,
+            hidden: input.hidden,
+        },
         tilt,
         matrix,
         renderer.gui_v774_mut(),
@@ -4207,6 +4218,10 @@ impl Game {
                     left_handed: self.options.modern.int(Setting::MainHand) == 0,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
+                    invisible: crate::v774_hand::own_skin_hidden(
+                        self.local.has_effect("minecraft:invisibility"),
+                        self.local.game_mode() == 3,
+                    ),
                     brightness,
                     yaw: self.local.yaw(),
                     pitch: self.local.pitch(),
@@ -4633,6 +4648,11 @@ impl Game {
                     // oracle: slim Alex), not of the offline uuid the server knows it by.
                     uuid: preview_uuid,
                     selected: self.local.selected_slot(),
+                    hidden: crate::v774_hand::own_skin_hidden(
+                        self.local.has_effect("minecraft:invisibility"),
+                        self.local.game_mode() == 3,
+                    ),
+                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
                 },
                 &self.world,
                 &mut self.entities,
@@ -5580,7 +5600,10 @@ impl Game {
             pitch: local.pitch(),
             pose: local.physics().pose,
             burning: local.fire_overlay(),
-            invisible: local.has_effect("minecraft:invisibility") || local.game_mode() == 3,
+            invisible: crate::v774_hand::own_skin_hidden(
+                local.has_effect("minecraft:invisibility"),
+                local.game_mode() == 3,
+            ),
             left_handed,
             skin_parts,
             equipment: [
