@@ -84,6 +84,7 @@ use crate::v774_sounds::Sounds;
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
+use crate::widgets::Rect;
 
 /// A loyalty trident starting back plays this sound at volume 10, on the client
 /// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
@@ -113,6 +114,7 @@ const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
 const WRITABLE_BOOK: &str = "minecraft:writable_book";
 const OFF_HAND_MENU_INDEX: usize = 45;
+const DAY_TICKS: u64 = 24_000;
 const OFF_HAND_SLOT: i32 = 40;
 const EYE_HEIGHT: f64 = 1.62;
 const FLY_SPEED: f32 = 10.0;
@@ -681,6 +683,10 @@ fn boss_darkening(level: f32, wanted: bool, seconds: f32) -> f32 {
     }
 }
 
+fn takes_mouse(focused: bool, screens_open: impl IntoIterator<Item = bool>) -> bool {
+    focused && !screens_open.into_iter().any(|open| open)
+}
+
 pub struct Game {
     target_name: String,
     net: Option<Net>,
@@ -785,6 +791,8 @@ pub struct Game {
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
+    /// The day of the server's clock, for the Day counter mod.
+    world_day: Option<u64>,
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     displays: Displays,
@@ -939,17 +947,27 @@ impl Game {
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
-        // The screenshot harness turns mods on by id (`MAKO_SHOT_MODS=armor_status,cps`).
+        // The screenshot harness turns mods on by id, and moves them with `id:x:y`
+        // (`MAKO_SHOT_MODS=armor_status,boss_bar:0:0.5`).
         #[cfg(feature = "dev")]
         if let Some(ids) = std::env::var_os("MAKO_SHOT_MODS") {
-            for id in ids.to_string_lossy().split(',').filter(|id| !id.is_empty()) {
+            for entry in ids.to_string_lossy().split(',').filter(|id| !id.is_empty()) {
+                let mut parts = entry.split(':');
+                let id = parts.next().unwrap_or(entry);
                 mods.config.set_enabled(id, true);
+                let mut number = || parts.next().and_then(|part| part.parse::<f32>().ok());
+                if let (Some(x), Some(y)) = (number(), number()) {
+                    mods.config
+                        .set_placement(id, Some(mako_mods::Placement { x, y, scale: 1.0 }));
+                }
             }
+            mods.sync();
         }
         let hud_colors = mods.config.hud_theme;
         let ui_style = mods.ui;
         let tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
-        let mod_hud = ModHud::new(mods, Instant::now());
+        let mut mod_hud = ModHud::new(mods, Instant::now());
+        mod_hud.set_packs(options.resource_packs.iter().map(String::as_str));
         let mut assets = assets;
         let mut language = std::mem::take(&mut assets.language);
         let locale = v774_settings::locale(&options);
@@ -1056,6 +1074,7 @@ impl Game {
             titles: crate::v774_titles::Titles::default(),
             ui_style,
             mod_hud,
+            world_day: None,
             tag_style,
             sign_text: SignTexts::default(),
             displays: Displays::default(),
@@ -1112,6 +1131,8 @@ impl Game {
             shell: false,
             exit: None,
         };
+        game.chat
+            .set_action_bar_moved(game.ui_style.action_bar_moved);
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
         game.sounds.set_volumes(&game.options);
@@ -2416,6 +2437,7 @@ impl Game {
                 if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
                     self.game_ticks = time.world_age as f64;
                 }
+                self.world_day = Some(time.time_of_day.unsigned_abs() / DAY_TICKS);
                 if time.tick_day_time {
                     self.day.set(time.time_of_day);
                 } else {
@@ -2492,6 +2514,7 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
+                self.mod_hud.respawned();
                 self.dimension_name = respawn.spawn.dimension.clone();
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
@@ -2719,6 +2742,8 @@ impl Game {
             }
             PlayEvent::DamageEvent(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Damage);
+                self.mod_hud
+                    .hurt(p.entity_id, self.local.entity_id(), Instant::now());
             }
             PlayEvent::TakeItemEntity(take) => {
                 if let Some(entity) = self.world.entities.get(take.item_entity_id) {
@@ -3455,7 +3480,32 @@ impl Game {
             );
         }
         let sender = self.net.as_ref().map(|net| net.sender.clone());
+        let sent_at = Instant::now();
         for packet in self.outgoing.drain(..) {
+            if let Outgoing::Interact(interaction) = &packet {
+                let (world, mods) = (&self.world, &mut self.mod_hud);
+                mods.sent(
+                    interaction,
+                    |hand| {
+                        let inventory = &world.inventory;
+                        let slot = if hand == mako_physics_v774::OFF_HAND {
+                            inventory.offhand_item()
+                        } else {
+                            inventory.held_item()
+                        };
+                        (!slot.is_empty())
+                            .then(|| world.registries.item_name(slot.item_id))
+                            .flatten()
+                    },
+                    |target| {
+                        world.entities.get(target).is_some_and(|entity| {
+                            world.registries.entity_type_name(entity.kind)
+                                == Some("minecraft:player")
+                        })
+                    },
+                    sent_at,
+                );
+            }
             if let Outgoing::Interact(InteractionPacket::Swing(swing)) = &packet {
                 let off_hand = swing.hand == mako_physics_v774::OFF_HAND;
                 self.hand.swing(off_hand);
@@ -3534,6 +3584,32 @@ impl Game {
                 open.as_millis(),
                 if ready { "terrain loaded" } else { "timed out" }
             );
+            self.take_mouse_after_loading();
+        }
+    }
+
+    /// The real client holds the mouse as soon as no screen is left: a join needs no click.
+    fn take_mouse_after_loading(&mut self) {
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            return;
+        }
+        let focused = self.gfx.as_ref().is_some_and(|gfx| gfx.window.has_focus());
+        if takes_mouse(
+            focused,
+            [
+                self.chat.is_open(),
+                self.pause.is_open(),
+                self.inventory_open,
+                self.death.screen_open(),
+                self.server_screens.is_open(),
+                self.advancements.is_open(),
+                self.consent.is_some(),
+                self.pack_screen.is_some(),
+                self.worlds.is_some(),
+            ],
+        ) {
+            self.set_grab(true);
         }
     }
 
@@ -4567,18 +4643,53 @@ impl Game {
                         (rise * TICKS_PER_SECOND) as f32,
                     )),
                     saturation: Some(self.local.vitals().saturation),
+                    day: self.world_day,
+                    server_pack: !self.server_packs.stack().is_empty(),
+                    action_bar: (self.ui_style.action_bar_moved && self.ui_style.titles.action_bar)
+                        .then(|| self.chat.action_line(now))
+                        .flatten(),
                 };
-                if debug_snapshot.is_none() {
-                    self.mod_hud.update_potions(self.local.status_effects());
-                    self.mod_hud.draw(ui, &mod_input, now);
-                }
                 let lang = self.chat.lang();
                 let hud = &mut self.server_hud;
                 hud.bosses.sync(ui, &self.world.ui, lang, now);
-                hud.bosses.draw(ui, now, self.ui_style.boss);
                 hud.sidebar
                     .sync(ui, &self.world.ui.scoreboard, &self.player.name, lang);
-                hud.sidebar.draw(ui, self.ui_style.board);
+                let placed = |id| {
+                    let mods = &self.mod_hud.mods;
+                    mods.active(id)
+                        .then(|| mods.config.saved_placement(id))
+                        .flatten()
+                };
+                let boss_place = placed(mako_mods::BOSS_BAR);
+                let board_place = placed(mako_mods::SCOREBOARD);
+                if debug_snapshot.is_none() {
+                    let screen = ui.size();
+                    let none = Rect::new(0.0, 0.0, 0.0, 0.0);
+                    let mut server = [(mako_mods::BOSS_BAR, none, 1.0); 2];
+                    let mut shown = 0;
+                    for (id, place) in [
+                        (
+                            mako_mods::BOSS_BAR,
+                            hud.bosses.rect(screen, self.ui_style.boss, boss_place),
+                        ),
+                        (
+                            mako_mods::SCOREBOARD,
+                            hud.sidebar.rect(screen, self.ui_style.board, board_place),
+                        ),
+                    ] {
+                        if let Some((rect, scale)) = place
+                            && self.mod_hud.mods.active(id)
+                        {
+                            server[shown] = (id, rect, scale);
+                            shown += 1;
+                        }
+                    }
+                    self.mod_hud.update_potions(self.local.status_effects());
+                    self.mod_hud.draw(ui, &mod_input, &server[..shown], now);
+                }
+                let hud = &mut self.server_hud;
+                hud.bosses.draw(ui, now, self.ui_style.boss, boss_place);
+                hud.sidebar.draw(ui, self.ui_style.board, board_place);
                 if let Some(snapshot) = &debug_snapshot {
                     self.debug.draw(ui, snapshot);
                 }
@@ -5147,6 +5258,8 @@ impl Game {
         };
         if screen.changed() {
             self.options.resource_packs = screen.entries();
+            self.mod_hud
+                .set_packs(self.options.resource_packs.iter().map(String::as_str));
             if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
                 log::warn!("cannot save the options: {error}");
             }
@@ -5925,6 +6038,8 @@ impl Game {
         let mods = &self.mod_hud.mods;
         self.ui_style = mods.ui;
         self.tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
+        self.chat
+            .set_action_bar_moved(self.ui_style.action_bar_moved);
     }
 
     fn send<P: Packet>(&self, packet: &P, what: &str) {
@@ -6111,6 +6226,19 @@ impl Game {
             self.mod_hud.mods.zoom.set_held(true);
         }
         true
+    }
+
+    fn stopwatch_input(&mut self, code: Option<i32>) -> bool {
+        let held_keys = &self.held_keys;
+        self.mod_hud.stopwatch_key(
+            code,
+            |held| {
+                held_keys
+                    .iter()
+                    .any(|key| crate::keybinds::input_code(Some(*key), None) == Some(held))
+            },
+            Instant::now(),
+        )
     }
 
     fn playing(&self) -> bool {
@@ -6808,6 +6936,10 @@ impl ApplicationHandler for Game {
                 ) {
                     return;
                 }
+                if pressed && self.stopwatch_input(crate::keybinds::input_code(None, Some(button)))
+                {
+                    return;
+                }
                 let Some(bind) = Bind::mouse(button) else {
                     return;
                 };
@@ -6978,6 +7110,13 @@ impl ApplicationHandler for Game {
                     self.open_advancements(false);
                     return;
                 }
+                if pressed
+                    && !event.repeat
+                    && self.playing()
+                    && self.stopwatch_input(crate::keybinds::input_code(Some(code), None))
+                {
+                    return;
+                }
                 if pressed && !event.repeat {
                     let bind = Bind::Key(code);
                     if self.options.modern.bind(ModernBind::ToggleGui) == bind {
@@ -7087,6 +7226,18 @@ mod boss_darkening_tests {
         assert_eq!(after(0.0, true, 30), 1.0);
         assert!((after(1.0, false, 40) - 0.5).abs() < 1e-5);
         assert!(after(1.0, false, 80) < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod join_mouse_tests {
+    use super::takes_mouse;
+
+    #[test]
+    fn the_mouse_is_taken_after_loading_only_with_focus_and_no_screen() {
+        assert!(takes_mouse(true, [false, false]));
+        assert!(!takes_mouse(false, [false, false]));
+        assert!(!takes_mouse(true, [false, true]));
     }
 }
 
