@@ -1067,7 +1067,11 @@ impl Game {
             hosted: None,
             worlds,
             assets,
-            world: World::new(Dimension::OVERWORLD),
+            world: {
+                let mut world = World::new(Dimension::OVERWORLD);
+                world.track_light_changes();
+                world
+            },
             mesher: MesherV774::with_settings(terrain),
             biome_blend: DEFAULT_BIOME_BLEND,
             dirty: DirtyQueue::default(),
@@ -3344,48 +3348,12 @@ impl Game {
         }
     }
 
-    /// The shot harness puts the oracle's blocks into the client's world without a server, so no
-    /// light update follows: recompute the sky light round them like the real server's engine
-    /// does (a roof shades what stands under it; the entities and the terrain read it).
-    #[cfg(feature = "dev")]
-    fn relight_shot_blocks(&mut self, lo: [i32; 3], hi: [i32; 3]) {
-        let registry = &self.assets.registry;
-        let opaque = |state: mako_world_v774::BlockState| {
-            let name = registry.short_name(state).unwrap_or("air");
-            !(name.ends_with("air")
-                || name == "barrier"
-                || name == "light"
-                || name.contains("glass")
-                || name.contains("water")
-                // Block entities the oracle's light passes through (the real client's light at
-                // a banner is 15 and at a shulker box 14).
-                || name.ends_with("banner")
-                || name.ends_with("shulker_box")
-                || name.ends_with("chest")
-                || name.ends_with("_head")
-                || name.ends_with("_skull")
-                || name.ends_with("_sign"))
-        };
-        let emission = |state: mako_world_v774::BlockState| match registry.short_name(state) {
-            Some("light") => registry
-                .property(state, "level")
-                .and_then(|level| level.parse().ok())
-                .unwrap_or(15),
-            Some("torch" | "wall_torch") => 14,
-            Some("glowstone" | "sea_lantern" | "shroomlight" | "lantern") => 15,
-            _ => 0,
-        };
-        let dims = |state: mako_world_v774::BlockState| {
-            registry
-                .short_name(state)
-                .is_some_and(|name| name == "water")
-        };
-        let mut changed = self
-            .world
-            .relight_sky_box_dimmed(lo, hi, 16, &opaque, &dims);
-        changed.extend(self.world.relight_block_box(lo, hi, 16, &opaque, &emission));
-        for [x, y, z] in changed {
-            self.mark_section_with_neighbours(SectionPos { x, y, z });
+    /// Works out the light round changed blocks and queues the sections it changed.
+    fn relight(&mut self) {
+        let mut lit = Vec::new();
+        self.world.relight(&mut lit);
+        for [x, y, z] in lit {
+            self.mark_section(SectionPos { x, y, z });
         }
     }
 
@@ -3472,6 +3440,7 @@ impl Game {
     }
 
     fn mesh_dirty(&mut self) {
+        self.relight();
         let Some(gfx) = &mut self.gfx else {
             return;
         };
@@ -6148,25 +6117,8 @@ impl Game {
         if frame.hardcore {
             self.local.set_hardcore(true);
         }
-        #[cfg(feature = "dev")]
-        let mut placed: Option<([i32; 3], [i32; 3])> = None;
         for event in frame.events {
-            #[cfg(feature = "dev")]
-            if let PlayEvent::BlockUpdate(update) = &event {
-                let at = [update.location.x, update.location.y, update.location.z];
-                placed = Some(match placed {
-                    None => (at, at),
-                    Some((lo, hi)) => (
-                        [lo[0].min(at[0]), lo[1].min(at[1]), lo[2].min(at[2])],
-                        [hi[0].max(at[0]), hi[1].max(at[1]), hi[2].max(at[2])],
-                    ),
-                });
-            }
             self.apply(event);
-        }
-        #[cfg(feature = "dev")]
-        if let Some((lo, hi)) = placed {
-            self.relight_shot_blocks(lo, hi);
         }
         for _ in 0..frame.f5 {
             self.perspective = self.perspective.next();
