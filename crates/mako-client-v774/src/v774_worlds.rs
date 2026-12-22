@@ -313,15 +313,16 @@ impl WorldScreen {
                 buttons
             }
             Page::Edit(_) => {
-                let row = |b, y| (b, at(-100.0, y, FULL_W));
+                let shift = edit_shift(h);
+                let row = |b, y| (b, at(-100.0, y + shift, FULL_W));
                 vec![
                     row(Button::ResetIcon, 67.0),
                     row(Button::Folder, 92.0),
                     row(Button::Backup, 117.0),
                     row(Button::BackupsFolder, 142.0),
                     row(Button::Optimize, 167.0),
-                    (Button::Save, at(-100.0, h - 23.0, EDIT_W)),
-                    (Button::Cancel, at(2.0, h - 23.0, EDIT_W)),
+                    (Button::Save, at(-100.0, 217.0 + shift, EDIT_W)),
+                    (Button::Cancel, at(2.0, 217.0 + shift, EDIT_W)),
                 ]
             }
             Page::Delete => {
@@ -670,8 +671,9 @@ impl WorldScreen {
                     WHITE,
                 );
                 let label = tr(lang, "selectWorld.enterName", "World Name");
-                shadowed(ui, (w / 2.0).floor() - 100.0, 28.0, label, DISABLED);
-                draw_field(ui, edit_field(w), name, self.caret(), true);
+                let y = 28.0 + edit_shift(h);
+                shadowed(ui, (w / 2.0).floor() - 100.0, y, label, DISABLED);
+                draw_field(ui, edit_field((w, h)), name, self.caret(), true);
             }
             Page::Delete => {
                 let top = confirm_top(h);
@@ -1099,8 +1101,15 @@ fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
     crate::v774_chat::draw_tooltip(ui, &lines, at);
 }
 
-fn edit_field(width: f32) -> Rect {
-    Rect::new((width / 2.0).floor() - 100.0, 42.0, FULL_W, BUTTON_H)
+/// The edit screen's column stays in the middle of a taller window; the title does not move
+/// (frames 240 and 480 high, runs 50950549213 and 51051886082).
+fn edit_shift(height: f32) -> f32 {
+    ((height - 240.0) / 2.0).floor().max(0.0)
+}
+
+fn edit_field((width, height): (f32, f32)) -> Rect {
+    let y = 42.0 + edit_shift(height);
+    Rect::new((width / 2.0).floor() - 100.0, y, FULL_W, BUTTON_H)
 }
 
 fn tab_rect(width: f32, index: usize) -> Rect {
