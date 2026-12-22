@@ -3677,7 +3677,8 @@ mod tests {
     fn cow_muzzle_and_udder() {
         let m = mob_model("minecraft:cow").unwrap();
         let head = &m.parts[0];
-        assert_eq!(head.cubes[3].size, [6.0, 3.0, 1.0]);
+        // The net in the texture is 16 texels wide: twice the width of 6 and twice the depth.
+        assert_eq!(head.cubes[3].size, [6.0, 3.0, 2.0]);
         assert_eq!(head.cubes[3].uv, [0.0, 32.0]);
         let body = &m.parts[1];
         assert_eq!(body.cubes[0].size, [12.0, 18.0, 10.0]);
