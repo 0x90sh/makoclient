@@ -690,6 +690,9 @@ public final class Oracle {
 			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
 			writeExtra("block-probe.json", BlockProbe.run(mc));
 		}
+		if (scenario.blockUseProbe) {
+			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
+		}
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
