@@ -25,7 +25,7 @@
  ],
  "options": {
   "mouseWheelSensitivity": 3.0,
-  "discreteScroll": 0
+  "discreteMouseScroll": 0
  },
  "steps": [
   {
