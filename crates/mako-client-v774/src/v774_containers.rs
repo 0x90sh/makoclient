@@ -382,9 +382,11 @@ pub enum Sprite {
     ContainerSlot,
     WorldJoin,
     WorldJoinHighlighted,
+    WidgetTab,
+    WidgetTabSelected,
 }
 
-const SPRITES: [(&str, u32, u32); 165] = [
+const SPRITES: [(&str, u32, u32); 167] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -586,6 +588,8 @@ const SPRITES: [(&str, u32, u32); 165] = [
     ("container/slot", 18, 18),
     ("world_list/join", 32, 32),
     ("world_list/join_highlighted", 32, 32),
+    ("widget/tab", 130, 24),
+    ("widget/tab_selected", 130, 24),
 ];
 
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";

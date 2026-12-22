@@ -14,6 +14,7 @@ use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldTypeV774};
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
+use crate::v774_chat::{FlatSpan, wrap_spans};
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
@@ -48,14 +49,67 @@ pub enum WorldAction {
     Quit,
 }
 
+/// The create screen's three tabs (real frames of oracle run 50960239749).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Game,
+    World,
+    More,
+}
+
+const TABS: [(Tab, &str, &str); 3] = [
+    (Tab::Game, "createWorld.tab.game.title", "Game"),
+    (Tab::World, "createWorld.tab.world.title", "World"),
+    (Tab::More, "createWorld.tab.more.title", "More"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Survival,
+    Hardcore,
+    Creative,
+}
+
+/// The real list of world types; only the first two can be made here.
+const WORLD_TYPES: [(&str, &str, Option<WorldTypeV774>); 5] = [
+    (
+        "generator.minecraft.normal",
+        "Default",
+        Some(WorldTypeV774::Generated),
+    ),
+    (
+        "generator.minecraft.flat",
+        "Superflat",
+        Some(WorldTypeV774::Flat),
+    ),
+    ("generator.minecraft.large_biomes", "Large Biomes", None),
+    ("generator.minecraft.amplified", "AMPLIFIED", None),
+    (
+        "generator.minecraft.single_biome_surface",
+        "Single Biome",
+        None,
+    ),
+];
+
+const DIFFICULTIES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
+const UNSUPPORTED: &str = "Not supported by this client yet";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Draft {
+    tab: Tab,
+    name: String,
+    seed: String,
+    /// The text goes to the seed field or the name field.
+    typing: bool,
+    mode: Mode,
+    difficulty: u8,
+    world_type: usize,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Page {
     List,
-    Create {
-        name: String,
-        mode: GameMode,
-        world_type: WorldTypeV774,
-    },
+    Create(Draft),
     Delete,
 }
 
@@ -68,7 +122,15 @@ enum Button {
     Recreate,
     Quit,
     Mode,
+    Difficulty,
+    Commands,
     Type,
+    Customize,
+    Structures,
+    BonusChest,
+    GameRules,
+    Experiments,
+    DataPacks,
     Confirm,
     Cancel,
 }
@@ -132,11 +194,15 @@ impl WorldScreen {
     }
 
     fn create_page() -> Page {
-        Page::Create {
+        Page::Create(Draft {
+            tab: Tab::Game,
             name: "New World".into(),
-            mode: GameMode::Survival,
-            world_type: WorldTypeV774::Generated,
-        }
+            seed: String::new(),
+            typing: true,
+            mode: Mode::Survival,
+            difficulty: 2,
+            world_type: 0,
+        })
     }
 
     pub fn show_error(&mut self, message: String) {
@@ -213,12 +279,30 @@ impl WorldScreen {
                 (Button::Recreate, at(4.0, h - 28.0, SMALL_W)),
                 (Button::Quit, at(83.0, h - 28.0, SMALL_W)),
             ],
-            Page::Create { .. } => vec![
-                (Button::Mode, full(100.0)),
-                (Button::Type, full(124.0)),
-                (Button::Confirm, at(-154.0, h - 28.0, HALF_W)),
-                (Button::Cancel, at(4.0, h - 28.0, HALF_W)),
-            ],
+            Page::Create(draft) => {
+                let row = |b, y| (b, at(-105.0, y, 210.0));
+                let mut buttons = match draft.tab {
+                    Tab::Game => vec![
+                        row(Button::Mode, 76.0),
+                        row(Button::Difficulty, 104.0),
+                        row(Button::Commands, 132.0),
+                    ],
+                    Tab::World => vec![
+                        (Button::Type, at(-155.0, 35.0, HALF_W)),
+                        (Button::Customize, at(5.0, 35.0, HALF_W)),
+                        (Button::Structures, at(111.0, 108.0, 44.0)),
+                        (Button::BonusChest, at(111.0, 132.0, 44.0)),
+                    ],
+                    Tab::More => vec![
+                        row(Button::GameRules, 41.0),
+                        row(Button::Experiments, 69.0),
+                        row(Button::DataPacks, 97.0),
+                    ],
+                };
+                buttons.push((Button::Confirm, at(-154.0, h - 26.0, HALF_W)));
+                buttons.push((Button::Cancel, at(4.0, h - 26.0, HALF_W)));
+                buttons
+            }
             Page::Delete => {
                 let y = confirm_top(h) + 50.0;
                 vec![
@@ -235,7 +319,18 @@ impl WorldScreen {
             (Page::List, Button::Delete) => self.selected.is_some(),
             // Not built yet.
             (Page::List, Button::Edit | Button::Recreate) => false,
-            (Page::Create { name, .. }, Button::Confirm) => !name.trim().is_empty(),
+            (Page::Create(draft), Button::Confirm) => draft.playable(),
+            (Page::Create(draft), Button::Difficulty) => draft.mode != Mode::Hardcore,
+            (
+                Page::Create(_),
+                Button::Commands
+                | Button::Customize
+                | Button::Structures
+                | Button::BonusChest
+                | Button::GameRules
+                | Button::Experiments
+                | Button::DataPacks,
+            ) => false,
             _ => true,
         }
     }
@@ -250,6 +345,10 @@ impl WorldScreen {
                 return WorldAction::None;
             }
             return self.click(button);
+        }
+        if let Page::Create(draft) = &mut self.page {
+            draft.press(cursor, size.0);
+            return WorldAction::None;
         }
         if self.page != Page::List {
             return WorldAction::None;
@@ -300,22 +399,24 @@ impl WorldScreen {
                 WorldAction::None
             }
             (Page::List, Button::Quit) => WorldAction::Quit,
-            (Page::Create { mode, .. }, Button::Mode) => {
-                *mode = match mode {
-                    GameMode::Survival => GameMode::Creative,
-                    GameMode::Creative => GameMode::Survival,
+            (Page::Create(draft), Button::Mode) => {
+                draft.mode = match draft.mode {
+                    Mode::Survival => Mode::Hardcore,
+                    Mode::Hardcore => Mode::Creative,
+                    Mode::Creative => Mode::Survival,
                 };
                 WorldAction::None
             }
-            (Page::Create { world_type, .. }, Button::Type) => {
-                *world_type = match world_type {
-                    WorldTypeV774::Generated => WorldTypeV774::Flat,
-                    WorldTypeV774::Flat => WorldTypeV774::Generated,
-                };
+            (Page::Create(draft), Button::Difficulty) => {
+                draft.difficulty = (draft.difficulty + 1) % DIFFICULTIES.len() as u8;
                 WorldAction::None
             }
-            (Page::Create { .. }, Button::Confirm) => self.create(),
-            (Page::Create { .. }, Button::Cancel) | (Page::Delete, Button::Cancel) => {
+            (Page::Create(draft), Button::Type) => {
+                draft.world_type = (draft.world_type + 1) % WORLD_TYPES.len();
+                WorldAction::None
+            }
+            (Page::Create(_), Button::Confirm) => self.create(),
+            (Page::Create(_), Button::Cancel) | (Page::Delete, Button::Cancel) => {
                 self.refresh();
                 self.page = Page::List;
                 WorldAction::None
@@ -335,25 +436,30 @@ impl WorldScreen {
     }
 
     fn create(&mut self) -> WorldAction {
-        let Page::Create {
-            name,
-            mode,
-            world_type,
-        } = &self.page
-        else {
+        let Page::Create(draft) = &self.page else {
             return WorldAction::None;
         };
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as i64);
-        match self.saves.create(
-            name.trim(),
-            seed,
-            *mode,
-            *world_type,
+        let Some(world_type) = WORLD_TYPES[draft.world_type].2.filter(|_| draft.playable()) else {
+            return WorldAction::None;
+        };
+        let mode = if draft.mode == Mode::Creative {
+            GameMode::Creative
+        } else {
+            GameMode::Survival
+        };
+        let difficulty = draft.difficulty;
+        let created = self.saves.create(
+            draft.name.trim(),
+            seed_of(&draft.seed),
+            mode,
+            world_type,
             mako_integrated_server::now_ms(),
-        ) {
-            Ok((folder, _)) => WorldAction::Play(folder),
+        );
+        match created.and_then(|(folder, _)| {
+            self.saves.set_difficulty(&folder, difficulty)?;
+            Ok(folder)
+        }) {
+            Ok(folder) => WorldAction::Play(folder),
             Err(error) => {
                 self.message = Some(format!("Cannot create the world: {error}"));
                 WorldAction::None
@@ -364,15 +470,19 @@ impl WorldScreen {
     /// Keyboard on the world screen; `text` is what the key typed.
     pub fn key(&mut self, code: KeyCode, text: Option<&str>) -> WorldAction {
         match &mut self.page {
-            Page::Create { name, .. } => match code {
+            Page::Create(draft) => match code {
                 KeyCode::Backspace => {
-                    name.pop();
+                    if let Some(field) = draft.field() {
+                        field.pop();
+                    }
                 }
-                KeyCode::Enter | KeyCode::NumpadEnter if !name.trim().is_empty() => {
-                    return self.create();
-                }
+                KeyCode::Enter | KeyCode::NumpadEnter => return self.create(),
                 KeyCode::Escape => return self.click(Button::Cancel),
-                _ => type_into(name, text),
+                _ => {
+                    if let Some(field) = draft.field() {
+                        type_into(field, text);
+                    }
+                }
             },
             Page::Delete if code == KeyCode::Escape => return self.click(Button::Cancel),
             Page::List => match code {
@@ -448,14 +558,7 @@ impl WorldScreen {
                 );
                 self.draw_list(ui, cursor, lang, textures);
             }
-            Page::Create { name, .. } => {
-                let title = tr(lang, "selectWorld.create", "Create New World");
-                centred(ui, w, 14.0, title, WHITE);
-                let field = Rect::new((w / 2.0).floor() - FULL_W / 2.0, 60.0, FULL_W, BUTTON_H);
-                let label = tr(lang, "selectWorld.enterName", "World Name");
-                shadowed(ui, field.x, field.y - 12.0, label, DISABLED);
-                draw_field(ui, field, name, self.caret(), true);
-            }
+            Page::Create(draft) => self.draw_create(ui, draft, lang, textures),
             Page::Delete => {
                 let top = confirm_top(h);
                 let question = tr(
@@ -485,6 +588,105 @@ impl WorldScreen {
         if let Some(message) = &self.message {
             centred(ui, w, h - 66.0, message, ERROR);
         }
+        self.draw_tooltip(ui, cursor, lang);
+    }
+
+    fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, textures: &ContainerTextures) {
+        let (w, h) = ui.size();
+        let centre = (w / 2.0).floor();
+        crate::v774_options::draw_list_chrome(ui, w, 24.0, h - 35.0);
+        for (index, (tab, key, fallback)) in TABS.into_iter().enumerate() {
+            let rect = tab_rect(w, index);
+            let selected = tab == draft.tab;
+            let sprite = if selected {
+                Sprite::WidgetTabSelected
+            } else {
+                Sprite::WidgetTab
+            };
+            if let Some(src) = textures.sprite(sprite) {
+                draw_sliced(ui, src, rect);
+            }
+            let label = tr(lang, key, fallback);
+            let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
+            let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
+            let y = if selected { 8.0 } else { 10.0 };
+            shadowed(ui, x, y, label, WHITE);
+            if selected {
+                ui.rect(x, 22.0, width, 1.0, rgb(WHITE), 0.0);
+            }
+        }
+        match draft.tab {
+            Tab::Game => {
+                let label = tr(lang, "selectWorld.enterName", "World Name");
+                shadowed(ui, centre - 104.0, 35.0, label, WHITE);
+                let field = name_field(w);
+                let caret = if draft.typing { self.caret() } else { "" };
+                draw_field(ui, field, &draft.name, caret, draft.typing);
+            }
+            Tab::World => {
+                let label = tr(
+                    lang,
+                    "selectWorld.enterSeed",
+                    "Seed for the world generator",
+                );
+                shadowed(ui, centre - 155.0, 63.0, label, WHITE);
+                let field = seed_field(w);
+                let caret = if draft.typing { self.caret() } else { "" };
+                draw_field(ui, field, &draft.seed, caret, draft.typing);
+                if draft.seed.is_empty() && !draft.typing {
+                    let hint = tr(
+                        lang,
+                        "selectWorld.seedInfo",
+                        "Leave blank for a random seed",
+                    );
+                    shadowed(ui, field.x + 4.0, field.y + 6.0, hint, 0x555555);
+                }
+                let structures = tr(lang, "selectWorld.mapFeatures", "Generate Structures");
+                shadowed(ui, centre - 155.0, 115.0, structures, WHITE);
+                let chest = tr(lang, "selectWorld.bonusItems", "Bonus Chest");
+                shadowed(ui, centre - 155.0, 139.0, chest, WHITE);
+            }
+            Tab::More => {}
+        }
+    }
+
+    /// The hovered button's explanation below it, as the real widgets show it.
+    fn draw_tooltip(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang) {
+        let Page::Create(draft) = &self.page else {
+            return;
+        };
+        let size = ui.size();
+        let Some((button, rect)) = self
+            .buttons(size)
+            .into_iter()
+            .find(|(_, rect)| rect.contains(cursor))
+        else {
+            return;
+        };
+        let key = match button {
+            Button::Difficulty => format!(
+                "options.difficulty.{}.info",
+                DIFFICULTIES[usize::from(draft.shown_difficulty())]
+            ),
+            Button::Mode => format!("selectWorld.gameMode.{}.info", draft.mode.key()),
+            _ => String::new(),
+        };
+        let unavailable = !self.enabled(button) && button != Button::Difficulty;
+        let text = match lang.get(&key) {
+            _ if unavailable => UNSUPPORTED,
+            _ if button == Button::Mode && draft.mode == Mode::Hardcore => UNSUPPORTED,
+            Some(text) => text,
+            None => return,
+        };
+        let span = FlatSpan {
+            events: None,
+            text: text.to_owned(),
+            color: WHITE,
+            bold: false,
+            marks: 0,
+        };
+        let lines = wrap_spans(ui, &[span], 170.0);
+        crate::v774_chat::draw_tooltip(ui, &lines, (cursor.0, rect.y + rect.h + 17.0));
     }
 
     fn caret(&self) -> &'static str {
@@ -627,26 +829,150 @@ impl WorldScreen {
             (_, Button::Recreate) => ("selectWorld.recreate", "Re-Create"),
             (_, Button::Quit) if self.back_to_title => ("gui.back", "Back"),
             (_, Button::Quit) => ("", "Quit to Launcher"),
-            (Page::Create { mode, .. }, Button::Mode) => {
-                let mode = match mode {
-                    GameMode::Survival => tr(lang, "selectWorld.gameMode.survival", "Survival"),
-                    GameMode::Creative => tr(lang, "selectWorld.gameMode.creative", "Creative"),
+            (Page::Create(draft), Button::Mode) => {
+                let mode = match draft.mode {
+                    Mode::Survival => tr(lang, "selectWorld.gameMode.survival", "Survival"),
+                    Mode::Hardcore => tr(lang, "selectWorld.gameMode.hardcore", "Hardcore"),
+                    Mode::Creative => tr(lang, "selectWorld.gameMode.creative", "Creative"),
                 };
                 return format!("{}: {mode}", tr(lang, "selectWorld.gameMode", "Game Mode"));
             }
-            (Page::Create { world_type, .. }, Button::Type) => {
-                let kind = match world_type {
-                    WorldTypeV774::Generated => tr(lang, "generator.minecraft.normal", "Default"),
-                    WorldTypeV774::Flat => tr(lang, "generator.minecraft.flat", "Superflat"),
-                };
-                return format!("{}: {kind}", tr(lang, "selectWorld.mapType", "World Type"));
+            (Page::Create(draft), Button::Difficulty) => {
+                let level = usize::from(draft.shown_difficulty());
+                let key = format!("options.difficulty.{}", DIFFICULTIES[level]);
+                let fallback = ["Peaceful", "Easy", "Normal", "Hard"][level];
+                return format!(
+                    "{}: {}",
+                    tr(lang, "options.difficulty", "Difficulty"),
+                    tr(lang, &key, fallback)
+                );
             }
+            (Page::Create(_), Button::Commands) => {
+                return format!(
+                    "{}: {}",
+                    tr(lang, "selectWorld.allowCommands", "Allow Commands"),
+                    tr(lang, "options.off", "OFF")
+                );
+            }
+            (Page::Create(draft), Button::Type) => {
+                let (key, fallback, _) = WORLD_TYPES[draft.world_type];
+                return format!(
+                    "{}: {}",
+                    tr(lang, "selectWorld.mapType", "World Type"),
+                    tr(lang, key, fallback)
+                );
+            }
+            (_, Button::Customize) => ("selectWorld.customizeType", "Customize"),
+            (_, Button::Structures | Button::BonusChest) => ("options.off", "OFF"),
+            (_, Button::GameRules) => ("selectWorld.gameRules", "Game Rules"),
+            (_, Button::Experiments) => ("selectWorld.experiments", "Experiments"),
+            (_, Button::DataPacks) => ("selectWorld.dataPacks", "Data Packs"),
             (Page::Delete, Button::Confirm) => ("selectWorld.deleteButton", "Delete"),
             (_, Button::Confirm) => ("selectWorld.create", "Create New World"),
             (_, Button::Cancel) => ("gui.cancel", "Cancel"),
             _ => ("", ""),
         };
         tr(lang, key, fallback).to_owned()
+    }
+}
+
+impl Mode {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Survival => "survival",
+            Self::Hardcore => "hardcore",
+            Self::Creative => "creative",
+        }
+    }
+}
+
+impl Draft {
+    /// Hardcore is always hard.
+    fn shown_difficulty(&self) -> u8 {
+        if self.mode == Mode::Hardcore {
+            3
+        } else {
+            self.difficulty
+        }
+    }
+
+    fn playable(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.mode != Mode::Hardcore
+            && WORLD_TYPES[self.world_type].2.is_some()
+    }
+
+    /// The text field of the tab being shown, while it has the keyboard.
+    fn field(&mut self) -> Option<&mut String> {
+        match self.tab {
+            _ if !self.typing => None,
+            Tab::Game => Some(&mut self.name),
+            Tab::World => Some(&mut self.seed),
+            Tab::More => None,
+        }
+    }
+
+    fn press(&mut self, cursor: (f32, f32), width: f32) {
+        if let Some(index) = (0..TABS.len()).find(|&i| tab_rect(width, i).contains(cursor)) {
+            self.tab = TABS[index].0;
+            self.typing = self.tab == Tab::Game;
+            return;
+        }
+        self.typing = match self.tab {
+            Tab::Game => name_field(width).contains(cursor),
+            Tab::World => seed_field(width).contains(cursor),
+            Tab::More => false,
+        };
+    }
+}
+
+/// An empty seed is random, a number is itself and any other text its Java string hash, so a
+/// seed typed here makes the same world number as in the real game.
+fn seed_of(text: &str) -> i64 {
+    let text = text.trim();
+    if text.is_empty() {
+        return std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as i64);
+    }
+    text.parse().unwrap_or_else(|_| {
+        i64::from(text.encode_utf16().fold(0i32, |hash, unit| {
+            hash.wrapping_mul(31).wrapping_add(i32::from(unit))
+        }))
+    })
+}
+
+fn tab_rect(width: f32, index: usize) -> Rect {
+    let tab = ((width.min(400.0) - 28.0) / 3.0).floor();
+    let left = ((width - 3.0 * tab) / 2.0).ceil();
+    Rect::new(left + index as f32 * tab, 0.0, tab, 24.0)
+}
+
+fn name_field(width: f32) -> Rect {
+    Rect::new((width / 2.0).floor() - 104.0, 48.0, 208.0, BUTTON_H)
+}
+
+fn seed_field(width: f32) -> Rect {
+    Rect::new((width / 2.0).floor() - 155.0, 76.0, 308.0, BUTTON_H)
+}
+
+/// The tab sprites are 130 wide with a 2 px border: the middle stretches.
+fn draw_sliced(ui: &mut Ui, src: [f32; 4], rect: Rect) {
+    const BORDER: f32 = 2.0;
+    let [u, v, w, h] = src;
+    for (dx, dw, su, sw) in [
+        (0.0, BORDER, 0.0, BORDER),
+        (BORDER, rect.w - 2.0 * BORDER, BORDER, w - 2.0 * BORDER),
+        (rect.w - BORDER, BORDER, w - BORDER, BORDER),
+    ] {
+        ui.sprite(
+            rect.x + dx,
+            rect.y,
+            dw,
+            rect.h,
+            [u + su, v, sw, h],
+            rgb(WHITE),
+        );
     }
 }
 
@@ -759,7 +1085,7 @@ mod tests {
     fn no_worlds_opens_create_and_creating_plays_a_survival_default_world() {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
-        assert!(matches!(screen.page, Page::Create { .. }));
+        assert!(matches!(screen.page, Page::Create(_)));
         let action = screen.press(centre_of(&screen, Button::Confirm), SIZE);
         let WorldAction::Play(folder) = action else {
             panic!("expected Play, got {action:?}");
@@ -783,6 +1109,8 @@ mod tests {
         }
         screen.key(KeyCode::KeyA, Some("Base"));
         screen.press(centre_of(&screen, Button::Mode), SIZE);
+        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        screen.press(tab_centre(1), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         let action = screen.key(KeyCode::Enter, None);
         assert!(matches!(action, WorldAction::Play(_)));
@@ -855,5 +1183,45 @@ mod tests {
             screen.press((picture.x + 5.0, picture.y + 5.0), SIZE),
             WorldAction::Play(_)
         ));
+    }
+
+    fn tab_centre(index: usize) -> (f32, f32) {
+        let rect = tab_rect(SIZE.0, index);
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    }
+
+    #[test]
+    fn a_typed_seed_and_difficulty_are_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut screen = screen(dir.path());
+        screen.press(centre_of(&screen, Button::Difficulty), SIZE);
+        screen.press(tab_centre(1), SIZE);
+        let field = seed_field(SIZE.0);
+        screen.press((field.x + 5.0, field.y + 5.0), SIZE);
+        screen.key(KeyCode::KeyG, Some("glacier"));
+        assert!(matches!(
+            screen.key(KeyCode::Enter, None),
+            WorldAction::Play(_)
+        ));
+        let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
+        let meta = worlds[0].meta.as_ref().unwrap();
+        assert_eq!(meta.difficulty, 3);
+        assert_eq!(meta.seed, seed_of("glacier"));
+        assert_eq!(seed_of("hello"), 99_162_322);
+        assert_eq!(seed_of("-42"), -42);
+    }
+
+    #[test]
+    fn what_this_server_cannot_make_cannot_be_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut screen = screen(dir.path());
+        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        assert!(!screen.enabled(Button::Confirm) && !screen.enabled(Button::Difficulty));
+        assert_eq!(screen.key(KeyCode::Enter, None), WorldAction::None);
+        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        screen.press(tab_centre(1), SIZE);
+        screen.press(centre_of(&screen, Button::Type), SIZE);
+        screen.press(centre_of(&screen, Button::Type), SIZE);
+        assert!(!screen.enabled(Button::Confirm));
     }
 }
