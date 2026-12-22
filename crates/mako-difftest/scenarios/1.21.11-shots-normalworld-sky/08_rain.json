@@ -1,0 +1,73 @@
+{
+ "name": "08_rain",
+ "start": {
+  "x": 600.5,
+  "y": 40,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    599,
+    39,
+    -1
+   ],
+   "to": [
+    601,
+    39,
+    1
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "settle": 200,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival",
+    "effect give @a minecraft:resistance 1000 5 true",
+    "clear @a",
+    "time set noon",
+    "weather rain 100000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "gamemode creative"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "level"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 30.0,
+   "screenshot": "down30"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 60.0,
+   "screenshot": "down60"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0,
+   "screenshot": "up20"
+  }
+ ],
+ "selected": 0,
+ "loose": true
+}
