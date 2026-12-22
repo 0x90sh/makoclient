@@ -121,7 +121,8 @@ where
     match short {
         // minecraft.wiki/w/Nether_Wart: soul sand only, not soul soil.
         "nether_wart" => below_name == Some("soul_sand"),
-        "wheat" => below_name == Some("farmland"),
+        "wheat" | "carrots" | "potatoes" | "beetroots" | "melon_stem" | "pumpkin_stem"
+        | "torchflower_crop" | "pitcher_crop" => below_name == Some("farmland"),
         "torch" | "soul_torch" | "redstone_torch" | "copper_torch" => {
             below_holds(Support::Center)
                 || HORIZONTAL.iter().any(|&facing| {

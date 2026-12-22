@@ -5,11 +5,13 @@ that hold another block, and a sample record for `outlines_1211.rs`.
 
     python3 -I tools/gen-outline-table.py <block-probe.json>
 """
-import itertools
 import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from gen_table_common import by_property  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "crates/mako-physics-v774/data/outlines.txt"
@@ -33,20 +35,6 @@ def boxes(shape, offsets_blocks):
     return ";".join(
         ",".join(f"{round(v - back[i % 3], 9):g}" for i, v in enumerate(box)) for box in parsed
     )
-
-
-def by_property(states):
-    """The properties a block's value depends on, and one value per combination of them."""
-    keys = sorted(states[0][0])
-    for key in list(keys):
-        rest = [k for k in keys if k != key]
-        seen = {}
-        if all(seen.setdefault(tuple(p[k] for k in rest), v) == v for p, v in states):
-            keys = rest
-    values = [sorted({p[k] for p, _ in states}) for k in keys]
-    lookup = {tuple(p[k] for k in keys): v for p, v in states}
-    described = ";".join(f"{k}:{','.join(v)}" for k, v in zip(keys, values))
-    return described, [lookup[combo] for combo in itertools.product(*values)]
 
 
 def main():
