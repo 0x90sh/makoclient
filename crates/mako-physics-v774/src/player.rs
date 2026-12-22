@@ -189,6 +189,11 @@ impl SentState {
     }
 }
 
+/// How high above the bed's block a sleeper is put.
+const SLEEPING_HEIGHT: f64 = 0.6875;
+/// How much of the fall a bed gives back (the float 0.66).
+const BED_BOUNCE: f64 = 0.66f32 as f64;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Player {
     pub position: [f64; 3],
@@ -771,7 +776,7 @@ impl Player {
             self.abilities.flying = false;
         }
 
-        if self.can_fit_pose(Pose::Swimming, world) {
+        if self.pose != Pose::Sleeping && self.can_fit_pose(Pose::Swimming, world) {
             let wanted = if self.swimming {
                 Pose::Swimming
             } else if self.fall_flying {
@@ -1335,12 +1340,12 @@ impl Player {
 
         // The bounce is decided by the block landed on, after the move: from above, `support`
         // still names the air the player fell through (`slime_landing`).
-        if res.collided_y
-            && pre_vy < 0.0
-            && !input.shift
-            && self.block_below(world).kind == BlockKind::Slime
-        {
-            self.velocity[1] = -pre_vy;
+        if res.collided_y && pre_vy < 0.0 && !input.shift {
+            match self.block_below(world).kind {
+                BlockKind::Slime => self.velocity[1] = -pre_vy,
+                BlockKind::Bed => self.velocity[1] = -pre_vy * BED_BOUNCE,
+                _ => {}
+            }
         }
 
         let slide_scale = self.slide_down_honey(world);
@@ -1881,6 +1886,28 @@ impl Player {
             dmg *= 0.2;
         }
         (dmg.max(0.0) as f32).ceil()
+    }
+
+    /// The server put the player into the bed at `bed`: the real client moves there, looks
+    /// level to the south whichever way the bed faces and keeps falling until the mattress
+    /// holds it (`1.21.11-survival-loop`, `21_bed_sleep` and `40` to `42`).
+    pub fn lie_down(&mut self, bed: [i32; 3]) {
+        self.position = [
+            f64::from(bed[0]) + 0.5,
+            f64::from(bed[1]) + SLEEPING_HEIGHT,
+            f64::from(bed[2]) + 0.5,
+        ];
+        self.velocity[0] = 0.0;
+        self.velocity[2] = 0.0;
+        self.yaw = 0.0;
+        self.pitch = 0.0;
+        self.pose = Pose::Sleeping;
+    }
+
+    pub fn get_up(&mut self) {
+        if self.pose == Pose::Sleeping {
+            self.pose = Pose::Standing;
+        }
     }
 
     fn build_move_packet(&mut self) -> Option<MovePacket> {
