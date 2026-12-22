@@ -291,6 +291,8 @@ pub struct Frame {
     /// Open the pause menu or one of its options pages (the oracle's `ui.open` of `pause`,
     /// `options`, `chat_options`, `language`, `controls` or `keybinds`).
     pub menu: Option<String>,
+    /// `ui.worlds`: the saved worlds the `worlds` screen lists.
+    pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
@@ -329,6 +331,29 @@ pub struct Frame {
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
+}
+
+/// A saved world of a `worlds` scenario.
+pub struct WorldFixture {
+    pub folder: String,
+    pub name: String,
+    pub played: i64,
+    pub creative: bool,
+}
+
+fn world_fixtures(value: &Value) -> Vec<WorldFixture> {
+    let text = |world: &Value, key: &str| world[key].as_str().unwrap_or_default().to_string();
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|world| WorldFixture {
+            folder: text(world, "folder"),
+            name: text(world, "name"),
+            played: world["played"].as_i64().unwrap_or(0),
+            creative: world["mode"].as_i64() == Some(1),
+        })
+        .collect()
 }
 
 struct Step {
@@ -370,6 +395,7 @@ struct Timed {
     tick: u32,
     screen: Option<Screen>,
     menu: Option<String>,
+    worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
@@ -948,6 +974,7 @@ impl Shots {
                                 | "credits"
                                 | "packs"
                                 | "packs_prog"
+                                | "worlds"
                                 | "advancements"
                         )
                 })
@@ -955,6 +982,7 @@ impl Shots {
                 .or_else(|| {
                     (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
                 });
+            let worlds = world_fixtures(&event["ui"]["worlds"]);
             let wheel = event["ui"]["scroll"].as_i64().map(|v| v as i32);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
@@ -1083,6 +1111,7 @@ impl Shots {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
+                    worlds,
                     wheel,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
@@ -1559,6 +1588,7 @@ impl Shots {
             let screen = self.events[self.next_event - 1].screen.take();
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
                 frame.menu = Some(menu);
+                frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
             frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;

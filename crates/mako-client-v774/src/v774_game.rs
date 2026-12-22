@@ -94,6 +94,8 @@ use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
+use mako_integrated_server::GameMode;
+use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
 
 /// The game event "start waiting for level chunks".
@@ -4646,6 +4648,14 @@ impl Game {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
+            if let Some(worlds) = &mut self.worlds {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                worlds.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             if let Some(screen) = &mut self.pack_screen {
                 let icons = &mut self.assets.icons;
                 let mut upload =
@@ -4954,8 +4964,15 @@ impl Game {
                     self.cursor.0 / scale.max(1.0),
                     self.cursor.1 / scale.max(1.0),
                 );
-                worlds.draw(ui, cursor);
+                crate::v774_options::set_button_sprites(button_sprites);
+                worlds.draw(ui, cursor, self.chat.lang(), &self.assets.containers);
+                if self.screenshot_pending {
+                    gfx.renderer.request_screenshot();
+                }
                 gfx.renderer.render(&self.camera);
+                if std::mem::take(&mut self.screenshot_pending) {
+                    self.save_screenshot(now);
+                }
                 return;
             }
             let menu_shows_hud = self.mod_menu.as_ref().is_some_and(|menu| menu.shows_hud());
@@ -6292,7 +6309,11 @@ impl Game {
             self.open_inventory_screen();
         }
         if let Some(menu) = frame.menu {
-            self.open_shot_menu(&menu);
+            if menu == "worlds" {
+                self.open_shot_worlds(&frame.worlds);
+            } else {
+                self.open_shot_menu(&menu);
+            }
         }
         if let Some(notches) = frame.wheel {
             if self.advancements.is_open() {
@@ -6309,6 +6330,22 @@ impl Game {
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
+        }
+        if self.worlds.is_some() {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            for &(x, y) in &frame.clicks {
+                let (size, _) = self.gui_geometry();
+                self.cursor = (x * scale, y * scale);
+                if let Some(worlds) = &mut self.worlds {
+                    worlds.press((x, y), size);
+                }
+            }
+            for (code, text) in &frame.keys {
+                let (size, _) = self.gui_geometry();
+                if let Some(worlds) = &mut self.worlds {
+                    worlds.key(*code, text.as_deref(), size.1);
+                }
+            }
         }
         for drag in frame.drags {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
@@ -6558,9 +6595,6 @@ impl Game {
     pub fn hosted(start: Start, assets: Assets) -> Result<Self> {
         let mut game = Self::new(start, false, assets)?;
         game.shell = true;
-        if let Some(worlds) = &mut game.worlds {
-            worlds.set_back_to_title();
-        }
         Ok(game)
     }
 
@@ -6655,11 +6689,7 @@ impl Game {
         self.sounds.stop_all_records();
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
-        let mut worlds = WorldScreen::new(crate::v774_host::saves());
-        if self.shell {
-            worlds.set_back_to_title();
-        }
-        self.worlds = Some(worlds);
+        self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
     }
 
     fn world_action(&mut self, action: WorldAction, event_loop: &ActiveEventLoop) {
@@ -6934,6 +6964,35 @@ impl Game {
             closed: false,
             ..out
         });
+    }
+
+    /// The oracle's `worlds` screen with the scenario's saved worlds in a folder of our own.
+    #[cfg(feature = "dev")]
+    fn open_shot_worlds(&mut self, fixtures: &[crate::v774_shots::WorldFixture]) {
+        let root = std::env::temp_dir().join(format!("mako-shot-worlds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let saves = SavesV774::new(Some(root.clone()));
+        for world in fixtures {
+            let mode = if world.creative {
+                GameMode::Creative
+            } else {
+                GameMode::Survival
+            };
+            // Our worlds keep 32 characters of a name.
+            let name: String = world.name.chars().take(32).collect();
+            match saves.create(&name, 1, mode, WorldTypeV774::Flat, world.played) {
+                Ok((folder, _)) => {
+                    if let Err(error) = std::fs::rename(root.join(folder), root.join(&world.folder))
+                    {
+                        log::warn!("cannot name a fixture world: {error}");
+                    }
+                }
+                Err(error) => log::warn!("cannot write a fixture world: {error}"),
+            }
+        }
+        self.worlds = Some(WorldScreen::new(saves));
+        let (width, height) = crate::v774_shots::WINDOW;
+        self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
 
     /// The shot harness opens the pause menu or an options page, with the mouse in the middle of
@@ -7673,9 +7732,10 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                let (size, _) = self.gui_geometry();
                 if let Some(worlds) = &mut self.worlds {
                     if pressed {
-                        let action = worlds.key(code, event.text.as_deref());
+                        let action = worlds.key(code, event.text.as_deref(), size.1);
                         self.world_action(action, event_loop);
                     }
                     return;
