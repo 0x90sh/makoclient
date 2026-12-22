@@ -1,6 +1,7 @@
 package eu.makoclient.oracle;
 
 final class Input {
+	final boolean first;
 	final boolean forward;
 	final boolean back;
 	final boolean left;
@@ -20,6 +21,7 @@ final class Input {
 	final int f5;
 	final boolean tab;
 	final boolean chat;
+	final double[] turn;
 
 	Input(Scenario.Step step, boolean first) {
 		int bits = 0;
@@ -49,6 +51,8 @@ final class Input {
 		f5 = first ? step.f5 : 0;
 		tab = step.tab;
 		chat = step.chat;
+		turn = first ? step.turn : null;
+		this.first = first;
 		yaw = step.yaw;
 		pitch = step.pitch;
 		velocity = first ? step.velocity : null;

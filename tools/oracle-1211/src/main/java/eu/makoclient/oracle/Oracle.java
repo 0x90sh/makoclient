@@ -1381,6 +1381,7 @@ public final class Oracle {
 					entity.setXRot(0.0F);
 					configureMount(entity, m);
 					player.level().addFreshEntity(entity);
+					seatPassenger(player.level(), entity, m);
 					if (!player.startRiding(entity)) {
 						log("the server refused to seat the player on " + m.name);
 					}
@@ -1400,6 +1401,7 @@ public final class Oracle {
 					entity.setXRot(0.0F);
 					configureMount(entity, m);
 					player.level().addFreshEntity(entity);
+					seatPassenger(player.level(), entity, m);
 					serverVehicle = entity;
 				});
 			}
@@ -1410,6 +1412,16 @@ public final class Oracle {
 						log("the server refused to seat the player on its vehicle");
 					}
 				});
+			}
+			if (event.serverVehicleMove != null) {
+				Scenario.Position p = event.serverVehicleMove;
+				server.execute(() -> serverPlayer(mc).connection.send(
+						new net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket(
+								new Vec3(p.x, p.y, p.z), p.yaw, p.pitch)));
+			}
+			if (event.serverPosition != null) {
+				Scenario.Position p = event.serverPosition;
+				server.execute(() -> serverPlayer(mc).connection.teleport(p.x, p.y, p.z, p.yaw, p.pitch));
 			}
 			if (Boolean.TRUE.equals(event.serverDismount)) {
 				server.execute(() -> serverPlayer(mc).stopRiding());
@@ -1813,7 +1825,12 @@ public final class Oracle {
 		if (input.pitch != null) {
 			pitch = input.pitch;
 		}
-		pinRotation(mc);
+		if (!scenario.freeLook || input.first && (input.yaw != null || input.pitch != null)) {
+			pinRotation(mc);
+		}
+		if (input.turn != null) {
+			mc.player.turn(input.turn[0] / 0.15, input.turn[1] / 0.15);
+		}
 		if (input.velocity != null) {
 			mc.player.setDeltaMovement(input.velocity[0], input.velocity[1], input.velocity[2]);
 		}
@@ -1987,6 +2004,9 @@ public final class Oracle {
 		if (m.saddled && entity instanceof Mob mob) {
 			mob.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(item("minecraft:saddle"), 1));
 		}
+		if (m.harnessed && entity instanceof Mob mob) {
+			mob.setItemSlot(EquipmentSlot.BODY, new ItemStack(item("minecraft:white_harness"), 1));
+		}
 		if (m.tamed) {
 			// Horses moved packages across versions; reach setTamed by name instead.
 			try {
@@ -1994,6 +2014,22 @@ public final class Oracle {
 			} catch (ReflectiveOperationException e) {
 				throw new IllegalStateException(m.name + " cannot be tamed", e);
 			}
+		}
+	}
+
+	private void seatPassenger(ServerLevel level, Entity vehicle, Scenario.Mount m) {
+		if (m.passenger == null) {
+			return;
+		}
+		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(m.passenger));
+		Entity rider = type.create(level, EntitySpawnReason.COMMAND);
+		rider.setPos(vehicle.getX(), vehicle.getY(), vehicle.getZ());
+		if (rider instanceof Mob mob) {
+			mob.setNoAi(true);
+		}
+		level.addFreshEntity(rider);
+		if (!rider.startRiding(vehicle)) {
+			log("the server refused to seat " + m.passenger);
 		}
 	}
 

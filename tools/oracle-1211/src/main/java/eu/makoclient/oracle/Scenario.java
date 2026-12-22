@@ -123,6 +123,9 @@ final class Scenario {
 	boolean recordParticles;
 	@SerializedName("held_state")
 	boolean heldState;
+	/** The rotation is set only by steps that give one, so the game's own turns stay. */
+	@SerializedName("free_look")
+	boolean freeLook;
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
@@ -227,6 +230,12 @@ final class Scenario {
 		/** The integrated server seats the player on the vehicle from server_vehicle. */
 		@SerializedName("server_ride")
 		Boolean serverRide;
+		/** The integrated server sends the rider a Move Vehicle with this place. */
+		@SerializedName("server_vehicle_move")
+		Position serverVehicleMove;
+		/** The integrated server sends the player a position without getting them off. */
+		@SerializedName("server_position")
+		Position serverPosition;
 		@SerializedName("server_motion")
 		double[] serverMotion;
 		@SerializedName("server_mob")
@@ -410,10 +419,21 @@ final class Scenario {
 		boolean saddled;
 		/** Horses only: tamed, so a saddled horse takes the rider's keys. */
 		boolean tamed;
+		boolean harnessed;
+		/** Entity type seated on the vehicle before anyone else, so the player gets the next seat. */
+		String passenger;
 		/** Base value of the movement speed attribute, when it should not be the default. */
 		Double speed;
 		/** Base value of the jump strength attribute, when it should not be the default. */
 		Double jump;
+	}
+
+	static final class Position {
+		double x;
+		double y;
+		double z;
+		float yaw;
+		float pitch;
 	}
 
 	static final class Target {
@@ -456,6 +476,8 @@ final class Scenario {
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		/** Moves the mouse by [yaw, pitch] degrees on the first tick of this step. */
+		double[] turn;
 	}
 
 	void validate(String file) {
