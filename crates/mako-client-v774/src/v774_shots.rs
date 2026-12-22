@@ -1624,19 +1624,17 @@ impl Shots {
             frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            // An open book pushes a 176x166 window 77 to the right.
+            // `harness_book_click_shift`: the first click opens the book, the later ones
+            // count from the window the open book pushed to the right.
+            let shift = if self.furnace_book_open || self.clicks_made > 0 && self.book_click_shift {
+                77.0
+            } else {
+                0.0
+            };
             if let Some(click) = self.events[self.next_event - 1].click {
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
-                    // furnace book pushes it 77 to the right.
-                    // `harness_book_click_shift`: the first click opens the book, the later ones
-                    // count from the window the open book pushed to the right.
-                    let shift = if self.furnace_book_open
-                        || self.clicks_made > 0 && self.book_click_shift
-                    {
-                        77.0
-                    } else {
-                        0.0
-                    };
+                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     self.clicks_made += 1;
                     frame.container_clicks.push((
                         125.0 + shift + click.0,
@@ -1663,6 +1661,8 @@ impl Shots {
                     (middle + x, y)
                 } else if self.creative && !self.window_opened {
                     (116.0 + x, 52.0 + y)
+                } else if self.window_opened {
+                    (125.0 + shift + x, 37.0 + y)
                 } else {
                     (125.0 + x, 37.0 + y)
                 };
