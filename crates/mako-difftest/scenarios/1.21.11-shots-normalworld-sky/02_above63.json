@@ -22,7 +22,7 @@
    "state": "minecraft:stone"
   }
  ],
- "settle": 100,
+ "settle": 200,
  "events": [
   {
    "tick": 0,
@@ -67,5 +67,6 @@
    "screenshot": "up20"
   }
  ],
- "selected": 0
+ "selected": 0,
+ "loose": true
 }
