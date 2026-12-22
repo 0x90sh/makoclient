@@ -1441,13 +1441,13 @@ impl LocalPlayer {
         self.view_bob.sample(self.tick_fraction())
     }
 
-    /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
     /// The screenshot harness draws a frame with the real client's partial tick.
     #[cfg(feature = "dev")]
     pub fn set_shot_partial(&mut self, partial: Option<f32>) {
         self.shot_partial = partial;
     }
 
+    /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
     pub fn set_view_bob(&mut self, walked_o: f32, walked: f32, amount_o: f32, amount: f32) {
         self.view_bob = ViewBob::from_ticks(walked_o, walked, amount_o, amount);
     }
