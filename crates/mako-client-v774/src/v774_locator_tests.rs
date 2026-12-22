@@ -223,10 +223,7 @@ fn the_nearest_dot_is_drawn_last() {
     track(&mut locator, named("near"), block(0, 64, 5));
     track(&mut locator, named("far"), block(0, 64, 50));
     track(&mut locator, named("endless"), WaypointData::Empty);
-    let order: Vec<f64> = dots(&locator, &view(0.0))
-        .iter()
-        .map(|d| d.distance)
-        .collect();
+    let order: Vec<f64> = dots(&locator, &view(0.0)).iter().map(|d| d.apart).collect();
     assert_eq!(order, [f64::INFINITY, 50.0, 5.0]);
     // Of dots equally far the newer one lies on top, also after being tracked again.
     let mut locator = self::locator();
