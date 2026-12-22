@@ -1559,7 +1559,10 @@ impl EntitiesV774Client {
                 .player_slots
                 .get(menu)
                 .filter(|stack| !stack.is_empty())
-                .and_then(|stack| world.item_name(stack.item_id))
+                .and_then(|stack| {
+                    let glints = crate::v774_hud::glints(stack, &world.registries);
+                    Some((world.item_name(stack.item_id)?, glints))
+                })
         };
         // The right arm's item, then the left's.
         let mut items = [held(36 + hands.selected.clamp(0, 8) as usize), held(45)];
@@ -1640,9 +1643,9 @@ impl EntitiesV774Client {
             .into_iter()
             .zip([("right_arm", false), ("left_arm", true)])
         {
-            if let (Some(item), Some(part)) = (item, model.part_index(part)) {
+            if let (Some((item, glint)), Some(part)) = (item, model.part_index(part)) {
                 let arm = matrix * self.part_mats.0[part];
-                self.dropped.draw_held(item, arm, left, 1.0, mesh);
+                self.dropped.draw_held(item, arm, left, 1.0, glint, mesh);
             }
         }
     }
@@ -2790,7 +2793,12 @@ impl EntitiesV774Client {
                         );
                     }
                 } else {
-                    self.dropped.draw_held(item, matrix, left, brightness, mesh);
+                    let glint = entity
+                        .equipment
+                        .get(&hand)
+                        .is_some_and(|stack| crate::v774_hud::glints(stack, &world.registries));
+                    self.dropped
+                        .draw_held(item, matrix, left, brightness, glint, mesh);
                 }
             }
         }

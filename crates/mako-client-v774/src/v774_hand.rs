@@ -611,6 +611,7 @@ mod tests {
     fn a_crossbow_charged_while_the_button_is_held_rests_in_the_off_hand() {
         let mut scene = scene(None);
         scene.off = HandItem {
+            glint: false,
             name: Some("minecraft:crossbow_arrow"),
             lowered: 0.0,
         };

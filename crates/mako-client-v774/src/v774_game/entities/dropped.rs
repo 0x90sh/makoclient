@@ -353,6 +353,7 @@ impl DroppedItems {
         arm: Mat4,
         left: bool,
         brightness: f32,
+        glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
@@ -369,6 +370,9 @@ impl DroppedItems {
             &mut self.quads,
         );
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        if glint {
+            self.draw_glint(mesh);
+        }
     }
 
     /// The skull a baked item draws, if it is a skull: its kind and its sprite.
@@ -628,7 +632,7 @@ mod tests {
         let mut items = DroppedItems::default();
         items.ensure("minecraft:stick", &mut |_| Some(sprite(false)));
         let mut mesh = EntityMeshV774::default();
-        items.draw_held("minecraft:stick", mats[arm], left, 1.0, &mut mesh);
+        items.draw_held("minecraft:stick", mats[arm], left, 1.0, false, &mut mesh);
         assert!(!items.quads.is_empty());
         let corners: Vec<Vec3> = items.quads.iter().flat_map(|q| q.corners).collect();
         corners.iter().sum::<Vec3>() / corners.len() as f32
