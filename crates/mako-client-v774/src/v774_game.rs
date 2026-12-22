@@ -5886,6 +5886,12 @@ impl Game {
                 self.screens_outcome(out);
             }
         }
+        for notches in frame.scrolls {
+            if self.server_screens.takes_wheel() {
+                let (size, _) = self.gui_geometry();
+                self.server_screens.scroll(notches, size);
+            }
+        }
         if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
             // Like the real client, the mouse starts in the middle of the window.
             let (width, height) = crate::v774_shots::WINDOW;
@@ -6428,6 +6434,14 @@ impl Game {
             warning: at(S::DialogWarningButton)
                 .zip(at(S::DialogWarningButtonHighlighted))
                 .map(|(plain, lit)| [plain, lit]),
+            checkbox: (|| {
+                Some([
+                    at(S::WidgetCheckbox)?,
+                    at(S::WidgetCheckboxHighlighted)?,
+                    at(S::WidgetCheckboxSelected)?,
+                    at(S::WidgetCheckboxSelectedHighlighted)?,
+                ])
+            })(),
             stats: (|| {
                 Some([
                     at(S::StatHeader)?,
@@ -6806,7 +6820,7 @@ impl ApplicationHandler for Game {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
-                } else if self.server_screens.wants_blur() {
+                } else if self.server_screens.wants_blur() || self.server_screens.takes_wheel() {
                     let (size, _) = self.gui_geometry();
                     self.server_screens.scroll(notches, size);
                 } else if self.pause.is_open() {

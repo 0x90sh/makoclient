@@ -321,6 +321,24 @@ fn format_translation(
     push_legacy(&text, style, out);
 }
 
+/// How many arguments the `%s` and `%n$s` places of a translation take.
+fn arguments_needed(pattern: &str) -> usize {
+    let (mut plain, mut numbered) = (0, 0);
+    let mut rest = pattern;
+    while let Some(at) = rest.find('%') {
+        rest = &rest[at + 1..];
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if let Some(after) = rest.strip_prefix('%') {
+            rest = after;
+        } else if digits == 0 && rest.starts_with('s') {
+            plain += 1;
+        } else if rest[digits..].starts_with("$s") {
+            numbered = numbered.max(rest[..digits].parse().unwrap_or(0));
+        }
+    }
+    plain.max(numbered)
+}
+
 fn walk(
     tag: &Nbt,
     inherited: &Style,
@@ -359,6 +377,10 @@ fn walk(
                     _ => Vec::new(),
                 };
                 match lang.get(key) {
+                    // Too few arguments: the real client shows the pattern as it is.
+                    Some(pattern) if arguments_needed(pattern) > args.len() => {
+                        push_legacy(pattern, style, out);
+                    }
                     Some(pattern) => format_translation(pattern, &args, style, out),
                     None => {
                         push_legacy(key, style, out);
@@ -2122,6 +2144,13 @@ mod tests {
 
     fn text(s: &str) -> Nbt {
         Nbt::String(s.into())
+    }
+
+    #[test]
+    fn a_translation_short_of_arguments_shows_its_pattern() {
+        assert_eq!(arguments_needed("%s: %s"), 2);
+        assert_eq!(arguments_needed("%2$s and %1$s, 100%%"), 2);
+        assert_eq!(arguments_needed("100%% sure"), 0);
     }
 
     #[test]

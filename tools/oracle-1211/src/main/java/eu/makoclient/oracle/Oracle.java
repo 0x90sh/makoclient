@@ -3257,8 +3257,11 @@ public final class Oracle {
 		}
 		if (action.mouse == null && action.scroll != null && current != null
 				&& !(current instanceof AbstractContainerScreen<?>)) {
-			current.mouseScrolled(mc.getWindow().getGuiScaledWidth() / 2.0,
-					mc.getWindow().getGuiScaledHeight() / 2.0, 0.0, action.scroll);
+			double x = action.x == null && !action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0
+					: (action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0 : 0.0) + (action.x == null ? 0.0 : action.x);
+			double y = action.y == null ? mc.getWindow().getGuiScaledHeight() / 2.0 : action.y;
+			log("ui scroll " + action.scroll + " on " + current.getClass().getName());
+			current.mouseScrolled(x, y, 0.0, action.scroll);
 			return;
 		}
 		if (action.centered && current != null && action.mouse != null) {
