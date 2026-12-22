@@ -74,7 +74,11 @@ impl ModMenuHost for Host {
     }
 
     fn draw(&mut self, ui: &mut Ui, screen: MenuScreen, mods: &Mods, frame: &HudFrame) {
+        // The menu's own text is in the interface font, as in 1.8.9; its widgets swap the
+        // game font back in.
+        ui.swap_mc_font();
         self.menu.draw(ui, view(screen), mods, frame);
+        ui.swap_mc_font();
     }
 
     fn show(&mut self, page: &str) {

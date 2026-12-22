@@ -134,6 +134,8 @@ pub struct Ui {
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
     blurs: bool,
     mc: Option<mc_text::McState>,
+    /// The game font while it is set aside, see `swap_mc_font`.
+    parked_mc: Option<mc_text::McState>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
 }
@@ -170,6 +172,7 @@ impl Ui {
             cell_uploads: Vec::new(),
             blurs: false,
             mc: None,
+            parked_mc: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
         }
     }
@@ -1118,7 +1121,7 @@ impl Ui {
     fn reset_atlas(&mut self) {
         self.glyphs.clear();
         self.particles = [[None; 2]; PARTICLE_SHAPES];
-        if let Some(mc) = &mut self.mc {
+        for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {
             mc.forget_glyphs();
         }
         self.atlas.fill(0);

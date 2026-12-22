@@ -6748,7 +6748,9 @@ impl ModMenu {
         self.editor_hover = hovered;
         for &(id, rect, scale) in &self.elements {
             let active = hovered == Some(id);
+            ui.swap_mc_font();
             hud_mods::draw_scaled(ui, id, &mods.config, &editing, rect, scale);
+            ui.swap_mc_font();
             let edge = if active {
                 self.palette.accent
             } else {
@@ -6982,7 +6984,9 @@ fn preview(ui: &mut Ui, well: Rect, info: &ModInfo, mods: &Mods, frame: &HudFram
     };
     if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
         fitted(ui, well, size, 2.5, |ui, origin| {
+            ui.swap_mc_font();
             hud_mods::paint(ui, info.id, &mods.config, &sample, origin, size);
+            ui.swap_mc_font();
         });
     } else if let Some(size) = mod_preview::size(info.id) {
         fitted(ui, well, size, 4.0, |ui, origin| {

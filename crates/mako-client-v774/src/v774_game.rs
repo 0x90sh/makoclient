@@ -990,6 +990,7 @@ impl Game {
         let sent_information = net
             .as_ref()
             .map(|_| v774_settings::client_information(&options));
+        mod_hud.name_tools(|key| language.get(key).map(String::as_str));
         let mut game = Game {
             target_name,
             net,
@@ -4599,6 +4600,7 @@ impl Game {
                 let key = format!("block.{}", name.replacen(':', ".", 1));
                 Some((name, self.chat.lang().get(&key)?.as_str()))
             });
+            let menu_open = self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             self.mod_hud.update_items(
                 &self.world.inventory,
                 &self.world.registries,
@@ -4606,6 +4608,7 @@ impl Game {
                 &icons,
                 &mut resolve,
                 looked_at,
+                menu_open,
             );
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
@@ -4619,7 +4622,6 @@ impl Game {
                 gfx.renderer.render(&self.camera);
                 return;
             }
-            let menu_open = self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             let menu_shows_hud = self.mod_menu.as_ref().is_some_and(|menu| menu.shows_hud());
             // The HUD editor draws the widgets itself, the boss bars and sidebar among them.
             let editing = menu_open && !menu_shows_hud;
@@ -5242,6 +5244,8 @@ impl Game {
             crate::v774_options::load_translations(&locale)
         };
         self.assets.language.clone_from(&lang);
+        self.mod_hud
+            .name_tools(|key| lang.get(key).map(String::as_str));
         self.chat.set_language(lang.clone());
         self.pause.set_language(lang);
         Ok(())
@@ -6582,6 +6586,8 @@ impl Game {
         if information.locale != self.loaded_locale {
             let lang = crate::v774_options::load_translations(&information.locale);
             self.assets.language.clone_from(&lang);
+            self.mod_hud
+                .name_tools(|key| lang.get(key).map(String::as_str));
             self.chat.set_language(lang.clone());
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
