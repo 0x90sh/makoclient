@@ -579,6 +579,8 @@ final class Scenario {
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		@SerializedName("screenshot_key")
+		boolean screenshotKey;
 		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
 		double[] mouse;
 	}

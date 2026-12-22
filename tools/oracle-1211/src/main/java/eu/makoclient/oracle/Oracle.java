@@ -1930,6 +1930,24 @@ public final class Oracle {
 		return property.getName((T) value);
 	}
 
+	/** A key press as the window reports it (the handler's method is private). */
+	private static void pressKey(Minecraft mc, int key) {
+		try {
+			for (java.lang.reflect.Method method : mc.keyboardHandler.getClass().getDeclaredMethods()) {
+				Class<?>[] types = method.getParameterTypes();
+				if (types.length == 3 && types[0] == long.class && types[1] == int.class && types[2] == KeyEvent.class) {
+					method.setAccessible(true);
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 1, new KeyEvent(key, 0, 0));
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 0, new KeyEvent(key, 0, 0));
+					return;
+				}
+			}
+			throw new IllegalStateException("no key handler found");
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot press a key", e);
+		}
+	}
+
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
 		Options o = mc.options;
@@ -1950,6 +1968,9 @@ public final class Oracle {
 		}
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
+		}
+		if (input.screenshotKey) {
+			pressKey(mc, 291);
 		}
 		if (input.f1) {
 			o.hideGui = !o.hideGui;
