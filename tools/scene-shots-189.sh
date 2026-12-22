@@ -12,7 +12,7 @@ client=${3:-$root/target/debug/mako-client}
 mkdir -p "$out"
 export MAKO_MINECRAFT_DIR=${MAKO_MINECRAFT_DIR:-$HOME/.minecraft}
 export MAKO_WINDOW_SIZE=854x480
-export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+export VK_ICD_FILENAMES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}
 port=25590
 for scenario in "$dir"/*.json; do
   name=$(basename "$scenario" .json)
@@ -43,7 +43,7 @@ PY
     python3 "$root/tools/scene-fixture-server.py" $port "$scenario" > "$out/$name.server.log" 2>&1 &
   server=$!
   sleep 1
-  MAKO_CONFIG_DIR=$scen_cfg xvfb-run -a -s "-screen 0 854x480x24" taskset -c 0-2 nice -n 10 timeout 180 \
+  MAKO_CONFIG_DIR=$scen_cfg xvfb-run -a -s "-screen 0 854x480x24" nice -n 10 timeout 180 \
     "$client" --connect 127.0.0.1:$port --capture "$out/$name-view.png" --capture-after "${FRAMES:-240}" \
     > "$out/$name.client.log" 2>&1
   rm -rf "$scen_cfg"
