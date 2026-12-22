@@ -74,7 +74,8 @@ const FURNACE_BUTTON: (f32, f32) = (20.0, 34.0);
 const ICON: f32 = 16.0;
 const TEXT_SIZE: f32 = 10.0;
 const WHITE: u32 = 0xffffff;
-const HINT: u32 = 0x909090;
+const HINT: u32 = 0xa8a8a8;
+const HINT_SHADOW: u32 = 0x2a2a2a;
 const SEARCH_BORDER: u32 = 0xa0a0a0;
 const MAX_SEARCH_CHARS: usize = 50;
 const GRID_PLAYER: usize = 2;
@@ -1131,7 +1132,7 @@ impl RecipeBookUi {
         match hit {
             Hit::Toggle => {
                 self.open = !self.open;
-                self.focused = self.open;
+                self.focused = false;
                 self.dirty = true;
                 // The page is laid out first (and tells the server which
                 // recipes it showed), then the setting goes out.
@@ -1506,14 +1507,17 @@ impl RecipeBookUi {
         );
         if self.search.text().is_empty() {
             let top = y + SEARCH_HEIGHT / 2.0 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
-            ui.text(
-                x + 4.0,
-                top,
-                "Search...",
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(HINT),
-            );
+            for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
+                ui.text_slanted(
+                    x + 4.0 + offset,
+                    top + offset,
+                    "Search...",
+                    TEXT_SIZE,
+                    Weight::Regular,
+                    rgb(color),
+                    true,
+                );
+            }
             if self.typing() {
                 ui.rect(x + 4.0, y + 3.0, 5.0, 1.0, rgb(0xe0e0e0), 0.0);
                 ui.rect(
