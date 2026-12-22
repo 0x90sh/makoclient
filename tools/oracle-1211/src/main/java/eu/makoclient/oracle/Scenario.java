@@ -33,6 +33,8 @@ final class Scenario {
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
 	@SerializedName("hide_parts")
 	List<String> hideParts = new ArrayList<>();
+	/** Key bindings changed for this scenario, by binding name (key.drop) to input name (key.mouse.4). */
+	Map<String, String> binds = new LinkedHashMap<>();
 	/** A language code (cs_cz) the client switches to for this scenario and back from. */
 	String language;
 	boolean particles;
