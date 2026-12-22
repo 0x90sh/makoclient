@@ -531,11 +531,13 @@ impl DroppedItems {
 }
 
 /// Where a held item sits against the arm matrix `arm`: out in front of the hand with the
-/// model's third person display.
+/// model's third person display. A left hand mirrors the model's left-hand entry, or the right
+/// one's when it has none: the shield, the bow and every tool have their own.
 fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
     let side = if left { -1.0 } else { 1.0 };
     let mut display = sprite.model.third_person;
     if left {
+        display = sprite.contexts.third_person_left.unwrap_or(display);
         display.translation[0] = -display.translation[0];
         display.rotation[1] = -display.rotation[1];
         display.rotation[2] = -display.rotation[2];
@@ -653,6 +655,24 @@ mod tests {
         let left = held_centre(true, [false, true]);
         assert!(left.x > 0.15 && left.x < 0.7, "{left}");
         assert!((left.y - right.y).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_shield_hangs_as_high_in_the_left_hand_as_in_the_right() {
+        let display = |translation| ItemDisplay {
+            rotation: [0.0, 90.0, 0.0],
+            translation,
+            scale: [1.0; 3],
+        };
+        // The entries of the game's `item/shield` model.
+        let mut shield = sprite(true);
+        shield.model.third_person = display([10.0, 6.0, -4.0]);
+        shield.contexts.third_person_left = Some(display([10.0, 6.0, 12.0]));
+        let at = |left| held_matrix(&shield, Mat4::IDENTITY, left).transform_point3(Vec3::ZERO);
+        let (left, right) = (at(true), at(false));
+        assert!((left.y - right.y).abs() < 1e-5, "{left} {right}");
+        assert!((left.z - right.z).abs() < 1e-5, "{left} {right}");
+        assert!((left.x + right.x).abs() < 1e-5, "{left} {right}");
     }
 
     #[test]
