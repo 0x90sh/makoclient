@@ -301,6 +301,19 @@ const DROPPED_DIAGONAL: [[usize; 2]; 6] = [[2, 1], [0, 1], [1, 2], [0, 1], [0, 1
 /// The four corner values of a cell side, blended to the position of a model vertex.
 fn blend(lights: &[VertexLight; 4], face: usize, corner: &[u16; 3]) -> VertexLight {
     let [t1, t2] = FACE_AXES[face];
+    // Most vertices sit on a corner of the cell and take that corner's value.
+    let end = |axis: usize| match u32::from(corner[axis]).wrapping_sub(MODEL_BIAS) {
+        0 => Some(0),
+        MODEL_UNITS => Some(2),
+        _ => None,
+    };
+    if let (Some(a), Some(b)) = (end(t1), end(t2))
+        && let Some(at) = FACE_CORNER_SLOTS[face]
+            .iter()
+            .position(|slot| *slot == [a, b])
+    {
+        return lights[at];
+    }
     let unit = |axis: usize| (f32::from(corner[axis]) - MODEL_BIAS as f32) / MODEL_UNITS as f32;
     let (u, v) = (unit(t1).clamp(0.0, 1.0), unit(t2).clamp(0.0, 1.0));
     let (mut sky, mut block, mut ao) = (0.0f32, 0.0f32, 0.0f32);
@@ -380,7 +393,8 @@ impl Cells<'_> {
 
     fn cell(&self, i: usize) -> (u8, u8, bool) {
         let state = self.padded[i];
-        let solid = self.is_solid(state);
+        let model = self.models.model(state);
+        let solid = model.is_some_and(|m| m.occludes || (!self.fancy && m.is_leaves));
         let mut sky = self.sky[i];
         let mut block = self.block[i];
         if self.models.emissive(state) {
@@ -394,7 +408,7 @@ impl Cells<'_> {
                 }
             }
         }
-        let shades = solid || self.models.model(state).is_some_and(|m| m.shades);
+        let shades = solid || model.is_some_and(|m| m.shades);
         (sky, block, shades)
     }
 
@@ -452,19 +466,23 @@ impl Cells<'_> {
         {
             return [VertexLight::flat(center_sky, center_block); 4];
         }
-        let side_blocks: [[bool; 2]; 2] = {
-            let beyond = |a: usize, b: usize| {
-                let i = n.wrapping_add_signed((a as isize - 1) * t1 + (b as isize - 1) * t2);
-                self.blocks_corner(i, face)
-            };
-            [[beyond(0, 1), beyond(2, 1)], [beyond(1, 0), beyond(1, 2)]]
+        let side_blocks = |a: usize, b: usize| {
+            let i = n.wrapping_add_signed((a as isize - 1) * t1 + (b as isize - 1) * t2);
+            self.blocks_corner(i, face)
         };
         let [fixed_a, fixed_b] = DROPPED_DIAGONAL[face];
         FACE_CORNER_SLOTS[face].map(|[a, b]| {
             let solid1 = solid[a][1];
             let solid2 = solid[1][b];
             // A diagonal hidden behind both sides is not sampled.
-            let (da, db) = if side_blocks[0][a / 2] && side_blocks[1][b / 2] {
+            // The cells beyond the sides are looked at only when the answer could differ.
+            let differs = (sky[a][b], block[a][b], solid[a][b])
+                != (
+                    sky[fixed_a][fixed_b],
+                    block[fixed_a][fixed_b],
+                    solid[fixed_a][fixed_b],
+                );
+            let (da, db) = if differs && side_blocks(a, 1) && side_blocks(1, b) {
                 (fixed_a, fixed_b)
             } else {
                 (a, b)
@@ -599,6 +617,10 @@ impl MesherV774 {
         let fancy = self.settings.fancy;
         let smooth = self.settings.smooth_lighting;
 
+        // Corner lights of the block being meshed: per face, of its own cell and of the cell in
+        // front. `known` marks the entries filled for that block.
+        let mut lit = [[VertexLight::flat(0, 0); 4]; 12];
+
         for y in 0..SECTION_SIZE {
             for z in 0..SECTION_SIZE {
                 let row = pad_index(0, y, z);
@@ -623,12 +645,11 @@ impl MesherV774 {
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
-                    let own = cells.flat_light(i);
-                    // Corner lights per face: of the own cell, and of the cell in front.
-                    let mut cached: [Option<[VertexLight; 4]>; 12] = [None; 12];
-                    // Light sources are lit flat.
-                    let smooth = if models.emits(state) { 0 } else { smooth };
-                    let emissive = models.emissive(state);
+                    let mut known = 0u16;
+                    let mut own = None;
+                    // Whether the block is a light source, and whether it renders at full
+                    // brightness; looked up for the first face that is drawn.
+                    let mut source = None;
 
                     // A waterlogged block or a water plant is drawn with the water that fills its cell.
                     for model in std::iter::once(primary).chain(models.water_model(state)) {
@@ -689,16 +710,23 @@ impl MesherV774 {
                             } else {
                                 i
                             };
-                            let smooth_lights =
-                                (model.ambient_occlusion && smooth > 0 && !emissive).then(|| {
-                                    *cached[face * 2 + usize::from(flush)].get_or_insert_with(
-                                        || cells.face_lights(cell, face, smooth),
-                                    )
+                            let (emits, emissive) = *source.get_or_insert_with(|| {
+                                (models.emits(state), models.emissive(state))
+                            });
+                            // Light sources are lit flat.
+                            let smooth_lights = (model.ambient_occlusion && smooth > 0 && !emits)
+                                .then(|| {
+                                    let slot = face * 2 + usize::from(flush);
+                                    if known & (1 << slot) == 0 {
+                                        lit[slot] = cells.face_lights(cell, face, smooth);
+                                        known |= 1 << slot;
+                                    }
+                                    slot
                                 });
-                            let flat = if flush && !emissive {
-                                cells.flat_light(cell)
-                            } else {
-                                own
+                            let flat = match smooth_lights {
+                                Some(_) => VertexLight::flat(0, 0),
+                                None if flush && !emissive => cells.flat_light(cell),
+                                None => *own.get_or_insert_with(|| cells.flat_light(i)),
                             };
                             let tint = if quad.tint_index >= 0 {
                                 *block_tint.get_or_insert_with(|| {
@@ -716,7 +744,7 @@ impl MesherV774 {
                             let list = &mut self.lists[pass][slot];
                             for (corner, uv) in quad.corners.iter().zip(&quad.uvs) {
                                 let light = smooth_lights
-                                    .map_or(flat, |lights| blend(&lights, face, corner));
+                                    .map_or(flat, |slot| blend(&lit[slot], face, corner));
                                 list.push(PackedVertex::pack_model(ModelVertexFields {
                                     x: base[0] + u32::from(corner[0]),
                                     y: base[1] + u32::from(corner[1]),
