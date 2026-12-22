@@ -2302,13 +2302,13 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
 }
 
 /// Where a label too wide for its button stands: it swings between its two ends, resting at each.
-/// The real client's takes 3 s for a 2 px overflow (run 50948835076); longer ones are unmeasured
-/// and take half a second a pixel.
+/// The real client's takes 3 s for an overflow of 2 or 4 px, 7 s for 14 and 21.4 s for 43, and
+/// stands on whole pixels, cut and not rounded (runs 50948835076 and 50959312060).
 fn label_offset(seconds: f32, overflow: f32) -> f32 {
     let period = (overflow * 0.5).max(3.0);
     let swing =
         (std::f32::consts::FRAC_PI_2 * (std::f32::consts::TAU * seconds / period).cos()).sin();
-    (overflow * (0.5 - 0.5 * swing)).round()
+    (overflow * (0.5 - 0.5 * swing)).floor()
 }
 
 pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bool, color: u32) {
@@ -2644,9 +2644,10 @@ mod tests {
     #[test]
     fn a_long_label_swings_between_its_two_ends() {
         assert_eq!(label_offset(0.0, 2.0), 0.0);
-        assert_eq!(label_offset(0.75, 2.0), 1.0);
-        assert_eq!(label_offset(1.5, 2.0), 2.0);
-        assert_eq!(label_offset(1.1, 2.0), 2.0);
+        assert_eq!(label_offset(0.7, 2.0), 0.0);
+        assert_eq!(label_offset(0.8, 2.0), 1.0);
+        assert_eq!(label_offset(1.4, 2.0), 1.0);
+        assert_eq!(label_offset(3.4, 14.0), 13.0);
         assert_eq!(label_offset(3.0, 2.0), 0.0);
     }
 
