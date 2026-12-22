@@ -459,6 +459,10 @@ final class Scenario {
 		Double scroll;
 		/** Characters typed into the open screen one by one (the real charTyped path), for sign and book editors. */
 		String text;
+		/** GLFW key codes pressed, in order, through the real keyboard handler; they stay down. */
+		List<Integer> press = new ArrayList<>();
+		/** GLFW key codes let go of through the real keyboard handler, after the presses. */
+		List<Integer> lift = new ArrayList<>();
 	}
 
 	static final class ServerBlock {

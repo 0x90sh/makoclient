@@ -21,11 +21,12 @@ use mako_protocol::v774::metadata::{
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{PickItemFromBlock, SwingArm};
+use mako_protocol::v774::play::serverbound::{ChangeGameMode, PickItemFromBlock, SwingArm};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
+use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
 use mako_render::v774::biome_tint;
@@ -63,7 +64,8 @@ use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::Death;
-use crate::v774_debug::{self, DebugScreen};
+use crate::v774_debug::{self, DebugAction, DebugScreen};
+use crate::v774_debug_world;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
 use crate::v774_effect_list::EffectList;
@@ -157,6 +159,7 @@ const MAX_PITCH_DEGREES: f32 = 89.999;
 const TICKS_PER_SECOND: f64 = 20.0;
 const DEFAULT_RENDER_DISTANCE: u32 = 8;
 const GAME_MODE_CREATIVE: i8 = 1;
+const GAME_MODE_SPECTATOR: i8 = 3;
 /// Item icons with the player's cooldowns.
 struct Cooling<'a, F> {
     icon: F,
@@ -847,6 +850,7 @@ pub struct Game {
     /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
     vignette: f32,
     screenshot_pending: bool,
+    mode_before_spectator: i8,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1150,6 +1154,7 @@ impl Game {
             hud_hidden: false,
             vignette: 1.0,
             screenshot_pending: false,
+            mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -4559,6 +4564,24 @@ impl Game {
                 gfx.renderer.set_cracks(cubes);
                 gfx.renderer.set_face_cracks(faces);
             }
+            let boxes = gfx.renderer.boxes_mut();
+            let origin = self.view_cam.render_origin();
+            v774_debug_world::begin(boxes, origin);
+            let height = gfx.window.inner_size().height.max(1) as f32;
+            let lines = LineView {
+                eye: (self.view_cam.eye() - origin.as_dvec3()).as_vec3(),
+                forward: self.view_cam.forward(),
+                per_pixel: 2.0 * (self.view_cam.fov_y / 2.0).tan() / height,
+            };
+            if self.debug.chunk_borders {
+                let dimension = &self.world.dimension;
+                let ceiling = dimension.min_y.saturating_add_unsigned(dimension.height);
+                let feet = self.local.position();
+                v774_debug_world::chunk_borders(boxes, &lines, feet, dimension.min_y, ceiling);
+            }
+            if self.debug.hitboxes {
+                v774_debug_world::hitboxes(boxes, &lines, &self.world, self.local.entity_id());
+            }
             for (slot, image) in self.entities.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -5651,6 +5674,15 @@ impl Game {
                     self.chat.lang(),
                 );
                 let mut lines = lines;
+                if self.options.advanced_item_tooltips {
+                    crate::v774_tooltip::advanced_lines(
+                        &stack,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                        &mut lines,
+                    );
+                }
                 if !lines.is_empty() {
                     let tabs = creative
                         .hovered_tabs((self.cursor.0 / scale, self.cursor.1 / scale), ui.size());
@@ -5727,6 +5759,15 @@ impl Game {
                             .and_then(|id| self.maps.get(id))
                             .map(|entry| entry.locked);
                         crate::v774_tooltip::map_lines(stack, locked, self.chat.lang(), &mut lines);
+                    }
+                    if self.options.advanced_item_tooltips {
+                        crate::v774_tooltip::advanced_lines(
+                            stack,
+                            &self.world.registries,
+                            &self.assets.items,
+                            self.chat.lang(),
+                            &mut lines,
+                        );
                     }
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
@@ -6668,6 +6709,105 @@ impl Game {
         return self.shots.is_some();
         #[cfg(not(feature = "dev"))]
         false
+    }
+
+    /// Does what an F3 combination asks and says so in chat.
+    fn debug_action(&mut self, action: DebugAction) {
+        let now = Instant::now();
+        let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
+        match action {
+            DebugAction::ReloadChunks => {
+                let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
+                for (x, z) in columns {
+                    self.mark_column(x, z);
+                }
+                say(&mut self.chat, "debug.reload_chunks.message");
+            }
+            DebugAction::Hitboxes => {
+                self.debug.hitboxes = !self.debug.hitboxes;
+                let key = if self.debug.hitboxes {
+                    "debug.show_hitboxes.on"
+                } else {
+                    "debug.show_hitboxes.off"
+                };
+                say(&mut self.chat, key);
+            }
+            DebugAction::ChunkBorders => {
+                self.debug.chunk_borders = !self.debug.chunk_borders;
+                let key = if self.debug.chunk_borders {
+                    "debug.chunk_boundaries.on"
+                } else {
+                    "debug.chunk_boundaries.off"
+                };
+                say(&mut self.chat, key);
+            }
+            DebugAction::AdvancedTooltips => {
+                self.options.advanced_item_tooltips ^= true;
+                let key = if self.options.advanced_item_tooltips {
+                    "debug.advanced_tooltips.on"
+                } else {
+                    "debug.advanced_tooltips.off"
+                };
+                say(&mut self.chat, key);
+                self.apply_options(true);
+            }
+            DebugAction::FocusPause => {
+                self.options.pause_on_lost_focus ^= true;
+                let key = if self.options.pause_on_lost_focus {
+                    "debug.pause_focus.on"
+                } else {
+                    "debug.pause_focus.off"
+                };
+                say(&mut self.chat, key);
+                self.apply_options(true);
+            }
+            DebugAction::ClearChat => self.chat.clear_messages(),
+            DebugAction::CopyLocation => {
+                let [x, y, z] = self.local.position();
+                let (yaw, pitch) = (self.local.yaw(), self.local.pitch());
+                let dimension = &self.dimension_name;
+                self.chat.copy(&format!(
+                    "/execute in {dimension} run tp @s {x:.2} {y:.2} {z:.2} {yaw:.2} {pitch:.2}"
+                ));
+                say(&mut self.chat, "debug.copy_location.message");
+            }
+            DebugAction::CopyData => {
+                let target = self.crosshair_hit().map(|hit| hit.pos);
+                if let Some(target) = self.debug_snapshot(target).target {
+                    let [x, y, z] = target.block;
+                    self.chat
+                        .copy(&format!("/setblock {x} {y} {z} {}", target.state_name));
+                    say(&mut self.chat, "debug.inspect.client.block");
+                }
+            }
+            DebugAction::Spectate => {
+                let request = spectate_request(
+                    self.op_level,
+                    self.local.game_mode(),
+                    self.mode_before_spectator,
+                );
+                let Some((mode, before)) = request else {
+                    self.chat
+                        .debug_feedback("debug.creative_spectator.error", true, now);
+                    return;
+                };
+                self.mode_before_spectator = before;
+                if let Some(net) = &self.net
+                    && let Err(error) = net.sender.send(&ChangeGameMode { mode })
+                {
+                    log::warn!("cannot ask for a game mode: {error}");
+                }
+            }
+            DebugAction::VersionInfo => {
+                say(&mut self.chat, "debug.version.header");
+                self.chat.local_message(v774_debug::VERSION, now);
+                self.chat.local_message("Protocol: 774", now);
+            }
+            DebugAction::ReloadPacks => {
+                self.reload_packs();
+                say(&mut self.chat, "debug.reload_resourcepacks.message");
+            }
+        }
     }
 
     fn debug_snapshot(&self, target: Option<[i32; 3]>) -> v774_debug::Snapshot {
@@ -7627,6 +7767,18 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "f3_advanced" {
+            self.debug_action(DebugAction::AdvancedTooltips);
+            return;
+        }
+        if menu == "f3_hitboxes" {
+            self.debug_action(DebugAction::Hitboxes);
+            return;
+        }
+        if menu == "f3_chunk_borders" {
+            self.debug_action(DebugAction::ChunkBorders);
+            return;
+        }
         if let Some(page) = menu.strip_prefix("mod_menu:") {
             if let Some(menu) = &mut self.mod_menu {
                 menu.show(page);
@@ -8120,7 +8272,7 @@ impl ApplicationHandler for Game {
                 self.controls.clear();
                 self.debug.release_keys();
                 // Vanilla pauses when the window loses focus while in the world.
-                if self.playing() {
+                if self.playing() && self.options.pause_on_lost_focus {
                     self.open_pause();
                 } else {
                     self.set_grab(false);
@@ -8367,6 +8519,26 @@ impl ApplicationHandler for Game {
                 if self.zoom_input(zoom_code, pressed, event.repeat) {
                     return;
                 }
+                if pressed
+                    && !event.repeat
+                    && !self.pause.capturing()
+                    && let Some(action) = self.controls.works_everywhere(Bind::Key(code))
+                {
+                    self.action(action, true);
+                    return;
+                }
+                // F3 and its combinations work with a screen open too (real recording).
+                if !self.pause.capturing()
+                    && self.consent.is_none()
+                    && self
+                        .debug
+                        .key(code, pressed, event.repeat, &self.options.modern)
+                {
+                    if let Some(action) = self.debug.take_action() {
+                        self.debug_action(action);
+                    }
+                    return;
+                }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed
                         && self.consent.is_none()
@@ -8511,12 +8683,6 @@ impl ApplicationHandler for Game {
                         self.close_inventory();
                         self.set_grab(true);
                     }
-                    return;
-                }
-                if self
-                    .debug
-                    .key(code, pressed, event.repeat, &self.options.modern)
-                {
                     return;
                 }
                 if pressed
@@ -8742,6 +8908,19 @@ fn held_shape(
     })
 }
 
+/// F3+N: the mode to ask for and the one to return to afterwards, or `None` without the
+/// permission to change it.
+fn spectate_request(op_level: i8, mode: i8, before: i8) -> Option<(i32, i8)> {
+    if op_level < OPERATOR_LEVEL {
+        return None;
+    }
+    Some(if mode == GAME_MODE_SPECTATOR {
+        (i32::from(before), before)
+    } else {
+        (i32::from(GAME_MODE_SPECTATOR), mode)
+    })
+}
+
 #[cfg(test)]
 mod horizon_tests {
     use super::horizon_height;
@@ -8750,6 +8929,18 @@ mod horizon_tests {
     fn a_superflat_world_counts_its_horizon_from_the_floor() {
         assert_eq!(horizon_height(false, -64), 63.0);
         assert_eq!(horizon_height(true, -64), -64.0);
+    }
+}
+
+#[cfg(test)]
+mod spectate_tests {
+    use super::spectate_request;
+
+    #[test]
+    fn spectating_needs_permission_and_returns_to_the_old_mode() {
+        assert_eq!(spectate_request(1, 0, 1), None);
+        assert_eq!(spectate_request(2, 2, 1), Some((3, 2)));
+        assert_eq!(spectate_request(2, 3, 2), Some((2, 2)));
     }
 }
 

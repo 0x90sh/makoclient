@@ -970,7 +970,11 @@ impl Shots {
                         || name.starts_with("mod_menu:")
                         || matches!(
                             *name,
-                            "pause"
+                            // F3+B and F3+G, which the real client's recording cannot press.
+                            "f3_advanced"
+                                | "f3_hitboxes"
+                                | "f3_chunk_borders"
+                                | "pause"
                                 | "options"
                                 | "options_online"
                                 | "chat_options"
