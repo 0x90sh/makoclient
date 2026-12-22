@@ -548,7 +548,7 @@ pub const SHADOW_CELL: u32 = 64;
 pub fn shadow_texture() -> Vec<u8> {
     let mut rgba = vec![0; (SHADOW_CELL * SHADOW_CELL * 4) as usize];
     let half = SHADOW_CELL as f32 / 2.0;
-    for (index, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+    for (index, pixel) in rgba.chunks_mut(4).enumerate() {
         let index = index as u32;
         let dx = (index % SHADOW_CELL) as f32 + 0.5 - half;
         let dy = (index / SHADOW_CELL) as f32 + 0.5 - half;
