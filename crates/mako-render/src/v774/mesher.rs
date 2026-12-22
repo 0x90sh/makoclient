@@ -335,7 +335,7 @@ fn on_cell_side(corners: &[[u16; 3]; 4], face: usize) -> bool {
     };
     corners
         .iter()
-        .all(|c| u32::from(c[axis]) == MODEL_BIAS as u32 + side)
+        .all(|c| u32::from(c[axis]) == MODEL_BIAS + side)
 }
 
 const fn pad_index(x: usize, y: usize, z: usize) -> usize {
