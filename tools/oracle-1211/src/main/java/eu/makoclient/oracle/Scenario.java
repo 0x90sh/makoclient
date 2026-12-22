@@ -30,6 +30,9 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
+	@SerializedName("hide_parts")
+	List<String> hideParts = new ArrayList<>();
 	/** A language code (cs_cz) the client switches to for this scenario and back from. */
 	String language;
 	boolean particles;
@@ -214,6 +217,13 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A bundle's contents. */
+		List<Stack> bundle;
+	}
+
+	static final class Cooldown {
+		String item;
+		int ticks;
 	}
 
 	static final class Ench {
@@ -228,6 +238,8 @@ final class Scenario {
 	}
 
 	static final class Event {
+		/** The integrated server puts the item's cooldown group on cooldown. */
+		Cooldown cooldown;
 		int tick;
 		@SerializedName("held_slot")
 		Integer heldSlot;
