@@ -15,7 +15,7 @@ use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, wrap_spans};
-use crate::v774_containers::{ContainerTextures, Sprite};
+use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_span;
@@ -544,13 +544,32 @@ impl WorldScreen {
         self.scroll = next.clamp(0.0, self.max_scroll(height));
     }
 
-    pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang, textures: &ContainerTextures) {
+    /// How long the screen has been up, which turns the panorama behind it.
+    pub fn seconds(&self) -> f64 {
+        self.opened.elapsed().as_secs_f64()
+    }
+
+    /// `backdrop` says the renderer draws the panorama or the blurred world underneath.
+    pub fn draw(
+        &self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        lang: &Lang,
+        textures: &ContainerTextures,
+        backdrop: bool,
+    ) {
         let (w, h) = ui.size();
-        ui.gradient_rect(
-            (0.0, 0.0, w, h),
-            (rgba(0x1a2433, 1.0), rgba(0x0b0f16, 1.0)),
-            0.0,
-        );
+        match textures
+            .sheet(Background::MenuBackground)
+            .filter(|_| backdrop)
+        {
+            Some(src) => ui.sprite(0.0, 0.0, w, h, src, rgb(WHITE)),
+            None => ui.gradient_rect(
+                (0.0, 0.0, w, h),
+                (rgba(0x1a2433, 1.0), rgba(0x0b0f16, 1.0)),
+                0.0,
+            ),
+        }
         match &self.page {
             Page::List => {
                 centred(
