@@ -37,8 +37,9 @@ pub struct CloudLayer {
     pub reach: f32,
 }
 
-/// The 1.21.11 layer (Minecraft Wiki: clouds at Y 192.33). The reach is shorter than the real
-/// client's cloud distance, to keep the mesh cheap to rebuild.
+/// The 1.21.11 layer. The height (and the 0.8 alpha) are the overworld's `cloud_height` and
+/// `cloud_color` in the game's `dimension_type/overworld.json`. The fade ends where the real
+/// client's frames put it: linear in the straight-line distance from the eye.
 pub const MODERN_LAYER: CloudLayer = CloudLayer {
     height: 192.33,
     reach: 1024.0,

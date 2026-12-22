@@ -35,7 +35,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     if clouds.fog.w < 0.0 {
-        let fade = 1.0 - clamp(length(v.rel.xz) / -clouds.fog.w, 0.0, 1.0);
+        let fade = 1.0 - clamp(length(v.rel) / -clouds.fog.w, 0.0, 1.0);
         return vec4<f32>(clouds.color.rgb * v.shade, clouds.color.a * fade);
     }
     let start = clouds.offset.w;
