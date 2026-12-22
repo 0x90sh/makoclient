@@ -390,3 +390,41 @@ fn teams(world: &World, lang: &Lang) -> Vec<TeamEntry> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn teams_are_listed_in_the_order_the_real_client_showed() {
+        // `r3_teams`, oracle run 51054661144: the first page's names and, on the second page,
+        // the place of the dark blue team.
+        let order = team_order(vec![
+            "Team1", "zz", "abc", "Q", "lorem", "ipsum", "dolor", "sit", "amet", "consect",
+            "adipis", "elit", "sed", "eius",
+        ]);
+        assert_eq!(
+            order[..7],
+            ["zz", "sed", "Q", "adipis", "eius", "elit", "consect"]
+        );
+        assert_eq!(order[12], "Team1");
+    }
+
+    #[test]
+    fn the_menu_holds_for_three_seconds_and_fades_in_two() {
+        let used = Instant::now();
+        let menu = Menu {
+            players: Vec::new(),
+            teams: Vec::new(),
+            category: Category::Root,
+            page: 0,
+            selected: None,
+            used,
+        };
+        let at = |millis| menu.alpha(used + Duration::from_millis(millis));
+        assert_eq!(at(0), Some(1.0));
+        assert_eq!(at(3000), Some(1.0));
+        assert_eq!(at(4000), Some(0.5));
+        assert_eq!(at(5000), None);
+    }
+}
