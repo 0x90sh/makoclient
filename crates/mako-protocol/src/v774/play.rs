@@ -1518,7 +1518,7 @@ pub mod clientbound {
         }
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub enum WaypointId {
         Uuid(u128),
         Named(String),
