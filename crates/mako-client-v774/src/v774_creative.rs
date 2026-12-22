@@ -25,6 +25,7 @@ use crate::v774_edit::{Field, Mods};
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_hud::{MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
+use crate::v774_menu_keys::BoundInput;
 
 const PANEL_WIDTH: f32 = 195.0;
 const PANEL_HEIGHT: f32 = 136.0;
@@ -73,7 +74,6 @@ pub type Writes = Vec<(i16, Slot)>;
 pub enum SlotKey {
     Hotbar(u8),
     Offhand,
-    Drop,
 }
 
 /// What a click or key lands on.
@@ -1058,13 +1058,43 @@ impl Creative {
         }
     }
 
-    /// A number, offhand or drop key on the slot under the mouse. `None` when
-    /// the mouse is on no slot, so the key is free to be typed.
+    /// A mouse button past left and right going down or up.
+    #[allow(clippy::too_many_arguments)]
+    pub fn extra_button(
+        &mut self,
+        point: (f32, f32),
+        size: (f32, f32),
+        button: u8,
+        input: BoundInput,
+        pressed: bool,
+        shift: bool,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        // The middle button with a stack on the cursor works whatever it is bound to.
+        let middle = button == 2 && !inventory.cursor.is_empty();
+        if input.pick || middle {
+            return if pressed {
+                let double = self.double_click(point, size, 2);
+                self.press(point, size, 2, shift, double, inventory, items)
+            } else {
+                self.release(point, size, 2, shift, inventory, items)
+            };
+        }
+        if !pressed || input.swap.is_none() {
+            return Writes::new();
+        }
+        self.slot_key(point, size, input, false, inventory, items)
+            .unwrap_or_default()
+    }
+
+    /// A hotbar, off hand, pick block or drop input on the slot under the
+    /// mouse. `None` when the mouse is on no slot, so a key is free to be typed.
     pub fn slot_key(
         &mut self,
         point: (f32, f32),
         size: (f32, f32),
-        key: SlotKey,
+        input: BoundInput,
         control: bool,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
@@ -1075,17 +1105,23 @@ impl Creative {
         };
         // The focused search field keeps every key but a digit over a slot with an item.
         let empty = matches!(target, Target::Menu(menu) if inventory.player_slots[menu].is_empty());
-        if self.typing && (empty || !matches!(key, SlotKey::Hotbar(_))) {
+        if self.typing && (empty || !matches!(input.swap, Some(SlotKey::Hotbar(_)))) {
             return None;
         }
+        let swap = input.swap.filter(|_| inventory.cursor.is_empty());
+        let Some(key) = swap else {
+            if input.pick && self.clone_key(target, inventory, items) {
+                return Some(Vec::new());
+            }
+            if input.drop {
+                return Some(self.drop_key(target, control, inventory, items));
+            }
+            return Some(Vec::new());
+        };
         let button = match key {
             SlotKey::Hotbar(column) => column as i8,
             SlotKey::Offhand => OFFHAND_BUTTON,
-            SlotKey::Drop => return Some(self.drop_key(target, control, inventory, items)),
         };
-        if !inventory.cursor.is_empty() {
-            return Some(Vec::new());
-        }
         Some(match target {
             Target::Menu(menu) => self.run_all(
                 vec![ClickOp {
@@ -1109,6 +1145,38 @@ impl Creative {
             }
             _ => Vec::new(),
         })
+    }
+
+    /// The pick block key: a full stack of what is under the mouse goes to an
+    /// empty cursor.
+    fn clone_key(
+        &self,
+        target: Target,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> bool {
+        if !inventory.cursor.is_empty() {
+            return false;
+        }
+        let stack = match target {
+            Target::Grid(index) => {
+                let entry = self.shown[index];
+                self.entry_slot(entry, max_stack_size(items, self.entries[entry].id))
+            }
+            Target::Menu(menu) => {
+                let mut stack = inventory.player_slots[menu].clone();
+                if !stack.is_empty() {
+                    stack.count = max_stack_size(items, stack.item_id);
+                }
+                stack
+            }
+            _ => return false,
+        };
+        if stack.is_empty() {
+            return false;
+        }
+        inventory.cursor = stack;
+        true
     }
 
     fn drop_key(

@@ -11,7 +11,9 @@ use mako_assets::{
 use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
-use mako_protocol::v774::entities::serverbound::{CloseContainer, HashedSlot, PlayerAction};
+use mako_protocol::v774::entities::serverbound::{
+    CloseContainer, ContainerClick, HashedSlot, PlayerAction,
+};
 use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::nbt::Nbt;
@@ -49,11 +51,11 @@ use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
 use crate::v774_containers::{
-    CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures, PlayerView,
+    CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures, PlayerView, swings,
 };
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
-use crate::v774_creative::{Creative, SlotKey};
+use crate::v774_creative::Creative;
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
 use crate::v774_displays::{DisplayScene, Displays};
@@ -72,6 +74,7 @@ use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
+use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
@@ -2074,7 +2077,7 @@ impl Game {
             self.shift,
         );
         for packet in packets {
-            self.send(&packet, "a container click");
+            self.send_click(&packet);
         }
     }
 
@@ -2132,7 +2135,7 @@ impl Game {
             self.shift,
         );
         for packet in packets {
-            self.send(&packet, "a container click");
+            self.send_click(&packet);
         }
     }
 
@@ -2157,32 +2160,88 @@ impl Game {
             .menu_drag(&self.world.inventory, &self.assets.items, slot);
     }
 
-    /// A number, off hand or drop key over a slot of the inventory or crafting screen.
-    fn inventory_key(&mut self, code: KeyCode) -> bool {
-        let Some(gfx) = &self.gfx else {
-            return false;
-        };
-        let (width, height) = gfx.renderer.size();
-        let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
-        let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
-        let size = (width as f32 / scale, height as f32 / scale);
+    /// Sends a menu click; one that throws a stack out swings the arm first.
+    fn send_click(&mut self, click: &ContainerClick) {
+        if swings(click) {
+            self.send(&SwingArm { hand: 0 }, "a swing");
+            self.hand.swing(false);
+            self.entities.own_event(MotionEvent::Swing);
+        }
+        self.send(click, "a container click");
+    }
+
+    /// The menu slot of the inventory or crafting screen under the mouse.
+    fn inventory_hover(&self) -> i16 {
+        let (size, cursor) = self.gui_geometry();
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = Self::menu_slot_under(logical, size, layout, table);
-        let hover = if slot >= 0 { slot } else { -1 };
+        Self::menu_slot_under(cursor, size, layout, table)
+    }
+
+    fn menu_input(&self, bind: Bind) -> BoundInput {
+        BoundInput::of(bind, &self.options.keys, &self.options.modern)
+    }
+
+    /// A hotbar, off hand, pick block or drop key over a slot of the inventory
+    /// or crafting screen.
+    fn inventory_key(&mut self, code: KeyCode) -> bool {
+        let input = self.menu_input(Bind::Key(code));
+        if input.is_none() {
+            return false;
+        }
+        let hover = self.inventory_hover().max(-1);
+        let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
         let click = self.containers.menu_key(
             &mut self.world.inventory,
             &self.assets.items,
             hover,
-            code,
+            input,
+            0,
             self.ctrl,
+            creative,
         );
         match click {
             Some(packet) => {
-                self.send(&packet, "a container click");
+                self.send_click(&packet);
                 true
             }
             None => false,
+        }
+    }
+
+    /// A mouse button past left and right on a survival menu screen.
+    fn menu_extra_button(&mut self, button: MouseButton, pressed: bool) {
+        let Some(bind @ Bind::Mouse(index)) = Bind::mouse(button) else {
+            return;
+        };
+        let input = self.menu_input(bind);
+        let hover = if self.containers.is_open(&self.world.inventory) {
+            self.containers.pointer_slot()
+        } else {
+            self.inventory_hover()
+        };
+        let button = index as i8;
+        let click = if pressed {
+            let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
+            self.containers.extra_press(
+                &mut self.world.inventory,
+                &self.assets.items,
+                hover,
+                input,
+                button,
+                creative,
+            )
+        } else {
+            self.containers.extra_release(
+                &mut self.world.inventory,
+                &self.assets.items,
+                hover,
+                input,
+                button,
+            )
+        };
+        if let Some(packet) = click {
+            self.send_click(&packet);
         }
     }
 
@@ -2240,16 +2299,29 @@ impl Game {
     }
 
     fn creative_click(&mut self, button: MouseButton, pressed: bool) {
-        let button = match button {
-            MouseButton::Left => 0,
-            MouseButton::Right => 1,
-            MouseButton::Middle => 2,
-            _ => return,
+        let Some(bind @ Bind::Mouse(index)) = Bind::mouse(button) else {
+            return;
         };
+        let input = self.menu_input(bind);
         let (size, cursor) = self.gui_geometry();
         let Some(creative) = &mut self.creative else {
             return;
         };
+        if index > 1 {
+            let writes = creative.extra_button(
+                cursor,
+                size,
+                index,
+                input,
+                pressed,
+                self.shift,
+                &mut self.world.inventory,
+                &self.assets.items,
+            );
+            self.creative_writes(writes);
+            return;
+        }
+        let button = index as i8;
         let inventory = &mut self.world.inventory;
         let writes = if pressed {
             let double = creative.double_click(cursor, size, button);
@@ -2287,22 +2359,12 @@ impl Game {
         }
     }
 
-    /// The creative screen's number, offhand and drop keys on the slot under the mouse.
+    /// The creative screen's bound keys on the slot under the mouse.
     fn creative_key(&mut self, code: KeyCode) -> bool {
-        let key = match code {
-            KeyCode::Digit1 => SlotKey::Hotbar(0),
-            KeyCode::Digit2 => SlotKey::Hotbar(1),
-            KeyCode::Digit3 => SlotKey::Hotbar(2),
-            KeyCode::Digit4 => SlotKey::Hotbar(3),
-            KeyCode::Digit5 => SlotKey::Hotbar(4),
-            KeyCode::Digit6 => SlotKey::Hotbar(5),
-            KeyCode::Digit7 => SlotKey::Hotbar(6),
-            KeyCode::Digit8 => SlotKey::Hotbar(7),
-            KeyCode::Digit9 => SlotKey::Hotbar(8),
-            KeyCode::KeyF => SlotKey::Offhand,
-            KeyCode::KeyQ => SlotKey::Drop,
-            _ => return false,
-        };
+        let input = self.menu_input(Bind::Key(code));
+        if input.is_none() {
+            return false;
+        }
         let (size, cursor) = self.gui_geometry();
         let Some(creative) = &mut self.creative else {
             return false;
@@ -2310,7 +2372,7 @@ impl Game {
         let writes = creative.slot_key(
             cursor,
             size,
-            key,
+            input,
             self.ctrl,
             &mut self.world.inventory,
             &self.assets.items,
@@ -6228,6 +6290,8 @@ impl Game {
             }
         }
         for (code, text, mods) in frame.keys {
+            let input = self.menu_input(Bind::Key(code));
+            let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
             if self.inventory_open {
                 if let Some(creative) = self.creative.as_mut().filter(|c| c.typing()) {
                     creative.key(code, text.as_deref(), mods);
@@ -6238,7 +6302,9 @@ impl Game {
                         &self.assets.items,
                         code,
                         text.as_deref(),
+                        input,
                         mods,
+                        creative,
                     )
                 {
                     self.container_packets(packets);
@@ -7434,6 +7500,8 @@ impl ApplicationHandler for Game {
                 if self.inventory_open {
                     if self.creative.is_some() {
                         self.creative_click(button, pressed);
+                    } else if !matches!(button, MouseButton::Left | MouseButton::Right) {
+                        self.menu_extra_button(button, pressed);
                     } else if !pressed {
                         self.containers.release();
                         self.inventory_release(button);
@@ -7529,7 +7597,8 @@ impl ApplicationHandler for Game {
                 }
                 if self.advancements.is_open() {
                     if pressed {
-                        let out = self.advancements.key(code);
+                        let bound = self.options.modern.bind(ModernBind::Advancements);
+                        let out = self.advancements.key(code, bound);
                         self.screens_outcome(out);
                     }
                     return;
@@ -7622,12 +7691,16 @@ impl ApplicationHandler for Game {
                         return;
                     }
                     if pressed && self.containers.is_open(&self.world.inventory) {
+                        let input = self.menu_input(Bind::Key(code));
+                        let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
                         let packets = self.containers.key(
                             &mut self.world.inventory,
                             &self.assets.items,
                             code,
                             event.text.as_deref(),
+                            input,
                             mods,
+                            creative,
                         );
                         if let Some(packets) = packets {
                             self.container_packets(packets);
@@ -7651,7 +7724,7 @@ impl ApplicationHandler for Game {
                 }
                 if pressed
                     && !event.repeat
-                    && code == KeyCode::KeyL
+                    && self.options.modern.bind(ModernBind::Advancements) == Bind::Key(code)
                     && self.grabbed
                     && self.net.is_some()
                 {
