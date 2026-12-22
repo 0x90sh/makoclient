@@ -8237,8 +8237,13 @@ impl Game {
     /// The death screen takes the place of every other one. A server window is closed with
     /// the respawn, as the real client does.
     fn close_screens_for_death(&mut self) {
-        self.death
-            .keep_window(self.world.inventory.open_container.as_ref().map(|open| open.id));
+        self.death.keep_window(
+            self.world
+                .inventory
+                .open_container
+                .as_ref()
+                .map(|open| open.id),
+        );
         self.containers.close();
         self.close_mod_menu();
         self.recipe_book.screen_closed();
