@@ -32,6 +32,9 @@ const MAX_ANGLE: f32 = 720.0;
 const NECK: f32 = 24.0;
 const UV_SLACK: f32 = 0.001;
 const FACES: usize = 6;
+const SPARK_WHITE: Vec3 = Vec3::new(1.0, 0.95, 0.8);
+const SPARK_WHITENESS: f32 = 0.5;
+const SPARK_OPAQUE: u8 = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Attach {
@@ -120,6 +123,7 @@ pub struct CosmeticModel {
     bounds: (Vec3, Vec3),
     texture: (u32, u32),
     animation: Option<Animation>,
+    spark: Vec3,
 }
 
 #[derive(Deserialize)]
@@ -336,7 +340,45 @@ impl CosmeticModel {
             bounds: (low, high),
             texture,
             animation: file.animation.as_ref().and_then(Animation::from_value),
+            spark: SPARK_WHITE,
         })
+    }
+
+    /// The colour of the model's sparkles.
+    pub fn spark(&self) -> Vec3 {
+        self.spark
+    }
+
+    /// Takes the sparkle colour from the brightest texel the model shows, paled towards warm white so that a dark
+    /// texture still sparks. `rgba` is the model's texture.
+    pub fn tint_sparks(&mut self, rgba: &[u8]) {
+        let (width, height) = self.texture;
+        let mut best = Vec3::ZERO;
+        for quad in &self.quads {
+            let low = quad.uv.iter().fold([f32::MAX; 2], |low, at| {
+                [low[0].min(at[0]), low[1].min(at[1])]
+            });
+            let high = quad.uv.iter().fold([0.0f32; 2], |high, at| {
+                [high[0].max(at[0]), high[1].max(at[1])]
+            });
+            for y in low[1] as u32..(high[1].ceil() as u32).min(height) {
+                for x in low[0] as u32..(high[0].ceil() as u32).min(width) {
+                    let at = ((y * width + x) * 4) as usize;
+                    let Some(&[r, g, b, a]) = rgba.get(at..at + 4) else {
+                        continue;
+                    };
+                    let colour = Vec3::new(f32::from(r), f32::from(g), f32::from(b)) / 255.0;
+                    if a >= SPARK_OPAQUE && colour.element_sum() > best.element_sum() {
+                        best = colour;
+                    }
+                }
+            }
+        }
+        self.spark = if best.max_element() > 0.0 {
+            (best / best.max_element()).lerp(SPARK_WHITE, SPARK_WHITENESS)
+        } else {
+            SPARK_WHITE
+        };
     }
 
     pub fn animation(&self) -> Option<&Animation> {
@@ -538,6 +580,25 @@ mod tests {
     fn bone(name: &str, parent: Option<&str>, extra: &str, cubes: &str) -> String {
         let parent = parent.map_or(String::new(), |p| format!(r#""parent":"{p}","#));
         format!(r#"{{"name":"{name}",{parent}{extra}"cubes":[{cubes}]}}"#)
+    }
+
+    #[test]
+    fn sparks_take_a_bright_colour_from_any_texture() {
+        let text = geometry(32, &bone("hat", None, "", BRIM));
+        let mut model = parse(&text, Attach::Head).unwrap();
+        let filled = |colour: [u8; 4]| colour.repeat(32 * 32);
+        for colour in [[0, 0, 0, 255], [0, 0, 40, 255], [90, 50, 0, 255], [0; 4]] {
+            model.tint_sparks(&filled(colour));
+            assert!(model.spark().max_element() > 0.9, "{colour:?}");
+            assert!(model.spark().element_sum() > 1.6, "{colour:?}");
+        }
+        let mut texture = filled([90, 50, 0, 255]);
+        let lit = (8 * 32 + 9) * 4;
+        texture[lit..lit + 4].copy_from_slice(&[255, 250, 200, 255]);
+        model.tint_sparks(&texture);
+        assert!(model.spark().y > 0.9, "{}", model.spark());
+        model.tint_sparks(&[]);
+        assert_eq!(model.spark(), SPARK_WHITE);
     }
 
     const BRIM: &str = r#"{"origin":[-4,32,-4],"size":[8,2,8],"uv":[0,0]}"#;

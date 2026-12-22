@@ -62,6 +62,7 @@ pub fn read_art(
     );
     let image = mako_assets::decode_png(png)?;
     let mut model = CosmeticModel::parse(geometry, attach, (image.width, image.height))?;
+    model.tint_sparks(&image.rgba);
     if item == HALO_ITEM {
         model.animate_by_default(Animation::HALO);
     }

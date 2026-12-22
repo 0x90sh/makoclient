@@ -274,10 +274,17 @@ const LEATHER_MATERIAL: u8 = 0;
 const GLOW_FLOOR: f32 = 0.82;
 const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
 const TEXEL_MIDDLE: [f32; 2] = [0.5; 2];
-const SPARKLE_CORE: f32 = 0.55;
-const SPARKLE_HALO: f32 = 1.3;
-const SPARKLE_SOFT: f32 = 0.3;
-const SPARKLE_FAINTEST: f32 = 0.05;
+const SPARKLE_EDGE: f32 = 0.75;
+const SPARKLE_SHARPEN: f32 = 1.6;
+const SPARKLE_FAINTEST: f32 = 0.08;
+const CUBE_FACES: [[u8; 4]; 6] = [
+    [0, 1, 3, 2],
+    [4, 6, 7, 5],
+    [0, 2, 6, 4],
+    [1, 5, 7, 3],
+    [0, 4, 5, 1],
+    [2, 3, 7, 6],
+];
 const OVERLAY_LAYERS: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -622,7 +629,7 @@ impl EntityMesh {
             self.cosmetic_aura(model, origin, matrices, motion, glow);
         }
         if let Some(animation) = animation {
-            self.cosmetic_sparkles(model, origin, matrices, animation, worn.phase, hurt);
+            self.cosmetic_sparkles(model, matrices, animation, worn.phase, hurt);
         }
     }
 
@@ -658,7 +665,6 @@ impl EntityMesh {
     fn cosmetic_sparkles(
         &mut self,
         model: &CosmeticModel,
-        origin: (u32, u32),
         matrices: &[Mat4; 6],
         animation: &Animation,
         phase: f32,
@@ -668,28 +674,31 @@ impl EntityMesh {
             return;
         };
         let m = matrices[first.part as usize];
-        let cell = texel_of(origin, first.uv);
-        let uv = [sheet_uv((0, 0), cell[0] + TEXEL_MIDDLE[0], cell[1] + TEXEL_MIDDLE[1]); 4];
+        let spark = model.spark();
         for index in 0..animation.sparkles {
             let (at, strength) = animation.sparkle(index, phase, model.bounds());
             if strength < SPARKLE_FAINTEST {
                 continue;
             }
-            for side in [Vec3::X, Vec3::Z] {
-                let diamond = |size: f32| {
-                    let (up, wide) = (Vec3::Y * size, side * size * 0.6);
-                    [at - up, at + wide, at + up, at - wide].map(|c| m.transform_point3(c * PIXEL))
-                };
-                let [a, b, c, d] = diamond(SPARKLE_CORE * strength);
-                let core = [1.0, 1.0, 0.85, 1.0];
-                self.quad(Layer::Model, [a, b, c, d], uv, core, [1.0, hurt]);
-                self.quad(Layer::Model, [d, c, b, a], uv, core, [1.0, hurt]);
-                let [a, b, c, d] = diamond(SPARKLE_HALO * strength);
-                let soft = SPARKLE_SOFT * strength;
-                let color = [soft, soft, soft * 0.6, 1.0];
-                for corners in [[a, b, c, d], [d, c, b, a]] {
-                    self.quad(Layer::Emissive, corners, [TEXEL_MIDDLE; 4], color, cell);
-                }
+            let half = SPARKLE_EDGE * 0.5 * animation.sparkle_size(index) * (0.4 + 0.6 * strength);
+            let color = [
+                spark.x,
+                spark.y,
+                spark.z,
+                (strength * SPARKLE_SHARPEN).min(1.0),
+            ];
+            for face in CUBE_FACES {
+                let corners = face.map(|corner| {
+                    let side = |bit: u8| if corner & bit == 0 { -half } else { half };
+                    m.transform_point3((at + Vec3::new(side(1), side(2), side(4))) * PIXEL)
+                });
+                self.quad(
+                    Layer::Translucent,
+                    corners,
+                    [TEXEL_MIDDLE; 4],
+                    color,
+                    [0.0, hurt],
+                );
             }
         }
     }
@@ -4268,6 +4277,32 @@ mod tests {
     }
 
     #[test]
+    fn sparks_are_small_bright_cubes() {
+        let still = drawn(Some(replacing(false)), &headless(helmeted()));
+        assert!(
+            still.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
+        for step in 0..48 {
+            let moving = drawn(Some(halo(step as f32 / 48.0)), &headless(helmeted()));
+            let sparks = &moving.batches[Layer::Translucent as usize].vertices;
+            assert!(!sparks.is_empty());
+            assert!(sparks.len() <= usize::from(Animation::HALO.sparkles) * 6 * 4);
+            for cube in sparks.chunks(6 * 4) {
+                let first = Vec3::from(cube[0].pos);
+                for vertex in cube {
+                    let across = (Vec3::from(vertex.pos) - first).length();
+                    assert!(across <= SPARKLE_EDGE * PIXEL * 1.8, "{across}");
+                    assert!(vertex.color[..3].iter().all(|c| *c > 0.6));
+                    assert!(vertex.color[3] > 0.1 && vertex.color[3] <= 1.0);
+                    assert_eq!(vertex.extra[0], 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_glowing_model_ignores_the_light_of_the_world() {
         let lit = |lamp: f32| {
             let mut mesh = EntityMesh::default();
@@ -4291,6 +4326,11 @@ mod tests {
         ghost.player(&helmeted());
         assert!(same(&ghost, &faint));
         assert!(ghost.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(
+            ghost.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
 
         let model = sword();
         let crowned = HeadItem {
@@ -4310,6 +4350,11 @@ mod tests {
         hidden.player_dressed(&helmeted(), None, Some(&crowned));
         assert!(same(&hidden, &blocked));
         assert!(hidden.batches[Layer::Emissive as usize].vertices.is_empty());
+        assert!(
+            hidden.batches[Layer::Translucent as usize]
+                .vertices
+                .is_empty()
+        );
     }
 
     #[test]

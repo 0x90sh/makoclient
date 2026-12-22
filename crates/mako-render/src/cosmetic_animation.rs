@@ -11,9 +11,12 @@ pub const MAX_TILT: f32 = 20.0;
 pub const MAX_PULSE: f32 = 0.5;
 pub const MAX_SPARKLES: u8 = 16;
 const MAX_CYCLES_PER_SECOND: f32 = 2.0;
-const SPARKLE_RISE: f32 = 4.5;
+const SPARKLE_RISE: f32 = 3.5;
 const SPARKLE_INSET: f32 = 0.8;
 const GOLDEN: f32 = 0.618_034;
+const SILVER: f32 = 0.414_214;
+const BRONZE: f32 = 0.302_776;
+const COPPER: f32 = 0.754_878;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Animation {
@@ -99,15 +102,19 @@ impl Animation {
     }
 
     /// Where sparkle `index` is at `phase` and how strong it is, from 0 to 1. A sparkle is born in the middle of
-    /// the model's box, rises and fades; its strength is 0 where it starts again.
+    /// the model's box, rises and fades; its strength is 0 where it starts again. Each one has its own speed and
+    /// place, a whole number of rises per loop.
     pub fn sparkle(&self, index: u8, phase: f32, (low, high): (Vec3, Vec3)) -> (Vec3, f32) {
         let phase = wrap(phase);
-        let life =
-            (phase * f32::from(self.sparkle_cycles) + f32::from(index) * GOLDEN).rem_euclid(1.0);
+        let cycles = self.sparkle_cycles.saturating_sub(index % 3).max(1);
+        let life = (phase * f32::from(cycles) + scatter(index, GOLDEN)).rem_euclid(1.0);
         let around = TAU
-            * (f32::from(index) / f32::from(self.sparkles.max(1)) + f32::from(self.turns) * phase);
+            * (f32::from(index) / f32::from(self.sparkles.max(1)) + f32::from(self.turns) * phase)
+            + scatter(index, SILVER)
+            - 0.5;
         let centre = (low + high) * 0.5;
-        let radius = ((high.x - low.x).min(high.z - low.z) * 0.5 - SPARKLE_INSET).max(0.0);
+        let radius = ((high.x - low.x).min(high.z - low.z) * 0.5 - SPARKLE_INSET).max(0.0)
+            * (0.85 + 0.25 * scatter(index, BRONZE));
         let at = centre
             + Vec3::new(
                 radius * around.cos(),
@@ -116,6 +123,15 @@ impl Animation {
             );
         (at, (PI * life).sin().max(0.0))
     }
+
+    /// How big sparkle `index` is next to the biggest one.
+    pub fn sparkle_size(&self, index: u8) -> f32 {
+        0.6 + 0.4 * scatter(index, COPPER)
+    }
+}
+
+fn scatter(index: u8, step: f32) -> f32 {
+    (f32::from(index) * step).fract()
 }
 
 fn cycles(map: &Map<String, Value>, key: &str, loop_seconds: f32) -> u8 {

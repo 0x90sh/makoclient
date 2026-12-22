@@ -1130,7 +1130,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             store_wallet(name);
             Some(ModPage::Store)
         }
-        "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search" => {
+        "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search"
+        | "store-halo" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
@@ -1152,14 +1153,18 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             store_wallet(name);
             Some(ModPage::Store)
         }
-        "locker" | "locker-hats" => {
+        "locker" | "locker-hats" | "locker-halo" => {
             crate::cosmetics::set(
                 crate::cosmetics::CapeChoice::from_item("mako_beta").unwrap_or_default(),
             );
-            if name == "locker-hats" {
+            if name != "locker" {
                 use crate::cosmetics::{Owned, set_owned};
                 set_owned(Owned::from_items(["mako_beta", "hat_top_hat", "hat_halo"]));
-                crate::model_cosmetics::set_hat(Some("hat_top_hat"));
+                crate::model_cosmetics::set_hat(Some(if name == "locker-halo" {
+                    "hat_halo"
+                } else {
+                    "hat_top_hat"
+                }));
             }
             Some(ModPage::Locker)
         }
@@ -1291,9 +1296,9 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         let mut menu = ModMenu::new();
         if name == "themes-title" {
             menu.open_themes();
-        } else if name == "locker" || name == "locker-hats" {
+        } else if matches!(name, "locker" | "locker-hats" | "locker-halo") {
             menu.open_locker();
-            if name == "locker-hats" {
+            if name != "locker" {
                 menu.set_locker_tab(1);
             }
         } else {
@@ -2210,7 +2215,7 @@ const HATS_DIR: &str = "brand/cosmetics/hats";
 const HATS_PER_SHOT: usize = 3;
 const DIAMOND_MATERIAL: u8 = 3;
 const DIAMOND_HELMET_SLOT: usize = 3;
-const HALO_FRAMES: u16 = 48;
+const HALO_FRAMES: u16 = 144;
 const HALO_NIGHT_PHASE: f32 = 0.2;
 const HALO_NIGHT_LAMP: [f32; 3] = [0.22, 0.22, 0.32];
 const HALO_RAISE: f64 = 1.0;
@@ -4504,6 +4509,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Some("store-search") => menu.set_store_query("gold"),
             Some("store-item" | "store-short") => menu.open_store_hat("hat_shark_beanie", false),
             Some("store-confirm") => menu.open_store_hat("hat_shark_beanie", true),
+            Some("store-halo") => menu.open_store_hat("hat_halo", false),
             Some("store-collections") => {
                 menu.open_store_view(crate::mod_menu::StoreView::Collections);
             }
