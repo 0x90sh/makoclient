@@ -373,6 +373,7 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    ToastRecipe,
     ToastNowPlaying,
     MusicNotes,
     ToastSystem,
@@ -413,7 +414,7 @@ pub enum Sprite {
     EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 190] = [
+const SPRITES: [(&str, u32, u32); 191] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -602,6 +603,7 @@ const SPRITES: [(&str, u32, u32); 190] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("toast/recipe", 160, 32),
     ("toast/now_playing", 160, 32),
     ("icon/music_notes", 16, 128),
     ("toast/system", 160, 64),

@@ -2519,6 +2519,9 @@ impl Shots {
                         mako_protocol::v774::play::clientbound::PlayPacket::SelectAdvancementsTab(
                             packet,
                         ) => Some(PlayEvent::SelectAdvancementsTab(packet)),
+                        mako_protocol::v774::play::clientbound::PlayPacket::RecipeBookAdd(add) => {
+                            Some(PlayEvent::RecipeBookAdd(add))
+                        }
                         _ => None,
                     }
                 })
