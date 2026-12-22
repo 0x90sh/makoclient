@@ -5904,6 +5904,50 @@ impl Game {
                         crate::v774_chat::draw_tooltip(ui, &lines, logical);
                     }
                 }
+                let book_screen_kind = if let Some(screen) = smelting {
+                    Some(screen)
+                } else if book_screen {
+                    Some(if table_open(&self.world.inventory) {
+                        Screen::Table
+                    } else {
+                        Screen::Inventory
+                    })
+                } else {
+                    None
+                };
+                if stack.is_none()
+                    && carried.is_empty()
+                    && let Some(screen) = book_screen_kind
+                    && let Some(((item_id, count), many)) =
+                        self.recipe_book.hovered_item(logical, ui.size(), screen)
+                {
+                    let shown = Slot {
+                        count,
+                        item_id,
+                        added: Vec::new(),
+                        removed: Vec::new(),
+                    };
+                    let mut lines = crate::v774_tooltip::lines(
+                        &shown,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                    );
+                    if many && let Some(more) = self.chat.lang().get("gui.recipebook.moreRecipes") {
+                        lines.push(crate::v774_tooltip::TooltipLine {
+                            text: more.clone(),
+                            color: 0xffffff,
+                            italic: false,
+                        });
+                    }
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip(
+                            ui,
+                            &crate::v774_tooltip::spans(lines),
+                            logical,
+                        );
+                    }
+                }
                 if let Some(stack) = stack {
                     let mut lines = crate::v774_tooltip::lines(
                         stack,
@@ -7333,6 +7377,15 @@ impl Game {
             self.inventory_release(MouseButton::Left);
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        if let Some((x, y)) = frame.panel_hover
+            && self.inventory_open
+        {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let (size, _) = self.gui_geometry();
+            let layout = self.recipe_book.layout(size.0);
+            let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
+            self.cursor = ((left + x) * scale, (top + y) * scale);
         }
         for (x, y, right) in frame.container_clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
