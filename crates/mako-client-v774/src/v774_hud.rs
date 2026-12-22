@@ -9,6 +9,7 @@ use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryL
 
 use crate::held_name::{self, HeldName};
 
+pub mod bundle_tooltip;
 pub mod item_bars;
 pub use item_bars::ItemBar;
 

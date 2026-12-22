@@ -493,6 +493,36 @@ const NAUSEA_TURN: f32 = 7.0;
 /// The wire id of the `equippable` component.
 const EQUIPPABLE_COMPONENT: i32 = 32;
 
+/// A block changed by the tool in the own hand: the level event whose particles show it,
+/// its sound and the block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolUse {
+    pub event: Option<i32>,
+    pub sound: &'static str,
+    pub at: [i32; 3],
+}
+
+/// What `item` does to the block called `block` when the click swings.
+fn tool_use(item: &str, block: &str) -> Option<(Option<i32>, &'static str)> {
+    let item = item.strip_prefix("minecraft:").unwrap_or(item);
+    if item == "honeycomb" {
+        return Some((Some(3003), "item.honeycomb.wax_on"));
+    }
+    if !item.ends_with("_axe") {
+        return None;
+    }
+    let oxidized = ["exposed_", "weathered_", "oxidized_"]
+        .iter()
+        .any(|stage| block.starts_with(stage));
+    Some(if block.starts_with("waxed_") {
+        (Some(3004), "item.axe.wax_off")
+    } else if oxidized {
+        (Some(3005), "item.axe.scrape")
+    } else {
+        (None, "item.axe.strip")
+    })
+}
+
 pub struct LocalPlayer {
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
@@ -592,6 +622,8 @@ pub struct LocalPlayer {
     loading: bool,
     /// The block the last placement check expects to set, for its sound.
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
+    /// What the own hand did to a block with a tool, until the game plays it.
+    tool_use: Option<ToolUse>,
     /// The cells the last placement check works out for a block whose state depends on the
     /// click (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails), as the real client
     /// shows them at once.
@@ -1176,6 +1208,7 @@ impl LocalPlayer {
             tick_count: 0,
             loading: false,
             placed: Cell::new(None),
+            tool_use: None,
             placed_plan: RefCell::new(Vec::new()),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
@@ -2740,6 +2773,38 @@ impl LocalPlayer {
         fits
     }
 
+    /// What waxing, unwaxing, scraping or stripping the block under the crosshair looks and
+    /// sounds like: the server tells everyone but the player who did it (Minecraft Wiki,
+    /// Honeycomb and Axe).
+    fn tool_use_on(
+        &self,
+        world: &impl CollisionWorld,
+        hit: &BlockHit,
+        offhand: bool,
+        bypass_actions: bool,
+    ) -> Option<ToolUse> {
+        let view = world.dig_world()?;
+        let [x, y, z] = hit.pos;
+        let state = view.world.block(x, y, z)?;
+        // A door or chest that opens at any click took this one.
+        if !bypass_actions && click(view.registry, state, Some("stick")).is_some() {
+            return None;
+        }
+        let stack = if offhand { &self.offhand } else { &self.held };
+        let item = self
+            .dig_data
+            .item_name(stack.item_id, &view.world.registries)?;
+        tool_use(item, view.registry.short_name(state)?).map(|(event, sound)| ToolUse {
+            event,
+            sound,
+            at: hit.pos,
+        })
+    }
+
+    pub fn take_tool_use(&mut self) -> Option<ToolUse> {
+        self.tool_use.take()
+    }
+
     /// One use attempt. Each hand first sends Use Item On for a block under the
     /// crosshair, including an empty hand (`empty_plain`). A block action or placement
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
@@ -2781,6 +2846,9 @@ impl LocalPlayer {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                        if let Some(used) = self.tool_use_on(world, hit, offhand, bypass_actions) {
+                            self.tool_use = Some(used);
+                        }
                         if let Some((state, at)) = self.placed.take() {
                             self.hand_motion.used(offhand);
                             // The real client puts the block in its world right away, so
@@ -3841,6 +3909,27 @@ mod tests {
             suffix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             members: Vec::new(),
         }
+    }
+
+    #[test]
+    fn honeycomb_and_axe_clicks_name_what_they_did() {
+        assert_eq!(
+            tool_use("minecraft:honeycomb", "copper_block"),
+            Some((Some(3003), "item.honeycomb.wax_on"))
+        );
+        assert_eq!(
+            tool_use("minecraft:iron_axe", "waxed_oxidized_copper"),
+            Some((Some(3004), "item.axe.wax_off"))
+        );
+        assert_eq!(
+            tool_use("minecraft:iron_axe", "oxidized_copper"),
+            Some((Some(3005), "item.axe.scrape"))
+        );
+        assert_eq!(
+            tool_use("minecraft:iron_axe", "oak_log"),
+            Some((None, "item.axe.strip"))
+        );
+        assert_eq!(tool_use("minecraft:iron_pickaxe", "oxidized_copper"), None);
     }
 
     #[test]

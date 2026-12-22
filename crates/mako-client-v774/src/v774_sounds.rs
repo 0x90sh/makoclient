@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use glam::DVec3;
 use mako_assets::MinecraftDir;
@@ -40,7 +40,21 @@ pub struct Sounds {
     // request volume instead.
     voice: f32,
     ui: f32,
+    /// The sounds with words heard since the captions last took them.
+    heard: Mutex<Vec<Heard>>,
 }
+
+/// A sound Show Subtitles has words for: their language key and where it was.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heard {
+    pub key: String,
+    pub at: [f64; 3],
+    /// How close the player has to be for the line to show.
+    pub range: f32,
+}
+
+/// Heard sounds kept while nothing takes them.
+const MAX_HEARD: usize = 64;
 
 impl Sounds {
     pub fn start() -> Self {
@@ -78,6 +92,7 @@ impl Sounds {
             volumes,
             voice: 1.0,
             ui: 1.0,
+            heard: Mutex::default(),
         }
     }
 
@@ -160,7 +175,38 @@ impl Sounds {
     }
 
     fn play(&self, request: PlayRequest) {
+        self.hear(&request);
         self.audio.play_request(request);
+    }
+
+    /// Notes the words of a sound, whatever the volume sliders say.
+    fn hear(&self, request: &PlayRequest) {
+        let Some(at) = request.at else {
+            return;
+        };
+        let Some(caption) = self.audio.caption(&request.event) else {
+            return;
+        };
+        let range = request
+            .range
+            .unwrap_or(caption.attenuation * request.volume.max(1.0));
+        if let Ok(mut heard) = self.heard.lock()
+            && heard.len() < MAX_HEARD
+        {
+            heard.push(Heard {
+                key: caption.key.clone(),
+                at,
+                range,
+            });
+        }
+    }
+
+    /// The sounds with words heard since the last call.
+    pub fn take_heard(&self) -> Vec<Heard> {
+        self.heard
+            .lock()
+            .map(|mut heard| std::mem::take(&mut *heard))
+            .unwrap_or_default()
     }
 
     fn request(
