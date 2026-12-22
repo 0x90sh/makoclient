@@ -7564,6 +7564,7 @@ impl Game {
         match action {
             WorldAction::None => {}
             WorldAction::Play(folder) => self.enter_world(&folder),
+            WorldAction::OpenFolder(path) => crate::v774_packs::open_folder(&path),
             WorldAction::Quit => self.finish(event_loop, Exit::Menu(None)),
         }
     }
