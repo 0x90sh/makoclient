@@ -269,7 +269,6 @@ impl WorldScreen {
     fn buttons(&self, (w, h): (f32, f32)) -> Vec<(Button, Rect)> {
         let centre = (w / 2.0).floor();
         let at = |x: f32, y: f32, w: f32| Rect::new(centre + x, y, w, BUTTON_H);
-        let full = |y: f32| at(-FULL_W / 2.0, y, FULL_W);
         match &self.page {
             Page::List => vec![
                 (Button::Play, at(-154.0, h - 52.0, HALF_W)),
