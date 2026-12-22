@@ -3213,7 +3213,7 @@ impl Shots {
                     for y in from[1].min(to[1])..=from[1].max(to[1]) {
                         for z in from[2].min(to[2])..=from[2].max(to[2]) {
                             sections.entry([x >> 4, y >> 4, z >> 4]).or_default().push(
-                                play_cb::SectionBlockChange {
+                                mako_protocol::v774::play::SectionBlockChange {
                                     x: (x & 15) as u8,
                                     y: (y & 15) as u8,
                                     z: (z & 15) as u8,
