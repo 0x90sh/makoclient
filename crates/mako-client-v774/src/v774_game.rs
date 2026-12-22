@@ -191,6 +191,8 @@ pub struct Net {
     pub packs: ConfigPacks,
     rx: Receiver<NetMessage>,
     sender: PlaySender,
+    /// The uuid the server gave the player at login.
+    uuid: u128,
 }
 
 /// How the 1.21.11 window starts: joining a server, or the singleplayer world
@@ -1180,9 +1182,15 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     log::info!("connecting to {}:{}", target.host, target.port);
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
+    let uuid = play.configured().profile.uuid;
     let (tx, rx) = mpsc::channel();
     spawn_network(play, options, signing, tx)?;
-    Ok(Net { packs, rx, sender })
+    Ok(Net {
+        packs,
+        rx,
+        sender,
+        uuid,
+    })
 }
 
 fn particle_seed() -> u64 {
@@ -1783,7 +1791,7 @@ impl Game {
         }
         if !renderer.write_entity_v774_texture(
             entities::shadow_slot(),
-            [16, 16],
+            [entities::SHADOW_CELL; 2],
             &entities::shadow_texture(),
         ) {
             log::warn!("the ground shadow texture was rejected");
@@ -2669,6 +2677,9 @@ impl Game {
             }
             PlayEvent::Passengers(p) => {
                 self.world.entities.set_passengers(&p);
+            }
+            PlayEvent::AttachEntity(p) => {
+                self.world.entities.attach(&p);
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
             PlayEvent::Attributes(p) => {
@@ -3992,6 +4003,9 @@ impl Game {
                     mako_audio::Category::Neutral,
                 );
             }
+            // Tamed animals name their owner by the uuid the server knows.
+            self.local
+                .set_uuid(self.net.as_ref().map_or(own_default_uuid, |net| net.uuid));
             let own_uuid = self
                 .player
                 .session
@@ -4044,9 +4058,18 @@ impl Game {
                     if let Some(model) = name.strip_prefix("model:") {
                         jar.held_model_v774(model)
                     } else if let Some(state) = name.strip_prefix("state:") {
-                        // A cart's own block, by state id: its model file is `block/<name>`.
-                        let short = self.assets.registry.short_name(state.parse().ok()?)?;
-                        jar.held_model_v774(&format!("block/{short}"))
+                        // A cart's or a block display's block, by state id.
+                        let registry = &self.assets.registry;
+                        let id = state.parse().ok()?;
+                        let short = registry.short_name(id)?;
+                        let properties: Vec<(&str, &str)> = registry
+                            .state(id)?
+                            .properties
+                            .iter()
+                            .map(|(key, value)| (key.as_ref(), value.as_ref()))
+                            .collect();
+                        jar.held_state_v774(short, &properties)
+                            .or_else(|| jar.held_model_v774(&format!("block/{short}")))
                     } else {
                         jar.held_item_v774(name)
                     }
@@ -4202,6 +4225,7 @@ impl Game {
                 let displays = DisplayScene {
                     world: &self.world,
                     camera: &self.view_cam,
+                    aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
                     dt,
                     light: &|sky, block| lighting.light(sky, block),
