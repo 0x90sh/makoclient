@@ -1750,7 +1750,6 @@ impl EntitiesV774Client {
         entity: &mako_world_v774::Entity,
         part: usize,
         brightness: f32,
-        hurt: bool,
         mesh: &mut EntityMeshV774,
     ) {
         let Some(stack) = entity
@@ -1777,7 +1776,7 @@ impl EntitiesV774Client {
             return;
         };
         self.worn_heads
-            .draw(kind, matrix, slot, tex, brightness, hurt, mesh);
+            .draw(kind, matrix, slot, tex, brightness, false, mesh);
     }
 
     /// The texture cell and its size for the skull `kind`; a player head takes the skin of the
@@ -2742,7 +2741,8 @@ impl EntitiesV774Client {
                     cell,
                     size,
                     brightness,
-                    pose.hurt,
+                    // Wings keep their own colours on a hurt wearer (`1.21.11-shots-flash4`).
+                    pose.hurt && accessories & 1 != 0,
                     [1.0; 3],
                     alpha,
                 );
@@ -2817,7 +2817,8 @@ impl EntitiesV774Client {
                 );
             }
         }
-        // Armour never takes the red hurt flash (measured, `1.21.11-shots-flash3`).
+        // Armour and worn heads never take the red hurt flash (measured,
+        // `1.21.11-shots-flash3` and `flash4`).
         for piece in ArmourPiece::ALL {
             let Some(stack) = entity
                 .equipment
@@ -2876,7 +2877,7 @@ impl EntitiesV774Client {
             }
         }
         if let Some(part) = model.part_index("head") {
-            self.draw_worn_head(world, entity, part, brightness, pose.hurt, mesh);
+            self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         let shadow = Shadow {
             feet: absolute,
