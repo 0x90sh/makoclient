@@ -293,6 +293,7 @@ struct DialogScreen {
     title_x: f32,
     scrolls: bool,
     content_h: f32,
+    footer_h: f32,
     applied: f32,
     bar_x: f32,
     start: f32,
@@ -498,6 +499,7 @@ impl DialogScreen {
             title_x: 0.0,
             scrolls: false,
             content_h: 0.0,
+            footer_h: AREA_TOP,
             applied: 0.0,
             bar_x: 0.0,
             start: FIT_TOP,
@@ -1650,27 +1652,33 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
             .fold(right, f32::max);
     }
     d.bar_x = right + 4.0;
-    d.content_h = y - FIT_TOP;
-    d.scrolls = d.content_h > h - BOTTOM_SLACK - AREA_TOP;
-    d.start = (h - BOTTOM_SLACK - d.content_h).clamp(AREA_TOP, FIT_TOP);
+    // The column ends at its last item: the 10 below a widget, or the 2 below a button row.
+    let grid = !in_footer && !d.buttons.is_empty();
+    d.content_h = y - FIT_TOP - if grid { 2.0 } else { 10.0 };
+    // A grid dialog without an exit button has a footer 5 high.
+    d.footer_h = if in_footer || d.exit.is_some() {
+        AREA_TOP
+    } else {
+        5.0
+    };
+    let room = h - AREA_TOP - d.footer_h;
+    d.scrolls = d.content_h > room;
+    d.start = (h - d.footer_h - d.content_h.min(room)).min(FIT_TOP);
     d.applied = 0.0;
     d.laid_out = Some((w, h));
     place_scroll(d);
 }
 
-/// Real 1.21.11 frames (oracle runs 50612411833 scenario 36 and 50908762194 scenarios 39 to 44,
-/// 427 x 240 GUI): the content starts at y 63; one that is too tall starts higher, with its end
-/// fixed at 217 (14 lines start at 63, 16 at 55, 18 at 37), and from 19 lines on it starts at
-/// y 33 and scrolls between the title (above y 33) and the footer (from y 207). The 217 is
-/// measured at 240 high only; the scaling with the window height is an estimate.
-const BOTTOM_SLACK: f32 = 23.0;
+/// The header and footer of a dialog are 33 high and its column starts at y 63 unless it does
+/// not fit between them (real frames, oracle run 50908762194: 14 body lines start at 63, 16 at
+/// 55, 18 at 37, and from 19 on it starts at 33 and scrolls).
 const AREA_TOP: f32 = 33.0;
 const FIT_TOP: f32 = 63.0;
 const WHEEL_STEP: f32 = 10.0;
 const BAR_W: f32 = 6.0;
 
-fn dialog_area((w, h): (f32, f32)) -> Rect {
-    Rect::new(0.0, AREA_TOP, w, h - 2.0 * AREA_TOP)
+fn dialog_area(d: &DialogScreen, (w, h): (f32, f32)) -> Rect {
+    Rect::new(0.0, AREA_TOP, w, h - AREA_TOP - d.footer_h)
 }
 
 fn scroll_max(d: &DialogScreen) -> f32 {
@@ -1678,7 +1686,7 @@ fn scroll_max(d: &DialogScreen) -> f32 {
         return 0.0;
     };
     if d.scrolls {
-        (d.content_h - dialog_area(size).h).max(0.0)
+        (d.content_h - dialog_area(d, size).h).max(0.0)
     } else {
         0.0
     }
@@ -1721,7 +1729,7 @@ fn place_scroll(d: &mut DialogScreen) {
 fn bar_track(d: &DialogScreen) -> Option<Rect> {
     let size = d.laid_out?;
     (d.scrolls && scroll_max(d) > 0.0).then(|| {
-        let area = dialog_area(size);
+        let area = dialog_area(d, size);
         Rect::new(d.bar_x, area.y, BAR_W, area.h)
     })
 }
@@ -1757,7 +1765,7 @@ fn reveal(d: &mut DialogScreen, top: f32, bottom: f32) {
     let Some(size) = d.laid_out.filter(|_| d.scrolls) else {
         return;
     };
-    let area = dialog_area(size);
+    let area = dialog_area(d, size);
     if top < area.y {
         d.scroll -= area.y - top;
     } else if bottom > area.y + area.h {
@@ -1778,7 +1786,7 @@ fn reveal_input(d: &mut DialogScreen, index: usize) {
 fn content_visible(d: &DialogScreen, cursor: (f32, f32)) -> bool {
     !d.scrolls
         || d.laid_out
-            .is_some_and(|size| dialog_area(size).contains(cursor))
+            .is_some_and(|size| dialog_area(d, size).contains(cursor))
 }
 
 /// The Server Links screen as the real 1.21.11 client lays it out (oracle pack server mode,
@@ -1920,7 +1928,7 @@ fn draw_dialog(
         return;
     }
     let (w, _h) = size;
-    // Real frames: the world is only blurred, nothing dims it (oracle run 50612411833).
+    crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
     if let Some(line) = d.title.first() {
         draw_spans(ui, (d.title_x, d.title_y), line, 1.0, true);
@@ -1928,7 +1936,10 @@ fn draw_dialog(
     if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
         ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     }
-    let area = d.laid_out.filter(|_| d.scrolls).map(dialog_area);
+    let area = d
+        .laid_out
+        .filter(|_| d.scrolls)
+        .map(|size| dialog_area(d, size));
     ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
     for (i, (lines, _)) in d.body.iter().enumerate() {
         for (row, line) in lines.iter().enumerate() {
@@ -2048,16 +2059,9 @@ fn draw_dialog(
             }
             (Input::NumberRange { start, end, .. }, InputState::Range { value, rect, label }) => {
                 let text = format!("{label}: {}", dialog::number_text(*value));
-                draw_button(ui, *rect, &text, true, rect.contains(cursor), WHITE);
                 let t = ((*value - start) / (end - start).max(f64::EPSILON)) as f32;
-                ui.rect(
-                    rect.x + t * (rect.w - 4.0),
-                    rect.y,
-                    4.0,
-                    rect.h,
-                    rgba(0xffffff, 0.8),
-                    0.0,
-                );
+                let hover = rect.contains(cursor);
+                crate::v774_options::draw_slider(ui, *rect, t, hover, &text);
             }
             _ => {}
         }
@@ -2982,7 +2986,7 @@ mod tests {
         let max = scroll_max(top);
         assert!(max > 0.0);
         assert_eq!(top.scroll, max);
-        assert_eq!(top.content_h - dialog_area(SIZE).h, max);
+        assert_eq!(top.content_h - dialog_area(top, SIZE).h, max);
         assert!(top.body_y[19] + LINE <= 207.0);
         screens.scroll(1000, SIZE);
         assert_eq!(top_of(&mut screens).scroll, 0.0);
@@ -3117,7 +3121,7 @@ mod tests {
         let InputState::Text { rect, .. } = &top.inputs[7] else {
             panic!("not a text input")
         };
-        let area = dialog_area(SIZE);
+        let area = dialog_area(top, SIZE);
         assert!(rect.y >= area.y && rect.y + rect.h <= area.y + area.h);
         assert!(top.scroll > 0.0);
         screens.key(KeyCode::Tab, None, false, false, &lang(), now());

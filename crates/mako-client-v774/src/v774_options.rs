@@ -2175,6 +2175,16 @@ fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) ->
     true
 }
 
+/// A slider with its label, for screens outside the options.
+pub(crate) fn draw_slider(ui: &mut Ui, rect: Rect, t: f32, lit: bool, label: &str) {
+    if !draw_slider_widget(ui, rect, t, lit, false) {
+        draw_frame(ui, rect, false, true);
+        let knob = Rect::new(rect.x + t * (rect.w - KNOB_W), rect.y, KNOB_W, rect.h);
+        draw_frame(ui, knob, lit, true);
+    }
+    draw_label(ui, rect, label, lit, true, WHITE);
+}
+
 pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
     if let Some(sprites) = button_sprites(rect) {
         let src = sprites[if !enabled {
