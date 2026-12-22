@@ -1356,6 +1356,8 @@ impl Renderer {
     pub fn set_sky_state(&mut self, state: SkyState) {
         self.sky_state = state;
         self.world.set_end_light(state.dimension == Dimension::End);
+        self.world
+            .set_nether_faces(state.modern_water_fog && state.dimension == Dimension::Nether);
         self.world.set_night_vision(state.night_vision);
         Self::apply_sun(
             &mut self.world,

@@ -7,6 +7,7 @@ mod dropped;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
+mod trims;
 pub(super) mod vehicles;
 mod worn_head;
 
@@ -1271,6 +1272,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
+    trims: trims::Trims,
     frame_maps: Vec<FrameMap>,
     /// The maps whose data has arrived: a frame holds a map's picture only for these (without
     /// data the real client draws the item in a plain frame).
@@ -1296,9 +1298,6 @@ impl Default for LightingState {
         Self(mako_render::Lighting::FULL)
     }
 }
-
-/// A dye overlay sits this far above its base layer, so the two never z-fight.
-const ARMOUR_OVERLAY_GROW: f32 = 0.01;
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
@@ -1516,6 +1515,54 @@ impl EntitiesV774Client {
         self.dropped.icon_origin(name)
     }
 
+    /// Bakes the trims of the armour worn near `center`, by the player and in the own
+    /// inventory; `read` returns a file of the player's jar.
+    pub fn prepare_trims(
+        &mut self,
+        world: &World,
+        center: [f64; 3],
+        range: f64,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        self.trims.next_frame();
+        let near = world.entities.iter().filter(|entity| {
+            let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
+            square(0) + square(1) + square(2) <= range * range
+        });
+        let worn = near.flat_map(|entity| {
+            ArmourPiece::ALL.into_iter().filter_map(move |piece| {
+                let stack = entity.equipment.get(&armour::equipment_slot(piece))?;
+                Some((piece, stack))
+            })
+        });
+        // Menu slots 5 to 8 are the player's helmet down to the boots.
+        let own = ArmourPiece::ALL
+            .into_iter()
+            .rev()
+            .zip(world.inventory.player_slots.iter().skip(5));
+        let trimmed = |stack: &Slot| {
+            stack
+                .added
+                .iter()
+                .any(|component| matches!(component, DataComponent::Trim(_)))
+        };
+        for (piece, stack) in worn.chain(own).filter(|(_, stack)| trimmed(stack)) {
+            if let Some(worn) = world
+                .item_name(stack.item_id)
+                .filter(|_| !stack.is_empty())
+                .and_then(|item| armour::worn(item, stack, piece))
+                && let Some(look) =
+                    trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer())
+            {
+                self.trims.ensure(look, read);
+            }
+        }
+    }
+
+    pub fn drain_trim_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.trims.drain_uploads()
+    }
+
     pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.dropped.drain_uploads()
     }
@@ -1631,9 +1678,9 @@ impl EntitiesV774Client {
             if crate::v774_hud::glints(stack, &world.registries) {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
+            // The overlay and the trim lie exactly on the armour: drawn later they win, and the
+            // glint, which tests for equal depth, covers them too.
             if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
-                place(&mut self.armour_quads);
                 mesh.push(
                     &self.armour_quads,
                     false,
@@ -1642,6 +1689,10 @@ impl EntitiesV774Client {
                     1.0,
                     false,
                 );
+            }
+            let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
+            if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+                mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
             }
         }
         for (item, (part, left)) in items
@@ -2754,9 +2805,19 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;
                 mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
+            }
+            let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
+            if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+                mesh.push(
+                    &self.armour_quads,
+                    false,
+                    cell,
+                    ARMOUR_TEX_SIZE,
+                    brightness,
+                    false,
+                );
             }
         }
         if let Some(part) = model.part_index("head") {
@@ -2930,6 +2991,7 @@ mod tests {
                 super::super::banners::RING_SLOTS as u16,
             ),
             (offhand_item_slot(), 1),
+            (trims::trim_start(), trims::TRIM_SLOTS as u16),
         ];
         for (i, &(start, len)) in blocks.iter().enumerate() {
             for &(other, other_len) in &blocks[i + 1..] {
