@@ -6,7 +6,7 @@
 //! each function names.
 
 use super::block_entities::{
-    DOWN, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, entity_box, face, map, turn, turns_of,
+    DOWN, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, entity_box, face, map, model_box, turn, turns_of,
 };
 
 /// The side of the pot's side textures (`decorated_pot_side` and every pottery pattern).
@@ -37,10 +37,26 @@ fn upright_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<Sha
     quads
 }
 
+/// Grows the box of `quads` (its `middle` and `half` sizes) by `by` on every side, keeping
+/// its texture.
+fn inflate(quads: &mut [ShapeQuad], middle: [f32; 3], half: [f32; 3], by: f32) {
+    for corner in quads.iter_mut().flat_map(|q| &mut q.corners) {
+        for axis in 0..3 {
+            corner[axis] =
+                middle[axis] + (corner[axis] - middle[axis]) * (half[axis] + by) / half[axis];
+        }
+    }
+}
+
 /// The pot's neck, lip, top and bottom, in `decorated_pot_base` (32 by 32) texels.
 pub fn pot_base_quads() -> Vec<ShapeQuad> {
-    let mut quads = upright_box([4.0, 17.0, 4.0], 0.0, 0.0, 8.0, 3.0, 8.0);
-    quads.extend(upright_box([5.0, 16.0, 5.0], 0.0, 5.0, 6.0, 1.0, 6.0));
+    // On real frames the neck is a little narrower than its texture's 8 texels and the lip
+    // below it a little wider than its 6.
+    let mut quads = model_box([4.0, 17.0, 4.0], 0.0, 0.0, 8.0, 3.0, 8.0);
+    inflate(&mut quads, [8.0, 18.5, 8.0], [4.0, 1.5, 4.0], -0.1);
+    let mut lip = model_box([5.0, 16.0, 5.0], 0.0, 5.0, 6.0, 1.0, 6.0);
+    inflate(&mut lip, [8.0, 16.5, 8.0], [3.0, 0.5, 3.0], 0.2);
+    quads.extend(lip);
     let (min, max) = ([1.0, 0.0, 1.0], [15.0, 16.0, 15.0]);
     quads.push(face(
         min,
