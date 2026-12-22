@@ -738,6 +738,9 @@ fn bed_elements(texture: &str) -> Vec<Value> {
     elements
 }
 
+const DRAGON_REST_JAW: f32 = 0.2;
+const DRAGON_ITEM_DROP: f32 = 2.0;
+
 /// A skull item: the head as it is worn (front at plus z), which fills the real client's icon to
 /// the pixel. The piglin's ears and snout and the dragon's snout and jaw come with the model.
 fn head_elements(kind: &str) -> Option<Vec<Value>> {
@@ -748,7 +751,13 @@ fn head_elements(kind: &str) -> Option<Vec<Value>> {
         _ => (64.0, 64.0),
     };
     let quads = if kind == "dragon" {
-        worn_dragon_quads(0.0)
+        // At rest the jaw hangs open, and the item sits a pixel below the worn head's frame
+        // (both measured on the real icon).
+        let mut quads = worn_dragon_quads(DRAGON_REST_JAW);
+        for quad in &mut quads {
+            quad.corners = quad.corners.map(|[x, y, z]| [x, y - DRAGON_ITEM_DROP, z]);
+        }
+        quads
     } else {
         worn_skull_quads(skull, kind == "player")
     };
@@ -1025,7 +1034,7 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
 /// 6.5 x 12 gui pixels with the top bar rising to the right and a one pixel nub at the bottom,
 /// the cloth shaded to 0.73 of the flag's colours).
 pub fn banner_icon(flag: &Image) -> Image {
-    const CLOTH: (usize, usize, usize, usize) = (20, 10, 26, 46);
+    const CLOTH: (usize, usize, usize, usize) = (20, 8, 26, 46);
     const BAR: [u8; 3] = [84, 66, 40];
     const SHADE: f32 = 0.73;
     let mut canvas = Canvas::new();
@@ -1047,12 +1056,12 @@ pub fn banner_icon(flag: &Image) -> Image {
         }
     }
     for x in 18..46usize {
-        let top = 12 - (x - 18) * 8 / 28;
+        let top = 10 - (x - 18) * 8 / 28;
         for y in top..top + 4 {
             canvas.over(x, y, [BAR[0], BAR[1], BAR[2], 255]);
         }
     }
-    for y in 56..62 {
+    for y in 54..60 {
         for x in 30..34 {
             canvas.over(x, y, [BAR[0], BAR[1], BAR[2], 255]);
         }
