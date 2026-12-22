@@ -3588,7 +3588,7 @@ impl Game {
         // Its sneak and jump keys too: the harness holds no mouse, so the controls are not read.
         #[cfg(feature = "dev")]
         {
-            input.sneak |= self.shot_sneak;
+            input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
         self.local.gather_pushers(&self.world, &self.player.name);
