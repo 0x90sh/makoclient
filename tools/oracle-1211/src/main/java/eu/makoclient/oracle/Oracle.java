@@ -485,7 +485,11 @@ public final class Oracle {
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
 								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
-							flying.add(riddenState(e));
+							Map<String, Object> entry = riddenState(e);
+							if (e instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow) {
+								entry.put("ground_time", groundTime(arrow));
+							}
+							flying.add(entry);
 						}
 					}
 					state.put("projectiles", flying);
@@ -3454,6 +3458,20 @@ public final class Oracle {
 	private final Set<Integer> seenParticles = new java.util.HashSet<>();
 	private static final Set<String> COMPACT_PARTICLE_FIELDS = Set.of("quadSize", "x", "y", "z", "xd", "yd", "zd",
 			"age", "alpha", "rCol", "gCol", "bCol", "onGround", "removed");
+
+	/** How long the client's own arrow has counted itself in the ground, -1 while it does not. */
+	private static int groundTime(net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow) {
+		try {
+			java.lang.reflect.Method inGround =
+					net.minecraft.world.entity.projectile.arrow.AbstractArrow.class.getDeclaredMethod("isInGround");
+			inGround.setAccessible(true);
+			Field time = net.minecraft.world.entity.projectile.arrow.AbstractArrow.class.getDeclaredField("inGroundTime");
+			time.setAccessible(true);
+			return (boolean) inGround.invoke(arrow) ? time.getInt(arrow) : -1;
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
 
 	private List<Map<String, Object>> recordParticles(Minecraft mc) {
 		List<Object> found = new ArrayList<>();
