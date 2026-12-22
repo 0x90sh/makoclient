@@ -4769,21 +4769,18 @@ mod tests {
             let mob = mobs.get(id).unwrap();
             track.push((tick, mob.position[0], mob.position[2]));
         }
-        // The recorded packet after its entity id: main hand, one bow, no components.
+        // The recorded packet after its entity id: main hand, one bow (item 894 there, the test
+        // registry's own id here), no components.
         let payload = equipment.expect("the bow is shown");
-        let tail: String = payload[payload.len() - 6..]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let bow = u8::try_from(fx.items.index("minecraft:bow").unwrap()).unwrap();
+        assert!(bow < 0x80);
+        assert_eq!(payload[payload.len() - 5..], [0, 1, bow, 0, 0]);
         let recorded = real
             .iter()
             .flat_map(|t| t["packets"].as_array().cloned().unwrap_or_default())
             .find(|p| p["type"] == "recv_set_equipment")
             .unwrap();
-        assert!(
-            recorded["wire"].as_str().unwrap().ends_with(&tail),
-            "{tail}"
-        );
+        assert!(recorded["wire"].as_str().unwrap().ends_with("0001fe060000"));
         let real_using: Vec<(i64, u8)> = real_bytes(&real, LIVING_FLAGS_INDEX)
             .into_iter()
             .filter(|(t, _)| *t <= 200)
