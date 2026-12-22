@@ -21,7 +21,7 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
-use mako_render::{BookAnim, BookQuad, Renderer, Ui, Weight, gui_book_quads, rgb, rgba};
+use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
 use mako_world_v774::inventory::max_stack_size;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
@@ -1270,7 +1270,7 @@ pub struct ContainerScreen {
     book_open: bool,
     /// The enchanting table's book: its animation and this frame's faces.
     book: BookAnim<i32>,
-    book_quads: Vec<BookQuad>,
+    book_quads: Vec<ScreenBookFace>,
     loom_list: Vec<i32>,
     loom_row: usize,
     loom_key: Option<(i32, usize, i32, i32)>,
@@ -1877,7 +1877,7 @@ impl ContainerScreen {
             .map(|slot| slot.item_id);
         let offers = (0..3).any(|row| Self::property(inventory, row) > 0);
         self.book.advance(elapsed, item, offers);
-        gui_book_quads(
+        gui_book_faces(
             BOOK_CENTER,
             BOOK_SCALE,
             &self.book.pose(),
@@ -3375,7 +3375,7 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => {
             ui.icon(x, y, CELL, CELL, slot, rgb(WHITE));
             if icon.glint {
-                ui.glint_icon(x, y, CELL, CELL, slot, crate::v774_hud::ITEM_GLINT_STRENGTH);
+                ui.glint_icon(x, y, CELL, CELL, slot);
             }
         }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
@@ -3611,7 +3611,7 @@ const BOOK_SCALE: f32 = 40.0;
 fn draw_enchant_book(
     ui: &mut Ui,
     textures: &ContainerTextures,
-    quads: &[BookQuad],
+    quads: &[ScreenBookFace],
     at: (f32, f32),
 ) {
     let Some([u, v, _, _]) = textures.sheet(Background::EnchantBook) else {

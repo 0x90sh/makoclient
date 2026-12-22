@@ -60,7 +60,7 @@ pub mod world_renderer;
 pub use atlas::checker_atlas;
 pub use blur::BlurLook;
 pub use book_anim::BookAnim;
-pub use book_model::{BookPose, BookQuad, gui_book_quads};
+pub use book_model::{BookPose, ScreenBookFace, gui_book_faces};
 pub use boxes::Boxes;
 pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};

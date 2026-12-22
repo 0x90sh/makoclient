@@ -41,6 +41,108 @@ fn book_box(uv: [f32; 2], origin: [f32; 3], size: [f32; 3]) -> SkinBox {
     }
 }
 
+/// One face of the GUI book for a renderer that only draws flat quads.
+#[derive(Debug, Clone, Copy)]
+pub struct ScreenBookFace {
+    /// Corners in GUI pixels.
+    pub pos: [[f32; 2]; 4],
+    /// The same corners in pixels of `enchanting_table_book.png`.
+    pub texels: [[f32; 2]; 4],
+    /// How bright the face is lit.
+    pub shade: f32,
+    depth: f32,
+}
+
+/// Replaces `out` with the faces of the GUI book that look at the viewer, back to front.
+///
+/// `center` is where the open book's spine stands; the closed book sits a little to its left.
+pub fn gui_book_faces(
+    center: (f32, f32),
+    scale: f32,
+    pose: &BookPose,
+    out: &mut Vec<ScreenBookFace>,
+) {
+    out.clear();
+    let light = inventory_light();
+    let open = pose.open.clamp(0.0, 1.0);
+    let base = Mat4::from_translation(Vec3::new(center.0, center.1, BOOK_DEPTH))
+        * Mat4::from_scale(Vec3::new(scale, -scale, scale))
+        * Mat4::from_translation(Vec3::new(SCREEN_CLOSED_SHIFT * (1.0 - open), 0.0, 0.0))
+        * Mat4::from_rotation_x((-LOOK_DOWN * open).to_radians())
+        * Mat4::from_rotation_y((-OPEN_TURN * open).to_radians())
+        * Mat4::from_rotation_x(std::f32::consts::PI);
+    for (b, m) in book_parts(base, pose, &SCREEN_JOINT) {
+        for face in box_faces(&b) {
+            let normal = m.transform_vector3(face.normal).normalize_or_zero();
+            if normal.z <= 0.0 {
+                continue;
+            }
+            let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
+            let [u0, v0, u1, v1] = face.uv;
+            out.push(ScreenBookFace {
+                pos: corners.map(|c| [c.x, c.y]),
+                texels: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                shade: entity_shade(light * normal),
+                depth: corners.iter().map(|c| c.z).sum::<f32>() / 4.0,
+            });
+        }
+    }
+    out.sort_unstable_by(|a, b| a.depth.total_cmp(&b.depth));
+}
+
+impl EntityMesh {
+    pub fn gui_book(&mut self, (x, y): (f32, f32), scale: f32, pose: &BookPose) {
+        let closed = 1.0 - pose.open.clamp(0.0, 1.0);
+        let gui = Mat4::from_translation(Vec3::new(x, y, BOOK_DEPTH))
+            * Mat4::from_scale(Vec3::new(scale, -scale, scale))
+            * Mat4::from_translation(OPEN_SHIFT * closed)
+            * Mat4::from_rotation_x(LOOK_DOWN.to_radians())
+            * Mat4::from_rotation_y((-closed * OPEN_TURN - OPEN_TURN).to_radians())
+            * Mat4::from_rotation_x(std::f32::consts::PI);
+        self.book_boxes(gui, pose, inventory_light());
+    }
+
+    pub fn table_book(&mut self, table: Vec3, yaw: f32, pose: &BookPose) {
+        let base = table_book_base(table, yaw, pose.time);
+        self.book_boxes(base, pose, Mat3::IDENTITY);
+    }
+
+    fn book_boxes(&mut self, base: Mat4, pose: &BookPose, light: Mat3) {
+        let origin = texture_origin(MobTexture::EnchantBook);
+        for (b, m) in &book_parts(base, pose, &ENTITY_JOINT) {
+            self.skin_box(b, *m, light, origin, [1.0; 4], [1.0, 0.0]);
+        }
+    }
+}
+
+/// Where the open book over an enchanting table is, turned by `yaw` radians to its reader.
+pub fn table_book_base(table: Vec3, yaw: f32, time: f32) -> Mat4 {
+    let bob = TABLE_BOB_LIFT + (time * TABLE_BOB_RATE).sin() * TABLE_BOB_REACH;
+    Mat4::from_translation(table + Vec3::new(0.5, TABLE_TOP + bob, 0.5))
+        * Mat4::from_rotation_y(-yaw)
+        * Mat4::from_rotation_z(TABLE_TILT.to_radians())
+}
+
+/// One face of the book: corners in blocks (top left, top right, bottom right, bottom left of
+/// its texture rectangle) and that rectangle `[u0, v0, u1, v1]` in texture pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct BookQuad {
+    pub corners: [Vec3; 4],
+    pub uv: [f32; 4],
+}
+
+/// The faces of the book placed by `base`, for a renderer with its own vertex format.
+pub fn book_quads(base: Mat4, pose: &BookPose) -> impl Iterator<Item = BookQuad> {
+    book_parts(base, pose, &WORLD_JOINT)
+        .into_iter()
+        .flat_map(|(b, m)| {
+            box_faces(&b).into_iter().map(move |face| BookQuad {
+                corners: face.corners.map(|c| m.transform_point3(c / UNIT)),
+                uv: face.uv,
+            })
+        })
+}
+
 /// How the boxes hang together: how far each cover stands from the middle (model pixels),
 /// the spine's turn and the side the left page block shifts to.
 struct Joint {
@@ -55,6 +157,13 @@ const ENTITY_JOINT: Joint = Joint {
     left_pages: -1.0,
 };
 
+/// The 1.21.11 world's books: both page blocks lie on their covers, as the real frames show
+/// them.
+const WORLD_JOINT: Joint = Joint {
+    left_pages: 1.0,
+    ..ENTITY_JOINT
+};
+
 /// Measured on the 1.21.11 enchanting screen: a closed book is as thick as its pages, with
 /// the spine across its back.
 const SCREEN_JOINT: Joint = Joint {
@@ -66,7 +175,8 @@ const SCREEN_JOINT: Joint = Joint {
 /// The seven boxes of the book (two covers, the spine, two page blocks and two loose
 /// pages), each with the transform `pose` puts it in.
 fn book_parts(base: Mat4, pose: &BookPose, joint: &Joint) -> [(SkinBox, Mat4); 7] {
-    let open = pose.open.clamp(0.0, 1.0);
+    // A lectern's book lies open wider than a table's ever does.
+    let open = pose.open.clamp(0.0, 1.2);
     let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
     let pivot = |sign: f32, angle: f32| {
         base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
@@ -114,83 +224,6 @@ fn book_parts(base: Mat4, pose: &BookPose, joint: &Joint) -> [(SkinBox, Mat4); 7
     ]
 }
 
-/// Where the GUI book stands: centred on (`x`, `y`), `scale` pixels a block.
-fn gui_base((x, y): (f32, f32), scale: f32, pose: &BookPose) -> Mat4 {
-    let closed = 1.0 - pose.open.clamp(0.0, 1.0);
-    Mat4::from_translation(Vec3::new(x, y, BOOK_DEPTH))
-        * Mat4::from_scale(Vec3::new(scale, -scale, scale))
-        * Mat4::from_translation(OPEN_SHIFT * closed)
-        * Mat4::from_rotation_x(LOOK_DOWN.to_radians())
-        * Mat4::from_rotation_y((-closed * OPEN_TURN - OPEN_TURN).to_radians())
-        * Mat4::from_rotation_x(std::f32::consts::PI)
-}
-
-/// One face of the GUI book for a renderer that only draws flat quads.
-#[derive(Debug, Clone, Copy)]
-pub struct BookQuad {
-    /// Corners in GUI pixels.
-    pub pos: [[f32; 2]; 4],
-    /// The same corners in pixels of `enchanting_table_book.png`.
-    pub texels: [[f32; 2]; 4],
-    /// How bright the face is lit.
-    pub shade: f32,
-    depth: f32,
-}
-
-/// Replaces `out` with the faces of the GUI book that look at the viewer, back to front.
-///
-/// `center` is where the open book's spine stands; the closed book sits a little to its left.
-pub fn gui_book_quads(center: (f32, f32), scale: f32, pose: &BookPose, out: &mut Vec<BookQuad>) {
-    out.clear();
-    let light = inventory_light();
-    let open = pose.open.clamp(0.0, 1.0);
-    let base = Mat4::from_translation(Vec3::new(center.0, center.1, BOOK_DEPTH))
-        * Mat4::from_scale(Vec3::new(scale, -scale, scale))
-        * Mat4::from_translation(Vec3::new(SCREEN_CLOSED_SHIFT * (1.0 - open), 0.0, 0.0))
-        * Mat4::from_rotation_x((-LOOK_DOWN * open).to_radians())
-        * Mat4::from_rotation_y((-OPEN_TURN * open).to_radians())
-        * Mat4::from_rotation_x(std::f32::consts::PI);
-    for (b, m) in book_parts(base, pose, &SCREEN_JOINT) {
-        for face in box_faces(&b) {
-            let normal = m.transform_vector3(face.normal).normalize_or_zero();
-            if normal.z <= 0.0 {
-                continue;
-            }
-            let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-            let [u0, v0, u1, v1] = face.uv;
-            out.push(BookQuad {
-                pos: corners.map(|c| [c.x, c.y]),
-                texels: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
-                shade: entity_shade(light * normal),
-                depth: corners.iter().map(|c| c.z).sum::<f32>() / 4.0,
-            });
-        }
-    }
-    out.sort_unstable_by(|a, b| a.depth.total_cmp(&b.depth));
-}
-
-impl EntityMesh {
-    pub fn gui_book(&mut self, center: (f32, f32), scale: f32, pose: &BookPose) {
-        let base = gui_base(center, scale, pose);
-        self.book_boxes(base, pose, inventory_light());
-    }
-
-    pub fn table_book(&mut self, table: Vec3, yaw: f32, pose: &BookPose) {
-        let bob = TABLE_BOB_LIFT + (pose.time * TABLE_BOB_RATE).sin() * TABLE_BOB_REACH;
-        let base = Mat4::from_translation(table + Vec3::new(0.5, TABLE_TOP + bob, 0.5))
-            * Mat4::from_rotation_y(-yaw)
-            * Mat4::from_rotation_z(TABLE_TILT.to_radians());
-        self.book_boxes(base, pose, Mat3::IDENTITY);
-    }
-
-    fn book_boxes(&mut self, base: Mat4, pose: &BookPose, light: Mat3) {
-        let origin = texture_origin(MobTexture::EnchantBook);
-        for (b, m) in &book_parts(base, pose, &ENTITY_JOINT) {
-            self.skin_box(b, *m, light, origin, [1.0; 4], [1.0, 0.0]);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,7 +268,7 @@ mod tests {
     fn the_screen_book_covers_what_the_real_frames_show() {
         let bounds = |open: f32| {
             let mut quads = Vec::new();
-            gui_book_quads((32.0, 30.0), 40.0, &pose(open), &mut quads);
+            gui_book_faces((32.0, 30.0), 40.0, &pose(open), &mut quads);
             let points: Vec<[f32; 2]> = quads.iter().flat_map(|quad| quad.pos).collect();
             let edge = |axis: usize, pick: fn(f32, f32) -> f32| {
                 points.iter().map(|p| p[axis]).reduce(pick).unwrap()
