@@ -637,7 +637,7 @@ mod tests {
     #[test]
     fn a_mob_that_is_already_dead_disappears() {
         const SHEEP: u8 = 91;
-        const HEALTH: usize = 6;
+        const HEALTH: u8 = 6;
         let at = FixedPos { x: 0, y: 0, z: 0 };
         let mob = |kind| Entity::new(EntityKind::Mob { kind }, at, 0, 0);
         let mut entities = Entities::default();
