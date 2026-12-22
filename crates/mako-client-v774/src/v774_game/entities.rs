@@ -4,6 +4,7 @@
 
 mod armour;
 mod dropped;
+mod end_crystal;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
@@ -46,6 +47,8 @@ use crate::skins::cache_dir;
 pub use armour::armour_textures;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
 use hanging::{Hanging, Kind};
+
+pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 use mako_physics_v774::{CollisionWorld, baby_metadata};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item, thrown_matrix};
 
@@ -56,12 +59,22 @@ const CULL_ABOVE: f32 = 3.0;
 const DISTANCE_MARGIN: f32 = 16.0;
 const MAX_LOADED_SKINS: usize = 256;
 const MAX_PARSED_SKINS: usize = 1024;
+/// How far the leather overlay and the trim stand off their armour, in model pixels. A piece's
+/// boxes overlap in one plane (the leggings' waist and legs), where rounding decides between them;
+/// without this a leg's plain armour covers the trim of the waist (real frames, run 51050061287).
+/// The glint is laid on each layer, since it covers only the depth it is drawn at.
+const ARMOUR_OVERLAY_GROW: f32 = 0.01;
+const ARMOUR_TRIM_GROW: f32 = 0.02;
+
 /// Half the size of the box that culls a projectile: a trident's pole reaches
 /// 1.7 blocks behind its position.
 const PROJECTILE_CULL: f32 = 2.0;
 /// Half the size of the box that culls a painting, frame or orb: a 4 x 4
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
+const END_CRYSTAL: &str = "minecraft:end_crystal";
+/// Margin of the box that culls a crystal, its plate and the top of its beam.
+const CRYSTAL_CULL: f32 = 3.0;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
@@ -1234,6 +1247,8 @@ pub struct OwnView<'a> {
     pub left_handed: bool,
     /// The displayed skin parts of the options, as the client information packet sends them.
     pub skin_parts: u8,
+    /// The hand an item is in use in (`true`: the off hand).
+    pub using: Option<bool>,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1273,6 +1288,7 @@ pub struct EntitiesV774Client {
     dropped: DroppedItems,
     projectiles: Projectiles,
     hanging: Hanging,
+    crystals: end_crystal::Crystals,
     trims: trims::Trims,
     frame_maps: Vec<FrameMap>,
     /// The maps whose data has arrived: a frame holds a map's picture only for these (without
@@ -1302,6 +1318,10 @@ impl Default for LightingState {
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
+/// Bit 1: an item is in use; bit 2: in the off hand.
+const LIVING_FLAGS: u8 = 8;
+/// How far an eye is from the middle of the head: two of its pixels.
+const EYE_ASIDE: f32 = 2.0 / 16.0;
 
 /// The part matrices of the last model drawn, to hang held items on its arms.
 struct PartMats([Mat4; MAX_PARTS]);
@@ -1336,6 +1356,62 @@ fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]
 }
 
 impl EntitiesV774Client {
+    fn draw_crystal(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::entities::Entity,
+        frustum: &Frustum,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let Some(pose) = self.motions.sample(entity.id) else {
+            return;
+        };
+        if entity.is_invisible() {
+            return;
+        }
+        let camera = scene.camera;
+        let origin = camera.render_origin().as_dvec3();
+        let absolute = DVec3::from_array(pose.position);
+        let position = (absolute - origin).as_vec3();
+        // The beam reaches far past the crystal: what is culled is the box around both.
+        let far =
+            end_crystal::beam_target(entity).map_or(position, |block| (block - origin).as_vec3());
+        let reach = Vec3::splat(CRYSTAL_CULL);
+        if position.distance_squared(camera.eye_offset()) > max_distance * max_distance
+            || !frustum.intersects_aabb(position.min(far) - reach, position.max(far) + reach)
+        {
+            return;
+        }
+        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let age = mako_render::v774::crystal_age(pose.age);
+        self.crystals.draw(
+            entity,
+            position,
+            origin,
+            camera.eye_offset(),
+            age,
+            brightness,
+            mesh,
+        );
+        // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
+        // and far; `-shots-crystal` 13 and 14 show the same with the plate).
+        if end_crystal::beam_target(entity).is_none() {
+            let shadow = Shadow {
+                feet: absolute,
+                radius: shadow_radius(END_CRYSTAL, false, 0),
+                strength: 1.0,
+            };
+            push_shadow(
+                shadow,
+                camera,
+                scene.water.as_ref(),
+                &mut self.shadow_boxes,
+                mesh,
+            );
+        }
+    }
+
     /// Whether the fire frames are in the sheet, so burning entities can show flames.
     pub fn set_flames(&mut self, available: bool) {
         self.flames = available;
@@ -1432,6 +1508,10 @@ impl EntitiesV774Client {
             META_PLAYER_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
+        let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1));
+        entity
+            .metadata
+            .insert(LIVING_FLAGS, EntityDataValue::Byte(using as i8));
         entity.metadata.insert(
             AVATAR_MAIN_HAND,
             EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
@@ -1680,21 +1760,24 @@ impl EntitiesV774Client {
             if crate::v774_hud::glints(stack, &world.registries) {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
-            // The overlay and the trim lie exactly on the armour: drawn later they win, and the
-            // glint, which tests for equal depth, covers them too.
-            if let Some(overlay) = worn.overlay {
-                mesh.push(
-                    &self.armour_quads,
-                    false,
-                    overlay,
-                    ARMOUR_TEX_SIZE,
-                    1.0,
-                    false,
-                );
-            }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
-            if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+            let layers = [
+                (worn.overlay, ARMOUR_OVERLAY_GROW),
+                (
+                    trim.and_then(|look| self.trims.cell(look)),
+                    ARMOUR_TRIM_GROW,
+                ),
+            ];
+            for (cell, grow) in layers {
+                let Some(cell) = cell else {
+                    continue;
+                };
+                model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                place(&mut self.armour_quads);
                 mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
+                if crate::v774_hud::glints(stack, &world.registries) {
+                    mesh.push_armour_glint(&self.armour_quads, glint_slot());
+                }
             }
         }
         for (item, (part, left)) in items
@@ -1749,7 +1832,7 @@ impl EntitiesV774Client {
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item) {
-                self.dropped.draw_worn(item, matrix, brightness, mesh);
+                self.dropped.draw_worn(item, matrix, 0.0, brightness, mesh);
             }
             return;
         };
@@ -1834,7 +1917,7 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
+    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
         let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
@@ -2033,6 +2116,10 @@ impl EntitiesV774Client {
                 if kind != display::Kind::Text {
                     self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
                 }
+                continue;
+            }
+            if name == END_CRYSTAL {
+                self.draw_crystal(scene, entity, &frustum, max_distance, mesh);
                 continue;
             }
             if let Some(kind) = hanging::kind_of(name) {
@@ -2564,13 +2651,33 @@ impl EntitiesV774Client {
                 Some(EntityDataValue::HumanoidArm(0))
             );
         let [main_item, off_item] = hands.map(|item| item.is_some());
+        // The arms that hold a spyglass to the eye, in model order: right, left.
+        let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
+            Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {
+                let offhand = flags & 2 != 0;
+                let held =
+                    hands[usize::from(offhand)].is_some_and(|name| name.ends_with("spyglass"));
+                let left = offhand != left_main;
+                [held && !left, held && left]
+            }
+            _ => [false; 2],
+        };
         // Bit 2 of a mob's flags: it is attacking. A player's byte 15 means something else.
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
         let aggressive = name != "minecraft:player"
             && !crossbow_piglin
             && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
+        let lying = matches!(
+            entity.metadata.get(&6),
+            Some(EntityDataValue::Pose(id)) if *id == mako_physics_v774::Pose::Sleeping.id()
+        )
+        .then(|| scene.water.as_ref())
+        .flatten()
+        .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let mob_pose = MobPose {
+            lying,
+            spyglass,
             aggressive,
             bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
             // The arms in model order: right, left.
@@ -2817,12 +2924,19 @@ impl EntitiesV774Client {
             if crate::v774_hud::glints(stack, &world.registries) {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
-            if let Some(overlay) = worn.overlay {
-                let quads = &self.armour_quads;
-                mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
-            }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
-            if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+            let layers = [
+                (worn.overlay, ARMOUR_OVERLAY_GROW),
+                (
+                    trim.and_then(|look| self.trims.cell(look)),
+                    ARMOUR_TRIM_GROW,
+                ),
+            ];
+            for (cell, grow) in layers {
+                let Some(cell) = cell else {
+                    continue;
+                };
+                model.armour_quads(&self.part_mats.0, piece, grow, &mut self.armour_quads);
                 mesh.push(
                     &self.armour_quads,
                     false,
@@ -2831,6 +2945,9 @@ impl EntitiesV774Client {
                     brightness,
                     false,
                 );
+                if crate::v774_hud::glints(stack, &world.registries) {
+                    mesh.push_armour_glint(&self.armour_quads, glint_slot());
+                }
             }
         }
         if let Some(part) = model.part_index("head") {
@@ -2855,6 +2972,16 @@ impl EntitiesV774Client {
             (hands[0], MAIN_HAND, left_main),
             (hands[1], OFF_HAND, !left_main),
         ] {
+            // A spyglass in use leaves the fist and sits at the eye on that side.
+            if spyglass[usize::from(left)]
+                && let (Some(item), Some(head)) = (item, model.part_index("head"))
+            {
+                let aside = if left { EYE_ASIDE } else { -EYE_ASIDE };
+                let matrix = self.part_mats.0[head];
+                self.dropped
+                    .draw_worn(item, matrix, aside, brightness, mesh);
+                continue;
+            }
             let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
                 let matrix = self.part_mats.0[part];
@@ -2976,6 +3103,7 @@ mod tests {
             burning: false,
             invisible: false,
             left_handed: false,
+            using: None,
             skin_parts: 0x7e,
             equipment: [&empty; 6],
         }));
@@ -3005,6 +3133,7 @@ mod tests {
             ),
             (offhand_item_slot(), 1),
             (trims::trim_start(), trims::TRIM_SLOTS as u16),
+            (end_crystal::crystal_slot(), 2),
         ];
         for (i, &(start, len)) in blocks.iter().enumerate() {
             for &(other, other_len) in &blocks[i + 1..] {

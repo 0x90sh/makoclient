@@ -1093,6 +1093,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
         | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
+        later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
             mako_mods::BUILTIN
                 .iter()
@@ -1197,11 +1198,6 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     if matches!(name, "mods-mixed" | "mods-sakura") {
         config.set_favorite(mako_mods::KEYSTROKES, true);
         config.set_favorite(mako_mods::FPS, true);
-    }
-    if name == "mods-menu-icons" {
-        for (id, _) in crate::mod_menu::PIXEL_ICONS {
-            config.set_favorite(id, true);
-        }
     }
     for info in mako_mods::BUILTIN {
         let wanted = if name == "mods-mixed" {
@@ -2212,10 +2208,13 @@ fn cape_scene(renderer: &mut Renderer, textured: bool) -> Result<()> {
 
 const HATS_DIR: &str = "brand/cosmetics/hats";
 const HATS_PER_SHOT: usize = 3;
+const DIAMOND_MATERIAL: u8 = 3;
+const DIAMOND_HELMET_SLOT: usize = 3;
 
 struct HatShot {
     side: bool,
     group: usize,
+    helmet: bool,
 }
 
 fn snapshot_hats() -> Result<()> {
@@ -2279,14 +2278,23 @@ fn snapshot_hats() -> Result<()> {
 }
 
 fn hat_shot(name: Option<&str>) -> Option<HatShot> {
-    let (view, group) = name?.strip_prefix("hats-")?.split_once('-')?;
+    let rest = name?.strip_prefix("hats-")?;
+    let (helmet, rest) = match rest.strip_prefix("helmet-") {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    let (view, group) = rest.split_once('-')?;
     let side = match view {
         "front" => false,
         "side" => true,
         _ => return None,
     };
     let group = usize::from(group.bytes().next()?.checked_sub(b'a')?);
-    Some(HatShot { side, group })
+    Some(HatShot {
+        side,
+        group,
+        helmet,
+    })
 }
 
 fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result<()> {
@@ -2330,6 +2338,7 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             model: Arc::new(model),
             texture,
             over_armour: item["over_armour"].as_bool().unwrap_or(false),
+            replaces_helmet: true,
         });
     }
     let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
@@ -2339,13 +2348,15 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
     for (index, item) in worn.into_iter().enumerate() {
         let at = Vec3::new(x + (index as f32 - 1.0) * 1.1, y, z + 2.6);
         mesh.wear(item);
-        mesh.player(&snapshot_player(
-            at,
-            yaw,
-            SkinModel::Classic,
-            (None, None),
-            textured,
-        ));
+        let mut player = snapshot_player(at, yaw, SkinModel::Classic, (None, None), textured);
+        if shot.helmet {
+            player.armour[DIAMOND_HELMET_SLOT] = Some(mako_render::Armour {
+                material: DIAMOND_MATERIAL,
+                dye: None,
+                enchanted: false,
+            });
+        }
+        mesh.player(&player);
     }
     Ok(())
 }
@@ -4392,6 +4403,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 }
             }
             Some("mods-profiles") => menu.show_profile_code_copied(mods),
+            Some(later) if later.starts_with("mods-menu-icons-") => {
+                if let Some(page) = later.rsplit('-').next().and_then(|n| n.parse().ok()) {
+                    menu.scroll_mods_page(page);
+                }
+            }
             Some("store-side") => menu.open_store_view(crate::mod_menu::StoreView::Detail(0)),
             Some("store-coins") => menu.scroll_store_to_end(),
             Some("store-explore") => menu.open_store_view(crate::mod_menu::StoreView::Explore),
