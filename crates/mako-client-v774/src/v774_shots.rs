@@ -283,6 +283,11 @@ pub struct Frame {
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
+    /// The button and shift key of this frame's `clicks` and `panel_clicks`.
+    pub click_right: bool,
+    pub click_shift: bool,
+    /// The oracle's `ui.close` on the inventory screen.
+    pub close_inventory: bool,
     /// Clicks on an open container window, in GUI pixels of the whole screen.
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
@@ -411,6 +416,8 @@ struct Timed {
     drag: Option<Option<(f32, f32)>>,
     /// The click above is a right click.
     click_right: bool,
+    click_shift: bool,
+    close: bool,
     /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
     /// pixels (screens without a panel: advancements, books).
     centered: bool,
@@ -1016,6 +1023,8 @@ impl Shots {
                 _ => None,
             };
             let click_right = event["ui"]["button"].as_i64() == Some(1);
+            let click_shift = event["ui"]["shift"].as_bool() == Some(true);
+            let close = event["ui"]["close"].as_str() == Some("escape");
             let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -1129,6 +1138,7 @@ impl Shots {
                 || hover.is_some()
                 || key.is_some()
                 || scroll.is_some()
+                || close
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
@@ -1140,6 +1150,8 @@ impl Shots {
                     click,
                     drag,
                     click_right,
+                    click_shift,
+                    close,
                     hover,
                     key,
                     scroll,
@@ -1618,7 +1630,10 @@ impl Shots {
             frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            frame.close_inventory |= self.events[self.next_event - 1].close;
             if let Some(click) = self.events[self.next_event - 1].click {
+                frame.click_right = self.events[self.next_event - 1].click_right;
+                frame.click_shift = self.events[self.next_event - 1].click_shift;
                 if self.window_opened {
                     // A 176x166 window, centred in the 427x240 GUI with integer halves; an open
                     // furnace book pushes it 77 to the right.

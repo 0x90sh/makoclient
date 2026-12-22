@@ -1006,7 +1006,7 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
     .into_iter()
     .flatten()
     {
-        for (index, pixel) in layer.rgba.chunks_exact(4).enumerate() {
+        for (index, pixel) in layer.rgba.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (index % layer.width as usize, index / layer.width as usize);
             canvas.over(x, y, [pixel[0], pixel[1], pixel[2], pixel[3]]);
         }

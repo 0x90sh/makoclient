@@ -7241,9 +7241,9 @@ impl Game {
             if self.inventory_open {
                 if let Some(creative) = self.creative.as_mut().filter(|c| c.typing()) {
                     creative.key(code, text.as_deref(), mods);
-                } else if !self.recipe_book.key(code, text.as_deref(), mods)
-                    && self.containers.is_open(&self.world.inventory)
-                    && let Some(packets) = self.containers.key(
+                } else if self.recipe_book.key(code, text.as_deref(), mods) {
+                } else if self.containers.is_open(&self.world.inventory) {
+                    if let Some(packets) = self.containers.key(
                         &mut self.world.inventory,
                         &self.assets.items,
                         code,
@@ -7251,9 +7251,14 @@ impl Game {
                         input,
                         mods,
                         creative,
-                    )
-                {
-                    self.container_packets(packets);
+                    ) {
+                        self.container_packets(packets);
+                    }
+                } else if self.creative.is_none() {
+                    self.inventory_key(code);
+                } else if input.swap.is_some() {
+                    self.bundle_before_move();
+                    self.creative_key(code);
                 }
             }
             if self.server_screens.is_open() {
@@ -7276,7 +7281,15 @@ impl Game {
                 self.server_screens.scroll(notches, size);
             }
         }
-        if self.inventory_open && (frame.open_inventory || !frame.clicks.is_empty()) {
+        if frame.close_inventory {
+            self.close_inventory();
+        }
+        let click_button = if frame.click_right {
+            MouseButton::Right
+        } else {
+            MouseButton::Left
+        };
+        if self.inventory_open && frame.open_inventory {
             // Like the real client, the mouse starts in the middle of the window.
             let (width, height) = crate::v774_shots::WINDOW;
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
@@ -7287,11 +7300,14 @@ impl Game {
             let (size, _) = self.gui_geometry();
             let layout = self.recipe_book.layout(size.0);
             let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
-            self.cursor = ((left + x) * scale, (top + y) * scale);
-            self.inventory_click(MouseButton::Left);
-            self.inventory_release(MouseButton::Left);
-            let (width, height) = crate::v774_shots::WINDOW;
-            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            let pointer =
+                std::mem::replace(&mut self.cursor, ((left + x) * scale, (top + y) * scale));
+            let shift = std::mem::replace(&mut self.shift, frame.click_shift);
+            self.inventory_click(click_button);
+            self.inventory_release(click_button);
+            self.shift = shift;
+            // The oracle's clicks never move its mouse.
+            self.cursor = pointer;
         }
         for (x, y, right) in frame.container_clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
@@ -7307,10 +7323,12 @@ impl Game {
         }
         for (x, y) in frame.clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
-            self.cursor = (x * scale, y * scale);
+            let pointer = std::mem::replace(&mut self.cursor, (x * scale, y * scale));
             if self.creative.is_some() {
-                self.creative_click(MouseButton::Left, true);
-                self.creative_click(MouseButton::Left, false);
+                let shift = std::mem::replace(&mut self.shift, frame.click_shift);
+                self.creative_click(click_button, true);
+                self.creative_click(click_button, false);
+                self.shift = shift;
             } else if self.advancements.is_open() {
                 let (_, cursor) = self.gui_geometry();
                 let out = self.advancements.press(MouseButton::Left, cursor);
@@ -7341,9 +7359,7 @@ impl Game {
                 let (size, cursor) = self.gui_geometry();
                 self.death_click(cursor, size, event_loop);
             }
-            // The oracle's clicks never move its mouse, which stays in the middle.
-            let (width, height) = crate::v774_shots::WINDOW;
-            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            self.cursor = pointer;
         }
         if frame.reload {
             self.reload_packs();
