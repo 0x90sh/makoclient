@@ -1316,7 +1316,7 @@ pub struct MobPose {
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
     /// aim the bow.
     pub aggressive: bool,
-    /// The item in the right hand is a bow.
+    /// The item in the main hand is a bow.
     pub bow: bool,
     /// The main hand is the left one: a skeleton's bow aim is mirrored.
     pub left_handed: bool,

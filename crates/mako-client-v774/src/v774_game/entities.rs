@@ -2644,11 +2644,24 @@ impl EntitiesV774Client {
         } else {
             0.0
         };
-        let left_main = humanoid
-            && matches!(
-                entity.metadata.get(&AVATAR_MAIN_HAND),
-                Some(EntityDataValue::HumanoidArm(0))
-            );
+        // Bits of a mob's flags: 2 it is left-handed, 4 it is attacking. The byte 15 of a player
+        // or an armour stand means something else.
+        let mob_flags = match entity.metadata.get(&15) {
+            Some(EntityDataValue::Byte(flags))
+                if !matches!(name, "minecraft:player" | "minecraft:armor_stand") =>
+            {
+                *flags
+            }
+            _ => 0,
+        };
+        let left_handed = mob_flags & 0x02 != 0;
+        // A left-handed piglin's arms are not recorded, so it keeps the right-handed poses and hand.
+        let left_main = (left_handed && name != "minecraft:piglin")
+            || humanoid
+                && matches!(
+                    entity.metadata.get(&AVATAR_MAIN_HAND),
+                    Some(EntityDataValue::HumanoidArm(0))
+                );
         let [main_item, off_item] = hands.map(|item| item.is_some());
         // The arms that hold a spyglass to the eye, in model order: right, left.
         let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
@@ -2661,14 +2674,8 @@ impl EntitiesV774Client {
             }
             _ => [false; 2],
         };
-        // Bits of a mob's flags: 2 it is left-handed, 4 it is attacking. A player's byte 15
-        // means something else.
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
-        let mob_flags = match entity.metadata.get(&15) {
-            Some(EntityDataValue::Byte(flags)) if name != "minecraft:player" => *flags,
-            _ => 0,
-        };
         let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0;
         let piglin_arms = if name != "minecraft:piglin" {
             PiglinArms::Free
@@ -2710,8 +2717,8 @@ impl EntitiesV774Client {
             lying,
             spyglass,
             aggressive,
-            bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
-            left_handed: mob_flags & 0x02 != 0,
+            bow: hands[0].is_some_and(|item| item == "minecraft:bow"),
+            left_handed,
             piglin_arms,
             // The arms in model order: right, left.
             holding: if left_main {
@@ -2850,8 +2857,8 @@ impl EntitiesV774Client {
                     cell,
                     size,
                     brightness,
-                    // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4` and
-                    // `flash5`, a black cape stays black).
+                    // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4`, a
+                    // black cape stays black).
                     false,
                     [1.0; 3],
                     alpha,
