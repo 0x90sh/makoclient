@@ -5765,6 +5765,10 @@ impl Game {
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
                 self.containers.set_book_open(self.recipe_book.is_open());
             }
+            self.containers.advance_book(
+                &self.world.inventory,
+                std::time::Duration::from_secs_f32(dt.clamp(0.0, 1.0)),
+            );
             if container {
                 if self.containers.is_smithing() {
                     refresh_smithing_stand(
