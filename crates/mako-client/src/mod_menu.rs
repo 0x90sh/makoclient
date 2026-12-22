@@ -8968,16 +8968,18 @@ mod tests {
         let mut menu = ModMenu::new();
         menu.open(Page::Locker);
         let capes = menu.locker_yaw;
+        // The stage turns slowly by itself between two frames.
+        let near = |yaw: f32, wanted: f32| (yaw - wanted).abs() < 1.0;
         draw(&mut menu, &mods, &fixture);
         click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
-        assert_eq!(menu.locker_yaw, capes - 180.0);
+        assert!(near(menu.locker_yaw, capes - 180.0), "{}", menu.locker_yaw);
         menu.locker_yaw += 40.0;
         draw(&mut menu, &mods, &fixture);
         click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
-        assert_eq!(menu.locker_yaw, capes - 140.0);
+        assert!(near(menu.locker_yaw, capes - 140.0), "{}", menu.locker_yaw);
         draw(&mut menu, &mods, &fixture);
         click(&mut menu, &mut mods, &fixture, Hit::LockerTab(0));
-        assert_eq!(menu.locker_yaw, capes);
+        assert!(near(menu.locker_yaw, capes), "{}", menu.locker_yaw);
     }
 
     #[test]
