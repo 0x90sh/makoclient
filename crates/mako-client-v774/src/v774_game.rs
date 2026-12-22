@@ -736,7 +736,6 @@ pub struct Game {
     hud_hidden: bool,
     /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
     vignette: f32,
-    fov_scale: f32,
     screenshot_pending: bool,
     day: DayClock,
     flat_world: bool,
@@ -1023,7 +1022,6 @@ impl Game {
             ultrawarm: false,
             hud_hidden: false,
             vignette: 1.0,
-            fov_scale: 1.0,
             screenshot_pending: false,
             day: DayClock::default(),
             flat_world: false,
@@ -3562,7 +3560,8 @@ impl Game {
                 }
             }
         }
-        self.fov_scale = self.local.fov_scale();
+        let effects = self.options.modern.get(Setting::FovEffectScale);
+        self.local.set_fov_effects(effects);
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
@@ -4971,13 +4970,11 @@ impl Game {
             if let Some(consent) = &self.consent {
                 consent.draw(ui, cursor);
             }
-            let effects = self.options.modern.get(Setting::FovEffectScale);
-            let scale = 1.0 + (self.fov_scale - 1.0) * effects;
             let zoom = &mut self.mod_hud.mods.zoom;
             if zoom.is_held() && !zoom_playing {
                 zoom.cancel();
             }
-            let fov = (self.options.fov * scale).to_radians();
+            let fov = (self.options.fov * self.local.fov_scale()).to_radians();
             self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
