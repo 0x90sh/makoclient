@@ -310,6 +310,7 @@ pub struct WorldRenderer {
     night_vision: f32,
     fullbright: f32,
     end_light: bool,
+    nether_faces: bool,
     atlas_texture: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     animator: Option<Animator>,
@@ -801,6 +802,7 @@ impl WorldRenderer {
             night_vision: 0.0,
             fullbright: 0.0,
             end_light: false,
+            nether_faces: false,
             atlas_texture,
             atlas_view,
             animator: None,
@@ -842,7 +844,11 @@ impl WorldRenderer {
 
     pub fn light_extra(&self) -> [f32; 4] {
         [
-            f32::from(u8::from(self.end_light)),
+            if self.nether_faces {
+                -1.0
+            } else {
+                f32::from(u8::from(self.end_light))
+            },
             self.brightening(),
             self.torch_flicker,
             self.sky_rg,
@@ -1067,6 +1073,10 @@ impl WorldRenderer {
 
     pub fn set_torch_flicker(&mut self, flicker: f32) {
         self.torch_flicker = flicker;
+    }
+
+    pub fn set_nether_faces(&mut self, nether: bool) {
+        self.nether_faces = nether;
     }
 
     pub fn set_end_light(&mut self, end: bool) {

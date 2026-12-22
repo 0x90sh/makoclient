@@ -136,11 +136,12 @@ static MINECART_PARTS: [PPart; 5] = [
 // net: entity/chest/normal.png (64 x 64): the lid 56 x 19 at (0, 0) with the latch (6 x 5) in its
 // corner, the body 56 x 24 at (0, 19). The chest is placed in the block space the cart carries.
 const CHEST_TEXTURE: &str = "assets/minecraft/textures/entity/chest/normal.png";
-// The chest is an entity-style model, built upside down and turned over about the z axis
-// (`pose_vehicle`): the front then carries the latch, and the net's second square is the top.
-const CART_CHEST_BODY: [Cube; 1] = [c([0.0, 19.0], [1.0, -10.0, 1.0], [14.0, 10.0, 14.0])];
-const CART_CHEST_LID: [Cube; 1] = [c([0.0, 0.0], [1.0, -14.0, 1.0], [14.0, 5.0, 14.0])];
-const CART_CHEST_LOCK: [Cube; 1] = [c([0.0, 0.0], [7.0, -11.0, 15.0], [2.0, 4.0, 1.0])];
+// The chest stands as a block chest facing south (`pose_vehicle` turns it upright), but its
+// faces are the entity model's: the net's first square is underneath, the second on top, the
+// side strips run bottom to top and the last square is the front, with the latch.
+const CART_CHEST_BODY: [Cube; 1] = [c([0.0, 19.0], [1.0, 0.0, 1.0], [14.0, 10.0, 14.0])];
+const CART_CHEST_LID: [Cube; 1] = [c([0.0, 0.0], [1.0, 9.0, 1.0], [14.0, 5.0, 14.0])];
+const CART_CHEST_LOCK: [Cube; 1] = [c([0.0, 0.0], [7.0, 7.0, 15.0], [2.0, 4.0, 1.0])];
 
 static CHEST_MINECART_PARTS: [PPart; 8] = [
     pp("floor", &CART_FLOOR, [0.0, 4.0, 0.0]).rot(HALF_PI, 0.0, 0.0),
@@ -285,6 +286,25 @@ fn paddle_angles(time: f32, left: bool) -> [f32; 3] {
     [x, if left { y } else { PI - y }, PI / 16.0]
 }
 
+/// The opening of a boat's hull at the height of its rim, for a model posed by [`pose_vehicle`]:
+/// water behind it must not show inside the boat. Rafts and minecarts have no hull.
+pub fn hull_opening(model: &PModel, mats: &[Mat4; MAX_PARTS]) -> Option<[Vec3; 4]> {
+    if !matches!(model.name, "vehicle:boat" | "vehicle:chest_boat") {
+        return None;
+    }
+    let [x, y, z] = BOAT_BOTTOM[0].origin;
+    let [width, length, _] = BOAT_BOTTOM[0].size;
+    // In the bottom plate's frame: the walls end this far above the plate's underside.
+    let rim = z + BOAT_BOTTOM[0].size[2] + BOAT_RIGHT[0].size[1];
+    let at = |x: f32, y: f32| mats[0].transform_point3(Vec3::new(x, y, rim) / 16.0);
+    Some([
+        at(x, y),
+        at(x + width, y),
+        at(x + width, y + length),
+        at(x, y + length),
+    ])
+}
+
 /// The part matrices of `model` at `pose` (entity-relative like the quads of [`PModel::emit`]).
 pub fn pose_vehicle(model: &PModel, pose: &VehiclePose, mats: &mut [Mat4; MAX_PARTS]) {
     let cart = model.name.ends_with("minecart");
@@ -302,11 +322,11 @@ pub fn pose_vehicle(model: &PModel, pose: &VehiclePose, mats: &mut [Mat4; MAX_PA
         * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
     for (i, part) in model.parts.iter().enumerate().take(MAX_PARTS) {
         if part.mask & SADDLE != 0 && cart {
-            // Turned over, latch towards the cart's west side as in the real client
-            // (`1.21.11-shots-crystal/60_chest_minecart`).
+            // Upright in the block space, latch towards the cart's west side as in the real
+            // client (`1.21.11-shots-crystal/60_chest_minecart`).
             mats[i] = content
-                * Mat4::from_translation(Vec3::ONE)
-                * Mat4::from_scale(Vec3::new(-1.0, 1.0, -1.0));
+                * Mat4::from_translation(Vec3::new(0.0, 1.0, 1.0))
+                * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
             continue;
         }
         let mut joint = Joint {
@@ -350,14 +370,35 @@ mod tests {
                 .unwrap();
             mats[i].transform_point3(p / 16.0)
         };
-        let lock = at("chest_lock", Vec3::new(8.0, -9.0, 15.5));
-        let body = at("chest_body", Vec3::new(8.0, -5.0, 8.0));
+        let lock = at("chest_lock", Vec3::new(8.0, 9.0, 15.5));
+        let body = at("chest_body", Vec3::new(8.0, 5.0, 8.0));
         assert!(lock.x < body.x - 0.2, "west is -x: {lock} {body}");
         assert!((lock.z - body.z).abs() < 0.01, "{lock} {body}");
-        // The lid's y1 face (the second square of its net) points up.
-        let top = at("chest_lid", Vec3::new(8.0, -9.0, 8.0));
-        let underside = at("chest_lid", Vec3::new(8.0, -14.0, 8.0));
-        assert!(underside.y > top.y, "{top} {underside}");
+        // The lid's y1 face, which takes the second square of the net, is its top.
+        let top = at("chest_lid", Vec3::new(8.0, 14.0, 8.0));
+        let underside = at("chest_lid", Vec3::new(8.0, 9.0, 8.0));
+        assert!(top.y > underside.y, "{top} {underside}");
+    }
+
+    #[test]
+    fn the_hull_opening_lies_between_the_walls_at_their_top() {
+        let pose = VehiclePose::default();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        for name in ["minecraft:oak_boat", "minecraft:oak_chest_boat"] {
+            let (model, _) = vehicle_model(name).unwrap();
+            pose_vehicle(model, &pose, &mut mats);
+            let corners = hull_opening(model, &mats).unwrap();
+            for corner in corners {
+                assert!((corner.y - 9.0 / 16.0).abs() < 1e-5, "{corner}");
+                assert!((corner.x.abs() - 0.5).abs() < 1e-5, "{corner}");
+                assert!((corner.z.abs() - 0.875).abs() < 1e-5, "{corner}");
+            }
+        }
+        for name in ["minecraft:bamboo_raft", "minecraft:minecart"] {
+            let (model, _) = vehicle_model(name).unwrap();
+            pose_vehicle(model, &pose, &mut mats);
+            assert!(hull_opening(model, &mats).is_none(), "{name}");
+        }
     }
 
     #[test]

@@ -6,8 +6,8 @@ pub struct BlurLook {
     pub radius: f32,
     pub saturation: f32,
     pub brightness: f32,
-    /// A 13 tap Gaussian with one tap per `sigma / 2` pixels instead of the five tap kernel
-    /// of the older looks, which streaks sharp detail (the HUD under the 1.21.11 menus).
+    /// A Gaussian with a tap every two screen pixels instead of the five tap kernel of the
+    /// older looks, which streaks sharp detail (the HUD under the 1.21.11 menus).
     pub smooth: bool,
 }
 
@@ -37,8 +37,17 @@ impl BlurLook {
         brightness: 1.0,
         smooth: true,
     };
-    pub const MAX_RADIUS: f32 = 4.0;
+    /// Twice [`Self::MENU`]'s, for Menu Background Blurriness 10.
+    pub const MAX_RADIUS: f32 = 8.0;
     pub const MAX_SATURATION: f32 = 2.0;
+
+    /// The menu background at this Menu Background Blurriness (0 to 10); none at 0.
+    pub fn menu(blurriness: i32) -> Option<Self> {
+        (blurriness > 0).then(|| Self {
+            radius: Self::MENU.radius * blurriness.min(10) as f32 / 5.0,
+            ..Self::MENU
+        })
+    }
 
     pub fn clamped(self) -> Self {
         let clamp = |value: f32, fallback: f32, max: f32| {
@@ -308,6 +317,14 @@ impl BackgroundBlur {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_blur_follows_the_blurriness() {
+        assert_eq!(BlurLook::menu(0), None);
+        assert_eq!(BlurLook::menu(5), Some(BlurLook::MENU));
+        let most = BlurLook::menu(10).map(BlurLook::clamped);
+        assert_eq!(most.map(|look| look.radius), Some(8.0));
+    }
 
     #[test]
     fn the_default_look_is_the_existing_menu_blur() {

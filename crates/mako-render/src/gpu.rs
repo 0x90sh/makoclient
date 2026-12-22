@@ -9,7 +9,7 @@ use mako_assets::{BlockAtlas, Image};
 use crate::blur::{BackgroundBlur, BlurLook, BlurPipelines};
 use crate::boxes::{BoxRenderer, Boxes};
 use crate::camera::{Camera, world_far};
-use crate::clouds::{CloudRenderer, CloudSettings, Weather};
+use crate::clouds::{CloudLayer, CloudRenderer, CloudSettings, Weather};
 use crate::crack::{Crack, CrackRenderer, FaceCrack};
 use crate::daylight::{
     Dimension, Environment, FogUniform, SkyState, VANILLA_HURT_FLASH, WeatherView, celestial_angle,
@@ -1461,6 +1461,8 @@ impl Renderer {
     pub fn set_sky_state(&mut self, state: SkyState) {
         self.sky_state = state;
         self.world.set_end_light(state.dimension == Dimension::End);
+        self.world
+            .set_nether_faces(state.modern_water_fog && state.dimension == Dimension::Nether);
         self.world.set_night_vision(state.night_vision);
         Self::apply_sun(
             &mut self.world,
@@ -1535,6 +1537,21 @@ impl Renderer {
             .set_freeze_texture(&self.device, &self.queue, image);
     }
 
+    pub fn set_camera_overlay_texture(&mut self, image: Option<(&Image, bool)>) {
+        self.screen_overlay
+            .set_camera_overlay(&self.device, &self.queue, image);
+    }
+
+    pub fn set_spyglass_texture(&mut self, image: &Image) {
+        self.screen_overlay
+            .set_spyglass_texture(&self.device, &self.queue, image);
+    }
+
+    pub fn set_nausea_texture(&mut self, image: &Image) {
+        self.screen_overlay
+            .set_nausea_texture(&self.device, &self.queue, image);
+    }
+
     pub fn set_screen_overlay(&mut self, view: OverlayView) {
         self.screen_overlay.set_view(view);
     }
@@ -1545,6 +1562,10 @@ impl Renderer {
 
     pub fn set_cloud_texture(&mut self, image: &Image) -> bool {
         self.clouds.set_mask(image)
+    }
+
+    pub fn set_cloud_layer(&mut self, layer: Option<CloudLayer>) {
+        self.clouds.set_layer(layer);
     }
 
     pub fn set_cloud_settings(&mut self, settings: CloudSettings) {
@@ -2434,6 +2455,7 @@ impl Renderer {
             }
             self.outline.draw(&mut pass);
             timer.mark(&mut pass, Section::BlockEntities);
+            self.entities_v774_renderer.draw_water_masks(&mut pass);
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
             self.weather_renderer.draw(&mut pass);

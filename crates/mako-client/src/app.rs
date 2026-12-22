@@ -16,7 +16,7 @@ use mako_integrated_server::{
 use mako_inventory::{Key, creative::KeyPress, items::armor_points};
 use mako_physics::{
     Aabb, ClickAction, ClickEnv, ClickInput, Clicker, Pick, adventure_outline, eye_medium,
-    outline_box, pick,
+    outline_box, pick, trace_any_block_point,
 };
 use mako_protocol::client::ClientSettingsConfig;
 use mako_protocol::codec::Position;
@@ -134,7 +134,7 @@ use crate::text_field;
 use crate::tile_view::TileView;
 use crate::ui_style::ChatStyle;
 use crate::v774_mod_menu::MenuInput;
-use crate::view::{Perspective, SelfModel, blocks_camera, render_camera};
+use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
 use crate::waypoints::{MarkerStyle, WaypointAction, WaypointMenu};
@@ -336,6 +336,7 @@ pub struct App {
     click_actions: Vec<ClickAction>,
     pick_boxes: Vec<Aabb>,
     outline_boxes: Vec<Aabb>,
+    camera_scratch: Vec<Aabb>,
     cracks: Vec<Crack>,
     ambient: Ambient,
     ambient_sounds: Vec<AmbientSound>,
@@ -1503,6 +1504,7 @@ impl App {
             frame_stats.is_some() || game_options.perf_record || perf_env,
         );
         let early_gpu = options.backends.first().copied().and_then(EarlyGpu::start);
+        crate::model_cosmetics::set_hats_replace_helmets(game_options.hat_replaces_helmet);
         let assets = {
             let names = game_options.resource_packs.clone();
             let code = game_options.lang.clone();
@@ -1583,6 +1585,7 @@ impl App {
             click_actions: Vec::new(),
             pick_boxes: Vec::new(),
             outline_boxes: Vec::new(),
+            camera_scratch: Vec::new(),
             cracks: Vec::new(),
             ambient: Ambient::default(),
             ambient_sounds: Vec::new(),
@@ -4566,6 +4569,8 @@ impl App {
             portal,
             sleep,
             freeze: None,
+            spyglass: None,
+            nausea: None,
         }
     }
 
@@ -4920,6 +4925,7 @@ impl App {
                         &worker_hash,
                         cache.as_deref(),
                         &worker_cancelled,
+                        &|_, _| {},
                     );
                     let _ = sender.send(pack);
                 }) {
@@ -5672,8 +5678,17 @@ impl App {
             first.pitch = camera_pitch(pitch);
             return first;
         }
-        render_camera(&first, self.view_perspective(), |x, y, z| {
-            blocks_camera(self.world.block(x, y, z).id())
+        let perspective = self.view_perspective();
+        let world = &self.world;
+        let scratch = &mut self.camera_scratch;
+        render_camera(&first, perspective, |from, to| {
+            trace_any_block_point(
+                world,
+                from.as_dvec3().to_array(),
+                to.as_dvec3().to_array(),
+                scratch,
+            )
+            .map(|hit| DVec3::from_array(hit).as_vec3())
         })
     }
 
@@ -5976,6 +5991,7 @@ impl App {
             let toggled = record != self.game_options.record_packets;
             let packs_changed = options.resource_packs != self.game_options.resource_packs;
             self.game_options = options;
+            crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
             if packs_changed {
                 self.apply_selected_packs();
             }
@@ -7583,6 +7599,7 @@ impl App {
                     crate::model_cosmetics::wear(
                         mesh,
                         crate::model_cosmetics::hat_of(uuid).as_deref(),
+                        uuid,
                     );
                 }
                 mesh.set_ghost(entity.is_invisible());
@@ -7713,7 +7730,11 @@ impl App {
 
     fn wear_own_hat(&self, mesh: &mut EntityMesh) {
         if !self.mods.nick_hides_skin() && self.mods.cosmetics_allowed() {
-            crate::model_cosmetics::wear(mesh, crate::model_cosmetics::effective_hat().as_deref());
+            crate::model_cosmetics::wear(
+                mesh,
+                crate::model_cosmetics::effective_hat().as_deref(),
+                0,
+            );
         }
     }
 
@@ -9565,7 +9586,7 @@ impl App {
             if let Some(preview) = self.mod_menu.locker_preview() {
                 let look = self.own_skin_look();
                 let cape = self.cosmetic_cape(preview.cape()).or(look.cape);
-                crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat());
+                crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat(), 0);
                 preview.draw(&mut gui_models, &look, cape, self.skins_loaded);
             }
             for floating in self.mod_menu.floating_hats() {
