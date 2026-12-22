@@ -7,12 +7,13 @@ use glam::DVec3;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
-    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
-    MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
-    UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
-    clamp_to_boat, classify_block, entity_hit_point, movement_flags, passenger_attachment,
-    pick_entity, placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
+    Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Glide,
+    Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
+    Pusher, SpinTarget, UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider,
+    attack_knocks_back, boat_seat, boat_seat_position, clamp_to_boat, classify_block,
+    entity_hit_point, mob_seat, movement_flags, passenger_attachment, pick_entity,
+    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
     snow_layer_target_override, turn_with_boat, vehicle, view_vector,
 };
 use mako_protocol::v774::PlaySender;
