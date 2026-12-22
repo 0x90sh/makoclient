@@ -416,6 +416,9 @@ pub struct Shots {
     hotbar: Vec<(usize, String, i32)>,
     /// The scenario's off hand item.
     offhand: Option<String>,
+    offhand_count: i32,
+    /// Hotbar slots whose item a `custom_name` renames.
+    hotbar_names: Vec<(usize, String)>,
     inventory: Vec<(usize, String, i32)>,
     /// `maps`: the maps the oracle created (id, scale), each with the palette picture.
     maps: Vec<HarnessMap>,
@@ -1088,6 +1091,17 @@ impl Shots {
             armour,
             hotbar: items("hotbar"),
             offhand: json["offhand"]["item"].as_str().map(str::to_string),
+            offhand_count: json["offhand"]["count"].as_i64().unwrap_or(1) as i32,
+            hotbar_names: json["hotbar"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|e| {
+                    let slot = usize::try_from(e["slot"].as_u64()?).ok()?;
+                    Some((slot, e["custom_name"].as_str()?.to_string()))
+                })
+                .collect(),
             inventory: items("inventory"),
             maps: json["maps"]
                 .as_array()
@@ -1960,6 +1974,10 @@ impl Shots {
                 if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
                     stack.added.push(DataComponent::MapId(*id));
                 }
+                if let Some((_, name)) = self.hotbar_names.iter().find(|(s, _)| s == slot) {
+                    let text = mako_protocol::v774::nbt::Nbt::String(name.clone());
+                    stack.added.push(DataComponent::CustomName(text));
+                }
                 out.push(PlayEvent::ContainerSetSlot(Box::new(
                     slot_cb::ContainerSetSlot {
                         container_id: 0,
@@ -1987,7 +2005,7 @@ impl Shots {
         if let Some(stack) = self
             .offhand
             .as_deref()
-            .and_then(|item| Self::item_slot(items, item, 1))
+            .and_then(|item| Self::item_slot(items, item, self.offhand_count))
         {
             out.push(Self::slot_event(OFFHAND_MENU, stack));
         }
