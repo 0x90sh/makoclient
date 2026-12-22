@@ -326,6 +326,7 @@ mod tests {
             },
             special: None,
             first_person_left: None,
+            contexts: Box::default(),
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
