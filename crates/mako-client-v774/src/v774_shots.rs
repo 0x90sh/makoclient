@@ -50,6 +50,7 @@ use crate::v774_edit::Mods;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
+
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
@@ -89,6 +90,9 @@ fn worn_components(items: &ItemRegistry, stack: &Value) -> Vec<DataComponent> {
     if !enchantments.is_empty() {
         out.push(DataComponent::Enchantments(enchantments));
     }
+    if let Some(name) = stack["custom_name"].as_str() {
+        out.push(DataComponent::CustomName(Nbt::String(name.to_string())));
+    }
     if let Some(bundle) = stack["bundle"].as_array() {
         let contents = bundle
             .iter()
@@ -113,6 +117,7 @@ fn is_worn(stack: &Value) -> bool {
         || stack["unbreakable"].as_bool() == Some(true)
         || stack["potion_id"].is_i64()
         || stack["bundle"].is_array()
+        || stack["custom_name"].is_string()
 }
 
 /// The trim component of a vanilla pattern and material.
@@ -295,6 +300,35 @@ pub struct FrameContext<'a> {
     pub chunks: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GameInput {
+    /// A number key, 0 for the 1 key.
+    Hotbar(u8),
+    /// Wheel notches, positive away from the user; fractions add up.
+    Wheel(f64),
+    /// The middle mouse button went down.
+    Middle,
+}
+
+fn game_inputs(ui: &Value) -> Vec<GameInput> {
+    let codes = |key: &str| {
+        ui[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_i64)
+    };
+    let mut inputs: Vec<GameInput> = codes("press")
+        .filter_map(|code| u8::try_from(code - 49).ok().filter(|slot| *slot < 9))
+        .map(GameInput::Hotbar)
+        .collect();
+    inputs.extend(ui["wheel"].as_f64().map(GameInput::Wheel));
+    if codes("buttons_press").any(|button| button == 2) {
+        inputs.push(GameInput::Middle);
+    }
+    inputs
+}
+
 /// What the game has to do this frame.
 #[derive(Default)]
 pub struct Frame {
@@ -322,6 +356,11 @@ pub struct Frame {
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
+    /// The button and shift key of this frame's `clicks` and `panel_clicks`.
+    pub click_right: bool,
+    pub click_shift: bool,
+    /// The oracle's `ui.close` on the inventory screen.
+    pub close_inventory: bool,
     /// Where the mouse rests from the panel's corner, on the screens of `harness_recipes`:
     /// the panel moves when the book opens.
     pub panel_hover: Option<(f32, f32)>,
@@ -331,6 +370,9 @@ pub struct Frame {
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
     pub scrolls: Vec<i32>,
+    /// Game input with no screen open (the oracle's `ui.press` of the number keys, `ui.wheel`
+    /// and `ui.buttons_press`).
+    pub inputs: Vec<GameInput>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
     /// opened it, which a scenario states with `harness_cursor`.
     pub cursor: Option<(f32, f32)>,
@@ -383,6 +425,9 @@ pub struct Frame {
     pub f1: bool,
     /// The resource packs are loaded again (the step's `reload`), as after a pack change.
     pub reload: bool,
+    /// The download toast says this from now on (the step's `download`: a percentage of one
+    /// pack, or -1 for a failed one).
+    pub download: Option<i64>,
 }
 
 /// A saved world of a `worlds` scenario.
@@ -420,6 +465,7 @@ struct Step {
     f5: u32,
     f1: bool,
     reload: bool,
+    download: Option<i64>,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -459,6 +505,8 @@ struct Timed {
     drag: Option<Option<(f32, f32)>>,
     /// The click above is a right click.
     click_right: bool,
+    click_shift: bool,
+    close: bool,
     /// `ui.centered`: the mouse events' x counts from the middle of the window and y from its top, in GUI
     /// pixels (screens without a panel: advancements, books).
     centered: bool,
@@ -471,6 +519,7 @@ struct Timed {
     presses: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
     scroll: Option<i32>,
+    inputs: Vec<GameInput>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -905,6 +954,7 @@ impl Shots {
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 jump: step["keys"].as_str().is_some_and(|k| k.contains('J')),
                 reload: step["reload"].as_bool() == Some(true),
+                download: step["download"].as_i64(),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
@@ -923,7 +973,13 @@ impl Shots {
             });
         }
         let mut events = Vec::new();
-        for event in json["events"].as_array().into_iter().flatten() {
+        // The oracle starts a `spectator` scenario in spectator mode.
+        let spectate = (json["spectator"].as_bool() == Some(true))
+            .then(|| serde_json::json!({"tick": 0, "commands": ["gamemode spectator @p", "harness_start"]}));
+        for event in spectate
+            .iter()
+            .chain(json["events"].as_array().into_iter().flatten())
+        {
             let mut commands: Vec<String> = event["commands"]
                 .as_array()
                 .into_iter()
@@ -1095,6 +1151,7 @@ impl Shots {
                             "f3_advanced"
                                 | "f3_hitboxes"
                                 | "f3_chunk_borders"
+                                | "f3_switcher"
                                 | "pause"
                                 | "options"
                                 | "options_online"
@@ -1129,6 +1186,8 @@ impl Shots {
                 _ => None,
             };
             let click_right = event["ui"]["button"].as_i64() == Some(1);
+            let click_shift = event["ui"]["shift"].as_bool() == Some(true);
+            let close = event["ui"]["close"].as_str() == Some("escape");
             let hover = (event["ui"]["mouse"].as_str() == Some("move"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -1146,6 +1205,7 @@ impl Shots {
                     .map(|k| (k, None, mods))
             };
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
+            let inputs = game_inputs(&event["ui"]);
             let presses: Vec<_> = event["ui"]["press"]
                 .as_array()
                 .into_iter()
@@ -1250,7 +1310,9 @@ impl Shots {
                 || hover.is_some()
                 || key.is_some()
                 || !presses.is_empty()
+                || !inputs.is_empty()
                 || scroll.is_some()
+                || close
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
@@ -1263,10 +1325,13 @@ impl Shots {
                     click,
                     drag,
                     click_right,
+                    click_shift,
+                    close,
                     hover,
                     key,
                     presses,
                     scroll,
+                    inputs,
                     commands,
                     blocks,
                     block_events,
@@ -1462,7 +1527,9 @@ impl Shots {
                     }
                 }
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
-                    if let Some(number) = value.as_f64() {
+                    if let Some(on) = value.as_bool() {
+                        text.push_str(&format!("{key}:{on}\n"));
+                    } else if let Some(number) = value.as_f64() {
                         match key.as_str() {
                             "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
                             _ => text.push_str(&format!("{key}:{number}\n")),
@@ -1753,6 +1820,7 @@ impl Shots {
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            frame.close_inventory |= self.events[self.next_event - 1].close;
             // An open book pushes a 176x166 window 77 to the right.
             // `harness_book_click_shift`: the first click opens the book, the later ones
             // count from the window the open book pushed to the right.
@@ -1762,6 +1830,8 @@ impl Shots {
                 0.0
             };
             if let Some(click) = self.events[self.next_event - 1].click {
+                frame.click_right = self.events[self.next_event - 1].click_right;
+                frame.click_shift = self.events[self.next_event - 1].click_shift;
                 if self.window_opened {
                     // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     self.clicks_made += 1;
@@ -1809,6 +1879,9 @@ impl Shots {
             if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
                 frame.scrolls.push(notches);
             }
+            frame
+                .inputs
+                .append(&mut self.events[self.next_event - 1].inputs);
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
@@ -1840,6 +1913,7 @@ impl Shots {
             frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
             frame.f1 = self.steps.get(self.step).is_some_and(|step| step.f1);
             frame.reload = self.steps.get(self.step).is_some_and(|step| step.reload);
+            frame.download = self.steps.get(self.step).and_then(|step| step.download);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
@@ -1947,6 +2021,17 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,
         261 => KeyCode::Delete,
+        49 => KeyCode::Digit1,
+        50 => KeyCode::Digit2,
+        51 => KeyCode::Digit3,
+        52 => KeyCode::Digit4,
+        53 => KeyCode::Digit5,
+        54 => KeyCode::Digit6,
+        55 => KeyCode::Digit7,
+        56 => KeyCode::Digit8,
+        57 => KeyCode::Digit9,
+        70 => KeyCode::KeyF,
+        81 => KeyCode::KeyQ,
         262 => KeyCode::ArrowRight,
         263 => KeyCode::ArrowLeft,
         264 => KeyCode::ArrowDown,
@@ -2914,6 +2999,9 @@ impl Shots {
                         mako_protocol::v774::play::clientbound::PlayPacket::RecipeBookAdd(add) => {
                             Some(PlayEvent::RecipeBookAdd(add))
                         }
+                        mako_protocol::v774::play::clientbound::PlayPacket::Commands(commands) => {
+                            Some(PlayEvent::Commands(commands))
+                        }
                         _ => None,
                     }
                 })
@@ -3635,6 +3723,18 @@ impl Shots {
                 out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
                     entity_id: vehicle,
                     passengers: vec![rider],
+                }));
+            }
+            // Back to the start: the player fell while the world loaded, before it could hover.
+            ("harness_start", _) => {
+                let [x, y, z] = self.start.position;
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID,
+                    position: [x, y + f64::from(Y_SHIFT), z],
+                    motion: [0.0; 3],
+                    yaw: self.start.yaw,
+                    pitch: self.start.pitch,
+                    relative: 0,
                 }));
             }
             ("held_slot", _) => {

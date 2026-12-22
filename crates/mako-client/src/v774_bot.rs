@@ -72,6 +72,8 @@ fn counts(degrees: f32) -> f32 {
     (degrees / mouse_step()).round()
 }
 
+const RIDE_TRACE_TICKS: u32 = 12;
+
 struct Bot {
     world: World,
     local: LocalPlayer,
@@ -86,6 +88,7 @@ struct Bot {
     trace: bool,
     /// The player steers a mount of its own (logged once, so a route can expect it).
     steering: bool,
+    ride_ticks: u32,
     /// The current dimension type's `ultrawarm` flag, given to the player on join.
     ultrawarm: bool,
 }
@@ -104,7 +107,32 @@ impl Bot {
             terrain_wait: None,
             trace: false,
             steering: false,
+            ride_ticks: 0,
             ultrawarm: false,
+        }
+    }
+
+    fn log_vehicle(&self, id: i32, what: &str) {
+        if !self.trace {
+            return;
+        }
+        let Some(entity) = self.world.entities.get(id) else {
+            return;
+        };
+        let name = self.world.registries.entity_type_name(entity.kind);
+        if name.is_some_and(|name| {
+            name.ends_with("_boat")
+                || name.ends_with("_raft")
+                || ["strider", "pig", "horse", "camel"]
+                    .iter()
+                    .any(|mount| name.ends_with(mount))
+        }) {
+            log::info!(
+                "ride trace recv {what} {id} {name:?} pos {:?} on_ground {} yaw {}",
+                entity.position,
+                entity.on_ground,
+                entity.yaw
+            );
         }
     }
 
@@ -240,13 +268,16 @@ impl Bot {
             }
             PlayEvent::SpawnEntity(spawn) => self.world.entities.spawn(&spawn),
             PlayEvent::RemoveEntities(remove) => {
+                self.local.entities_removed(&remove.entity_ids);
                 self.world.entities.remove(&remove);
             }
             PlayEvent::MoveEntityPos(p) => {
                 self.world.entities.move_rel(&p);
+                self.log_vehicle(p.entity_id, "move");
             }
             PlayEvent::MoveEntityPosRot(p) => {
                 self.world.entities.move_rel_rot(&p);
+                self.log_vehicle(p.entity_id, "move");
             }
             PlayEvent::MoveEntityRot(p) => {
                 self.world.entities.rotate(&p);
@@ -256,9 +287,11 @@ impl Bot {
             }
             PlayEvent::SyncEntityPosition(p) => {
                 self.world.entities.sync_position(&p);
+                self.log_vehicle(p.entity_id, &format!("sync motion {:?}", p.motion));
             }
             PlayEvent::TeleportEntity(p) => {
                 self.world.entities.teleport(&p);
+                self.log_vehicle(p.entity_id, &format!("teleport motion {:?}", p.motion));
             }
             PlayEvent::Passengers(p) => {
                 log::info!(
@@ -271,7 +304,9 @@ impl Bot {
                         .get(p.entity_id)
                         .map(|e| (e.kind, self.world.registries.entity_type_name(e.kind)))
                 );
+                self.local.passengers_changed(p.entity_id, &p.passengers);
                 self.world.entities.set_passengers(&p);
+                self.log_vehicle(p.entity_id, "passengers");
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
             PlayEvent::Explosion(explosion) => {
@@ -484,7 +519,7 @@ fn run_tick(
     number: u64,
 ) -> Result<()> {
     if let Some(slot) = frame.slot {
-        bot.local.select_slot(i16::from(slot), &mut bot.outgoing);
+        bot.local.select_slot(i16::from(slot));
     }
     bot.steer(frame);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
@@ -520,8 +555,20 @@ fn run_tick(
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
+    let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
+        bot.local.ride_report()
+    } else {
+        None
+    };
     bot.local
         .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    if let Some(before) = ride_before {
+        log::info!(
+            "ride trace {number} before: {before} after: {}",
+            bot.local.ride_report().unwrap_or_default()
+        );
+        bot.ride_ticks += 1;
+    }
     bot.local.commit_predicted_placements(&mut bot.world);
     let steered = bot.local.controlled_vehicle();
     if let Some((id, position, yaw)) = steered {
@@ -535,6 +582,7 @@ fn run_tick(
     }
     if steered.is_some() != bot.steering {
         bot.steering = steered.is_some();
+        bot.ride_ticks = 0;
         log::info!("steering mount {}", if bot.steering { "on" } else { "off" });
     }
     for packet in bot.outgoing.drain(..) {

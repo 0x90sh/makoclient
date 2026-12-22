@@ -2,7 +2,7 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::{DMat4, DVec2, DVec3, Mat4, Vec3};
 use mako_assets::Image;
 
 use crate::custom_sky::{
@@ -12,6 +12,7 @@ use crate::custom_sky::{
 use crate::daylight::{
     Dimension, Environment, Glow, SkyState, horizon_glow, moon_phase, star_brightness,
 };
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::queue_gate::GatedQueue;
 use crate::stars::STARS;
@@ -65,7 +66,8 @@ const VERTEX_SIZE: u64 = std::mem::size_of::<SkyVertex>() as u64;
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct SkyUniform {
     view_proj: [[f32; 4]; 4],
-    inverse_view_proj: [[f32; 4]; 4],
+    origin: [[f32; 4]; 3],
+    ray: [[f32; 4]; 3],
     celestial: [[f32; 4]; 4],
     sky: [f32; 4],
     fog: [f32; 4],
@@ -117,10 +119,42 @@ fn celestial_matrix(env: &Environment) -> Mat4 {
     }
 }
 
+const RAY_DEPTH: f64 = 0.5;
+
+struct PlaneRays {
+    origin: [[f32; 4]; 3],
+    ray: [[f32; 4]; 3],
+}
+
+fn unproject_exact(inverse: &DMat4, ndc: DVec2, depth: f64) -> DVec3 {
+    let h = *inverse * ndc.extend(depth).extend(1.0);
+    h.truncate() / h.w
+}
+
+fn affine_in_ndc(at: impl Fn(DVec2) -> DVec3) -> [[f32; 4]; 3] {
+    let c = at(DVec2::ZERO);
+    let x = at(DVec2::X) - c;
+    let y = at(DVec2::Y) - c;
+    let row = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+    [row(x), row(y), row(c)]
+}
+
+fn plane_rays(view_proj: &Mat4) -> PlaneRays {
+    let inverse = view_proj.as_dmat4().inverse();
+    PlaneRays {
+        origin: affine_in_ndc(|ndc| unproject_exact(&inverse, ndc, 0.0)),
+        ray: affine_in_ndc(|ndc| {
+            unproject_exact(&inverse, ndc, RAY_DEPTH) - unproject_exact(&inverse, ndc, 0.0)
+        }),
+    }
+}
+
 fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
+    let rays = plane_rays(view_proj);
     SkyUniform {
         view_proj: view_proj.to_cols_array_2d(),
-        inverse_view_proj: view_proj.inverse().to_cols_array_2d(),
+        origin: rays.origin,
+        ray: rays.ray,
         celestial: celestial_matrix(env).to_cols_array_2d(),
         sky: [env.sky[0], env.sky[1], env.sky[2], 1.0],
         fog: [env.fog[0], env.fog[1], env.fog[2], 1.0],
@@ -342,6 +376,11 @@ struct Pipelines {
     layers: [wgpu::RenderPipeline; Blend::COUNT],
 }
 
+struct DepthPipelines {
+    always: Pipelines,
+    behind: Pipelines,
+}
+
 pub struct SkyRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
@@ -354,8 +393,7 @@ pub struct SkyRenderer {
     preview_uniform: wgpu::Buffer,
     preview_sun_group: wgpu::BindGroup,
     preview_moon_group: wgpu::BindGroup,
-    always: Pipelines,
-    behind: Pipelines,
+    pipelines: Deferred<DepthPipelines>,
     has_bodies: bool,
     moon_phase_uploaded: Option<u32>,
     active: bool,
@@ -520,108 +558,116 @@ impl SkyRenderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sky.wgsl"));
-        let make = |layout: &wgpu::PipelineLayout,
-                    label: &str,
-                    vertex: &str,
-                    fragment: &str,
-                    blend: Option<wgpu::BlendState>,
-                    compare: wgpu::CompareFunction| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vertex),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(compare),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("sky.wgsl"));
+                let make = |layout: &wgpu::PipelineLayout,
+                            label: &str,
+                            vertex: &str,
+                            fragment: &str,
+                            blend: Option<wgpu::BlendState>,
+                            compare: wgpu::CompareFunction| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some(vertex),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4
+                                ],
+                            })],
+                        },
+                        primitive: Default::default(),
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(compare),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let additive = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::SrcAlpha,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent::OVER,
+                };
+                let pipelines = |compare| Pipelines {
+                    plane: make(
+                        &pipeline_layout,
+                        "sky plane",
+                        "vs_plane",
+                        "fs_plane",
+                        None,
+                        compare,
+                    ),
+                    glow: make(
+                        &pipeline_layout,
+                        "sky glow",
+                        "vs_flat",
+                        "fs_color",
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        compare,
+                    ),
+                    stars: make(
+                        &pipeline_layout,
+                        "stars",
+                        "vs_celestial",
+                        "fs_star",
+                        Some(additive),
+                        compare,
+                    ),
+                    body: make(
+                        &pipeline_layout,
+                        "sun and moon",
+                        "vs_celestial",
+                        "fs_body",
+                        Some(additive),
+                        compare,
+                    ),
+                    layers: Blend::ALL.map(|blend| {
+                        make(
+                            &layer_pipeline_layout,
+                            "custom sky layer",
+                            "vs_plane",
+                            "fs_layer",
+                            Some(blend.state()),
+                            compare,
+                        )
+                    }),
+                };
+                DepthPipelines {
+                    always: pipelines(wgpu::CompareFunction::Always),
+                    behind: pipelines(wgpu::CompareFunction::LessEqual),
+                }
             })
-        };
-        let additive = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::SrcAlpha,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent::OVER,
-        };
-        let pipelines = |compare| Pipelines {
-            plane: make(
-                &pipeline_layout,
-                "sky plane",
-                "vs_plane",
-                "fs_plane",
-                None,
-                compare,
-            ),
-            glow: make(
-                &pipeline_layout,
-                "sky glow",
-                "vs_flat",
-                "fs_color",
-                Some(wgpu::BlendState::ALPHA_BLENDING),
-                compare,
-            ),
-            stars: make(
-                &pipeline_layout,
-                "stars",
-                "vs_celestial",
-                "fs_star",
-                Some(additive),
-                compare,
-            ),
-            body: make(
-                &pipeline_layout,
-                "sun and moon",
-                "vs_celestial",
-                "fs_body",
-                Some(additive),
-                compare,
-            ),
-            layers: Blend::ALL.map(|blend| {
-                make(
-                    &layer_pipeline_layout,
-                    "custom sky layer",
-                    "vs_plane",
-                    "fs_layer",
-                    Some(blend.state()),
-                    compare,
-                )
-            }),
         };
         Self {
             device: device.clone(),
             queue: queue.clone(),
-            always: pipelines(wgpu::CompareFunction::Always),
-            behind: pipelines(wgpu::CompareFunction::LessEqual),
+            pipelines,
             layout,
             sampler,
             uniform,
@@ -950,7 +996,7 @@ impl SkyRenderer {
         let Some([x, y, w, h]) = clamp_rect(preview.rect, (width, height)) else {
             return;
         };
-        let pipelines = &self.always;
+        let pipelines = &self.pipelines.always;
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, w, h);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -1102,17 +1148,18 @@ impl SkyRenderer {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_with(&self.always, pass);
+        self.draw_with(|pipelines| &pipelines.always, pass);
     }
 
     pub fn draw_behind(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_with(&self.behind, pass);
+        self.draw_with(|pipelines| &pipelines.behind, pass);
     }
 
-    fn draw_with(&self, pipelines: &Pipelines, pass: &mut wgpu::RenderPass<'_>) {
+    fn draw_with(&self, pick: fn(&DepthPipelines) -> &Pipelines, pass: &mut wgpu::RenderPass<'_>) {
         if !self.active {
             return;
         }
+        let pipelines = pick(&self.pipelines);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_bind_group(0, &self.sun_group, &[]);
         pass.set_pipeline(&pipelines.plane);
@@ -1186,6 +1233,83 @@ mod tests {
             let l2 = ((d[1] - a[1]) * (x - d[0]) + (a[0] - d[0]) * (y - d[1])) / det;
             assert!(l1 >= 0.0 && l2 >= 0.0 && 1.0 - l1 - l2 >= 0.0);
         }
+    }
+
+    fn shader_ray(rays: &PlaneRays, ndc: [f32; 2]) -> Vec3 {
+        let at = |m: &[[f32; 4]; 3]| {
+            Vec3::from_slice(&m[0]) * ndc[0]
+                + Vec3::from_slice(&m[1]) * ndc[1]
+                + Vec3::from_slice(&m[2])
+        };
+        at(&rays.ray)
+    }
+
+    fn old_vertex_ray(inverse: &Mat4, ndc: [f32; 2]) -> Vec3 {
+        let unproject = |depth: f32| {
+            let h = *inverse * glam::Vec4::new(ndc[0], ndc[1], depth, 1.0);
+            h.truncate() / h.w
+        };
+        unproject(1.0) - unproject(0.0)
+    }
+
+    fn screen_error(view_proj: &Mat4, ray: Vec3, ndc: [f32; 2], size: (f64, f64)) -> f64 {
+        let clip = view_proj.as_dmat4() * ray.as_dvec3().extend(0.0);
+        let (x, y) = (clip.x / clip.w, clip.y / clip.w);
+        let scale = |a: f64, b: f32, pixels: f64| ((a - f64::from(b)) * 0.5 * pixels).abs();
+        scale(x, ndc[0], size.0).max(scale(y, ndc[1], size.1))
+    }
+
+    #[test]
+    fn the_plane_ray_stays_within_a_tenth_of_a_pixel_at_4k() {
+        let triangle = [[-1.0_f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
+        let size = (3840.0, 2160.0);
+        let samples = [-0.97_f32, -0.5, -0.01, 0.0, 0.37, 0.9, 0.99];
+        let mut worst_new = 0.0_f64;
+        let mut worst_old = 0.0_f64;
+        for bob in [
+            Mat4::IDENTITY,
+            Mat4::from_translation(Vec3::new(0.02, -0.03, 0.0))
+                * Mat4::from_rotation_z(0.015)
+                * Mat4::from_rotation_x(-0.02),
+        ] {
+            for step in 0..400 {
+                let yaw = -3.1 + step as f32 * 0.0173 + (step % 3) as f32 * 1.0e-4;
+                for pitch in [-1.5_f32, -0.8, -0.2, 0.0, 0.1, 0.6, 1.2, 1.5] {
+                    let camera = Camera::new(Vec3::ZERO, yaw, pitch);
+                    let view_proj = camera.sky_view_proj_with(16.0 / 9.0, 0.1, 4000.0, bob);
+                    let rays = plane_rays(&view_proj);
+                    let inverse = view_proj.inverse();
+                    let old_vertices = triangle.map(|v| old_vertex_ray(&inverse, v));
+                    for x in samples {
+                        for y in samples {
+                            let ndc = [x, y];
+                            let det = (triangle[1][1] - triangle[2][1])
+                                * (triangle[0][0] - triangle[2][0])
+                                + (triangle[2][0] - triangle[1][0])
+                                    * (triangle[0][1] - triangle[2][1]);
+                            let l0 = ((triangle[1][1] - triangle[2][1]) * (x - triangle[2][0])
+                                + (triangle[2][0] - triangle[1][0]) * (y - triangle[2][1]))
+                                / det;
+                            let l1 = ((triangle[2][1] - triangle[0][1]) * (x - triangle[2][0])
+                                + (triangle[0][0] - triangle[2][0]) * (y - triangle[2][1]))
+                                / det;
+                            let old = old_vertices[0] * l0
+                                + old_vertices[1] * l1
+                                + old_vertices[2] * (1.0 - l0 - l1);
+                            let new_vertices = triangle.map(|v| shader_ray(&rays, v));
+                            let new = new_vertices[0] * l0
+                                + new_vertices[1] * l1
+                                + new_vertices[2] * (1.0 - l0 - l1);
+                            worst_new = worst_new.max(screen_error(&view_proj, new, ndc, size));
+                            worst_old = worst_old.max(screen_error(&view_proj, old, ndc, size));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(worst_new < 0.1, "new maths is off by {worst_new} px");
+        assert!(worst_old > 0.1, "old maths was only off by {worst_old} px");
+        eprintln!("worst error: old {worst_old} px, new {worst_new} px");
     }
 
     #[test]

@@ -142,6 +142,9 @@ final class Scenario {
 	@SerializedName("tab_state")
 	boolean tabState;
 	/** Records the camera's eased eye height and its value one tick earlier each tick. */
+	/** Records each tick the flying and walking speed, the abilities, the camera entity and the open screen. */
+	@SerializedName("spectator_state")
+	boolean spectatorState;
 	@SerializedName("camera_eye")
 	boolean cameraEye;
 	/** Records where the camera is (position, angles, whether it is detached from the eye) each tick. */
@@ -179,6 +182,9 @@ final class Scenario {
 	boolean recordHand;
 	@SerializedName("held_state")
 	boolean heldState;
+	/** The rotation is set only by steps that give one, so the game's own turns stay. */
+	@SerializedName("free_look")
+	boolean freeLook;
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
@@ -319,6 +325,18 @@ final class Scenario {
 		/** The integrated server takes the player off its vehicle. */
 		@SerializedName("server_dismount")
 		Boolean serverDismount;
+		/** The integrated server spawns this vehicle without seating anyone, to be ridden later by server_ride. */
+		@SerializedName("server_vehicle")
+		Mount serverVehicle;
+		/** The integrated server seats the player on the vehicle from server_vehicle. */
+		@SerializedName("server_ride")
+		Boolean serverRide;
+		/** The integrated server sends the rider a Move Vehicle with this place. */
+		@SerializedName("server_vehicle_move")
+		Position serverVehicleMove;
+		/** The integrated server sends the player a position without getting them off. */
+		@SerializedName("server_position")
+		Position serverPosition;
 		@SerializedName("server_motion")
 		double[] serverMotion;
 		@SerializedName("server_mob")
@@ -491,6 +509,17 @@ final class Scenario {
 		List<Integer> press = new ArrayList<>();
 		/** GLFW key codes let go of through the real keyboard handler, after the presses. */
 		List<Integer> lift = new ArrayList<>();
+		/** Wheel notches through the real mouse handler, positive is away from the user. */
+		Double wheel;
+		/** Sideways wheel notches through the real mouse handler. */
+		@SerializedName("wheel_x")
+		Double wheelX;
+		/** GLFW mouse buttons pressed through the real mouse handler; they stay down. */
+		@SerializedName("buttons_press")
+		List<Integer> buttonsPress = new ArrayList<>();
+		/** GLFW mouse buttons let go of through the real mouse handler, after the presses. */
+		@SerializedName("buttons_lift")
+		List<Integer> buttonsLift = new ArrayList<>();
 	}
 
 	static final class ServerBlock {
@@ -534,10 +563,21 @@ final class Scenario {
 		boolean saddled;
 		/** Horses only: tamed, so a saddled horse takes the rider's keys. */
 		boolean tamed;
+		boolean harnessed;
+		/** Entity type seated on the vehicle before anyone else, so the player gets the next seat. */
+		String passenger;
 		/** Base value of the movement speed attribute, when it should not be the default. */
 		Double speed;
 		/** Base value of the jump strength attribute, when it should not be the default. */
 		Double jump;
+	}
+
+	static final class Position {
+		double x;
+		double y;
+		double z;
+		float yaw;
+		float pitch;
 	}
 
 	static final class Target {
@@ -574,6 +614,11 @@ final class Scenario {
 		Float pitch;
 		double[] velocity;
 		Integer slot;
+		/** Presses these hotbar keys (1 to 9) on the first tick of this step, in order. */
+		int[] hotbar_keys;
+		/** Presses the drop (Q) or swap hands (F) key on the first tick of this step. */
+		boolean drop_key;
+		boolean swap_key;
 		Integer input;
 		/**
 		 * Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this
@@ -588,8 +633,11 @@ final class Scenario {
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		/** Moves the mouse by [yaw, pitch] degrees on the first tick of this step. */
+		double[] turn;
 		@SerializedName("screenshot_key")
 		boolean screenshotKey;
+		double[] scroll;
 		/** Moves the mouse this far [dx, dy] (window pixels) on the first tick, through the real cursor callback. */
 		double[] mouse;
 	}
@@ -655,6 +703,9 @@ final class Scenario {
 			}
 			if (event.serverMount != null && (event.serverMount.name == null || event.serverMount.name.isEmpty())) {
 				throw new IllegalStateException(file + ": event server_mount needs an entity type name");
+			}
+			if (event.serverVehicle != null && (event.serverVehicle.name == null || event.serverVehicle.name.isEmpty())) {
+				throw new IllegalStateException(file + ": event server_vehicle needs an entity type name");
 			}
 			if (event.serverMob != null && (event.serverMob.name == null || event.serverMob.name.isEmpty())) {
 				throw new IllegalStateException(file + ": event server_mob needs an entity type name");

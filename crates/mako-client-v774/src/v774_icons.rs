@@ -993,6 +993,28 @@ pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
     Some(canvas.into_image())
 }
 
+/// The icon of a bundle with a picked item: the open bag's back, the item and
+/// the bag's front, as the item definition composes them. `bundle` and `item`
+/// are registry names.
+pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Option<Image> {
+    let bag = strip_namespace(bundle);
+    let mut canvas = Canvas::new();
+    for layer in [
+        build_frame_icon(read, &format!("item/{bag}_open_back")),
+        build_icon(read, item),
+        build_frame_icon(read, &format!("item/{bag}_open_front")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for (index, pixel) in layer.rgba.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (index % layer.width as usize, index / layer.width as usize);
+            canvas.over(x, y, [pixel[0], pixel[1], pixel[2], pixel[3]]);
+        }
+    }
+    Some(canvas.into_image())
+}
+
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {

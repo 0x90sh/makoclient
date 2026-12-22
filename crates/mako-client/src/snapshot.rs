@@ -1093,6 +1093,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
         | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
+        later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
             mako_mods::BUILTIN
                 .iter()
@@ -1129,7 +1130,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             store_wallet(name);
             Some(ModPage::Store)
         }
-        "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search" => {
+        "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search"
+        | "store-halo" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
@@ -1151,14 +1153,18 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             store_wallet(name);
             Some(ModPage::Store)
         }
-        "locker" | "locker-hats" => {
+        "locker" | "locker-hats" | "locker-halo" => {
             crate::cosmetics::set(
                 crate::cosmetics::CapeChoice::from_item("mako_beta").unwrap_or_default(),
             );
-            if name == "locker-hats" {
+            if name != "locker" {
                 use crate::cosmetics::{Owned, set_owned};
                 set_owned(Owned::from_items(["mako_beta", "hat_top_hat", "hat_halo"]));
-                crate::model_cosmetics::set_hat(Some("hat_top_hat"));
+                crate::model_cosmetics::set_hat(Some(if name == "locker-halo" {
+                    "hat_halo"
+                } else {
+                    "hat_top_hat"
+                }));
             }
             Some(ModPage::Locker)
         }
@@ -1197,11 +1203,6 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     if matches!(name, "mods-mixed" | "mods-sakura") {
         config.set_favorite(mako_mods::KEYSTROKES, true);
         config.set_favorite(mako_mods::FPS, true);
-    }
-    if name == "mods-menu-icons" {
-        for (id, _) in crate::mod_menu::PIXEL_ICONS {
-            config.set_favorite(id, true);
-        }
     }
     for info in mako_mods::BUILTIN {
         let wanted = if name == "mods-mixed" {
@@ -1295,9 +1296,9 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         let mut menu = ModMenu::new();
         if name == "themes-title" {
             menu.open_themes();
-        } else if name == "locker" || name == "locker-hats" {
+        } else if matches!(name, "locker" | "locker-hats" | "locker-halo") {
             menu.open_locker();
-            if name == "locker-hats" {
+            if name != "locker" {
                 menu.set_locker_tab(1);
             }
         } else {
@@ -2212,10 +2213,83 @@ fn cape_scene(renderer: &mut Renderer, textured: bool) -> Result<()> {
 
 const HATS_DIR: &str = "brand/cosmetics/hats";
 const HATS_PER_SHOT: usize = 3;
+const DIAMOND_MATERIAL: u8 = 3;
+const DIAMOND_HELMET_SLOT: usize = 3;
+const HALO_FRAMES: u16 = 144;
+const HALO_NIGHT_PHASE: f32 = 0.2;
+const HALO_NIGHT_LAMP: [f32; 3] = [0.22, 0.22, 0.32];
+const HALO_RAISE: f64 = 1.0;
+const HALO_PITCH: f32 = 20.0;
+
+#[derive(Clone, Copy)]
+struct HaloShot {
+    phase: f32,
+    night: bool,
+}
+
+fn halo_shot(name: Option<&str>) -> Option<HaloShot> {
+    let rest = name?.strip_prefix("hats-halo-")?;
+    if rest == "night" {
+        return Some(HaloShot {
+            phase: HALO_NIGHT_PHASE,
+            night: true,
+        });
+    }
+    let frame = rest.parse::<u16>().ok().filter(|at| *at < HALO_FRAMES)?;
+    Some(HaloShot {
+        phase: f32::from(frame) / f32::from(HALO_FRAMES),
+        night: false,
+    })
+}
+
+fn halo_scene(renderer: &mut Renderer, shot: HaloShot, textured: bool) -> Result<()> {
+    let folder = std::env::var_os("MAKO_HATS_DIR")
+        .map_or_else(
+            || std::path::PathBuf::from(HATS_DIR),
+            std::path::PathBuf::from,
+        )
+        .join("hat_halo");
+    let read = |name: &str| {
+        std::fs::read(folder.join(name))
+            .with_context(|| format!("cannot read {}/{name}", folder.display()))
+    };
+    let (model, image) = crate::model_cosmetics::read_art(
+        "hat_halo",
+        &read("geometry.json")?,
+        &read("texture.png")?,
+        mako_render::Attach::Head,
+    )?;
+    anyhow::ensure!(
+        renderer.set_cosmetic_texture(0, &image),
+        "cannot upload the halo texture"
+    );
+    let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
+    let mesh = renderer.entities_mut();
+    mesh.clear();
+    if shot.night {
+        mesh.set_lamp(HALO_NIGHT_LAMP);
+    }
+    mesh.wear(mako_render::WornModel {
+        model: Arc::new(model),
+        texture: 0,
+        over_armour: false,
+        replaces_helmet: true,
+        phase: shot.phase,
+    });
+    mesh.player(&snapshot_player(
+        Vec3::new(x, y, z + 1.7),
+        160.0,
+        SkinModel::Classic,
+        (None, None),
+        textured,
+    ));
+    Ok(())
+}
 
 struct HatShot {
     side: bool,
     group: usize,
+    helmet: bool,
 }
 
 fn snapshot_hats() -> Result<()> {
@@ -2241,6 +2315,7 @@ fn snapshot_hats() -> Result<()> {
             .and_then(mako_render::Attach::from_name)
             .context("item.json needs a valid attach")?;
         let (model, image) = crate::model_cosmetics::read_art(
+            meta["item"].as_str().unwrap_or_default(),
             &read("geometry.json")?,
             &read("texture.png")?,
             attach,
@@ -2279,14 +2354,23 @@ fn snapshot_hats() -> Result<()> {
 }
 
 fn hat_shot(name: Option<&str>) -> Option<HatShot> {
-    let (view, group) = name?.strip_prefix("hats-")?.split_once('-')?;
+    let rest = name?.strip_prefix("hats-")?;
+    let (helmet, rest) = match rest.strip_prefix("helmet-") {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    let (view, group) = rest.split_once('-')?;
     let side = match view {
         "front" => false,
         "side" => true,
         _ => return None,
     };
     let group = usize::from(group.bytes().next()?.checked_sub(b'a')?);
-    Some(HatShot { side, group })
+    Some(HatShot {
+        side,
+        group,
+        helmet,
+    })
 }
 
 fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result<()> {
@@ -2316,6 +2400,7 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             .and_then(mako_render::Attach::from_name)
             .context("item.json needs a valid attach")?;
         let (model, image) = crate::model_cosmetics::read_art(
+            item["item"].as_str().unwrap_or_default(),
             &read("geometry.json")?,
             &read("texture.png")?,
             attach,
@@ -2330,6 +2415,8 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             model: Arc::new(model),
             texture,
             over_armour: item["over_armour"].as_bool().unwrap_or(false),
+            replaces_helmet: true,
+            phase: 0.0,
         });
     }
     let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
@@ -2339,13 +2426,15 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
     for (index, item) in worn.into_iter().enumerate() {
         let at = Vec3::new(x + (index as f32 - 1.0) * 1.1, y, z + 2.6);
         mesh.wear(item);
-        mesh.player(&snapshot_player(
-            at,
-            yaw,
-            SkinModel::Classic,
-            (None, None),
-            textured,
-        ));
+        let mut player = snapshot_player(at, yaw, SkinModel::Classic, (None, None), textured);
+        if shot.helmet {
+            player.armour[DIAMOND_HELMET_SLOT] = Some(mako_render::Armour {
+                material: DIAMOND_MATERIAL,
+                dye: None,
+                enchanted: false,
+            });
+        }
+        mesh.player(&player);
     }
     Ok(())
 }
@@ -3618,7 +3707,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let mut renderer = pollster::block_on(Renderer::offscreen(&instance, (width, height), &atlas))?;
-    crate::cosmetics::install_hd(&mut renderer);
+    crate::cosmetics::install_hd(&mut renderer, crate::cosmetics::decode_hd());
     // `MAKO_SNAPSHOT_GLINT_TIME=<seconds>` sets the glint clock for world glints, to compare two shots of one scene.
     if let Some(seconds) = std::env::var("MAKO_SNAPSHOT_GLINT_TIME")
         .ok()
@@ -3737,6 +3826,17 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         spawn = (4.5, 61.0, 2.1, 0.0, 9.0);
     } else if tiles_scene {
         spawn = (4.5, 61.0, 1.5, 0.0, 10.0);
+    }
+    if let Some(shot) = halo_shot(scene.name) {
+        spawn.1 += HALO_RAISE;
+        spawn.4 = HALO_PITCH;
+        if shot.night {
+            renderer.set_sky_state(SkyState {
+                time: 18000.0,
+                dimension: Dimension::Overworld,
+                ..SkyState::default()
+            });
+        }
     }
     sim.spawn(spawn.0, spawn.1, spawn.2, spawn.3, spawn.4);
     if matches!(
@@ -4147,6 +4247,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some(shot) = hat_shot(scene.name) {
         hats_scene(&mut renderer, &shot, textured)?;
     }
+    if let Some(shot) = halo_shot(scene.name) {
+        halo_scene(&mut renderer, shot, textured)?;
+    }
     if scene.name == Some("nametag-mod") {
         nametag_scene(&mut renderer, &font);
     }
@@ -4392,6 +4495,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 }
             }
             Some("mods-profiles") => menu.show_profile_code_copied(mods),
+            Some(later) if later.starts_with("mods-menu-icons-") => {
+                if let Some(page) = later.rsplit('-').next().and_then(|n| n.parse().ok()) {
+                    menu.scroll_mods_page(page);
+                }
+            }
             Some("store-side") => menu.open_store_view(crate::mod_menu::StoreView::Detail(0)),
             Some("store-coins") => menu.scroll_store_to_end(),
             Some("store-explore") => menu.open_store_view(crate::mod_menu::StoreView::Explore),
@@ -4401,6 +4509,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Some("store-search") => menu.set_store_query("gold"),
             Some("store-item" | "store-short") => menu.open_store_hat("hat_shark_beanie", false),
             Some("store-confirm") => menu.open_store_hat("hat_shark_beanie", true),
+            Some("store-halo") => menu.open_store_hat("hat_halo", false),
             Some("store-collections") => {
                 menu.open_store_view(crate::mod_menu::StoreView::Collections);
             }
@@ -4766,7 +4875,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
     }
     if let Some(preview) = locker_preview {
-        crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref());
+        crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref(), 0);
         let worn = crate::cosmetics::hd_slot(preview.cape()).or_else(|| {
             let (_, png) = preview.cape().texture()?;
             let image = mako_assets::player_cape(&png).ok()?;
