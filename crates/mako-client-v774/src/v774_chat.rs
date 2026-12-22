@@ -877,6 +877,8 @@ pub struct ChatLook {
     /// Multiplies the text alpha (vanilla: opacity * 0.9 + 0.1).
     pub text_alpha: f32,
     pub background_alpha: f32,
+    /// The opacity of the box behind the action bar, when Background For Chat Only is off.
+    pub backdrop: Option<f32>,
     pub line_height: f32,
     pub width: f32,
     pub lines_open: usize,
@@ -893,6 +895,7 @@ impl Default for ChatLook {
             visibility: ChatVisibility::Shown,
             text_alpha: 1.0,
             background_alpha: 0.5,
+            backdrop: None,
             line_height: LINE,
             width: WRAP_WIDTH + 4.0,
             lines_open: MAX_VISIBLE_OPEN,
@@ -915,6 +918,8 @@ impl ChatLook {
             visibility: options.chat_visibility,
             text_alpha: options.chat_opacity * 0.9 + 0.1,
             background_alpha: options.modern.get(Setting::TextBackgroundOpacity),
+            backdrop: (!options.modern.on(Setting::BackgroundForChatOnly))
+                .then(|| options.modern.get(Setting::TextBackgroundOpacity)),
             line_height,
             width: (options.chat_width * 280.0 + 40.0).floor(),
             lines_open: lines(options.chat_height_focused).min(MAX_LINES),
@@ -1743,6 +1748,8 @@ impl ChatOverlay {
             let total = spans_width(ui, &bar.spans);
             let mut pen = ((width - total) / 2.0).max(0.0);
             let y = height - ACTION_BAR_BOTTOM;
+            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
+            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
             for piece in &bar.spans {
                 pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
             }
@@ -2984,6 +2991,16 @@ mod tests {
             ChatLook::from_options(&GameOptions::default()),
             ChatLook::default()
         );
+    }
+
+    #[test]
+    fn text_backgrounds_leave_the_chat_only_when_asked() {
+        use crate::v774_settings::Setting;
+        let mut options = GameOptions::default();
+        assert_eq!(ChatLook::from_options(&options).backdrop, None);
+        options.modern.set(Setting::BackgroundForChatOnly, 0.0);
+        options.modern.set(Setting::TextBackgroundOpacity, 0.9);
+        assert_eq!(ChatLook::from_options(&options).backdrop, Some(0.9));
     }
 
     /// The colour of the first row background of a one line chat drawn with these options.

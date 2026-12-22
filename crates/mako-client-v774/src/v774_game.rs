@@ -1360,6 +1360,11 @@ impl Game {
     }
 }
 
+/// The vignette to draw: none with Show Vignette off.
+fn vignette_drawn(in_view: bool, option: bool, strength: f32) -> Option<f32> {
+    (in_view && option).then_some(strength)
+}
+
 /// The vignette strength one frame on: it follows the darkness at the eyes (1 minus the light brightness) a
 /// hundredth per tick, so it fades in and out over a few seconds. Measured on the real client in dark rooms:
 /// full strength there, none under an open sky.
@@ -5045,7 +5050,11 @@ impl Game {
                     drop: 0.0,
                     alpha: FIRE_ALPHA,
                 }),
-                vignette: vignette_shown.then_some(self.vignette),
+                vignette: vignette_drawn(
+                    vignette_shown,
+                    self.options.modern.on(Setting::Vignette),
+                    self.vignette,
+                ),
                 freeze: Some(freeze_alpha(self.local.frozen_ticks()))
                     .filter(|alpha| vignette_shown && *alpha > 0.0),
                 ..OverlayView::default()
@@ -6130,7 +6139,9 @@ impl Game {
             // the darkness, so it is drawn further down.
             let chat_over = self.chat.is_open() || self.local.sleeping();
             if !self.hud_hidden {
-                self.titles.draw(ui);
+                let backdrop = (!self.options.modern.on(Setting::BackgroundForChatOnly))
+                    .then(|| self.options.modern.get(Setting::TextBackgroundOpacity));
+                self.titles.draw(ui, backdrop);
                 if !chat_over {
                     self.chat.draw(ui, now, (0.0, 0.0));
                 }
@@ -6559,10 +6570,12 @@ impl Game {
             {
                 self.debug.draw(ui, snapshot);
             }
+            let panorama_speed = f64::from(self.options.modern.get(Setting::PanoramaSpeed));
             let panorama = self
                 .loading
                 .panorama_seconds(now)
-                .filter(|_| self.assets.panorama.is_some());
+                .filter(|_| self.assets.panorama.is_some())
+                .map(|seconds| seconds * panorama_speed);
             self.loading.draw(
                 ui,
                 self.chat.lang(),
@@ -6658,15 +6671,19 @@ impl Game {
             }
             gfx.renderer.set_plain_panorama(panorama);
             // The panorama blurs itself; the scene blur would draw the world over it.
+            let screen_look =
+                mako_render::BlurLook::menu(self.options.modern.int(Setting::MenuBlur));
             gfx.renderer.set_background_blur(
                 panorama.is_none()
                     && (menu_look.is_some()
-                        || self.pause.wants_blur()
-                        || self.server_screens.wants_blur()
-                        || self.advancements.wants_blur()),
+                        || screen_look.is_some()
+                            && (self.pause.wants_blur()
+                                || self.server_screens.wants_blur()
+                                || self.advancements.wants_blur())),
             );
-            gfx.renderer
-                .set_background_look(menu_look.unwrap_or(mako_render::BlurLook::MENU));
+            if let Some(look) = menu_look.or(screen_look) {
+                gfx.renderer.set_background_look(look);
+            }
             let pointer = self.advancements.cursor_icon(cursor);
             if pointer != self.cursor_icon {
                 self.cursor_icon = pointer;
@@ -9841,7 +9858,14 @@ mod join_mouse_tests {
 
 #[cfg(test)]
 mod vignette_tests {
-    use super::vignette_next;
+    use super::{vignette_drawn, vignette_next};
+
+    #[test]
+    fn show_vignette_off_draws_none() {
+        assert_eq!(vignette_drawn(true, true, 0.5), Some(0.5));
+        assert_eq!(vignette_drawn(true, false, 0.5), None);
+        assert_eq!(vignette_drawn(false, true, 0.5), None);
+    }
 
     #[test]
     fn the_vignette_fills_in_the_dark_and_clears_under_the_sky() {
