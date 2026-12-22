@@ -666,7 +666,7 @@ const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
 // A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
 const WING_SNEAK_X: f32 = 0.1981;
-const WING_SNEAK_Z: f32 = 0.7854;
+const WING_SNEAK_Z: f32 = FRAC_PI_4;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
 const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
