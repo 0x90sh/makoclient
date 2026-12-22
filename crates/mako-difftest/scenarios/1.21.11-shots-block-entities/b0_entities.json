@@ -76,6 +76,19 @@
   {
    "from": [
     -3,
+    6,
+    2
+   ],
+   "to": [
+    -3,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
     5,
     2
    ],
@@ -89,13 +102,13 @@
   {
    "from": [
     -3,
-    6,
-    2
+    5,
+    -3
    ],
    "to": [
     -3,
-    6,
-    2
+    5,
+    -3
    ],
    "state": "minecraft:stone"
   },
@@ -110,20 +123,7 @@
     5,
     -2
    ],
-   "state": "minecraft:bell[attachment=single_wall,facing=south]"
-  },
-  {
-   "from": [
-    -3,
-    5,
-    -3
-   ],
-   "to": [
-    -3,
-    5,
-    -3
-   ],
-   "state": "minecraft:stone"
+   "state": "minecraft:bell[attachment=single_wall,facing=north]"
   },
   {
    "from": [
