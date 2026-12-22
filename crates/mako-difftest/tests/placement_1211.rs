@@ -763,7 +763,6 @@ fn build_local_player(fixture: &Fixture, scenario: &Value, initial: &Value) -> R
         .transpose()?
         .unwrap_or(0);
     local.replace_interactor(Interactor::with_sequence(initial_sequence));
-    let mut discard = Vec::new();
     if let Some(selected) = scenario.get("selected").map(int).transpose()? {
         local.select_slot(selected as i16);
     }
