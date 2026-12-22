@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI, TAU};
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
@@ -6,10 +6,13 @@ use mako_assets::{Image, VersionJar};
 use super::swim_stroke;
 pub use crate::mob_parts::MAX_PARTS;
 use crate::mob_parts::{Cube, NO_PARENT, c};
-use crate::player_model::{Joint, MODEL_LIFT, PIXEL, PartKind, SkinBox, box_faces};
+use crate::player_model::{Joint, PIXEL, PartKind, SkinBox, box_faces};
 
 const HALF_PI: f32 = FRAC_PI_2;
 const LIMB_FREQUENCY: f32 = 0.6662;
+/// How far above the feet a model's origin sits, before the entity's scale
+/// (`1.21.11-model-pose`; 1.8.9 lifts by a little more).
+const MODEL_LIFT: f32 = 1.501;
 const LEG_SWING: f32 = 1.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -662,8 +665,13 @@ static PLAYER_PARTS: [MobPart; 9] = [
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
 const CAPE_REST: f32 = 0.1;
+/// How much further down its back a crouching wearer's wings sit, in model pixels.
+const WING_SNEAK_DROP: f32 = 3.0;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
+// A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
+const WING_SNEAK_X: f32 = 0.1981;
+const WING_SNEAK_Z: f32 = FRAC_PI_4;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
 const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
@@ -1296,6 +1304,10 @@ pub struct MobPose {
     pub upside_down: f32,
     /// Bit 0: a cape hangs on the back; bit 1: an elytra is worn (folded wings).
     pub accessories: u8,
+    /// How far the cape swings back and to the side beyond its rest, in radians.
+    pub cape: [f32; 2],
+    /// Flying with an elytra: the body lies along the look direction.
+    pub gliding: bool,
 }
 
 impl Default for MobPose {
@@ -1324,6 +1336,8 @@ impl Default for MobPose {
             stand_poses: None,
             upside_down: 0.0,
             accessories: 0,
+            cape: [0.0; 2],
+            gliding: false,
         }
     }
 }
@@ -1365,6 +1379,8 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// `1.21.11-shots-passive2/p2_rider*`.
 const RIDING_LEG: (f32, f32) = (-1.4137, 0.3142);
 const RIDING_ARM: f32 = -0.343;
+/// A player's legs are turned and rolled out by this much at all times (`1.21.11-model-pose`).
+const LEG_TURN: f32 = 0.005;
 
 fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let stride = pose.limb_swing * LIMB_FREQUENCY;
@@ -1414,12 +1430,11 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
         ((stride + PI / 2.0).sin() * 0.4).abs() * amount,
         ((stride + PI * 1.5).sin() * 0.4).abs() * amount,
     ];
-    let swim_amount = if pose.swim_in_water {
-        pose.swim.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let swim = (swim_amount > 0.0).then(|| swim_stroke::stroke(pose.limb_swing));
+    let swim_amount = pose.swim.clamp(0.0, 1.0);
+    // Only the player models carry a cape and folded wings.
+    let player = parts
+        .iter()
+        .any(|p| matches!(p.anim, PartAnim::Accessory { .. }));
     for (i, part) in parts.iter().enumerate() {
         let a = &mut joints[i].angles;
         match part.anim {
@@ -1443,6 +1458,11 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 };
                 if side.is_some_and(|side| pose.holding[side]) {
                     a.x = a.x * 0.5 - PI / 10.0;
+                }
+                if player && let Some(side) = side {
+                    let mirror = if side == 0 { 1.0 } else { -1.0 };
+                    a.x += mirror * bob;
+                    a.z += mirror * sway;
                 }
             }
             PartAnim::RaisedArm { side } => {
@@ -1512,7 +1532,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
-                    a.x = CAPE_REST;
+                    // Turned half round, so the hem goes back on a negative pitch.
+                    a.x = -(CAPE_REST + pose.cape[0]);
+                    a.z = -pose.cape[1];
+                } else if pose.sneaking {
+                    a.x = WING_SNEAK_X;
+                    a.z = side * WING_SNEAK_Z;
                 } else {
                     a.x = WING_REST_X;
                     a.z = side * WING_REST_Z;
@@ -1531,14 +1556,20 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 );
             }
         }
-        if let Some(stroke) = &swim {
-            swim_stroke_part(
-                part,
-                &mut joints[i].angles,
-                stroke,
-                swim_amount,
-                pose.head_pitch,
-            );
+        if player && let PartAnim::Limb { .. } = part.anim {
+            let mirror = match part.name {
+                "right_leg" => 1.0,
+                "left_leg" => -1.0,
+                _ => 0.0,
+            };
+            joints[i].angles.y = mirror * LEG_TURN;
+            joints[i].angles.z = mirror * LEG_TURN;
+        }
+        if swim_amount > 0.0 && part.name == "head" && part.anim == PartAnim::Look {
+            joints[i].angles.x = swim_stroke::head_pitch(pose.head_pitch, swim_amount);
+        }
+        if pose.gliding && part.name == "head" {
+            joints[i].angles.x = -FRAC_PI_4;
         }
         if pose.riding && !pose.sneaking {
             let joint = &mut joints[i];
@@ -1567,31 +1598,47 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joint.pivot.y = part.pivot[1] + 0.2;
                     joint.pivot.z = part.pivot[2] + 4.0;
                 }
+                "right_wing" | "left_wing" if matches!(part.anim, PartAnim::Accessory { .. }) => {
+                    joint.pivot.y = part.pivot[1] + WING_SNEAK_DROP;
+                }
                 _ => {}
             }
         }
     }
 }
 
-fn swim_stroke_part(
-    part: &MobPart,
-    angles: &mut Vec3,
-    stroke: &swim_stroke::Stroke,
-    amount: f32,
-    head_pitch: f32,
-) {
-    let target = match (part.name, part.anim) {
-        ("right_arm", PartAnim::Arm { .. }) => stroke.right_arm,
-        ("left_arm", PartAnim::Arm { .. }) => stroke.left_arm,
-        ("right_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.right_leg, 0.0, 0.0),
-        ("left_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.left_leg, 0.0, 0.0),
-        ("head", PartAnim::Look) => {
-            angles.x = swim_stroke::head_pitch(head_pitch, amount);
-            return;
-        }
-        _ => return,
-    };
-    *angles = swim_stroke::blend(*angles, target, amount);
+/// Blends a swimmer's arms and legs into the stroke. It comes after the attack swing, and the
+/// swinging arm keeps the swing (`1.21.11-model-pose`).
+fn swim_limbs(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
+    let amount = pose.swim.clamp(0.0, 1.0);
+    if amount <= 0.0 {
+        return;
+    }
+    let stroke = swim_stroke::stroke(pose.limb_swing);
+    let swinging = (pose.swing > 0.0).then_some(if pose.swing_off_hand {
+        "left_arm"
+    } else {
+        "right_arm"
+    });
+    for (joint, part) in joints.iter_mut().zip(parts) {
+        let angles = &mut joint.angles;
+        let target = match (part.name, part.anim) {
+            (name, PartAnim::Arm { .. }) if swinging == Some(name) => continue,
+            ("right_arm", PartAnim::Arm { .. }) => stroke.right_arm,
+            ("left_arm", PartAnim::Arm { .. }) => stroke.left_arm,
+            ("right_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.right_leg, angles.y, angles.z),
+            ("left_leg", PartAnim::Limb { .. }) => Vec3::new(stroke.left_leg, angles.y, angles.z),
+            _ => continue,
+        };
+        *angles = swim_stroke::blend(*angles, target, amount);
+    }
+}
+
+/// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
+fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
+    animate(joints, parts, walk);
+    attack_swing(joints, parts, pose);
+    swim_limbs(joints, parts, pose);
 }
 
 /// The attack swing of the humanoid models (players, mannequins, zombies, skeletons and the
@@ -1644,7 +1691,8 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     let eased = 1.0 - rest * rest * rest * rest;
     let lift = (eased * PI).sin();
     let arc = (progress * PI).sin();
-    let follow = arc * -(pose.head_pitch.to_radians() - 0.7) * 0.75;
+    let head = find("head").map_or(pose.head_pitch.to_radians(), |head| joints[head].angles.x);
+    let follow = arc * -(head - 0.7) * 0.75;
     let a = &mut joints[arm].angles;
     a.x -= lift * 1.2 + follow;
     a.y += twist * 2.0;
@@ -1655,6 +1703,11 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
 /// the body turns from upright toward lying along the ground (crawling) or along the look
 /// direction (in water) by the swim amount.
 fn swim_lean(pose: &MobPose) -> Mat4 {
+    if pose.gliding {
+        let lean = (SWIM_LEAN_DEGREES - pose.head_pitch).to_radians();
+        return Mat4::from_rotation_x(lean)
+            * Mat4::from_translation(Vec3::new(0.0, SWIM_SHIFT[0], SWIM_SHIFT[1]));
+    }
     if pose.swim <= 0.0 {
         return Mat4::IDENTITY;
     }
@@ -1817,8 +1870,7 @@ impl MobModel {
             riding: pose.riding && !hanging_legs,
             ..*pose
         };
-        animate(&mut joints, self.parts, &walk_pose);
-        attack_swing(&mut joints, self.parts, pose);
+        pose_joints(&mut joints, self.parts, &walk_pose, pose);
         #[cfg(any(debug_assertions, feature = "dev"))]
         {
             let names = self.parts.iter().map(|p| p.name);
@@ -2702,12 +2754,12 @@ mod tests {
             pivot: Vec3::ZERO,
             angles: Vec3::ZERO,
         }; MAX_PARTS];
-        animate(&mut joints, model.parts, pose);
+        pose_joints(&mut joints, model.parts, pose, pose);
         joints
     }
 
     #[test]
-    fn a_swimmer_strokes_only_in_water_and_blends_with_the_amount() {
+    fn a_swimmer_strokes_in_water_and_on_land_and_blends_with_the_amount() {
         let base = MobPose {
             limb_swing: 5.0,
             limb_amount: 0.8,
@@ -2727,7 +2779,7 @@ mod tests {
             swimming: true,
             ..base
         });
-        assert_eq!(upright, on_land);
+        assert_eq!(on_land, wet(1.0));
         assert_eq!(upright, wet(0.0));
         let model = mob_model("minecraft:player").unwrap();
         let arm = model.part_index("right_arm").unwrap();
@@ -2760,11 +2812,124 @@ mod tests {
             angles: Vec3::ZERO,
         }; MAX_PARTS];
         let mut hitting = idle;
-        animate(&mut idle, model.parts, &wet);
+        pose_joints(&mut idle, model.parts, &wet, &wet);
         let swinging = MobPose { swing: 0.4, ..wet };
-        animate(&mut hitting, model.parts, &swinging);
-        attack_swing(&mut hitting, model.parts, &swinging);
+        pose_joints(&mut hitting, model.parts, &swinging, &swinging);
         assert_ne!(idle[arm].angles, hitting[arm].angles);
+    }
+
+    /// The swing progress of a record, exact where the recorded one is rounded to 4 decimals:
+    /// it moves in sixths of a swing, one a tick, blended by the partial tick.
+    fn swing(record: &serde_json::Value) -> f32 {
+        let recorded = record["state"]["attackTime"].as_f64().unwrap();
+        let partial = record["partial"].as_f64().unwrap();
+        if recorded == 0.0 {
+            return 0.0;
+        }
+        let exact = ((recorded * 6.0 - partial).round() + partial) / 6.0;
+        assert!((exact - recorded).abs() < 1e-4, "{exact} {recorded}");
+        exact as f32
+    }
+
+    /// Every part of every player model the real client drew while swimming, crawling and
+    /// swinging, against ours for the same state (`1.21.11-model-pose`).
+    #[test]
+    fn player_parts_match_the_recorded_model_poses() {
+        let model = mob_model("minecraft:player").unwrap();
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-model-pose/"
+        );
+        let camera = Vec3::new(0.5, 5.62, 0.5);
+        let mut compared = 0;
+        let mut off = Vec::new();
+        for name in ["swim", "swim_player", "swing_mobs"] {
+            let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for tick in trace["ticks"].as_array().unwrap() {
+                for record in tick["models"].as_array().unwrap() {
+                    if record["model"] != "PlayerModel" {
+                        continue;
+                    }
+                    let state = &record["state"];
+                    let number = |key: &str| state[key].as_f64().unwrap() as f32;
+                    let flag = |key: &str| state[key].as_bool().unwrap();
+                    let pose = MobPose {
+                        position: Vec3::new(number("x"), number("y"), number("z")) - camera,
+                        body_yaw: number("bodyRot"),
+                        head_yaw: number("yRot"),
+                        head_pitch: number("xRot"),
+                        limb_swing: number("walkAnimationPos"),
+                        limb_amount: number("walkAnimationSpeed"),
+                        age: number("ageInTicks"),
+                        swing: swing(record),
+                        swing_off_hand: state["attackArm"] == "LEFT",
+                        holding: [
+                            state["rightArmPose"] == "ITEM",
+                            state["leftArmPose"] == "ITEM",
+                        ],
+                        sneaking: flag("isCrouching"),
+                        swim: number("swimAmount"),
+                        swimming: flag("isVisuallySwimming"),
+                        swim_in_water: flag("isInWater"),
+                        ..pose()
+                    };
+                    let mut joints = [Joint {
+                        pivot: Vec3::ZERO,
+                        angles: Vec3::ZERO,
+                    }; MAX_PARTS];
+                    for (joint, part) in joints.iter_mut().zip(model.parts) {
+                        joint.pivot = Vec3::from(part.pivot);
+                        joint.angles = Vec3::from(part.angles);
+                    }
+                    pose_joints(&mut joints, model.parts, &pose, &pose);
+                    let at = format!("{name} tick {} id {}", tick["tick"], record["id"]);
+                    for part in [
+                        "head",
+                        "body",
+                        "right_arm",
+                        "left_arm",
+                        "right_leg",
+                        "left_leg",
+                    ] {
+                        let joint = joints[model.part_index(part).unwrap()];
+                        // A part the record leaves out is all zeros.
+                        let real: Vec<f32> = (0..6)
+                            .map(|i| record["parts"][part][i].as_f64().unwrap_or(0.0) as f32)
+                            .collect();
+                        let pivot = (joint.pivot - Vec3::from_slice(&real[..3])).abs();
+                        let angles = (joint.angles - Vec3::from_slice(&real[3..]))
+                            .to_array()
+                            .map(|a| (a + PI).rem_euclid(TAU) - PI);
+                        if pivot.max_element() > 1e-3 || angles.iter().any(|a| a.abs() > 1e-3) {
+                            off.push(format!(
+                                "{at} {part}: ours {:?} {:?}, real {real:?}",
+                                joint.pivot, joint.angles
+                            ));
+                        }
+                    }
+                    let mut quads = Vec::new();
+                    let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                    model.quads_and_parts(&pose, &mut quads, &mut mats);
+                    let body = model.part_index("body").unwrap();
+                    let ours = mats[body] * joints[body].matrix().inverse();
+                    let real: Vec<f32> = (0..16)
+                        .map(|i| record["matrix"][i].as_f64().unwrap() as f32)
+                        .collect();
+                    if !ours.abs_diff_eq(Mat4::from_cols_slice(&real), 1e-3) {
+                        off.push(format!("{at} matrix: ours {ours:?}, real {real:?}"));
+                    }
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 500, "{compared}");
+        assert!(
+            off.is_empty(),
+            "{} of {compared} differ: {:#?}",
+            off.len(),
+            &off[..off.len().min(12)]
+        );
     }
 
     #[test]
@@ -2806,6 +2971,52 @@ mod tests {
         assert_eq!(count(0), (0, 0));
         assert!(count(1).0 > 0 && count(1).1 == 0);
         assert!(count(2).0 == 0 && count(2).1 > 0);
+    }
+
+    #[test]
+    fn a_cape_swung_for_a_step_to_the_right_trails_to_the_left() {
+        let pose = MobPose {
+            accessories: 1,
+            cape: [0.0, 0.3],
+            ..pose()
+        };
+        let mut quads = Vec::new();
+        mob_model("minecraft:player")
+            .unwrap()
+            .quads_into(&pose, &mut quads);
+        let cloak = quads.iter().filter(|q| q.part == "cloak");
+        let xs: Vec<f32> = cloak
+            .flat_map(|q| q.corners)
+            .map(|c| c.x - pose.position.x)
+            .collect();
+        let middle = xs.iter().sum::<f32>() / xs.len() as f32;
+        // Yaw 0 faces +Z, so the left side is +X.
+        assert!(middle > 0.05, "{middle}");
+    }
+
+    #[test]
+    fn a_capes_hem_hangs_behind_the_back_and_further_when_crouching() {
+        let hem = |sneaking: bool| {
+            let pose = MobPose {
+                accessories: 1,
+                sneaking,
+                ..pose()
+            };
+            let mut quads = Vec::new();
+            mob_model("minecraft:player")
+                .unwrap()
+                .quads_into(&pose, &mut quads);
+            let cloak = quads.iter().filter(|q| q.part == "cloak");
+            let lowest = cloak
+                .flat_map(|q| q.corners)
+                .map(|c| c - pose.position)
+                .min_by(|a, b| a.y.total_cmp(&b.y))
+                .unwrap();
+            // Yaw 0 faces +Z, so behind is -Z.
+            -lowest.z
+        };
+        assert!(hem(false) > 0.15, "{}", hem(false));
+        assert!(hem(true) > hem(false) + 0.2);
     }
 
     #[test]

@@ -42,7 +42,7 @@ use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
     TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
-use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
+use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
@@ -229,6 +229,8 @@ pub struct Frame {
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
     pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
+    pub scrolls: Vec<i32>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
     /// opened it, which a scenario states with `harness_cursor`.
     pub cursor: Option<(f32, f32)>,
@@ -256,6 +258,9 @@ pub struct Frame {
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
     /// the real client does not write: a comparison puts it there).
     pub lid_openness: Option<f32>,
+    /// The partial tick the real client drew the step's frame with, and where its camera was.
+    pub partial_tick: Option<f32>,
+    pub camera_pos: Option<[f64; 3]>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
     /// The use key is held (`U`).
@@ -320,6 +325,8 @@ struct Timed {
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>)>,
+    /// `ui.scroll`: wheel notches for the open server screen.
+    scroll: Option<i32>,
     commands: Vec<String>,
     /// Blocks the server sets at this tick (`server_block` events).
     blocks: Vec<([i32; 3], String)>,
@@ -422,6 +429,9 @@ pub struct Shots {
     /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
     hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
+    /// `harness_generated`: `{"seed": n, "radius": chunks}`, our own generator's land around
+    /// the start instead of the empty world (no real frame matches it; it shows ours).
+    generated: Option<(i64, i32)>,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
@@ -435,6 +445,9 @@ pub struct Shots {
     /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
     /// keeps it after an earlier scenario opened it.
     furnace_book_open: bool,
+    /// `harness_unverified_toast`: the join shows the unverified chat toast (the harness's own
+    /// world is singleplayer).
+    unverified_toast: bool,
     book_click_shift: bool,
     clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
@@ -447,6 +460,7 @@ pub struct Shots {
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
+    now_playing: Option<String>,
     /// Effects the last step's state put on the player, to remove the ones that ran out.
     effects_shown: Vec<i32>,
     /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
@@ -497,6 +511,8 @@ pub struct Shots {
     real_time: Option<f64>,
     glint_millis: Option<f64>,
     lid_openness: Option<f32>,
+    partial_tick: Option<f32>,
+    camera_pos: Option<[f64; 3]>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -635,6 +651,10 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 }
 
 impl Shots {
+    pub fn unverified_toast(&self) -> bool {
+        self.unverified_toast
+    }
+
     /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
     /// The ghost the real server answers a place click with: the recipe's display, in the
     /// open window.
@@ -677,7 +697,10 @@ impl Shots {
         {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
-                attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                // `C` is one click of the attack key in the oracle's scenarios.
+                attack: step["keys"]
+                    .as_str()
+                    .is_some_and(|k| k.contains(['L', 'C'])),
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
@@ -867,6 +890,7 @@ impl Shots {
                     .and_then(glfw_key)
                     .map(|k| (k, None))
             };
+            let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let mut screens = Vec::new();
             if let Some(dialog) = event.get("harness_dialog").filter(|d| d.is_object()) {
                 screens.push(ScreenEvent::Dialog(json_nbt(dialog)));
@@ -961,6 +985,7 @@ impl Shots {
                 || click.is_some()
                 || hover.is_some()
                 || key.is_some()
+                || scroll.is_some()
             {
                 events.push(Timed {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
@@ -972,6 +997,7 @@ impl Shots {
                     click_right,
                     hover,
                     key,
+                    scroll,
                     commands,
                     blocks,
                     block_events,
@@ -1056,6 +1082,9 @@ impl Shots {
                 ))
             })
             .collect();
+        // Models are picked by position: pick them as at the oracle's height.
+        mako_render::v774::models::PICK_Y_OFFSET
+            .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
         Ok(Self {
             hold_loading: false,
             hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
@@ -1117,6 +1146,10 @@ impl Shots {
                 })
                 .collect(),
             creative: json["creative"].as_bool().unwrap_or(false),
+            generated: json["harness_generated"]["seed"].as_i64().map(|seed| {
+                let radius = json["harness_generated"]["radius"].as_i64().unwrap_or(4);
+                (seed, radius.clamp(0, 12) as i32)
+            }),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
@@ -1124,11 +1157,13 @@ impl Shots {
             book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
             clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
+            unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
+            now_playing: json["harness_now_playing"].as_str().map(String::from),
             options_text: {
                 let mut text = String::new();
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
@@ -1164,19 +1199,6 @@ impl Shots {
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                // Fitting the bow pose: twelve numbers (start pose, drawn pose) from the scenario.
-                if let Some(pose) = json["harness_bow_pose"].as_array() {
-                    let numbers: Vec<f32> = pose
-                        .iter()
-                        .filter_map(|v| v.as_f64().map(|v| v as f32))
-                        .collect();
-                    if let Ok(numbers) = <[f32; 12]>::try_from(numbers) {
-                        let mut at = [[0.0; 6]; 2];
-                        at[0].copy_from_slice(&numbers[..6]);
-                        at[1].copy_from_slice(&numbers[6..]);
-                        mako_render::first_person::set_bow_pose(Some(at));
-                    }
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -1247,6 +1269,8 @@ impl Shots {
             real_time: None,
             glint_millis: None,
             lid_openness: None,
+            partial_tick: None,
+            camera_pos: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -1257,6 +1281,11 @@ impl Shots {
     /// `options.txt` lines the scenario sets before the game starts.
     pub fn options_text(&self) -> &str {
         &self.options_text
+    }
+
+    /// The track title of the toast a scenario holds on screen.
+    pub fn now_playing(&self) -> Option<&str> {
+        self.now_playing.as_deref()
     }
 
     pub fn dir(&self) -> &Path {
@@ -1461,6 +1490,9 @@ impl Shots {
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
             }
+            if let Some(notches) = self.events[self.next_event - 1].scroll.take() {
+                frame.scrolls.push(notches);
+            }
             let screens = std::mem::take(&mut self.events[self.next_event - 1].screens);
             for event in screens {
                 frame.vanilla_chat_types |= matches!(event, ScreenEvent::ChatPackets(_));
@@ -1498,6 +1530,8 @@ impl Shots {
         frame.real_time = self.real_time;
         frame.glint_millis = self.glint_millis;
         frame.lid_openness = self.lid_openness;
+        frame.partial_tick = self.partial_tick;
+        frame.camera_pos = self.camera_pos;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -1936,8 +1970,10 @@ impl Shots {
                 )));
             }
         }
-        // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in self.maps.iter().filter(|map| !map.unlocked) {
+        // The maps the oracle created before the scenario, with the palette picture. The server
+        // redraws an unlocked map and sends it only to a player who carries it.
+        let carried = |map: &&HarnessMap| self.hotbar_maps.iter().any(|(_, id)| *id == map.id);
+        for map in self.maps.iter().filter(|map| !map.unlocked || carried(map)) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
@@ -2110,6 +2146,11 @@ impl Shots {
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
+        self.partial_tick = state["partial_tick"].as_f64().map(|v| v as f32);
+        self.camera_pos = state["camera_pos"].as_array().and_then(|at| {
+            let axis = |i: usize| at.get(i).and_then(Value::as_f64);
+            Some([axis(0)?, axis(1)? + f64::from(Y_SHIFT), axis(2)?])
+        });
         self.bob = match (
             state["walk_dist_o"].as_f64(),
             state["walk_dist"].as_f64(),
@@ -2574,9 +2615,12 @@ impl Shots {
             }
         }
         for (slot, item, n) in &self.hotbar {
-            if let (Some(cell), Some(stack)) =
+            if let (Some(cell), Some(mut stack)) =
                 (player.get_mut(27 + *slot), Self::item_slot(items, item, *n))
             {
+                if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
+                    stack.added.push(DataComponent::MapId(*id));
+                }
                 *cell = stack;
             }
         }
@@ -3850,8 +3894,18 @@ impl Shots {
                 if raw_type.ends_with("block_display")
                     && let Some(at) = line.find("block_state:{Name:\"")
                 {
-                    let name = line[at + 19..].split('"').next().unwrap_or("");
-                    if let Some(state) = Self::state_id(blocks, name) {
+                    let mut name = line[at + 19..].split('"').next().unwrap_or("").to_string();
+                    // Properties:{facing:"east",half:"top"}
+                    if let Some(at) = line.find("Properties:{") {
+                        let list = line[at + 12..].split('}').next().unwrap_or("");
+                        let list: String = list
+                            .chars()
+                            .filter(|&c| c != '"')
+                            .map(|c| if c == ':' { '=' } else { c })
+                            .collect();
+                        name = format!("{name}[{list}]");
+                    }
+                    if let Some(state) = Self::state_id(blocks, &name) {
                         meta.push(EntityDataEntry {
                             index: mako_world_v774::display::META_BLOCK_STATE,
                             value: EntityDataValue::BlockState(state as i32),
@@ -3861,7 +3915,11 @@ impl Shots {
                 if raw_type.ends_with("item_display") {
                     if let Some(at) = line.find("item:{id:\"") {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
-                        if let Some(slot) = Self::item_slot(items, name, 1) {
+                        if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                            if line.contains("enchantment_glint_override\":true") {
+                                slot.added
+                                    .push(DataComponent::EnchantmentGlintOverride(true));
+                            }
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -4669,7 +4727,27 @@ impl Shots {
         out
     }
 
+    fn generated_chunks(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        use mako_integrated_server::v774::{TerrainWorld, light_opacity};
+        let Some((seed, radius)) = self.generated else {
+            return;
+        };
+        let mut world = TerrainWorld::current(Dimension::OVERWORLD, ctx.blocks, seed);
+        world.set_light_opacity(light_opacity(ctx.blocks));
+        let centre = [0, 2].map(|axis| (self.start.position[axis].floor() as i32) >> 4);
+        out.push(PlayEvent::ChunkCenter {
+            x: centre[0],
+            z: centre[1],
+        });
+        for x in centre[0] - radius..=centre[0] + radius {
+            for z in centre[1] - radius..=centre[1] + radius {
+                out.push(PlayEvent::Chunk(Box::new(world.chunk_packet(x, z))));
+            }
+        }
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        self.generated_chunks(ctx, out);
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
@@ -4849,6 +4927,33 @@ fn display_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         out.push(entry(
             d::META_BRIGHTNESS,
             EntityDataValue::Int(block << 4 | sky << 20),
+        ));
+    }
+    for (key, index) in [
+        ("shadow_radius:", d::META_SHADOW_RADIUS),
+        ("shadow_strength:", d::META_SHADOW_STRENGTH),
+        ("width:", d::META_WIDTH),
+        ("height:", d::META_HEIGHT),
+    ] {
+        // "line_width:" ends in "width:".
+        let value = line
+            .match_indices(key)
+            .find(|(at, _)| line[..*at].ends_with([',', '{']))
+            .and_then(|(at, _)| {
+                line[at + key.len()..]
+                    .split(['f', 'd', ',', '}'])
+                    .next()?
+                    .parse()
+                    .ok()
+            });
+        if let Some(value) = value {
+            out.push(entry(index, EntityDataValue::Float(value)));
+        }
+    }
+    if let Some(ticks) = nbt_number(line, "teleport_duration:") {
+        out.push(entry(
+            d::META_POSITION_DURATION,
+            EntityDataValue::Int(ticks),
         ));
     }
     if kind != d::Kind::Text {

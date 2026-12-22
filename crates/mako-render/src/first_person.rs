@@ -231,35 +231,26 @@ pub fn bow_pull(drawn: f32) -> f32 {
     ((f * f + f * 2.0) / 3.0).min(1.0)
 }
 
-/// The 1.21 bow in use, as a move of the hand: six numbers (x, y, z, then the turns about x, y
-/// and z in degrees) from the pose at the start of the draw to the pose of a full draw. Fitted to
-/// the real frames of `1.21.11-shots-use` (`bowd`, drawn 12, 16 and 24 ticks) by a search over
-/// the six numbers on renders of our client (about 650 poses); the best one still shows the
-/// arrow thicker and nearer than the real one, so this is an approximation.
-const BOW_MODERN: [[f32; 6]; 2] = [[0.0; 6], [-0.341, 0.507, 0.357, -63.018, 8.609, -24.6]];
-
-static BOW_OVERRIDE: std::sync::Mutex<Option<[[f32; 6]; 2]>> = std::sync::Mutex::new(None);
-
-/// Replaces the bow pose (the shot harness fits it from scenario files).
-pub fn set_bow_pose(pose: Option<[[f32; 6]; 2]>) {
-    if let Ok(mut slot) = BOW_OVERRIDE.lock() {
-        *slot = pose;
-    }
+/// The 1.21 bow in use, as a move of the hand on from its resting place, `side` being 1 for the
+/// right hand and -1 for the left. The numbers are the real client's own item matrix, read frame
+/// by frame while it drew (`1.21.11-hand-pose`); `drawn` counts the ticks of use plus the part of
+/// the tick. The rise at the start is the hand coming up from the bottom, not part of this.
+fn bow_modern(drawn: f32, side: f32) -> Mat4 {
+    let drawn = drawn - 1.0;
+    let pull = bow_pull(drawn);
+    let tremble = if pull > 0.1 {
+        sin((drawn - 0.1) * 1.3) * (pull - 0.1) * 0.004
+    } else {
+        0.0
+    };
+    shift(side * -0.278_57, 0.183_44, 0.157_32)
+        * rot_x(-13.935)
+        * rot_y(side * 35.3)
+        * rot_z(side * -9.785)
+        * shift(0.0, tremble, pull * 0.04)
+        * Mat4::from_scale(Vec3::new(1.0, 1.0, 1.0 + pull * 0.2))
+        * rot_y(side * -45.0)
 }
-
-fn bow_modern(drawn: f32) -> Mat4 {
-    let pose = BOW_OVERRIDE
-        .lock()
-        .ok()
-        .and_then(|slot| *slot)
-        .unwrap_or(BOW_MODERN);
-    let t = (drawn / BOW_RISE_TICKS).clamp(0.0, 1.0);
-    let at = |i: usize| pose[0][i] + (pose[1][i] - pose[0][i]) * t;
-    shift(at(0), at(1), at(2)) * rot_x(at(3)) * rot_y(at(4)) * rot_z(at(5))
-}
-
-/// Ticks the bow takes to rise from its start pose to the drawn one.
-const BOW_RISE_TICKS: f32 = 10.0;
 
 fn bow_pose(drawn: f32, old: bool) -> Mat4 {
     let drawn = drawn - 1.0;
@@ -302,20 +293,25 @@ impl HandPose {
             * rot_y(self.sway[1] * SWAY_SCALE)
     }
 
+    fn side(&self) -> f32 {
+        if self.left { -1.0 } else { 1.0 }
+    }
+
     pub fn arm(&self) -> Mat4 {
         let (curve, arc, wave) = swing_terms(self.swing);
+        let s = self.side();
         self.bob()
-            * shift(-0.3 * arc, 0.4 * wave, -0.4 * sin(self.swing * PI))
-            * shift(0.64, -0.6, -0.72)
+            * shift(s * -0.3 * arc, 0.4 * wave, -0.4 * sin(self.swing * PI))
+            * shift(s * 0.64, -0.6, -0.72)
             * shift(0.0, self.lowered * -0.6, 0.0)
-            * rot_y(45.0)
-            * rot_y(arc * 70.0)
-            * rot_z(curve * -20.0)
-            * shift(-1.0, 3.6, 3.5)
-            * rot_z(120.0)
+            * rot_y(s * 45.0)
+            * rot_y(s * arc * 70.0)
+            * rot_z(s * curve * -20.0)
+            * shift(-s, 3.6, 3.5)
+            * rot_z(s * 120.0)
             * rot_x(200.0)
-            * rot_y(-135.0)
-            * shift(5.6, 0.0, 0.0)
+            * rot_y(s * -135.0)
+            * shift(s * 5.6, 0.0, 0.0)
     }
 
     /// The held item's matrix in the 1.9 and later style: the arm's swing
@@ -324,14 +320,14 @@ impl HandPose {
     /// use (eating, drinking, a raised shield) takes no swing.
     pub fn item_modern(&self) -> Mat4 {
         let (curve, arc, wave) = swing_terms(self.swing);
-        let s = if self.left { -1.0 } else { 1.0 };
+        let s = self.side();
         let arm = shift(s * 0.56, -0.52, -0.72) * shift(0.0, self.lowered * -0.6, 0.0);
         match self.using {
             HandUse::Eat { remaining, total } => {
                 self.bob() * eat_shake_side(remaining, total, s) * arm
             }
             HandUse::Block => self.bob() * arm,
-            HandUse::Bow { drawn } => self.bob() * arm * bow_modern(drawn),
+            HandUse::Bow { drawn } => self.bob() * arm * bow_modern(drawn, s),
             _ => {
                 self.bob()
                     * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
@@ -375,9 +371,10 @@ impl HandPose {
     /// poses is the offset (0.609, -0.196) and the scale 0.00284 per map pixel.
     pub fn map_one_handed(&self) -> Mat4 {
         let (_, arc, wave) = swing_terms(self.swing);
+        let s = self.side();
         self.bob()
-            * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
-            * shift(0.609, -0.196 + self.lowered * -0.6, -0.72)
+            * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
+            * shift(s * 0.609, -0.196 + self.lowered * -0.6, -0.72)
             * Mat4::from_scale(Vec3::splat(0.00284))
             * shift(-64.0, -64.0, 0.0)
     }
@@ -860,6 +857,34 @@ mod tests {
             Vec3::ZERO,
         );
         assert!((mid - rest).length() > 0.2);
+    }
+
+    #[test]
+    fn the_left_hand_is_the_right_one_mirrored() {
+        let pose = |left| HandPose {
+            left,
+            swing: 0.3,
+            lowered: 0.2,
+            ..HandPose::default()
+        };
+        let mirror = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+        let point = Vec3::new(0.1, 0.2, 0.3);
+        for (right, left) in [
+            (pose(false).arm(), pose(true).arm()),
+            (pose(false).item_modern(), pose(true).item_modern()),
+        ] {
+            assert!((mirror(at(right, point)) - at(left, mirror(point))).length() < 1e-4);
+        }
+        let bow = |left| HandPose {
+            using: HandUse::Bow { drawn: 20.0 },
+            ..pose(left)
+        };
+        assert!(
+            (mirror(at(bow(false).item_modern(), point))
+                - at(bow(true).item_modern(), mirror(point)))
+            .length()
+                < 1e-4
+        );
     }
 
     #[test]

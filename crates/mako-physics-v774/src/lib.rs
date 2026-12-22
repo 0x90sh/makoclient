@@ -4,6 +4,7 @@ pub mod collision;
 pub mod combat;
 pub mod command;
 pub mod dig;
+pub mod entity_use;
 pub mod hurt;
 pub mod interact;
 pub mod item_use;
@@ -25,13 +26,14 @@ pub use collision::{
     has_collision,
 };
 pub use combat::{
-    AttackCooldown, AttackInput, AttackOutcome, EntityHit, EntityUse, EntityUseState, PickTarget,
-    WeaponKind, attack_knocks_back, axe_disables_shield, baby_metadata, can_reach_entity,
-    entity_hit_point, entity_reach_distance, entity_use_item, evaluate_attack, mace_smash_bonus,
-    pick_entity, shield_blocks, spear_kinetic_bonus, target_bounds,
+    AttackCooldown, AttackInput, AttackOutcome, EntityHit, PickTarget, WeaponKind,
+    attack_knocks_back, axe_disables_shield, baby_metadata, can_reach_entity, entity_hit_point,
+    entity_reach_distance, evaluate_attack, mace_smash_bonus, pick_entity, shield_blocks,
+    spear_kinetic_bonus, target_bounds,
 };
 pub use command::sprint_change;
 pub use dig::{DigBlock, DigState, destroy_progress};
+pub use entity_use::{EntityUse, EntityUseState, Viewer, held_item_key};
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};
 pub use item_use::{
     ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,
