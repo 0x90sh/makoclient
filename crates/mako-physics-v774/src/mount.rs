@@ -145,6 +145,9 @@ pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f64, f
 /// The seat of a sitting camel, as the recordings have it.
 const CAMEL_SITTING_SEAT: f32 = 0.770_000_1;
 
+/// Ticks a horse stands after its rider's jump.
+const REAR_TICKS: u32 = 19;
+
 /// Ticks a camel takes to stand up and to sit down.
 pub const CAMEL_STAND_TICKS: u32 = 52;
 pub const CAMEL_SIT_TICKS: u32 = 40;
@@ -262,6 +265,9 @@ pub struct Mount {
     /// on the ground.
     pending_jump: f32,
     jumping: bool,
+    /// Ticks a horse still stands up after its rider's jump, and how far up it is.
+    rear_ticks: u32,
+    rear: f32,
     /// Ticks until the camel can dash again.
     pub dash_cooldown: u32,
     /// The rider sprints: a camel runs.
@@ -299,6 +305,8 @@ impl Mount {
             stats,
             pending_jump: 0.0,
             jumping: false,
+            rear_ticks: 0,
+            rear: 0.0,
             dash_cooldown: 0,
             sprinting: false,
             posture: None,
@@ -420,6 +428,7 @@ impl Mount {
     /// One tick. `yaw` and `pitch` are the rider's look; the mount turns to it at once and
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
+        self.animate_rear();
         // A rider who presses forward gets a sitting camel up without waiting for the server.
         if let Some(posture) = &mut self.posture
             && posture.sitting
@@ -571,6 +580,24 @@ impl Mount {
         self.velocity = self.velocity.map(|part| part * drag);
     }
 
+    /// The stand a horse makes when its rider jumps, which lifts the seat and moves it back
+    /// (`skeleton_horse_ride`).
+    fn animate_rear(&mut self) {
+        let s = self.rear;
+        self.rear = if self.rear_ticks > 0 {
+            self.rear_ticks -= 1;
+            (s + (1.0 - s) * 0.4 + 0.05).min(1.0)
+        } else {
+            (s + (0.8 * s * s * s - s) * 0.6 - 0.05).max(0.0)
+        };
+    }
+
+    /// How far the rider's seat is lifted and moved back by the horse standing up.
+    pub fn rear_seat(&self) -> (f64, f64) {
+        let s = f64::from(self.rear);
+        (0.15 * s, -0.7 * s)
+    }
+
     /// A nautilus dashes where the rider looks, in or out of the water.
     fn dash(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
         let scale = self.pending_jump;
@@ -617,6 +644,7 @@ impl Mount {
             _ => {
                 self.velocity[1] = f64::from(jump * scale * jump_factor);
                 self.jumping = true;
+                self.rear_ticks = REAR_TICKS;
                 if forward > 0.0 {
                     let rad = self.yaw * DEG_TO_RAD;
                     self.velocity[0] += f64::from(-JUMP_PUSH * sin(rad) * scale);

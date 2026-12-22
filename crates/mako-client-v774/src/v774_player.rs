@@ -681,8 +681,9 @@ impl MountRide {
     fn rider_position(&self) -> [f64; 3] {
         let [x, y, z] = self.mount.position;
         let up = self.mount.posture.map_or(self.seat.0, Posture::seat_up);
-        let (dx, dz) = seat_offset(self.mount.yaw, self.seat.1, 0.0);
-        [x + dx, y + up - PLAYER_RIDING_OFFSET, z + dz]
+        let (lift, back) = self.mount.rear_seat();
+        let (dx, dz) = seat_offset(self.mount.yaw, self.seat.1 + back, 0.0);
+        [x + dx, y + up + lift - PLAYER_RIDING_OFFSET, z + dz]
     }
 
     /// Takes the server's latest numbers for this mob; a changed boost or cold flag applies once.
