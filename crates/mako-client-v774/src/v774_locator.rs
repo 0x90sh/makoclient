@@ -1,6 +1,12 @@
 //! The locator bar: dots on the experience bar's place showing where the server's waypoints
-//! are. Every number here was measured on the real 1.21.11 client (scenarios
-//! `1.21.11-shots-locator-dimension`).
+//! are.
+//!
+//! Sources: frames of the real 1.21.11 client on the scenarios `1.21.11-shots-locator-dimension`
+//! (runs 50949717179, 50950940448, 50987901136, 50996517283), the Minecraft Wiki pages "Locator
+//! Bar" (120 degrees shown, 100 ticks of the experience bar) and "Waypoint style" (near and far
+//! distance), and the jar's sprite `.mcmeta` and style files. Our own choices, not measured: the
+//! colour of a waypoint without one, the order of dots equally far, and the eyes of followed
+//! entities other than players.
 
 use std::cell::RefCell;
 
@@ -64,7 +70,8 @@ struct Style {
 }
 
 impl Style {
-    /// The first sprite below `near`, the last from `far` on, the ones between share the way.
+    /// The first sprite below `near`, the last from `far` on, the ones between share the way
+    /// (measured, run 50949717179).
     fn sprite(&self, distance: f64) -> Option<Sprite> {
         let last = self.sprites.len().checked_sub(1)?;
         let index = if distance < self.near {
@@ -321,7 +328,7 @@ impl Locator {
                     data: waypoint.data.clone(),
                     style: waypoint.icon.style.clone(),
                     color: waypoint.icon.color.map_or_else(
-                        || default_color(id_hash(&waypoint.identifier)),
+                        || default_color(&waypoint.identifier),
                         |[r, g, b]| u32::from_be_bytes([0, r, g, b]),
                     ),
                     order: known.unwrap_or(self.tracked),
@@ -358,8 +365,9 @@ impl Locator {
             .is_some_and(|point| matches!(point.data, WaypointData::Block { .. }))
     }
 
-    /// A loaded entity: the block waypoint with its id follows its eyes while it stands at most
-    /// three blocks (summed over the axes) from the block the server named.
+    /// A loaded entity: the block waypoint with its id follows its eyes while the entity's block
+    /// is at most three steps along the axes from the waypoint's. Run 50996517283: it follows at
+    /// 1, 2 and 3 steps (sideways, up, and one on each axis) and not at 4 or 6.
     pub fn follow(&mut self, uuid: u128, feet: [f64; 3], eye_height: f64) {
         if let Some(point) = self.points.get_mut(&WaypointId::Uuid(uuid))
             && let WaypointData::Block { x, y, z } = point.data
@@ -555,61 +563,34 @@ fn arrows(to: [f64; 3], view: &LocatorView) -> (bool, bool) {
     (up > edge, -up > edge)
 }
 
-/// The public Java `hashCode` of a string or a UUID, which gives a waypoint its colour.
-fn id_hash(id: &WaypointId) -> u32 {
-    match id {
-        WaypointId::Uuid(uuid) => {
-            let halves = (uuid >> 64) as u64 ^ *uuid as u64;
-            ((halves >> 32) ^ halves) as u32
+/// A waypoint without a colour gets one from its id. Our own rule, not the real client's: the
+/// hue is picked by an FNV-1a hash of the id's bytes, at a fixed saturation and full brightness.
+fn default_color(id: &WaypointId) -> u32 {
+    let uuid;
+    let bytes: &[u8] = match id {
+        WaypointId::Uuid(value) => {
+            uuid = value.to_be_bytes();
+            &uuid
         }
-        WaypointId::Named(name) => name.encode_utf16().fold(0u32, |hash, unit| {
-            hash.wrapping_mul(31).wrapping_add(u32::from(unit))
-        }),
-    }
-}
-
-/// A waypoint without a colour: the low 24 bits of its hash with the brightness set to 90 %
-/// (hue and saturation stay), in single precision like the real client.
-fn default_color(hash: u32) -> u32 {
-    let [_, r, g, b] = hash.to_be_bytes().map(f32::from);
-    let most = r.max(g).max(b);
-    let least = r.min(g).min(b);
-    let brightness = 0.9_f32;
-    let saturation = if most == 0.0 {
-        0.0
-    } else {
-        (most - least) / most
+        WaypointId::Named(name) => name.as_bytes(),
     };
-    let channel = |value: f32| u32::from((value * 255.0 + 0.5) as u8);
-    let pack = |[r, g, b]: [f32; 3]| channel(r) << 16 | channel(g) << 8 | channel(b);
-    if saturation == 0.0 {
-        return pack([brightness; 3]);
-    }
-    let span = most - least;
-    let [rc, gc, bc] = [r, g, b].map(|value| (most - value) / span);
-    let mut hue = if r == most {
-        bc - gc
-    } else if g == most {
-        2.0 + rc - bc
-    } else {
-        4.0 + gc - rc
-    } / 6.0;
-    if hue < 0.0 {
-        hue += 1.0;
-    }
-    let sector = (hue - hue.floor()) * 6.0;
-    let part = sector - sector.floor();
-    let p = brightness * (1.0 - saturation);
-    let q = brightness * (1.0 - saturation * part);
-    let t = brightness * (1.0 - saturation * (1.0 - part));
-    pack(match sector as u32 {
-        0 => [brightness, t, p],
-        1 => [q, brightness, p],
-        2 => [p, brightness, t],
-        3 => [p, q, brightness],
-        4 => [t, p, brightness],
-        _ => [brightness, p, q],
-    })
+    let hash = bytes.iter().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+    });
+    // Six stretches of the colour wheel, 256 steps each, between full and the faintest channel.
+    let step = (hash % (6 * 256)) as u16;
+    let (high, low) = (255_u32, 64_u32);
+    let part = u32::from(step % 256) * (high - low) / 255;
+    let (rise, fall) = (low + part, high - part);
+    let [r, g, b] = match step / 256 {
+        0 => [high, rise, low],
+        1 => [fall, high, low],
+        2 => [low, high, rise],
+        3 => [low, fall, high],
+        4 => [rise, low, high],
+        _ => [high, low, fall],
+    };
+    r << 16 | g << 8 | b
 }
 
 #[cfg(test)]

@@ -193,13 +193,15 @@ fn the_sprite_follows_the_distance() {
 
 #[test]
 fn a_waypoint_without_a_colour_takes_one_from_its_id() {
-    // The Java hash of the string "alice" and of the UUID with these halves.
-    assert_eq!(id_hash(&named("alice")), 92_903_040);
-    assert_eq!(id_hash(&WaypointId::Uuid(1 << 64 | 3)), 2);
-    // Grey stays grey at 90 %; a colour keeps hue and saturation.
-    assert_eq!(default_color(0x0040_4040), 0x00e6_e6e6);
-    assert_eq!(default_color(0x0080_0000), 0x00e6_0000);
-    assert_eq!(default_color(0xff00_4020), 0x0000_e673);
+    for id in [named("alice"), named(""), WaypointId::Uuid(1 << 64 | 3)] {
+        let color = default_color(&id);
+        assert_eq!(color, default_color(&id));
+        // A full channel and a faint one: never grey, black or white.
+        let channels = color.to_be_bytes();
+        assert_eq!(channels[1..].iter().max(), Some(&255));
+        assert_eq!(channels[1..].iter().min(), Some(&64));
+    }
+    assert_ne!(default_color(&named("alice")), default_color(&named("bob")));
     let mut locator = locator();
     locator.apply(&packet(
         WaypointOperation::Track,
