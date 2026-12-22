@@ -45,6 +45,8 @@ use mako_protocol::v774::slot::{
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
 
+use crate::v774_edit::Mods;
+
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
@@ -272,6 +274,8 @@ pub struct Frame {
     pub open_inventory: bool,
     /// Press F3.
     pub toggle_debug: bool,
+    /// Press F1.
+    pub toggle_hud: bool,
     /// Left clicks at these GUI positions (the oracle's raw `ui.x`/`ui.y`, made absolute).
     pub clicks: Vec<(f32, f32)>,
     /// A held mouse on a screen without a panel: moved to a spot, or (`None`) let go.
@@ -282,7 +286,7 @@ pub struct Frame {
     /// Clicks on an open container window, in GUI pixels of the whole screen.
     pub container_clicks: Vec<(f32, f32, bool)>,
     /// Keys and typed text for the open server screen (the oracle's `ui.key` and `ui.text`).
-    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>)>,
+    pub keys: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// Wheel notches for the open server screen (the oracle's `ui.scroll`, positive is up).
     pub scrolls: Vec<i32>,
     /// Where the mouse is (GUI pixels) for the frame: the oracle's mouse sits where the screen
@@ -331,6 +335,8 @@ pub struct Frame {
     pub strafe: [bool; 3],
     /// F5 presses at the start of this step.
     pub f5: u32,
+    /// The resource packs are loaded again (the step's `reload`), as after a pack change.
+    pub reload: bool,
 }
 
 /// A saved world of a `worlds` scenario.
@@ -366,6 +372,7 @@ struct Step {
     sprint: bool,
     strafe: [bool; 3],
     f5: u32,
+    reload: bool,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -378,6 +385,8 @@ enum Screen {
     Inventory,
     /// F3, as the oracle's `ui.open = "debug"` presses it.
     Debug,
+    /// F1 (`ui.open = "hide_gui"`).
+    HideGui,
     Window {
         kind: i32,
         title: String,
@@ -409,7 +418,7 @@ struct Timed {
     /// real pointer there so the frame shows the hover and tooltip).
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
-    key: Option<(winit::keyboard::KeyCode, Option<String>)>,
+    key: Option<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
     scroll: Option<i32>,
     commands: Vec<String>,
@@ -607,6 +616,9 @@ pub struct Shots {
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
     player_name: String,
+    /// `harness_death`: the death message and score the real server would send.
+    death_message: Option<Nbt>,
+    death_score: i32,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
     /// The team each named member joined, for `team leave`.
@@ -797,6 +809,7 @@ impl Shots {
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 jump: step["keys"].as_str().is_some_and(|k| k.contains('J')),
+                reload: step["reload"].as_bool() == Some(true),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
@@ -874,6 +887,8 @@ impl Shots {
                 Some(Screen::Inventory)
             } else if event["ui"]["open"].as_str() == Some("debug") {
                 Some(Screen::Debug)
+            } else if event["ui"]["open"].as_str() == Some("hide_gui") {
+                Some(Screen::HideGui)
             } else if event["trade"].as_bool() == Some(true) {
                 Some(Screen::Trade)
             } else if let Some(window) = event["open"].as_object() {
@@ -974,7 +989,11 @@ impl Shots {
                         || name.starts_with("mod_menu:")
                         || matches!(
                             *name,
-                            "pause"
+                            // F3+B and F3+G, which the real client's recording cannot press.
+                            "f3_advanced"
+                                | "f3_hitboxes"
+                                | "f3_chunk_borders"
+                                | "pause"
                                 | "options"
                                 | "options_online"
                                 | "chat_options"
@@ -1011,13 +1030,17 @@ impl Shots {
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
                 .map(|(x, y)| (x as f32, y as f32));
+            let mods = Mods {
+                ctrl: event["ui"]["ctrl"].as_bool() == Some(true),
+                shift: event["ui"]["shift"].as_bool() == Some(true),
+            };
             let key = if let Some(text) = event["ui"]["text"].as_str() {
-                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string())))
+                Some((winit::keyboard::KeyCode::KeyA, Some(text.to_string()), mods))
             } else {
                 event["ui"]["key"]
                     .as_i64()
                     .and_then(glfw_key)
-                    .map(|k| (k, None))
+                    .map(|k| (k, None, mods))
             };
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let mut screens = Vec::new();
@@ -1426,6 +1449,8 @@ impl Shots {
             partial_tick: None,
             camera_pos: None,
             player_name: String::new(),
+            death_message: json["harness_death"].get("message").map(json_nbt),
+            death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
             fakes: Vec::new(),
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
@@ -1662,6 +1687,7 @@ impl Shots {
             match screen {
                 Some(Screen::Inventory) => frame.open_inventory = true,
                 Some(Screen::Debug) => frame.toggle_debug = true,
+                Some(Screen::HideGui) => frame.toggle_hud = true,
                 Some(screen) => {
                     self.window_opened = true;
                     self.open_window(screen, items, &mut frame.events);
@@ -1682,6 +1708,7 @@ impl Shots {
         if self.begin_pending {
             self.begin_pending = false;
             frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
+            frame.reload = self.steps.get(self.step).is_some_and(|step| step.reload);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;
@@ -1783,7 +1810,9 @@ impl WeatherRamp {
 fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     Some(match code {
+        65 => KeyCode::KeyA,
         256 => KeyCode::Escape,
+        258 => KeyCode::Tab,
         257 => KeyCode::Enter,
         259 => KeyCode::Backspace,
         261 => KeyCode::Delete,
@@ -2075,6 +2104,14 @@ impl Shots {
             slot,
             item,
         }))
+    }
+
+    /// Adds the glint override of a summon command's item components.
+    fn glint_override(slot: &mut Slot, text: &str) {
+        if text.contains("enchantment_glint_override\":true") {
+            slot.added
+                .push(DataComponent::EnchantmentGlintOverride(true));
+        }
     }
 
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
@@ -2735,7 +2772,7 @@ impl Shots {
                 data,
             } => (kind, title, items, book, data),
             Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
-            Screen::Inventory | Screen::Debug => return,
+            Screen::Inventory | Screen::Debug | Screen::HideGui => return,
         };
         let count = match kind {
             0..=5 => (kind as usize + 1) * 9,
@@ -3108,6 +3145,9 @@ impl Shots {
                     source_direct_id: None,
                     source_position: None,
                 })));
+                if word(1) == "@p" && self.death_message.is_some() {
+                    self.die(entity_id, &mut out);
+                }
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
@@ -3771,6 +3811,7 @@ impl Shots {
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
                         // components:{"minecraft:dyed_color":N} of this item
                         let item_text = line[from..].split("}}").next().unwrap_or("");
+                        Self::glint_override(&mut slot, item_text);
                         if let Some(dye) = item_text.split("dyed_color\":").nth(1)
                             && let Ok(rgb) = dye
                                 .chars()
@@ -3905,7 +3946,8 @@ impl Shots {
                                 .ok()
                         })
                         .unwrap_or(1);
-                    if let Some(slot) = Self::item_slot(items, name, count) {
+                    if let Some(mut slot) = Self::item_slot(items, name, count) {
+                        Self::glint_override(&mut slot, line);
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -3918,6 +3960,7 @@ impl Shots {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        Self::glint_override(&mut slot, line);
                         if let Some(at) = line.find("\"minecraft:map_id\":") {
                             let id: i32 = line[at + 19..]
                                 .chars()
@@ -4189,10 +4232,7 @@ impl Shots {
                     if let Some(at) = line.find("item:{id:\"") {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
                         if let Some(mut slot) = Self::item_slot(items, name, 1) {
-                            if line.contains("enchantment_glint_override\":true") {
-                                slot.added
-                                    .push(DataComponent::EnchantmentGlintOverride(true));
-                            }
+                            Self::glint_override(&mut slot, line);
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -4263,6 +4303,7 @@ impl Shots {
             // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
             // ignored the spawn rotation. Ours is already spawned at that yaw, so nothing to do.
             ("tp", target) if target.contains("distance=") => {}
+            ("kill", "@p") => self.die(entity_id, &mut out),
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
                 // The dragon's bar goes with the dragon.
@@ -4282,6 +4323,50 @@ impl Shots {
             _ => bail!("not supported by the shot harness"),
         }
         Ok(out)
+    }
+
+    /// What the real server sends a player who dies: the message for the screen and the chat,
+    /// the score and no health. The message is `harness_death.message`, else `/kill`'s.
+    fn die(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
+        let message = self.death_message.clone().unwrap_or_else(|| {
+            let name = Nbt::Compound(vec![("text".into(), Nbt::String(self.player_name.clone()))]);
+            Nbt::Compound(vec![
+                (
+                    "translate".into(),
+                    Nbt::String("death.attack.genericKill".into()),
+                ),
+                ("with".into(), Nbt::List(vec![name])),
+            ])
+        });
+        out.push(PlayEvent::DamageEvent(Box::new(hud_cb::DamageEvent {
+            entity_id,
+            source_type_id: 0,
+            source_cause_id: None,
+            source_direct_id: None,
+            source_position: None,
+        })));
+        out.push(PlayEvent::PlayerCombatKill(hud_cb::PlayerCombatKill {
+            player_id: entity_id,
+            message: message.clone(),
+        }));
+        out.push(PlayEvent::Chat {
+            text: message.plain_text(),
+            content: message,
+            action_bar: false,
+        });
+        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+            entity_id,
+            entries: vec![EntityDataEntry {
+                index: 18,
+                value: EntityDataValue::Int(self.death_score),
+            }],
+        }));
+        self.health = 0.0;
+        out.push(PlayEvent::Health(play_cb::SetHealth {
+            health: 0.0,
+            food: self.food,
+            saturation: 5.0,
+        }));
     }
 
     /// `server_fake_player`: add, change or remove second players the way the oracle's server does.
