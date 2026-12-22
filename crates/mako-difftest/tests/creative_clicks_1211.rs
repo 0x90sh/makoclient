@@ -21,9 +21,9 @@ use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::slot::clientbound::{ContainerSetSlot, SetCursorItem, SetPlayerInventory};
-use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSlot};
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups};
+use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, bundle};
 use serde_json::Value;
 use winit::keyboard::KeyCode;
 
@@ -36,6 +36,8 @@ const ORIGIN: (f32, f32) = (116.0, 52.0);
 /// The same actions with the menu keys bound elsewhere, on the creative
 /// screen and on the survival inventory.
 const KEYS_SET: &str = "1.21.11-menu-keys";
+/// Bundle tooltips, the wheel over a bundle and clicks that fill and empty one.
+const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -156,14 +158,25 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
 
 fn lookups(path: &Path) -> Result<RegistryLookups> {
     let names: Vec<String> = serde_json::from_slice(&fs::read(path)?)?;
-    let registry = Registry {
-        id: "minecraft:enchantment".into(),
+    let registry = |id: &str, names: Vec<String>| Registry {
+        id: id.into(),
         entries: names
             .into_iter()
             .map(|id| RegistryEntry { id, data: None })
             .collect(),
     };
-    Ok(RegistryLookups::from_registries(&[registry], &[])?)
+    let items: Value = serde_json::from_slice(&fs::read(path.with_file_name("items.json"))?)?;
+    let items = items
+        .as_array()
+        .ok_or("items.json")?
+        .iter()
+        .filter_map(|item| item["name"].as_str().map(str::to_owned))
+        .collect();
+    let registries = [
+        registry("minecraft:enchantment", names),
+        registry("minecraft:item", items),
+    ];
+    Ok(RegistryLookups::from_registries(&registries, &[])?)
 }
 
 fn stack(ids: &HashMap<String, i32>, lookups: &RegistryLookups, spec: &Value) -> Result<Slot> {
@@ -183,6 +196,13 @@ fn stack(ids: &HashMap<String, i32>, lookups: &RegistryLookups, spec: &Value) ->
     }
     if let Some(damage) = spec["damage"].as_i64() {
         added.push(DataComponent::Damage(i32::try_from(damage)?));
+    }
+    if let Some(list) = spec["bundle"].as_array() {
+        let held = list
+            .iter()
+            .map(|held| stack(ids, lookups, held))
+            .collect::<Result<_>>()?;
+        added.push(DataComponent::BundleContents(held));
     }
     Ok(Slot {
         count: i32::try_from(spec["count"].as_i64().unwrap_or(1))?,
@@ -232,6 +252,7 @@ enum Sent {
     Click(Box<ContainerClick>),
     Swing,
     Close,
+    Select(i32, i32),
 }
 
 fn push(out: &mut Vec<Sent>, writes: Writes) {
@@ -267,12 +288,23 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
                 sort_components(&mut packet);
                 out.push(Sent::Click(Box::new(packet)));
             }
+            "select_bundle_item" => {
+                let packet = body::<SelectBundleItem>(p["wire"].as_str().ok_or("wire")?)?;
+                out.push(Sent::Select(packet.slot_id, packet.selected_item_index));
+            }
             "swing" => out.push(Sent::Swing),
             "close_window" => out.push(Sent::Close),
             _ => {}
         }
     }
     Ok(out)
+}
+
+fn select(out: &mut Vec<Sent>, creative: bool, selection: Option<bundle::Selection>) {
+    if let Some((menu, index)) = selection {
+        let slot = if creative { 0 } else { i32::from(menu) };
+        out.push(Sent::Select(slot, index));
+    }
 }
 
 struct Player<'a> {
@@ -312,11 +344,6 @@ impl Player<'_> {
             self.screen = None;
             return Ok(vec![Sent::Close]);
         }
-        // Only the recording needs it: the real client takes a mouse bind's
-        // slot from the pointer.
-        if ui["mouse"].as_str() == Some("move") {
-            return Ok(out);
-        }
         if let Some(text) = ui["text"].as_str() {
             for ch in text.chars() {
                 screen.key(KeyCode::KeyA, Some(&ch.to_string()), Mods::default());
@@ -330,6 +357,19 @@ impl Player<'_> {
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let inventory = &mut self.inventory;
+        let hovered = screen.survival_menu_at(point, SIZE).map(|menu| menu as i16);
+        let followed = bundle::follow_pointer(inventory, self.items, hovered);
+        select(&mut out, true, followed);
+        // Otherwise only the recording needs a move: the real client takes a
+        // mouse bind's slot from the pointer.
+        if ui["mouse"].as_str() == Some("move") {
+            return Ok(out);
+        }
+        if let Some(notches) = ui["scroll"].as_i64() {
+            let (_, picked) = bundle::wheel(inventory, self.items, hovered, notches as i32);
+            select(&mut out, true, picked);
+            return Ok(out);
+        }
         if let Some(mouse) = ui["mouse"].as_str()
             && mouse != "drag"
             && button > 1
@@ -377,6 +417,9 @@ impl Player<'_> {
             }
         };
         push(&mut out, writes);
+        if ui["mouse"].as_str() == Some("press") {
+            bundle::after_click(inventory, hovered);
+        }
         Ok(out)
     }
 
@@ -384,12 +427,13 @@ impl Player<'_> {
         let Some(screen) = &mut self.survival else {
             return Ok(Vec::new());
         };
+        let mut out = Vec::new();
         if ui["close"].is_string() {
             self.survival = None;
-            return Ok(vec![Sent::Close]);
-        }
-        if ui["mouse"].as_str() == Some("move") {
-            return Ok(Vec::new());
+            out.push(Sent::Close);
+            let left = bundle::close(&mut self.inventory, self.items);
+            select(&mut out, false, left);
+            return Ok(out);
         }
         let (left, top) = inventory_origin(SIZE.0, SIZE.1);
         let point = (
@@ -408,6 +452,17 @@ impl Player<'_> {
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let ctrl = ui["ctrl"].as_bool().unwrap_or(false);
         let inventory = &mut self.inventory;
+        let hovered = (hover >= 0).then_some(hover);
+        let followed = bundle::follow_pointer(inventory, self.items, hovered);
+        select(&mut out, false, followed);
+        if ui["mouse"].as_str() == Some("move") {
+            return Ok(out);
+        }
+        if let Some(notches) = ui["scroll"].as_i64() {
+            let (_, picked) = bundle::wheel(inventory, self.items, hovered, notches as i32);
+            select(&mut out, false, picked);
+            return Ok(out);
+        }
         let clicks = match ui["mouse"].as_str() {
             Some(mouse) if button > 1 => {
                 let input = self.binds.input(Bind::Mouse(u8::try_from(button)?));
@@ -438,14 +493,22 @@ impl Player<'_> {
                     .collect()
             }
         };
-        let mut out = Vec::new();
         for mut click in clicks {
+            if matches!(click.mode, 1 | 2) {
+                let left = bundle::before_move(inventory, self.items, click.slot);
+                select(&mut out, false, left);
+            }
             click.state_id = 0;
             sort_components(&mut click);
             if swings(&click) {
                 out.push(Sent::Swing);
             }
             out.push(Sent::Click(Box::new(click)));
+        }
+        if ui["mouse"].as_str() == Some("press") {
+            bundle::after_click(inventory, hovered);
+            let followed = bundle::follow_pointer(inventory, self.items, hovered);
+            select(&mut out, false, followed);
         }
         Ok(out)
     }
@@ -455,6 +518,13 @@ impl Player<'_> {
 fn creative_clicks_and_keys_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(SET)?;
     assert!(scenarios >= 24 && packets > 500, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
+fn bundle_selection_and_clicks_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(BUNDLE_SET)?;
+    assert!(scenarios == 34 && packets > 40, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -506,6 +576,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             dir("scenarios", set).join(format!("{name}.json")),
         )?)?;
         let trace: Value = serde_json::from_slice(&fs::read(traces.join(format!("{name}.json")))?)?;
+        if set == BUNDLE_SET {
+            player.inventory = InventoryState::default();
+        }
         set_inventory(
             &mut player.inventory,
             &scenario,
@@ -515,7 +588,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         )?;
         player.screen = None;
         player.survival = None;
-        player.is_creative = scenario["creative"].as_bool() != Some(false);
+        player.is_creative = scenario["creative"].as_bool().unwrap_or(set != BUNDLE_SET);
         player.binds = Binds::of(&scenario)?;
         let events = scenario["events"].as_array().ok_or("events")?;
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {

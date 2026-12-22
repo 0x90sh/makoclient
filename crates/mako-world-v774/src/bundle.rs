@@ -90,9 +90,14 @@ pub fn scrolled(selected: Option<usize>, notches: i32, shown: usize) -> Option<u
     if shown == 0 || notches == 0 {
         return selected;
     }
-    let from = selected.map_or(-1, |index| index as i64);
-    let next = (from - i64::from(notches.signum())).rem_euclid(shown as i64);
-    Some(next as usize)
+    let next = selected.map_or(-1, |index| index as i64) - i64::from(notches.signum());
+    Some(if next < 0 {
+        shown - 1
+    } else if next >= shown as i64 {
+        0
+    } else {
+        next as usize
+    })
 }
 
 fn may_hold(items: &ItemRegistry, stack: &Slot) -> bool {
@@ -190,30 +195,43 @@ pub fn wheel(
     }
 }
 
-/// Drops the selection.
-pub fn unselect(inventory: &mut InventoryState) -> Option<Selection> {
-    inventory.bundle_selected.take().map(|(menu, _)| (menu, -1))
+/// Leaves the bundle in `menu`: any pick on it is gone, and the server hears
+/// so whether or not there was one.
+fn leave(inventory: &mut InventoryState, items: &ItemRegistry, menu: i16) -> Option<Selection> {
+    if selected(inventory, menu).is_some() {
+        inventory.bundle_selected = None;
+    }
+    bundle_at(inventory, items, menu).map(|_| (menu, -1))
 }
 
-/// Unselects once the pointer is off the selected bundle. A slot that no
-/// longer holds a bundle has nothing to tell the server about.
+/// The pointer is now on `hovered`: the bundle it was on before is left. A
+/// slot that no longer holds a bundle has nothing to tell the server about.
 pub fn follow_pointer(
     inventory: &mut InventoryState,
     items: &ItemRegistry,
     hovered: Option<i16>,
 ) -> Option<Selection> {
-    let (menu, _) = inventory.bundle_selected?;
-    if hovered == Some(menu) {
-        return None;
-    }
-    let told = bundle_at(inventory, items, menu).is_some();
-    unselect(inventory).filter(|_| told)
+    let now = hovered.filter(|&menu| bundle_at(inventory, items, menu).is_some());
+    let before = std::mem::replace(&mut inventory.bundle_hover, now);
+    let before = before.filter(|&menu| now != Some(menu))?;
+    leave(inventory, items, before)
 }
 
-/// Before a click or key that moves the whole stack under the pointer.
-pub fn before_move(inventory: &mut InventoryState, hovered: Option<i16>) -> Option<Selection> {
-    selected(inventory, hovered?)?;
-    unselect(inventory)
+/// The screen closes.
+pub fn close(inventory: &mut InventoryState, items: &ItemRegistry) -> Option<Selection> {
+    let hovered = inventory.bundle_hover.take();
+    let selection = hovered.and_then(|menu| leave(inventory, items, menu));
+    inventory.bundle_selected = None;
+    selection
+}
+
+/// Before a click or key that moves the whole stack in `menu`.
+pub fn before_move(
+    inventory: &mut InventoryState,
+    items: &ItemRegistry,
+    menu: i16,
+) -> Option<Selection> {
+    leave(inventory, items, menu)
 }
 
 /// After a click that takes from or places on the stack under the pointer,
@@ -239,7 +257,7 @@ mod tests {
     #[test]
     fn the_wheel_goes_round_the_shown_stacks() {
         assert_eq!(scrolled(None, -1, 3), Some(0));
-        assert_eq!(scrolled(None, 1, 3), Some(1));
+        assert_eq!(scrolled(None, 1, 3), Some(2));
         assert_eq!(scrolled(Some(2), -1, 3), Some(0));
         assert_eq!(scrolled(Some(0), 1, 3), Some(2));
     }

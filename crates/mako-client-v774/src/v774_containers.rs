@@ -424,9 +424,15 @@ pub enum Sprite {
     WorldJoinHighlighted,
     EffectBox,
     EffectBoxAmbient,
+    BundleSlot,
+    BundleHighlightBack,
+    BundleHighlightFront,
+    BundleBarBorder,
+    BundleBarFill,
+    BundleBarFull,
 }
 
-const SPRITES: [(&str, u32, u32); 195] = [
+const SPRITES: [(&str, u32, u32); 201] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -658,6 +664,12 @@ const SPRITES: [(&str, u32, u32); 195] = [
     ("world_list/join_highlighted", 32, 32),
     ("container/inventory/effect_background", 32, 32),
     ("container/inventory/effect_background_ambient", 32, 32),
+    ("container/bundle/slot_background", 24, 24),
+    ("container/bundle/slot_highlight_back", 24, 24),
+    ("container/bundle/slot_highlight_front", 24, 24),
+    ("container/bundle/bundle_progressbar_border", 12, 12),
+    ("container/bundle/bundle_progressbar_fill", 6, 6),
+    ("container/bundle/bundle_progressbar_full", 6, 6),
 ];
 
 const TEXTURES: &str = "assets/minecraft/textures/";
@@ -1903,6 +1915,13 @@ impl ContainerScreen {
     fn frame(&self) -> Option<(MenuKind, Frame)> {
         let (_, kind) = self.open?;
         Some((kind, frame_of(kind)?))
+    }
+
+    /// Swaps the drawn icon of one menu slot, after [`Self::prepare`].
+    pub fn set_icon(&mut self, menu: usize, atlas: u16) {
+        if let Some(icon) = self.icons.get_mut(menu) {
+            icon.slot = Some(atlas);
+        }
     }
 
     /// Fills the icon buffers for the next draw; reuses their storage.

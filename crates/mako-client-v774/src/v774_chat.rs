@@ -1927,23 +1927,42 @@ fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
 /// every side (measured on the real client's item, offer, tab and map tooltips, runs
 /// 50515828661, 50489123115 and 50498370824).
 pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
+    draw_tooltip_around(ui, lines, cursor, (0.0, 0.0));
+}
+
+/// [`draw_tooltip`] with room for a drawing of size `part` under the first line
+/// (a bundle's contents). Returns where the drawing's top left corner goes.
+pub fn draw_tooltip_around(
+    ui: &mut Ui,
+    lines: &[Vec<FlatSpan>],
+    cursor: (f32, f32),
+    part: (f32, f32),
+) -> (f32, f32) {
     if lines.is_empty() {
-        return;
+        return (0.0, 0.0);
     }
     let widest = lines
         .iter()
         .map(|line| spans_width(ui, line))
-        .fold(0.0f32, f32::max);
-    let (x, y, w, h) = tooltip_rect(widest, lines.len(), cursor, ui.size());
+        .fold(part.0, f32::max);
+    let (x, y, w, h) = tooltip_rect(widest, lines.len(), part.1, cursor, ui.size());
     draw_tooltip_box(ui, x, y, w, h);
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;
-        let gap = if row > 0 { TOOLTIP_TITLE_GAP } else { 0.0 };
-        let line_y = y + TOOLTIP_PAD + row as f32 * TOOLTIP_PITCH + gap;
+        let below = if row > 0 {
+            TOOLTIP_TITLE_GAP + part.1
+        } else {
+            0.0
+        };
+        let line_y = y + TOOLTIP_PAD + row as f32 * TOOLTIP_PITCH + below;
         for piece in line {
             pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
         }
     }
+    (
+        x + TOOLTIP_PAD + ((widest - part.0) / 2.0).floor(),
+        y + TOOLTIP_PAD + TOOLTIP_PITCH + TOOLTIP_TITLE_GAP,
+    )
 }
 
 /// Where the box goes: left of the cursor when the text would leave the screen on the right,
@@ -1951,14 +1970,15 @@ pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
 fn tooltip_rect(
     text_width: f32,
     lines: usize,
+    part_height: f32,
     cursor: (f32, f32),
     screen: (f32, f32),
 ) -> (f32, f32, f32, f32) {
     // One line takes its glyph height alone; more take the pitch each, the gap included.
-    let text_height = if lines == 1 {
+    let text_height = if lines == 1 && part_height == 0.0 {
         TOOLTIP_PITCH - TOOLTIP_TITLE_GAP
     } else {
-        lines as f32 * TOOLTIP_PITCH
+        lines as f32 * TOOLTIP_PITCH + part_height
     };
     // The real client's mouse position is a whole GUI pixel.
     let cursor = (cursor.0.floor(), cursor.1.floor());
@@ -3362,15 +3382,15 @@ mod tests {
         let cursor = (213.0, 120.0);
         // One line, as over an item: 16 high around text at the cursor plus (12, -12).
         assert_eq!(
-            tooltip_rect(52.0, 1, cursor, screen),
+            tooltip_rect(52.0, 1, 0.0, cursor, screen),
             (221.0, 104.0, 60.0, 16.0)
         );
         // Three and four lines: the enchanting offers' 38 and 48.
-        assert_eq!(tooltip_rect(52.0, 3, cursor, screen).3, 38.0);
-        assert_eq!(tooltip_rect(52.0, 4, cursor, screen).3, 48.0);
+        assert_eq!(tooltip_rect(52.0, 3, 0.0, cursor, screen).3, 38.0);
+        assert_eq!(tooltip_rect(52.0, 4, 0.0, cursor, screen).3, 48.0);
         // No room on the right: left of the cursor.
-        assert_eq!(tooltip_rect(100.0, 1, (400.0, 120.0), screen).0, 284.0);
+        assert_eq!(tooltip_rect(100.0, 1, 0.0, (400.0, 120.0), screen).0, 284.0);
         // Never below 3 from the bottom.
-        assert_eq!(tooltip_rect(52.0, 4, (100.0, 235.0), screen).1, 193.0);
+        assert_eq!(tooltip_rect(52.0, 4, 0.0, (100.0, 235.0), screen).1, 193.0);
     }
 }

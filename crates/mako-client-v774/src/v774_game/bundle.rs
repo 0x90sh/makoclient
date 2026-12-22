@@ -1,7 +1,8 @@
 //! The bundle the pointer is on: hands the wheel, clicks and pointer moves to
 //! the bundle rules and sends their `Select Bundle Item` packets.
 
-use mako_protocol::v774::slot::serverbound::{ContainerClick, SelectBundleItem};
+use mako_protocol::v774::entities::serverbound::ContainerClick;
+use mako_protocol::v774::slot::serverbound::SelectBundleItem;
 use mako_world_v774::bundle::{self, Selection};
 use mako_world_v774::menu_click::{MODE_QUICK_MOVE, MODE_SWAP};
 
@@ -60,37 +61,42 @@ impl Game {
         taken
     }
 
-    pub(super) fn bundle_unselect(&mut self) {
-        let selection = bundle::unselect(&mut self.world.inventory);
+    pub(super) fn bundle_close(&mut self) {
+        let selection = bundle::close(&mut self.world.inventory, &self.assets.items);
         self.send_selection(selection);
     }
 
     /// A click that moves the whole stack unselects first.
     pub(super) fn bundle_before_click(&mut self, click: &ContainerClick) {
         if matches!(click.mode, MODE_QUICK_MOVE | MODE_SWAP) {
-            let selection = bundle::before_move(&mut self.world.inventory, Some(click.slot));
-            self.send_selection(selection);
+            self.bundle_before_move_in(click.slot);
         }
     }
 
+    fn bundle_before_move_in(&mut self, menu: i16) {
+        let selection = bundle::before_move(&mut self.world.inventory, &self.assets.items, menu);
+        self.send_selection(selection);
+    }
+
     pub(super) fn bundle_follow_pointer(&mut self) {
-        if self.world.inventory.bundle_selected.is_none() {
-            return;
-        }
         let hovered = self.bundle_hovered();
         let selection =
             bundle::follow_pointer(&mut self.world.inventory, &self.assets.items, hovered);
         self.send_selection(selection);
     }
 
+    /// The creative screen's shift click and swap keys, on the slot under the
+    /// pointer.
     pub(super) fn bundle_before_move(&mut self) {
-        let hovered = self.bundle_hovered();
-        let selection = bundle::before_move(&mut self.world.inventory, hovered);
-        self.send_selection(selection);
+        if let Some(menu) = self.bundle_hovered() {
+            self.bundle_before_move_in(menu);
+        }
     }
 
+    /// A click takes from or places on the stack under the pointer.
     pub(super) fn bundle_after_click(&mut self) {
         let hovered = self.bundle_hovered();
         bundle::after_click(&mut self.world.inventory, hovered);
+        self.bundle_follow_pointer();
     }
 }

@@ -1003,6 +1003,7 @@ impl Creative {
         let mut view = InventoryState::default();
         view.player_slots.clone_from(&inventory.player_slots);
         view.cursor.clone_from(&inventory.cursor);
+        view.bundle_selected = inventory.bundle_selected;
         if !self.survival {
             let hidden_offhand = op.mode == MODE_PICKUP_ALL || op.mode == MODE_QUICK_MOVE;
             for (menu, slot) in view.player_slots.iter_mut().enumerate() {

@@ -156,6 +156,8 @@ pub struct InventoryState {
     pub selected_trade: Option<usize>,
     /// The menu slot and index of the bundle stack the wheel picked.
     pub bundle_selected: Option<(i16, usize)>,
+    /// The menu slot of the bundle the pointer is on.
+    pub bundle_hover: Option<i16>,
     /// The player menu as the creative screen last told the server.
     pub creative_sent: Vec<Slot>,
 }
@@ -173,6 +175,7 @@ impl Default for InventoryState {
             trades: Vec::new(),
             selected_trade: None,
             bundle_selected: None,
+            bundle_hover: None,
             creative_sent: vec![Slot::empty(); PLAYER_MENU_SLOTS],
         }
     }

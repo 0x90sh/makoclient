@@ -71,6 +71,7 @@ use crate::v774_effects::{self, Effects};
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
+use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
     SlotIcon, SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
@@ -2424,7 +2425,7 @@ impl Game {
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
-        self.bundle_unselect();
+        self.bundle_close();
         self.recipe_book.screen_closed();
         self.inventory_open = false;
     }
@@ -4468,6 +4469,7 @@ impl Game {
         let own_default_uuid = self.dev_own_uuid();
         let zoom_playing = self.playing();
         let toast_now = self.toast_clock(now);
+        let bundle_hover = self.bundle_hovered();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -5176,6 +5178,10 @@ impl Game {
                     Some(("tile", texture)) => icon_cache.slot_with(name, &mut upload, |read| {
                         crate::v774_icons::build_frame_icon(read, texture)
                     }),
+                    Some(("open", pair)) => icon_cache.slot_with(name, &mut upload, |read| {
+                        let (bag, item) = pair.split_once('|')?;
+                        crate::v774_icons::build_open_bundle_icon(read, bag, item)
+                    }),
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         match layers.strip_prefix("tint:") {
                             Some(hex) => crate::v774_icons::build_icon_tinted(
@@ -5196,7 +5202,7 @@ impl Game {
                 cooldowns,
                 partial,
             };
-            let icons = menu_icons(
+            let mut icons = menu_icons(
                 &self.world.inventory,
                 &self.world.registries,
                 &self.assets.items,
@@ -5336,13 +5342,52 @@ impl Game {
                 xp_level: self.local.xp_level(),
                 creative: self.local.game_mode() == GAME_MODE_CREATIVE,
             };
-            let table = (self.inventory_open && table_open(&self.world.inventory)).then(|| {
+            let mut table = (self.inventory_open && table_open(&self.world.inventory)).then(|| {
                 table_icons(
                     &self.world.inventory,
                     &self.world.registries,
                     &self.assets.items,
                     &mut resolve,
                 )
+            });
+            let bundle_view = bundle_hover.and_then(|menu| {
+                let (inventory, lookups, items) = (
+                    &self.world.inventory,
+                    &self.world.registries,
+                    &self.assets.items,
+                );
+                let stack = mako_world_v774::bundle::bundle_at(inventory, items, menu)?;
+                let selected = mako_world_v774::bundle::selected(inventory, menu);
+                let mut view = BundleView::new(stack, selected, items, &mut |slot| {
+                    slot_icon(slot, lookups, items, &mut resolve)
+                });
+                if let Some(picked) = view
+                    .selected
+                    .and_then(|index| mako_world_v774::bundle::contents(stack).get(index))
+                {
+                    let mut lines =
+                        crate::v774_tooltip::lines(picked, lookups, items, self.chat.lang());
+                    lines.truncate(1);
+                    view.selected_name =
+                        crate::v774_tooltip::spans(lines).pop().unwrap_or_default();
+                    // The slot shows the bag open with the picked item in it.
+                    let open = lookups
+                        .item_name(stack.item_id)
+                        .zip(lookups.item_name(picked.item_id))
+                        .and_then(|(bag, item)| resolve.icon(&format!("open|{bag}|{item}")));
+                    if let (Some(open), Ok(menu)) = (open, usize::try_from(menu)) {
+                        if container {
+                            self.containers.set_icon(menu, open);
+                        } else if let Some(table) = &mut table {
+                            if let Some(icon) = table.get_mut(menu) {
+                                icon.slot = Some(open);
+                            }
+                        } else if let Some(icon) = icons.get_mut(menu) {
+                            icon.slot = Some(open);
+                        }
+                    }
+                }
+                Some(view)
             });
             let book_screen = self.inventory_open
                 && self.creative.is_none()
@@ -5655,11 +5700,19 @@ impl Game {
                             },
                         );
                     }
-                    crate::v774_chat::draw_tooltip(
-                        ui,
-                        &crate::v774_tooltip::spans(lines),
-                        (self.cursor.0 / scale, self.cursor.1 / scale),
-                    );
+                    let at = (self.cursor.0 / scale, self.cursor.1 / scale);
+                    let lines = crate::v774_tooltip::spans(lines);
+                    match &bundle_view {
+                        Some(view) => bundle_tooltip::draw(
+                            ui,
+                            &self.assets.containers,
+                            view,
+                            &lines,
+                            self.chat.lang(),
+                            at,
+                        ),
+                        None => crate::v774_chat::draw_tooltip(ui, &lines, at),
+                    }
                 }
             }
             if self.inventory_open && self.creative.is_none() {
@@ -5722,11 +5775,18 @@ impl Game {
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
                     if !lines.is_empty() {
-                        crate::v774_chat::draw_tooltip(
-                            ui,
-                            &crate::v774_tooltip::spans(lines),
-                            logical,
-                        );
+                        let lines = crate::v774_tooltip::spans(lines);
+                        match &bundle_view {
+                            Some(view) => bundle_tooltip::draw(
+                                ui,
+                                &self.assets.containers,
+                                view,
+                                &lines,
+                                self.chat.lang(),
+                                logical,
+                            ),
+                            None => crate::v774_chat::draw_tooltip(ui, &lines, logical),
+                        }
                     }
                 }
             }
