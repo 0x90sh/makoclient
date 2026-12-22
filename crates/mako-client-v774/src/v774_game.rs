@@ -21,7 +21,9 @@ use mako_protocol::v774::metadata::{
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{ChangeGameMode, PickItemFromBlock, SwingArm};
+use mako_protocol::v774::play::serverbound::{
+    ChangeGameMode, PickItemFromBlock, SwingArm, TeleportToEntity,
+};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -106,10 +108,13 @@ use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
-use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
+use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
+#[cfg(feature = "dev")]
+use crate::v774_shots::GameInput;
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
+use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
@@ -924,6 +929,7 @@ pub struct Game {
     local: LocalPlayer,
     outgoing: Vec<Outgoing>,
     hud: Hud,
+    spectator_menu: SpectatorMenu,
     chat: ChatOverlay,
     ctrl: bool,
     shift: bool,
@@ -1241,6 +1247,7 @@ impl Game {
             freecam,
             local: LocalPlayer::new(),
             outgoing: Vec::new(),
+            spectator_menu: SpectatorMenu::default(),
             hud: {
                 let mut hud = Hud::default();
                 hud.set_colors(hud_colors);
@@ -3171,6 +3178,7 @@ impl Game {
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 (self.seen_mode, self.previous_mode) =
                     spawn_modes(login.spawn.game_mode, login.spawn.previous_game_mode);
+                self.spectator_menu.close();
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
                 self.local.begin_loading();
@@ -4752,7 +4760,7 @@ impl Game {
             .to_radians();
     }
 
-    /// The time the toasts run on: the harness tick in a tick clocked shot, else `now`.
+    /// The time the toasts and the spectator menu run on: the harness tick in a tick clocked shot, else `now`.
     fn toast_clock(&self, now: Instant) -> Instant {
         #[cfg(feature = "dev")]
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -6072,6 +6080,25 @@ impl Game {
                     input.effects.clear();
                 }
                 self.hud.draw(ui, &input);
+                if input.game_mode == GAME_MODE_SPECTATOR
+                    && let Some((menu, alpha)) = self.spectator_menu.menu(toast_now)
+                {
+                    let title = menu.title(self.chat.lang());
+                    let heads = &self.server_hud.heads;
+                    let entities = &mut self.entities;
+                    crate::v774_hud::draw_spectator_menu(
+                        ui,
+                        menu,
+                        alpha,
+                        &title,
+                        &self.hud.colors(),
+                        &mut |ui, member, at, alpha| {
+                            if heads.draw_large(ui, member.uuid, &member.properties, at, alpha) {
+                                entities.request_skin(member.uuid, &member.properties);
+                            }
+                        },
+                    );
+                }
                 let ping = if self.singleplayer || !self.mod_hud.wants_ping() {
                     None
                 } else {
@@ -7043,11 +7070,71 @@ impl Game {
         self.pack_effects(effects);
     }
 
+    fn show_download(&mut self, (note, over): (DownloadNote, bool)) {
+        let text = |key: &str, english: &str, values: [String; 2]| {
+            let mut text = self
+                .assets
+                .language
+                .get(key)
+                .map_or(english, String::as_str)
+                .to_owned();
+            for value in values {
+                text = text.replacen("%s", &value, 1);
+            }
+            text.replace("%%", "%")
+        };
+        let title = |index: usize, count: usize| {
+            let values = [index.to_string(), count.to_string()];
+            text(
+                "download.pack.title",
+                "Downloading resource pack %s/%s",
+                values,
+            )
+        };
+        let (title, message) = match note {
+            DownloadNote::Title { index, count } => (title(index, count), None),
+            DownloadNote::Percent {
+                index,
+                count,
+                percent,
+            } => {
+                let message = text(
+                    "download.pack.progress.percent",
+                    "Progress: %s%%",
+                    [percent.to_string(), String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Bytes {
+                index,
+                count,
+                bytes,
+            } => {
+                let size = size_text(bytes);
+                let message = text(
+                    "download.pack.progress.bytes",
+                    "Progress: %s (total size unknown)",
+                    [size, String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Failed { failed, count } => {
+                let values = [failed.to_string(), count.to_string()];
+                let english = "%s out of %s pack(s) failed to download";
+                (text("download.pack.failed", english, values), None)
+            }
+        };
+        self.advancements.toasts.download(title, message, over);
+    }
+
     /// Steps of the server pack flow that finished off the main thread.
     fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_reload();
         let effects = self.server_packs.poll();
         self.pack_effects(effects);
+        if let Some(note) = self.server_packs.download_note() {
+            self.show_download(note);
+        }
         if let Some(reason) = self.pack_disconnect.take() {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
@@ -7904,6 +7991,20 @@ impl Game {
                 self.screens_outcome(out);
             }
         }
+        for input in frame.inputs {
+            match input {
+                GameInput::Hotbar(slot) => self.action(Action::Hotbar(slot), true),
+                GameInput::Wheel(amount) => {
+                    let amount = MouseScrollDelta::LineDelta(0.0, amount as f32);
+                    self.scroll_hotbar(crate::wheel::wheel_notches(amount));
+                }
+                GameInput::Middle => {
+                    if let Some(bind) = Bind::mouse(MouseButton::Middle) {
+                        self.spectator_bind(bind);
+                    }
+                }
+            }
+        }
         for notches in frame.scrolls {
             if self.inventory_open {
                 self.bundle_wheel(notches);
@@ -8007,6 +8108,20 @@ impl Game {
         }
         if frame.reload {
             self.reload_packs();
+        }
+        if let Some(percent) = frame.download {
+            let note = match u64::try_from(percent) {
+                Ok(percent) => DownloadNote::Percent {
+                    index: 1,
+                    count: 1,
+                    percent,
+                },
+                Err(_) => DownloadNote::Failed {
+                    failed: 1,
+                    count: 1,
+                },
+            };
+            self.show_download((note, false));
         }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);
@@ -8168,7 +8283,12 @@ impl Game {
     ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
         // Packs the server pushed while connecting, or a changed pack list, since the assets
         // were built.
-        if self.assets.stamp != v774_packs::Stamp::now(&self.options)
+        let stale = self.assets.stamp != v774_packs::Stamp::now(&self.options);
+        // A pack the server pushed while connecting comes in as the real client brings it in:
+        // by a reload under the overlay.
+        let server_pack = stale && !self.server_packs.stack().is_empty();
+        if stale
+            && !server_pack
             && let Err(error) = self.rebuild_assets()
         {
             log::warn!("the resource packs are not applied: {error:#}");
@@ -8184,6 +8304,9 @@ impl Game {
         self.install(&mut renderer);
         self.last_frame = Instant::now();
         self.gfx = Some(Gfx { window, renderer });
+        if server_pack {
+            self.reload_packs();
+        }
         Ok(())
     }
 
@@ -8885,12 +9008,21 @@ impl Game {
             Action::TogglePerspective if !self.freecam && !self.local.sleeping() => {
                 self.perspective = self.perspective.next();
             }
-            Action::Drop if !self.freecam => self.drop_item(self.ctrl),
+            Action::Drop if !self.freecam && !self.spectating() => self.drop_item(self.ctrl),
             Action::Inventory if !self.freecam => self.open_inventory_screen(),
             Action::Chat | Action::Command => {
                 let prefix = if action == Action::Command { "/" } else { "" };
                 self.chat.open(prefix, Instant::now());
                 self.set_grab(false);
+            }
+            Action::Hotbar(slot) if !self.freecam && self.spectating() => {
+                let target = self.spectator_menu.key(
+                    usize::from(slot),
+                    &self.world,
+                    self.chat.lang(),
+                    self.toast_clock(Instant::now()),
+                );
+                self.spectator_teleport(target);
             }
             Action::Hotbar(slot) if !self.freecam => {
                 self.local.select_slot(i16::from(slot));
@@ -8901,6 +9033,32 @@ impl Game {
                 self.apply_options(true);
             }
             _ => {}
+        }
+    }
+
+    fn spectating(&self) -> bool {
+        self.local.game_mode() == GAME_MODE_SPECTATOR
+    }
+
+    /// The spectator hotbar bind: it is the middle button by default, and pick block still
+    /// sends what it sends.
+    fn spectator_bind(&mut self, bind: Bind) {
+        if self.spectating()
+            && !self.freecam
+            && self.options.modern.bind(ModernBind::SpectatorHotbar) == bind
+        {
+            let target = self.spectator_menu.use_selected(
+                &self.world,
+                self.chat.lang(),
+                self.toast_clock(Instant::now()),
+            );
+            self.spectator_teleport(target);
+        }
+    }
+
+    fn spectator_teleport(&mut self, target: Option<u128>) {
+        if let Some(target) = target {
+            self.send(&TeleportToEntity { target }, "teleport to player");
         }
     }
 
@@ -8956,6 +9114,15 @@ impl Game {
 
     fn scroll_hotbar(&mut self, notches: i32) {
         if notches == 0 || self.freecam {
+            return;
+        }
+        if self.spectating() {
+            let now = self.toast_clock(Instant::now());
+            if self.spectator_menu.is_open(now) {
+                self.spectator_menu.scroll(notches, now);
+            } else {
+                self.local.scroll_flying_speed(notches);
+            }
             return;
         }
         // Wheel down moves right, like vanilla.
@@ -9367,6 +9534,9 @@ impl ApplicationHandler for Game {
                 let Some(bind) = Bind::mouse(button) else {
                     return;
                 };
+                if pressed {
+                    self.spectator_bind(bind);
+                }
                 for action in self
                     .controls
                     .bind_changed(bind, pressed, false, Instant::now())
@@ -9587,7 +9757,11 @@ impl ApplicationHandler for Game {
                     if self.options.modern.bind(ModernBind::ToggleGui) == bind {
                         self.hud_hidden = !self.hud_hidden;
                     }
-                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind && !self.freecam {
+                    self.spectator_bind(bind);
+                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind
+                        && !self.freecam
+                        && !self.spectating()
+                    {
                         self.swap_hands();
                     }
                 }
@@ -9802,6 +9976,17 @@ fn spectate_request(op_level: i8, mode: i8, previous: Option<i8>) -> Option<i32>
     } else {
         GAME_MODE_SPECTATOR
     }))
+}
+
+/// A download's size as the real toast writes it: units of 1024, `KB` below one `MB` (run
+/// 51050072890, `toast_nolength`: "366.5 KB", "916.2 KB", "1.3 MB").
+fn size_text(bytes: u64) -> String {
+    const MEGA: u64 = 1024 * 1024;
+    if bytes < MEGA {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / MEGA as f64)
+    }
 }
 
 #[cfg(test)]

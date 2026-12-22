@@ -4888,6 +4888,7 @@ impl App {
                         &worker_hash,
                         cache.as_deref(),
                         &worker_cancelled,
+                        &|_, _| {},
                     );
                     let _ = sender.send(pack);
                 }) {
