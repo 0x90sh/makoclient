@@ -636,7 +636,7 @@ impl SkyRenderer {
                         "stars",
                         "vs_celestial",
                         "fs_star",
-                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        Some(additive),
                         compare,
                     ),
                     body: make(
