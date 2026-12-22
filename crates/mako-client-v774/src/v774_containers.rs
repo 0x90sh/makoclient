@@ -149,10 +149,12 @@ pub enum Background {
     LoomFlags,
     /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
     SmithingStand,
+    /// The portal behind the loading screen; its first frame.
+    NetherPortal,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 60] = [
+const BACKGROUNDS: [(&str, u32, u32); 62] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -213,6 +215,8 @@ const BACKGROUNDS: [(&str, u32, u32); 60] = [
     ("dynamic/map_preview", 128, 128),
     ("dynamic/loom_flags", 340, 40),
     ("dynamic/smithing_stand", 224, 320),
+    ("block/nether_portal", 16, 16),
+    ("menu_background", 16, 16),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,12 +339,32 @@ pub enum Sprite {
     WidgetSliderHighlighted,
     WidgetSliderHandle,
     WidgetSliderHandleHighlighted,
+    WidgetUnlockedButton,
+    WidgetUnlockedButtonHighlighted,
     AdvTabAboveLeft,
     AdvTabAboveLeftSelected,
     AdvTabAboveMiddle,
     AdvTabAboveMiddleSelected,
     AdvTabAboveRight,
     AdvTabAboveRightSelected,
+    AdvTabBelowLeft,
+    AdvTabBelowLeftSelected,
+    AdvTabBelowMiddle,
+    AdvTabBelowMiddleSelected,
+    AdvTabBelowRight,
+    AdvTabBelowRightSelected,
+    AdvTabLeftTop,
+    AdvTabLeftTopSelected,
+    AdvTabLeftMiddle,
+    AdvTabLeftMiddleSelected,
+    AdvTabLeftBottom,
+    AdvTabLeftBottomSelected,
+    AdvTabRightTop,
+    AdvTabRightTopSelected,
+    AdvTabRightMiddle,
+    AdvTabRightMiddleSelected,
+    AdvTabRightBottom,
+    AdvTabRightBottomSelected,
     AdvTaskFrameObtained,
     AdvTaskFrameUnobtained,
     AdvGoalFrameObtained,
@@ -351,6 +375,7 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    ToastRecipe,
     ToastNowPlaying,
     MusicNotes,
     ToastSystem,
@@ -387,9 +412,11 @@ pub enum Sprite {
     StatItemPickedUp,
     StatItemDropped,
     ContainerSlot,
+    EffectBox,
+    EffectBoxAmbient,
 }
 
-const SPRITES: [(&str, u32, u32); 170] = [
+const SPRITES: [(&str, u32, u32); 193] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -544,12 +571,32 @@ const SPRITES: [(&str, u32, u32); 170] = [
     ("widget/slider_highlighted", 200, 20),
     ("widget/slider_handle", 8, 20),
     ("widget/slider_handle_highlighted", 8, 20),
+    ("widget/unlocked_button", 20, 20),
+    ("widget/unlocked_button_highlighted", 20, 20),
     ("advancements/tab_above_left", 28, 32),
     ("advancements/tab_above_left_selected", 28, 32),
     ("advancements/tab_above_middle", 28, 32),
     ("advancements/tab_above_middle_selected", 28, 32),
     ("advancements/tab_above_right", 28, 32),
     ("advancements/tab_above_right_selected", 28, 32),
+    ("advancements/tab_below_left", 28, 32),
+    ("advancements/tab_below_left_selected", 28, 32),
+    ("advancements/tab_below_middle", 28, 32),
+    ("advancements/tab_below_middle_selected", 28, 32),
+    ("advancements/tab_below_right", 28, 32),
+    ("advancements/tab_below_right_selected", 28, 32),
+    ("advancements/tab_left_top", 32, 28),
+    ("advancements/tab_left_top_selected", 32, 28),
+    ("advancements/tab_left_middle", 32, 28),
+    ("advancements/tab_left_middle_selected", 32, 28),
+    ("advancements/tab_left_bottom", 32, 28),
+    ("advancements/tab_left_bottom_selected", 32, 28),
+    ("advancements/tab_right_top", 32, 28),
+    ("advancements/tab_right_top_selected", 32, 28),
+    ("advancements/tab_right_middle", 32, 28),
+    ("advancements/tab_right_middle_selected", 32, 28),
+    ("advancements/tab_right_bottom", 32, 28),
+    ("advancements/tab_right_bottom_selected", 32, 28),
     ("advancements/task_frame_obtained", 26, 26),
     ("advancements/task_frame_unobtained", 26, 26),
     ("advancements/goal_frame_obtained", 26, 26),
@@ -560,6 +607,7 @@ const SPRITES: [(&str, u32, u32); 170] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("toast/recipe", 160, 32),
     ("toast/now_playing", 160, 32),
     ("icon/music_notes", 16, 128),
     ("toast/system", 160, 64),
@@ -596,8 +644,11 @@ const SPRITES: [(&str, u32, u32); 170] = [
     ("statistics/item_picked_up", 18, 18),
     ("statistics/item_dropped", 18, 18),
     ("container/slot", 18, 18),
+    ("container/inventory/effect_background", 32, 32),
+    ("container/inventory/effect_background_ambient", 32, 32),
 ];
 
+const TEXTURES: &str = "assets/minecraft/textures/";
 const GUI_TEXTURES: &str = "assets/minecraft/textures/gui/";
 const ENTITY_TEXTURES: &str = "assets/minecraft/textures/entity/";
 const FONT_TEXTURES: &str = "assets/minecraft/textures/font/";
@@ -624,33 +675,41 @@ fn atlas_origins() -> (
         )
         .collect();
     order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
-    let (mut x, mut y, mut shelf) = (0, SHEET_TOP, 0);
+    // Each shelf is its top and where its free space starts. Items come tallest first, so any
+    // earlier shelf is tall enough for a later one.
+    let mut shelves: Vec<(u32, u32)> = Vec::new();
+    let mut bottom = SHEET_TOP;
+    let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
     for (is_sheet, index, w, h) in order {
-        if x + w > ATLAS_WIDTH {
-            x = 0;
-            y += shelf + 1;
-            shelf = 0;
-        }
         // Keep out of the rectangle the player faces are pasted into.
-        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
-        while x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
-            x = fx + fw + 1;
-            if x + w > ATLAS_WIDTH {
-                x = 0;
-                y += shelf + 1;
-                shelf = 0;
-            }
-        }
-        if y + h > SPRITE_BOTTOM {
-            continue;
-        }
+        let fit = |(x, y): (u32, u32)| {
+            let x = if x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
+                fx + fw + 1
+            } else {
+                x
+            };
+            (x + w <= ATLAS_WIDTH).then_some(x)
+        };
+        let open = shelves
+            .iter_mut()
+            .find_map(|shelf| fit((shelf.1, shelf.0)).map(|x| (shelf, x)));
+        let (x, y) = if let Some((shelf, x)) = open {
+            shelf.1 = x + w + 1;
+            (x, shelf.0)
+        } else {
+            let y = bottom;
+            let Some(x) = fit((0, y)).filter(|_| y + h <= SPRITE_BOTTOM) else {
+                continue;
+            };
+            shelves.push((y, x + w + 1));
+            bottom = y + h + 1;
+            (x, y)
+        };
         if is_sheet {
             sheets[index] = Some((x, y));
         } else {
             sprites[index] = Some((x, y));
         }
-        x += w + 1;
-        shelf = shelf.max(h);
     }
     (sheets, sprites)
 }
@@ -744,6 +803,7 @@ impl ContainerTextures {
                 continue;
             }
             let path = match (name.strip_prefix("entity/"), name.strip_prefix("font/")) {
+                _ if name.starts_with("block/") => format!("{TEXTURES}{name}.png"),
                 (Some(rest), _) => format!("{ENTITY_TEXTURES}{rest}.png"),
                 (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
                 _ => format!("{GUI_TEXTURES}{name}.png"),
@@ -904,7 +964,7 @@ impl ContainerTextures {
         let crafting = text("container.crafting", "Crafting");
         if table {
             let title = title.unwrap_or(&crafting);
-            label(ui, origin.0 + 28.0, origin.1 + 6.0, title, TEXT, false);
+            label(ui, origin.0 + 29.0, origin.1 + 6.0, title, TEXT, false);
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
         } else {
@@ -3225,6 +3285,7 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),
     }
+    crate::v774_hud::item_bars::draw(ui, x, y, &icon);
     draw_count(ui, x, y, icon.count);
 }
 
@@ -4234,7 +4295,7 @@ mod tests {
                 &inventory,
                 &RegistryLookups::empty(),
                 &ItemRegistry::empty(),
-                &mut |_| None,
+                &mut |_: &str| None,
             );
             assert_eq!(screen.icons.len(), kind.total_slots());
             let mut ui = Ui::new();

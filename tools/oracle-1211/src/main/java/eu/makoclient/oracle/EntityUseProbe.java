@@ -39,7 +39,11 @@ final class EntityUseProbe {
 			"saddled_leashed", "hurt", "tamed_hurt", "tame_other_hurt", "owned_hurt", "baby_hurt", "sheared",
 			"brown", "ridden", "ridden_two", "saddled_ridden", "tamed_ridden", "chested", "tamed_chested",
 			"holding", "angry", "owned_angry", "lying", "weathered", "dancing", "no_pumpkin", "sleeping", "sitting", "creative", "creative_baby", "creative_tamed",
-			"creative_owned", "creative_saddled", "creative_leashed", "other_leash", "other_leash_leashed"};
+			"creative_owned", "creative_saddled", "creative_leashed", "other_leash", "other_leash_leashed",
+			"owned_sitting", "owned_sitting_hurt", "owned_sitting_leashed", "owned_sitting_body", "baby_owned_sitting",
+			"baby_saddled_leashed", "tamed_saddled_hurt", "tamed_saddled_leashed", "owned_body_hurt",
+			"tamed_chested_leashed", "baby_hurt_leashed", "saddled_ridden_leashed", "baby_sheared",
+			"baby_sheared_leashed", "creative_owned_sitting", "creative_baby_leashed"};
 
 	private EntityUseProbe() {
 	}
@@ -175,7 +179,7 @@ final class EntityUseProbe {
 		String name = BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath();
 		LocalPlayer player = mc.player;
 		entity.setPos(player.getX(), player.getY(), player.getZ() + 2.0);
-		if (variant.startsWith("baby")) {
+		if (variant.contains("baby")) {
 			boolean done = name.equals("armor_stand") ? call(entity, "setSmall", true) : call(entity, "setBaby", true);
 			if (!done || (entity instanceof LivingEntity living && !name.equals("armor_stand") && !living.isBaby())) {
 				return null;
@@ -274,10 +278,10 @@ final class EntityUseProbe {
 			}
 			living.startSleeping(entity.blockPosition());
 		}
-		if (variant.equals("sitting") && !call(entity, "setInSittingPose", true) && !call(entity, "sitDown")) {
+		if (variant.contains("sitting") && !call(entity, "setInSittingPose", true) && !call(entity, "sitDown")) {
 			return null;
 		}
-		if (variant.equals("sheared") && !call(entity, "setSheared", true)) {
+		if (variant.contains("sheared") && !call(entity, "setSheared", true)) {
 			return null;
 		}
 		if (variant.equals("brown") && !(name.equals("mooshroom") && callEnum(entity, "setVariant", "BROWN"))) {

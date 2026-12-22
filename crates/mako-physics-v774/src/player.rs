@@ -218,6 +218,8 @@ pub struct Player {
     pub has_glider: bool,
     /// Leather boots on the feet: powder snow holds the player up and lets them climb out.
     pub wears_leather_boots: bool,
+    /// Any piece of leather armour on the body: it keeps the freeze counter at 0.
+    pub wears_leather_armour: bool,
     /// The sneak key was down at the start of this tick (powder snow lets go of a sneaking walker).
     descending: bool,
     /// The creative flight toggle fired this tick and used up the jump press.
@@ -257,11 +259,10 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
-    /// The client's own freeze counter (`ticks_frozen`, entity data 7): it counts up in powder
-    /// snow and down outside it, and the server's value replaces it whenever one arrives.
+    /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
+    /// and the server's value replaces it. Only the server drains it: every decrease in the
+    /// recordings came with a packet.
     pub ticks_frozen: i32,
-    /// A server value reached the counter since the last tick: the drain is skipped then.
-    frozen_set: bool,
     /// Whether the body touched powder snow where the last tick ended.
     powder_touched: bool,
     pub on_climbable: bool,
@@ -309,6 +310,7 @@ impl Player {
             fall_flying: false,
             has_glider: false,
             wears_leather_boots: false,
+            wears_leather_armour: false,
             descending: false,
             flight_toggled: false,
             flight_landed: false,
@@ -330,7 +332,6 @@ impl Player {
             in_powder_snow: false,
             powder_last_tick: false,
             ticks_frozen: 0,
-            frozen_set: false,
             powder_touched: false,
             on_climbable: false,
             fall_distance: 0.0,
@@ -743,8 +744,12 @@ impl Player {
         self.push_apart(pushers);
         self.update_frozen(world, &start_box);
 
-        // A cobweb the move ended in ends the fall on that tick (`cobweb_landing`).
-        let in_web = self.in_cobweb || self.in_powder_snow || self.touching_cobweb(world);
+        // A cobweb or powder snow the move ended in ends the fall on that tick (`cobweb_landing`,
+        // `powder_boots_wall`).
+        let in_web = self.in_cobweb
+            || self.in_powder_snow
+            || self.feet_in_powder_snow(world)
+            || self.touching_cobweb(world);
         // Vanilla `checkFallDamage`: on the ground the distance always resets.
         if self.on_ground {
             if self.fall_distance > 0.0
@@ -871,7 +876,6 @@ impl Player {
     /// The server's freeze counter (entity data 7) replaces the client's.
     pub fn set_ticks_frozen(&mut self, ticks: i32) {
         self.ticks_frozen = ticks;
-        self.frozen_set = true;
     }
 
     /// Notes whether the body already touches powder snow (a player placed into the world or
@@ -887,20 +891,15 @@ impl Player {
     }
 
     /// One tick of the freeze counter after the move (`freeze_stand`, `freeze_walk_out`,
-    /// `powder_route_bare` against the real client): the counter drains by 2 unless the body
-    /// touched powder snow where the last tick ended or a server value arrived; then it counts
-    /// 1 for that touch and 1 more when the move took the body into a powder snow block it was
-    /// not in before. Leather boots stop both. It tops out at 140.
+    /// `powder_route_bare` against the real client): it counts 1 when the body touched powder
+    /// snow where the last tick ended and 1 more when the move took the body into a powder snow
+    /// block it was not in before. Leather armour stops both. It tops out at 140.
     fn update_frozen(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let touched_before = self.powder_touched;
         let (touched, entered) = powder_contact(world, start, &self.aabb());
         self.powder_touched = touched;
         let mut ticks = self.ticks_frozen;
-        if !touched_before && !self.frozen_set {
-            ticks = (ticks - 2).max(0);
-        }
-        self.frozen_set = false;
-        if !self.wears_leather_boots {
+        if !self.wears_leather_armour {
             ticks += i32::from(touched_before) + i32::from(entered);
             ticks = ticks.min(FREEZE_TICKS.max(self.ticks_frozen));
         }
@@ -1323,7 +1322,8 @@ impl Player {
 
         // Leather boots climb out of powder snow like a ladder (`powder_walk_boots`).
         if (res.horizontal_collision || input.jump)
-            && (self.feet_climbable(world) || (self.wears_leather_boots && self.powder_last_tick))
+            && (self.feet_climbable(world)
+                || (self.wears_leather_boots && (self.powder_last_tick || self.in_powder_snow)))
         {
             self.velocity[1] = 0.2;
         }
@@ -1831,9 +1831,12 @@ impl Player {
         mut dz: f64,
         world: &impl CollisionWorld,
     ) -> (f64, f64) {
-        let base = self.aabb();
-        let drop = -self.attributes.step_height - 0.01;
-        while dx != 0.0 && !has_collision(&base.offset(dx, drop, 0.0), world) {
+        // Only what is under the feet holds the player: a wall beside the body at foot level
+        // does not (`1.21.11-sneak-edge`).
+        let mut base = self.aabb();
+        base.max_y = base.min_y;
+        base.min_y -= self.attributes.step_height + 0.01;
+        while dx != 0.0 && !has_collision(&base.offset(dx, 0.0, 0.0), world) {
             if dx.abs() <= SNEAK_EDGE_STEP {
                 dx = 0.0;
             } else if dx > 0.0 {
@@ -1842,7 +1845,7 @@ impl Player {
                 dx += SNEAK_EDGE_STEP;
             }
         }
-        while dz != 0.0 && !has_collision(&base.offset(0.0, drop, dz), world) {
+        while dz != 0.0 && !has_collision(&base.offset(0.0, 0.0, dz), world) {
             if dz.abs() <= SNEAK_EDGE_STEP {
                 dz = 0.0;
             } else if dz > 0.0 {
@@ -1851,7 +1854,7 @@ impl Player {
                 dz += SNEAK_EDGE_STEP;
             }
         }
-        while dx != 0.0 && dz != 0.0 && !has_collision(&base.offset(dx, drop, dz), world) {
+        while dx != 0.0 && dz != 0.0 && !has_collision(&base.offset(dx, 0.0, dz), world) {
             dx = if dx.abs() <= SNEAK_EDGE_STEP {
                 0.0
             } else if dx > 0.0 {
