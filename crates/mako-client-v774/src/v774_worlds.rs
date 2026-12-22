@@ -14,8 +14,8 @@ use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldTypeV774};
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::Lang;
 use crate::v774_containers::{ContainerTextures, Sprite};
+use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::widgets::Rect;
 

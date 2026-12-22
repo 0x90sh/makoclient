@@ -4347,6 +4347,14 @@ impl Game {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
+            if let Some(worlds) = &mut self.worlds {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                worlds.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             if let Some(screen) = &mut self.pack_screen {
                 let icons = &mut self.assets.icons;
                 let mut upload =
@@ -4441,9 +4449,6 @@ impl Game {
                 }
             };
             self.pause.resolve_stat_icons(&mut resolve);
-            if let Some(worlds) = &mut self.worlds {
-                worlds.resolve_icons(&mut resolve);
-            }
             let icons = menu_icons(
                 &self.world.inventory,
                 &self.world.registries,
