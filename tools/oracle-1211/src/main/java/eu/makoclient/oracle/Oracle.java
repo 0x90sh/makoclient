@@ -3460,7 +3460,12 @@ public final class Oracle {
 						}
 						if (type == int.class || type == float.class || type == double.class || type == boolean.class
 								|| type == long.class) {
-							entry.putIfAbsent(field.getName(), field.get(particle));
+							Object value = field.get(particle);
+							// Gson refuses NaN and the infinities, which some particles hold.
+							if (!(value instanceof Double d && !Double.isFinite(d))
+									&& !(value instanceof Float f && !Float.isFinite(f))) {
+								entry.putIfAbsent(field.getName(), value);
+							}
 						} else if (type.getSimpleName().equals("TextureAtlasSprite") && field.get(particle) != null) {
 							Object sprite = field.get(particle);
 							Object contents = sprite.getClass().getMethod("contents").invoke(sprite);
