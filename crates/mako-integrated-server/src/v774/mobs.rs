@@ -93,8 +93,6 @@ const DESPAWN_CHANCE: f64 = 1.0 / 800.0;
 const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
 const NIGHT_DARKENING: i32 = 11;
 const ANIMAL_LIGHT: i32 = 9;
-/// Sky light arrays by chunk, for one spawn pack.
-type SkyCache = std::collections::HashMap<(i32, i32), Vec<Vec<u8>>>;
 const HOSTILE_CAP: usize = 70;
 const PASSIVE_CAP: usize = 10;
 const IDLE_BEFORE_DESPAWN: u32 = 600;
@@ -3323,12 +3321,11 @@ impl Mobs {
     fn lit(ctx: &mut World, x: i32, y: i32, z: i32, least: i32) -> bool {
         let reach = (15 - least).max(0);
         for dx in -reach..=reach {
-            for dy in -reach..=reach {
-                for dz in -reach..=reach {
+            let across = reach - dx.abs();
+            for dy in -across..=across {
+                let along = across - dy.abs();
+                for dz in -along..=along {
                     let distance = dx.abs() + dy.abs() + dz.abs();
-                    if distance > reach {
-                        continue;
-                    }
                     let Some(state) = ctx.world.block(x + dx, y + dy, z + dz) else {
                         continue;
                     };
@@ -3360,24 +3357,12 @@ impl Mobs {
         false
     }
 
-    /// Sky light in a cell, 0 to 15. Open sky needs no work; under a roof the chunk is lit once
-    /// and kept in `light`.
-    fn sky_light(ctx: &mut World, light: &mut SkyCache, x: i32, y: i32, z: i32) -> i32 {
+    /// Sky light in a cell, 0 to 15. Open sky needs no light run.
+    fn sky_light(ctx: &mut World, x: i32, y: i32, z: i32) -> i32 {
         if Self::sky_exposed(ctx, x, y - 1, z) {
             return 15;
         }
-        let offset = y - ctx.world.dimension().min_y;
-        if offset < 0 {
-            return 0;
-        }
-        let sections = light
-            .entry((x >> 4, z >> 4))
-            .or_insert_with(|| ctx.world.chunk_packet(x >> 4, z >> 4).light.sky);
-        let cell = ((offset & 15) << 8 | (z & 15) << 4 | (x & 15)) as usize;
-        sections
-            .get((offset >> 4) as usize)
-            .and_then(|section| section.get(cell / 2))
-            .map_or(15, |&pair| i32::from(pair >> (cell % 2 * 4) & 15))
+        i32::from(ctx.world.sky_light(x, y, z))
     }
 
     /// Light above 12 where a monster stands: open sky by day, or a strong lamp.
@@ -3393,7 +3378,6 @@ impl Mobs {
         kind: MobKind,
         at: [f64; 3],
         time_of_day: Option<i64>,
-        light: &mut SkyCache,
     ) -> bool {
         let (x, y, z) = (
             at[0].floor() as i32,
@@ -3425,7 +3409,7 @@ impl Mobs {
             }
             // Two random thresholds (behaviour notes): the raw sky light, then the sky light
             // as the hour dims it. Any block light at all forbids a monster.
-            let sky = Self::sky_light(ctx, light, x, y, z);
+            let sky = Self::sky_light(ctx, x, y, z);
             if sky > (self.rng().unit() * 32.0) as i32 || Self::lit(ctx, x, y, z, 1) {
                 return false;
             }
@@ -3433,7 +3417,7 @@ impl Mobs {
             dimmed <= (self.rng().unit() * 8.0) as i32
         } else {
             ctx.blocks.short_name(below) == Some("grass_block")
-                && (Self::sky_light(ctx, light, x, y, z) >= ANIMAL_LIGHT
+                && (Self::sky_light(ctx, x, y, z) >= ANIMAL_LIGHT
                     || Self::lit(ctx, x, y, z, ANIMAL_LIGHT))
         }
     }
@@ -3455,7 +3439,6 @@ impl Mobs {
         let want = low + (self.rng().unit() * (high - low + 1) as f64) as usize;
         let want = want.min(high);
         let mut spawned = 0;
-        let mut light = SkyCache::new();
         for attempt in 0..want * 3 {
             // Animals are kept for good, so they leave room for monsters.
             let room = if kind.hostile() {
@@ -3481,7 +3464,7 @@ impl Mobs {
                 continue;
             }
             let time = hostile_rules.then_some(self.spawn_time);
-            if !self.can_spawn(ctx, kind, at, time, &mut light) {
+            if !self.can_spawn(ctx, kind, at, time) {
                 continue;
             }
             let yaw = self.rng().unit() as f32 * 360.0;
@@ -4177,7 +4160,6 @@ mod tests {
         let mut fx = Fixture::new();
         let ground = fx.surface() as i32;
         let mut mobs = quiet();
-        let mut cache = SkyCache::new();
         let mut ctx = World {
             world: &mut fx.world,
             blocks: &fx.blocks,
@@ -4185,10 +4167,10 @@ mod tests {
             physics: &fx.physics,
         };
         ctx.world.set_block(8, ground + 3, 8, 1);
-        assert!(Mobs::sky_light(&mut ctx, &mut cache, 8, ground, 8) >= 13);
+        assert!(Mobs::sky_light(&mut ctx, 8, ground, 8) >= 13);
         let at = [8.5, f64::from(ground), 8.5];
         for _ in 0..200 {
-            assert!(!mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000), &mut cache));
+            assert!(!mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000)));
         }
         for dx in -2..=2 {
             for dz in -2..=2 {
@@ -4200,9 +4182,8 @@ mod tests {
                 }
             }
         }
-        cache.clear();
-        assert_eq!(Mobs::sky_light(&mut ctx, &mut cache, 8, ground, 8), 0);
-        assert!(mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000), &mut cache));
+        assert_eq!(Mobs::sky_light(&mut ctx, 8, ground, 8), 0);
+        assert!(mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000)));
     }
 
     #[test]
