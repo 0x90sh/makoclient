@@ -249,6 +249,7 @@ impl Bot {
             }
             PlayEvent::SpawnEntity(spawn) => self.world.entities.spawn(&spawn),
             PlayEvent::RemoveEntities(remove) => {
+                self.local.entities_removed(&remove.entity_ids);
                 self.world.entities.remove(&remove);
             }
             PlayEvent::MoveEntityPos(p) => {
@@ -284,6 +285,7 @@ impl Bot {
                         .get(p.entity_id)
                         .map(|e| (e.kind, self.world.registries.entity_type_name(e.kind)))
                 );
+                self.local.passengers_changed(p.entity_id, &p.passengers);
                 self.world.entities.set_passengers(&p);
                 self.log_vehicle(p.entity_id, "passengers");
             }

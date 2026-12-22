@@ -98,6 +98,8 @@ pub struct Entity {
     pub moves: u32,
     /// How many times the server has set this entity's motion.
     pub motions: u32,
+    /// How many times the server has listed who sits on it.
+    pub seatings: u32,
 }
 
 impl Entity {
@@ -144,6 +146,7 @@ impl EntityStore {
                 teleports: 0,
                 moves: 0,
                 motions: 0,
+                seatings: 0,
             },
         );
     }
@@ -297,6 +300,7 @@ impl EntityStore {
             return false;
         };
         e.passengers = p.passengers.clone();
+        e.seatings = e.seatings.wrapping_add(1);
         true
     }
 

@@ -40,16 +40,15 @@ impl Waiting {
         self.seen = true;
         if entity.moves != self.moves {
             self.moves = entity.moves;
-            self.glide = Glide {
-                target: entity.position,
-                steps: WALK_STEPS,
-            };
+            self.glide = Glide::new(entity.position, WALK_STEPS).turning(entity.yaw);
         }
         if entity.motions != self.motions {
             self.motions = entity.motions;
             self.velocity = entity.velocity;
         }
-        if let Some(boat) = &mut self.boat {
+        if let Some(boat) = &mut self.boat
+            && !self.glide.active()
+        {
             boat.yaw = entity.yaw;
         }
     }
@@ -66,8 +65,12 @@ impl Waiting {
                 }
             }
         }
-        if self.glide.steps > 0 {
-            self.glide.step(&mut self.position);
+        if self.glide.active() {
+            let mut yaw = self.boat.as_ref().map_or(0.0, |boat| boat.yaw);
+            self.glide.step(&mut self.position, &mut yaw);
+            if let Some(boat) = &mut self.boat {
+                boat.yaw = yaw;
+            }
         } else if self.boat.is_none() {
             self.velocity = self.velocity.map(|part| part * IDLE_DRAG);
         }
@@ -88,14 +91,13 @@ impl Waiting {
         self.boat.as_ref().and_then(|boat| boat.status)
     }
 
-    pub fn boat(&self, yaw: f32) -> Boat {
+    pub fn boat(&self) -> Boat {
         let mut boat = self
             .boat
             .clone()
-            .unwrap_or_else(|| Boat::new(self.position, yaw));
+            .unwrap_or_else(|| Boat::new(self.position, 0.0));
         boat.position = self.position;
         boat.velocity = self.velocity;
-        boat.yaw = yaw;
         boat.glide = self.glide;
         boat
     }

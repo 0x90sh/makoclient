@@ -775,6 +775,24 @@ fn late_mount(v: &Value, entity: &Entity, name: &str) -> Result<Mount> {
     Ok(mount)
 }
 
+/// The place the real client's Move Vehicle of this tick carried, as bits.
+fn steered_place(want: &Value) -> Result<Option<[u64; 3]>> {
+    let Some(packet) = want["packets"]
+        .as_array()
+        .ok_or("packets")?
+        .iter()
+        .find(|p| p["type"].as_str() == Some("steer"))
+    else {
+        return Ok(None);
+    };
+    let bytes = unhex(packet["wire"].as_str().ok_or("wire")?)?;
+    let at = |i: usize| -> Result<u64> {
+        let slice = bytes.get(i * 8..i * 8 + 8).ok_or("short Move Vehicle")?;
+        Ok(u64::from_be_bytes(slice.try_into()?))
+    };
+    Ok(Some([at(0)?, at(1)?, at(2)?]))
+}
+
 enum LateSeat {
     Boat(Boat),
     Mount(Mount, Option<String>),
@@ -848,6 +866,7 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
                 compare_waiting(w, seen, is_boat, &mut diffs)?;
             }
         } else if let Some(v) = v {
+            let mut place = None;
             if seat.is_none() {
                 if let Some(w) = &mut waiting {
                     w.observe(entity);
@@ -858,7 +877,7 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
                 last_motions = entity.motions;
                 seat = Some(if is_boat {
                     LateSeat::Boat(if carry {
-                        w.boat(entity.yaw)
+                        w.boat()
                     } else {
                         Boat::new(entity.position, entity.yaw)
                     })
@@ -881,6 +900,7 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
             match &mut seat {
                 Some(LateSeat::Boat(boat)) => {
                     boat.tick(&world);
+                    place = Some(boat.move_packet().position);
                     compare_boat(boat, v, &mut diffs)?;
                     boat.set_keys(input);
                 }
@@ -893,10 +913,24 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
                         *cold = Some(now.to_string());
                     }
                     mount.tick(&world, yaw, pitch);
+                    place = Some(mount.move_packet().position);
                     compare_late_mount(mount, v, &mut diffs)?;
                     mount.set_keys(rider_keys(input));
                 }
                 None => {}
+            }
+            if carry
+                && let Some(place) = place
+                && let Some(sent) = steered_place(want)?
+            {
+                for (axis, (ours, theirs)) in ["x", "y", "z"].iter().zip(place.iter().zip(sent)) {
+                    compare(
+                        &format!("sent vehicle {axis}"),
+                        ours.to_bits(),
+                        theirs,
+                        &mut diffs,
+                    );
+                }
             }
             ridden += 1;
         }

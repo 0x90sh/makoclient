@@ -11,8 +11,8 @@ use mako_physics_v774::{
     InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
     MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
     UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
-    classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
+    clamp_to_boat, classify_block, entity_hit_point, movement_flags, passenger_attachment,
+    pick_entity, placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
     snow_layer_target_override, turn_with_boat, vehicle, view_vector,
 };
 use mako_protocol::v774::PlaySender;
@@ -500,6 +500,50 @@ pub struct LocalPlayer {
     predicted_cells: std::sync::Arc<std::sync::Mutex<Vec<[i32; 3]>>>,
 }
 
+/// The equipment slot of a happy ghast's harness.
+const EQUIPMENT_BODY: u8 = 6;
+/// Entity data indices: a happy ghast told to stay, and a camel's last change of posture.
+const GHAST_STAYS_STILL: u8 = 18;
+const CAMEL_LAST_POSE: u8 = 19;
+/// A teleported vehicle walks to its new place in this many ticks.
+const TELEPORT_STEPS: u32 = 3;
+
+/// Whether getting on turns the rider the way the mount's head faces.
+fn is_horse_family(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(
+        MountKind::of(short),
+        Some(MountKind::Horse | MountKind::Camel)
+    ) || matches!(short, "llama" | "trader_llama")
+}
+
+/// Where the feet of a rider who steers nothing are.
+fn passive_seat(mount: &Mount<'_>) -> [f64; 3] {
+    if vehicle::is_boat(mount.name) {
+        let seat = boat_seat(mount.name, mount.index, mount.count);
+        return boat_seat_position(mount.position, mount.yaw, seat);
+    }
+    let [x, y, z] = mount.position;
+    if let Some((up, forward, side)) = mob_seat(mount.name, mount.index, mount.count) {
+        let sitting = mount
+            .drive
+            .is_some_and(|drive| drive.pose.is_some_and(|at| at < 0));
+        let up = if sitting { 0.77 } else { f64::from(up) };
+        let (sin, cos) = mount.yaw.to_radians().sin_cos();
+        let (forward, side) = (f64::from(forward), f64::from(side));
+        return [
+            x + side * f64::from(cos) - forward * f64::from(sin),
+            y + up - PLAYER_RIDING_OFFSET,
+            z + forward * f64::from(cos) + side * f64::from(sin),
+        ];
+    }
+    // Boats and minecarts are pinned by traces; anything else sits the rider near the top.
+    let up = passenger_attachment(mount.name).unwrap_or_else(|| {
+        sizes::entity_size(mount.name).map_or(0.0, |size| f64::from(size.height) * 0.75)
+    });
+    [x, y + up - PLAYER_RIDING_OFFSET, z]
+}
+
 /// The vehicle the server seated the local player on.
 #[derive(Debug, Clone, PartialEq)]
 struct Riding {
@@ -507,6 +551,8 @@ struct Riding {
     kind: RideKind,
     /// How many times the server had set the vehicle's motion when this was last looked at.
     motions: u32,
+    teleports: u32,
+    seatings: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -516,7 +562,10 @@ enum RideKind {
     /// The rider steers a saddled horse, camel, pig or strider here and reports where it went.
     Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
-    Passive { seat: [f64; 3] },
+    Passive {
+        seat: [f64; 3],
+        boat_yaw: Option<f32>,
+    },
 }
 
 /// A mob the local player steers: the mob's physics, the rider's jump charge and what the
@@ -529,6 +578,9 @@ struct MountRide {
     seat: (f64, f64),
     last_boost: Option<i32>,
     last_cold: Option<bool>,
+    last_pose: Option<i64>,
+    /// The rider sprints (camels only).
+    sprint: bool,
 }
 
 impl MountRide {
@@ -539,7 +591,7 @@ impl MountRide {
             at.position,
             drive.velocity,
             at.yaw,
-            0.0,
+            at.pitch,
             drive.size,
             drive.stats,
         );
@@ -548,12 +600,17 @@ impl MountRide {
         if let Some(waiting) = waiting {
             waiting.carry_into(&mut mount);
         }
+        if drive.kind == MountKind::Camel {
+            mount.posture = Some(Posture::settled(drive.pose.is_some_and(|at| at < 0)));
+        }
         Self {
             mount,
             charge: JumpCharge::default(),
             seat: drive.seat,
             last_boost: drive.boost,
             last_cold: drive.cold,
+            last_pose: drive.pose,
+            sprint: false,
         }
     }
 
@@ -561,9 +618,10 @@ impl MountRide {
     fn rider_position(&self) -> [f64; 3] {
         let rad = self.mount.yaw.to_radians();
         let [x, y, z] = self.mount.position;
+        let up = self.mount.posture.map_or(self.seat.0, Posture::seat_up);
         [
             x - f64::from(rad.sin()) * self.seat.1,
-            y + self.seat.0 - PLAYER_RIDING_OFFSET,
+            y + up - PLAYER_RIDING_OFFSET,
             z + f64::from(rad.cos()) * self.seat.1,
         ]
     }
@@ -581,6 +639,13 @@ impl MountRide {
             self.mount.set_cold(drive.cold.unwrap_or(false));
             self.last_cold = drive.cold;
         }
+        if drive.pose != self.last_pose {
+            let sitting = drive.pose.is_some_and(|at| at < 0);
+            if self.mount.posture.is_some_and(|p| p.sitting != sitting) {
+                self.mount.posture = Some(Posture { sitting, age: 0 });
+            }
+            self.last_pose = drive.pose;
+        }
     }
 }
 
@@ -596,6 +661,8 @@ struct Drive {
     on_ground: bool,
     boost: Option<i32>,
     cold: Option<bool>,
+    /// A camel's last change of posture: negative while it sits.
+    pose: Option<i64>,
 }
 
 /// A vehicle the local player sits on, as the entity store has it this frame.
@@ -610,6 +677,13 @@ struct Mount<'a> {
     /// The motion the server last gave the vehicle and how many times it has.
     velocity: [f64; 3],
     motions: u32,
+    pitch: f32,
+    head_yaw: f32,
+    teleports: u32,
+    seatings: u32,
+    /// The player's place in the passenger list and its length.
+    index: usize,
+    count: usize,
 }
 
 /// Entities further than this on x or z cannot reach the player's box.
@@ -716,11 +790,25 @@ impl LocalPlayer {
                     drive: self.drive_of(world, entity, name),
                     velocity: entity.velocity,
                     motions: entity.motions,
+                    pitch: entity.pitch,
+                    head_yaw: entity.head_yaw,
+                    teleports: entity.teleports,
+                    seatings: entity.seatings,
+                    index: entity
+                        .passengers
+                        .iter()
+                        .position(|id| *id == self.entity_id)
+                        .unwrap_or(0),
+                    count: entity.passengers.len(),
                 })
             });
         self.update_mount(mount);
         self.entity_names = names;
-        if self.game_mode == GAME_MODE_SPECTATOR || !self.positioned || self.riding.is_some() {
+        if self.riding.is_some() {
+            self.gather_obstacles(world);
+            return;
+        }
+        if self.game_mode == GAME_MODE_SPECTATOR || !self.positioned {
             return;
         }
         let [px, _, pz] = self.player.position;
@@ -787,6 +875,55 @@ impl LocalPlayer {
         }
     }
 
+    /// What a steered vehicle bumps into besides blocks: boats and shulkers, and for a boat
+    /// every living entity too (`1.21.11-ride-finish` `boat_into_pig`, `horse_into_pig`).
+    fn gather_obstacles(&mut self, world: &World) {
+        let Some(Riding {
+            vehicle_id, kind, ..
+        }) = &self.riding
+        else {
+            return;
+        };
+        let (at, boat) = match kind {
+            RideKind::Boat(boat) => (boat.position, true),
+            RideKind::Mount(ride) => (ride.mount.position, false),
+            RideKind::Passive { .. } => return,
+        };
+        let vehicle_id = *vehicle_id;
+        let riders = world.entities.get(vehicle_id).map(|e| &e.passengers);
+        for entity in world.entities.iter() {
+            let [x, y, z] = entity.position;
+            if entity.id == vehicle_id
+                || entity.id == self.entity_id
+                || riders.is_some_and(|riders| riders.contains(&entity.id))
+                || (x - at[0]).abs() > PUSH_REACH
+                || (z - at[2]).abs() > PUSH_REACH
+            {
+                continue;
+            }
+            let Some(name) = world.registries.entity_type_name(entity.kind).or_else(|| {
+                self.entity_names
+                    .get(usize::try_from(entity.kind).ok()?)
+                    .map(String::as_str)
+            }) else {
+                continue;
+            };
+            let solid = vehicle::is_boat(name)
+                || name.ends_with("shulker")
+                || boat && sizes::is_living(name);
+            let Some(size) = sizes::entity_size(name).filter(|_| solid) else {
+                continue;
+            };
+            if matches!(entity.metadata.get(&LIVING_HEALTH), Some(EntityDataValue::Float(h)) if *h <= 0.0)
+            {
+                continue;
+            }
+            let (width, height) = self.box_size(name, entity, size);
+            self.vehicle_boxes
+                .push(Aabb::from_feet(x, y, z, width, height));
+        }
+    }
+
     /// The width and height of an entity's box: a player's follows its pose (entity data index 6)
     /// and scale attribute, the rest use the size table.
     fn box_size(
@@ -839,7 +976,17 @@ impl LocalPlayer {
         name: &str,
     ) -> Option<Drive> {
         let kind = MountKind::of(name)?;
-        if entity.equipment.get(&EQUIPMENT_SADDLE)?.is_empty() {
+        let gear = if kind == MountKind::HappyGhast {
+            EQUIPMENT_BODY
+        } else {
+            EQUIPMENT_SADDLE
+        };
+        if entity.equipment.get(&gear)?.is_empty() {
+            return None;
+        }
+        if kind == MountKind::HappyGhast
+            && entity.metadata.get(&GHAST_STAYS_STILL) == Some(&EntityDataValue::Boolean(true))
+        {
             return None;
         }
         if let Some(item) = kind.steering_item() {
@@ -886,6 +1033,10 @@ impl LocalPlayer {
                 Some(EntityDataValue::Boolean(cold)) if kind == MountKind::Strider => Some(*cold),
                 _ => None,
             },
+            pose: match entity.metadata.get(&CAMEL_LAST_POSE) {
+                Some(EntityDataValue::Long(at)) if kind == MountKind::Camel => Some(*at),
+                _ => None,
+            },
         })
     }
 
@@ -896,39 +1047,55 @@ impl LocalPlayer {
             self.riding = None;
             return;
         };
-        // Boats and minecarts are pinned by traces; other mounts sit the rider near the top.
-        let attachment = passenger_attachment(mount.name).unwrap_or_else(|| {
-            sizes::entity_size(mount.name).map_or(0.0, |size| f64::from(size.height) * 0.75)
-        });
-        let [x, y, z] = mount.position;
-        let seat = [x, y + attachment - PLAYER_RIDING_OFFSET, z];
-        let steered = mount.steers && vehicle::is_boat(mount.name);
+        let boat = vehicle::is_boat(mount.name);
+        let seat = passive_seat(&mount);
+        let steered = mount.steers && boat;
         let drive = mount.drive.filter(|_| mount.steers);
+        let (boarding, seated_again) = match &self.riding {
+            Some(riding) if riding.vehicle_id == mount.id => {
+                (false, riding.seatings != mount.seatings)
+            }
+            _ => (true, false),
+        };
         let kept = match &mut self.riding {
-            Some(riding) if riding.vehicle_id == mount.id => match &mut riding.kind {
-                RideKind::Boat(boat) => {
-                    if mount.motions != riding.motions {
-                        riding.motions = mount.motions;
-                        boat.velocity = mount.velocity;
-                    }
-                    steered
-                }
-                RideKind::Mount(ride) => match drive {
-                    Some(drive) if drive.kind == ride.mount.kind => {
-                        if mount.motions != riding.motions {
-                            riding.motions = mount.motions;
-                            ride.mount.velocity = mount.velocity;
+            Some(riding) if riding.vehicle_id == mount.id => {
+                riding.seatings = mount.seatings;
+                let moved = riding.teleports != mount.teleports;
+                riding.teleports = mount.teleports;
+                let motion = riding.motions != mount.motions;
+                riding.motions = mount.motions;
+                match &mut riding.kind {
+                    RideKind::Boat(boat) => {
+                        if motion {
+                            boat.velocity = mount.velocity;
                         }
-                        ride.follow(&drive);
-                        true
+                        if moved {
+                            boat.glide =
+                                Glide::new(mount.position, TELEPORT_STEPS).turning(mount.yaw);
+                        }
+                        boat.set_seat(boat_seat(mount.name, mount.index, mount.count));
+                        steered
                     }
-                    _ => false,
-                },
-                RideKind::Passive { seat: at } => {
-                    *at = seat;
-                    !steered && drive.is_none()
+                    RideKind::Mount(ride) => match drive {
+                        Some(drive) if drive.kind == ride.mount.kind => {
+                            if motion {
+                                ride.mount.velocity = mount.velocity;
+                            }
+                            if moved {
+                                ride.mount.glide = Glide::new(mount.position, TELEPORT_STEPS);
+                            }
+                            ride.follow(&drive);
+                            true
+                        }
+                        _ => false,
+                    },
+                    RideKind::Passive { seat: at, boat_yaw } => {
+                        *at = seat;
+                        *boat_yaw = boat.then_some(mount.yaw);
+                        !steered && drive.is_none()
+                    }
                 }
-            },
+            }
             _ => false,
         };
         if !kept {
@@ -938,20 +1105,49 @@ impl LocalPlayer {
                 .position(|waiting| waiting.id == mount.id)
                 .map(|at| self.waiting.swap_remove(at));
             let kind = if steered {
-                RideKind::Boat(Box::new(match &waiting {
-                    Some(waiting) => waiting.boat(mount.yaw),
+                let mut ride = match &waiting {
+                    Some(waiting) => waiting.boat(),
                     None => Boat::new(mount.position, mount.yaw),
-                }))
+                };
+                ride.set_seat(boat_seat(mount.name, mount.index, mount.count));
+                RideKind::Boat(Box::new(ride))
             } else if let Some(drive) = drive {
                 RideKind::Mount(Box::new(MountRide::new(&mount, &drive, waiting.as_ref())))
             } else {
-                RideKind::Passive { seat }
+                RideKind::Passive {
+                    seat,
+                    boat_yaw: boat.then_some(mount.yaw),
+                }
             };
             self.riding = Some(Riding {
                 vehicle_id: mount.id,
                 kind,
                 motions: mount.motions,
+                teleports: mount.teleports,
+                seatings: mount.seatings,
             });
+        }
+        // Getting on turns the rider the way a boat or a horse faces.
+        if boat && boarding {
+            self.player.yaw = mount.yaw;
+        } else if (boarding || seated_again) && is_horse_family(mount.name) {
+            self.player.yaw = mount.head_yaw;
+            self.player.pitch = mount.pitch;
+        }
+    }
+
+    /// Set Passengers: the server took the player off the vehicle. Handled at once, as a
+    /// position often follows in the same frame.
+    pub fn passengers_changed(&mut self, vehicle: i32, passengers: &[i32]) {
+        if self.vehicle_id() == Some(vehicle) && !passengers.contains(&self.entity_id) {
+            self.riding = None;
+        }
+    }
+
+    /// Remove Entities: a removed vehicle drops its rider.
+    pub fn entities_removed(&mut self, ids: &[i32]) {
+        if self.vehicle_id().is_some_and(|id| ids.contains(&id)) {
+            self.riding = None;
         }
     }
 
@@ -1046,41 +1242,39 @@ impl LocalPlayer {
         self.riding.is_some()
     }
 
-    /// Move Vehicle from the server: it puts the steered boat back where it says.
+    /// Move Vehicle from the server: it puts the steered vehicle where it says (unless it is
+    /// there already) and the client answers with what it has, either way.
     pub fn vehicle_moved(&mut self, packet: &VehicleMove, out: &mut Vec<Outgoing>) {
-        if let Some(Riding {
-            kind: RideKind::Mount(ride),
-            ..
-        }) = &mut self.riding
-        {
-            let mount = &mut ride.mount;
-            let moved = mount
-                .position
+        let far = |at: [f64; 3]| {
+            let square: f64 = at
                 .iter()
                 .zip(packet.position)
-                .any(|(old, new)| (old - new).abs() > 1e-5);
-            mount.position = packet.position;
-            mount.yaw = packet.yaw;
-            mount.pitch = packet.pitch;
-            if moved {
+                .map(|(old, new)| (old - new) * (old - new))
+                .sum();
+            square.sqrt() > 1e-5
+        };
+        let (yaw, pitch) = (packet.yaw % 360.0, packet.pitch.clamp(-90.0, 90.0));
+        match self.riding.as_mut().map(|riding| &mut riding.kind) {
+            Some(RideKind::Mount(ride)) => {
+                let mount = &mut ride.mount;
+                if far(mount.glide.reported(mount.position)) {
+                    mount.glide = Glide::NONE;
+                    mount.position = packet.position;
+                    mount.yaw = yaw;
+                    mount.pitch = pitch;
+                }
                 out.push(Outgoing::MoveVehicle(mount.move_packet()));
             }
-        } else if let Some(Riding {
-            kind: RideKind::Boat(boat),
-            ..
-        }) = &mut self.riding
-        {
-            let moved = boat
-                .position
-                .iter()
-                .zip(packet.position)
-                .any(|(old, new)| (old - new).abs() > 1e-5);
-            boat.position = packet.position;
-            boat.yaw = packet.yaw;
-            boat.pitch = packet.pitch;
-            if moved {
+            Some(RideKind::Boat(boat)) => {
+                if far(boat.glide.reported(boat.position)) {
+                    boat.glide = Glide::NONE;
+                    boat.position = packet.position;
+                    boat.yaw = yaw;
+                    boat.pitch = pitch;
+                }
                 out.push(Outgoing::MoveVehicle(boat.move_packet()));
             }
+            _ => {}
         }
     }
 
@@ -1376,6 +1570,21 @@ impl LocalPlayer {
         self.player.yaw += yaw;
         self.player.pitch =
             (self.player.pitch + pitch).clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        self.limit_look_on_boat();
+    }
+
+    /// A boat rider looks at most 105 degrees to either side, as soon as the mouse moves.
+    fn limit_look_on_boat(&mut self) {
+        if let Some(Riding { kind, .. }) = &self.riding {
+            let boat_yaw = match kind {
+                RideKind::Boat(boat) => Some(boat.yaw),
+                RideKind::Passive { boat_yaw, .. } => *boat_yaw,
+                RideKind::Mount(_) => None,
+            };
+            if let Some(yaw) = boat_yaw {
+                self.player.yaw = clamp_to_boat(self.player.yaw, yaw);
+            }
+        }
     }
 
     pub fn sprinting(&self) -> bool {
@@ -1403,8 +1612,11 @@ impl LocalPlayer {
         out.push(Outgoing::ConfirmTeleport(ConfirmTeleport {
             teleport_id: sync.teleport_id,
         }));
-        self.player.apply_sync_position(sync);
-        self.previous = self.player.position;
+        // A rider stays on the seat and only says where that is.
+        if self.riding.is_none() {
+            self.player.apply_sync_position(sync);
+            self.previous = self.player.position;
+        }
         self.positioned = true;
         let [x, y, z] = self.player.position;
         out.push(Outgoing::Move(MovePacket::PosRot(MovePlayerPosRot {
@@ -2916,9 +3128,21 @@ impl LocalPlayer {
                 }
                 let packet = ride.mount.move_packet();
                 ride.mount.set_keys(rider_keys(input));
+                ride.sprint = ride.mount.kind == MountKind::Camel
+                    && input.forward
+                    && !input.backward
+                    && (ride.sprint || input.sprint);
+                ride.mount.sprinting = ride.sprint;
+                self.player.sprinting = ride.sprint;
                 (tick, Some(packet))
             }
-            RideKind::Passive { seat } => (self.player.ride(input, *seat, false, moving), None),
+            RideKind::Passive { seat, boat_yaw } => {
+                let tick = self.player.ride(input, *seat, false, moving);
+                if let Some(yaw) = *boat_yaw {
+                    self.player.yaw = clamp_to_boat(self.player.yaw, yaw);
+                }
+                (tick, None)
+            }
         };
         self.after_move(world);
         if let Some(packet) = tick.input_packet {
@@ -3469,6 +3693,12 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            teleports: 0,
+            seatings: 0,
+            index: 0,
+            count: 1,
         }));
         assert!(local.is_riding());
         let forward = Input {
@@ -3514,6 +3744,12 @@ mod tests {
             drive: None,
             velocity: [0.0; 3],
             motions: 0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            teleports: 0,
+            seatings: 0,
+            index: 0,
+            count: 1,
         }
     }
 
@@ -3546,7 +3782,8 @@ mod tests {
             pitch: 0.0,
         };
         local.vehicle_moved(&same, &mut out);
-        assert!(out.is_empty());
+        assert_eq!(out.len(), 1);
+        out.clear();
         let moved = VehicleMove {
             position: [3.5, 64.0, 0.5],
             ..same
@@ -3580,9 +3817,16 @@ mod tests {
                 on_ground: true,
                 boost: None,
                 cold: None,
+                pose: None,
             }),
             velocity: [0.0; 3],
             motions: 0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            teleports: 0,
+            seatings: 0,
+            index: 0,
+            count: 1,
         }
     }
 
@@ -3658,9 +3902,16 @@ mod tests {
                     on_ground: true,
                     boost: Some(0),
                     cold: Some(cold),
+                    pose: None,
                 }),
                 velocity: [0.0; 3],
                 motions: 0,
+                pitch: 0.0,
+                head_yaw: 0.0,
+                teleports: 0,
+                seatings: 0,
+                index: 0,
+                count: 1,
             }
         };
         let (mut cold_local, _) = joined();
