@@ -431,9 +431,12 @@ impl CloudRenderer {
             self.active = false;
             return;
         };
-        let drift = drift(ticks);
         let cell = cell_size(settings.fancy);
-        let shift = z_shift(settings.fancy);
+        // The 1.21.11 layer reads its texture the other way round, as measured on the real
+        // client's frames: `ticks * 0.03` east of the eye and 3.96 south of it.
+        let way = if self.layer.is_some() { -1.0 } else { 1.0 };
+        let drift = way * drift(ticks);
+        let shift = way * z_shift(settings.fancy);
         let key = MeshKey {
             center: (
                 center_cell(f64::from(eye.x), drift, cell),

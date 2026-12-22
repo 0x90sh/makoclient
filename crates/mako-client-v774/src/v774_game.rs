@@ -773,6 +773,8 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    /// The real client's world age at the frame a shot mirrors.
+    shot_world_time: Option<f64>,
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
@@ -1058,6 +1060,7 @@ impl Game {
             shot_local_seconds: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
+            shot_world_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
             shot_hurt_seconds: 0.0,
@@ -4095,7 +4098,13 @@ impl Game {
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
             });
-            gfx.renderer.set_cloud_ticks(game_ticks);
+            // Clouds move with the world's age, which a shot takes from the real client's run.
+            gfx.renderer
+                .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
+            if self.shots.is_some() {
+                gfx.renderer
+                    .set_cloud_layer(Some(crate::v774_shots::harness_cloud_layer()));
+            }
             for frame_map in self.entities.drain_frame_maps() {
                 self.map_draw.draw(
                     &self.maps,
@@ -5736,6 +5745,7 @@ impl Game {
         }
         self.shot_jump_rest = frame.jump_cooldown > 0;
         self.shot_game_time = frame.game_time;
+        self.shot_world_time = frame.real_time;
         // The real client's texture animations count world ticks, so a shot that carries the
         // real world time plays the fire frames of that tick.
         if let Some(time) = frame.real_time {
