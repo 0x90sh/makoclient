@@ -101,7 +101,7 @@ fn blocks_chunks_and_nothing_have_their_bearings() {
     let west = locate(&block(-10, 64, 0), &view(90.0));
     assert!(west.0.abs() < 1e-4 && (west.1 - 10.0).abs() < 1e-9);
     let chunk = locate(&WaypointData::Chunk { x: 0, z: 4 }, &view(0.0));
-    assert!((chunk.0 + 7.1).abs() < 0.1, "{}", chunk.0);
+    assert!((chunk.0 + 6.34).abs() < 0.01, "{}", chunk.0);
     assert_eq!(chunk.2[1], 0.0);
     assert_eq!(locate(&WaypointData::Empty, &view(123.0)).0, 0.0);
 }
@@ -216,12 +216,13 @@ fn the_nearest_dot_is_drawn_last() {
         .map(|d| d.distance)
         .collect();
     assert_eq!(order, [f64::INFINITY, 50.0, 5.0]);
-    // Equal distances go by the real client's table: "b" (98) before "q" (113).
+    // Equal distances go by the real client's table of 16: "q" (113, slot 1) before "b" (98,
+    // slot 2).
     let mut locator = self::locator();
-    track(&mut locator, named("q"), WaypointData::Empty);
     track(&mut locator, named("b"), WaypointData::Empty);
+    track(&mut locator, named("q"), WaypointData::Empty);
     let slots: Vec<u32> = dots(&locator, &view(0.0)).iter().map(|d| d.slot).collect();
-    assert_eq!(slots, [98 & 15, 113 & 15]);
+    assert_eq!(slots, [113 & 15, 98 & 15]);
 }
 
 #[test]
@@ -245,7 +246,7 @@ fn a_loaded_entity_near_its_waypoint_takes_the_dot_along() {
     assert!(locator.may_follow(7) && !locator.may_follow(8));
     let at = |locator: &Locator| dots(locator, &view(0.0))[0].distance;
     let still = at(&locator);
-    locator.follow(7, [0.5, 63.0, 13.5], 1.5);
+    locator.follow(7, [0.5, 64.0, 13.5], 0.5);
     assert!((at(&locator) - 13.0).abs() < 1e-9);
     locator.unfollow();
     // Four blocks away: the server's block counts.
