@@ -3573,6 +3573,17 @@ fn mako_label_scene(renderer: &mut Renderer, font: &BitmapFont) {
 
 const LIQUID_FLOW_SPAWN: (f64, f64, f64, f32, f32) = (-16.5, 76.0, 0.5, 90.0, 28.0);
 
+const WATER_POND_SPAWN: (f64, f64, f64, f32, f32) = (-29.5, 66.0, 7.5, 180.0, 42.0);
+const WATER_POND: [&str; 7] = [
+    "..###....",
+    ".#####.#.",
+    "#######..",
+    ".######..",
+    "..#####.#",
+    ".#.###...",
+    "....#..#.",
+];
+
 const FAR_CHUNKS: (i32, i32) = (27084, 27093);
 const FAR_SPAWN: (f64, f64, f64, f32, f32) = (433357.383, 62.0, 433495.542, 90.0, 20.0);
 
@@ -3613,6 +3624,31 @@ fn liquid_flow_world() -> World {
     world.set_block(-41, 68, 0, BlockState::new(9, 0));
     for _ in 0..600 {
         ticks.tick(&mut world, [-30.0, 0.0], 0);
+    }
+    world
+}
+
+fn water_pond_world() -> World {
+    let mut world = models_world();
+    let water = |x: i32, z: i32| {
+        usize::try_from(z)
+            .ok()
+            .and_then(|z| WATER_POND.get(z))
+            .zip(usize::try_from(x).ok())
+            .is_some_and(|(row, x)| row.as_bytes().get(x) == Some(&b'#'))
+    };
+    for z in 0..WATER_POND.len() as i32 {
+        for x in 0..WATER_POND[0].len() as i32 {
+            if !water(x, z) {
+                continue;
+            }
+            world.set_block(x - 34, 60, z - 4, BlockState::new(9, 0));
+            for (dx, dz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
+                if !water(x + dx, z) && !water(x, z + dz) && !water(x + dx, z + dz) {
+                    world.set_block(x + dx - 34, 60, z + dz - 4, BlockState::AIR);
+                }
+            }
+        }
     }
     world
 }
@@ -3753,6 +3789,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         _ if breaking => (demo_world(), CRACK_SPAWN),
         _ if interaction => (interaction_world()?, INTERACTION_SPAWN),
         Some("liquid-flow") => (liquid_flow_world(), LIQUID_FLOW_SPAWN),
+        Some("water-pond") => (water_pond_world(), WATER_POND_SPAWN),
         Some("far-coords") => (far_world(), FAR_SPAWN),
         Some("terrain-trees") => trees_world(false),
         Some("terrain-trees-more") => trees_world(true),
