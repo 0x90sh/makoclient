@@ -1583,6 +1583,10 @@ impl App {
                 menu.set_direct_address(saved_address(&game_options.last_server));
                 if crate::safe_mode::active() {
                     menu.show_notice(&crate::safe_mode::NOTICE);
+                } else if options.benchmark.is_none()
+                    && let Some(notice) = crate::gpu_recovery::take_notice()
+                {
+                    menu.show_notice(notice);
                 }
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
@@ -1851,6 +1855,7 @@ impl App {
             (None, None) => bail!("no graphics backend is available"),
         };
         crate::startup::mark("graphics device opened");
+        crate::gpu_recovery::using(gpu.adapter_info().backend);
         let LoadedAssets {
             local_packs,
             assets,
