@@ -245,11 +245,11 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
         let Some(name) = world.registries.entity_type_name(entity.kind) else {
             continue;
         };
-        // Players have eyes of their own; for other entities the top of the hitbox stands in.
+        // A player's eyes go with the pose; other entities take the usual 85 % of their height.
         let eye_height = if name == "minecraft:player" {
             f64::from(remote_dimensions(entity, 1.0).eye_height)
         } else {
-            entity_height(name, entity)
+            entity_height(name, entity) * 0.85
         };
         let feet = motions
             .sample(entity.id)
@@ -5096,6 +5096,7 @@ impl Game {
             let eye = self.view_cam.eye();
             input.view = LocatorView {
                 eye: eye.to_array(),
+                feet: self.local.feet(),
                 yaw: 180.0 - self.view_cam.yaw.to_degrees(),
                 pitch: -self.view_cam.pitch.to_degrees(),
                 fov_y: self.camera.fov_y,

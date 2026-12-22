@@ -4,9 +4,9 @@
 //! Sources: frames of the real 1.21.11 client on the scenarios `1.21.11-shots-locator-dimension`
 //! (runs 50949717179, 50950940448, 50987901136, 50996517283), the Minecraft Wiki pages "Locator
 //! Bar" (120 degrees shown, 100 ticks of the experience bar) and "Waypoint style" (near and far
-//! distance), and the jar's sprite `.mcmeta` and style files. Our own choices, not measured: the
-//! colour of a waypoint without one, the order of dots equally far, and the eyes of followed
-//! entities other than players.
+//! distance), and the jar's sprite `.mcmeta` and style files. Our own choice: which of two dots
+//! equally far lies on top. Not measured: the order measured from the feet rather than the
+//! camera, and the eye heights of followed entities.
 
 use std::cell::RefCell;
 
@@ -262,6 +262,8 @@ fn stretched(image: &Image) -> Option<Image> {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct LocatorView {
     pub eye: [f64; 3],
+    /// The player's feet, which the drawing order is measured from.
+    pub feet: [f64; 3],
     /// Degrees, the game's own way round: 0 looks south.
     pub yaw: f32,
     pub pitch: f32,
@@ -282,6 +284,9 @@ struct Point {
 
 #[derive(Debug, Clone, Copy)]
 struct Dot {
+    /// What the dots are ordered by.
+    apart: f64,
+    /// What picks the sprite: from the camera to where the dot points.
     distance: f64,
     order: u64,
     left: f32,
@@ -438,7 +443,7 @@ impl Locator {
                 Some(eyes) => towards(std::array::from_fn(|i| eyes[i] - view.eye[i]), view),
                 None => locate(&point.data, view),
             };
-            if angle.abs() > HALF_SPAN {
+            if angle <= -HALF_SPAN || angle > HALF_SPAN {
                 continue;
             }
             let style = self.sprites.styles.iter().find(|s| s.name == point.style);
@@ -447,6 +452,7 @@ impl Locator {
                 .unwrap_or(self.sprites.missing);
             let (up, down) = arrows(direction, view);
             dots.push(Dot {
+                apart: apart(&point.data, view.feet),
                 distance,
                 order: point.order,
                 // Through an integer, so an angle that is not a number gives 0.
@@ -457,12 +463,9 @@ impl Locator {
                 down,
             });
         }
-        // The farthest first, so the nearest lies on top.
-        dots.sort_unstable_by(|a, b| {
-            b.distance
-                .total_cmp(&a.distance)
-                .then(a.order.cmp(&b.order))
-        });
+        // The farthest first, so the nearest lies on top (`09_order`, run 50949717179). Each
+        // dot's arrows are drawn right after it.
+        dots.sort_unstable_by(|a, b| b.apart.total_cmp(&a.apart).then(a.order.cmp(&b.order)));
         let ticks = (self.seconds * 20.0) as u64;
         let frame = if ticks % ARROW_CYCLE_TICKS < ARROW_FIRST_TICKS {
             0.0
@@ -496,6 +499,30 @@ impl Locator {
             }
         }
     }
+}
+
+/// How far the place in the packet is from the feet, also when the dot follows an entity: a
+/// block's middle, a chunk's middle at the feet's height, endless for a bare direction.
+fn apart(data: &WaypointData, feet: [f64; 3]) -> f64 {
+    let [x, y, z] = feet;
+    let to = match *data {
+        WaypointData::Block {
+            x: bx,
+            y: by,
+            z: bz,
+        } => [
+            f64::from(bx) + 0.5 - x,
+            f64::from(by) + 0.5 - y,
+            f64::from(bz) + 0.5 - z,
+        ],
+        WaypointData::Chunk { x: cx, z: cz } => [
+            f64::from(cx) * 16.0 + 8.5 - x,
+            0.0,
+            f64::from(cz) * 16.0 + 8.5 - z,
+        ],
+        WaypointData::Azimuth(_) | WaypointData::Empty => return f64::INFINITY,
+    };
+    (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt()
 }
 
 /// The angle right of the view in degrees, the distance that picks the sprite and the direction
@@ -563,33 +590,32 @@ fn arrows(to: [f64; 3], view: &LocatorView) -> (bool, bool) {
     (up > edge, -up > edge)
 }
 
-/// A waypoint without a colour gets one from its id. Our own rule, not the real client's: the
-/// hue is picked by an FNV-1a hash of the id's bytes, at a fixed saturation and full brightness.
+/// A waypoint without a colour gets one from its id: the low 24 bits of the public Java
+/// `hashCode` of the string or UUID, at the same hue and saturation with the brightness at 90 %.
+/// Matches all 128 colours of the recording `08_colors` (run 50949717179).
 fn default_color(id: &WaypointId) -> u32 {
-    let uuid;
-    let bytes: &[u8] = match id {
-        WaypointId::Uuid(value) => {
-            uuid = value.to_be_bytes();
-            &uuid
+    let hash = match id {
+        WaypointId::Uuid(uuid) => {
+            let halves = (uuid >> 64) as u64 ^ *uuid as u64;
+            ((halves >> 32) ^ halves) as u32
         }
-        WaypointId::Named(name) => name.as_bytes(),
+        WaypointId::Named(name) => name.encode_utf16().fold(0u32, |hash, unit| {
+            hash.wrapping_mul(31).wrapping_add(u32::from(unit))
+        }),
     };
-    let hash = bytes.iter().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+    let [_, r, g, b] = hash.to_be_bytes();
+    let most = r.max(g).max(b);
+    let brightness = 0.9_f32;
+    let [r, g, b] = [r, g, b].map(|channel| {
+        // How far the channel is below the strongest one, as a share of it: grey stays grey.
+        let short = if most == 0 {
+            0.0
+        } else {
+            f32::from(most - channel) / f32::from(most)
+        };
+        // Single precision: an exact half rounds as in the recording.
+        u32::from((brightness * (1.0 - short) * 255.0 + 0.5) as u8)
     });
-    // Six stretches of the colour wheel, 256 steps each, between full and the faintest channel.
-    let step = (hash % (6 * 256)) as u16;
-    let (high, low) = (255_u32, 64_u32);
-    let part = u32::from(step % 256) * (high - low) / 255;
-    let (rise, fall) = (low + part, high - part);
-    let [r, g, b] = match step / 256 {
-        0 => [high, rise, low],
-        1 => [fall, high, low],
-        2 => [low, high, rise],
-        3 => [low, fall, high],
-        4 => [rise, low, high],
-        _ => [high, low, fall],
-    };
     r << 16 | g << 8 | b
 }
 

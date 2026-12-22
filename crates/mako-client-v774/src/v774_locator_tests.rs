@@ -5,6 +5,7 @@ use super::*;
 fn view(yaw: f32) -> LocatorView {
     LocatorView {
         eye: [0.5, 64.5, 0.5],
+        feet: [0.5, 64.5, 0.5],
         yaw,
         pitch: 0.0,
         fov_y: 70_f32.to_radians(),
@@ -82,6 +83,7 @@ fn a_dot_stands_where_the_real_client_puts_it() {
         (60.5, None),
         (-59.5, Some(123.0)),
         (-60.5, None),
+        (60.0, Some(295.0)),
         (180.0, None),
     ] {
         let mut locator = locator();
@@ -193,15 +195,18 @@ fn the_sprite_follows_the_distance() {
 
 #[test]
 fn a_waypoint_without_a_colour_takes_one_from_its_id() {
-    for id in [named("alice"), named(""), WaypointId::Uuid(1 << 64 | 3)] {
-        let color = default_color(&id);
-        assert_eq!(color, default_color(&id));
-        // A full channel and a faint one: never grey, black or white.
-        let channels = color.to_be_bytes();
-        assert_eq!(channels[1..].iter().max(), Some(&255));
-        assert_eq!(channels[1..].iter().min(), Some(&64));
+    let uuid = WaypointId::Uuid(0x069a79f4_44e9_4726_a5be_fca90e38aaf5);
+    for (id, color) in [
+        (named("abc"), 0x02_e6_bb),
+        (named("Steve"), 0xc9_e6_b5),
+        (uuid, 0xe6_61_85),
+        // An exact half, as recorded on the real client.
+        (WaypointId::Uuid(0x03_02_01), 0xe6_99_4c),
+        // Black becomes the same light grey as grey.
+        (named(""), 0xe6_e6_e6),
+    ] {
+        assert_eq!(default_color(&id), color, "{id:?}");
     }
-    assert_ne!(default_color(&named("alice")), default_color(&named("bob")));
     let mut locator = locator();
     locator.apply(&packet(
         WaypointOperation::Track,
