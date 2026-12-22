@@ -968,10 +968,17 @@ impl Advancements {
         let progress = (all > 1).then(|| text(ui, done).0);
         // The box leaves room for the widest the progress can read.
         let room = if all > 1 { text(ui, all).1 + 8.0 } else { 0.0 };
+        // The space a line broke at does not widen the box.
         let widest = |ui: &mut Ui, lines: &[Vec<FlatSpan>]| {
             lines
                 .iter()
-                .map(|l| spans_width(ui, l))
+                .map(|line| {
+                    let trailing = line.last().map_or(0.0, |last| {
+                        let kept = last.text.trim_end().len();
+                        ui.text_width(&last.text[kept..], TEXT_SIZE, Weight::Regular)
+                    });
+                    spans_width(ui, line) - trailing
+                })
                 .fold(0.0f32, f32::max)
         };
         let wanted = TITLE_PAD + widest(ui, &title).max(TITLE_MIN) + room;

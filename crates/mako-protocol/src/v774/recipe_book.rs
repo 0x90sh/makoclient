@@ -209,16 +209,6 @@ impl RecipeDisplay {
             | Self::Smithing { result, .. } => result,
         }
     }
-
-    pub fn station(&self) -> &SlotDisplay {
-        match self {
-            Self::Shapeless { station, .. }
-            | Self::Shaped { station, .. }
-            | Self::Furnace { station, .. }
-            | Self::Stonecutter { station, .. }
-            | Self::Smithing { station, .. } => station,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
