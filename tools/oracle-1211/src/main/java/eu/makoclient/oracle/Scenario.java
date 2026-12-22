@@ -30,6 +30,9 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */
+	@SerializedName("hide_parts")
+	List<String> hideParts = new ArrayList<>();
 	/** A language code (cs_cz) the client switches to for this scenario and back from. */
 	String language;
 	boolean particles;
@@ -208,6 +211,13 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** A bundle's contents. */
+		List<Stack> bundle;
+	}
+
+	static final class Cooldown {
+		String item;
+		int ticks;
 	}
 
 	static final class Ench {
@@ -221,8 +231,41 @@ final class Scenario {
 		int duration = 1000000;
 	}
 
+	/** A level event (World Event packet) the integrated server sends to everyone near `pos`. */
+	static final class LevelEventSpec {
+		int type;
+		int[] pos;
+		int data;
+		boolean global;
+	}
+
+	/** Particles the integrated server sends (the Level Particles packet), with both of its flags. */
+	static final class ParticleSpec {
+		String type;
+		double[] pos;
+		double[] spread = new double[3];
+		double speed;
+		int count = 1;
+		boolean force;
+		boolean always;
+	}
+
+	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
+	static final class EntityEventSpec {
+		String tag;
+		int status;
+	}
+
 	static final class Event {
+		/** The integrated server puts the item's cooldown group on cooldown. */
+		Cooldown cooldown;
 		int tick;
+		@SerializedName("send_particles")
+		ParticleSpec sendParticles;
+		@SerializedName("entity_event")
+		EntityEventSpec entityEvent;
+		@SerializedName("level_event")
+		LevelEventSpec levelEvent;
 		@SerializedName("held_slot")
 		Integer heldSlot;
 		Effect effect;

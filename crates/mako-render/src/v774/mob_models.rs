@@ -9,6 +9,7 @@ use crate::mob_parts::{Cube, NO_PARENT, c};
 use crate::player_model::{Joint, PIXEL, PartKind, SkinBox, box_faces};
 
 const HALF_PI: f32 = FRAC_PI_2;
+const FRAC_PI_9: f32 = PI / 9.0;
 const LIMB_FREQUENCY: f32 = 0.6662;
 /// How far above the feet a model's origin sits, before the entity's scale
 /// (`1.21.11-model-pose`; 1.8.9 lifts by a little more).
@@ -669,6 +670,9 @@ const CAPE_REST: f32 = 0.1;
 const WING_SNEAK_DROP: f32 = 3.0;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
+/// The wings of a glider in level flight: 20 degrees back and straight out.
+const WING_GLIDE_X: f32 = FRAC_PI_9;
+const WING_GLIDE_Z: f32 = HALF_PI;
 // A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
 const WING_SNEAK_X: f32 = 0.1981;
 const WING_SNEAK_Z: f32 = FRAC_PI_4;
@@ -1308,6 +1312,12 @@ pub struct MobPose {
     pub cape: [f32; 2],
     /// Flying with an elytra: the body lies along the look direction.
     pub gliding: bool,
+    /// How far a glider has leant over, 0 to 1.
+    pub glide_lean: f32,
+    /// A glider's roll about its own axis, radians.
+    pub glide_roll: f32,
+    /// How far the elytra wings are spread, 0 to 1.
+    pub wing_spread: f32,
 }
 
 impl Default for MobPose {
@@ -1338,6 +1348,9 @@ impl Default for MobPose {
             accessories: 0,
             cape: [0.0; 2],
             gliding: false,
+            glide_lean: 0.0,
+            glide_roll: 0.0,
+            wing_spread: 0.0,
         }
     }
 }
@@ -1539,8 +1552,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     a.x = WING_SNEAK_X;
                     a.z = side * WING_SNEAK_Z;
                 } else {
-                    a.x = WING_REST_X;
-                    a.z = side * WING_REST_Z;
+                    let spread = pose.wing_spread;
+                    a.x = WING_REST_X + spread * (WING_GLIDE_X - WING_REST_X);
+                    a.z = side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
                 }
             }
             PartAnim::Tail => {
@@ -1703,10 +1717,12 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
 /// the body turns from upright toward lying along the ground (crawling) or along the look
 /// direction (in water) by the swim amount.
 fn swim_lean(pose: &MobPose) -> Mat4 {
+    // A glider turns about its feet, without the swimmer's shift, over its first ten ticks
+    // (real-client model matrices).
     if pose.gliding {
-        let lean = (SWIM_LEAN_DEGREES - pose.head_pitch).to_radians();
-        return Mat4::from_rotation_x(lean)
-            * Mat4::from_translation(Vec3::new(0.0, SWIM_SHIFT[0], SWIM_SHIFT[1]));
+        let full = SWIM_LEAN_DEGREES - pose.head_pitch;
+        return Mat4::from_rotation_x((pose.glide_lean * full).to_radians())
+            * Mat4::from_rotation_y(pose.glide_roll);
     }
     if pose.swim <= 0.0 {
         return Mat4::IDENTITY;
@@ -2930,6 +2946,75 @@ mod tests {
             off.len(),
             &off[..off.len().min(12)]
         );
+    }
+
+    /// The matrix each player model was drawn at while gliding in the real client
+    /// (`1.21.11-model-pose`): others at rest from a fixed camera, and the own body in flight,
+    /// whose camera moves, so only its turn is compared.
+    #[test]
+    fn a_glider_leans_and_rolls_like_the_recorded_models() {
+        let model = mob_model("minecraft:player").unwrap();
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-model-pose/"
+        );
+        let load = |name: &str| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(format!("{dir}{name}.json")).unwrap())
+                .unwrap()
+        };
+        let others = load("glide");
+        let own = load("own_glide_records");
+        let number = |value: &serde_json::Value| value.as_f64().unwrap() as f32;
+        let records = others["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|tick| tick["models"].as_array().unwrap())
+            .filter(|record| record["state"]["isFallFlying"] == true)
+            .map(|record| (record, false))
+            .chain(own["records"].as_array().unwrap().iter().map(|r| (r, true)));
+        let mut compared = 0;
+        for (record, own) in records {
+            let state = &record["state"];
+            let ticks = number(&state["fallFlyingTimeInTicks"]);
+            let pose = MobPose {
+                position: Vec3::new(
+                    number(&state["x"]),
+                    number(&state["y"]),
+                    number(&state["z"]),
+                ) - Vec3::new(0.5, 5.62, 0.5),
+                body_yaw: number(&state["bodyRot"]),
+                head_pitch: number(&state["xRot"]),
+                gliding: true,
+                glide_lean: (ticks * ticks / 100.0).min(1.0),
+                glide_roll: if own {
+                    number(&state["flyingYRot"])
+                } else {
+                    0.0
+                },
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            let body = model.part_index("body").unwrap();
+            let ours = mats[body] * swim_joints(&pose)[body].matrix().inverse();
+            let values: [f32; 16] = std::array::from_fn(|i| number(&record["matrix"][i]));
+            let real = Mat4::from_cols_array(&values);
+            // The first ticks of a flight move too fast between frames to compare.
+            if ticks < 10.0 && !own {
+                continue;
+            }
+            let columns = if own { 3 } else { 4 };
+            for i in 0..columns {
+                assert!(
+                    ours.col(i).abs_diff_eq(real.col(i), 2e-2),
+                    "{own} {ticks} column {i}: ours {ours:?}, real {real:?}"
+                );
+            }
+            compared += 1;
+        }
+        assert!(compared > 100, "{compared}");
     }
 
     #[test]

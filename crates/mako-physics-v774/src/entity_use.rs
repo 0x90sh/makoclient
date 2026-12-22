@@ -30,6 +30,8 @@ pub struct Viewer {
     pub uuid: u128,
     pub sneaking: bool,
     pub creative: bool,
+    /// A spectator's click reaches no entity: both packets go out and nothing else happens.
+    pub spectator: bool,
 }
 
 /// Target and player state the client can see when it decides what an entity click does.
@@ -37,6 +39,7 @@ pub struct Viewer {
 pub struct EntityUseState {
     pub sneaking: bool,
     pub creative: bool,
+    pub spectator: bool,
     pub baby: bool,
     pub tamed: bool,
     /// The target's owner is the player.
@@ -128,6 +131,7 @@ impl EntityUseState {
         Self {
             sneaking: viewer.sneaking,
             creative: viewer.creative,
+            spectator: viewer.spectator,
             baby: baby_metadata(name, entity),
             tamed: byte(17).is_some_and(|flags| flags & tame_bit != 0),
             owned: matches!(
@@ -246,6 +250,9 @@ impl EntityUse {
     /// What a click with `item` (see [`held_item_key`]) does on an entity of type `name`.
     pub fn of_state(name: &str, state: &EntityUseState, item: &str) -> Self {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        if state.spectator {
+            return Self::Pass;
+        }
         // A filled frame turns its item whatever the hand holds; the probe's frames are empty.
         if state.frame_filled {
             return Self::ConsumeSwing;
