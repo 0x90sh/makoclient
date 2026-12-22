@@ -1,0 +1,68 @@
+{
+ "name": "dragon_takeoff",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "start": {
+  "x": -11.5,
+  "y": 12,
+  "z": -5.5,
+  "yaw": -40.0,
+  "pitch": 20
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -13,
+    11,
+    -7
+   ],
+   "to": [
+    -11,
+    11,
+    -5
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:ender_dragon 0.5 6 9.5 {Silent:1b,DragonPhase:4,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "c"
+  }
+ ]
+}
