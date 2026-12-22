@@ -435,6 +435,9 @@ pub struct Shots {
     /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
     /// keeps it after an earlier scenario opened it.
     furnace_book_open: bool,
+    /// `harness_unverified_toast`: the join shows the unverified chat toast (the harness's own
+    /// world is singleplayer).
+    unverified_toast: bool,
     book_click_shift: bool,
     clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
@@ -447,6 +450,7 @@ pub struct Shots {
     /// `options.txt` lines for the scenario's `options` and `language` (the oracle sets them
     /// through its options object).
     options_text: String,
+    now_playing: Option<String>,
     /// Effects the last step's state put on the player, to remove the ones that ran out.
     effects_shown: Vec<i32>,
     /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
@@ -635,6 +639,10 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 }
 
 impl Shots {
+    pub fn unverified_toast(&self) -> bool {
+        self.unverified_toast
+    }
+
     /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
     /// The ghost the real server answers a place click with: the recipe's display, in the
     /// open window.
@@ -677,7 +685,10 @@ impl Shots {
         {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
-                attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                // `C` is one click of the attack key in the oracle's scenarios.
+                attack: step["keys"]
+                    .as_str()
+                    .is_some_and(|k| k.contains(['L', 'C'])),
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
@@ -1124,11 +1135,13 @@ impl Shots {
             book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
             clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
+            unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
                 .as_array()
                 .and_then(|c| Some((c.first()?.as_f64()? as f32, c.get(1)?.as_f64()? as f32))),
+            now_playing: json["harness_now_playing"].as_str().map(String::from),
             options_text: {
                 let mut text = String::new();
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
@@ -1257,6 +1270,11 @@ impl Shots {
     /// `options.txt` lines the scenario sets before the game starts.
     pub fn options_text(&self) -> &str {
         &self.options_text
+    }
+
+    /// The track title of the toast a scenario holds on screen.
+    pub fn now_playing(&self) -> Option<&str> {
+        self.now_playing.as_deref()
     }
 
     pub fn dir(&self) -> &Path {
@@ -3850,8 +3868,18 @@ impl Shots {
                 if raw_type.ends_with("block_display")
                     && let Some(at) = line.find("block_state:{Name:\"")
                 {
-                    let name = line[at + 19..].split('"').next().unwrap_or("");
-                    if let Some(state) = Self::state_id(blocks, name) {
+                    let mut name = line[at + 19..].split('"').next().unwrap_or("").to_string();
+                    // Properties:{facing:"east",half:"top"}
+                    if let Some(at) = line.find("Properties:{") {
+                        let list = line[at + 12..].split('}').next().unwrap_or("");
+                        let list: String = list
+                            .chars()
+                            .filter(|&c| c != '"')
+                            .map(|c| if c == ':' { '=' } else { c })
+                            .collect();
+                        name = format!("{name}[{list}]");
+                    }
+                    if let Some(state) = Self::state_id(blocks, &name) {
                         meta.push(EntityDataEntry {
                             index: mako_world_v774::display::META_BLOCK_STATE,
                             value: EntityDataValue::BlockState(state as i32),
@@ -3861,7 +3889,11 @@ impl Shots {
                 if raw_type.ends_with("item_display") {
                     if let Some(at) = line.find("item:{id:\"") {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
-                        if let Some(slot) = Self::item_slot(items, name, 1) {
+                        if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                            if line.contains("enchantment_glint_override\":true") {
+                                slot.added
+                                    .push(DataComponent::EnchantmentGlintOverride(true));
+                            }
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -4849,6 +4881,33 @@ fn display_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
         out.push(entry(
             d::META_BRIGHTNESS,
             EntityDataValue::Int(block << 4 | sky << 20),
+        ));
+    }
+    for (key, index) in [
+        ("shadow_radius:", d::META_SHADOW_RADIUS),
+        ("shadow_strength:", d::META_SHADOW_STRENGTH),
+        ("width:", d::META_WIDTH),
+        ("height:", d::META_HEIGHT),
+    ] {
+        // "line_width:" ends in "width:".
+        let value = line
+            .match_indices(key)
+            .find(|(at, _)| line[..*at].ends_with([',', '{']))
+            .and_then(|(at, _)| {
+                line[at + key.len()..]
+                    .split(['f', 'd', ',', '}'])
+                    .next()?
+                    .parse()
+                    .ok()
+            });
+        if let Some(value) = value {
+            out.push(entry(index, EntityDataValue::Float(value)));
+        }
+    }
+    if let Some(ticks) = nbt_number(line, "teleport_duration:") {
+        out.push(entry(
+            d::META_POSITION_DURATION,
+            EntityDataValue::Int(ticks),
         ));
     }
     if kind != d::Kind::Text {
