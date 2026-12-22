@@ -113,7 +113,23 @@ struct Entry {
     /// What the variant adds to the item (potion, stored enchantment), from [`Creative::resolve_variants`].
     components: Vec<DataComponent>,
     label: String,
+    /// The item's id without `minecraft:`, for queries with a `:`.
+    path: String,
     search: String,
+}
+
+impl Entry {
+    /// A plain query is looked for in the tooltip. In `namespace:rest` the namespace has to
+    /// match and `rest` the id or the tooltip.
+    fn matches(&self, query: &str) -> bool {
+        match query.split_once(':') {
+            Some((namespace, rest)) => {
+                "minecraft".contains(namespace)
+                    && (self.path.contains(rest) || self.search.contains(rest))
+            }
+            None => self.search.contains(query),
+        }
+    }
 }
 
 /// One of the real creative tabs: its name, icon item and the items it lists.
@@ -247,7 +263,8 @@ impl Creative {
                     variant: None,
                     kind: None,
                     components: Vec::new(),
-                    search: format!("{} {path}", label.to_lowercase()),
+                    search: label.to_lowercase(),
+                    path: path.to_string(),
                     label,
                 })
             })
@@ -275,6 +292,7 @@ impl Creative {
                     kind: Some(name.to_string()),
                     components: Vec::new(),
                     label: plain.label.clone(),
+                    path: plain.path.clone(),
                     search: format!("{} {words}", plain.search),
                 };
                 entries.push(entry);
@@ -333,6 +351,7 @@ impl Creative {
             kind: None,
             components: Vec::new(),
             label: String::new(),
+            path: String::new(),
             search: String::new(),
         });
         let paper_entry = entries.len();
@@ -342,6 +361,7 @@ impl Creative {
             kind: None,
             components: Vec::new(),
             label: String::new(),
+            path: String::new(),
             search: String::new(),
         });
         let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
@@ -478,7 +498,7 @@ impl Creative {
                 let query = self.query.text().trim().to_lowercase();
                 Self::search_all(&self.search_list, self.blank_entry)
                     .into_iter()
-                    .filter(|&index| self.entries[index].search.contains(&query))
+                    .filter(|&index| self.entries[index].matches(&query))
                     .collect()
             }
         };
@@ -1386,7 +1406,8 @@ impl Creative {
                 continue;
             }
             // The real search matches the tooltip text of a stack: a song, an attribute header
-            // or a potion's "No Effects" finds it, a tab's name finds nothing (run 51052808673).
+            // or a potion's "No Effects" finds it, a tab's name or an id without `:` does not (runs
+            // 51052808673 and 51059107614).
             let slot = Slot {
                 count: 1,
                 item_id: entry.id,
@@ -1394,11 +1415,7 @@ impl Creative {
                 removed: Vec::new(),
             };
             let text = text_of(&slot).to_lowercase();
-            if entry.components.is_empty() {
-                entry.search = format!("{} {text}", entry.search);
-            } else {
-                entry.search = text;
-            }
+            entry.search = text;
         }
         self.resolved = true;
     }
