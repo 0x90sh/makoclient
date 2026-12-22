@@ -16,6 +16,7 @@ use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
+use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
 use super::save::{ItemPatch, PlayerDataV774, SaveTarget, SavedItemV774, SavedSlotV774};
@@ -933,6 +934,15 @@ impl State {
         if let Err(error) = target.write_containers(&containers) {
             first_error.get_or_insert(error);
         }
+        let maps = self
+            .config
+            .maps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Err(error) = maps.save(target.dir()) {
+            log::error!("cannot save the map ids: {error}");
+        }
         target.meta.time_of_day = self.time_of_day;
         target.meta.weather = self.weather.saved;
         target.meta.difficulty = self.mobs.difficulty().index();
@@ -1141,6 +1151,7 @@ fn thread_main(
             &target.containers,
             &config.items,
         )));
+        config.maps = Arc::new(Mutex::new(MapStore::load(target.dir())));
     }
     let physics = mako_physics_v774::BlockPhysicsTable::new(&config.blocks);
     let mut state = State {

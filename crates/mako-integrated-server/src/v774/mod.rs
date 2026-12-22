@@ -4,6 +4,7 @@ mod crafting;
 mod drops;
 mod environment;
 mod items;
+mod maps;
 mod mob_path;
 mod mob_sounds;
 mod mobs;

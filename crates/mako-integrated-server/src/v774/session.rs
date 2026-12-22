@@ -6,6 +6,7 @@ use mako_physics_v774::{Direction, placement_supported, snow_layer_target_overri
 
 use super::drops;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
+use super::maps::MapStore;
 use mako_protocol::Error as ProtocolError;
 use mako_protocol::codec::{read_string, write_string};
 use mako_protocol::packet::{
@@ -30,6 +31,7 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::play::clientbound::MapItemData;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::play::{BlockPos, GlobalPos, SpawnInfo};
 use mako_protocol::v774::recipe_book::clientbound::{
@@ -154,6 +156,8 @@ pub struct ServerConfig {
     pub recipes: Arc<RecipeBook>,
     /// Chest and barrel contents, shared by every session of the server.
     pub chests: Arc<Mutex<ChestStore>>,
+    /// Map ids, shared by every session of the server.
+    pub maps: Arc<Mutex<MapStore>>,
 }
 
 impl Default for ServerConfig {
@@ -172,6 +176,7 @@ impl Default for ServerConfig {
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
             chests: Arc::new(Mutex::new(ChestStore::new())),
+            maps: Arc::default(),
         }
     }
 }
@@ -452,6 +457,7 @@ impl Session {
 
     pub fn new(config: ServerConfig) -> Self {
         Self {
+            crafting: Crafting::new(config.maps.clone()),
             config,
             difficulty: 2,
             attacker: None,
@@ -473,7 +479,6 @@ impl Session {
             loaded: HashSet::new(),
             next_teleport: 1,
             inventory: InventoryState::default(),
-            crafting: Crafting::default(),
             book: [BookSetting::default(); 4],
             unlocked: Vec::new(),
             saved_recipes: None,
@@ -1687,7 +1692,30 @@ impl Session {
         out.send(&SetCursorItem {
             item: self.inventory.cursor.clone(),
         })?;
+        for id in self.crafting.take_made_maps() {
+            self.send_map(id, out)?;
+        }
         self.send_unlocked(awarded, out)
+    }
+
+    /// The data of a map this world made: its scale, with no picture.
+    fn send_map(&mut self, map_id: i32, out: &mut Output) -> Result<(), SessionError> {
+        let scale = self
+            .config
+            .maps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .scale(map_id);
+        let Some(scale) = scale else {
+            return Ok(());
+        };
+        out.send(&MapItemData {
+            map_id,
+            scale,
+            locked: false,
+            icons: None,
+            patch: None,
+        })
     }
 
     fn send_menu_changes(
