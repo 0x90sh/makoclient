@@ -646,33 +646,41 @@ fn atlas_origins() -> (
         )
         .collect();
     order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
-    let (mut x, mut y, mut shelf) = (0, SHEET_TOP, 0);
+    // Each shelf is its top and where its free space starts. Items come tallest first, so any
+    // earlier shelf is tall enough for a later one.
+    let mut shelves: Vec<(u32, u32)> = Vec::new();
+    let mut bottom = SHEET_TOP;
+    let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
     for (is_sheet, index, w, h) in order {
-        if x + w > ATLAS_WIDTH {
-            x = 0;
-            y += shelf + 1;
-            shelf = 0;
-        }
         // Keep out of the rectangle the player faces are pasted into.
-        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
-        while x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
-            x = fx + fw + 1;
-            if x + w > ATLAS_WIDTH {
-                x = 0;
-                y += shelf + 1;
-                shelf = 0;
-            }
-        }
-        if y + h > SPRITE_BOTTOM {
-            continue;
-        }
+        let fit = |(x, y): (u32, u32)| {
+            let x = if x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
+                fx + fw + 1
+            } else {
+                x
+            };
+            (x + w <= ATLAS_WIDTH).then_some(x)
+        };
+        let open = shelves
+            .iter_mut()
+            .find_map(|shelf| fit((shelf.1, shelf.0)).map(|x| (shelf, x)));
+        let (x, y) = if let Some((shelf, x)) = open {
+            shelf.1 = x + w + 1;
+            (x, shelf.0)
+        } else {
+            let y = bottom;
+            let Some(x) = fit((0, y)).filter(|_| y + h <= SPRITE_BOTTOM) else {
+                continue;
+            };
+            shelves.push((y, x + w + 1));
+            bottom = y + h + 1;
+            (x, y)
+        };
         if is_sheet {
             sheets[index] = Some((x, y));
         } else {
             sprites[index] = Some((x, y));
         }
-        x += w + 1;
-        shelf = shelf.max(h);
     }
     (sheets, sprites)
 }
