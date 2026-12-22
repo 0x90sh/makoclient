@@ -3429,7 +3429,7 @@ mod tests {
         "minecraft:arrow": {}, "minecraft:gunpowder": {}, "minecraft:string": {},
         "minecraft:beef": {}, "minecraft:leather": {}, "minecraft:feather": {},
         "minecraft:chicken": {}, "minecraft:mutton": {}, "minecraft:white_wool": {},
-        "minecraft:dirt": {}
+        "minecraft:dirt": {}, "minecraft:wheat": {}, "minecraft:bucket": {}, "minecraft:egg": {}
     }"#;
 
     struct Fixture {

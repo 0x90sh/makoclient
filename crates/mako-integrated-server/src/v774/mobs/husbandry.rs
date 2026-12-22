@@ -3,10 +3,10 @@
 
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::entities::clientbound::EntityEvent;
+use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, SoundEntity};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::play::BlockPos;
-use mako_protocol::v774::hud::SoundHolder;
 
 use super::{Goal, Intent, Mob, MobKind, MobOutput, Mobs, PLAYER_EYE, PlayerRef, World};
 use crate::v774::mob_sounds as snd;
