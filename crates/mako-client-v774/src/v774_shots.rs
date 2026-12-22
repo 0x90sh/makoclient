@@ -27,8 +27,10 @@ use crate::v774_server_hud::uuid_string;
 use anyhow::{Context, Result, bail};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::clientbound as entity_cb;
-use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound as hud_cb;
+use mako_protocol::v774::hud::{
+    ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
+};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -460,6 +462,9 @@ pub struct Shots {
     /// `harness_furnace_book_open`: the furnace book starts open, as the oracle's saved world
     /// keeps it after an earlier scenario opened it.
     furnace_book_open: bool,
+    /// `harness_unverified_toast`: the join shows the unverified chat toast (the harness's own
+    /// world is singleplayer).
+    unverified_toast: bool,
     book_click_shift: bool,
     clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
@@ -660,6 +665,10 @@ fn number_format(kind: &str, line: &str, from: usize) -> Result<Option<NumberFor
 }
 
 impl Shots {
+    pub fn unverified_toast(&self) -> bool {
+        self.unverified_toast
+    }
+
     /// `MAKO_SHOT_SCENARIO` (a scenario file) and `MAKO_SHOT_DIR` (where the frames go) turn it on.
     /// The ghost the real server answers a place click with: the recipe's display, in the
     /// open window.
@@ -702,7 +711,10 @@ impl Shots {
         {
             steps.push(Step {
                 ticks: step["ticks"].as_u64().context("a step needs ticks")? as u32,
-                attack: step["keys"].as_str().is_some_and(|k| k.contains('L')),
+                // `C` is one click of the attack key in the oracle's scenarios.
+                attack: step["keys"]
+                    .as_str()
+                    .is_some_and(|k| k.contains(['L', 'C'])),
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
@@ -1159,6 +1171,7 @@ impl Shots {
             book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
             clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
+            unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
             window_opened: false,
             recipe_book: None,
             cursor: json["harness_cursor"]
@@ -1727,6 +1740,26 @@ fn painting_size(name: &str) -> (i32, i32) {
         Some((number("width")?, number("height")?))
     };
     read().unwrap_or((1, 1))
+}
+
+/// What a server sends for its console's `say`.
+fn say(message: &str) -> hud_cb::DisguisedChat {
+    let decoration = ChatDecoration {
+        translation_key: "chat.type.announcement".to_string(),
+        parameters: vec![0, 2],
+        style: Nbt::Compound(Vec::new()),
+    };
+    hud_cb::DisguisedChat {
+        message: Nbt::String(message.to_string()),
+        chat_type: ChatTypeBound {
+            chat_type: ChatTypeHolder::Direct(Box::new(DirectChatType {
+                chat: decoration.clone(),
+                narration: decoration,
+            })),
+            name: Nbt::String("Server".to_string()),
+            target_name: None,
+        },
+    }
 }
 
 fn plain(json: &Value) -> String {
@@ -2871,6 +2904,7 @@ impl Shots {
                 self.time_pin = Some(time_of_day);
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
+            ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
