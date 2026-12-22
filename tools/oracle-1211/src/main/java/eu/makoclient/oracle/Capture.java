@@ -169,6 +169,33 @@ public final class Capture {
 		return out;
 	}
 
+	/** Biomes and dimension types encoded with their network codecs, by registry name. */
+	public static Map<String, Object> biomeRegistry() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		var access = Minecraft.getInstance().level.registryAccess();
+		out.put("minecraft:worldgen/biome", networkForm(access, net.minecraft.core.registries.Registries.BIOME,
+				net.minecraft.world.level.biome.Biome.class));
+		out.put("minecraft:dimension_type", networkForm(access, net.minecraft.core.registries.Registries.DIMENSION_TYPE,
+				net.minecraft.world.level.dimension.DimensionType.class));
+		return out;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> Map<String, Object> networkForm(net.minecraft.core.RegistryAccess access,
+			net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key, Class<T> type) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		try {
+			var codec = (com.mojang.serialization.Codec<T>) type.getField("NETWORK_CODEC").get(null);
+			var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+			access.lookupOrThrow(key).listElements().forEach(holder -> out.put(
+					String.valueOf(call(holder.key(), "identifier", "location")),
+					codec.encodeStart(ops, holder.value()).getOrThrow()));
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+		return out;
+	}
+
 	/**
 	 * The game's own sounds.json reduced to what the sound logic needs: every event with an entry
 	 * that has its own attenuation distance, and every music event with its entries.

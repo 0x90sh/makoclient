@@ -27,7 +27,9 @@ const ARROW_SCALE: f32 = 0.05625;
 /// shows about three quarters of its shaft.
 const ARROW_FRONT: f32 = 4.0;
 const ARROW_LENGTH: f32 = 16.0;
-const ARROW_HALF_WIDTH: f32 = 2.5;
+/// Half the width of the planes, a little narrower than the 5 texel strips they show: the
+/// fletching of the real 1.21.11 client is about 0.8 of five texels (`1.21.11-shots-objects`).
+const ARROW_HALF_WIDTH: f32 = 2.0;
 
 /// Trident boxes in model space (y down, prongs at negative y).
 static TRIDENT_CUBES: [Cube; 5] = [

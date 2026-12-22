@@ -370,9 +370,14 @@ pub enum Sprite {
     AdvBoxUnobtained,
     ToastAdvancement,
     ToastRecipe,
+    ToastNowPlaying,
+    MusicNotes,
     ToastSystem,
     CartographyMap,
     CartographyError,
+    CartographyScaled,
+    CartographyDuplicated,
+    CartographyLocked,
     LoomPattern,
     LoomPatternSelected,
     LoomPatternHighlighted,
@@ -399,7 +404,7 @@ pub enum Sprite {
     ContainerSlot,
 }
 
-const SPRITES: [(&str, u32, u32); 180] = [
+const SPRITES: [(&str, u32, u32); 185] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -589,9 +594,14 @@ const SPRITES: [(&str, u32, u32); 180] = [
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
     ("toast/recipe", 160, 32),
+    ("toast/now_playing", 160, 32),
+    ("icon/music_notes", 16, 128),
     ("toast/system", 160, 64),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
+    ("container/cartography_table/scaled_map", 66, 66),
+    ("container/cartography_table/duplicated_map", 50, 66),
+    ("container/cartography_table/locked", 10, 14),
     ("container/loom/pattern", 14, 14),
     ("container/loom/pattern_selected", 14, 14),
     ("container/loom/pattern_highlighted", 14, 14),
@@ -644,33 +654,41 @@ fn atlas_origins() -> (
         )
         .collect();
     order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
-    let (mut x, mut y, mut shelf) = (0, SHEET_TOP, 0);
+    // Each shelf is its top and where its free space starts. Items come tallest first, so any
+    // earlier shelf is tall enough for a later one.
+    let mut shelves: Vec<(u32, u32)> = Vec::new();
+    let mut bottom = SHEET_TOP;
+    let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
     for (is_sheet, index, w, h) in order {
-        if x + w > ATLAS_WIDTH {
-            x = 0;
-            y += shelf + 1;
-            shelf = 0;
-        }
         // Keep out of the rectangle the player faces are pasted into.
-        let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
-        while x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
-            x = fx + fw + 1;
-            if x + w > ATLAS_WIDTH {
-                x = 0;
-                y += shelf + 1;
-                shelf = 0;
-            }
-        }
-        if y + h > SPRITE_BOTTOM {
-            continue;
-        }
+        let fit = |(x, y): (u32, u32)| {
+            let x = if x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
+                fx + fw + 1
+            } else {
+                x
+            };
+            (x + w <= ATLAS_WIDTH).then_some(x)
+        };
+        let open = shelves
+            .iter_mut()
+            .find_map(|shelf| fit((shelf.1, shelf.0)).map(|x| (shelf, x)));
+        let (x, y) = if let Some((shelf, x)) = open {
+            shelf.1 = x + w + 1;
+            (x, shelf.0)
+        } else {
+            let y = bottom;
+            let Some(x) = fit((0, y)).filter(|_| y + h <= SPRITE_BOTTOM) else {
+                continue;
+            };
+            shelves.push((y, x + w + 1));
+            bottom = y + h + 1;
+            (x, y)
+        };
         if is_sheet {
             sheets[index] = Some((x, y));
         } else {
             sprites[index] = Some((x, y));
         }
-        x += w + 1;
-        shelf = shelf.max(h);
     }
     (sheets, sprites)
 }
@@ -706,6 +724,8 @@ pub struct ContainerTextures {
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
     /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
     sga_advance: [u8; 128],
+    /// The map marker sprites by decoration type, for the cartography preview.
+    pub map_markers: Vec<Option<Image>>,
 }
 
 impl ContainerTextures {
@@ -716,11 +736,22 @@ impl ContainerTextures {
             uploads: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
             sga_advance: [0; 128],
+            map_markers: Vec::new(),
         }
     }
 
     pub fn load(jar: &mut VersionJar, effects: Option<&ReportNames>) -> Self {
         let mut textures = Self::empty();
+        textures.map_markers = crate::v774_game::maps::DECORATIONS
+            .iter()
+            .map(|name| {
+                let dir = crate::v774_game::maps::DECORATION_DIR;
+                jar.read(&format!("{dir}{name}.png"))
+                    .and_then(|bytes| decode_png(&bytes))
+                    .ok()
+                    .filter(|sprite| (sprite.width, sprite.height) == (8, 8))
+            })
+            .collect();
         let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
             match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
                 Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
@@ -920,6 +951,20 @@ impl ContainerTextures {
     }
 }
 
+/// What the cartography table's preview shows, by the item under the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CartographyPreview {
+    Plain,
+    /// Paper: the map one scale larger.
+    Zoom,
+    /// An empty map: a copy.
+    Clone,
+    /// A glass pane: the locked map.
+    Lock,
+    /// A locked map with paper cannot be made larger.
+    Refused,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Title {
     At(f32, f32),
@@ -993,7 +1038,7 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
         MenuKind::Grindstone => frame(Background::Grindstone, LEFT),
         MenuKind::Loom => frame(Background::Loom, Title::At(8.0, 4.0)),
         MenuKind::Smithing => frame(Background::Smithing, Title::At(44.0, 15.0)),
-        MenuKind::CartographyTable => frame(Background::CartographyTable, LEFT),
+        MenuKind::CartographyTable => frame(Background::CartographyTable, Title::At(8.0, 4.0)),
         MenuKind::Stonecutter => frame(Background::Stonecutter, Title::At(8.0, 5.0)),
         MenuKind::Merchant => Frame {
             width: 276.0,
@@ -1190,9 +1235,9 @@ pub struct ContainerScreen {
     trade_count: usize,
     villager_level: i32,
     villager_xp: i32,
-    /// The cartography table's map picture is up to date in the atlas: whether the error mark
-    /// shows, `None` while the table holds no map the client has data for.
-    map_shown: Option<bool>,
+    /// The cartography table's map picture is up to date in the atlas: what the table would do
+    /// with it, `None` while it holds no map the client has data for.
+    map_shown: Option<CartographyPreview>,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1747,7 +1792,7 @@ impl ContainerScreen {
     }
 
     /// Sets whether the cartography table shows the map picture (and the error mark).
-    pub fn set_map_shown(&mut self, shown: Option<bool>) {
+    pub fn set_map_shown(&mut self, shown: Option<CartographyPreview>) {
         self.map_shown = shown;
     }
 
@@ -2068,14 +2113,39 @@ impl ContainerScreen {
                 }
             }
             MenuKind::CartographyTable => {
-                if let Some(error) = self.map_shown {
-                    // The frame, then the 128 pixel picture at 0.45 inside it.
-                    sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
-                    if let Some(src) = textures.sheet(Background::MapPreview) {
-                        ui.sprite(left + 71.0, top + 17.0, 57.6, 57.6, src, rgb(WHITE));
-                    }
-                    if error {
-                        sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                if let Some(preview) = self.map_shown {
+                    let picture = textures.sheet(Background::MapPreview);
+                    let map = |ui: &mut Ui, x: f32, y: f32, size: f32| {
+                        if let Some(src) = picture {
+                            ui.sprite(left + x, top + y, size, size, src, rgb(WHITE));
+                        }
+                    };
+                    // Frames and picture sizes (0.45, 0.34 and 0.225 of 128 pixels) measured
+                    // on the real client.
+                    match preview {
+                        CartographyPreview::Zoom => {
+                            sprite(ui, Sprite::CartographyScaled, 67.0, 13.0);
+                            map(ui, 85.0, 31.0, 28.8);
+                        }
+                        CartographyPreview::Clone => {
+                            sprite(ui, Sprite::CartographyDuplicated, 83.0, 13.0);
+                            map(ui, 86.0, 16.0, 43.52);
+                            sprite(ui, Sprite::CartographyDuplicated, 67.0, 29.0);
+                            map(ui, 70.0, 32.0, 43.52);
+                        }
+                        CartographyPreview::Plain
+                        | CartographyPreview::Lock
+                        | CartographyPreview::Refused => {
+                            // The frame, then the picture inside it.
+                            sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
+                            map(ui, 71.0, 17.0, 57.6);
+                            if preview == CartographyPreview::Lock {
+                                sprite(ui, Sprite::CartographyLocked, 118.0, 60.0);
+                            }
+                            if preview == CartographyPreview::Refused {
+                                sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                            }
+                        }
                     }
                 }
             }

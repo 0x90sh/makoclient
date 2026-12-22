@@ -70,6 +70,8 @@ enum Kind {
 impl Kind {
     fn slots(&self) -> usize {
         match self {
+            // Before the first draw has wrapped it, the message counts as its usual three lines.
+            Kind::Notice { lines, .. } if lines.is_empty() => 2,
             Kind::Notice { lines, .. } => {
                 (notice_height(lines.len()) / HEIGHT).ceil().max(1.0) as usize
             }
@@ -241,8 +243,7 @@ impl Toasts {
     }
 
     /// Moves the toasts to `now`: leaves, frees and fills the slots. `time` is the player's
-    /// notification display time multiplier. A notice's height is only known once `draw` has
-    /// wrapped it, so it takes two slots until then.
+    /// notification display time multiplier.
     pub fn update(&mut self, now: Instant, time: f32) -> ToastSounds {
         let mut sounds = ToastSounds::default();
         let time = time.clamp(0.5, 10.0);
@@ -280,10 +281,7 @@ impl Toasts {
         let mut i = 0;
         while i < self.waiting.len() {
             let kind = &self.waiting[i];
-            let height = match kind {
-                Kind::Notice { lines, .. } if lines.is_empty() => 2,
-                _ => kind.slots(),
-            };
+            let height = kind.slots();
             let free = |at: usize| {
                 self.shown.iter().all(|s| {
                     let taken = s.at..s.at + s.kind.slots().max(1);
