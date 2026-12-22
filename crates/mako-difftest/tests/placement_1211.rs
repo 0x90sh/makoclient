@@ -195,7 +195,6 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("west", "false"),
         ],
         "snow" => &[("layers", "1")],
-        "rail" => &[("shape", "north_south"), ("waterlogged", "false")],
         "lantern" => &[("hanging", "false"), ("waterlogged", "false")],
         "repeater" => &[
             ("delay", "1"),
