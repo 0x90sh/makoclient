@@ -4623,7 +4623,13 @@ impl Game {
                 );
                 crate::v774_options::set_button_sprites(button_sprites);
                 worlds.draw(ui, cursor, self.chat.lang(), &self.assets.containers);
+                if self.screenshot_pending {
+                    gfx.renderer.request_screenshot();
+                }
                 gfx.renderer.render(&self.camera);
+                if std::mem::take(&mut self.screenshot_pending) {
+                    self.save_screenshot(now);
+                }
                 return;
             }
             if !self.death.screen_open() && !self.hud_hidden {
@@ -6372,7 +6378,9 @@ impl Game {
             } else {
                 GameMode::Survival
             };
-            match saves.create(&world.name, 1, mode, WorldTypeV774::Flat, world.played) {
+            // Our worlds keep 32 characters of a name.
+            let name: String = world.name.chars().take(32).collect();
+            match saves.create(&name, 1, mode, WorldTypeV774::Flat, world.played) {
                 Ok((folder, _)) => {
                     if let Err(error) = std::fs::rename(root.join(folder), root.join(&world.folder))
                     {
