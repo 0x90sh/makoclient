@@ -594,6 +594,12 @@ fn build_player(initial: &Value) -> Result<Player> {
         f64::from_bits(hex64(&initial["motion_z"])?),
     ];
     player.on_ground = initial["on_ground"].as_bool().ok_or("on_ground")?;
+    // A spectator hangs in the air from the first tick; the server's abilities say so.
+    let ability = |name: &str| initial["abilities"][name].as_bool().unwrap_or(false);
+    player.abilities.flying = ability("flying");
+    player.abilities.may_fly = ability("allow_flying");
+    player.abilities.invulnerable = ability("invulnerable");
+    player.abilities.instabuild = ability("creative_mode");
     let last = &initial["last_sent"];
     if last.is_null() {
         return Err("trace has no last_sent state; record it again".into());
