@@ -523,27 +523,49 @@ impl MesherV774 {
                     if registry.is_air(state) {
                         continue;
                     }
-                    let Some(primary) = models.model(state) else {
+                    // A waterlogged block the mesh draws nothing for (a conduit) still has
+                    // its water.
+                    let modelled = models.model(state);
+                    let Some(primary) = modelled.or_else(|| models.water_model(state)) else {
                         continue;
                     };
-                    // A chest whose lid swings as an entity is meshed without it.
-                    let primary = if world.is_lidless([
+                    // A block with no face to show needs no model picked for it.
+                    if primary.enclosed
+                        && FACE_OFFSETS.iter().all(|&offset| {
+                            models
+                                .model(cells.padded[i.wrapping_add_signed(offset)])
+                                .is_some_and(|neighbour| neighbour.occludes)
+                        })
+                    {
+                        continue;
+                    }
+                    let at = [
                         pos.x * 16 + x as i32,
                         pos.y * 16 + y as i32,
                         pos.z * 16 + z as i32,
-                    ]) {
+                    ];
+                    // A chest whose lid swings as an entity is meshed without it.
+                    let primary = if world.is_lidless(at) {
                         models.lidless_model(state).unwrap_or(primary)
                     } else {
                         primary
                     };
                     let origin = [x as u32, y as u32, z as u32];
                     let base = origin.map(|o| o * MODEL_UNITS);
+                    let shift = models
+                        .offset(registry, state, at)
+                        .map(|blocks| (blocks * MODEL_UNITS as f32).round() as i32);
                     let own = cells.flat_light(i);
                     let mut cached: [Option<[VertexLight; 4]>; 6] = [None; 6];
 
                     // A waterlogged block or a water plant is drawn with the water that fills its cell.
-                    for model in std::iter::once(primary).chain(models.water_model(state)) {
-                        let water_overlay = !std::ptr::eq(model, primary);
+                    let placed = models.placed_models(state, at);
+                    let single = placed.is_none().then_some(primary);
+                    let water = modelled
+                        .and(models.water_model(state))
+                        .map(|model| (model, true));
+                    let block = single.into_iter().chain(placed.into_iter().flatten());
+                    for (model, water_overlay) in block.map(|model| (model, false)).chain(water) {
                         let pass = if !fancy && model.is_leaves {
                             PASS_OPAQUE
                         } else {
@@ -627,10 +649,18 @@ impl MesherV774 {
                                     }
                                     None => flat,
                                 };
+                                let place = |axis: usize| {
+                                    let corner = base[axis] + u32::from(corner[axis]);
+                                    if water_overlay {
+                                        corner
+                                    } else {
+                                        corner.saturating_add_signed(shift[axis])
+                                    }
+                                };
                                 list.push(PackedVertex::pack_model(ModelVertexFields {
-                                    x: base[0] + u32::from(corner[0]),
-                                    y: base[1] + u32::from(corner[1]),
-                                    z: base[2] + u32::from(corner[2]),
+                                    x: place(0),
+                                    y: place(1),
+                                    z: place(2),
                                     u: u32::from(uv[0]),
                                     v: u32::from(uv[1]),
                                     tile: u32::from(quad.tile),
@@ -658,7 +688,7 @@ impl MesherV774 {
         section_idx: usize,
     ) {
         let center_sec = &center_col.sections[section_idx];
-        let center_sky = &center_col.sky_light[section_idx + 1];
+        let (center_sky, center_layer) = world.sky_source(center_col, section_idx + 1);
         let center_block = &center_col.block_light[section_idx + 1];
 
         for y in 0..SECTION_SIZE {
@@ -666,7 +696,7 @@ impl MesherV774 {
                 let dst = pad_index(0, y, z);
                 for x in 0..SECTION_SIZE {
                     self.padded[dst + x] = center_sec.get(x, y, z);
-                    self.sky[dst + x] = center_sky.get(x, y, z);
+                    self.sky[dst + x] = center_sky.get(x, center_layer.unwrap_or(y), z);
                     self.block[dst + x] = center_block.get(x, y, z);
                 }
             }
@@ -684,6 +714,13 @@ impl MesherV774 {
             a if a > SECTION_SIZE => (2, 0),
             a => (1, a - 1),
         };
+        // The sky light of the three light sections the padded grid reaches, per column.
+        let skies = cols.map(|col| {
+            col.map(|col| {
+                std::array::from_fn::<_, 3, _>(|i| world.sky_source(col, section_idx + i))
+            })
+        });
+
         let base_y = pos.y * SECTION_SIZE as i32;
         let min_y = world.dimension.min_y;
         let height = world.dimension.height;
@@ -715,8 +752,13 @@ impl MesherV774 {
                             };
                             match light_sec {
                                 Some((li, ly)) => {
-                                    self.sky[idx] =
-                                        col.sky_light.get(li).map_or(15, |l| l.get(lx, ly, lz));
+                                    self.sky[idx] = skies[cz * 3 + cx]
+                                        .and_then(|skies| {
+                                            skies.get(li.checked_sub(section_idx)?).copied()
+                                        })
+                                        .map_or(15, |(l, layer)| {
+                                            l.get(lx, layer.unwrap_or(ly), lz)
+                                        });
                                     self.block[idx] =
                                         col.block_light.get(li).map_or(0, |l| l.get(lx, ly, lz));
                                 }
@@ -1076,6 +1118,40 @@ mod tests {
         files
     }
 
+    #[test]
+    fn a_block_placed_where_the_server_sent_no_light_is_lit_by_the_sky() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let assets = sample_assets();
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        let packet = include_bytes!("../../../mako-world-v774/tests/data/chunk_sky_overworld.bin");
+        world
+            .load_chunk(&ChunkData::decode(packet).unwrap())
+            .unwrap();
+        assert!(world.set_block(4002, 200, 2, 1));
+        let mesh = MesherV774::with_settings(TerrainSettings::default()).mesh_section(
+            &world,
+            &reg,
+            &models,
+            SectionPos {
+                x: 250,
+                y: 12,
+                z: 0,
+            },
+        );
+        let open_sky = VertexLight::flat(15, 0).sky;
+        assert!(!mesh.vertices.is_empty());
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| v.unpack_model().sky == open_sky)
+        );
+    }
+
     fn empty_chunk(x: i32, z: i32, sky_fill: u8, block_fill: u8) -> ChunkData {
         let mut bytes = vec![0x2c];
         write_i32(&mut bytes, x);
@@ -1318,5 +1394,107 @@ mod tests {
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
         assert_eq!(mesh.counts[PASS_OPAQUE], 10 * 4);
         assert_eq!(mesh.counts[PASS_CUTOUT], 0);
+    }
+
+    /// Timing only: `cargo test -p mako-render --release mesh_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing"]
+    fn mesh_speed() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:dirt": {"states": [{"id": 2, "default": true}]},
+            "minecraft:grass_block": {"states": [{"id": 3, "default": true}]},
+            "minecraft:short_grass": {"states": [{"id": 4, "default": true}]},
+            "minecraft:poppy": {"states": [{"id": 5, "default": true}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let mut files = sample_assets();
+        for name in ["stone", "dirt", "grass_block"] {
+            let model = format!(r#"{{"model": "minecraft:block/{name}""#);
+            files.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                format!(
+                    r#"{{"variants": {{"": [{model}}}, {model}, "y": 90}}, {model}, "y": 180}}, {model}, "y": 270}}]}}}}"#
+                )
+                .into_bytes(),
+            );
+            files.insert(
+                format!("assets/minecraft/models/block/{name}.json"),
+                format!(
+                    r#"{{"parent": "minecraft:block/cube_all", "textures": {{"all": "minecraft:block/{name}"}}}}"#
+                )
+                .into_bytes(),
+            );
+        }
+        let cross = r##"{"textures": {"particle": "#cross"}, "elements": [
+            {"from": [1, 0, 8], "to": [15, 16, 8], "faces": {"north": {"texture": "#cross"}, "south": {"texture": "#cross"}}},
+            {"from": [8, 0, 1], "to": [8, 16, 15], "faces": {"west": {"texture": "#cross"}, "east": {"texture": "#cross"}}}]}"##;
+        files.insert(
+            "assets/minecraft/models/block/cross.json".into(),
+            cross.into(),
+        );
+        for name in ["short_grass", "poppy"] {
+            files.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                format!(r#"{{"variants": {{"": {{"model": "minecraft:block/{name}"}}}}}}"#)
+                    .into_bytes(),
+            );
+            files.insert(
+                format!("assets/minecraft/models/block/{name}.json"),
+                format!(
+                    r#"{{"parent": "minecraft:block/cross", "textures": {{"cross": "minecraft:block/{name}"}}}}"#
+                )
+                .into_bytes(),
+            );
+        }
+        let models = ModelSetV774::build(&reg, &mut |p| files.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                world.load_chunk(&empty_chunk(cx, cz, 15, 0)).unwrap();
+            }
+        }
+        // Solid stone under a grass plain with flowers: sections -4 and -3.
+        for x in -16..32 {
+            for z in -16..32 {
+                for y in -64..-48 {
+                    assert!(world.set_block(x, y, z, 1));
+                }
+                for y in -48..-44 {
+                    assert!(world.set_block(x, y, z, 2));
+                }
+                assert!(world.set_block(x, -44, z, 3));
+                let plant = match (x * 7 + z * 13).rem_euclid(9) {
+                    0 | 1 => 4,
+                    2 => 5,
+                    _ => 0,
+                };
+                assert!(world.set_block(x, -43, z, plant));
+            }
+        }
+        let mut mesher = MesherV774::with_settings(TerrainSettings::default());
+        for (label, section) in [("stone", -4), ("grass plain", -3)] {
+            let pos = SectionPos {
+                x: 0,
+                y: section,
+                z: 0,
+            };
+            let rounds: Vec<f64> = (0..7)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    for _ in 0..3000 {
+                        std::hint::black_box(mesher.mesh_section(&world, &reg, &models, pos));
+                    }
+                    start.elapsed().as_secs_f64() * 1e6 / 3000.0
+                })
+                .collect();
+            let mut sorted = rounds.clone();
+            sorted.sort_by(f64::total_cmp);
+            println!(
+                "mesh {label}: median {:.2} us, rounds {rounds:.2?}",
+                sorted[3]
+            );
+        }
     }
 }

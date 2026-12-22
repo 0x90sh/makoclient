@@ -1027,8 +1027,26 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     if matches!(item, "shield" | "shield_blocking") {
         return bake_shield(read, item == "shield_blocking");
     }
-    // The stage models of a drawn bow: the bow's item definition picks them by use duration.
-    if matches!(item, "bow_pulling_0" | "bow_pulling_1" | "bow_pulling_2") {
+    // A trident in the hand is a model of its own, not the flat sprite of the slot.
+    if matches!(item, "trident_in_hand" | "trident_throwing") {
+        return bake_held_trident(read, item);
+    }
+    // The models an item definition picks while its item is in use or loaded.
+    if matches!(
+        item,
+        "bow_pulling_0"
+            | "bow_pulling_1"
+            | "bow_pulling_2"
+            | "crossbow_pulling_0"
+            | "crossbow_pulling_1"
+            | "crossbow_pulling_2"
+            | "crossbow_arrow"
+            | "crossbow_firework"
+            | "brush_brushing_0"
+            | "brush_brushing_1"
+            | "brush_brushing_2"
+            | "tooting_goat_horn"
+    ) {
         return bake_model_v774(read, &format!("item/{item}"));
     }
     let definition: Value =
@@ -1037,7 +1055,99 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
         return Some(sprite);
     }
     let model = without_namespace(definition_model(&definition, 0)?).to_string();
-    bake_model_v774(read, &model)
+    let mut sprite = bake_model_v774(read, &model)?;
+    tint_map_layers(&mut sprite.atlas, &definition);
+    Some(sprite)
+}
+
+/// A filled map's markings layer is grey in the jar: the item definition gives its map colour.
+/// Layer `n` of a flat item sits in atlas cell `n`.
+fn tint_map_layers(atlas: &mut Image, definition: &Value) {
+    let tints = definition
+        .pointer("/model/tints")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for (layer, tint) in (0..HELD_COLUMNS * HELD_COLUMNS).zip(tints) {
+        let kind = tint.get("type").and_then(Value::as_str);
+        let Some(colour) = tint.get("default").and_then(Value::as_i64) else {
+            continue;
+        };
+        if kind.map(without_namespace) != Some("map_color") {
+            continue;
+        }
+        let (x0, y0) = (layer % HELD_COLUMNS * CELL, layer / HELD_COLUMNS * CELL);
+        let [_, red, green, blue] = (colour as u32).to_be_bytes();
+        for y in y0..y0 + CELL {
+            for x in x0..x0 + CELL {
+                let at = (y * atlas.width + x) as usize * 4;
+                let Some(pixel) = atlas.rgba.get_mut(at..at + 3) else {
+                    continue;
+                };
+                for (channel, by) in pixel.iter_mut().zip([red, green, blue]) {
+                    *channel = (u32::from(*channel) * u32::from(by) / 255) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// The held trident: the display transforms of `item/trident_in_hand` or `item/trident_throwing`
+/// and the trident's own texture at the corner of the sheet.
+fn bake_held_trident(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    model: &str,
+) -> Option<HeldSprite> {
+    let model: Value = serde_json::from_slice(&read(&format!(
+        "assets/minecraft/models/item/{model}.json"
+    ))?)
+    .ok()?;
+    let texture = crate::decode_png(&read("assets/minecraft/textures/entity/trident.png")?).ok()?;
+    if texture.width > HELD_ATLAS || texture.height > HELD_ATLAS {
+        return None;
+    }
+    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
+    let row = texture.width as usize * 4;
+    for (y, from) in texture.rgba.chunks_exact(row).enumerate() {
+        let at = y * HELD_ATLAS as usize * 4;
+        rgba[at..at + row].copy_from_slice(from);
+    }
+    let display =
+        |key: &str| ItemDisplay::from_json(model.get("display").and_then(|table| table.get(key)));
+    Some(HeldSprite {
+        model: HeldModel {
+            quads: Vec::new(),
+            block: false,
+            frame_turned: false,
+            third_person: display("thirdperson_righthand"),
+            first_person: display("firstperson_righthand"),
+            head: display("head"),
+        },
+        special: Some(SpecialItem {
+            kind: "trident".to_string(),
+            ground: display("ground"),
+            fixed: display("fixed"),
+            gui: display("gui"),
+        }),
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba,
+        },
+        first_person_left: model
+            .get("display")
+            .and_then(|table| table.get("firstperson_lefthand"))
+            .map(|value| ItemDisplay::from_json(Some(value))),
+        contexts: Box::new(ContextDisplays {
+            ground: display("ground"),
+            fixed: display("fixed"),
+            gui: display("gui"),
+            third_person_left: model
+                .get("display")
+                .and_then(|table| table.get("thirdperson_lefthand"))
+                .map(|value| ItemDisplay::from_json(Some(value))),
+        }),
+    })
 }
 
 /// A skull item (`type: special` with a `head` or `player_head` model): no quads, the display
@@ -1420,7 +1530,13 @@ fn bake_shield(
         },
         special: None,
         first_person_left: display("firstperson_lefthand").map(|v| ItemDisplay::from_json(Some(v))),
-        contexts: Box::default(),
+        contexts: Box::new(ContextDisplays {
+            ground: ItemDisplay::from_json(display("ground")),
+            fixed: ItemDisplay::from_json(display("fixed")),
+            gui: ItemDisplay::from_json(display("gui")),
+            third_person_left: display("thirdperson_lefthand")
+                .map(|v| ItemDisplay::from_json(Some(v))),
+        }),
     })
 }
 
@@ -1843,6 +1959,34 @@ mod tests {
         assert_eq!(definition_model(&cases, 0), Some("item/a"));
         let special = parse(r#"{"model":{"type":"minecraft:special","base":"item/chest"}}"#);
         assert_eq!(definition_model(&special, 0), None);
+    }
+
+    #[test]
+    fn a_dropped_or_carried_maps_markings_take_the_map_colour() {
+        let mut map = files(&[
+            (
+                "assets/minecraft/items/filled_map.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:item/filled_map","tints":[{"type":"minecraft:constant","value":-1},{"type":"minecraft:map_color","default":4603950}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/filled_map.json",
+                r#"{"parent":"builtin/generated","textures":{"layer0":"item/filled_map","layer1":"item/filled_map_markings"}}"#,
+            ),
+        ]);
+        let white = png(16, 16, &[255; 16 * 16 * 4]);
+        for name in ["filled_map", "filled_map_markings"] {
+            map.insert(
+                format!("assets/minecraft/textures/item/{name}.png"),
+                white.clone(),
+            );
+        }
+        let sprite = bake(&map, "filled_map").expect("a map bakes");
+        let pixel = |cell: u32| {
+            let at = ((sprite.atlas.width + cell * CELL + 1) * 4) as usize;
+            sprite.atlas.rgba[at..at + 4].to_vec()
+        };
+        assert_eq!(pixel(0), [255; 4]);
+        assert_eq!(pixel(1), [0x46, 0x40, 0x2e, 255]);
     }
 
     #[test]
