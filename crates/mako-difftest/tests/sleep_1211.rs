@@ -2,6 +2,8 @@
 //! (`traces/1.21.11-survival-loop`, `21_bed_sleep` and `22_bed_leave`): the client keeps running
 //! its physics in bed, falls onto the mattress, bounces once and reports its place every second.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::fs;
 use std::path::Path;
 
