@@ -1454,6 +1454,7 @@ pub struct HudInput {
     pub hardcore: bool,
     pub selected_slot: i16,
     pub grabbed: bool,
+    pub crosshair: bool,
     pub freecam: bool,
     pub hotbar: [SlotIcon; 9],
     /// The off hand's stack: it gets a slot beside the hotbar, on the side away from the main hand.
@@ -1530,6 +1531,7 @@ impl HudInput {
             hardcore: player.hardcore(),
             selected_slot: player.selected_slot(),
             grabbed,
+            crosshair: true,
             freecam,
             hotbar: [SlotIcon::EMPTY; 9],
             off_hand: SlotIcon::EMPTY,
@@ -1645,7 +1647,8 @@ impl Hud {
             return;
         }
         let (width, height) = ui.size();
-        if input.grabbed {
+        // The real client draws it whether or not the mouse is held, under open screens too.
+        if input.crosshair {
             let (x, y) = crosshair_pos(width, height);
             ui.sprite(
                 x,
@@ -2044,6 +2047,7 @@ mod tests {
             hardcore: false,
             selected_slot: 0,
             grabbed: true,
+            crosshair: true,
             freecam: false,
             hotbar: [SlotIcon::EMPTY; 9],
             off_hand: SlotIcon::EMPTY,
@@ -2266,7 +2270,10 @@ mod tests {
         );
         let mut ungrabbed = input();
         ungrabbed.grabbed = false;
-        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count - 1);
+        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count);
+        let mut third_person = input();
+        third_person.crosshair = false;
+        assert_eq!(quads(&third_person, 1280, 720, 3.0), count - 1);
     }
 
     #[test]
