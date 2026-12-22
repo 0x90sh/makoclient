@@ -177,8 +177,6 @@ pub struct Assets {
     glint: Option<mako_assets::Image>,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
     underwater: Option<mako_assets::Image>,
-    /// The title panorama behind the loading screen.
-    panorama: Option<[mako_assets::Image; 6]>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
@@ -1316,13 +1314,6 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the freeze overlay, it is not drawn: {error}"))
         .ok();
-    let panorama = match jar.panorama_textures() {
-        Ok(faces) => Some(crate::v774_loading::shrink_panorama(faces)),
-        Err(error) => {
-            log::warn!("cannot read the title panorama, the loading screen is flat: {error}");
-            None
-        }
-    };
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1353,7 +1344,6 @@ pub fn load_assets_with(
         glint,
         weather_textures,
         underwater,
-        panorama,
         vignette,
         freeze_overlay,
         label_font,
@@ -1775,12 +1765,6 @@ impl Game {
             && !renderer.set_weather_textures(rain, snow)
         {
             log::warn!("the rain and snow textures were rejected, weather is not drawn");
-        }
-        // The title screen loads its own again when this game gives the window back.
-        if let Some(faces) = &self.assets.panorama
-            && !renderer.set_panorama_textures(faces)
-        {
-            log::warn!("the title panorama was rejected");
         }
         if let Some(underwater) = &self.assets.underwater
             && !renderer.set_water_overlay_texture(underwater)
@@ -4921,16 +4905,7 @@ impl Game {
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
             }
-            let panorama_seconds = self
-                .loading
-                .panorama_seconds(now)
-                .filter(|_| self.assets.panorama.is_some());
-            self.loading.draw(
-                ui,
-                self.chat.lang(),
-                &self.assets.containers,
-                panorama_seconds.is_some(),
-            );
+            self.loading.draw(ui, self.chat.lang());
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor);
             }
@@ -4948,13 +4923,8 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
-            gfx.renderer.set_panorama(
-                panorama_seconds.is_some(),
-                panorama_seconds.unwrap_or_default(),
-            );
             gfx.renderer.set_background_blur(
-                panorama_seconds.is_some()
-                    || self.pause.wants_blur()
+                self.pause.wants_blur()
                     || self.server_screens.wants_blur()
                     || self.advancements.wants_blur(),
             );
