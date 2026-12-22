@@ -28,6 +28,7 @@ const ENTRY_W: f32 = 270.0;
 const ENTRY_H: f32 = 36.0;
 const ICON: f32 = 32.0;
 const TEXT_X: f32 = 37.0;
+const NARROW_SPACE: f32 = 5.0;
 const BUTTON_H: f32 = 20.0;
 const HALF_W: f32 = 150.0;
 const SMALL_W: f32 = 71.0;
@@ -590,7 +591,7 @@ impl WorldScreen {
             Ok(meta) => {
                 let played = format!("{} ({})", entry.folder, self.dates[index]);
                 let played = fit(ui, &played, room);
-                shadowed(ui, x, rect.y + 14.0, &played, GREY);
+                draw_dated(ui, x, rect.y + 14.0, &played);
                 let mode = match meta.game_mode {
                     GameMode::Survival => tr(lang, "gameMode.survival", "Survival Mode"),
                     GameMode::Creative => tr(lang, "gameMode.creative", "Creative Mode"),
@@ -664,6 +665,18 @@ fn date(ms: i64) -> String {
                 .to_string()
         },
     )
+}
+
+/// The game's font has no narrow no-break space: the real list draws it 5 pixels wide (real
+/// frame `w1_list`).
+fn draw_dated(ui: &mut Ui, x: f32, y: f32, line: &str) {
+    let Some((time, rest)) = line.split_once('\u{202f}') else {
+        shadowed(ui, x, y, line, GREY);
+        return;
+    };
+    shadowed(ui, x, y, time, GREY);
+    let width = ui.text_width(time, TEXT_SIZE, Weight::Regular);
+    shadowed(ui, x + width + NARROW_SPACE, y, rest, GREY);
 }
 
 fn type_into(into: &mut String, text: Option<&str>) {
