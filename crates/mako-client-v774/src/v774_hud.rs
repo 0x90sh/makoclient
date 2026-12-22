@@ -80,8 +80,8 @@ const INV_RESULT_X: f32 = 153.0;
 const INV_RESULT_Y: f32 = 27.0;
 const INV_ARROW_X: f32 = 135.0;
 const INV_ARROW_Y: f32 = 28.0;
-const INV_MAIN_Y: f32 = 84.0;
-const INV_HOTBAR_Y: f32 = 142.0;
+const INV_MAIN_Y: f32 = 83.0;
+const INV_HOTBAR_Y: f32 = 141.0;
 const COUNT_SIZE: f32 = 10.0;
 const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
@@ -545,7 +545,6 @@ pub fn draw_inventory(
     mouse: (f32, f32),
     backdrop: Backdrop,
 ) {
-    crate::v774_containers::draw_dim(ui);
     let height = ui.size().1;
     let width = backdrop.layout;
     let origin = inventory_origin(width, height);
@@ -2831,11 +2830,11 @@ mod tests {
     fn inventory_slot_rectangles_match_the_vanilla_layout() {
         let origin = inventory_origin(427.0, 240.0);
         assert_eq!(origin, (125.0, 37.0));
-        assert_eq!(inventory_slot_rect(origin, 9), Some((132.0, 121.0)));
-        assert_eq!(inventory_slot_rect(origin, 17), Some((276.0, 121.0)));
-        assert_eq!(inventory_slot_rect(origin, 35), Some((276.0, 157.0)));
-        assert_eq!(inventory_slot_rect(origin, 36), Some((132.0, 179.0)));
-        assert_eq!(inventory_slot_rect(origin, 44), Some((276.0, 179.0)));
+        assert_eq!(inventory_slot_rect(origin, 9), Some((132.0, 120.0)));
+        assert_eq!(inventory_slot_rect(origin, 17), Some((276.0, 120.0)));
+        assert_eq!(inventory_slot_rect(origin, 35), Some((276.0, 156.0)));
+        assert_eq!(inventory_slot_rect(origin, 36), Some((132.0, 178.0)));
+        assert_eq!(inventory_slot_rect(origin, 44), Some((276.0, 178.0)));
         assert_eq!(inventory_slot_rect(origin, 0), Some((278.0, 64.0)));
         assert_eq!(inventory_slot_rect(origin, 1), Some((222.0, 54.0)));
         assert_eq!(inventory_slot_rect(origin, 2), Some((240.0, 54.0)));
@@ -2950,7 +2949,7 @@ mod tests {
         let quads = ui.vertex_count() / 4;
         let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST + 5) * 2;
         let arrow = 4;
-        let panel = 2 + 1; // plus the dimmed world
+        let panel = 2;
         let hover = 1;
         let counted = 1 + 4;
         let single = 1;
