@@ -147,6 +147,11 @@ jobs:
           components: clippy
           targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
+      # Ubuntu's mirror is sometimes so slow that this download hits the time limit.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/mako/mingw-w64
+          key: mingw-w64-ubuntu-24.04-${{ hashFiles('tools/mingw-w64.sh') }}
       - run: tools/mingw-w64.sh >> "$GITHUB_PATH"
         timeout-minutes: 8
       - run: cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu
