@@ -126,9 +126,9 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let s_rg = select(s * (sun * 0.65 + 0.35), level_brightness(sky * frame.extra.w) * time * (sun * 0.65 + 0.35), modern);
     var warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
     if modern {
-        // The 1.21.11 torch tint measured on the real client: green 0.65 and blue 0.41 minus 0.14 per
-        // unit of the red, to a floor of 0.3, instead of the 1.8.9 curve that whitens faster.
-        warm = vec3<f32>(b, b * 0.65, b * max(0.41 - 0.14 * b, 0.3));
+        // The 1.21.11 torch tint measured on the real client: orange at low levels (green 0.65,
+        // blue 0.41 minus 0.14 per unit of the red), turning whiter from about level 10.
+        warm = vec3<f32>(b, b * max(0.52 + 0.43 * b, 0.65), b * max(0.41 - 0.14 * b, 0.2 + 0.51 * b));
     }
     var c = clamp((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
     if frame.extra.x > 0.5 {
