@@ -518,6 +518,12 @@ final class Scenario {
 		String item;
 		/** Entity type carried as this target's passenger. */
 		String passenger;
+		/** End crystals: the base plate, on when absent. */
+		@SerializedName("show_bottom")
+		Boolean showBottom;
+		/** End crystals: the block the beam reaches to. */
+		@SerializedName("beam_target")
+		int[] beamTarget;
 	}
 
 	static final class Step {
