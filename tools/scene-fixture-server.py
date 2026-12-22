@@ -51,8 +51,8 @@ def probed_light():
     path = os.environ.get("SCENE_STATE", "")
     if not path or "light_probe" not in scenario:
         return {}
-    with open(path) as state:
-        light = json.load(state)["light"]
+    with open(path) as trace:
+        light = [tick["light"] for tick in json.load(trace)["ticks"] if "light" in tick][-1]
     return {tuple(at): pair for at, pair in zip(scenario["light_probe"], light)}
 
 

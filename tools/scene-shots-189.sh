@@ -38,8 +38,8 @@ lines = [l for l in lines if l.split(":", 1)[0] not in override]
 lines += [f"{k}:{v}" for k, v in override.items()]
 open(os.path.join(target, "options.txt"), "w").write("\n".join(lines) + "\n")
 PY
-  # SCENE_STATE_DIR holds the real run's state.json files: their probed light is served as it is.
-  SCENE_STATE=${SCENE_STATE_DIR:+$SCENE_STATE_DIR/$name-view.json} \
+  # SCENE_STATE_DIR holds the real run's traces (<scenario>.json): their probed light is served as it is.
+  SCENE_STATE=${SCENE_STATE_DIR:+$SCENE_STATE_DIR/$name.json} \
     python3 "$root/tools/scene-fixture-server.py" $port "$scenario" > "$out/$name.server.log" 2>&1 &
   server=$!
   sleep 1

@@ -152,7 +152,11 @@ jobs:
           set -euo pipefail
           case "$DIR" in *[!A-Za-z0-9._-]*|*..*) echo "bad scenario_dir"; exit 1 ;; esac
           bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
-          export SCENE_STATE_DIR="$PWD/real/state"
+          mkdir -p real/traces
+          for sc in "crates/mako-difftest/scenarios/$DIR"/*.json; do
+            find real -mindepth 2 -name "$(basename "$sc")" -exec cp {} real/traces/ \;
+          done
+          export SCENE_STATE_DIR="$PWD/real/traces"
           VK_DRIVER_FILES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
           export VK_DRIVER_FILES
           bash tools/scene-shots-189.sh "crates/mako-difftest/scenarios/$DIR" "$PWD/out" "$PWD/target/release/mako-client"
