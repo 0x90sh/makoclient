@@ -2682,7 +2682,7 @@ impl Game {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
             PlayEvent::DamageEvent(p) => {
-                self.entities.event(p.entity_id, MotionEvent::Hurt);
+                self.entities.event(p.entity_id, MotionEvent::Damage);
             }
             PlayEvent::TakeItemEntity(take) => {
                 if let Some(entity) = self.world.entities.get(take.item_entity_id) {
@@ -3258,10 +3258,11 @@ impl Game {
     /// The camera tilt starts when the server says the player was hurt.
     fn apply_hurt(&mut self, event: &PlayEvent) {
         let own = self.local.entity_id();
-        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own)
-            || matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own)
-        {
+        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own) {
             self.entities.own_event(MotionEvent::Hurt);
+        }
+        if matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own) {
+            self.entities.own_event(MotionEvent::Damage);
         }
         match event {
             PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
