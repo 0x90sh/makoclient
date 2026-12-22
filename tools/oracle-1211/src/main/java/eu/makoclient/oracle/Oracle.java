@@ -1030,6 +1030,12 @@ public final class Oracle {
 					types.getOrThrow(BuiltinDimensionTypes.OVERWORLD);
 			Map<ResourceKey<LevelStem>, LevelStem> stems = new HashMap<>();
 			stems.put(LevelStem.OVERWORLD, new LevelStem(overworld, new FlatLevelSource(settings)));
+			// Scenario folders with "normalworld" in their name get the game's own terrain, so the
+			// client is told the world is not flat (that moves the sky's horizon).
+			if (System.getProperty("mako.oracle.scenarios", "").contains("normalworld")) {
+				stems.put(LevelStem.OVERWORLD,
+						WorldPresets.createNormalWorldDimensions(provider).dimensions().get(LevelStem.OVERWORLD));
+			}
 			// Scenario folders with "dimension" in their name change dimension, so the Nether and
 			// the End exist too, with the game's own generators (a flat generator in them crashed
 			// the server on the first chunk, which left the client waiting forever).
