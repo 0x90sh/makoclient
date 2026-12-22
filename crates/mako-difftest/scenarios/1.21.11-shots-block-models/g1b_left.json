@@ -1,11 +1,11 @@
 {
- "name": "g1a_front",
+ "name": "g1b_left",
  "start": {
-  "x": 0.5,
-  "y": 9.0,
-  "z": -3.5,
-  "yaw": 0.0,
-  "pitch": 35.0
+  "x": -6.5,
+  "y": 7.0,
+  "z": -0.5,
+  "yaw": -35.0,
+  "pitch": 32.0
  },
  "blocks": [
   {
@@ -23,14 +23,14 @@
   },
   {
    "from": [
-    0,
-    8,
-    -4
+    -7,
+    6,
+    -1
    ],
    "to": [
-    0,
-    8,
-    -4
+    -7,
+    6,
+    -1
    ],
    "state": "minecraft:barrier"
   },
@@ -162,42 +162,16 @@
     4,
     4
    ],
-   "state": "minecraft:oak_fence[east=true]"
-  },
-  {
-   "from": [
-    -4,
-    4,
-    4
-   ],
-   "to": [
-    -4,
-    4,
-    4
-   ],
-   "state": "minecraft:oak_fence[west=true]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    4
-   ],
-   "to": [
-    -3,
-    4,
-    4
-   ],
    "state": "minecraft:oak_fence_gate"
   },
   {
    "from": [
-    -1,
+    -3,
     4,
     4
    ],
    "to": [
-    -1,
+    -3,
     4,
     4
    ],
@@ -205,12 +179,12 @@
   },
   {
    "from": [
-    1,
+    -1,
     4,
     4
    ],
    "to": [
-    1,
+    -1,
     4,
     4
    ],
@@ -218,12 +192,12 @@
   },
   {
    "from": [
-    3,
+    1,
     4,
     4
    ],
    "to": [
-    3,
+    1,
     4,
     4
    ],
@@ -231,42 +205,55 @@
   },
   {
    "from": [
-    5,
+    3,
     4,
     4
    ],
    "to": [
-    5,
-    4,
-    4
-   ],
-   "state": "minecraft:cobblestone_wall[east=low]"
-  },
-  {
-   "from": [
-    6,
-    4,
-    4
-   ],
-   "to": [
-    6,
-    4,
-    4
-   ],
-   "state": "minecraft:cobblestone_wall[west=low]"
-  },
-  {
-   "from": [
-    7,
-    4,
-    4
-   ],
-   "to": [
-    7,
+    3,
     4,
     4
    ],
    "state": "minecraft:stone_brick_wall[north=tall,south=low,up=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:cobblestone_wall[east=low,west=tall]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[east=true]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    4
+   ],
+   "to": [
+    8,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[west=true]"
   },
   {
    "from": [
@@ -688,11 +675,11 @@
  ],
  "steps": [
   {
-   "ticks": 60,
+   "ticks": 40,
    "keys": "",
-   "yaw": 0,
-   "pitch": 35,
-   "screenshot": "front"
+   "yaw": -35,
+   "pitch": 32,
+   "screenshot": "left"
   }
  ]
 }

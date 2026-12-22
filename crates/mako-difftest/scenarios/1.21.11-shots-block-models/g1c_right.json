@@ -162,42 +162,16 @@
     4,
     4
    ],
-   "state": "minecraft:oak_fence[east=true]"
-  },
-  {
-   "from": [
-    -4,
-    4,
-    4
-   ],
-   "to": [
-    -4,
-    4,
-    4
-   ],
-   "state": "minecraft:oak_fence[west=true]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    4
-   ],
-   "to": [
-    -3,
-    4,
-    4
-   ],
    "state": "minecraft:oak_fence_gate"
   },
   {
    "from": [
-    -1,
+    -3,
     4,
     4
    ],
    "to": [
-    -1,
+    -3,
     4,
     4
    ],
@@ -205,12 +179,12 @@
   },
   {
    "from": [
-    1,
+    -1,
     4,
     4
    ],
    "to": [
-    1,
+    -1,
     4,
     4
    ],
@@ -218,12 +192,12 @@
   },
   {
    "from": [
-    3,
+    1,
     4,
     4
    ],
    "to": [
-    3,
+    1,
     4,
     4
    ],
@@ -231,42 +205,55 @@
   },
   {
    "from": [
-    5,
+    3,
     4,
     4
    ],
    "to": [
-    5,
-    4,
-    4
-   ],
-   "state": "minecraft:cobblestone_wall[east=low]"
-  },
-  {
-   "from": [
-    6,
-    4,
-    4
-   ],
-   "to": [
-    6,
-    4,
-    4
-   ],
-   "state": "minecraft:cobblestone_wall[west=low]"
-  },
-  {
-   "from": [
-    7,
-    4,
-    4
-   ],
-   "to": [
-    7,
+    3,
     4,
     4
    ],
    "state": "minecraft:stone_brick_wall[north=tall,south=low,up=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:cobblestone_wall[east=low,west=tall]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[east=true]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    4
+   ],
+   "to": [
+    8,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[west=true]"
   },
   {
    "from": [
