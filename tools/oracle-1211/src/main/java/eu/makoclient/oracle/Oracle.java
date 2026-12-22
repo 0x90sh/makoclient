@@ -86,6 +86,7 @@ import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerButtonClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundSelectBundleItemPacket;
 import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -186,6 +187,7 @@ public final class Oracle {
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
 	private ItemStack lastHeld;
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
+	private Entity serverVehicle;
 	private Vec3 motionAfterPacket;
 	/** The motion the player had when the tick began, before this tick's packets and input. */
 	private Vec3 motionHead;
@@ -482,6 +484,24 @@ public final class Oracle {
 				if (mounted != null && mc.player.getVehicle() != mounted) {
 					state.put("left_vehicle", vehicleState(mounted));
 				}
+				if (serverVehicle != null) {
+					Entity seen = mc.level.getEntity(serverVehicle.getId());
+					if (seen != null) {
+						Map<String, Object> extra = vehicleState(seen);
+						extra.put("id", seen.getId());
+						extra.put("fall_distance", bits(seen.fallDistance));
+						extra.put("riding", mc.player.getVehicle() == seen);
+						String status = fieldText(seen, "status");
+						if (status != null) {
+							extra.put("status", status);
+						}
+						String old = fieldText(seen, "oldStatus");
+						if (old != null) {
+							extra.put("old_status", old);
+						}
+						state.put("client_vehicle", extra);
+					}
+				}
 				if (scenario.recordTargets) {
 					List<Map<String, Object>> states = new ArrayList<>();
 					for (Entity target : targets) {
@@ -536,6 +556,19 @@ public final class Oracle {
 					state.put("selected", mc.player.getInventory().getSelectedSlot());
 					state.put("stack_changed", held != lastHeld);
 					lastHeld = held;
+				}
+				if (scenario.spectatorState) {
+					Map<String, Object> own = new LinkedHashMap<>();
+					own.put("fly_speed", floatBits(mc.player.getAbilities().getFlyingSpeed()));
+					own.put("walk_speed", floatBits(mc.player.getAbilities().getWalkingSpeed()));
+					own.put("flying", mc.player.getAbilities().flying);
+					own.put("may_fly", mc.player.getAbilities().mayfly);
+					own.put("camera", mc.getCameraEntity() == null ? -1 : mc.getCameraEntity().getId());
+					own.put("self", mc.player.getId());
+					own.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
+					own.put("grabbed", mc.mouseHandler.isMouseGrabbed());
+					own.put("selected", mc.player.getInventory().getSelectedSlot());
+					state.put("spectator", own);
 				}
 				if (scenario.allPackets) {
 					// The loading and death screens are screens of their own: the tick they close is data.
@@ -618,7 +651,7 @@ public final class Oracle {
 				}
 				savedOptions.putIfAbsent(entry.getKey(), current);
 				instance.set(value);
-				log("option " + entry.getKey() + " = " + value + " (was " + current + ")");
+				log("option " + entry.getKey() + " = " + value + " (was " + current + ", now " + instance.get() + ")");
 			} catch (ReflectiveOperationException | RuntimeException e) {
 				StringBuilder known = new StringBuilder();
 				for (Method m : Options.class.getMethods()) {
@@ -717,6 +750,7 @@ public final class Oracle {
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
+		serverVehicle = null;
 		if (!scenario.cleanup.isEmpty()) {
 			runCommands(mc, scenario.cleanup);
 		}
@@ -882,6 +916,10 @@ public final class Oracle {
 			state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 			state.put("old_fov_modifier", floatField(mc.gameRenderer, "oldFovModifier"));
 		}
+		// Where a player who lies in a bed is, so the shot harness can lie down too.
+		if (p.isSleeping()) {
+			state.put("sleeping_at", List.of(p.getX(), p.getY(), p.getZ()));
+		}
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -910,6 +948,11 @@ public final class Oracle {
 			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
+		for (Entity e : mc.level.entitiesForRendering()) {
+			if (e instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal crystal) {
+				state.put("crystal_time", crystal.time);
+			}
+		}
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
 		}
@@ -1263,13 +1306,13 @@ public final class Oracle {
 			GameType mode = target.adventure ? GameType.ADVENTURE
 					: target.spectator ? GameType.SPECTATOR
 					: target.creative ? GameType.CREATIVE : GameType.SURVIVAL;
-			if (mode != modeNow || abilitiesTouched) {
+			if (mode != modeNow || abilitiesTouched || target.spectatorState) {
 				player.setGameMode(mode);
 				player.getAbilities().setFlyingSpeed(0.05F);
 				player.getAbilities().setWalkingSpeed(0.1F);
 				player.onUpdateAbilities();
 				modeNow = mode;
-				abilitiesTouched = false;
+				abilitiesTouched = target.spectatorState;
 			}
 			player.connection.teleport(target.start.x, target.start.y, target.start.z,
 					target.start.yaw, target.start.pitch);
@@ -1546,10 +1589,47 @@ public final class Oracle {
 					entity.setXRot(0.0F);
 					configureMount(entity, m);
 					player.level().addFreshEntity(entity);
+					seatPassenger(player.level(), entity, m);
 					if (!player.startRiding(entity)) {
 						log("the server refused to seat the player on " + m.name);
 					}
 				});
+			}
+			if (event.serverVehicle != null) {
+				Scenario.Mount m = event.serverVehicle;
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(m.name));
+					Entity entity = type.create(player.level(), EntitySpawnReason.COMMAND);
+					if (entity == null) {
+						throw new IllegalStateException("cannot create server vehicle " + m.name);
+					}
+					entity.setPos(m.x, m.y, m.z);
+					entity.setYRot(m.yaw);
+					entity.setXRot(0.0F);
+					configureMount(entity, m);
+					player.level().addFreshEntity(entity);
+					seatPassenger(player.level(), entity, m);
+					serverVehicle = entity;
+				});
+			}
+			if (Boolean.TRUE.equals(event.serverRide)) {
+				server.execute(() -> {
+					ServerPlayer player = serverPlayer(mc);
+					if (serverVehicle == null || !player.startRiding(serverVehicle)) {
+						log("the server refused to seat the player on its vehicle");
+					}
+				});
+			}
+			if (event.serverVehicleMove != null) {
+				Scenario.Position p = event.serverVehicleMove;
+				server.execute(() -> serverPlayer(mc).connection.send(
+						new net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket(
+								new Vec3(p.x, p.y, p.z), p.yaw, p.pitch)));
+			}
+			if (event.serverPosition != null) {
+				Scenario.Position p = event.serverPosition;
+				server.execute(() -> serverPlayer(mc).connection.teleport(p.x, p.y, p.z, p.yaw, p.pitch));
 			}
 			if (Boolean.TRUE.equals(event.serverDismount)) {
 				server.execute(() -> serverPlayer(mc).stopRiding());
@@ -1931,6 +2011,36 @@ public final class Oracle {
 		return property.getName((T) value);
 	}
 
+	/** A wheel turn as the window reports it (the handler's method is private). */
+	private static void scroll(Minecraft mc, double amount) {
+		try {
+			java.lang.reflect.Method method = mc.mouseHandler.getClass()
+					.getDeclaredMethod("onScroll", long.class, double.class, double.class);
+			method.setAccessible(true);
+			method.invoke(mc.mouseHandler, mc.getWindow().handle(), 0.0, amount);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot turn the wheel", e);
+		}
+	}
+
+	/** A key press as the window reports it (the handler's method is private). */
+	private static void pressKey(Minecraft mc, int key) {
+		try {
+			for (java.lang.reflect.Method method : mc.keyboardHandler.getClass().getDeclaredMethods()) {
+				Class<?>[] types = method.getParameterTypes();
+				if (types.length == 3 && types[0] == long.class && types[1] == int.class && types[2] == KeyEvent.class) {
+					method.setAccessible(true);
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 1, new KeyEvent(key, 0, 0));
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 0, new KeyEvent(key, 0, 0));
+					return;
+				}
+			}
+			throw new IllegalStateException("no key handler found");
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot press a key", e);
+		}
+	}
+
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
 		Options o = mc.options;
@@ -1952,6 +2062,12 @@ public final class Oracle {
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
+		for (int i = 0; input.scroll != null && i < input.scroll.length; i++) {
+			scroll(mc, input.scroll[i]);
+		}
+		if (input.screenshotKey) {
+			pressKey(mc, 291);
+		}
 		if (input.f1) {
 			o.hideGui = !o.hideGui;
 		}
@@ -1963,6 +2079,15 @@ public final class Oracle {
 		}
 		if (input.slot != null) {
 			mc.player.getInventory().setSelectedSlot(input.slot);
+		}
+		for (int key : input.hotbarKeys) {
+			KeyMapping.click(o.keyHotbarSlots[key - 1].getDefaultKey());
+		}
+		if (input.drop) {
+			KeyMapping.click(o.keyDrop.getDefaultKey());
+		}
+		if (input.swap) {
+			KeyMapping.click(o.keySwapOffhand.getDefaultKey());
 		}
 		if (input.click) {
 			KeyMapping.click(o.keyAttack.getDefaultKey());
@@ -1979,7 +2104,12 @@ public final class Oracle {
 		if (input.pitch != null) {
 			pitch = input.pitch;
 		}
-		pinRotation(mc);
+		if (!scenario.freeLook || input.first && (input.yaw != null || input.pitch != null)) {
+			pinRotation(mc);
+		}
+		if (input.turn != null) {
+			mc.player.turn(input.turn[0] / 0.15, input.turn[1] / 0.15);
+		}
 		if (input.velocity != null) {
 			mc.player.setDeltaMovement(input.velocity[0], input.velocity[1], input.velocity[2]);
 		}
@@ -2028,6 +2158,16 @@ public final class Oracle {
 	}
 
 	private static void configureTarget(Entity entity, Scenario.Target t) {
+		if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal crystal) {
+			// The client starts each crystal at a random time: from 0 the frames can be repeated.
+			crystal.time = 0;
+			if (t.showBottom != null) {
+				crystal.setShowBottom(t.showBottom);
+			}
+			if (t.beamTarget != null) {
+				crystal.setBeamTarget(new net.minecraft.core.BlockPos(t.beamTarget[0], t.beamTarget[1], t.beamTarget[2]));
+			}
+		}
 		if (t.floating) {
 			entity.setNoGravity(true);
 		}
@@ -2153,6 +2293,9 @@ public final class Oracle {
 		if (m.saddled && entity instanceof Mob mob) {
 			mob.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(item("minecraft:saddle"), 1));
 		}
+		if (m.harnessed && entity instanceof Mob mob) {
+			mob.setItemSlot(EquipmentSlot.BODY, new ItemStack(item("minecraft:white_harness"), 1));
+		}
 		if (m.tamed) {
 			// Horses moved packages across versions; reach setTamed by name instead.
 			try {
@@ -2163,12 +2306,41 @@ public final class Oracle {
 		}
 	}
 
+	private void seatPassenger(ServerLevel level, Entity vehicle, Scenario.Mount m) {
+		if (m.passenger == null) {
+			return;
+		}
+		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(m.passenger));
+		Entity rider = type.create(level, EntitySpawnReason.COMMAND);
+		rider.setPos(vehicle.getX(), vehicle.getY(), vehicle.getZ());
+		if (rider instanceof Mob mob) {
+			mob.setNoAi(true);
+		}
+		level.addFreshEntity(rider);
+		if (!rider.startRiding(vehicle)) {
+			log("the server refused to seat " + m.passenger);
+		}
+	}
+
 	private void removeMount(Minecraft mc) {
 		if (mounted != null) {
 			mc.player.stopRiding();
 			mc.level.removeEntity(mounted.getId(), Entity.RemovalReason.DISCARDED);
 			mounted = null;
 		}
+	}
+
+	private static String fieldText(Object target, String name) {
+		for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+			try {
+				Field field = type.getDeclaredField(name);
+				field.setAccessible(true);
+				return String.valueOf(field.get(target));
+			} catch (ReflectiveOperationException | RuntimeException ignored) {
+				// Try the superclass.
+			}
+		}
+		return null;
 	}
 
 	private static Map<String, Object> vehicleState(Entity e) {
@@ -2475,6 +2647,9 @@ public final class Oracle {
 			if (scenario.wire) {
 				p.put("wire", packetWire(packet));
 			}
+		} else if (packet instanceof ServerboundSelectBundleItemPacket) {
+			p.put("type", "select_bundle_item");
+			p.put("wire", packetWire(packet));
 		} else if (packet instanceof ServerboundSelectTradePacket) {
 			p.put("type", "select_trade");
 			p.put("wire", packetWire(packet));
@@ -2532,7 +2707,8 @@ public final class Oracle {
 				p.put("wire_error", String.valueOf(e.getMessage()));
 			}
 		} else if (packet.getClass().getSimpleName().equals("ServerboundChangeGameModePacket")
-				|| packet.getClass().getSimpleName().equals("ServerboundChatCommandPacket")) {
+				|| packet.getClass().getSimpleName().equals("ServerboundChatCommandPacket")
+				|| packet.getClass().getSimpleName().equals("ServerboundTeleportToEntityPacket")) {
 			p.put("type", "other");
 			p.put("class", packet.getClass().getSimpleName());
 			p.put("wire", packetWire(packet));
@@ -3234,8 +3410,10 @@ public final class Oracle {
 		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
+		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("eye-heights.json", scenario.dumpEyes ? Capture.eyeHeights() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
@@ -3247,6 +3425,35 @@ public final class Oracle {
 		}
 		log("wrote " + file);
 		writeItems();
+	}
+
+	/** The devices the Device button offers, and the line options.txt gets for each. */
+	private static List<Map<String, Object>> soundDevices() {
+		Minecraft mc = Minecraft.getInstance();
+		List<String> devices = new ArrayList<>();
+		devices.add("");
+		devices.addAll(mc.getSoundManager().getAvailableSoundDevices());
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (String device : devices) {
+			mc.options.soundDevice().set(device);
+			mc.options.save();
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("device", device);
+			try {
+				for (String line : Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(),
+						StandardCharsets.UTF_8)) {
+					if (line.startsWith("soundDevice")) {
+						entry.put("line", line);
+					}
+				}
+			} catch (IOException e) {
+				throw new IllegalStateException("cannot read options.txt", e);
+			}
+			out.add(entry);
+		}
+		mc.options.soundDevice().set("");
+		mc.options.save();
+		return out;
 	}
 
 	private void writeExtra(String name, Object value) {
@@ -3490,6 +3697,33 @@ public final class Oracle {
 		}
 	}
 
+	/** Wheel and buttons through the real mouse handler, as keys() does for the keyboard. */
+	private void mouse(Minecraft mc, Scenario.Ui action) {
+		long handle = windowHandle(mc);
+		if (action.wheel != null || action.wheelX != null) {
+			org.lwjgl.glfw.GLFWScrollCallback previous = org.lwjgl.glfw.GLFW.glfwSetScrollCallback(handle, null);
+			if (previous == null) {
+				throw new IllegalStateException("no scroll callback");
+			}
+			previous.invoke(handle, action.wheelX == null ? 0.0 : action.wheelX,
+					action.wheel == null ? 0.0 : action.wheel);
+			org.lwjgl.glfw.GLFW.glfwSetScrollCallback(handle, previous);
+		}
+		if (!action.buttonsPress.isEmpty() || !action.buttonsLift.isEmpty()) {
+			org.lwjgl.glfw.GLFWMouseButtonCallback previous = org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback(handle, null);
+			if (previous == null) {
+				throw new IllegalStateException("no mouse button callback");
+			}
+			for (int button : action.buttonsPress) {
+				previous.invoke(handle, button, org.lwjgl.glfw.GLFW.GLFW_PRESS, 0);
+			}
+			for (int button : action.buttonsLift) {
+				previous.invoke(handle, button, org.lwjgl.glfw.GLFW.GLFW_RELEASE, 0);
+			}
+			org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback(handle, previous);
+		}
+	}
+
 	/**
 	 * A mouse movement through the real mouse handler: take the GLFW cursor callback, call it, put
 	 * it back. The first call after the mouse is grabbed only sets where the cursor is.
@@ -3560,6 +3794,11 @@ public final class Oracle {
 		}
 		if ("debug".equals(action.open)) {
 			keys(mc, List.of(292), List.of(292));
+			return;
+		}
+		if (action.wheel != null || action.wheelX != null || !action.buttonsPress.isEmpty()
+				|| !action.buttonsLift.isEmpty()) {
+			mouse(mc, action);
 			return;
 		}
 		if (!action.press.isEmpty() || !action.lift.isEmpty()) {
