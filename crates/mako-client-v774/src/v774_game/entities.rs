@@ -2896,6 +2896,35 @@ mod tests {
         assert!(!model_shows_cape("minecraft:player", entity));
     }
 
+    /// Two blocks on the same cells overwrite each other's texture: an item frame in view once
+    /// replaced the armour textures.
+    #[test]
+    fn fixed_cell_blocks_do_not_overlap() {
+        let blocks = [
+            (dropped::item_ring_start(), dropped::ITEM_RING_SLOTS as u16),
+            (armour::armour_start(), armour::ARMOUR_CELLS),
+            (projectile_start(), PROJECTILE_TEXTURES.len() as u16),
+            (glint_slot(), 1),
+            (shadow_slot(), 1),
+            (fire_slot(0), 2),
+            (hanging::hanging_start(), hanging::CELLS),
+            (
+                super::super::banners::banner_start(),
+                super::super::banners::RING_SLOTS as u16,
+            ),
+            (offhand_item_slot(), 1),
+        ];
+        for (i, &(start, len)) in blocks.iter().enumerate() {
+            for &(other, other_len) in &blocks[i + 1..] {
+                assert!(
+                    start + len <= other || other + other_len <= start,
+                    "cells {start}+{len} and {other}+{other_len} overlap"
+                );
+            }
+        }
+        assert!(passive::region_fits());
+    }
+
     #[test]
     fn texture_plan_covers_models_overlays_alex_and_the_ring() {
         let plan = texture_plan();
