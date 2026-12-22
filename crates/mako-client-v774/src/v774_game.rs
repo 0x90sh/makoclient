@@ -3813,6 +3813,7 @@ impl Game {
                         name: name(off.visible),
                         lowered: off.lowered,
                     },
+                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
                     brightness,
@@ -3919,10 +3920,15 @@ impl Game {
                 })
                 .map(|v| v.2);
             self.entities.set_own_ride_yaw(boat_yaw);
-            self.entities.set_own(
-                third_person
-                    .then(|| Self::own_view(&self.local, &self.world, own_uuid, &self.empty_slot)),
-            );
+            self.entities.set_own(third_person.then(|| {
+                Self::own_view(
+                    &self.local,
+                    &self.world,
+                    own_uuid,
+                    &self.empty_slot,
+                    self.options.modern.int(Setting::MainHand) == 0,
+                )
+            }));
             let scene = entities::EntityScene {
                 world: &self.world,
                 camera: &self.view_cam,
@@ -4942,6 +4948,7 @@ impl Game {
         world: &'a World,
         uuid: u128,
         empty: &'a Slot,
+        left_handed: bool,
     ) -> entities::OwnView<'a> {
         let inventory = &world.inventory;
         let slot = |index: usize| inventory.player_slots.get(index).unwrap_or(empty);
@@ -4954,6 +4961,7 @@ impl Game {
             pose: local.physics().pose,
             burning: local.fire_overlay(),
             invisible: local.has_effect("minecraft:invisibility") || local.game_mode() == 3,
+            left_handed,
             equipment: [
                 inventory.held_item(),
                 inventory.offhand_item(),
