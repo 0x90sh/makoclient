@@ -36,6 +36,9 @@ pub fn bar(slot: &Slot, items: &ItemRegistry) -> Option<ItemBar> {
     durability_bar(slot, items)
 }
 
+/// Width: what is left of 13, to the nearest pixel. Colour: red to yellow to
+/// green with what is left. Both equal the real client on 144 damages of a
+/// netherite axe (`1.21.11-shots-bar-steps`, oracle run 51062713268).
 fn durability_bar(slot: &Slot, items: &ItemRegistry) -> Option<ItemBar> {
     if slot
         .removed
@@ -104,6 +107,8 @@ fn weight(contents: &[Slot], items: &ItemRegistry, depth: u8) -> u64 {
         .fold(0, u64::saturating_add)
 }
 
+/// One pixel, and one more for each whole twelfth filled, equal on all 64
+/// counts of stone (oracle run 51062713268).
 fn bundle_bar(weight: u64) -> Option<ItemBar> {
     if weight == 0 {
         return None;
@@ -139,6 +144,8 @@ pub fn cooldown_group<'a>(
         })
 }
 
+/// Rows begun, at half opacity: the one rule of floor, round and ceil that fits
+/// 36 cooldown lengths in one frame (oracle run 51062713268).
 pub fn cooldown_rows(left: f32) -> u8 {
     (left.clamp(0.0, 1.0) * ICON).ceil() as u8
 }
