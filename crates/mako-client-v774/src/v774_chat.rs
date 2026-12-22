@@ -1311,9 +1311,13 @@ impl ChatOverlay {
         }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
+<<<<<<< HEAD
         let before = (input.edit.text(), input.edit.cursor());
         let mut recompute = true;
         let mut reopen = false;
+=======
+        let mut paged = 0;
+>>>>>>> feat/1211-chat-scroll
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
                 input.list = None;
@@ -1341,8 +1345,7 @@ impl ChatOverlay {
             }
             KeyCode::PageUp | KeyCode::PageDown => {
                 let page = self.look.lines_open.saturating_sub(1) as i32;
-                let rows = if code == KeyCode::PageUp { page } else { -page };
-                self.scroll_rows(rows);
+                paged = if code == KeyCode::PageUp { page } else { -page };
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown if input.list.is_some() => {
                 recompute = false;
@@ -1404,6 +1407,7 @@ impl ChatOverlay {
         if reopen {
             self.suggest(true);
         }
+        self.scroll_rows(paged);
         outcome
     }
 
