@@ -369,6 +369,10 @@ pub enum Sprite {
     FurnaceOverlayDisabledHighlighted,
     DialogWarningButton,
     DialogWarningButtonHighlighted,
+    WidgetCheckbox,
+    WidgetCheckboxHighlighted,
+    WidgetCheckboxSelected,
+    WidgetCheckboxSelectedHighlighted,
     StatHeader,
     StatBlockMined,
     StatItemBroken,
@@ -379,7 +383,7 @@ pub enum Sprite {
     ContainerSlot,
 }
 
-const SPRITES: [(&str, u32, u32); 160] = [
+const SPRITES: [(&str, u32, u32); 164] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -568,6 +572,10 @@ const SPRITES: [(&str, u32, u32); 160] = [
     ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
     ("dialog/warning_button", 20, 20),
     ("dialog/warning_button_highlighted", 20, 20),
+    ("widget/checkbox", 17, 17),
+    ("widget/checkbox_highlighted", 17, 17),
+    ("widget/checkbox_selected", 17, 17),
+    ("widget/checkbox_selected_highlighted", 17, 17),
     ("statistics/header", 18, 18),
     ("statistics/block_mined", 18, 18),
     ("statistics/item_broken", 18, 18),

@@ -6184,6 +6184,14 @@ impl Game {
             warning: at(S::DialogWarningButton)
                 .zip(at(S::DialogWarningButtonHighlighted))
                 .map(|(plain, lit)| [plain, lit]),
+            checkbox: (|| {
+                Some([
+                    at(S::WidgetCheckbox)?,
+                    at(S::WidgetCheckboxHighlighted)?,
+                    at(S::WidgetCheckboxSelected)?,
+                    at(S::WidgetCheckboxSelectedHighlighted)?,
+                ])
+            })(),
             stats: (|| {
                 Some([
                     at(S::StatHeader)?,

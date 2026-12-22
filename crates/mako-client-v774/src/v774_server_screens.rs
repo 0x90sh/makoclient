@@ -643,11 +643,9 @@ impl ServerScreens {
         self.links.iter().map(|l| l.label.as_str()).collect()
     }
 
-    /// The Server Links screen is open: the world behind it is blurred like behind the pause menu.
+    /// A dialog or a link prompt is open: the world behind it is blurred like behind the pause menu.
     pub fn wants_blur(&self) -> bool {
-        self.prompt.is_some()
-            || matches!(&self.screen, Some(Screen::Dialog(stack))
-                if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })))
+        self.prompt.is_some() || matches!(self.screen, Some(Screen::Dialog(_)))
     }
 
     pub fn takes_wheel(&self) -> bool {
@@ -1577,7 +1575,7 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     let top = 63.0f32;
     let mut y = top;
     for (i, (lines, width)) in d.body.iter_mut().enumerate() {
-        *lines = wrap(ui, lines, *width);
+        *lines = wrap(ui, lines, *width - 8.0);
         d.body_y[i] = y + 4.0;
         y += lines.len() as f32 * LINE + 4.0 + 14.0;
     }
@@ -1999,28 +1997,33 @@ fn draw_dialog(
                 ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
             }
             (_, InputState::Bool { value, rect, label }) => {
-                ui.rect(
-                    rect.x,
-                    rect.y,
-                    17.0,
-                    17.0,
-                    rgb(if rect.contains(cursor) {
-                        0xffffff
-                    } else {
-                        0x000000
-                    }),
-                    0.0,
-                );
-                ui.rect(rect.x + 1.0, rect.y + 1.0, 15.0, 15.0, rgb(0x2b2b2b), 0.0);
-                if *value {
-                    ui.text(
-                        rect.x + 4.0,
-                        rect.y + 4.0,
-                        "\u{2713}",
-                        TEXT_SIZE,
-                        Weight::Regular,
-                        rgb(WHITE),
+                let hover = rect.contains(cursor);
+                if let Some(src) = crate::v774_options::checkbox_sprite(*value, hover) {
+                    ui.sprite(rect.x, rect.y, 17.0, 17.0, src, rgb(WHITE));
+                } else {
+                    ui.rect(
+                        rect.x,
+                        rect.y,
+                        17.0,
+                        17.0,
+                        rgb(if rect.contains(cursor) {
+                            0xffffff
+                        } else {
+                            0x000000
+                        }),
+                        0.0,
                     );
+                    ui.rect(rect.x + 1.0, rect.y + 1.0, 15.0, 15.0, rgb(0x2b2b2b), 0.0);
+                    if *value {
+                        ui.text(
+                            rect.x + 4.0,
+                            rect.y + 4.0,
+                            "\u{2713}",
+                            TEXT_SIZE,
+                            Weight::Regular,
+                            rgb(WHITE),
+                        );
+                    }
                 }
                 ui.text(
                     rect.x + 17.0 + 4.0,
