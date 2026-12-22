@@ -662,6 +662,8 @@ static PLAYER_PARTS: [MobPart; 9] = [
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
 const CAPE_REST: f32 = 0.1;
+/// How much further down its back a crouching wearer's wings sit, in model pixels.
+const WING_SNEAK_DROP: f32 = 3.0;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
 // A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
@@ -1583,6 +1585,9 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 "right_leg" | "left_leg" => {
                     joint.pivot.y = part.pivot[1] + 0.2;
                     joint.pivot.z = part.pivot[2] + 4.0;
+                }
+                "right_wing" | "left_wing" if matches!(part.anim, PartAnim::Accessory { .. }) => {
+                    joint.pivot.y = part.pivot[1] + WING_SNEAK_DROP;
                 }
                 _ => {}
             }
@@ -2841,15 +2846,14 @@ mod tests {
         mob_model("minecraft:player")
             .unwrap()
             .quads_into(&pose, &mut quads);
-        let corners = || {
-            quads
-                .iter()
-                .filter(|q| q.part == "cloak")
-                .flat_map(|q| q.corners)
-        };
-        let lowest = corners().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        let cloak = quads.iter().filter(|q| q.part == "cloak");
+        let xs: Vec<f32> = cloak
+            .flat_map(|q| q.corners)
+            .map(|c| c.x - pose.position.x)
+            .collect();
+        let middle = xs.iter().sum::<f32>() / xs.len() as f32;
         // Yaw 0 faces +Z, so the left side is +X.
-        assert!(lowest.x - pose.position.x > 0.0, "{lowest}");
+        assert!(middle > 0.05, "{middle}");
     }
 
     #[test]
