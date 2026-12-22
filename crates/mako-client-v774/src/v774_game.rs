@@ -903,6 +903,8 @@ pub struct Game {
     /// The player's time on that frame, ticks.
     spyglass_time: f32,
     screenshot_pending: bool,
+    /// The player list generation the chat has the names of.
+    chat_players: u64,
     mode_before_spectator: i8,
     day: DayClock,
     flat_world: bool,
@@ -1218,6 +1220,7 @@ impl Game {
             spyglass_size: SPYGLASS_OPENING,
             spyglass_time: 0.0,
             screenshot_pending: false,
+            chat_players: 0,
             mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
             flat_world: false,
@@ -3398,6 +3401,9 @@ impl Game {
             PlayEvent::TitleTimes(p) => self.titles.set_times(&p),
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
+            PlayEvent::Commands(commands) => {
+                self.chat.set_commands(commands.nodes, commands.root);
+            }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
@@ -4591,6 +4597,22 @@ impl Game {
         }
     }
 
+    /// Keeps the chat's player names current and sends what its input line asks the server.
+    fn serve_chat_suggestions(&mut self) {
+        let generation = self.world.players.generation();
+        if self.chat_players != generation {
+            self.chat_players = generation;
+            let names = self.world.players.names().map(str::to_string).collect();
+            self.chat.set_players(names);
+        }
+        if let Some(send) = self.chat.take_request()
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
+        }
+    }
+
     /// The chunk at `at` is in and the 16 block section around it has no blocks.
     fn in_loaded_air(&self, at: [f64; 3]) -> bool {
         let [x, y, z] = at.map(|v| v.floor() as i32);
@@ -4744,6 +4766,7 @@ impl Game {
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
         self.update_loading(now);
+        self.serve_chat_suggestions();
         if self.freecam {
             let speed = if self.controls.fast() {
                 FLY_SPEED * FAST_FLY_FACTOR

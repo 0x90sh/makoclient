@@ -423,6 +423,10 @@ impl PlayerList {
         Self::default()
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.players.values().map(|info| info.name.as_str())
+    }
+
     /// Changes with every add, update or remove, so the tab list can keep its
     /// layout until the list really changes.
     pub fn generation(&self) -> u64 {
