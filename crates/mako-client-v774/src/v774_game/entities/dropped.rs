@@ -287,6 +287,8 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        // A glint drawn next must not cover the item before this one.
+        self.quads.clear();
         let Some(Some(sprite)) = self.baked.get(name) else {
             return;
         };
@@ -506,12 +508,12 @@ impl DroppedItems {
             age,
             brightness,
         } = *look;
+        self.quads.clear();
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
         };
         let phase = phase_of(uuid);
-        self.quads.clear();
         let n = copies(count);
         let shifts = copy_offsets(n);
         for shift in shifts.iter().take(n) {
@@ -776,5 +778,18 @@ mod tests {
         assert_eq!(mesh.quad_count(), 1);
         items.draw("minecraft:stone", &look(40), &mut mesh);
         assert_eq!(mesh.quad_count(), 1 + 4);
+    }
+
+    #[test]
+    fn the_glint_is_not_drawn_over_an_earlier_item_when_nothing_was_drawn() {
+        let mut items = DroppedItems::default();
+        let mut mesh = EntityMeshV774::default();
+        items.frame = 1;
+        items.ensure("minecraft:stone", &mut |_| Some(sprite(true)));
+        items.draw_display_item("minecraft:stone", 7, Mat4::IDENTITY, 1.0, &mut mesh);
+        items.draw_display_item("minecraft:apple", 7, Mat4::IDENTITY, 1.0, &mut mesh);
+        let before = mesh.quad_count();
+        items.draw_glint(0.0, &mut mesh);
+        assert_eq!(mesh.quad_count(), before);
     }
 }
