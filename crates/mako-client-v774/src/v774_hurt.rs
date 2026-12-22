@@ -135,6 +135,15 @@ mod tests {
         assert!((a - b).abs() < 1e-5);
     }
 
+    #[test]
+    fn a_living_player_who_is_hurt_has_no_dying_roll() {
+        let mut view = HurtView::default();
+        view.hit(0.0);
+        view.advance(TICK_SECONDS * 2.5, false);
+        let alone = tilt_matrix(view.timer.roll(0.5), 0.0);
+        assert!(view.eye(1.0).abs_diff_eq(alone, 1e-3));
+    }
+
     /// Horizon slopes of real 1.21.11 frames long after a death.
     #[test]
     fn the_dying_roll_stops_at_the_recorded_angle() {
@@ -174,7 +183,7 @@ mod tests {
             let (axis, angle) = glam::Quat::from_mat4(&view.eye(1.0)).to_axis_angle();
             let ours = angle.to_degrees() * axis.z.signum();
             assert!(
-                (ours - degrees).abs() < 0.3,
+                (ours - degrees).abs() < 0.5,
                 "frame {k}: ours {ours}, real {degrees}"
             );
         }

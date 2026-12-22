@@ -5221,14 +5221,14 @@ mod tests {
         }
         // Standing still, one reminder every 20 ticks; die 8 ticks before one is due.
         while tick(&mut local) == 0 {}
-        for _ in 0..20 - 8 {
+        // The tick the damage arrives on is already a dead one.
+        for _ in 0..20 - 8 - 1 {
             assert_eq!(tick(&mut local), 0);
         }
         dead(&mut local);
         let ours: Vec<i64> = (0..respawn - death)
             .filter(|_| tick(&mut local) > 0)
             .collect();
-        // Our first dead tick is tick 0 after the death, as the tick the damage arrived on is.
         assert_eq!(ours, recorded);
 
         local.apply_health(&SetHealth {
