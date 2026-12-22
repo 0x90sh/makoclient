@@ -1,6 +1,7 @@
-//! Show Subtitles: the words of the sounds heard, at the bottom right. Sizes, fade and arrows
-//! were measured on the real 1.21.11 client (`mako-difftest/scenarios/1.21.11-shots-subtitles*`).
+//! Show Subtitles: the words of the sounds heard, at the bottom right. Recorded on the real
+//! 1.21.11 client by `mako-difftest/scenarios/1.21.11-shots-subtitles*`.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -13,15 +14,17 @@ use crate::v774_sounds::Heard;
 
 /// How long a line stays at a Notification Time of 1.
 const LIFE: Duration = Duration::from_secs(3);
-/// The grey of a new line and how much of it is lost by the end of its life.
+/// The grey of a new line and how much of it is lost by the end of its life: a straight fall
+/// to 75, the same at Notification Times 0.5, 1 and 2 (`-refit` 30 to 32).
 const NEW_GREY: f32 = 255.0;
 const FADE: f32 = 180.0;
 /// How far above the bottom of the screen the lowest line's middle is, and between lines.
 const BOTTOM: f32 = 35.0;
 const PITCH: f32 = 10.0;
-/// The opacity of the box behind a line.
-const BOX_ALPHA: f32 = 0.8;
-/// A sound within this cosine of straight ahead has no arrow.
+/// The opacity of the box behind a line while Background For Chat Only is on.
+pub const BOX_ALPHA: f32 = 0.8;
+/// A sound within this cosine of the middle of the view, pitch counted, has no arrow:
+/// `-refit` 40 to 44 put the edge between 59.8 and 60.3 degrees.
 const AHEAD: f32 = 0.5;
 const ON_THE_MIDDLE: f32 = 1e-3;
 
@@ -34,6 +37,9 @@ struct Spot {
 #[derive(Debug)]
 struct Line {
     key: String,
+    /// How close the player has to be, from the first time the words were heard.
+    range: f32,
+    /// Empty once the words have run out; the line keeps its place for the next time.
     spots: Vec<Spot>,
 }
 
@@ -61,7 +67,39 @@ fn arrow(eye: DVec3, forward: Vec3, at: DVec3) -> Option<Arrow> {
     })
 }
 
-/// The lines on screen, in the order they first appeared.
+/// One line ready to be drawn.
+#[derive(Debug)]
+struct Row {
+    words: String,
+    arrow: Option<Arrow>,
+    grey: u32,
+}
+
+/// The lines of one frame, laid out before it is known where among the screens they go.
+#[derive(Debug)]
+pub struct Overlay {
+    rows: Vec<Row>,
+    box_alpha: f32,
+}
+
+thread_local! {
+    static UNDER_WINDOW: RefCell<Option<Overlay>> = const { RefCell::new(None) };
+}
+
+/// Holds the lines back for a screen with a window (containers, books, signs): they lie over
+/// its darkened world and under the window itself (`-lines` 71 and 77).
+pub fn set_under_window(overlay: Option<Overlay>) {
+    UNDER_WINDOW.with(|held| *held.borrow_mut() = overlay);
+}
+
+/// Draws the lines held by [`set_under_window`], right after the world has been darkened.
+pub fn draw_under_window(ui: &mut Ui) {
+    if let Some(overlay) = UNDER_WINDOW.with(|held| held.borrow_mut().take()) {
+        overlay.draw(ui);
+    }
+}
+
+/// The lines heard, in the order their words first appeared.
 #[derive(Debug, Default)]
 pub struct Captions {
     lines: Vec<Line>,
@@ -87,52 +125,67 @@ impl Captions {
                 }
                 None => self.lines.push(Line {
                     key: sound.key,
+                    range: sound.range,
                     spots: vec![spot],
                 }),
             }
         }
         let life = LIFE.mul_f32(time.clamp(0.5, 10.0));
-        self.lines.retain_mut(|line| {
+        for line in &mut self.lines {
             line.spots
                 .retain(|spot| now.saturating_duration_since(spot.born) <= life);
-            !line.spots.is_empty()
-        });
+        }
     }
 
-    pub fn draw(
+    /// Each line with the nearest place its sound still comes from, if that place is in range.
+    fn shown(&self, eye: DVec3) -> impl Iterator<Item = (&Line, &Spot)> {
+        self.lines.iter().filter_map(move |line| {
+            let spot = line.spots.iter().min_by(|a, b| {
+                a.at.distance_squared(eye)
+                    .total_cmp(&b.at.distance_squared(eye))
+            })?;
+            (spot.at.distance(eye) < f64::from(line.range)).then_some((line, spot))
+        })
+    }
+
+    pub fn lay_out(
         &self,
-        ui: &mut Ui,
         language: &HashMap<String, String>,
         (eye, forward): (DVec3, Vec3),
         now: Instant,
         time: f32,
-    ) {
+        box_alpha: f32,
+    ) -> Overlay {
         let life = LIFE.mul_f32(time.clamp(0.5, 10.0)).as_secs_f32();
+        let rows = self
+            .shown(eye)
+            .map(|(line, spot)| {
+                let age = now.saturating_duration_since(spot.born).as_secs_f32();
+                Row {
+                    words: language.get(&line.key).unwrap_or(&line.key).clone(),
+                    arrow: arrow(eye, forward, spot.at),
+                    grey: (NEW_GREY - FADE * (age / life).clamp(0.0, 1.0)).floor() as u32,
+                }
+            })
+            .collect();
+        Overlay { rows, box_alpha }
+    }
+}
+
+impl Overlay {
+    pub fn draw(&self, ui: &mut Ui) {
+        if self.rows.is_empty() {
+            return;
+        }
         let style = TextStyle {
             shadow: true,
             ..TextStyle::default()
         };
-        // Each line with the place it points to: the nearest its sound still comes from.
-        let shown: Vec<(&str, &Spot)> = self
-            .lines
-            .iter()
-            .filter_map(|line| {
-                let spot = line.spots.iter().min_by(|a, b| {
-                    a.at.distance_squared(eye)
-                        .total_cmp(&b.at.distance_squared(eye))
-                })?;
-                let words = language.get(&line.key).map_or(line.key.as_str(), |w| w);
-                Some((words, spot))
-            })
-            .collect();
-        if shown.is_empty() {
-            return;
-        }
         let width = |ui: &mut Ui, text: &str| ui.mc_text_width(text, TEXT_SIZE, style);
-        let longest = shown
-            .iter()
-            .map(|(words, _)| width(ui, words))
-            .fold(0.0, f32::max);
+        let mut longest = 0.0f32;
+        for row in &self.rows {
+            longest = longest.max(width(ui, &row.words));
+        }
         let around: f32 = ["<", " ", ">", " "]
             .iter()
             .map(|mark| width(ui, mark))
@@ -140,30 +193,28 @@ impl Captions {
         let half = ((longest + around) / 2.0).floor();
         let (screen_w, screen_h) = ui.size();
         let centre = screen_w - half - 2.0;
-        for (row, (words, spot)) in shown.iter().enumerate() {
-            let middle = screen_h - BOTTOM - row as f32 * PITCH;
+        for (index, row) in self.rows.iter().enumerate() {
+            let middle = screen_h - BOTTOM - index as f32 * PITCH;
             ui.rect(
                 centre - half - 1.0,
                 middle - 5.0,
                 half * 2.0 + 2.0,
                 PITCH,
-                rgba(0x000000, BOX_ALPHA),
+                rgba(0x000000, self.box_alpha),
                 0.0,
             );
-            let age = now.saturating_duration_since(spot.born).as_secs_f32();
-            let grey = (NEW_GREY - FADE * (age / life).clamp(0.0, 1.0)).floor() as u32;
-            let color = rgba(grey * 0x0001_0101, 1.0);
+            let color = rgba(row.grey * 0x0001_0101, 1.0);
             let top = middle - 4.0;
-            let text = width(ui, words);
+            let text = width(ui, &row.words);
             ui.mc_text(
                 centre - (text / 2.0).floor(),
                 top,
-                words,
+                &row.words,
                 TEXT_SIZE,
                 color,
                 style,
             );
-            match arrow(eye, forward, spot.at) {
+            match row.arrow {
                 Some(Arrow::Left) => {
                     ui.mc_text(centre - half, top, "<", TEXT_SIZE, color, style);
                 }
@@ -185,6 +236,7 @@ mod tests {
         Heard {
             key: key.to_string(),
             at: [x, 0.0, z],
+            range: 16.0,
         }
     }
 
@@ -202,18 +254,39 @@ mod tests {
     }
 
     #[test]
-    fn a_line_keeps_its_place_and_runs_out() {
+    fn a_line_keeps_its_place_after_it_ran_out() {
         let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
         let mut captions = Captions::default();
         captions.update(vec![heard("a", 1.0, 1.0), heard("b", 1.0, 1.0)], start, 1.0);
-        let later = start + Duration::from_secs(2);
-        captions.update(vec![heard("a", 1.0, 1.0)], later, 1.0);
-        let keys: Vec<&str> = captions.lines.iter().map(|l| l.key.as_str()).collect();
-        assert_eq!(keys, ["a", "b"]);
-        assert_eq!(captions.lines[0].spots.len(), 1);
-        captions.update(Vec::new(), start + Duration::from_secs(4), 1.0);
-        assert_eq!(captions.lines.len(), 1);
-        captions.update(Vec::new(), start + Duration::from_secs(9), 1.0);
-        assert!(captions.lines.is_empty());
+        captions.update(vec![heard("b", 1.0, 1.0)], at(2), 1.0);
+        let keys = |captions: &Captions| -> Vec<String> {
+            captions
+                .shown(DVec3::ZERO)
+                .map(|(line, _)| line.key.clone())
+                .collect()
+        };
+        assert_eq!(keys(&captions), ["a", "b"]);
+        captions.update(Vec::new(), at(4), 1.0);
+        assert_eq!(keys(&captions), ["b"]);
+        captions.update(vec![heard("a", 1.0, 1.0)], at(4), 1.0);
+        assert_eq!(keys(&captions), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_line_out_of_the_first_range_is_hidden_not_dropped() {
+        let now = Instant::now();
+        let mut captions = Captions::default();
+        captions.update(vec![heard("a", 0.0, 10.0)], now, 1.0);
+        let louder = Heard {
+            range: 48.0,
+            ..heard("a", 0.0, 30.0)
+        };
+        captions.update(vec![louder], now, 1.0);
+        let count = |z: f64| captions.shown(DVec3::new(0.0, 0.0, z)).count();
+        assert_eq!(count(0.0), 1);
+        // Exactly the range is already too far.
+        assert_eq!(count(-6.0), 0);
+        assert_eq!(count(0.0), 1);
     }
 }

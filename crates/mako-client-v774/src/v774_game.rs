@@ -5607,6 +5607,34 @@ impl Game {
             if let Some(creative) = &self.creative {
                 self.creative_memory = creative.memory();
             }
+            let heard = self.sounds.take_heard();
+            // The lines of this frame, and whether a window will take them.
+            let windowed = self.inventory_open || self.server_screens.dims_world();
+            let mut subtitles = None;
+            if self.options.modern.on(Setting::ShowSubtitles) {
+                let time = self.options.modern.get(Setting::NotificationTime);
+                // The harness's tick clock where a shot runs on it, like the toasts.
+                self.captions.update(heard, toast_now, time);
+                // F1 hides them with the HUD, but not in a window.
+                if windowed || !self.hud_hidden {
+                    let box_alpha = if self.options.modern.on(Setting::BackgroundForChatOnly) {
+                        crate::v774_captions::BOX_ALPHA
+                    } else {
+                        self.options.modern.get(Setting::TextBackgroundOpacity)
+                    };
+                    let view = (self.view_cam.eye(), self.view_cam.forward());
+                    subtitles = Some(self.captions.lay_out(
+                        self.chat.lang(),
+                        view,
+                        toast_now,
+                        time,
+                        box_alpha,
+                    ));
+                }
+            } else {
+                self.captions.clear();
+            }
+            crate::v774_captions::set_under_window(if windowed { subtitles.take() } else { None });
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
@@ -5844,18 +5872,8 @@ impl Game {
             if !self.hud_hidden {
                 self.titles.draw(ui);
             }
-            let heard = self.sounds.take_heard();
-            if self.options.modern.on(Setting::ShowSubtitles) {
-                let time = self.options.modern.get(Setting::NotificationTime);
-                // The harness's tick clock where a shot runs on it, like the toasts.
-                self.captions.update(heard, toast_now, time);
-                if !self.hud_hidden {
-                    let view = (self.view_cam.eye(), self.view_cam.forward());
-                    self.captions
-                        .draw(ui, self.chat.lang(), view, toast_now, time);
-                }
-            } else {
-                self.captions.clear();
+            if let Some(subtitles) = subtitles {
+                subtitles.draw(ui);
             }
             if !self.hud_hidden || self.chat.is_open() {
                 self.chat.draw(ui, now, chat_cursor);

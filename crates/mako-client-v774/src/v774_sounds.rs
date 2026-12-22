@@ -40,7 +40,6 @@ pub struct Sounds {
     ui: f32,
     /// The sounds with words heard since the captions last took them.
     heard: Mutex<Vec<Heard>>,
-    ears: Mutex<[f64; 3]>,
 }
 
 /// A sound Show Subtitles has words for: their language key and where it was.
@@ -48,6 +47,8 @@ pub struct Sounds {
 pub struct Heard {
     pub key: String,
     pub at: [f64; 3],
+    /// How close the player has to be for the line to show.
+    pub range: f32,
 }
 
 /// Heard sounds kept while nothing takes them.
@@ -89,7 +90,6 @@ impl Sounds {
             voice: 1.0,
             ui: 1.0,
             heard: Mutex::default(),
-            ears: Mutex::default(),
         }
     }
 
@@ -140,9 +140,6 @@ impl Sounds {
     }
 
     pub fn set_listener(&self, position: DVec3, yaw_degrees: f32) {
-        if let Ok(mut ears) = self.ears.lock() {
-            *ears = position.to_array();
-        }
         self.audio.set_listener(Listener {
             x: position.x,
             y: position.y,
@@ -164,7 +161,7 @@ impl Sounds {
         self.audio.play_request(request);
     }
 
-    /// Notes the words of a sound that is loud enough to reach the player.
+    /// Notes the words of a sound, whatever the volume sliders say.
     fn hear(&self, request: &PlayRequest) {
         let Some(at) = request.at else {
             return;
@@ -172,25 +169,16 @@ impl Sounds {
         let Some(caption) = self.audio.caption(&request.event) else {
             return;
         };
-        let category = request.category.unwrap_or(caption.category);
-        if self.volumes.get(Category::Master) <= 0.0 || self.volumes.get(category) <= 0.0 {
-            return;
-        }
-        let reach = request
+        let range = request
             .range
             .unwrap_or(caption.attenuation * request.volume.max(1.0));
-        let Ok(ears) = self.ears.lock() else {
-            return;
-        };
-        if DVec3::from_array(at).distance(DVec3::from_array(*ears)) > f64::from(reach) {
-            return;
-        }
         if let Ok(mut heard) = self.heard.lock()
             && heard.len() < MAX_HEARD
         {
             heard.push(Heard {
                 key: caption.key.clone(),
                 at,
+                range,
             });
         }
     }

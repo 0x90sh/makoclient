@@ -3271,6 +3271,7 @@ pub fn draw_dim(ui: &mut Ui) {
         (rgba(0x101010, 0.753), rgba(0x101010, 0.816)),
         0.0,
     );
+    crate::v774_captions::draw_under_window(ui);
 }
 
 fn draw_background(
