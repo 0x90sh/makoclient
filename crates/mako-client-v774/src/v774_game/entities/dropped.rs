@@ -659,9 +659,9 @@ mod tests {
 
     #[test]
     fn a_shield_hangs_as_high_in_the_left_hand_as_in_the_right() {
-        let display = |translation| ItemDisplay {
+        let display = |pixels: [f32; 3]| ItemDisplay {
             rotation: [0.0, 90.0, 0.0],
-            translation,
+            translation: pixels.map(|v| v / 16.0),
             scale: [1.0; 3],
         };
         // The entries of the game's `item/shield` model.
