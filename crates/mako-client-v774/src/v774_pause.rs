@@ -614,8 +614,7 @@ impl Pause {
                     }
                     Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
                     Widget::Bugs => PauseAction::OpenUrl(BUGS_URL),
-                    // Opening a game to the LAN needs the integrated server to publish itself;
-                    // the button is drawn like the real menu and does nothing yet.
+                    // Both are drawn greyed out: there is no LAN publishing or reporting yet.
                     Widget::OpenToLan | Widget::PlayerReporting => PauseAction::None,
                 }
             }
@@ -707,7 +706,8 @@ impl Pause {
                     .tr("menu.returnToMenu", "Save and Quit to Title"),
                 Widget::Quit => self.options.tr("menu.disconnect", "Disconnect"),
             };
-            draw_button(ui, rect, label, true, hover, TEXT);
+            let works = !matches!(widget, Widget::OpenToLan | Widget::PlayerReporting);
+            draw_button(ui, rect, label, works, works && hover, TEXT);
         }
     }
 }

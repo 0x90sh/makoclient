@@ -231,6 +231,8 @@ pub struct Player {
     /// The velocity the last move used (after this tick's acceleration, before friction and
     /// gravity): what the splash and swim sounds measure.
     pub move_velocity: [f64; 3],
+    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads.
+    pub start_motion: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
     eyes_seen: bool,
@@ -311,6 +313,7 @@ impl Player {
             spin_ticks: 0,
             in_water: false,
             move_velocity: [0.0; 3],
+            start_motion: [0.0; 3],
             eyes_in_water: false,
             eyes_seen: false,
             in_lava: false,
@@ -643,6 +646,7 @@ impl Player {
             LAVA_PUSH
         };
         self.push_by_fluid(world, true, lava_push);
+        self.start_motion = self.velocity;
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
             self.fall_distance *= 0.5;
