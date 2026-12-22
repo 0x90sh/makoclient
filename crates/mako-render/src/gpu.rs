@@ -2327,6 +2327,7 @@ impl Renderer {
             }
             self.outline.draw(&mut pass);
             timer.mark(&mut pass, Section::BlockEntities);
+            self.entities_v774_renderer.draw_water_masks(&mut pass);
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
             self.weather_renderer.draw(&mut pass);

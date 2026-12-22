@@ -33,4 +33,6 @@ pub use projectiles::{
     PROJECTILE_TEX_SIZE, arrow_quads, flight_rotation, held_trident_quads, shake_tilt,
     trident_quads,
 };
-pub use vehicles::{VEHICLE_MODELS, VehiclePose, is_vehicle, pose_vehicle, vehicle_model};
+pub use vehicles::{
+    VEHICLE_MODELS, VehiclePose, hull_opening, is_vehicle, pose_vehicle, vehicle_model,
+};
