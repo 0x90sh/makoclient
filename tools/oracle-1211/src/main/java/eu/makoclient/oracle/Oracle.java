@@ -431,6 +431,9 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
+				if (scenario.shotAfterFrame) {
+					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+				}
 				List<Map<String, Object>> played = Capture.drainSounds();
 				if (!played.isEmpty()) {
 					state.put("sounds", played);
@@ -802,6 +805,8 @@ public final class Oracle {
 		state.put("bob", floatField(p, "bob"));
 		if (scenario != null && scenario.shotAfterFrame) {
 			putFrameView(mc, state);
+			state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+			state.put("old_fov_modifier", floatField(mc.gameRenderer, "oldFovModifier"));
 		}
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
