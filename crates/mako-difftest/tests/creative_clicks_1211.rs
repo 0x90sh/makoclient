@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_client_v774::v774_creative::{Creative, DROP_SLOT, SlotKey, Writes};
+use mako_client_v774::v774_edit::Mods;
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::slot::clientbound::{ContainerSetSlot, SetCursorItem};
@@ -204,7 +205,7 @@ impl Player<'_> {
         }
         if let Some(text) = ui["text"].as_str() {
             for ch in text.chars() {
-                screen.key(KeyCode::KeyA, Some(&ch.to_string()));
+                screen.key(KeyCode::KeyA, Some(&ch.to_string()), Mods::default());
             }
             return Ok(out);
         }

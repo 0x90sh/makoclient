@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use mako_protocol::v774::slot::{
     DataComponent, EitherHolder, PotionContents, RegistryHolder, Slot, SuspiciousStewEffect,
 };
-use mako_render::{Ui, Weight, rgb, rgba};
+use mako_render::{Ui, rgb, rgba};
 use mako_world_v774::inventory::same_kind;
 use mako_world_v774::menu_click::{
     Layout, MODE_CLONE, MODE_PICKUP, MODE_PICKUP_ALL, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP,
@@ -19,6 +19,9 @@ use mako_world_v774::menu_click::{
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT};
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, max_stack_size};
 use winit::keyboard::KeyCode;
+
+use crate::v774_containers::label;
+use crate::v774_edit::{Field, Mods};
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_hud::{MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
@@ -42,8 +45,8 @@ const SEARCH_X: f32 = 82.0;
 const SEARCH_Y: f32 = 6.0;
 const SEARCH_WIDTH: f32 = 80.0;
 const SEARCH_HEIGHT: f32 = 9.0;
-const SEARCH_MAX_CHARS: usize = 32;
-const TEXT_SIZE: f32 = 8.0;
+const SEARCH_MAX_CHARS: usize = 50;
+const SEARCH_FIELD: u32 = 0x8b8b8b;
 const BUTTON_LEFT: i8 = 0;
 const BUTTON_RIGHT: i8 = 1;
 const BUTTON_MIDDLE: i8 = 2;
@@ -161,7 +164,7 @@ pub struct Creative {
     /// The selected category, or `None` on the search tab.
     tab: Option<usize>,
     shown: Vec<usize>,
-    query: String,
+    query: Field,
     typing: bool,
     scroll: usize,
     dragging: bool,
@@ -369,7 +372,7 @@ impl Creative {
             bookshelf_icon,
             tab,
             shown,
-            query: String::new(),
+            query: Field::new(SEARCH_MAX_CHARS),
             typing: false,
             scroll: 0,
             dragging: false,
@@ -474,7 +477,7 @@ impl Creative {
         self.shown = match self.tab {
             Some(tab) => self.tabs[tab].items.clone(),
             None => {
-                let query = self.query.trim().to_lowercase();
+                let query = self.query.text().trim().to_lowercase();
                 Self::search_all(&self.search_list, self.blank_entry)
                     .into_iter()
                     .filter(|&index| self.entries[index].search.contains(&query))
@@ -572,28 +575,14 @@ impl Creative {
         ids
     }
 
-    pub fn key(&mut self, code: KeyCode, text: Option<&str>) {
-        match code {
-            KeyCode::Backspace => {
-                self.query.pop();
-            }
-            KeyCode::Enter | KeyCode::NumpadEnter => {
-                self.typing = false;
-                return;
-            }
-            _ => {
-                for ch in text
-                    .unwrap_or_default()
-                    .chars()
-                    .filter(|ch| !ch.is_control())
-                {
-                    if self.query.chars().count() < SEARCH_MAX_CHARS {
-                        self.query.push(ch);
-                    }
-                }
-            }
+    pub fn key(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) {
+        if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) {
+            self.typing = false;
+            return;
         }
-        self.refilter();
+        if self.query.key(code, text, mods) {
+            self.refilter();
+        }
     }
 
     fn hit(&self, point: (f32, f32), size: (f32, f32)) -> Hit {
@@ -1627,28 +1616,12 @@ impl Creative {
             let border = if self.typing { 0xffffff } else { 0x555555 };
             ui.stroke(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0, 1.0);
         }
-        let middle = ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
-        let top = y + SEARCH_HEIGHT / 2.0 - middle;
-        if self.query.is_empty() && !self.typing {
-            ui.text(
-                x + 3.0,
-                top,
-                "Search",
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(0x777777),
-            );
+        if self.query.text().is_empty() && !self.typing {
+            label(ui, x, y, "Search", 0x777777, false);
             return;
         }
-        let caret = if self.typing { "_" } else { "" };
-        ui.text(
-            x + 3.0,
-            top,
-            &format!("{}{caret}", self.query),
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(0xffffff),
-        );
+        let at = (x, y, SEARCH_WIDTH);
+        self.query.draw(ui, at, 0xffffff, SEARCH_FIELD, self.typing);
     }
 
     fn draw_bar(&self, ui: &mut Ui, ox: f32, oy: f32, textures: &ContainerTextures) {
@@ -1877,16 +1850,16 @@ mod tests {
             &items,
         );
         assert!(creative.typing());
-        creative.key(KeyCode::Digit4, Some("4"));
-        creative.key(KeyCode::Digit2, Some("2"));
+        creative.key(KeyCode::Digit4, Some("4"), Mods::default());
+        creative.key(KeyCode::Digit2, Some("2"), Mods::default());
         assert_eq!(creative.shown, vec![41]);
-        creative.key(KeyCode::Backspace, None);
+        creative.key(KeyCode::Backspace, None, Mods::default());
         assert_eq!(
             creative.shown.len(),
             19,
             "items 040 to 049 plus 004, 014 ... match '4'"
         );
-        creative.key(KeyCode::Enter, None);
+        creative.key(KeyCode::Enter, None, Mods::default());
         assert!(!creative.typing());
         click(
             &mut creative,

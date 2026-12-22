@@ -29,6 +29,8 @@ use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
+use crate::v774_edit::{Field, Mods};
+
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 
@@ -37,7 +39,7 @@ const SPRITE_BOTTOM: u32 = 1792;
 const ATLAS_WIDTH: u32 = 1024;
 
 const CELL: f32 = 16.0;
-const TEXT_SIZE: f32 = 10.0;
+pub const TEXT_SIZE: f32 = 10.0;
 const TEXT: u32 = 0x404040;
 const WHITE: u32 = 0xffffff;
 const COUNT_RIGHT: f32 = 17.0;
@@ -49,6 +51,8 @@ const OUTSIDE: i16 = -999;
 const OFFHAND_BUTTON: i8 = 40;
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(250);
 const MAX_NAME_CHARS: usize = 50;
+const NAME_WIDTH: f32 = 103.0;
+const ANVIL_FIELD: u32 = 0xa09172;
 const MAX_ANVIL_COST: i32 = 40;
 const INVENTORY_LABEL_FROM_BOTTOM: f32 = 94.0;
 const STONECUTTER_COLUMNS: usize = 4;
@@ -1232,8 +1236,7 @@ pub struct ContainerScreen {
     payment_icons: [SlotIcon; BEACON_PAYMENT.len()],
     mouse: (f32, f32),
     size: (f32, f32),
-    started: Instant,
-    name: String,
+    name: Field,
     default_name: String,
     name_focused: bool,
     anvil_input: Option<Slot>,
@@ -1371,8 +1374,7 @@ impl ContainerScreen {
             payment_icons: [SlotIcon::EMPTY; BEACON_PAYMENT.len()],
             mouse: (0.0, 0.0),
             size: (0.0, 0.0),
-            started: Instant::now(),
-            name: String::new(),
+            name: Field::new(MAX_NAME_CHARS),
             default_name: String::new(),
             name_focused: false,
             anvil_input: None,
@@ -1639,8 +1641,9 @@ impl ContainerScreen {
                     return None;
                 }
                 self.default_name = item_label(first.item_id, lookups, items, language);
-                self.name =
+                let name =
                     custom_name(&first, language).unwrap_or_else(|| self.default_name.clone());
+                self.name.set(&name);
                 self.name_focused = true;
                 Some(self.rename())
             }
@@ -1686,10 +1689,10 @@ impl ContainerScreen {
                 .iter()
                 .any(|c| matches!(c, DataComponent::CustomName(_)))
         });
-        let name = if !renamed && self.name == self.default_name {
+        let name = if !renamed && self.name.text() == self.default_name {
             String::new()
         } else {
-            self.name.clone()
+            self.name.text().to_owned()
         };
         ContainerPacket::Rename(NameItem { name })
     }
@@ -2232,12 +2235,9 @@ impl ContainerScreen {
                 };
                 sprite(ui, field, 59.0, 20.0);
                 if editable {
-                    label(ui, left + 62.0, top + 24.0, &self.name, 0xe0e0e0, true);
-                    let blink = (self.started.elapsed().as_millis() / 300).is_multiple_of(2);
-                    if self.name_focused && blink {
-                        let x = ui.text_width(&self.name, TEXT_SIZE, Weight::Regular);
-                        label(ui, left + 62.0 + x, top + 24.0, "_", 0xe0e0e0, true);
-                    }
+                    let at = (left + 62.0, top + 24.0, NAME_WIDTH);
+                    self.name
+                        .draw(ui, at, 0xffffff, ANVIL_FIELD, self.name_focused);
                 }
                 if (has(0) || has(1)) && !has(2) {
                     sprite(ui, Sprite::AnvilError, 99.0, 45.0);
@@ -3001,34 +3001,20 @@ impl ContainerScreen {
         items: &ItemRegistry,
         code: KeyCode,
         text: Option<&str>,
-        ctrl: bool,
+        mods: Mods,
     ) -> Option<Vec<ContainerPacket>> {
         if self.typing() {
-            let before = self.name.len();
-            match code {
-                KeyCode::Backspace => {
-                    self.name.pop();
-                }
-                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab => {
-                    self.name_focused = false;
-                    return Some(Vec::new());
-                }
-                _ => {
-                    for ch in text.unwrap_or("").chars().filter(|c| !c.is_control()) {
-                        if self.name.chars().count() >= MAX_NAME_CHARS {
-                            break;
-                        }
-                        self.name.push(ch);
-                    }
-                }
+            if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab) {
+                self.name_focused = false;
+                return Some(Vec::new());
             }
-            if self.name.len() == before && code != KeyCode::Backspace {
+            if !self.name.key(code, text, mods) {
                 return Some(Vec::new());
             }
             return Some(vec![self.rename()]);
         }
         let slot = self.hovered()?;
-        self.menu_key(inventory, items, slot, code, ctrl)
+        self.menu_key(inventory, items, slot, code, mods.ctrl)
             .map(|click| vec![ContainerPacket::Click(click)])
     }
 }
@@ -3618,18 +3604,25 @@ fn draw_enchant_book(ui: &mut Ui, textures: &ContainerTextures, left: f32, top: 
 
 /// Text placed like the vanilla font: `y` is the top of a 7 pixel cap.
 pub fn label(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: bool) {
-    let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
     if shadow {
-        let dark = (color & 0xfcfcfc) >> 2;
-        ui.text(
-            x + 1.0,
-            top + 1.0,
-            text,
-            TEXT_SIZE,
-            Weight::Regular,
-            rgb(dark),
-        );
+        shadowed(ui, x, y, text, color, (color & 0xfcfcfc) >> 2);
+    } else {
+        let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+        ui.text(x, top, text, TEXT_SIZE, Weight::Regular, rgb(color));
     }
+}
+
+/// `label` with a shadow of a given colour.
+pub fn shadowed(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32, shadow: u32) {
+    let top = y + 3.5 - ui.cap_middle(0.0, TEXT_SIZE, Weight::Regular);
+    ui.text(
+        x + 1.0,
+        top + 1.0,
+        text,
+        TEXT_SIZE,
+        Weight::Regular,
+        rgb(shadow),
+    );
     ui.text(x, top, text, TEXT_SIZE, Weight::Regular, rgb(color));
 }
 
@@ -4150,29 +4143,47 @@ mod tests {
                 name: String::new()
             }))
         );
-        assert_eq!(screen.name, "Stick");
+        assert_eq!(screen.name.text(), "Stick");
         assert!(screen.typing());
         assert!(
             screen
                 .sync(&inventory, &lookups, &items, &language)
                 .is_none()
         );
-        let typed = screen.key(&mut inventory, &items, KeyCode::KeyX, Some("x"), false);
+        let typed = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::KeyX,
+            Some("x"),
+            Mods::default(),
+        );
         assert_eq!(
             typed,
             Some(vec![ContainerPacket::Rename(NameItem {
                 name: "Stickx".into()
             })])
         );
-        let erased = screen.key(&mut inventory, &items, KeyCode::Backspace, None, false);
+        let erased = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::Backspace,
+            None,
+            Mods::default(),
+        );
         assert_eq!(
             erased,
             Some(vec![ContainerPacket::Rename(NameItem {
                 name: String::new()
             })])
         );
-        screen.name = "a".repeat(MAX_NAME_CHARS);
-        let full = screen.key(&mut inventory, &items, KeyCode::KeyY, Some("y"), false);
+        screen.name.set(&"a".repeat(MAX_NAME_CHARS));
+        let full = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::KeyY,
+            Some("y"),
+            Mods::default(),
+        );
         assert_eq!(full, Some(Vec::new()));
     }
 
@@ -4188,7 +4199,7 @@ mod tests {
                 &ItemRegistry::empty(),
                 KeyCode::Digit3,
                 None,
-                false,
+                Mods::default(),
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4205,7 +4216,10 @@ mod tests {
                 &ItemRegistry::empty(),
                 KeyCode::KeyQ,
                 None,
-                true,
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                },
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4219,7 +4233,7 @@ mod tests {
                     &ItemRegistry::empty(),
                     KeyCode::KeyE,
                     None,
-                    false
+                    Mods::default()
                 )
                 .is_none()
         );

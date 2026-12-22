@@ -57,6 +57,7 @@ use crate::v774_creative::{Creative, SlotKey};
 use crate::v774_death::Death;
 use crate::v774_debug::{self, DebugScreen};
 use crate::v774_displays::{DisplayScene, Displays};
+use crate::v774_edit::Mods;
 use crate::v774_effect_list::EffectList;
 use crate::v774_effects::{self, Effects};
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
@@ -6125,7 +6126,7 @@ impl Game {
         }
         self.lids.force_openness(frame.lid_openness);
         // The oracle's typed text and keys reach the open chat before the step that closes it.
-        for (code, text) in &frame.keys {
+        for (code, text, _) in &frame.keys {
             if self.chat.is_open() {
                 let outcome = self.chat.key(*code, text.as_deref(), false, false, false);
                 if let Some(send) = outcome.send
@@ -6226,11 +6227,22 @@ impl Game {
                 None => self.advancements.release(),
             }
         }
-        for (code, text) in frame.keys {
-            if self.inventory_open
-                && let Some(creative) = self.creative.as_mut().filter(|c| c.typing())
-            {
-                creative.key(code, text.as_deref());
+        for (code, text, mods) in frame.keys {
+            if self.inventory_open {
+                if let Some(creative) = self.creative.as_mut().filter(|c| c.typing()) {
+                    creative.key(code, text.as_deref(), mods);
+                } else if !self.recipe_book.key(code, text.as_deref(), mods)
+                    && self.containers.is_open(&self.world.inventory)
+                    && let Some(packets) = self.containers.key(
+                        &mut self.world.inventory,
+                        &self.assets.items,
+                        code,
+                        text.as_deref(),
+                        mods,
+                    )
+                {
+                    self.container_packets(packets);
+                }
             }
             if self.server_screens.is_open() {
                 let out = self.server_screens.key(
@@ -7585,16 +7597,20 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.inventory_open {
+                    let mods = Mods {
+                        ctrl: self.ctrl,
+                        shift: self.shift,
+                    };
                     if pressed && self.creative_key(code) {
                         return;
                     }
                     if let Some(creative) = self.creative.as_mut().filter(|c| c.typing()) {
                         if pressed {
-                            creative.key(code, event.text.as_deref());
+                            creative.key(code, event.text.as_deref(), mods);
                         }
                         return;
                     }
-                    if pressed && self.recipe_book.key(code, event.text.as_deref()) {
+                    if pressed && self.recipe_book.key(code, event.text.as_deref(), mods) {
                         return;
                     }
                     if pressed
@@ -7611,7 +7627,7 @@ impl ApplicationHandler for Game {
                             &self.assets.items,
                             code,
                             event.text.as_deref(),
-                            self.ctrl,
+                            mods,
                         );
                         if let Some(packets) = packets {
                             self.container_packets(packets);
