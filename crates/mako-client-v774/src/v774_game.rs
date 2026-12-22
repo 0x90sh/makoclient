@@ -260,6 +260,8 @@ pub struct Assets {
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
     cloud_mask: Option<mako_assets::Image>,
+    /// The sun, and the eight moon phases side by side in two rows.
+    celestial: Option<(mako_assets::Image, mako_assets::Image)>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
     freeze_overlay: Option<mako_assets::Image>,
     label_font: Option<mako_assets::Image>,
@@ -1501,6 +1503,9 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the cloud texture: {error}"))
         .ok();
+    let celestial = load_celestial(&mut jar)
+        .map_err(|error| log::warn!("cannot read the sun and moon, they are not drawn: {error}"))
+        .ok();
     let freeze_overlay = jar
         .read("assets/minecraft/textures/misc/powder_snow_outline.png")
         .and_then(|bytes| decode_png(&bytes))
@@ -1550,6 +1555,7 @@ pub fn load_assets_with(
         portal_frames,
         vignette,
         cloud_mask,
+        celestial,
         freeze_overlay,
         label_font,
         text_font,
@@ -1587,6 +1593,59 @@ fn load_portal_frames(jar: &mut VersionJar) -> Vec<mako_assets::Image> {
             rgba: frame.to_vec(),
         })
         .collect()
+}
+
+/// The phases in the order of the day they belong to, as `timeline/moon.json` lists them.
+const MOON_PHASES: [&str; 8] = [
+    "full_moon",
+    "waning_gibbous",
+    "third_quarter",
+    "waning_crescent",
+    "new_moon",
+    "waxing_crescent",
+    "first_quarter",
+    "waxing_gibbous",
+];
+
+fn load_celestial(
+    jar: &mut VersionJar,
+) -> mako_assets::Result<(mako_assets::Image, mako_assets::Image)> {
+    let mut read = |name: &str| {
+        let path = format!("assets/minecraft/textures/environment/celestial/{name}.png");
+        jar.read(&path).and_then(|bytes| decode_png(&bytes))
+    };
+    let sun = read("sun")?;
+    let mut phases = Vec::with_capacity(MOON_PHASES.len());
+    for name in MOON_PHASES {
+        phases.push(read(&format!("moon/{name}"))?);
+    }
+    Ok((sun, phase_sheet(&phases)))
+}
+
+/// The eight phases in four columns and two rows. A phase of another size than the first (a
+/// resource pack) is left out.
+fn phase_sheet(phases: &[mako_assets::Image]) -> mako_assets::Image {
+    let (width, height) = phases.first().map_or((1, 1), |p| (p.width, p.height));
+    let (width, height) = (width as usize, height as usize);
+    let (columns, rows) = (4, 2);
+    let line = width * 4;
+    let mut rgba = vec![0; line * columns * height * rows];
+    for (phase, image) in phases.iter().take(columns * rows).enumerate() {
+        if (image.width as usize, image.height as usize) != (width, height)
+            || image.rgba.len() != line * height
+        {
+            continue;
+        }
+        for (y, source) in image.rgba.chunks_exact(line).enumerate() {
+            let at = ((phase / columns * height + y) * columns + phase % columns) * line;
+            rgba[at..at + line].copy_from_slice(source);
+        }
+    }
+    mako_assets::Image {
+        width: (width * columns) as u32,
+        height: (height * rows) as u32,
+        rgba,
+    }
 }
 
 /// The six faces of the title panorama. The client jar holds only placeholders: the pictures are
@@ -2083,6 +2142,11 @@ impl Game {
                 log::warn!("the cloud texture is not 256x256, clouds are not drawn");
             }
             renderer.set_cloud_layer(Some(mako_render::clouds::MODERN_LAYER));
+        }
+        if let Some((sun, moon)) = &self.assets.celestial
+            && !renderer.set_sky_textures(sun, moon)
+        {
+            log::warn!("the sun and moon textures were rejected, they are not drawn");
         }
         renderer.set_screen_overlay_textures(&[
             self.assets
@@ -4643,7 +4707,13 @@ impl Game {
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
                 sky.max(self.world.block_light(x, y, z).unwrap_or(0))
             };
-            self.vignette = vignette_next(self.vignette, eye_light, dt);
+            // The picture harness shoots seconds after joining, when the vignette of the join would
+            // still darken the corners; the real client's frames are taken long after it has faded.
+            #[cfg(feature = "dev")]
+            let faded = if self.shots.is_some() { 60.0 } else { dt };
+            #[cfg(not(feature = "dev"))]
+            let faded = dt;
+            self.vignette = vignette_next(self.vignette, eye_light, faded);
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
@@ -9236,5 +9306,28 @@ mod block_entity_sprite_tests {
         assert!(shape_of("player_head", &[]).unwrap().quads.is_empty());
         let skull = skull_of("player_head").unwrap();
         assert_eq!(player_head_quads(skull, &[]).len(), 12);
+    }
+}
+
+#[cfg(test)]
+mod celestial_tests {
+    use super::*;
+
+    #[test]
+    fn the_moon_phases_fill_four_columns_of_two_rows() {
+        let phases: Vec<_> = (0..8u8)
+            .map(|n| mako_assets::Image {
+                width: 2,
+                height: 2,
+                rgba: vec![n; 16],
+            })
+            .collect();
+        let sheet = phase_sheet(&phases);
+        assert_eq!((sheet.width, sheet.height), (8, 4));
+        let at = |x: usize, y: usize| sheet.rgba[(y * 8 + x) * 4];
+        for n in 0..8 {
+            let (x, y) = (n % 4 * 2, n / 4 * 2);
+            assert_eq!([at(x, y), at(x + 1, y + 1)], [n as u8; 2]);
+        }
     }
 }
