@@ -1135,6 +1135,7 @@ pub struct OwnView<'a> {
     pub pose: mako_physics_v774::Pose,
     pub burning: bool,
     pub invisible: bool,
+    pub left_handed: bool,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1190,6 +1191,9 @@ impl Default for LightingState {
 
 /// A dye overlay sits this far above its base layer, so the two never z-fight.
 const ARMOUR_OVERLAY_GROW: f32 = 0.01;
+
+/// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
+const AVATAR_MAIN_HAND: u8 = 15;
 
 /// The part matrices of the last model drawn, to hang held items on its arms.
 struct PartMats([Mat4; MAX_PARTS]);
@@ -1314,6 +1318,10 @@ impl EntitiesV774Client {
         entity
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
+        entity.metadata.insert(
+            AVATAR_MAIN_HAND,
+            EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
+        );
         for (index, stack) in view.equipment.iter().enumerate() {
             let slot = index as u8;
             if entity.equipment.get(&slot) != Some(*stack) {
@@ -2297,8 +2305,19 @@ impl EntitiesV774Client {
         } else {
             0.0
         };
+        let left_main = humanoid
+            && matches!(
+                entity.metadata.get(&AVATAR_MAIN_HAND),
+                Some(EntityDataValue::HumanoidArm(0))
+            );
+        let [main_item, off_item] = hands.map(|item| item.is_some());
         let mob_pose = MobPose {
-            holding: hands.map(|item| item.is_some()),
+            // The arms in model order: right, left.
+            holding: if left_main {
+                [off_item, main_item]
+            } else {
+                [main_item, off_item]
+            },
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
@@ -2317,7 +2336,7 @@ impl EntitiesV774Client {
             limb_amount: pose.limb_amount,
             age: pose.age,
             swing: pose.swing,
-            swing_off_hand: pose.swing_off_hand,
+            swing_off_hand: pose.swing_off_hand != left_main,
             on_ground: entity.on_ground,
             sneaking,
             riding: self.passive.mount_of(entity.id).is_some(),
@@ -2507,18 +2526,15 @@ impl EntitiesV774Client {
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
-        // The main hand is the right arm (a left-handed main arm in the
-        // player's Client Information is not read yet).
-        for (item, arm, left) in [(hands[0], "right_arm", false), (hands[1], "left_arm", true)] {
+        for (item, hand, left) in [
+            (hands[0], MAIN_HAND, left_main),
+            (hands[1], OFF_HAND, !left_main),
+        ] {
+            let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
                 let matrix = self.part_mats.0[part];
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
-                        let hand = if left {
-                            dropped::OFF_HAND
-                        } else {
-                            dropped::MAIN_HAND
-                        };
                         let stack = entity.equipment.get(&hand);
                         self.draw_skull_item(
                             kind,

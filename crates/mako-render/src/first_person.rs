@@ -247,7 +247,7 @@ pub fn set_bow_pose(pose: Option<[[f32; 6]; 2]>) {
     }
 }
 
-fn bow_modern(drawn: f32) -> Mat4 {
+fn bow_modern(drawn: f32, side: f32) -> Mat4 {
     let pose = BOW_OVERRIDE
         .lock()
         .ok()
@@ -255,7 +255,7 @@ fn bow_modern(drawn: f32) -> Mat4 {
         .unwrap_or(BOW_MODERN);
     let t = (drawn / BOW_RISE_TICKS).clamp(0.0, 1.0);
     let at = |i: usize| pose[0][i] + (pose[1][i] - pose[0][i]) * t;
-    shift(at(0), at(1), at(2)) * rot_x(at(3)) * rot_y(at(4)) * rot_z(at(5))
+    shift(side * at(0), at(1), at(2)) * rot_x(at(3)) * rot_y(side * at(4)) * rot_z(side * at(5))
 }
 
 /// Ticks the bow takes to rise from its start pose to the drawn one.
@@ -302,20 +302,25 @@ impl HandPose {
             * rot_y(self.sway[1] * SWAY_SCALE)
     }
 
+    fn side(&self) -> f32 {
+        if self.left { -1.0 } else { 1.0 }
+    }
+
     pub fn arm(&self) -> Mat4 {
         let (curve, arc, wave) = swing_terms(self.swing);
+        let s = self.side();
         self.bob()
-            * shift(-0.3 * arc, 0.4 * wave, -0.4 * sin(self.swing * PI))
-            * shift(0.64, -0.6, -0.72)
+            * shift(s * -0.3 * arc, 0.4 * wave, -0.4 * sin(self.swing * PI))
+            * shift(s * 0.64, -0.6, -0.72)
             * shift(0.0, self.lowered * -0.6, 0.0)
-            * rot_y(45.0)
-            * rot_y(arc * 70.0)
-            * rot_z(curve * -20.0)
-            * shift(-1.0, 3.6, 3.5)
-            * rot_z(120.0)
+            * rot_y(s * 45.0)
+            * rot_y(s * arc * 70.0)
+            * rot_z(s * curve * -20.0)
+            * shift(-s, 3.6, 3.5)
+            * rot_z(s * 120.0)
             * rot_x(200.0)
-            * rot_y(-135.0)
-            * shift(5.6, 0.0, 0.0)
+            * rot_y(s * -135.0)
+            * shift(s * 5.6, 0.0, 0.0)
     }
 
     /// The held item's matrix in the 1.9 and later style: the arm's swing
@@ -324,14 +329,14 @@ impl HandPose {
     /// use (eating, drinking, a raised shield) takes no swing.
     pub fn item_modern(&self) -> Mat4 {
         let (curve, arc, wave) = swing_terms(self.swing);
-        let s = if self.left { -1.0 } else { 1.0 };
+        let s = self.side();
         let arm = shift(s * 0.56, -0.52, -0.72) * shift(0.0, self.lowered * -0.6, 0.0);
         match self.using {
             HandUse::Eat { remaining, total } => {
                 self.bob() * eat_shake_side(remaining, total, s) * arm
             }
             HandUse::Block => self.bob() * arm,
-            HandUse::Bow { drawn } => self.bob() * arm * bow_modern(drawn),
+            HandUse::Bow { drawn } => self.bob() * arm * bow_modern(drawn, s),
             _ => {
                 self.bob()
                     * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
@@ -375,9 +380,10 @@ impl HandPose {
     /// poses is the offset (0.609, -0.196) and the scale 0.00284 per map pixel.
     pub fn map_one_handed(&self) -> Mat4 {
         let (_, arc, wave) = swing_terms(self.swing);
+        let s = self.side();
         self.bob()
-            * shift(-arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
-            * shift(0.609, -0.196 + self.lowered * -0.6, -0.72)
+            * shift(s * -arc * 0.4, wave * 0.2, -sin(self.swing * PI) * 0.2)
+            * shift(s * 0.609, -0.196 + self.lowered * -0.6, -0.72)
             * Mat4::from_scale(Vec3::splat(0.00284))
             * shift(-64.0, -64.0, 0.0)
     }
@@ -860,6 +866,34 @@ mod tests {
             Vec3::ZERO,
         );
         assert!((mid - rest).length() > 0.2);
+    }
+
+    #[test]
+    fn the_left_hand_is_the_right_one_mirrored() {
+        let pose = |left| HandPose {
+            left,
+            swing: 0.3,
+            lowered: 0.2,
+            ..HandPose::default()
+        };
+        let mirror = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+        let point = Vec3::new(0.1, 0.2, 0.3);
+        for (right, left) in [
+            (pose(false).arm(), pose(true).arm()),
+            (pose(false).item_modern(), pose(true).item_modern()),
+        ] {
+            assert!((mirror(at(right, point)) - at(left, mirror(point))).length() < 1e-4);
+        }
+        let bow = |left| HandPose {
+            using: HandUse::Bow { drawn: 20.0 },
+            ..pose(left)
+        };
+        assert!(
+            (mirror(at(bow(false).item_modern(), point))
+                - at(bow(true).item_modern(), mirror(point)))
+            .length()
+                < 1e-4
+        );
     }
 
     #[test]
