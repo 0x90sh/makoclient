@@ -52,7 +52,7 @@ use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
 use crate::v774_containers::{
-    CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures, PlayerView,
+    Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures, PlayerView,
 };
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
@@ -216,6 +216,8 @@ pub struct Assets {
     underwater: Option<mako_assets::Image>,
     /// The title panorama behind the loading screen.
     panorama: Option<[mako_assets::Image; 6]>,
+    /// The frames of the portal texture, which moves behind the loading screen.
+    portal_frames: Vec<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
@@ -1437,6 +1439,7 @@ pub fn load_assets_with(
         .filter(|image| [image.width, image.height] == [entities::SHADOW_CELL; 2])
         .map_or_else(entities::shadow_texture, |image| image.rgba);
     let panorama = load_panorama(dir, &packs);
+    let portal_frames = load_portal_frames(&mut jar);
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1469,6 +1472,7 @@ pub fn load_assets_with(
         shadow,
         underwater,
         panorama,
+        portal_frames,
         vignette,
         freeze_overlay,
         label_font,
@@ -1483,6 +1487,30 @@ pub fn load_assets_with(
 /// there first. Without it every character outside the bitmap pages drew as a box.
 fn font_file_comes_from_assets(path: &str) -> bool {
     path.starts_with("assets/minecraft/font/")
+}
+
+/// The frames of the nether portal texture, a strip of squares; none when the jar lacks it.
+fn load_portal_frames(jar: &mut VersionJar) -> Vec<mako_assets::Image> {
+    let strip = jar
+        .read("assets/minecraft/textures/block/nether_portal.png")
+        .and_then(|bytes| decode_png(&bytes));
+    let Ok(strip) = strip else {
+        return Vec::new();
+    };
+    if strip.width != 16 {
+        return Vec::new();
+    }
+    strip
+        .rgba
+        .as_chunks::<{ 16 * 16 * 4 }>()
+        .0
+        .iter()
+        .map(|frame| mako_assets::Image {
+            width: 16,
+            height: 16,
+            rgba: frame.to_vec(),
+        })
+        .collect()
 }
 
 /// The six faces of the title panorama. The client jar holds only placeholders: the pictures are
@@ -5461,6 +5489,16 @@ impl Game {
                     mods.visual.menu_backdrop(blur, true, true, true)
                 })
                 .flatten();
+            if let Some(frame) = self
+                .loading
+                .portal_frame(now, self.assets.portal_frames.len())
+            {
+                self.assets.containers.write_dynamic(
+                    &gfx.renderer,
+                    Background::NetherPortal,
+                    &self.assets.portal_frames[frame],
+                );
+            }
             gfx.renderer.set_plain_panorama(panorama);
             // The panorama blurs itself; the scene blur would draw the world over it.
             gfx.renderer.set_background_blur(
