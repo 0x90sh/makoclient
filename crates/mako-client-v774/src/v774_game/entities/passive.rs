@@ -714,6 +714,11 @@ impl EntitiesV774Client {
             Some(vehicle) => mako_render::v774::pose_vehicle(model, vehicle, mats),
             None => model.pose_parts(&pose, &look, mats),
         }
+        if vehicle.is_some()
+            && let Some(opening) = mako_render::v774::hull_opening(model, mats)
+        {
+            mesh.push_water_mask(opening);
+        }
         let layers = model.layers_of(&look);
         for layer in layers.as_slice() {
             let Some(placement) = self.passive.textures.get(layer.path) else {

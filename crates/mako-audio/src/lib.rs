@@ -8,7 +8,7 @@ mod music;
 mod player;
 mod track_music;
 
-pub use catalog::{Catalog, CatalogError, Event, Picked, Variant};
+pub use catalog::{Caption, Catalog, CatalogError, Event, Picked, Variant};
 pub use category::{Category, Volumes};
 pub use core::{Core, PlayRequest, RECORD_VOLUME, SoundFiles};
 pub use decode::{DecodeError, OggStream, Sample, decode, decode_any, decode_wav};

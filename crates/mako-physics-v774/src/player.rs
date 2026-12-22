@@ -238,7 +238,8 @@ pub struct Player {
     /// The velocity the last move used (after this tick's acceleration, before friction and
     /// gravity): what the splash and swim sounds measure.
     pub move_velocity: [f64; 3],
-    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads.
+    /// The velocity after this tick's fluid pushes and before its input: what the view bob reads
+    /// (the order that fits the recorded traces, `view_bob_1211`).
     pub start_motion: [f64; 3],
     /// The eyes were under water at the last refresh; the swim start reads it one tick late.
     pub eyes_in_water: bool,
