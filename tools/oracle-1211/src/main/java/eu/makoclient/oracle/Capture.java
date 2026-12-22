@@ -262,7 +262,8 @@ public final class Capture {
 		p.put("tick", tickNow);
 		try {
 			String wire = wire(packet);
-			if (wire.length() / 2 > MAX_WIRE && !kind.endsWith("update_tags")) {
+			if (wire.length() / 2 > MAX_WIRE && !kind.endsWith("update_tags") && !kind.endsWith("update_advancements")
+					&& !kind.endsWith("recipe_book_add")) {
 				p.put("size", wire.length() / 2);
 			} else {
 				p.put("wire", wire);
