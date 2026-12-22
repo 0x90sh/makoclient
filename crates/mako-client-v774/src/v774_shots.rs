@@ -51,8 +51,60 @@ pub const WINDOW: (u32, u32) = (854, 480);
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
 
-/// Ends the item name of a scenario stack that lists enchantments.
-const ENCHANTED_MARK: &str = "\u{1}enchanted";
+/// The components of a scenario stack's `damage`, `ench`, `unbreakable` and
+/// `bundle`; enchantment ids are in the oracle's registry order.
+fn worn_components(items: &ItemRegistry, stack: &Value) -> Vec<DataComponent> {
+    let names: Vec<String> = serde_json::from_slice(include_bytes!(
+        "../../mako-difftest/traces/1.21.11-inventory/enchantments.json"
+    ))
+    .unwrap_or_default();
+    let enchantments: Vec<(i32, i32)> = stack["ench"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry["id"].as_str()?;
+            let id = names.iter().position(|known| known == id)?;
+            Some((id as i32, entry["level"].as_i64()? as i32))
+        })
+        .collect();
+    let mut out = Vec::new();
+    if let Some(damage) = stack["damage"].as_i64().filter(|damage| *damage > 0) {
+        out.push(DataComponent::Damage(damage as i32));
+    }
+    if stack["unbreakable"].as_bool() == Some(true) {
+        out.push(DataComponent::Unbreakable);
+    }
+    if !enchantments.is_empty() {
+        out.push(DataComponent::Enchantments(enchantments));
+    }
+    if let Some(bundle) = stack["bundle"].as_array() {
+        let contents = bundle
+            .iter()
+            .filter_map(|inner| {
+                Some(Slot {
+                    count: inner["count"].as_i64().unwrap_or(1) as i32,
+                    item_id: i32::from(items.index(inner["item"].as_str()?)?),
+                    added: worn_components(items, inner),
+                    removed: Vec::new(),
+                })
+            })
+            .collect();
+        out.push(DataComponent::BundleContents(contents));
+    }
+    out
+}
+
+/// Whether a scenario stack needs `worn_components`.
+fn is_worn(stack: &Value) -> bool {
+    stack["ench"].as_array().is_some_and(|e| !e.is_empty())
+        || stack["damage"].as_i64().is_some_and(|damage| damage != 0)
+        || stack["unbreakable"].as_bool() == Some(true)
+        || stack["bundle"].is_array()
+}
+
+/// Splits the item name of a scenario stack from the JSON of its worn components.
+const WORN_MARK: &str = "\u{1}worn";
 /// Marks a stack that holds a lodestone tracker: `<item>\u{2}<dimension>|x|y|z`.
 const LODESTONE_MARK: &str = "\u{2}";
 
@@ -788,6 +840,13 @@ impl Shots {
                     .flatten()
                     .filter_map(|s| {
                         // A damaged tool is written `item#damage`, split again in `open_window`.
+                        if s["bundle"].is_array() || s["unbreakable"] == true {
+                            return Some((
+                                s["slot"].as_u64()? as usize,
+                                format!("{}{WORN_MARK}{s}", s["item"].as_str()?),
+                                s["count"].as_i64().unwrap_or(1) as i32,
+                            ));
+                        }
                         let item = match (s["damage"].as_i64(), s["map_id"].as_i64()) {
                             (Some(damage), _) => format!("{}#{damage}", s["item"].as_str()?),
                             // A filled map is written `item@id`, split again in `open_window`.
@@ -833,6 +892,10 @@ impl Shots {
             } else {
                 None
             };
+            if let Some(item) = event["cooldown"]["item"].as_str() {
+                let ticks = event["cooldown"]["ticks"].as_i64().unwrap_or(0);
+                commands.push(format!("cooldown {item} {ticks}"));
+            }
             // The oracle changes the game mode through the server, not by a command.
             if let Some(mode) = event["gamemode"].as_str() {
                 commands.push(format!("gamemode {mode}"));
@@ -1022,8 +1085,6 @@ impl Shots {
                 .into_iter()
                 .flatten()
                 .filter_map(|s| {
-                    // An enchanted stack carries a marker the stack builder turns into enchantments.
-                    let enchanted = s["ench"].as_array().is_some_and(|e| !e.is_empty());
                     // `"components": {"lodestone_tracker": {"dimension": .., "pos": [x, y, z]}}`
                     let tracker = &s["components"]["lodestone_tracker"];
                     let lodestone = tracker["pos"].as_array().and_then(|pos| {
@@ -1039,8 +1100,8 @@ impl Shots {
                     });
                     Some((
                         s["slot"].as_u64()? as usize,
-                        if enchanted {
-                            format!("{}{ENCHANTED_MARK}", s["item"].as_str()?)
+                        if is_worn(s) {
+                            format!("{}{WORN_MARK}{s}", s["item"].as_str()?)
                         } else if let Some(mark) = lodestone {
                             format!("{}{mark}", s["item"].as_str()?)
                         } else {
@@ -1084,7 +1145,13 @@ impl Shots {
             setup,
             armour,
             hotbar: items("hotbar"),
-            offhand: json["offhand"]["item"].as_str().map(str::to_string),
+            offhand: json["offhand"]["item"].as_str().map(|item| {
+                if is_worn(&json["offhand"]) {
+                    format!("{item}{WORN_MARK}{}", json["offhand"])
+                } else {
+                    item.to_string()
+                }
+            }),
             inventory: items("inventory"),
             maps: json["maps"]
                 .as_array()
@@ -1862,9 +1929,9 @@ impl Shots {
     }
 
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
-        let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
-            Some(name) => (name, true),
-            None => (name, false),
+        let (name, worn) = match name.split_once(WORN_MARK) {
+            Some((name, worn)) => (name, Some(worn)),
+            None => (name, None),
         };
         let (name, tracker) = match name.split_once(LODESTONE_MARK) {
             Some((name, rest)) => {
@@ -1895,11 +1962,9 @@ impl Shots {
         Some(Slot {
             count,
             item_id: i32::from(id),
-            // Any enchantment shows the glint; which one it is does not change the picture.
-            added: if enchanted {
-                vec![DataComponent::Enchantments(vec![(0, 1)])]
-            } else {
-                tracker.into_iter().collect()
+            added: match worn {
+                Some(worn) => worn_components(items, &serde_json::from_str(worn).ok()?),
+                None => tracker.into_iter().collect(),
             },
             removed: Vec::new(),
         })
@@ -3084,6 +3149,12 @@ impl Shots {
                         game_mode: Some(mode),
                         ..Default::default()
                     }],
+                }));
+            }
+            ("cooldown", group) => {
+                out.push(PlayEvent::Cooldown(slot_cb::Cooldown {
+                    cooldown_group: group.to_string(),
+                    cooldown_ticks: word(2).parse().context("cooldown ticks")?,
                 }));
             }
             // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.

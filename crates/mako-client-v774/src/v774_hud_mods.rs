@@ -613,7 +613,7 @@ pub fn fill_items(
     }
     out.counted = total;
     let mut plain = |name: &str| ModernStack {
-        icon: resolve(name),
+        icon: resolve.icon(name),
         rgb: 0x808080,
         count: 1,
         damage: 0,
@@ -621,7 +621,7 @@ pub fn fill_items(
     };
     out.pearl = plain("minecraft:ender_pearl");
     out.apple = plain("minecraft:golden_apple");
-    let slot = resolve(counted);
+    let slot = resolve.icon(counted);
     out.counter = ModernStack {
         icon: slot,
         rgb: 0x808080,
@@ -633,7 +633,7 @@ pub fn fill_items(
         Some((name, text)) => {
             out.block.present = true;
             out.block.stack = ModernStack {
-                icon: resolve(name),
+                icon: resolve.icon(name),
                 rgb: 0x808080,
                 count: 1,
                 damage: 0,
@@ -821,6 +821,8 @@ mod tests {
             count,
             slot: Some(3),
             glint: false,
+            bar: None,
+            cooldown: 0,
         }
     }
 
@@ -877,7 +879,7 @@ mod tests {
             &registry,
             &icons,
             "minecraft:arrow",
-            &mut |name| (name == "minecraft:arrow").then_some(9),
+            &mut |name: &str| (name == "minecraft:arrow").then_some(9),
             Some(("minecraft:stone", "Stone")),
         );
         assert_eq!(out.armor[1].max_damage, 240);
@@ -896,7 +898,7 @@ mod tests {
             &registry,
             &icons,
             "minecraft:arrow",
-            &mut |_| None,
+            &mut |_: &str| None,
             None,
         );
         assert!(!out.block.present);
