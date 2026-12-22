@@ -3,6 +3,7 @@ pub mod block_entities;
 pub mod dev_pose;
 pub mod entities;
 pub mod flames;
+pub mod glide;
 pub mod hand;
 pub mod hanging;
 pub mod mesher;

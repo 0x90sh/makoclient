@@ -32,7 +32,7 @@ const BUTTON_H: f32 = 20.0;
 const RESPAWN_ROW: f32 = 72.0;
 const TITLE_ROW: f32 = 96.0;
 const ASK_BUTTON_W: f32 = 150.0;
-const MESSAGE_Y: f32 = 84.0;
+const MESSAGE_Y: f32 = 85.0;
 
 #[derive(Debug, PartialEq)]
 pub enum DeathClick {
@@ -58,6 +58,8 @@ pub struct Death {
     focus: Option<usize>,
     /// The server said to respawn at once, without this screen.
     immediate: bool,
+    /// The server window that was open at the death, to be closed at the respawn.
+    window: Option<i32>,
     /// The server's death message (Player Combat Kill), under the title.
     message: Vec<FlatSpan>,
     /// The score line: its text before the number, and the number.
@@ -68,6 +70,7 @@ impl Death {
     pub fn reset(&mut self) {
         *self = Self {
             immediate: self.immediate,
+            window: self.window,
             ..Self::default()
         };
     }
@@ -121,6 +124,7 @@ impl Death {
             PlayEvent::Respawn(_) => self.reset(),
             PlayEvent::Joined(login) => {
                 self.immediate = !login.respawn_screen;
+                self.window = None;
                 self.reset();
             }
             // Protocol wiki, Game Event 11: enable (0) or skip (1) the respawn screen.
@@ -130,6 +134,21 @@ impl Death {
             _ => {}
         }
         false
+    }
+
+    pub fn keep_window(&mut self, id: Option<i32>) {
+        self.window = id;
+    }
+
+    /// The server closed a window itself: nothing is left for us to close.
+    pub fn window_closed(&mut self, id: i32) {
+        self.window.take_if(|window| *window == id);
+    }
+
+    /// The window to close as the Respawn arrives (`1.21.11-death-screen`, `chest`: the close
+    /// goes out on the tick after the click, ahead of the position answer).
+    pub fn take_window(&mut self) -> Option<i32> {
+        self.window.take()
     }
 
     pub fn advance(&mut self, dt: f32) {
@@ -334,7 +353,8 @@ impl Death {
 /// The screen's title, twice the size of the text with a shadow to match.
 fn large(ui: &mut Ui, text: &str) {
     let width = ui.text_width(text, TITLE_SIZE, Weight::Regular);
-    let x = (ui.size().0 / 2.0 - width / 2.0).floor();
+    // Centred in whole text pixels, then drawn twice as large.
+    let x = 2.0 * ((ui.size().0 / 2.0).floor() / 2.0).floor() - 2.0 * (width / 4.0).floor();
     let shade = rgb((WHITE & 0xfcfcfc) >> 2);
     ui.text(
         x + 2.0,
@@ -398,6 +418,20 @@ mod tests {
                 source_position: None,
             },
         ))
+    }
+
+    #[test]
+    fn the_window_of_a_dead_player_is_forgotten_when_the_server_drops_it() {
+        let mut death = Death::default();
+        death.keep_window(Some(3));
+        death.apply_event(&health(0.0));
+        death.window_closed(2);
+        assert_eq!(death.clone().take_window(), Some(3));
+        death.window_closed(3);
+        assert_eq!(death.take_window(), None);
+        death.keep_window(Some(4));
+        death.apply_event(&joined_packet());
+        assert_eq!(death.take_window(), None);
     }
 
     #[test]

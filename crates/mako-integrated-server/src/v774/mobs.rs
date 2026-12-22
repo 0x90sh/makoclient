@@ -66,6 +66,8 @@ const FLAG_ON_FIRE: i8 = 1;
 const LIVING_FLAGS_INDEX: u8 = 8;
 const LIVING_USING_ITEM: i8 = 1;
 const MOB_FLAGS_INDEX: u8 = 15;
+const SPIDER_FLAGS_INDEX: u8 = 16;
+const SPIDER_CLIMBING: i8 = 1;
 const MOB_AGGRESSIVE: i8 = 4;
 /// Entity event 3: the entity died. 60: the poof of its removal.
 const EVENT_DEATH: i8 = 3;
@@ -103,6 +105,15 @@ const BOW_TARGET_DELAY: u32 = 2;
 /// Ticks a zombie or creeper walks at its target before it raises its arms.
 const ARMS_DELAY: u32 = 4;
 const BOW_DRAW: u32 = 20;
+/// How far past its own box a mob's swing reaches, to each side.
+const MELEE_REACH: f64 = 0.828;
+/// Block light a spider takes for daylight, and how often it looks.
+const SPIDER_BRIGHT: i32 = 12;
+const SPIDER_LOOK_EVERY: u32 = 10;
+const SPIDER_GIVE_UP: f64 = 1.0 / 200.0;
+const LEAP_NEAR: f64 = 2.0;
+const LEAP_FAR: f64 = 4.0;
+const LEAP_CHANCE: f64 = 1.0 / 6.0;
 const BOW_WAIT: i32 = 40;
 const BOW_WAIT_HARD: i32 = 20;
 const BOW_MEMORY: i32 = 60;
@@ -863,6 +874,9 @@ pub struct Mob {
     chase_ticks: u32,
     sent_living_flags: i8,
     sent_mob_flags: i8,
+    sent_climbing: i8,
+    /// A spider's last look at the light around it.
+    bright: bool,
     step_distance: f64,
     rng: Rng,
 }
@@ -941,6 +955,8 @@ impl Mob {
             chase_ticks: 0,
             sent_living_flags: 0,
             sent_mob_flags: 0,
+            sent_climbing: 0,
+            bright: false,
             step_distance: 0.0,
             rng,
         }
@@ -1017,6 +1033,15 @@ impl Mob {
         .ok()
     }
 
+    /// A spider pushing into a wall goes up it.
+    fn climbing(&self) -> i8 {
+        if self.kind == MobKind::Spider && self.blocked && !self.is_dead() {
+            SPIDER_CLIMBING
+        } else {
+            0
+        }
+    }
+
     /// Data entries for the flags that changed since they were last sent.
     fn changed_entries(&mut self) -> Vec<EntityDataEntry> {
         let mut entries = Vec::new();
@@ -1033,6 +1058,8 @@ impl Mob {
         note(FLAGS_INDEX, fire, &mut self.sent_flags);
         note(LIVING_FLAGS_INDEX, living, &mut self.sent_living_flags);
         note(MOB_FLAGS_INDEX, mob, &mut self.sent_mob_flags);
+        let climbing = self.climbing();
+        note(SPIDER_FLAGS_INDEX, climbing, &mut self.sent_climbing);
         entries
     }
 
@@ -1064,6 +1091,12 @@ impl Mob {
             entries.push(EntityDataEntry {
                 index: MOB_FLAGS_INDEX,
                 value: EntityDataValue::Byte(self.mob_flags()),
+            });
+        }
+        if self.climbing() != 0 {
+            entries.push(EntityDataEntry {
+                index: SPIDER_FLAGS_INDEX,
+                value: EntityDataValue::Byte(self.climbing()),
             });
         }
         if self.kind == MobKind::Creeper && self.swelling {
@@ -1637,7 +1670,6 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
-        let night = is_night(time_of_day);
         let day_tick = time_of_day.rem_euclid(DAY_LENGTH);
         let sunny = !(12_542..23_460).contains(&day_tick);
         let mut dead_ids = Vec::new();
@@ -1654,7 +1686,7 @@ impl Mobs {
             if (far || (peaceful && mob.kind.hostile())) && !mob.is_dead() {
                 remove = true;
             } else if near_distance <= reach || mob.is_dead() {
-                remove = self.step_mob(&mut mob, ctx, players, night, sunny, out);
+                remove = self.step_mob(&mut mob, ctx, players, sunny, out);
             }
             if !remove
                 && mob.kind.hostile()
@@ -1700,7 +1732,6 @@ impl Mobs {
         mob: &mut Mob,
         ctx: &mut World,
         players: &[PlayerRef],
-        night: bool,
         sunny: bool,
         out: &mut MobOutput,
     ) -> bool {
@@ -1751,7 +1782,7 @@ impl Mobs {
             mob.bow.item = ctx.items.index("minecraft:bow").map_or(0, i32::from);
             out.broadcast.extend(mob.equipment_payload());
         }
-        let mut intent = self.think(mob, ctx, players, night, out);
+        let mut intent = self.think(mob, ctx, players, sunny, out);
         if let Some(name) = mob.farm_tick(ctx, out) {
             self.pending_loot.push(PendingLoot {
                 name: name.to_string(),
@@ -1880,7 +1911,11 @@ impl Mobs {
         if moved_goal > PATH_GOAL_DRIFT {
             mob.path.clear();
         }
-        if mob.path.is_empty() && mob.stuck >= STUCK_TICKS && mob.path_cooldown == 0 {
+        if mob.kind != MobKind::Spider
+            && mob.path.is_empty()
+            && mob.stuck >= STUCK_TICKS
+            && mob.path_cooldown == 0
+        {
             let mut shapes = Shapes {
                 world: ctx.world,
                 blocks: ctx.blocks,
@@ -1960,19 +1995,20 @@ impl Mobs {
             mob.velocity[2] *= 0.5;
         }
         // The jump: onto a ledge the mob walked into, and up out of water.
-        if walking && mob.on_ground && mob.blocked {
+        if walking && mob.on_ground && mob.blocked && mob.kind != MobKind::Spider {
             mob.velocity[1] = JUMP_POWER;
             mob.on_ground = false;
         }
         // Ladders and vines: the same rules as the player's (clamped sideways and falling speed,
         // pushing into the wall climbs), so a mob walking at a ladder goes up it.
         let on_climbable = !in_water
-            && ctx
-                .world
-                .block(fx, y.floor() as i32, fz)
-                .is_some_and(|state| {
-                    state != AIR && ctx.physics.get(ctx.blocks, state).kind.is_climbable()
-                });
+            && (mob.climbing() != 0
+                || ctx
+                    .world
+                    .block(fx, y.floor() as i32, fz)
+                    .is_some_and(|state| {
+                        state != AIR && ctx.physics.get(ctx.blocks, state).kind.is_climbable()
+                    }));
         if on_climbable {
             mob.fall_distance = 0.0;
             mob.velocity[0] = mob.velocity[0].clamp(-CLIMB_SPEED, CLIMB_SPEED);
@@ -2077,7 +2113,7 @@ impl Mobs {
         mob: &mut Mob,
         ctx: &mut World,
         players: &[PlayerRef],
-        night: bool,
+        sunny: bool,
         out: &mut MobOutput,
     ) -> Intent {
         let mut intent = Intent::default();
@@ -2085,7 +2121,7 @@ impl Mobs {
         let aggressive = match mob.kind {
             MobKind::Zombie | MobKind::Skeleton | MobKind::Creeper => true,
             // Spiders hunt in the dark and fight back when hit.
-            MobKind::Spider => night || mob.provoked,
+            MobKind::Spider => self.spider_hunts(mob, ctx, sunny),
             _ => false,
         };
         let prey = players
@@ -2109,7 +2145,7 @@ impl Mobs {
         let prey = prey.filter(|(player, ..)| {
             mob.target.is_some() || mob.age >= delay && Self::sees(mob, ctx, player.position)
         });
-        if aggressive && let Some((player, distance, dy)) = prey {
+        if aggressive && let Some((player, _, dy)) = prey {
             mob.target = Some(player.entity_id);
             let aim = [
                 player.position[0],
@@ -2134,8 +2170,8 @@ impl Mobs {
                 }
                 _ => {
                     intent.walk_to = Some(([player.position[0], player.position[2]], 1.0));
-                    let (width, _) = mob.kind.size();
-                    let reach = width * 2.0 + PLAYER_WIDTH;
+                    let (width, height) = mob.kind.size();
+                    let reach = width / 2.0 + MELEE_REACH + PLAYER_WIDTH / 2.0;
                     // The real zombie stops about 1.3 blocks from the player (recording
                     // `1.21.11-mobs-ai3`: 1.26 and 1.31 at the stops) and its walk dies down.
                     let flat = (player.position[0] - mob.position[0])
@@ -2150,9 +2186,27 @@ impl Mobs {
                             mob.aggressive = true;
                         }
                     }
-                    if distance * distance <= reach * reach
-                        && dy.abs() < 1.5
+                    if mob.kind == MobKind::Spider
+                        && mob.on_ground
+                        && (LEAP_NEAR..=LEAP_FAR).contains(&flat)
+                        && mob.rng.unit() < LEAP_CHANCE
+                    {
+                        let toward = [
+                            (player.position[0] - mob.position[0]) / flat,
+                            (player.position[2] - mob.position[2]) / flat,
+                        ];
+                        mob.velocity[0] = toward[0] * 0.4 + mob.velocity[0] * 0.2;
+                        mob.velocity[1] = 0.4;
+                        mob.velocity[2] = toward[1] * 0.4 + mob.velocity[2] * 0.2;
+                        mob.on_ground = false;
+                        out.broadcast.extend(mob.motion_payload());
+                    }
+                    if (player.position[0] - mob.position[0]).abs() < reach
+                        && (player.position[2] - mob.position[2]).abs() < reach
+                        && dy < height
+                        && dy > -PLAYER_HEIGHT
                         && mob.attack_cooldown == 0
+                        && Self::sees(mob, ctx, player.position)
                     {
                         mob.attack_cooldown = MELEE_COOLDOWN;
                         mob.chase_ticks = 0;
@@ -2250,6 +2304,20 @@ impl Mobs {
             }
         }
         intent
+    }
+
+    /// A spider starts on a player only in the dark, and in the light may lose interest; one
+    /// that was hit fights on anywhere.
+    fn spider_hunts(&mut self, mob: &mut Mob, ctx: &mut World, sunny: bool) -> bool {
+        if mob.age % SPIDER_LOOK_EVERY == 1 {
+            let [x, y, z] = mob.position.map(|v| v.floor() as i32);
+            mob.bright =
+                sunny && Self::sky_exposed(ctx, x, y, z) || Self::lit(ctx, x, y, z, SPIDER_BRIGHT);
+        }
+        if mob.provoked || !mob.bright {
+            return true;
+        }
+        mob.target.is_some() && mob.rng.unit() >= SPIDER_GIVE_UP
     }
 
     /// Whether a straight line from the mob's eyes to a player's eyes clears every block shape.
@@ -2760,7 +2828,7 @@ impl Mobs {
             mob.hurt_time = HURT_INVULNERABLE;
         }
         mob.health = (mob.health - dealt).max(0.0);
-        mob.provoked = true;
+        mob.provoked |= cause.is_some();
         mob.persistent = true;
         mob.farm.end_love();
         let died = mob.health <= 0.0;
@@ -3154,6 +3222,10 @@ impl Mobs {
     /// Light from blocks near a cell, as far as torches and the like reach (level 14 or 15 light
     /// is over 7 within 7 or 8 blocks).
     fn block_lit(ctx: &mut World, x: i32, y: i32, z: i32) -> bool {
+        Self::lit(ctx, x, y, z, 8)
+    }
+
+    fn lit(ctx: &mut World, x: i32, y: i32, z: i32, least: i32) -> bool {
         for dx in -7..=7_i32 {
             for dy in -7..=7_i32 {
                 for dz in -7..=7_i32 {
@@ -3183,7 +3255,7 @@ impl Mobs {
                         Some("soul_torch" | "soul_wall_torch" | "soul_lantern") => 10,
                         _ => 0,
                     };
-                    if level - distance > 7 {
+                    if level - distance >= least {
                         return true;
                     }
                 }
@@ -5089,5 +5161,73 @@ mod tests {
         assert_eq!(Husbandry::lamb_colour(11, 14, true), 10);
         assert_eq!(Husbandry::lamb_colour(14, 0, false), 6);
         assert_eq!(Husbandry::lamb_colour(12, 5, false), 5);
+    }
+
+    #[test]
+    fn a_spider_climbs_a_wall_to_get_to_the_player() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        for x in -6..=6 {
+            for y in 0..4 {
+                fx.world.set_block(x, ground as i32 + y, 4, 1);
+            }
+        }
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Spider, [0.5, ground, 0.5], 0.0);
+        alert(&mut mobs);
+        let players = [player([0.5, ground, 9.5])];
+        let (mut highest, mut flags) = (ground, Vec::new());
+        for tick in 0..200 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            sent_bytes(&out.broadcast, SPIDER_FLAGS_INDEX, tick, &mut flags);
+            highest = highest.max(mobs.get(id).unwrap().position[1]);
+        }
+        assert!(highest >= ground + 4.0, "{highest}");
+        assert!(mobs.get(id).unwrap().position[2] > 5.0, "over the wall");
+        assert_eq!(flags.first().map(|f| f.1), Some(1));
+        assert_eq!(flags.last().map(|f| f.1), Some(0));
+    }
+
+    #[test]
+    fn a_spider_leaps_from_a_few_blocks_and_bites_only_up_close() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Spider, [0.5, ground, 0.5], 0.0);
+        let players = [player([0.5, ground, 8.5])];
+        let mut highest = ground;
+        for _ in 0..200 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            let mob = mobs.get(id).unwrap();
+            highest = highest.max(mob.position[1]);
+            if !out.hits.is_empty() {
+                assert!((players[0].position[2] - mob.position[2]).abs() < 1.83);
+            }
+        }
+        assert!(highest > ground + 0.5, "it leapt: {highest}");
+    }
+
+    #[test]
+    fn a_spider_leaves_you_alone_in_the_light_until_hit() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Spider, [0.5, ground, 0.5], 0.0);
+        let players = [player([0.5, ground, 8.5])];
+        let mut out = MobOutput::default();
+        for _ in 0..100 {
+            fx.tick(&mut mobs, &players, 6_000, &mut out);
+        }
+        assert_eq!(mobs.list[0].target, None, "daylight");
+        let mut close = attacker(100);
+        close.position = mobs.get(id).unwrap().position;
+        let (hit, _) = mobs.player_attack(id, close, 1.0, 4.0, &fx.items);
+        assert!(hit);
+        for _ in 0..40 {
+            fx.tick(&mut mobs, &players, 6_000, &mut out);
+        }
+        assert_eq!(mobs.list[0].target, Some(1));
     }
 }

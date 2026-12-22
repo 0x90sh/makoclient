@@ -17,7 +17,7 @@ use mako_physics_v774::{
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
-    RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
+    EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
@@ -27,7 +27,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SteerBoat,
+    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -82,7 +82,9 @@ const ROCKET_ATTACHED_TO: u8 = 9;
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const ROCKET: &str = "minecraft:firework_rocket";
 /// Menu slot of the chest armour in the player inventory.
+const HEAD_MENU_SLOT: usize = 5;
 const CHEST_MENU_SLOT: usize = 6;
+const LEGS_MENU_SLOT: usize = 7;
 const FEET_MENU_SLOT: usize = 8;
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
@@ -451,6 +453,8 @@ pub struct LocalPlayer {
     pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
+    /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
+    slot_echo: Option<i16>,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
     offhand: Slot,
@@ -470,6 +474,9 @@ pub struct LocalPlayer {
     dig_effects: DigEffects,
     armor: f32,
     max_health: f32,
+    /// The attribute base values the server set, by attribute id: a Respawn keeps them even when
+    /// it drops the modifiers.
+    attribute_bases: BTreeMap<i32, f64>,
     absorption: f32,
     air: i32,
     eyes_in_water: bool,
@@ -1042,6 +1049,7 @@ impl LocalPlayer {
             use_down: false,
             pending_use_swing: None,
             held_use: HeldUse::default(),
+            slot_echo: None,
             held: Slot::empty(),
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
@@ -1063,6 +1071,7 @@ impl LocalPlayer {
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
+            attribute_bases: BTreeMap::new(),
             pushers: Vec::new(),
             spin_targets: Vec::new(),
             rockets: 0,
@@ -1137,7 +1146,9 @@ impl LocalPlayer {
 
     /// A Respawn packet: a new player in the new dimension. `kept` is the packet's data-kept mask
     /// (protocol wiki, Respawn): bit 0 keeps the attributes, bit 1 keeps the entity data. What a
-    /// bit does not keep starts over, as `join` does. Bits above those two mean nothing.
+    /// bit does not keep starts over, as `join` does, except that attribute base values always
+    /// survive (recorded: `respawn_keep` in `traces/1.21.11-server-play/loading.json`). Bits above
+    /// those two mean nothing.
     pub fn respawn(&mut self, entity_id: i32, game_mode: i8, hardcore: bool, kept: u8) {
         let attributes = (kept & KEEP_ATTRIBUTES != 0).then_some({
             (
@@ -1159,7 +1170,19 @@ impl LocalPlayer {
                 self.player.fall_flying,
             )
         });
+        let bases = std::mem::take(&mut self.attribute_bases);
         self.join(entity_id, game_mode, hardcore);
+        self.apply_attributes(&UpdateAttributes {
+            entity_id,
+            attributes: bases
+                .into_iter()
+                .map(|(id, base)| EntityAttribute {
+                    id,
+                    base,
+                    modifiers: Vec::new(),
+                })
+                .collect(),
+        });
         if let Some((attributes, armor, max_health, break_speed, efficiency, submerged)) =
             attributes
         {
@@ -1286,6 +1309,11 @@ impl LocalPlayer {
             .pose
             .scaled_dimensions(self.player.attributes.scale as f32)
             .height
+    }
+
+    /// The server's item cooldowns and how far the frame is into the next tick.
+    pub fn item_cooldowns(&self) -> (&ItemCooldowns, f32) {
+        (&self.cooldowns, self.tick_fraction())
     }
 
     /// The feet this frame, between the last two ticks.
@@ -1642,7 +1670,11 @@ impl LocalPlayer {
     }
 
     pub fn apply_held_slot(&mut self, slot: i32) {
+        let before = self.interactor.selected_slot();
         self.interactor.server_slot(slot);
+        if self.interactor.selected_slot() != before {
+            self.slot_echo.get_or_insert(before);
+        }
     }
 
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
@@ -1694,6 +1726,7 @@ impl LocalPlayer {
             let Some(name) = self.dig_data.attributes.name(attribute.id) else {
                 continue;
             };
+            self.attribute_bases.insert(attribute.id, attribute.base);
             let instance = AttributeInstance {
                 base: attribute.base,
                 modifiers: attribute
@@ -1887,17 +1920,27 @@ impl LocalPlayer {
             .get(CHEST_MENU_SLOT)
             .unwrap_or(&empty);
         self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
-        let feet = view
-            .world
-            .inventory
-            .player_slots
-            .get(FEET_MENU_SLOT)
-            .unwrap_or(&empty);
-        self.player.wears_leather_boots = !feet.is_empty()
-            && self
-                .dig_data
-                .item_name(feet.item_id, &view.world.registries)
-                .is_some_and(|name| without_minecraft_prefix(name) == "leather_boots");
+        let leather = |slot: usize, piece: &str| {
+            view.world
+                .inventory
+                .player_slots
+                .get(slot)
+                .filter(|item| !item.is_empty())
+                .and_then(|item| {
+                    self.dig_data
+                        .item_name(item.item_id, &view.world.registries)
+                })
+                .is_some_and(|name| {
+                    without_minecraft_prefix(name)
+                        .strip_prefix("leather_")
+                        .is_some_and(|rest| rest == piece)
+                })
+        };
+        self.player.wears_leather_boots = leather(FEET_MENU_SLOT, "boots");
+        self.player.wears_leather_armour = self.player.wears_leather_boots
+            || leather(HEAD_MENU_SLOT, "helmet")
+            || leather(CHEST_MENU_SLOT, "chestplate")
+            || leather(LEGS_MENU_SLOT, "leggings");
         let offhand = view.world.inventory.offhand_item();
         if *offhand != self.offhand {
             if self.using_offhand && offhand.item_id != self.offhand.item_id {
@@ -2107,6 +2150,35 @@ impl LocalPlayer {
             self.player.position[1] + f64::from(self.player.eye_height()),
             self.player.position[2],
         ]
+    }
+
+    /// Whether there is a crosshair to draw. A spectator only has one over something whose
+    /// screen it can open.
+    pub fn crosshair_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        collider: &impl CollisionWorld,
+    ) -> bool {
+        if self.game_mode != GAME_MODE_SPECTATOR {
+            return true;
+        }
+        let block = self.crosshair_hit(collider);
+        let targets = pick_targets(world, self.scale_attribute_id());
+        match self.crosshair_entity(block.as_ref(), targets) {
+            Some(entity) => world
+                .entities
+                .get(entity.id)
+                .and_then(|entity| world.registries.entity_type_name(entity.kind))
+                .is_some_and(spectator_opens_entity),
+            None => block
+                .and_then(|hit| world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .is_some_and(|state| {
+                    registry.block_name(state).is_some_and(|name| {
+                        spectator_opens_block(name, registry.property(state, "has_book"))
+                    })
+                }),
+        }
     }
 
     /// The entity under the crosshair: nearer than the block under it and within the
@@ -2581,6 +2653,7 @@ impl LocalPlayer {
             uuid: self.uuid,
             sneaking: self.player.crouching,
             creative: self.player.abilities.instabuild,
+            spectator: self.game_mode == GAME_MODE_SPECTATOR,
         };
         let target_state = world.dig_world().and_then(|view| {
             let entity = view.world.entities.get(target)?;
@@ -2628,7 +2701,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if stack_empty {
+            if stack_empty || viewer.spectator {
                 continue;
             }
             out.push(Outgoing::Interact(
@@ -2664,10 +2737,12 @@ impl LocalPlayer {
     }
 
     pub fn select_slot(&mut self, slot: i16, out: &mut Vec<Outgoing>) {
-        if self.dead {
+        // A spectator's number keys and wheel do not move the hotbar selection.
+        if self.dead || self.game_mode() == GAME_MODE_SPECTATOR {
             return;
         }
         if let Some(packet) = self.interactor.select_slot(slot) {
+            self.slot_echo = None;
             out.push(Outgoing::Interact(packet));
         }
     }
@@ -2801,6 +2876,16 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.sleep_tick();
+        // The real client answers a Set Held Slot that moved its selection with the same slot
+        // (`1.21.11-held-slot`).
+        if let Some(before) = self.slot_echo.take()
+            && before != self.selected_slot()
+        {
+            let slot = self.selected_slot();
+            out.push(Outgoing::Interact(InteractionPacket::HeldSlot(
+                SetHeldSlot { slot },
+            )));
+        }
         if let Some((hand, delay)) = &mut self.pending_use_swing {
             if *delay == 0 {
                 let hand = *hand;
@@ -3177,6 +3262,45 @@ impl LocalPlayer {
     }
 }
 
+/// Blocks with a screen of their own, as the real client's spectator crosshair shows them.
+fn spectator_opens_block(name: &str, has_book: Option<&str>) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    (name == "lectern" && has_book == Some("true"))
+        || name.ends_with("shulker_box")
+        || name.ends_with("copper_chest")
+        || name.ends_with("anvil")
+        || matches!(
+            name,
+            "chest"
+                | "trapped_chest"
+                | "barrel"
+                | "furnace"
+                | "blast_furnace"
+                | "smoker"
+                | "dispenser"
+                | "dropper"
+                | "hopper"
+                | "brewing_stand"
+                | "beacon"
+                | "crafter"
+                | "crafting_table"
+                | "stonecutter"
+                | "loom"
+                | "grindstone"
+                | "cartography_table"
+                | "smithing_table"
+                | "enchanting_table"
+        )
+}
+
+/// Entities that are containers.
+fn spectator_opens_entity(name: &str) -> bool {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(name, "chest_minecart" | "hopper_minecart")
+        || name.ends_with("_chest_boat")
+        || name.ends_with("_chest_raft")
+}
+
 /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
 /// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
 pub fn pick_targets(
@@ -3399,6 +3523,74 @@ mod tests {
             player.sleep_tick();
         }
         assert_eq!(player.sleep_darkness(), 0);
+    }
+
+    #[test]
+    fn a_spectator_crosshair_needs_something_to_open() {
+        // What the real 1.21.11 client showed and hid (scenarios `1.21.11-shots-spectator`);
+        // the stonecutter there was below the view ray.
+        let opens = |block: &str| spectator_opens_block(&format!("minecraft:{block}"), None);
+        for block in [
+            "anvil",
+            "barrel",
+            "beacon",
+            "blast_furnace",
+            "brewing_stand",
+            "cartography_table",
+            "chest",
+            "crafter",
+            "crafting_table",
+            "dispenser",
+            "dropper",
+            "enchanting_table",
+            "furnace",
+            "grindstone",
+            "hopper",
+            "loom",
+            "shulker_box",
+            "smithing_table",
+            "smoker",
+            "trapped_chest",
+        ] {
+            assert!(opens(block), "{block}");
+        }
+        for block in [
+            "stone",
+            "jukebox",
+            "note_block",
+            "ender_chest",
+            "lectern",
+            "oak_sign",
+            "spawner",
+            "bell",
+            "cauldron",
+            "composter",
+            "chiseled_bookshelf",
+            "decorated_pot",
+        ] {
+            assert!(!opens(block), "{block}");
+        }
+        assert!(spectator_opens_block("minecraft:lectern", Some("true")));
+        for entity in ["chest_minecart", "hopper_minecart", "oak_chest_boat"] {
+            assert!(
+                spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
+            );
+        }
+        for entity in [
+            "cow",
+            "villager",
+            "armor_stand",
+            "end_crystal",
+            "oak_boat",
+            "minecart",
+            "tnt_minecart",
+        ] {
+            assert!(
+                !spectator_opens_entity(&format!("minecraft:{entity}")),
+                "{entity}"
+            );
+        }
     }
 
     #[test]
@@ -4600,6 +4792,64 @@ mod tests {
         assert_eq!(interactions(&out).len(), 1);
     }
 
+    /// `1.21.11-held-slot`: the real client's held-slot packets while the server and the player
+    /// change the slot in turn.
+    #[test]
+    fn held_slot_packets_match_the_real_client() {
+        let scenario: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/scenarios/1.21.11-held-slot/01_server_slot.json"
+        ))
+        .unwrap();
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-held-slot/server_slot.json"
+        ))
+        .unwrap();
+        let ticks = trace
+            .as_array()
+            .or_else(|| trace["ticks"].as_array())
+            .unwrap();
+        let real: Vec<i64> = ticks
+            .iter()
+            .flat_map(|tick| tick["packets"].as_array().into_iter().flatten())
+            .filter(|packet| packet["type"] == "held_item")
+            .map(|packet| packet["slot"].as_i64().unwrap())
+            .collect();
+
+        let mut server = BTreeMap::new();
+        for event in scenario["events"].as_array().unwrap() {
+            server.insert(event["tick"].as_u64().unwrap(), event["held_slot"].clone());
+        }
+        let mut keys = BTreeMap::new();
+        let mut start = 0;
+        for step in scenario["steps"].as_array().unwrap() {
+            if let Some(slot) = step["slot"].as_i64() {
+                keys.insert(start, slot);
+            }
+            start += step["ticks"].as_u64().unwrap();
+        }
+        let (mut local, _) = joined();
+        let flat = world();
+        let mut out = Vec::new();
+        for tick in 0..start {
+            if let Some(slot) = server.get(&tick).and_then(serde_json::Value::as_i64) {
+                local.apply_held_slot(slot as i32);
+            }
+            if let Some(&slot) = keys.get(&tick) {
+                local.select_slot(slot as i16, &mut out);
+            }
+            local.advance(0.05, Input::default(), &flat, &mut out);
+        }
+        let ours: Vec<i64> = interactions(&out)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                InteractionPacket::HeldSlot(held) => Some(i64::from(held.slot)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ours, real);
+        assert_eq!(ours, [5, 7, 2]);
+    }
+
     #[test]
     fn set_health_tracks_vitals_and_the_sprint_food_level() {
         let (mut local, _) = joined();
@@ -4714,14 +4964,12 @@ mod tests {
         let speed = worn_player().player.attributes.movement_speed;
         assert!((speed - 0.15).abs() < 1e-9, "{speed}");
 
-        // 0x00 (a death): everything starts over, like a join.
+        // 0x00 (a death): everything starts over, but the attributes keep their base values.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x00);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals(), VitalSigns::default());
         assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
@@ -4739,11 +4987,9 @@ mod tests {
         // 0x02: entity data only.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0x02);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
-        assert_eq!((local.armor, local.max_health), (0.0, DEFAULT_MAX_HEALTH));
+        // The server's base 0.1 is the double, not the physics default widened from a float.
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!((local.armor, local.max_health), (8.0, 30.0));
         assert_eq!(local.vitals().health, 7.5);
         assert_eq!(local.vitals().food, VitalSigns::default().food);
         assert_eq!(
@@ -4766,10 +5012,8 @@ mod tests {
         // Bits the protocol does not define change nothing.
         let mut local = worn_player();
         local.respawn(5, 0, false, 0xfc);
-        assert_eq!(
-            local.player.attributes,
-            mako_physics_v774::PlayerAttributes::default()
-        );
+        assert!((local.player.attributes.movement_speed - 0.1).abs() < 1e-8);
+        assert_eq!(local.vitals(), VitalSigns::default());
     }
 
     #[test]
@@ -4934,6 +5178,68 @@ mod tests {
         assert_eq!(local.player().position[2], start[2]);
     }
 
+    /// The movement packets of the recorded death (`1.21.11-death-screen`, `death_short`), as
+    /// ticks after the death reached the client: the reminder of a standing player keeps coming
+    /// while the body is there and no longer once it is gone, until the respawn.
+    #[test]
+    fn a_dead_player_sends_the_recorded_movement_packets() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-death-screen/death_short.json"
+        ))
+        .unwrap();
+        let ticks = trace["ticks"].as_array().unwrap();
+        let sent = |tick: &serde_json::Value, name: &str| {
+            let packets = tick["packets"].as_array();
+            packets.is_some_and(|all| all.iter().any(|packet| packet["type"] == name))
+        };
+        let at = |name: &str| {
+            let tick = ticks.iter().find(|tick| sent(tick, name)).unwrap();
+            tick["tick"].as_i64().unwrap()
+        };
+        let death = at("recv_damage_event");
+        let respawn = at("client_status");
+        let recorded: Vec<i64> = ticks
+            .iter()
+            .filter(|tick| sent(tick, "position"))
+            .map(|tick| tick["tick"].as_i64().unwrap())
+            .filter(|tick| (death..respawn).contains(tick))
+            .map(|tick| tick - death)
+            .collect();
+        assert_eq!(recorded, [8]);
+
+        let (mut local, mut out) = joined();
+        let flat = world();
+        let mut tick = |local: &mut LocalPlayer| {
+            out.clear();
+            local.advance(0.05, Input::default(), &flat, &mut out);
+            out.iter()
+                .filter(|packet| matches!(packet, Outgoing::Move(_)))
+                .count()
+        };
+        for _ in 0..40 {
+            tick(&mut local);
+        }
+        // Standing still, one reminder every 20 ticks; die 8 ticks before one is due.
+        while tick(&mut local) == 0 {}
+        for _ in 0..20 - 8 {
+            assert_eq!(tick(&mut local), 0);
+        }
+        dead(&mut local);
+        let ours: Vec<i64> = (0..respawn - death)
+            .filter(|_| tick(&mut local) > 0)
+            .collect();
+        // Our first dead tick is tick 0 after the death, as the tick the damage arrived on is.
+        assert_eq!(ours, recorded);
+
+        local.apply_health(&SetHealth {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        });
+        let after: usize = (0..20).map(|_| tick(&mut local)).sum();
+        assert_eq!(after, 1, "the reminders are back after the respawn");
+    }
+
     #[test]
     fn healing_releases_the_freeze() {
         let mut local = looking_down();
@@ -5038,5 +5344,15 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+
+    #[test]
+    fn a_spectator_keeps_its_hotbar_slot() {
+        let mut local = LocalPlayer::new();
+        local.game_mode = GAME_MODE_SPECTATOR;
+        let mut out = Vec::new();
+        local.select_slot(3, &mut out);
+        assert_eq!(local.selected_slot(), 0);
+        assert!(out.is_empty());
     }
 }
