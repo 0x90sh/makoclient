@@ -14,6 +14,7 @@ pub struct Waiting {
     position: [f64; 3],
     velocity: [f64; 3],
     glide: Glide,
+    moves: u32,
     places: u32,
     motions: u32,
     boat: Option<Boat>,
@@ -43,6 +44,7 @@ impl Waiting {
             } else {
                 Glide::NONE
             },
+            moves: entity.moves,
             places: entity.places,
             motions: entity.motions,
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
@@ -54,7 +56,8 @@ impl Waiting {
         }
     }
 
-    /// `aboard` once the local player is on it: a move that comes then is not walked to.
+    /// `aboard` once the local player is on it: a move that came after that is not walked to.
+    /// `moves` stops counting when anybody sits down, so it holds the ones that came before.
     pub fn observe(&mut self, entity: &Entity, aboard: bool) {
         self.seen = true;
         let standing = horse_standing(entity);
@@ -70,7 +73,8 @@ impl Waiting {
                 self.posture = Posture { sitting, age: 0 };
             }
         }
-        if entity.places != self.places && !aboard {
+        if entity.moves != self.moves || (entity.places != self.places && !aboard) {
+            self.moves = entity.moves;
             self.places = entity.places;
             self.glide = Glide::new(entity.position, WALK_STEPS).turning(entity.yaw);
         }
