@@ -1440,6 +1440,11 @@ impl Renderer {
             .set_spyglass_texture(&self.device, &self.queue, image);
     }
 
+    pub fn set_nausea_texture(&mut self, image: &Image) {
+        self.screen_overlay
+            .set_nausea_texture(&self.device, &self.queue, image);
+    }
+
     pub fn set_screen_overlay(&mut self, view: OverlayView) {
         self.screen_overlay.set_view(view);
     }

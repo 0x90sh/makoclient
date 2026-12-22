@@ -478,10 +478,19 @@ const KEEP_METADATA: u8 = 0x02;
 
 /// The armour slots in the order of the menu's slots 5 to 8.
 const ARMOUR_SLOT_NAMES: [&str; 4] = ["head", "chest", "legs", "feet"];
+/// How fast the distortions build and the portal's fades, per tick.
+const PORTAL_GAIN: f32 = 1.0 / 80.0;
+const PORTAL_FADE: f32 = 0.05;
+const NAUSEA_GAIN: f32 = 1.0 / 160.0;
 /// The wire id of the `equippable` component.
 const EQUIPPABLE_COMPONENT: i32 = 32;
 
 pub struct LocalPlayer {
+    /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
+    portal: [f32; 2],
+    nausea: [f32; 2],
+    /// Ticks since joining, which turns the distortion.
+    screen_ticks: u32,
     /// The first-person camera is in use, as the game last said (the spyglass zooms only then).
     first_person: bool,
     entity_id: i32,
@@ -1085,6 +1094,9 @@ impl LocalPlayer {
 
     pub fn new() -> Self {
         Self {
+            portal: [0.0; 2],
+            nausea: [0.0; 2],
+            screen_ticks: 0,
             first_person: true,
             entity_id: -1,
             uuid: 0,
@@ -1700,6 +1712,71 @@ impl LocalPlayer {
     /// The hand an item is in use in (`true`: the off hand), for the player's own model.
     pub fn use_hand(&self) -> Option<bool> {
         self.item_user.is_using().then_some(self.using_offhand)
+    }
+
+    /// A nether portal builds its distortion over 80 ticks and it fades over 20; nausea
+    /// builds over 160 and stops with the effect (real client, `1.21.11-shots-overlays`).
+    fn tick_distortion(&mut self, world: &impl CollisionWorld) {
+        self.screen_ticks = self.screen_ticks.wrapping_add(1);
+        let step = if self.in_nether_portal(world) {
+            PORTAL_GAIN
+        } else {
+            -PORTAL_FADE
+        };
+        self.portal = [self.portal[1], (self.portal[1] + step).clamp(0.0, 1.0)];
+        let nausea = if self.has_effect("minecraft:nausea") {
+            (self.nausea[1] + NAUSEA_GAIN).min(1.0)
+        } else {
+            0.0
+        };
+        self.nausea = [self.nausea[1], nausea];
+    }
+
+    /// Whether the player's box reaches into a nether portal's pane.
+    fn in_nether_portal(&self, world: &impl CollisionWorld) -> bool {
+        let Some(view) = world.dig_world() else {
+            return false;
+        };
+        let feet = self.feet();
+        let [x, y, z] = feet;
+        let (lo, hi) = ([x - 0.3, y, z - 0.3], [x + 0.3, y + 1.8, z + 0.3]);
+        let cells = |axis: usize| lo[axis].floor() as i32..=hi[axis].floor() as i32;
+        cells(0).any(|bx| {
+            cells(1).any(|by| {
+                cells(2).any(|bz| {
+                    view.world.block(bx, by, bz).is_some_and(|state| {
+                        view.registry.block_name(state) == Some("minecraft:nether_portal")
+                            // The pane is a quarter block thick, across the other axis.
+                            && {
+                                let across = if view.registry.property(state, "axis") == Some("z") {
+                                    (0, bx)
+                                } else {
+                                    (2, bz)
+                                };
+                                let start = f64::from(across.1);
+                                lo[across.0] < start + 0.625 && hi[across.0] > start + 0.375
+                            }
+                    })
+                })
+            })
+        })
+    }
+
+    /// The portal distortion this frame, 0 to 1.
+    pub fn portal_intensity(&self) -> f32 {
+        let [before, after] = self.portal;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The nausea distortion this frame, 0 to 1.
+    pub fn nausea_intensity(&self) -> f32 {
+        let [before, after] = self.nausea;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The clock the distortion turns by, in ticks.
+    pub fn distortion_ticks(&self) -> f32 {
+        self.screen_ticks as f32 + self.tick_fraction()
     }
 
     /// The field of view this frame as a multiple of the option.
@@ -2992,6 +3069,7 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.tick_fov();
+        self.tick_distortion(world);
         self.dead_ticks = if self.dead {
             self.dead_ticks.saturating_add(1)
         } else {

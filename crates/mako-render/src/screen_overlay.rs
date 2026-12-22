@@ -19,7 +19,8 @@ const SLEEP_START: usize = PORTAL_START + QUAD_VERTICES;
 const FREEZE_START: usize = SLEEP_START + QUAD_VERTICES;
 const SPYGLASS_START: usize = FREEZE_START + QUAD_VERTICES;
 /// The scope and the four black bars around it.
-const MAX_VERTICES: usize = SPYGLASS_START + 5 * QUAD_VERTICES;
+const NAUSEA_START: usize = SPYGLASS_START + 5 * QUAD_VERTICES;
+const MAX_VERTICES: usize = NAUSEA_START + QUAD_VERTICES;
 pub const FREEZE_FULL_TICKS: i32 = 140;
 const BLOCK_TINT: f32 = 0.1;
 const BLOCK_ALPHA: f32 = 0.5;
@@ -53,6 +54,8 @@ pub struct OverlayView {
     pub freeze: Option<f32>,
     /// The spyglass scope, with its side as a part of the screen's shorter side.
     pub spyglass: Option<f32>,
+    /// The green glow of nausea with Distortion Effects turned down, its strength 0 to 1.
+    pub nausea: Option<f32>,
 }
 
 /// The scope's side as a part of the screen's shorter side, `ticks` after the spyglass went
@@ -132,11 +135,12 @@ enum Layer {
     Pumpkin,
     Spyglass,
     Portal,
+    Nausea,
     Sleep,
     Freeze,
 }
 
-const LAYERS: [Layer; 8] = [
+const LAYERS: [Layer; 9] = [
     Layer::Block,
     Layer::Fire,
     Layer::Vignette,
@@ -144,6 +148,7 @@ const LAYERS: [Layer; 8] = [
     Layer::Spyglass,
     Layer::Freeze,
     Layer::Portal,
+    Layer::Nausea,
     Layer::Sleep,
 ];
 
@@ -232,6 +237,8 @@ pub struct ScreenOverlay {
     freeze: Option<wgpu::BindGroup>,
     spyglass: Option<wgpu::BindGroup>,
     black: Option<wgpu::BindGroup>,
+    nausea: Option<wgpu::BindGroup>,
+    glow: wgpu::RenderPipeline,
     atlas: Option<wgpu::BindGroup>,
     view: OverlayView,
 }
@@ -332,6 +339,19 @@ impl ScreenOverlay {
                 },
             },
         );
+        let add = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let glow = pipeline(
+            "screen overlay nausea",
+            "fs_nausea",
+            wgpu::BlendState {
+                color: add,
+                alpha: add,
+            },
+        );
         let sampler = |filter: wgpu::FilterMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("screen overlay"),
@@ -360,6 +380,8 @@ impl ScreenOverlay {
             freeze: None,
             spyglass: None,
             black: None,
+            nausea: None,
+            glow,
             atlas: None,
             view: OverlayView::default(),
         }
@@ -471,6 +493,12 @@ impl ScreenOverlay {
         self.spyglass = Some(self.group(device, queue, image, &self.nearest));
     }
 
+    pub fn set_nausea_texture(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) {
+        if valid_image(image, 1, 1) {
+            self.nausea = Some(self.group(device, queue, image, &self.linear));
+        }
+    }
+
     pub fn set_atlas(&mut self, device: &wgpu::Device, atlas: &wgpu::TextureView) {
         self.atlas = Some(self.bind(device, atlas, &self.nearest));
     }
@@ -488,6 +516,7 @@ impl ScreenOverlay {
                 self.pumpkin.is_some() && self.view.pumpkin && !self.shows(Layer::Spyglass)
             }
             Layer::Spyglass => self.spyglass.is_some() && self.view.spyglass.is_some(),
+            Layer::Nausea => self.nausea.is_some() && self.view.nausea.is_some(),
             Layer::Portal => self.portal.is_some() && self.view.portal.is_some(),
             Layer::Sleep => self.sleep.is_some() && self.view.sleep.is_some(),
             Layer::Freeze => self.freeze.is_some() && self.view.freeze.is_some(),
@@ -541,7 +570,10 @@ impl ScreenOverlay {
         if let Some(scale) = self.view.spyglass {
             let aspect = projection.y_axis.y / projection.x_axis.x;
             let quads = spyglass_quads(aspect, scale);
-            vertices[SPYGLASS_START..].copy_from_slice(quads.as_flattened());
+            vertices[SPYGLASS_START..NAUSEA_START].copy_from_slice(quads.as_flattened());
+        }
+        if let Some(strength) = self.view.nausea {
+            vertices[NAUSEA_START..].copy_from_slice(&nausea_quad(strength));
         }
         queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
     }
@@ -581,7 +613,7 @@ impl ScreenOverlay {
         {
             let bars = SPYGLASS_START + QUAD_VERTICES;
             self.layer(pass, &self.blend, scope, SPYGLASS_START..bars);
-            self.layer(pass, &self.blend, black, bars..MAX_VERTICES);
+            self.layer(pass, &self.blend, black, bars..NAUSEA_START);
         }
         if let Some(group) = self.freeze.as_ref().filter(|_| self.shows(Layer::Freeze)) {
             self.layer(pass, &self.blend, group, FREEZE_START..SPYGLASS_START);
@@ -589,10 +621,32 @@ impl ScreenOverlay {
         if let Some((group, _)) = self.portal.as_ref().filter(|_| self.shows(Layer::Portal)) {
             self.layer(pass, &self.blend, group, PORTAL_START..SLEEP_START);
         }
+        if let Some(group) = self.nausea.as_ref().filter(|_| self.shows(Layer::Nausea)) {
+            self.layer(pass, &self.glow, group, NAUSEA_START..MAX_VERTICES);
+        }
         if let Some(group) = self.sleep.as_ref().filter(|_| self.shows(Layer::Sleep)) {
             self.layer(pass, &self.blend, group, SLEEP_START..FREEZE_START);
         }
     }
+}
+
+/// The nausea picture, twice the screen's size when it starts and the screen's size at full
+/// strength (fitted to the real client's frames, `1.21.11-shots-overlays` `nausea_off`).
+fn nausea_quad(strength: f32) -> [Vertex; QUAD_VERTICES] {
+    let strength = strength.clamp(0.0, 1.0);
+    let size = 2.0 - strength;
+    let corner = |x: f32, y: f32| Vec4::new(x * size, y * size, 0.0, 1.0);
+    quad(
+        [
+            corner(-1.0, -1.0),
+            corner(1.0, -1.0),
+            corner(1.0, 1.0),
+            corner(-1.0, 1.0),
+        ],
+        [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+        strength,
+        1.0,
+    )
 }
 
 fn portal_rows(frame: u64, frames: u64) -> (f32, f32) {
@@ -679,6 +733,14 @@ mod tests {
         assert!((scope[1].clip[0] - 1.125 * 480.0 / 854.0).abs() < 1e-6);
         assert_eq!(left[1].clip[0], -scope[1].clip[0]);
         assert_eq!(above[0].clip[1], 1.0);
+    }
+
+    #[test]
+    fn the_nausea_picture_shrinks_onto_the_screen_as_it_grows_stronger() {
+        assert_eq!(nausea_quad(1.0)[2].clip, [1.0, 1.0, 0.0, 1.0]);
+        let faint = nausea_quad(0.4);
+        assert!((faint[2].clip[0] - 1.6).abs() < 1e-6);
+        assert_eq!(faint[2].alpha, 0.4);
     }
 
     #[test]

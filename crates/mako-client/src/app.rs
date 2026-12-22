@@ -4530,6 +4530,7 @@ impl App {
             sleep,
             freeze: None,
             spyglass: None,
+            nausea: None,
         }
     }
 

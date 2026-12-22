@@ -28,8 +28,9 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
+use mako_render::first_person::nausea_warp;
 use mako_render::screen_overlay::{
-    FIRE_ALPHA, FireView, OverlayView, freeze_alpha, spyglass_scale,
+    FIRE_ALPHA, FireView, OverlayView, PortalView, freeze_alpha, portal_alpha, spyglass_scale,
 };
 use mako_render::v774::biome_tint;
 use mako_render::v774::{
@@ -265,6 +266,9 @@ pub struct Assets {
     freeze_overlay: Option<mako_assets::Image>,
     /// The spyglass scope (`textures/misc/spyglass_scope.png`).
     spyglass: Option<mako_assets::Image>,
+    /// The nether portal's animation strip and the nausea glow, for the screen overlays.
+    portal_strip: Option<mako_assets::Image>,
+    nausea: Option<mako_assets::Image>,
     /// The game's files, for pictures a server names later (camera overlays).
     jar: mako_assets::VersionJar,
     label_font: Option<mako_assets::Image>,
@@ -1538,6 +1542,16 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the spyglass scope, it is not drawn: {error}"))
         .ok();
+    let portal_strip = jar
+        .read("assets/minecraft/textures/block/nether_portal.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the portal texture: {error}"))
+        .ok();
+    let nausea = jar
+        .read("assets/minecraft/textures/misc/nausea.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the nausea picture, it is not drawn: {error}"))
+        .ok();
     let shadow = jar
         .read("assets/minecraft/textures/misc/shadow.png")
         .and_then(|bytes| decode_png(&bytes))
@@ -1583,6 +1597,8 @@ pub fn load_assets_with(
         vignette,
         freeze_overlay,
         spyglass,
+        portal_strip,
+        nausea,
         jar: dir
             .version(VERSION_ID)
             .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
@@ -2120,7 +2136,7 @@ impl Game {
                 .as_ref()
                 .map(|fire| fire.overlay_strip().clone()),
             None,
-            None,
+            self.assets.portal_strip.clone(),
             self.assets.vignette.clone(),
         ]);
         if let Some(freeze) = &self.assets.freeze_overlay {
@@ -2128,6 +2144,9 @@ impl Game {
         }
         if let Some(spyglass) = &self.assets.spyglass {
             renderer.set_spyglass_texture(spyglass);
+        }
+        if let Some(nausea) = &self.assets.nausea {
+            renderer.set_nausea_texture(nausea);
         }
         self.camera_overlay = None;
         renderer.set_camera_overlay_texture(None);
@@ -4670,7 +4689,18 @@ impl Game {
             } else {
                 self.options.modern.get(Setting::DamageTilt)
             };
-            gfx.renderer.set_view_warp(self.hurt_view.eye(tilt));
+            // Distortion Effects scales the wobble by its square; what it takes off nausea
+            // shows as a green glow instead.
+            let distortion = self.options.modern.get(Setting::ScreenEffectScale);
+            let portal = self.local.portal_intensity();
+            let nausea = self.local.nausea_intensity();
+            let warp = nausea_warp(
+                portal.max(nausea) * distortion * distortion,
+                self.local.distortion_ticks(),
+                nausea > 0.0,
+            );
+            gfx.renderer.set_view_warp(self.hurt_view.eye(tilt) * warp);
+            let glow = nausea * (1.0 - distortion);
             let glint = GlintClock::new(
                 f64::from(self.glint_seconds),
                 self.options.modern.get(Setting::GlintSpeed),
@@ -4696,6 +4726,11 @@ impl Game {
             }
             gfx.renderer.set_screen_overlay(OverlayView {
                 pumpkin: vignette_shown && first_person && self.camera_overlay.is_some(),
+                portal: (vignette_shown && portal > 0.0).then(|| PortalView {
+                    frame: self.local.distortion_ticks() as u64,
+                    alpha: portal_alpha(portal),
+                }),
+                nausea: (vignette_shown && glow > 0.0).then_some(glow),
                 spyglass: (scoping && !self.hud_hidden)
                     .then(|| spyglass_scale(self.local.scope_ticks())),
                 fire: fire_overlay.then_some(FireView {
