@@ -483,6 +483,8 @@ pub struct LocalPlayer {
     entity_names: Vec<String>,
     on_fire: bool,
     view_bob: ViewBob,
+    /// The field of view modifier before and after the last tick.
+    fov: [f32; 2],
     #[cfg(feature = "dev")]
     shot_partial: Option<f32>,
     hand_motion: HandMotion,
@@ -1057,6 +1059,7 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             on_fire: false,
             view_bob: ViewBob::default(),
+            fov: [1.0; 2],
             #[cfg(feature = "dev")]
             shot_partial: None,
             hand_motion: HandMotion::default(),
@@ -1464,12 +1467,32 @@ impl LocalPlayer {
     /// ticks), with the square of the draw time in between. Measured on the real client's
     /// frames (`1.21.11-shots-use` `bowd`): the picture scales by 1.024, 1.040, 1.087, 1.156 and
     /// 1.216 at 7, 9, 13, 17 and 21 ticks of draw.
-    pub fn bow_fov_scale(&self) -> f32 {
+    fn bow_fov_scale(&self) -> f32 {
         if !self.item_user.is_using() || !matches!(self.active_use().action, UseAction::Bow) {
             return 1.0;
         }
-        let progress = ((self.item_user.use_ticks() as f32 + self.tick_fraction()) / 20.0).min(1.0);
+        let progress = (self.item_user.use_ticks() as f32 / 20.0).min(1.0);
         1.0 - 0.15 * progress * progress
+    }
+
+    /// The field of view moves half the way to its target each tick, from what the tick
+    /// started with (real client: 1, 1.075, 1.1125 into a sprint, `shots-bob-frames`).
+    fn tick_fov(&mut self) {
+        let target = if self.sprinting() {
+            1.15
+        } else if self.flying() {
+            1.1
+        } else {
+            1.0
+        } * self.bow_fov_scale();
+        self.fov[0] = self.fov[1];
+        self.fov[1] += (target - self.fov[1]) * 0.5;
+    }
+
+    /// The field of view this frame as a multiple of the option.
+    pub fn fov_scale(&self) -> f32 {
+        let [before, after] = self.fov;
+        before + (after - before) * self.tick_fraction()
     }
 
     /// The hand an item is in use in (`true`: the off hand) and what the use looks like in
@@ -2678,6 +2701,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.tick_fov();
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -3899,6 +3923,16 @@ mod tests {
         assert_eq!(local.pitch(), MAX_PITCH_DEGREES);
         local.turn(0.0, -100_000.0);
         assert_eq!(local.pitch(), -MAX_PITCH_DEGREES);
+    }
+
+    #[test]
+    fn the_field_of_view_widens_tick_by_tick_like_the_real_client() {
+        let (mut local, _) = joined();
+        local.player.sprinting = true;
+        for real in [1.075, 1.1125, 1.13125, 1.140625] {
+            local.tick_fov();
+            assert!((local.fov[1] - real).abs() < 1e-6, "{}", local.fov[1]);
+        }
     }
 
     fn looking_down() -> LocalPlayer {
