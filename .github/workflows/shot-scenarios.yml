@@ -14,7 +14,7 @@ on:
         description: Scenario names without .json, separated by spaces
         required: true
       state_run:
-        description: Oracle run id whose screenshots hold a state.json (gives the player name)
+        description: Oracle run ids, separated by spaces, whose screenshots hold the state.json files (they give the player name too)
         required: true
       env:
         description: Optional MAKO_* variables for the client, for example "MAKO_BOW_POSE=0,0,0,0,0,0", separated by spaces
@@ -81,18 +81,20 @@ jobs:
           STATE_RUN: ${{ inputs.state_run }}
         run: |
           set -euo pipefail
-          case "$STATE_RUN" in ''|*[!0-9]*) echo "state_run must be a number"; exit 1 ;; esac
-          mkdir -p real
+          case "$STATE_RUN" in ''|*[!0-9\ ]*) echo "state_run must be run ids"; exit 1 ;; esac
+          mkdir -p real/state
           # A rerun keeps the failed attempt's artifact under the same name: take the newest of each.
-          ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STATE_RUN/artifacts?per_page=100" \
-            --jq '[.artifacts[] | select(.expired | not)] | group_by(.name) | map(max_by(.created_at).id) | .[]')"
-          for id in $ids; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "real/$id.zip"
-            unzip -q "real/$id.zip" -d "real/$id"
+          for run in $STATE_RUN; do
+            ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not)] | group_by(.name) | map(max_by(.created_at).id) | .[]')"
+            for id in $ids; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "real/$id.zip"
+              unzip -q "real/$id.zip" -d "real/$id"
+            done
           done
-          state="$(find real -name '*.state.json' -print -quit)"
-          [ -n "$state" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
-          echo "STATE_DIR=$(dirname "$state")" >> "$GITHUB_ENV"
+          find real -mindepth 2 -name '*.state.json' -exec cp {} real/state/ \;
+          [ -n "$(find real/state -name '*.state.json' -print -quit)" ] || { echo "no state.json in run $STATE_RUN"; exit 1; }
+          echo "STATE_DIR=real/state" >> "$GITHUB_ENV"
       - name: Render
         shell: bash
         env:
