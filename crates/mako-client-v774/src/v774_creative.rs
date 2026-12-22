@@ -20,10 +20,8 @@ use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT};
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, max_stack_size};
 use winit::keyboard::KeyCode;
 
-use crate::v774_containers::label;
+use crate::v774_containers::{Background, ContainerTextures, Sprite, label};
 use crate::v774_edit::{Field, Mods};
-
-use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_hud::{MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
 use crate::v774_menu_keys::BoundInput;
 

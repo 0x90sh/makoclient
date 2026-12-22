@@ -32,7 +32,6 @@ use winit::keyboard::KeyCode;
 
 use crate::v774_creative::SlotKey;
 use crate::v774_edit::{Field, Mods};
-
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 use crate::v774_menu_keys::BoundInput;

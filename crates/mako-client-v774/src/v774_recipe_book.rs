@@ -26,10 +26,9 @@ use mako_world_v774::inventory::CRAFTING_TABLE_CRAFT_SLOTS;
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 use winit::keyboard::KeyCode;
 
-use crate::v774_edit::{Field, Mods};
-
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
 use crate::v774_crafting::table_slot_rect;
+use crate::v774_edit::{Field, Mods};
 use crate::v774_hud::{
     IconResolver, SlotIcon, inventory_origin, inventory_slot_rect, item_icon, layout_width,
 };

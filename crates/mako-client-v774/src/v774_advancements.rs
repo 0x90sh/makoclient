@@ -18,10 +18,9 @@ use mako_protocol::v774::slot::Slot;
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
-
-use crate::keybinds::Bind;
 use winit::window::CursorIcon;
 
+use crate::keybinds::Bind;
 use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
