@@ -877,6 +877,8 @@ pub struct ChatLook {
     /// Multiplies the text alpha (vanilla: opacity * 0.9 + 0.1).
     pub text_alpha: f32,
     pub background_alpha: f32,
+    /// The opacity of the box behind the action bar, when Background For Chat Only is off.
+    pub backdrop: Option<f32>,
     pub line_height: f32,
     pub width: f32,
     pub lines_open: usize,
@@ -2970,7 +2972,6 @@ mod tests {
         );
     }
 
-    /// The colour of the first row background of a one line chat drawn with these options.
     #[test]
     fn text_backgrounds_leave_the_chat_only_when_asked() {
         use crate::v774_settings::Setting;
@@ -2981,6 +2982,7 @@ mod tests {
         assert_eq!(ChatLook::from_options(&options).backdrop, Some(0.9));
     }
 
+    /// The colour of the first row background of a one line chat drawn with these options.
     fn first_background(options: &GameOptions) -> [f32; 4] {
         let mut overlay = ChatOverlay::new(lang());
         overlay.set_chat_session(0, true);

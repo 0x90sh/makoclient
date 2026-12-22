@@ -290,16 +290,15 @@ impl BackgroundBlur {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn the_menu_blur_follows_the_blurriness() {
-        use super::BlurLook;
         assert_eq!(BlurLook::menu(0), None);
         assert_eq!(BlurLook::menu(5), Some(BlurLook::MENU));
         let most = BlurLook::menu(10).map(BlurLook::clamped);
         assert_eq!(most.map(|look| look.radius), Some(8.0));
     }
-
-    use super::*;
 
     #[test]
     fn the_default_look_is_the_existing_menu_blur() {
