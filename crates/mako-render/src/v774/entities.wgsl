@@ -54,7 +54,9 @@ fn vs_main(v: VertexIn) -> VertexOut {
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
     let alpha = abs(v.color.a);
-    if (texel.a * alpha < 0.1) {
+    // Black vertices are a ground shadow, which may be fainter than the cutoff.
+    let shadow = v.color.r + v.color.g + v.color.b == 0.0;
+    if (texel.a * alpha < 0.1 && !(shadow && texel.a >= 0.5)) {
         discard;
     }
     // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.

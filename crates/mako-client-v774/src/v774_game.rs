@@ -174,6 +174,8 @@ pub struct Assets {
     /// The enchantment glint picture the GUI draws over enchanted items.
     glint: Option<mako_assets::Image>,
     weather_textures: Option<(mako_assets::Image, mako_assets::Image)>,
+    /// The ground shadow (`textures/misc/shadow.png`), RGBA.
+    shadow: Vec<u8>,
     underwater: Option<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
@@ -1324,6 +1326,13 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the freeze overlay, it is not drawn: {error}"))
         .ok();
+    let shadow = jar
+        .read("assets/minecraft/textures/misc/shadow.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the ground shadow: {error}"))
+        .ok()
+        .filter(|image| [image.width, image.height] == [entities::SHADOW_CELL; 2])
+        .map_or_else(entities::shadow_texture, |image| image.rgba);
     let underwater = match jar.underwater_texture() {
         Ok(texture) => Some(texture),
         Err(error) => {
@@ -1353,6 +1362,7 @@ pub fn load_assets_with(
         particle_sheet,
         glint,
         weather_textures,
+        shadow,
         underwater,
         vignette,
         freeze_overlay,
@@ -1784,7 +1794,7 @@ impl Game {
         if !renderer.write_entity_v774_texture(
             entities::shadow_slot(),
             [entities::SHADOW_CELL; 2],
-            &entities::shadow_texture(),
+            &self.assets.shadow,
         ) {
             log::warn!("the ground shadow texture was rejected");
         }

@@ -292,6 +292,16 @@ impl EntityMeshV774 {
         }
     }
 
+    /// A ground shadow: black, and drawn however faint it is (the other draws drop pixels
+    /// under a tenth).
+    pub fn push_shadow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let first = self.translucent_vertices.len();
+        self.push_glow(quads, slot, tex_size, alpha);
+        for vertex in &mut self.translucent_vertices[first..] {
+            vertex.color[..3].fill(0.0);
+        }
+    }
+
     #[cfg(test)]
     pub fn vertices(&self) -> &[EntityVertex] {
         &self.vertices
