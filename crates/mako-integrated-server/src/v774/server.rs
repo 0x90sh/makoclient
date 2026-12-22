@@ -14,6 +14,8 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
+mod farm;
+
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
@@ -601,6 +603,7 @@ impl State {
                 entity_id: peer.session.entity_id(),
                 position: peer.session.position(),
                 targetable: peer.session.vulnerable(),
+                held: peer.session.held_ids(),
                 radius,
             })
             .collect();
@@ -803,7 +806,7 @@ impl State {
                 .get(&id)
                 .is_some_and(|peer| peer.session.phase() == Phase::Play)
             && let Ok(interact) = Interact::decode(payload)
-            && self.attack_mob(id, &interact)
+            && (self.attack_mob(id, &interact) || self.use_on_mob(id, &interact))
         {
             return;
         }
