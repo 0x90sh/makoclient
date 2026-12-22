@@ -3300,7 +3300,16 @@ public final class Oracle {
 			} else if (action.key != null) {
 				Field hovered = screenField("hoveredSlot");
 				int hover = action.hover == null ? -1 : action.hover;
-				hovered.set(screen, hover < 0 ? null : screen.getMenu().slots.get(hover));
+				Slot under = hover < 0 ? null : screen.getMenu().slots.get(hover);
+				if (action.hover == null && action.x != null && action.y != null) {
+					for (Slot slot : screen.getMenu().slots) {
+						if (action.x >= slot.x - 1 && action.x < slot.x + 17 && action.y >= slot.y - 1
+								&& action.y < slot.y + 17) {
+							under = slot;
+						}
+					}
+				}
+				hovered.set(screen, under);
 				screen.keyPressed(new KeyEvent(action.key, 0, modifiers));
 			} else if (action.close != null) {
 				screen.keyPressed(new KeyEvent(256, 0, 0));
@@ -3563,6 +3572,13 @@ public final class Oracle {
 			slots.add(stackText(slot.getItem()));
 		}
 		ui.put("slots", slots);
+		if (menu != mc.player.inventoryMenu && menu.containerId == 0) {
+			List<String> own = new ArrayList<>();
+			for (Slot slot : mc.player.inventoryMenu.slots) {
+				own.add(stackText(slot.getItem()));
+			}
+			ui.put("inventory", own);
+		}
 		if (scenario.slotRules && menu.containerId != 0 && rulesFor != menu.containerId) {
 			rulesFor = menu.containerId;
 			List<Object> rules = new ArrayList<>();
