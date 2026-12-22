@@ -1877,6 +1877,14 @@ impl Shots {
         }))
     }
 
+    /// Adds the glint override of a summon command's item components.
+    fn glint_override(slot: &mut Slot, text: &str) {
+        if text.contains("enchantment_glint_override\":true") {
+            slot.added
+                .push(DataComponent::EnchantmentGlintOverride(true));
+        }
+    }
+
     fn item_slot(items: &ItemRegistry, name: &str, count: i32) -> Option<Slot> {
         let (name, enchanted) = match name.strip_suffix(ENCHANTED_MARK) {
             Some(name) => (name, true),
@@ -3498,6 +3506,7 @@ impl Shots {
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
                         // components:{"minecraft:dyed_color":N} of this item
                         let item_text = line[from..].split("}}").next().unwrap_or("");
+                        Self::glint_override(&mut slot, item_text);
                         if let Some(dye) = item_text.split("dyed_color\":").nth(1)
                             && let Ok(rgb) = dye
                                 .chars()
@@ -3632,7 +3641,8 @@ impl Shots {
                                 .ok()
                         })
                         .unwrap_or(1);
-                    if let Some(slot) = Self::item_slot(items, name, count) {
+                    if let Some(mut slot) = Self::item_slot(items, name, count) {
+                        Self::glint_override(&mut slot, line);
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -3645,6 +3655,7 @@ impl Shots {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
+                        Self::glint_override(&mut slot, line);
                         if let Some(at) = line.find("\"minecraft:map_id\":") {
                             let id: i32 = line[at + 19..]
                                 .chars()
@@ -3916,10 +3927,7 @@ impl Shots {
                     if let Some(at) = line.find("item:{id:\"") {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
                         if let Some(mut slot) = Self::item_slot(items, name, 1) {
-                            if line.contains("enchantment_glint_override\":true") {
-                                slot.added
-                                    .push(DataComponent::EnchantmentGlintOverride(true));
-                            }
+                            Self::glint_override(&mut slot, line);
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
