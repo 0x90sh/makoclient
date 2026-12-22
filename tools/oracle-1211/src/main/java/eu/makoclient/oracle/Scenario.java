@@ -349,8 +349,19 @@ final class Scenario {
 		int[] pos;
 	}
 
+	/** A saved world written into `saves` before the world list opens. */
+	static final class WorldFixture {
+		String folder;
+		String name;
+		long played;
+		int mode;
+		boolean hardcore;
+		boolean cheats;
+	}
+
 	static final class Ui {
 		String open;
+		List<WorldFixture> worlds;
 		String close;
 		String mouse;
 		Integer slot;
