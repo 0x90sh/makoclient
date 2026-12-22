@@ -147,6 +147,14 @@ emit (`xLast`, `yLast`, `zLast`, `yRotLast`, `xRotLast`, `lastSprinting`,
 `inSneakingPose`, `lastOnGround`, `lastHorizontalCollision`,
 `ticksSinceLastPositionPacketSent`, `lastPlayerInput`).
 
+## Draws of entities that are not alive
+
+A scenario with `"record_draws": true` records, per tick, `draws`: for every non-living entity in the
+last frame before the tick ended, its age, position, light and shadow radius, and every call its
+renderer made (model, model part, custom geometry, item, flame) with the render type, light, overlay,
+tint, pose matrix and the vertices (x, y, z from the entity's drawn position, u, v, argb, normal,
+line width). Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown`.
+
 ## Entity state
 
 A scenario with `"entity_state": true` records, per tick, `entity_state` for every
