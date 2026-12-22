@@ -1061,6 +1061,10 @@ impl State {
             if peer.session.tick(&mut out).is_err()
                 || peer
                     .session
+                    .tick_freezing(&mut self.world, &mut out)
+                    .is_err()
+                || peer
+                    .session
                     .environment_tick(&mut self.world, raining, &mut out)
                     .is_err()
             {
