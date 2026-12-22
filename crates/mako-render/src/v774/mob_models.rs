@@ -2827,7 +2827,7 @@ mod tests {
         // Oracle run 51050258324: the left wing's offset (2 behind the back) and x, y, z turns.
         let cases: [(bool, [f32; 3], [f32; 3]); 2] = [
             (false, [5.0, 0.0, 2.0], [0.2618, 0.0, -0.2618]),
-            (true, [5.0, 3.0, 2.0], [0.6981, 0.0873, -0.7854]),
+            (true, [5.0, 3.0, 2.0], [0.6981, 0.0873, -FRAC_PI_4]),
         ];
         for (sneaking, pivot, turns) in cases {
             let mut quads = Vec::new();
