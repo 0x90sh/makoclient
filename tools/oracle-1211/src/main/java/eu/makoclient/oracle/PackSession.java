@@ -210,6 +210,8 @@ final class PackSession {
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
+				case "language" -> setLanguage(mc, (String) step.get("code"));
+				case "relayout" -> mc.resizeDisplay();
 				default -> throw new IllegalStateException("unknown step " + action);
 			}
 			return;
@@ -219,11 +221,18 @@ final class PackSession {
 			probe(mc, "disconnected");
 		}
 		int limit = ((Number) scenario.getOrDefault("end_ticks", 600)).intValue();
-		if (name.contains("Disconnected") || (levelTicks > limit && nextStep >= steps.size()) || ticks > 4000) {
+		if (name.contains("Disconnected") || (levelTicks > limit && nextStep >= steps.size()) || ticks > limit + 2000) {
 			log("play scenario over on " + name + " after " + levelTicks + " level ticks");
 			phase = Phase.END;
 			ticks = END_TICKS - 40;
 		}
+	}
+
+	/** Switches the game's language as the language screen does; "relayout" after the reload rebuilds the open screen. */
+	private static void setLanguage(Minecraft mc, String code) throws Exception {
+		mc.getLanguageManager().setSelected(code);
+		net.minecraft.client.Options.class.getField("languageCode").set(mc.options, code);
+		mc.reloadResourcePacks();
 	}
 
 	private static void openScreen(Minecraft mc, String which) throws Exception {
