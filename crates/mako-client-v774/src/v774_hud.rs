@@ -40,7 +40,6 @@ const XP_HEIGHT: f32 = 5.0;
 const XP_TOP_FROM_BOTTOM: f32 = 29.0;
 const XP_LEVEL_TOP_FROM_BOTTOM: f32 = 35.0;
 
-/// Top left of the level number's glyphs, on a whole GUI pixel.
 fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
     if level <= 0 {
         return;
@@ -62,6 +61,7 @@ fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
     );
 }
 
+/// Top left of the level number's glyphs, on a whole GUI pixel.
 fn level_origin(width: f32, height: f32, advance: f32) -> [f32; 2] {
     [
         ((width - advance) / 2.0).floor(),
