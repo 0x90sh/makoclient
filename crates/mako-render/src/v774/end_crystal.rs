@@ -1,6 +1,6 @@
 //! The end crystal: two glass cubes around a core, a base plate and the beam to a target.
-//! Every number here was fitted to frames of the real 1.21.11 client
-//! (`mako-difftest/scenarios/1.21.11-shots-crystal*`).
+//! The numbers come from frames of the real 1.21.11 client
+//! (`mako-difftest/scenarios/1.21.11-shots-crystal*` and `1.21.11-shots-refit`).
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -28,11 +28,16 @@ pub fn crystal_age(age: f32) -> f32 {
     if pin.is_nan() { age } else { pin }
 }
 
-/// Degrees a tick the crystal turns about the vertical axis.
+/// Degrees a tick the crystal turns about the vertical axis. The orientations below were found
+/// from random starts in the 60 ages of `-refit/10_spin`: the outer cube turns about the
+/// vertical on top of one fixed tip (59.9 degrees about the axis (0.707, 0, 0.707)), the inner
+/// one is that cube tipped and turned once more (0.6 degrees median error) and the core once
+/// more again (2.1 degrees).
 const SPIN: f32 = 3.0;
 /// Degrees each cube is tipped about the horizontal diagonal.
 const TILT: f32 = 60.0;
-/// The size of a cube inside another, of that other.
+/// The size of a cube inside another, of that other. A free size scan on the same frames put the
+/// outer cube at 1 block, the inner at 0.88 and the core at 0.66.
 const NEST: f32 = 0.875;
 /// The beam's end above its target block's lowest corner.
 const BEAM_END: Vec3 = Vec3::new(0.5, 2.5, 0.5);
@@ -44,10 +49,12 @@ const BEAM_TILE: f32 = 32.0;
 /// Texture lengths the beam runs toward the crystal in a tick.
 const BEAM_SCROLL: f64 = 0.01;
 
-/// How high the middle of the crystal floats above the entity's position.
+/// How high the middle of the crystal floats above the entity's position: a Fourier series
+/// fitted to the heights in `-refit/10_spin` (period 31.4 ticks, 5 mm root mean square; the
+/// third term is below that).
 pub fn centre_height(age: f32) -> f32 {
-    let wave = (age * 0.2).sin() / 2.0 + 0.5;
-    0.6 + (wave * wave + wave) * 0.4
+    let turn = age * 0.2;
+    0.95 + 0.4 * turn.sin() - 0.05 * (2.0 * turn).cos()
 }
 
 /// The crystal's quads in the order to draw them: the core, then the glass from the far side to
@@ -242,6 +249,7 @@ mod tests {
 
     #[test]
     fn the_crystal_bobs_between_its_measured_heights() {
+        // Heights of `1.21.11-shots-refit/10_spin` at ages 0, 40 and 44 of the fitted series.
         assert!((centre_height(0.0) - 0.9).abs() < 1e-6);
         assert!((centre_height(40.0) - 1.394).abs() < 1e-3);
         assert!((centre_height(44.0) - 1.172).abs() < 1e-2);
