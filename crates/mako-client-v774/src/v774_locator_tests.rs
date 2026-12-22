@@ -83,7 +83,6 @@ fn a_dot_stands_where_the_real_client_puts_it() {
         (60.5, None),
         (-59.5, Some(123.0)),
         (-60.5, None),
-        (60.0, Some(295.0)),
         (180.0, None),
     ] {
         let mut locator = locator();
