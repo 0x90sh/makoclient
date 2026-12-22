@@ -8,7 +8,7 @@ use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hand::{display_matrix, held_quads};
-use mako_render::v774::{EntityMeshV774, MobQuad, glint_scroll};
+use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
@@ -485,17 +485,8 @@ impl DroppedItems {
     }
 
     /// The enchantment glint over what was drawn last.
-    pub fn draw_glint(&self, seconds: f32, mesh: &mut EntityMeshV774) {
-        // The glint pattern lies in blocks around the first corner of what it covers.
-        let Some(origin) = self.quads.first().map(|quad| quad.corners[0]) else {
-            return;
-        };
-        mesh.push_glint(
-            &self.quads,
-            |corner| corner - origin,
-            glint_slot(),
-            glint_scroll(seconds),
-        );
+    pub fn draw_glint(&self, mesh: &mut EntityMeshV774) {
+        mesh.push_item_glint(&self.quads, glint_slot());
     }
 
     /// Draws one item entity at `position` (camera-relative feet). Items
@@ -789,7 +780,7 @@ mod tests {
         items.draw_display_item("minecraft:stone", 7, Mat4::IDENTITY, 1.0, &mut mesh);
         items.draw_display_item("minecraft:apple", 7, Mat4::IDENTITY, 1.0, &mut mesh);
         let before = mesh.quad_count();
-        items.draw_glint(0.0, &mut mesh);
+        items.draw_glint(&mut mesh);
         assert_eq!(mesh.quad_count(), before);
     }
 }

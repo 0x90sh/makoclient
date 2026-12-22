@@ -25,7 +25,9 @@ use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
 use mako_render::v774::biome_tint;
-use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::{
+    DEFAULT_BIOME_BLEND, GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb,
+};
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
@@ -1289,10 +1291,21 @@ pub fn load_assets_with(
     }
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
-        let size = mako_render::v774::GLINT_TEX_SIZE;
-        entity_textures.push((entities::glint_slot(), [size, size], image.rgba.clone()));
+        // The item glint and, right of it in the same cell, the armour one.
+        let size = mako_render::v774::GLINT_TEX_SIZE as usize;
+        let armour = jar.armour_glint_texture_v774();
+        let mut rgba = vec![0; size * size * 8];
+        for (y, row) in rgba.chunks_exact_mut(size * 8).enumerate() {
+            let line = y * size * 4..(y + 1) * size * 4;
+            row[..size * 4].copy_from_slice(&image.rgba[line.clone()]);
+            if let Some(armour) = &armour {
+                row[size * 4..].copy_from_slice(&armour.rgba[line]);
+            }
+        }
+        let size = size as u32;
+        entity_textures.push((entities::glint_slot(), [size * 2, size], rgba));
     } else {
-        log::warn!("missing enchantment glint texture; enchanted tridents show no glint");
+        log::warn!("missing enchantment glint texture; enchanted things show no glint");
     }
     for (slot, path) in entities::armour_textures() {
         let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
@@ -3885,6 +3898,17 @@ impl Game {
                 self.options.modern.get(Setting::DamageTilt)
             };
             gfx.renderer.set_view_warp(self.hurt_view.eye(tilt));
+            let glint = GlintClock::new(
+                f64::from(self.glint_seconds),
+                self.options.modern.get(Setting::GlintSpeed),
+            );
+            let glint_strength = self.options.modern.get(Setting::GlintStrength);
+            gfx.renderer
+                .entities_v774_mut()
+                .set_glint(glint, glint_strength);
+            gfx.renderer
+                .hand_v774_mut()
+                .set_glint(glint, glint_strength);
             let eye_light = {
                 let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
@@ -3927,10 +3951,12 @@ impl Game {
                     main: HandItem {
                         name: name(frame.visible),
                         lowered: frame.lowered,
+                        glint: crate::v774_hud::glints(frame.visible, &self.world.registries),
                     },
                     off: HandItem {
                         name: name(off.visible),
                         lowered: off.lowered,
+                        glint: crate::v774_hud::glints(off.visible, &self.world.registries),
                     },
                     left_handed: self.options.modern.int(Setting::MainHand) == 0,
                     sway: frame.sway,
@@ -4609,7 +4635,8 @@ impl Game {
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
                 s.phase(1, lap.lap());
             }
-            self.glint_seconds = (self.glint_seconds + dt) % 3600.0;
+            // The glint's two periods both fit 3300 seconds at the default speed.
+            self.glint_seconds = (self.glint_seconds + dt) % 3300.0;
             let looked_at = target.and_then(|pos| {
                 let state = self.world.block(pos[0], pos[1], pos[2])?;
                 let name = self.assets.registry.block_name(state)?;
@@ -4627,6 +4654,7 @@ impl Game {
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             ui.set_glint_time(self.glint_seconds);
+            ui.set_item_glint(glint, glint_strength);
             if let Some(worlds) = &self.worlds {
                 let cursor = (
                     self.cursor.0 / scale.max(1.0),
@@ -5784,7 +5812,7 @@ impl Game {
             self.fire_clock = time as f32;
         }
         if let Some(millis) = frame.glint_millis {
-            self.glint_seconds = (millis / 1000.0).rem_euclid(3600.0) as f32;
+            self.glint_seconds = (millis / 1000.0).rem_euclid(3300.0) as f32;
         }
         self.lids.force_openness(frame.lid_openness);
         // The oracle's typed text and keys reach the open chat before the step that closes it.

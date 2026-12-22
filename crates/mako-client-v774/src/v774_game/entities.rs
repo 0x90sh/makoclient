@@ -1314,7 +1314,6 @@ pub struct EntitiesV774Client {
     flames: bool,
     lighting: LightingState,
     display_motion: crate::v774_displays::Interpolator,
-    glint_seconds: f32,
     frame_dt: f32,
 }
 
@@ -1623,6 +1622,9 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
+            if crate::v774_hud::glints(stack, &world.registries) {
+                mesh.push_armour_glint(&self.armour_quads, ARMOUR_TEX_SIZE, glint_slot());
+            }
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 place(&mut self.armour_quads);
@@ -1900,7 +1902,6 @@ impl EntitiesV774Client {
             scene.dt
         };
         self.display_motion.advance(dt);
-        self.glint_seconds = (self.glint_seconds + dt.clamp(0.0, 1.0)) % 600.0;
         self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
         let mut left = dt;
@@ -2045,7 +2046,7 @@ impl EntitiesV774Client {
                                 if stack
                                     .is_some_and(|s| crate::v774_hud::glints(s, &world.registries))
                                 {
-                                    self.dropped.draw_glint(self.glint_seconds, mesh);
+                                    self.dropped.draw_glint(mesh);
                                 }
                             }
                         }
@@ -2196,7 +2197,7 @@ impl EntitiesV774Client {
                         self.dropped
                             .draw_display_item(name, context, pose, brightness, mesh);
                         if crate::v774_hud::glints(stack, &world.registries) {
-                            self.dropped.draw_glint(self.glint_seconds, mesh);
+                            self.dropped.draw_glint(mesh);
                         }
                     }
                 }
@@ -2314,7 +2315,7 @@ impl EntitiesV774Client {
                 } else {
                     self.dropped.draw(item, &look, mesh);
                     if crate::v774_hud::glints(stack, &world.registries) {
-                        self.dropped.draw_glint(self.glint_seconds, mesh);
+                        self.dropped.draw_glint(mesh);
                     }
                 }
                 push_shadow(
@@ -2700,6 +2701,9 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
+            if crate::v774_hud::glints(stack, &world.registries) {
+                mesh.push_armour_glint(&self.armour_quads, ARMOUR_TEX_SIZE, glint_slot());
+            }
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;

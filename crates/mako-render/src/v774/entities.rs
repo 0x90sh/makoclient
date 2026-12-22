@@ -61,44 +61,71 @@ pub const SOLID_ALPHA: f32 = 2.0;
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
 pub const HURT_MIX: f32 = 0.3;
 
-/// Glint tiles per block of model space, the same as the 1.8.9 pass (`entities.rs`).
-const GLINT_SCALE: f32 = 1.0;
-/// Seconds per tile of the two glint layers; the second runs the other way.
-const GLINT_LAYER_PERIODS: [f32; 2] = [3.0, -4.873];
-/// The 1.21.11 entity glint, one layer on the model's own texture coordinates: half their size,
-/// turned by 10 degrees and moved by the clock (the real client's texture matrix,
-/// `1.21.11-model-pose`), at the default glint speed and strength.
-const ENTITY_GLINT_SCALE: f32 = 0.5;
-const ENTITY_GLINT_ANGLE: f32 = 10.0;
-const ENTITY_GLINT_STRENGTH: f32 = 0.75;
-/// Milliseconds per tile along u and v, at a clock that runs 8 times the default speed 0.5.
-const ENTITY_GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
-/// Seconds after which both scrolls of the entity glint are back where they started.
-pub const ENTITY_GLINT_REPEAT: f32 = 165.0;
-/// Angles of the two glint layers in degrees.
-const GLINT_LAYER_ANGLES: [f32; 2] = [30.0, -60.0];
-/// Side of the glint texture, which fills a sheet cell's corner.
+/// Side of a glint texture. The glint's sheet cell holds the item one at its left and the armour
+/// one at its right.
 pub const GLINT_TEX_SIZE: u32 = 64;
 
-/// Where the entity glint is sampled, in tiles, for a model texture coordinate `uv` (0 to 1).
-fn entity_glint_uv(uv: [f32; 2], seconds: f32) -> [f32; 2] {
-    let clock = if seconds.is_finite() {
-        f64::from(seconds) * 4000.0
-    } else {
-        0.0
-    };
-    let [f, g] = ENTITY_GLINT_PERIODS.map(|period| (clock.rem_euclid(period) / period) as f32);
-    let (sin, cos) = ENTITY_GLINT_ANGLE.to_radians().sin_cos();
-    let [u, v] = uv.map(|c| c * ENTITY_GLINT_SCALE);
-    [cos * u - sin * v - f, sin * u + cos * v + g]
+/// The real client's enchantment glint (`1.21.11-model-pose`, its texture matrix): the covered
+/// texture's coordinates, scaled by a factor for items, armour and entities, turned by 10 degrees
+/// and moved by the clock.
+const GLINT_ANGLE: f32 = 10.0;
+/// Milliseconds per tile along u and v of a clock that runs 8 times the Glint Speed option.
+const GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
+/// Tiles of the glint per texture of an armour layer and of an entity.
+const ARMOUR_GLINT_SCALE: f32 = 0.16;
+const ENTITY_GLINT_SCALE: f32 = 0.5;
+/// Tiles of the glint per texture of the item atlas, and that atlas's size in the unchanged game.
+const ITEM_GLINT_SCALE: f32 = 8.0;
+const ITEM_ATLAS: [f32; 2] = [1024.0, 512.0];
+
+/// How far the glint has moved: along -u and +v, in tiles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlintClock {
+    shift: [f32; 2],
 }
 
-/// The scroll of the two glint layers in tiles at `seconds`: first layer in `x, y`, second in
-/// `z, w`, wrapped to one tile.
-pub fn glint_scroll(seconds: f32) -> [f32; 4] {
-    let t = if seconds.is_finite() { seconds } else { 0.0 };
-    let [a, b] = GLINT_LAYER_PERIODS.map(|period| (t / period).rem_euclid(1.0));
-    [a, 0.0, b, 0.0]
+impl GlintClock {
+    /// The clock at `seconds` of game time, at the Glint Speed option (0 to 1).
+    pub fn new(seconds: f64, speed: f32) -> Self {
+        let millis = seconds * 1000.0 * f64::from(speed) * 8.0;
+        let millis = if millis.is_finite() { millis } else { 0.0 };
+        Self {
+            shift: GLINT_PERIODS.map(|period| (millis.rem_euclid(period) / period) as f32),
+        }
+    }
+
+    /// Where the glint is sampled, in tiles, for texture coordinates already scaled to tiles.
+    pub fn uv(self, [u, v]: [f32; 2]) -> [f32; 2] {
+        let (sin, cos) = GLINT_ANGLE.to_radians().sin_cos();
+        [
+            cos * u - sin * v - self.shift[0],
+            sin * u + cos * v + self.shift[1],
+        ]
+    }
+
+    /// [`Self::uv`] for a texel of an item's texture, which lies in the item atlas.
+    pub fn item_uv(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        self.uv([
+            x * ITEM_GLINT_SCALE / ITEM_ATLAS[0],
+            y * ITEM_GLINT_SCALE / ITEM_ATLAS[1],
+        ])
+    }
+}
+
+/// The Glint Speed and Glint Strength a mesh's glint is drawn with.
+#[derive(Debug, Clone, Copy)]
+struct Glint {
+    clock: GlintClock,
+    strength: f32,
+}
+
+impl Default for Glint {
+    fn default() -> Self {
+        Self {
+            clock: GlintClock::new(0.0, 0.5),
+            strength: 0.75,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -109,6 +136,7 @@ pub struct EntityMeshV774 {
     translucent_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
+    glint: Glint,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
 }
@@ -145,67 +173,55 @@ impl EntityMeshV774 {
             && self.glint_indices.is_empty()
     }
 
-    /// Lays the enchantment glint over `quads` (already pushed): two layers of the glint texture
-    /// in sheet cell `slot` at 30 and -60 degrees, scrolled by `scroll` ([`glint_scroll`]), added
-    /// onto what is behind them. `local` turns a corner into model space, so the glint stays on
-    /// the model as it turns.
-    pub fn push_glint(
-        &mut self,
-        quads: &[MobQuad],
-        local: impl Fn(Vec3) -> Vec3,
-        slot: u16,
-        scroll: [f32; 4],
-    ) {
-        let [ox, oy] = cell_origin(slot);
-        let origin = [
-            ox as f32 / SHEET_SIZE as f32,
-            oy as f32 / SHEET_HEIGHT as f32,
-        ];
-        for layer in 0..2 {
-            let (sin, cos) = GLINT_LAYER_ANGLES[layer].to_radians().sin_cos();
-            let shift = [scroll[layer * 2], scroll[layer * 2 + 1]];
-            for quad in quads {
-                if quad.overlay || !quad.corners.iter().all(|c| c.is_finite()) {
-                    continue;
-                }
-                let base = self.glint_vertices.len() as u32;
-                for corner in quad.corners {
-                    let l = local(corner);
-                    // The same mapping as the 1.8.9 glint: a front face maps like the
-                    // inventory icon, z shears in so side faces never collapse to a line.
-                    let u = (l.x + l.z) * GLINT_SCALE;
-                    let v = (l.z * 0.5 - l.y) * GLINT_SCALE;
-                    self.glint_vertices.push(EntityVertex {
-                        pos: corner.to_array(),
-                        uv: [cos * u - sin * v + shift[0], sin * u + cos * v + shift[1]],
-                        color: [origin[0], origin[1], 0.0, 1.0],
-                    });
-                }
-                self.glint_indices.extend_from_slice(&[
-                    base,
-                    base + 3,
-                    base + 2,
-                    base,
-                    base + 2,
-                    base + 1,
-                ]);
-            }
-        }
+    /// The moment and the options the next glint is drawn with; [`Self::clear`] keeps them.
+    pub fn set_glint(&mut self, clock: GlintClock, strength: f32) {
+        self.glint = Glint {
+            clock,
+            strength: if strength.is_finite() {
+                strength.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        };
     }
 
-    /// Lays the entity enchantment glint over `quads` (already pushed), whose texture
-    /// coordinates are texels of a `tex_size` texture, with the glint texture in sheet cell
-    /// `slot` as it looks at `seconds` of the game's clock.
-    pub fn push_entity_glint(
+    /// Lays the item glint over `quads` (already pushed), whose texture coordinates are texels
+    /// of the item's texture, with the glint textures in sheet cell `slot`.
+    pub fn push_item_glint(&mut self, quads: &[MobQuad], slot: u16) {
+        let clock = self.glint.clock;
+        self.push_glint(quads, slot, 0, |uv| clock.item_uv(uv));
+    }
+
+    /// Lays the armour glint over armour `quads` of a `tex_size` layer texture.
+    pub fn push_armour_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
+        let clock = self.glint.clock;
+        self.push_glint(quads, slot, GLINT_TEX_SIZE, |uv| {
+            clock.uv([0, 1].map(|i| uv[i] * ARMOUR_GLINT_SCALE / tex_size[i] as f32))
+        });
+    }
+
+    /// Lays the entity glint (a thrown trident's) over `quads` of a `tex_size` texture.
+    pub fn push_entity_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
+        let clock = self.glint.clock;
+        self.push_glint(quads, slot, 0, |uv| {
+            clock.uv([0, 1].map(|i| uv[i] * ENTITY_GLINT_SCALE / tex_size[i] as f32))
+        });
+    }
+
+    /// One glint layer added onto `quads`, with the glint texture `left` texels into the cell.
+    fn push_glint(
         &mut self,
         quads: &[MobQuad],
-        tex_size: [u32; 2],
         slot: u16,
-        seconds: f32,
+        left: u32,
+        uv: impl Fn([f32; 2]) -> [f32; 2],
     ) {
+        if self.glint.strength <= 0.0 {
+            return;
+        }
         let [ox, oy] = cell_origin(slot);
         let origin = [
-            ox as f32 / SHEET_SIZE as f32,
+            (ox + left) as f32 / SHEET_SIZE as f32,
             oy as f32 / SHEET_HEIGHT as f32,
         ];
         for quad in quads {
@@ -213,12 +229,11 @@ impl EntityMeshV774 {
                 continue;
             }
             let base = self.glint_vertices.len() as u32;
-            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                let uv = [uv[0] / tex_size[0] as f32, uv[1] / tex_size[1] as f32];
+            for (corner, texel) in quad.corners.iter().zip(quad.uvs) {
                 self.glint_vertices.push(EntityVertex {
                     pos: corner.to_array(),
-                    uv: entity_glint_uv(uv, seconds),
-                    color: [origin[0], origin[1], ENTITY_GLINT_STRENGTH, 1.0],
+                    uv: uv(texel),
+                    color: [origin[0], origin[1], self.glint.strength, 1.0],
                 });
             }
             self.glint_indices.extend_from_slice(&[
@@ -796,48 +811,41 @@ mod tests {
     }
 
     #[test]
-    fn glint_lays_two_layers_on_the_quads_and_skips_bad_corners() {
+    fn the_glint_uses_the_real_clients_texture_matrices() {
+        // Recorded at 20445 ms and speed 0.5: turned by 10 degrees, moved by (-0.743455,
+        // 0.726), and scaled by 0.5 for an entity, 0.16 for armour and 8 for an item.
+        let clock = GlintClock::new(20.445, 0.5);
+        for (scale, column) in [
+            (0.5, [0.492404, 0.086824]),
+            (0.16, [0.157569, 0.027784]),
+            (8.0, [7.878462, 1.389185]),
+        ] {
+            for uv in [[0.0f32, 0.0], [1.0, 0.0], [0.25, 0.75]] {
+                let [u, v] = clock.uv(uv.map(|c| c * scale));
+                let real = [
+                    column[0] * uv[0] - column[1] * uv[1] - 0.743455,
+                    column[1] * uv[0] + column[0] * uv[1] + 0.726,
+                ];
+                assert!((u - real[0]).abs() < 2e-5, "{u} {real:?}");
+                assert!((v - real[1]).abs() < 2e-5, "{v} {real:?}");
+            }
+        }
+        assert_eq!(GlintClock::new(5.0, 0.0).uv([0.0; 2]), [0.0; 2]);
+        assert_eq!(GlintClock::new(f64::NAN, 0.5).uv([0.0; 2]), [0.0; 2]);
+    }
+
+    #[test]
+    fn a_glint_is_one_layer_and_none_at_strength_zero() {
         let mut mesh = EntityMeshV774::default();
         let mut bad = quad(0.0);
-        bad.corners[2] = Vec3::NAN;
-        mesh.push_glint(&[quad(0.0), bad], |c| c, 7, glint_scroll(1.5));
-        // One good quad, two layers: eight vertices and twelve indices.
-        assert_eq!(mesh.glint_vertices.len(), 8);
-        assert_eq!(mesh.glint_indices.len(), 12);
-        assert!(!mesh.is_empty());
-        let [ox, oy] = cell_origin(7);
-        let v = mesh.glint_vertices[0];
-        assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 3072.0]);
+        bad.corners[0].x = f32::NAN;
+        mesh.push_item_glint(&[quad(0.0), bad], 7);
+        assert_eq!(mesh.glint_vertices.len(), 4);
+        assert_eq!(mesh.glint_indices.len(), 6);
         mesh.clear();
+        mesh.set_glint(GlintClock::new(1.0, 0.5), 0.0);
+        mesh.push_item_glint(&[quad(0.0)], 7);
         assert!(mesh.is_empty());
-    }
-
-    #[test]
-    fn the_entity_glint_uses_the_real_clients_texture_matrix() {
-        // Recorded at 20445 ms: columns (0.492404, 0.086824), (-0.086824, 0.492404) and
-        // translation (-0.743455, 0.726).
-        for uv in [[0.0, 0.0], [1.0, 0.0], [0.25, 0.75]] {
-            let [u, v] = entity_glint_uv(uv, 20.445);
-            let real = [
-                0.492404 * uv[0] - 0.086824 * uv[1] - 0.743455,
-                0.086824 * uv[0] + 0.492404 * uv[1] + 0.726,
-            ];
-            assert!((u - real[0]).abs() < 1e-5, "{u} {real:?}");
-            assert!((v - real[1]).abs() < 1e-5, "{v} {real:?}");
-        }
-        let later = entity_glint_uv([0.3, 0.4], 12.0 + ENTITY_GLINT_REPEAT);
-        let now = entity_glint_uv([0.3, 0.4], 12.0);
-        assert!((later[0] - now[0]).abs() < 1e-4 && (later[1] - now[1]).abs() < 1e-4);
-        assert_eq!(entity_glint_uv([0.0, 0.0], f32::NAN), [0.0, 0.0]);
-    }
-
-    #[test]
-    fn glint_scroll_wraps_and_survives_a_bad_clock() {
-        for seconds in [0.0, 1.5, 1e6, f32::NAN, f32::INFINITY, -3.0] {
-            let s = glint_scroll(seconds);
-            assert!(s.iter().all(|v| (0.0..1.0).contains(v)), "{seconds}: {s:?}");
-        }
-        assert_eq!(glint_scroll(0.0), [0.0; 4]);
     }
 
     fn noop_device() -> (wgpu::Device, wgpu::Queue) {
