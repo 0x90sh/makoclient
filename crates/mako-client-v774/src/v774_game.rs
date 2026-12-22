@@ -4407,6 +4407,7 @@ impl Game {
                 time: self.day.time(),
                 eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
                 flat: self.flat_world,
+                void_plane: eye.y < horizon_height(self.flat_world, self.world.dimension.min_y),
                 dimension: if in_end {
                     mako_render::daylight::Dimension::End
                 } else {
@@ -7838,6 +7839,17 @@ impl Game {
     }
 }
 
+/// The height the sky's lower half is counted from: under it the dark plane shows, above it only
+/// fog (real frames from y 290, `1.21.11-shots-own/own_glide_down`). A superflat world counts from
+/// its floor.
+fn horizon_height(flat: bool, min_y: i32) -> f64 {
+    if flat {
+        f64::from(min_y)
+    } else {
+        f64::from(mako_render::daylight::VANILLA_HORIZON)
+    }
+}
+
 fn mode_key(mode: &winit::monitor::VideoModeHandle) -> (u32, u32, u32, u16) {
     let size = mode.size();
     let millihertz = mode.refresh_rate_millihertz();
@@ -8391,6 +8403,17 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod horizon_tests {
+    use super::horizon_height;
+
+    #[test]
+    fn a_superflat_world_counts_its_horizon_from_the_floor() {
+        assert_eq!(horizon_height(false, -64), 63.0);
+        assert_eq!(horizon_height(true, -64), -64.0);
+    }
 }
 
 #[cfg(test)]
