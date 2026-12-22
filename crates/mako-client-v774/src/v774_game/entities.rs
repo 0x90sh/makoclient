@@ -1299,11 +1299,6 @@ impl Default for LightingState {
     }
 }
 
-/// A dye overlay sits this far above its base layer, so the two never z-fight.
-const ARMOUR_OVERLAY_GROW: f32 = 0.01;
-/// A trim lies over the armour and its leather overlay.
-const ARMOUR_TRIM_GROW: f32 = 0.02;
-
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
 
@@ -1683,9 +1678,9 @@ impl EntitiesV774Client {
             if crate::v774_hud::glints(stack, &world.registries) {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
+            // The overlay and the trim lie exactly on the armour: drawn later they win, and the
+            // glint, which tests for equal depth, covers them too.
             if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
-                place(&mut self.armour_quads);
                 mesh.push(
                     &self.armour_quads,
                     false,
@@ -1697,8 +1692,6 @@ impl EntitiesV774Client {
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
             if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
-                model.armour_quads(mats, piece, ARMOUR_TRIM_GROW, &mut self.armour_quads);
-                place(&mut self.armour_quads);
                 mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
             }
         }
@@ -2812,13 +2805,11 @@ impl EntitiesV774Client {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             if let Some(overlay) = worn.overlay {
-                model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;
                 mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
             if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
-                model.armour_quads(mats, piece, ARMOUR_TRIM_GROW, &mut self.armour_quads);
                 mesh.push(
                     &self.armour_quads,
                     false,
