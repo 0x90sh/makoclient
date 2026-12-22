@@ -48,8 +48,8 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
 
 fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
-    // A hurt entity is marked by a negative alpha; the shader mixes its texture with the hit
-    // colour before the shading, as the real client's overlay does.
+    // A hurt entity is marked by a negative alpha; the shader mixes its shaded texel with the
+    // hit colour.
     let alpha = if hurt { -alpha } else { alpha };
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
 }
