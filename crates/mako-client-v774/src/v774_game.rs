@@ -4357,6 +4357,7 @@ impl Game {
                 [eye.x, eye.y, eye.z],
                 &readers,
                 (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                game_ticks,
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {

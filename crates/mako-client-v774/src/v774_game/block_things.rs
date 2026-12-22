@@ -9,12 +9,12 @@ use mako_assets::{Image, decode_png};
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
-use mako_render::v774::block_entities::ShapeQuad;
+use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad};
 use mako_render::v774::block_things::{
     BELL_PIVOT, POT_BACK, POT_FRONT, bell_quads, conduit_shell_quads, pot_base_quads, pot_wall_quad,
 };
 use mako_render::v774::{EntityMeshV774, MobQuad};
-use mako_world_v774::{BlockRegistry, BlockState, World};
+use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::lids;
@@ -64,6 +64,9 @@ const LECTERN_OPEN: BookPose = BookPose {
 };
 /// How long a rung bell swings, in ticks.
 const RING_TICKS: u32 = 50;
+const SWING_PERIOD: f32 = 19.5;
+const SWING_DAMPING: f32 = 5.3;
+const SWING_GROWTH: f32 = 0.336;
 /// Bells swinging at once; further rings are ignored.
 const MAX_RINGING: usize = 1024;
 
@@ -72,7 +75,29 @@ const POT_CELL: u16 = 0;
 const BELL_CELL: u16 = 1;
 const BOOK_CELL: u16 = 2;
 const CONDUIT_CELL: u16 = 3;
-pub const CELLS: u16 = 4;
+const BEAM_CELL: u16 = 4;
+const PORTAL_CELL: u16 = 5;
+pub const CELLS: u16 = 6;
+/// Beacons within this many blocks send up their beam.
+const BEAM_RANGE: f64 = 192.0;
+/// The beam texture is 16 by 16 and stacked this many times in its cell, one stack per block.
+const BEAM_STACK: u32 = 8;
+/// The corners of the turning core from its middle, and half the side of the still shell
+/// around it.
+const BEAM_CORE: f32 = 0.2;
+const BEAM_SHELL: f32 = 0.25;
+const BEAM_SHELL_ALPHA: f32 = 0.125;
+/// Degrees the core turns and blocks its texture climbs in one tick.
+const BEAM_SPIN: f32 = 0.0;
+const BEAM_SCROLL: f32 = 0.0;
+/// The blocks of a beacon's pyramid.
+const PYRAMID: [&str; 5] = [
+    "iron_block",
+    "gold_block",
+    "diamond_block",
+    "emerald_block",
+    "netherite_block",
+];
 
 pub fn start() -> u16 {
     lids::lid_end()
@@ -105,6 +130,8 @@ pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
                         | "lectern"
                         | "conduit"
                         | "beacon"
+                        | "end_portal"
+                        | "end_gateway"
                 )
             })
         })
@@ -167,6 +194,7 @@ impl BlockThings {
         eye: [f64; 3],
         readers: &[[f32; 3]],
         partial: f32,
+        game_ticks: f64,
         now: Instant,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
@@ -183,7 +211,13 @@ impl BlockThings {
             };
             if !matches!(
                 name,
-                "decorated_pot" | "bell" | "enchanting_table" | "lectern" | "conduit"
+                "decorated_pot"
+                    | "bell"
+                    | "enchanting_table"
+                    | "lectern"
+                    | "conduit"
+                    | "end_portal"
+                    | "end_gateway"
             ) {
                 continue;
             }
@@ -275,6 +309,14 @@ impl BlockThings {
                     mesh.push(&self.quads, false, slot, [32, 16], brightness, false);
                 }
                 "enchanting_table" => self.tables.push(pos),
+                "end_portal" | "end_gateway" => {
+                    let Some(slot) = self.portal_cell(read) else {
+                        continue;
+                    };
+                    self.quads.clear();
+                    portal_quads(name == "end_gateway", corner, pos, &mut self.quads);
+                    mesh.push_flat(&self.quads, slot, [CELL; 2], [1.0; 4]);
+                }
                 "lectern" if property("has_book") == Some("true") => {
                     let turn = match property("facing").unwrap_or("north") {
                         "south" => 90.0f32,
@@ -291,6 +333,7 @@ impl BlockThings {
                 _ => {}
             }
         }
+        self.beams(world, registry, eye, game_ticks, mesh, read);
         let tables = std::mem::take(&mut self.tables);
         self.books.update(now, &tables, |centre| {
             nearest_reader(centre, readers.iter().copied())
@@ -312,6 +355,92 @@ impl BlockThings {
             self.book(base, &pose, brightness, mesh, read);
         }
         self.tables = tables;
+    }
+
+    /// The beams of the beacons near `eye` that stand on a pyramid and see the sky.
+    fn beams(
+        &mut self,
+        world: &World,
+        registry: &BlockRegistry,
+        eye: [f64; 3],
+        game_ticks: f64,
+        mesh: &mut EntityMeshV774,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        let origin = mesh.origin();
+        let turn = (game_ticks * f64::from(BEAM_SPIN)).rem_euclid(360.0) as f32;
+        let climb = (game_ticks * f64::from(BEAM_SCROLL)).rem_euclid(1.0) as f32;
+        for (pos, _) in world.block_entities_near(eye[0], eye[2], BEAM_RANGE) {
+            let is_beacon = world
+                .block(pos[0], pos[1], pos[2])
+                .and_then(|state| registry.short_name(state))
+                == Some("beacon");
+            if !is_beacon || !on_pyramid(world, registry, pos) {
+                continue;
+            }
+            let segments = beam_segments(world, registry, pos);
+            if segments.is_empty() {
+                continue;
+            }
+            let Some(slot) = self.beam_cell(read) else {
+                return;
+            };
+            let middle = Vec3::new(
+                (pos[0] - origin.x) as f32 + 0.5,
+                -origin.y as f32,
+                (pos[2] - origin.z) as f32 + 0.5,
+            );
+            for segment in segments {
+                let [r, g, b] = segment.color;
+                let size = [16, 16 * BEAM_STACK];
+                self.quads.clear();
+                prism(
+                    middle,
+                    BEAM_CORE,
+                    45.0 + turn,
+                    &segment,
+                    climb,
+                    &mut self.quads,
+                );
+                mesh.push_flat(&self.quads, slot, size, [r, g, b, 1.0]);
+                self.quads.clear();
+                let corner = BEAM_SHELL * std::f32::consts::SQRT_2;
+                prism(middle, corner, 45.0, &segment, climb, &mut self.quads);
+                mesh.push_flat(&self.quads, slot, size, [r, g, b, BEAM_SHELL_ALPHA]);
+            }
+        }
+    }
+
+    fn beam_cell(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<u16> {
+        let slot = start() + BEAM_CELL;
+        if !self.loaded[usize::from(BEAM_CELL)] {
+            let tile =
+                decode_png(&read("assets/minecraft/textures/entity/beacon_beam.png")?).ok()?;
+            if tile.width != 16 || tile.height != 16 {
+                return None;
+            }
+            let image = Image {
+                width: 16,
+                height: 16 * BEAM_STACK,
+                rgba: tile.rgba.repeat(BEAM_STACK as usize),
+            };
+            self.uploads.push((slot, image));
+            self.loaded[usize::from(BEAM_CELL)] = true;
+        }
+        Some(slot)
+    }
+
+    /// The portals' surface: a still picture of the jar's star field, its copies tinted and laid
+    /// over a dark ground at several scales.
+    fn portal_cell(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<u16> {
+        let slot = start() + PORTAL_CELL;
+        if !self.loaded[usize::from(PORTAL_CELL)] {
+            let stars =
+                decode_png(&read("assets/minecraft/textures/entity/end_portal.png")?).ok()?;
+            self.uploads.push((slot, portal_picture(&stars)));
+            self.loaded[usize::from(PORTAL_CELL)] = true;
+        }
+        Some(slot)
     }
 
     fn book(
@@ -394,6 +523,195 @@ impl BlockThings {
     }
 }
 
+/// One stretch of a beam in one colour, from height `from` up to `to`.
+struct Segment {
+    from: i32,
+    to: i32,
+    color: [f32; 3],
+}
+
+/// Whether a full 3 by 3 layer of a pyramid's blocks lies right under the beacon.
+fn on_pyramid(world: &World, registry: &BlockRegistry, at: [i32; 3]) -> bool {
+    (-1..=1).all(|x| {
+        (-1..=1).all(|z| {
+            world
+                .block(at[0] + x, at[1] - 1, at[2] + z)
+                .and_then(|state| registry.short_name(state))
+                .is_some_and(|name| PYRAMID.contains(&name))
+        })
+    })
+}
+
+/// The beam above a beacon: stained glass colours it (the first glass sets the colour, each
+/// later one is mixed half and half), an opaque block other than bedrock stops it altogether.
+fn beam_segments(world: &World, registry: &BlockRegistry, at: [i32; 3]) -> Vec<Segment> {
+    let top = world.dimension.min_y + 16 * world.dimension.sections() as i32;
+    let mut segments = vec![Segment {
+        from: at[1] + 1,
+        to: top,
+        color: [1.0; 3],
+    }];
+    let mut tinted = false;
+    for y in at[1] + 1..top {
+        let Some(state) = world.block(at[0], y, at[2]) else {
+            continue;
+        };
+        let Some(name) = registry.short_name(state) else {
+            continue;
+        };
+        if let Some(dye) = glass_dye(name) {
+            let last = segments.len() - 1;
+            let before = segments[last].color;
+            let color = if tinted {
+                std::array::from_fn(|i| (before[i] + dye[i]) / 2.0)
+            } else {
+                dye
+            };
+            tinted = true;
+            if before != color {
+                segments[last].to = y;
+                segments.push(Segment {
+                    from: y,
+                    to: top,
+                    color,
+                });
+            }
+        } else if name != "bedrock"
+            && (name == "tinted_glass" || registry.render_class(state) == BlockRenderClass::Opaque)
+        {
+            return Vec::new();
+        }
+    }
+    segments.retain(|segment| segment.to > segment.from);
+    segments
+}
+
+fn glass_dye(name: &str) -> Option<[f32; 3]> {
+    let color = name
+        .strip_suffix("_stained_glass")
+        .or_else(|| name.strip_suffix("_stained_glass_pane"))?;
+    let index = DYE_NAMES.iter().position(|d| *d == color)?;
+    let [_, r, g, b] = DYE_CLOTH[index].to_be_bytes();
+    Some([r, g, b].map(|c| f32::from(c) / 255.0))
+}
+
+/// The four walls of a beam stretch: a square column whose corners lie `radius` from `middle`,
+/// the first at `angle` degrees. The texture repeats once a block and starts `climb` blocks in.
+fn prism(
+    middle: Vec3,
+    radius: f32,
+    angle: f32,
+    segment: &Segment,
+    climb: f32,
+    out: &mut Vec<MobQuad>,
+) {
+    let corner = |i: u8| {
+        let a = (angle + 90.0 * f32::from(i)).to_radians();
+        middle + Vec3::new(a.cos() * radius, 0.0, a.sin() * radius)
+    };
+    let mut y = segment.from as f32;
+    let end = segment.to as f32;
+    while y < end {
+        // One piece reaches at most to where the stacked texture runs out.
+        let phase = (y - climb).rem_euclid(1.0);
+        let height = (end - y).min(BEAM_STACK as f32 - phase);
+        let v_low = 1.0 - phase / BEAM_STACK as f32;
+        let v_high = 1.0 - (phase + height) / BEAM_STACK as f32;
+        for i in 0..4 {
+            // Left and right as seen from outside.
+            let (left, right) = (corner(i + 1), corner(i));
+            out.push(MobQuad {
+                corners: [
+                    left + Vec3::Y * (y + height),
+                    right + Vec3::Y * (y + height),
+                    right + Vec3::Y * y,
+                    left + Vec3::Y * y,
+                ],
+                uvs: [[0.0, v_high], [1.0, v_high], [1.0, v_low], [0.0, v_low]],
+                normal: Vec3::Y,
+                part: "beam",
+                overlay: false,
+                translucent: false,
+            });
+        }
+        y += height;
+    }
+}
+
+/// The faces of a portal block: the two sides of an end portal's sheet, or the whole cube of a
+/// gateway. Each block shows its own quarter of the picture so neighbours differ.
+fn portal_quads(gateway: bool, corner: Vec3, pos: [i32; 3], out: &mut Vec<MobQuad>) {
+    let (low, high) = if gateway { (0.0, 1.0) } else { (0.375, 0.75) };
+    let quarter = |a: i32| a.rem_euclid(2) as f32 * 0.5;
+    let (u, v) = (quarter(pos[0]), quarter(pos[2]));
+    let uvs = [[u, v], [u + 0.5, v], [u + 0.5, v + 0.5], [u, v + 0.5]];
+    let p = |x: f32, y: f32, z: f32| corner + Vec3::new(x, y, z);
+    let mut face = |corners: [Vec3; 4]| {
+        out.push(MobQuad {
+            corners,
+            uvs,
+            normal: Vec3::Y,
+            part: "portal",
+            overlay: false,
+            translucent: false,
+        });
+    };
+    face([
+        p(0., high, 0.),
+        p(1., high, 0.),
+        p(1., high, 1.),
+        p(0., high, 1.),
+    ]);
+    face([
+        p(0., low, 1.),
+        p(1., low, 1.),
+        p(1., low, 0.),
+        p(0., low, 0.),
+    ]);
+    if gateway {
+        face([p(0., 1., 1.), p(1., 1., 1.), p(1., 0., 1.), p(0., 0., 1.)]);
+        face([p(1., 1., 0.), p(0., 1., 0.), p(0., 0., 0.), p(1., 0., 0.)]);
+        face([p(1., 1., 1.), p(1., 1., 0.), p(1., 0., 0.), p(1., 0., 1.)]);
+        face([p(0., 1., 0.), p(0., 1., 1.), p(0., 0., 1.), p(0., 0., 0.)]);
+    }
+}
+
+/// The dark ground with four tinted copies of the star field, each at its own scale and shift.
+fn portal_picture(stars: &Image) -> Image {
+    // (star texels per picture texel as a fraction, shift, colour)
+    const LAYERS: [(u32, u32, [u32; 2], [u32; 3]); 4] = [
+        (1, 1, [0, 0], [20, 110, 110]),
+        (2, 1, [71, 33], [30, 60, 100]),
+        (1, 1, [139, 97], [60, 45, 80]),
+        (1, 4, [11, 201], [25, 85, 75]),
+    ];
+    const GROUND: [u32; 3] = [4, 14, 22];
+    let mut rgba = Vec::with_capacity((CELL * CELL * 4) as usize);
+    let complete = stars.width > 0
+        && stars.height > 0
+        && stars.rgba.len() == (stars.width * stars.height * 4) as usize;
+    for y in 0..CELL {
+        for x in 0..CELL {
+            let mut color = GROUND;
+            for &(times, per, shift, tint) in LAYERS.iter().filter(|_| complete) {
+                let sx = (x * times / per + shift[0]) % stars.width;
+                let sy = (y * times / per + shift[1]) % stars.height;
+                let star = u32::from(stars.rgba[((sy * stars.width + sx) * 4) as usize]);
+                for (c, t) in color.iter_mut().zip(tint) {
+                    *c += t * star / 255;
+                }
+            }
+            rgba.extend(color.map(|c| c.min(255) as u8));
+            rgba.push(255);
+        }
+    }
+    Image {
+        width: CELL,
+        height: CELL,
+        rgba,
+    }
+}
+
 /// Where tile `index` of the pot cell starts, in texels.
 fn tile_origin(index: usize) -> [f32; 2] {
     [
@@ -445,10 +763,10 @@ fn bell_swing(from: u8, ticks: f32) -> Mat4 {
     }
 }
 
-/// The swing in radians: a sine that dies away over the ring, fitted to real frames.
+/// The swing in radians: a sine that dies away over the ring. The period and the decay are a
+/// least squares fit to the tilt of a rung bell in 56 real frames, one per tick.
 fn swing_angle(ticks: f32) -> f32 {
-    let _ = ticks;
-    0.0
+    (ticks * std::f32::consts::TAU / SWING_PERIOD).sin() / (SWING_DAMPING + SWING_GROWTH * ticks)
 }
 
 /// A shape face as an entity quad: its texture starts at `shift` in a sheet texture `size`

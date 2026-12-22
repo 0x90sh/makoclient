@@ -136,7 +136,7 @@
     4,
     2
    ],
-   "state": "minecraft:brewing_stand[has_bottle_0=true]"
+   "state": "minecraft:brewing_stand"
   },
   {
    "from": [
