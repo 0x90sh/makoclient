@@ -27,6 +27,110 @@
   },
   {
    "from": [
+    -3,
+    4,
+    11
+   ],
+   "to": [
+    3,
+    5,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    15
+   ],
+   "to": [
+    3,
+    5,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    12
+   ],
+   "to": [
+    -3,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    12
+   ],
+   "to": [
+    3,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    17
+   ],
+   "to": [
+    3,
+    5,
+    17
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    21
+   ],
+   "to": [
+    3,
+    5,
+    21
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    5,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    3,
+    5,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     -2,
     4,
     6
