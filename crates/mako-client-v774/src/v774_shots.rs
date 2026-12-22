@@ -1067,6 +1067,9 @@ impl Shots {
                 ))
             })
             .collect();
+        // Models are picked by position: pick them as at the oracle's height.
+        mako_render::v774::models::PICK_Y_OFFSET
+            .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
         Ok(Self {
             hold_loading: false,
             hold_player: json["harness_hold_player"].as_bool().unwrap_or(false),
@@ -1177,19 +1180,6 @@ impl Shots {
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                // Fitting the bow pose: twelve numbers (start pose, drawn pose) from the scenario.
-                if let Some(pose) = json["harness_bow_pose"].as_array() {
-                    let numbers: Vec<f32> = pose
-                        .iter()
-                        .filter_map(|v| v.as_f64().map(|v| v as f32))
-                        .collect();
-                    if let Ok(numbers) = <[f32; 12]>::try_from(numbers) {
-                        let mut at = [[0.0; 6]; 2];
-                        at[0].copy_from_slice(&numbers[..6]);
-                        at[1].copy_from_slice(&numbers[6..]);
-                        mako_render::first_person::set_bow_pose(Some(at));
-                    }
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -1954,8 +1944,10 @@ impl Shots {
                 )));
             }
         }
-        // The maps the oracle created before the scenario: the palette picture, locked.
-        for map in self.maps.iter().filter(|map| !map.unlocked) {
+        // The maps the oracle created before the scenario, with the palette picture. The server
+        // redraws an unlocked map and sends it only to a player who carries it.
+        let carried = |map: &&HarnessMap| self.hotbar_maps.iter().any(|(_, id)| *id == map.id);
+        for map in self.maps.iter().filter(|map| !map.unlocked || carried(map)) {
             let player = self.start.position;
             out.push(PlayEvent::MapItemData(Box::new(palette_map(
                 map,
@@ -2592,9 +2584,12 @@ impl Shots {
             }
         }
         for (slot, item, n) in &self.hotbar {
-            if let (Some(cell), Some(stack)) =
+            if let (Some(cell), Some(mut stack)) =
                 (player.get_mut(27 + *slot), Self::item_slot(items, item, *n))
             {
+                if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
+                    stack.added.push(DataComponent::MapId(*id));
+                }
                 *cell = stack;
             }
         }

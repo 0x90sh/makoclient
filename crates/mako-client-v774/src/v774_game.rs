@@ -46,7 +46,9 @@ use crate::net_types::{Target, parse_uuid};
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
-use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
+use crate::v774_containers::{
+    CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures, PlayerView,
+};
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
@@ -99,7 +101,7 @@ mod banners;
 mod dirty;
 pub(crate) mod entities;
 mod lids;
-mod maps;
+pub(crate) mod maps;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
@@ -121,7 +123,9 @@ const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
 const MESH_BUDGET: Duration = Duration::from_millis(4);
 const MAX_EVENTS_PER_FRAME: usize = 512;
-const MAX_PITCH_DEGREES: f32 = 89.0;
+// A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
+// `Camera::forward` backwards for everything that takes a right hand side from it.
+const MAX_PITCH_DEGREES: f32 = 89.999;
 const TICKS_PER_SECOND: f64 = 20.0;
 const DEFAULT_RENDER_DISTANCE: u32 = 8;
 const GAME_MODE_CREATIVE: i8 = 1;
@@ -234,21 +238,26 @@ fn refresh_map_preview(
                 _ => None,
             })
         });
-    let paper = slot(1).is_some_and(|stack| {
-        !stack.is_empty() && world.item_name(stack.item_id) == Some("minecraft:paper")
-    });
+    let under = slot(1)
+        .filter(|stack| !stack.is_empty())
+        .and_then(|stack| world.item_name(stack.item_id));
     let Some((id, entry)) = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry))) else {
         containers.set_map_shown(None);
         return;
     };
-    // A locked map cannot be made larger: the table shows the error mark over the arrow.
-    containers.set_map_shown(Some(entry.locked && paper));
+    containers.set_map_shown(Some(match under {
+        Some("minecraft:paper") if entry.locked => CartographyPreview::Refused,
+        Some("minecraft:paper") => CartographyPreview::Zoom,
+        Some("minecraft:map") => CartographyPreview::Clone,
+        Some("minecraft:glass_pane") => CartographyPreview::Lock,
+        _ => CartographyPreview::Plain,
+    }));
     if *shown != Some((id, entry.revision)) {
         *shown = Some((id, entry.revision));
         textures.write_dynamic(
             renderer,
             crate::v774_containers::Background::MapPreview,
-            &entry.image(),
+            &entry.preview(&textures.map_markers),
         );
     }
 }
@@ -4227,6 +4236,8 @@ impl Game {
             input.attack_indicator =
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            // F5 has no crosshair, and F3 draws its own.
+            input.crosshair = self.perspective.is_first() && debug_snapshot.is_none();
             input.mount_health = self.local.mount_health(&self.world);
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
@@ -4760,6 +4771,8 @@ impl Game {
                         } else {
                             Screen::Inventory
                         };
+                        // The dimmed world lies under the recipe book too.
+                        crate::v774_containers::draw_dim(ui);
                         if book_screen {
                             self.recipe_book
                                 .draw(ui, &self.assets.containers, screen, mouse);
@@ -4867,7 +4880,7 @@ impl Game {
                         self.chat.lang(),
                     );
                     if self.world.item_name(stack.item_id) == Some("minecraft:filled_map") {
-                        let data = stack
+                        let locked = stack
                             .added
                             .iter()
                             .find_map(|c| match c {
@@ -4875,8 +4888,8 @@ impl Game {
                                 _ => None,
                             })
                             .and_then(|id| self.maps.get(id))
-                            .map(|entry| (entry.scale, entry.locked));
-                        crate::v774_tooltip::map_lines(stack, data, self.chat.lang(), &mut lines);
+                            .map(|entry| entry.locked);
+                        crate::v774_tooltip::map_lines(stack, locked, self.chat.lang(), &mut lines);
                     }
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
@@ -5546,8 +5559,12 @@ impl Game {
             let Some(texture) = state.and_then(|state| self.particle_texture(state)) else {
                 continue;
             };
-            let shape =
-                v774_overlay::shape_boxes(&self.assets.models, &self.assets.registry, state);
+            let shape = v774_overlay::shape_boxes(
+                &self.assets.models,
+                &self.assets.registry,
+                state,
+                hit.pos,
+            );
             self.particles.hit(
                 hit.pos,
                 hit.face.id() as u8,
@@ -5570,7 +5587,7 @@ impl Game {
         let assets = &self.assets;
         let outline = target.map_or_else(Vec::new, |block| {
             let shape =
-                v774_overlay::shape_boxes(&assets.models, &assets.registry, state_at(block));
+                v774_overlay::shape_boxes(&assets.models, &assets.registry, state_at(block), block);
             v774_overlay::outline(block, &shape)
         });
         let crack = v774_overlay::crack(

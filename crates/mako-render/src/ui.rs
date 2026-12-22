@@ -313,6 +313,11 @@ impl Ui {
         self.invert.end = self.index_count();
     }
 
+    /// The indices blended with what is behind them.
+    pub fn inverted(&self) -> std::ops::Range<u32> {
+        self.invert.clone()
+    }
+
     pub fn split_for_models(&mut self) {
         self.model_split = Some(self.index_count());
     }
