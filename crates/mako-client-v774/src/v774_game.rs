@@ -3372,7 +3372,18 @@ impl Game {
                 || name.ends_with("chest")
                 || name.ends_with("_head")
                 || name.ends_with("_skull")
-                || name.ends_with("_sign"))
+                || name.ends_with("_sign")
+                || matches!(
+                    name,
+                    "decorated_pot"
+                        | "bell"
+                        | "lectern"
+                        | "enchanting_table"
+                        | "conduit"
+                        | "beacon"
+                        | "end_portal"
+                        | "end_gateway"
+                ))
         };
         let emission = |state: mako_world_v774::BlockState| match registry.short_name(state) {
             Some("light") => registry
