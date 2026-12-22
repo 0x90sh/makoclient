@@ -85,6 +85,8 @@ use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
+use mako_integrated_server::GameMode;
+use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 
 /// A loyalty trident starting back plays this sound at volume 10, on the client
 /// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
@@ -5841,7 +5843,11 @@ impl Game {
             self.open_inventory_screen();
         }
         if let Some(menu) = frame.menu {
-            self.open_shot_menu(&menu);
+            if menu == "worlds" {
+                self.open_shot_worlds(&frame.worlds);
+            } else {
+                self.open_shot_menu(&menu);
+            }
         }
         if let Some(notches) = frame.wheel {
             let (size, _) = self.gui_geometry();
@@ -5850,6 +5856,21 @@ impl Game {
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
+        }
+        if self.worlds.is_some() {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            for &(x, y) in &frame.clicks {
+                let (size, _) = self.gui_geometry();
+                self.cursor = (x * scale, y * scale);
+                if let Some(worlds) = &mut self.worlds {
+                    worlds.press((x, y), size);
+                }
+            }
+            for (code, text) in &frame.keys {
+                if let Some(worlds) = &mut self.worlds {
+                    worlds.key(*code, text.as_deref());
+                }
+            }
         }
         for (code, text) in frame.keys {
             if self.inventory_open
@@ -6340,6 +6361,32 @@ impl Game {
     /// The shot harness opens the pause menu or an options page, with the mouse in the middle of
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
+    /// The oracle's `worlds` screen with the scenario's saved worlds in a folder of our own.
+    fn open_shot_worlds(&mut self, fixtures: &[crate::v774_shots::WorldFixture]) {
+        let root = std::env::temp_dir().join(format!("mako-shot-worlds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let saves = SavesV774::new(Some(root.clone()));
+        for world in fixtures {
+            let mode = if world.creative {
+                GameMode::Creative
+            } else {
+                GameMode::Survival
+            };
+            match saves.create(&world.name, 1, mode, WorldTypeV774::Flat, world.played) {
+                Ok((folder, _)) => {
+                    if let Err(error) = std::fs::rename(root.join(folder), root.join(&world.folder))
+                    {
+                        log::warn!("cannot name a fixture world: {error}");
+                    }
+                }
+                Err(error) => log::warn!("cannot write a fixture world: {error}"),
+            }
+        }
+        self.worlds = Some(WorldScreen::new(saves));
+        let (width, height) = crate::v774_shots::WINDOW;
+        self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+    }
+
     fn open_shot_menu(&mut self, menu: &str) {
         if menu == "quill" {
             self.open_book_editor(0);
