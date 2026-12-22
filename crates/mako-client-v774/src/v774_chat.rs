@@ -64,7 +64,7 @@ const QUEUE_LEFT: f32 = 2.0;
 const QUEUE_ALPHA: f32 = 128.0 / 255.0;
 /// Real frames at text sizes 1, 0.75, 0.5 and 0.25: the text starts 4 times the size from the left.
 const TEXT_ORIGIN: f32 = 4.0;
-const TEXT_SIZE: f32 = 8.0;
+pub(crate) const TEXT_SIZE: f32 = 8.0;
 const TEXT_LEFT: f32 = 2.0;
 const INPUT_LEFT: f32 = 4.0;
 /// Free space right of the line in the input strip: the real box is the window wide less 4 px and
@@ -82,6 +82,8 @@ const ACTION_BAR_FADE: Duration = Duration::from_secs(1);
 const WHITE: u32 = 0xffffff;
 const HOVER_MIN_WIDTH: f32 = 200.0;
 const TOOLTIP_PAD: f32 = 4.0;
+const TOOLTIP_PITCH: f32 = 10.0;
+const TOOLTIP_TITLE_GAP: f32 = 2.0;
 const PROMPT_MARGIN: f32 = 10.0;
 const PROMPT_BUTTON_WIDTH: f32 = 100.0;
 const PROMPT_BUTTON_GAP: f32 = 6.0;
@@ -422,11 +424,22 @@ pub fn flatten(tag: &Nbt, lang: &HashMap<String, String>) -> Vec<FlatSpan> {
 /// Like `flatten`, with parts that set no colour taking `color`, as a
 /// component nested in a coloured parent does.
 pub fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) -> Vec<FlatSpan> {
+    flatten_marked(tag, lang, color, 0)
+}
+
+/// Like `flatten_in`, with parts that set no mark of their own also taking
+/// `marks`.
+pub fn flatten_marked(
+    tag: &Nbt,
+    lang: &HashMap<String, String>,
+    color: u32,
+    marks: u8,
+) -> Vec<FlatSpan> {
     let mut out = Vec::new();
     let base = Style {
         color,
         bold: false,
-        marks: 0,
+        marks,
         events: None,
     };
     walk(tag, &base, lang, 0, &mut out);
@@ -1897,95 +1910,69 @@ fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
         && point.1 < rect[1] + rect[3]
 }
 
+/// The tooltip box and its text, the same for every tooltip of the game: lines 10 apart with
+/// 2 more under the first, at the cursor plus (12, -12), on a box 4 wider than the text on
+/// every side (measured on the real client's item, offer, tab and map tooltips, runs
+/// 50515828661, 50489123115 and 50498370824).
 pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
-    draw_tooltip_spaced(ui, lines, cursor, LINE, 0.0);
-}
-
-/// The real client's one line widget tooltip (the advancement tab titles): the real-style frame of the
-/// enchanting offer tooltip, 8 px wider than its text and 15 px tall, at the cursor plus (8, -16) GUI px
-/// (measured on `81_adv_tabs_click-tabhover`, run 50498370824).
-pub fn draw_tooltip_title(ui: &mut Ui, line: &[FlatSpan], cursor: (f32, f32)) {
-    let (screen_w, screen_h) = ui.size();
-    let w = spans_width(ui, line) + 2.0 * TOOLTIP_PAD;
-    let h = LINE + 6.0;
-    let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
-    if x + w > screen_w {
-        x = cursor.0 - 12.0 - w;
+    if lines.is_empty() {
+        return;
     }
-    let x = x.max(2.0);
-    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
-        .min(screen_h - h - 2.0)
-        .max(2.0);
-    ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
-    let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
-    ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
-    ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
-    ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-    ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-    let mut pen = x + TOOLTIP_PAD;
-    for piece in line {
-        pen += ChatOverlay::draw_piece(ui, pen, y + TOOLTIP_PAD, piece, 1.0);
-    }
-}
-
-/// `draw_tooltip` with its own line pitch and an extra gap after the first line (the real
-/// client's enchanting offer tooltip: pitch 10 and a 2 pixel gap, boxes of 38 and 48 pixels for
-/// three and four lines, measured in run 50489123115).
-pub fn draw_tooltip_spaced(
-    ui: &mut Ui,
-    lines: &[Vec<FlatSpan>],
-    cursor: (f32, f32),
-    pitch: f32,
-    gap: f32,
-) {
-    let (screen_w, screen_h) = ui.size();
     let widest = lines
         .iter()
         .map(|line| spans_width(ui, line))
         .fold(0.0f32, f32::max);
-    let w = widest + 2.0 * TOOLTIP_PAD;
-    let gap = if lines.len() > 1 { gap } else { 0.0 };
-    let h = lines.len() as f32 * pitch + 2.0 * TOOLTIP_PAD - 1.0 + (gap - 1.0).max(0.0);
-    // Vanilla puts the text at the cursor plus (12, -12); the padding sits around it.
-    let mut x = cursor.0 + 12.0 - TOOLTIP_PAD;
-    if x + w > screen_w {
-        x = cursor.0 - 12.0 - w;
-    }
-    let x = x.max(2.0);
-    // The tooltip sits at the pointer plus (12, -12) (real hover frames of 12 hotbar and
-    // inventory slots, run 50515828661: left and top edges equal, no extra lift). A tall framed tooltip ends one
-    // pixel above the bottom edge (real frames of a tall potion tooltip, run 50515828661).
-    let bottom = if gap > 0.0 { 1.0 } else { 2.0 };
-    let y = (cursor.1 - 12.0 - TOOLTIP_PAD)
-        .min(screen_h - h - bottom)
-        .max(2.0);
-    if gap > 0.0 {
-        // The real frame: the background alone, and a one pixel purple outline fading from
-        // 80,0,255 to 40,0,127 (31 % opaque) one pixel inside its edge.
-        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
-        let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
-        ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
-        ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
-        ui.gradient_rect((x + 1.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-        ui.gradient_rect((x + w - 2.0, y + 1.0, 1.0, h - 2.0), (from, to), 0.0);
-    } else {
-        ui.rect(
-            x - 1.0,
-            y - 1.0,
-            w + 2.0,
-            h + 2.0,
-            rgba(0x2a0a5e, 0.95),
-            0.0,
-        );
-        ui.rect(x, y, w, h, rgba(0x100010, 0.94), 0.0);
-    }
+    let (x, y, w, h) = tooltip_rect(widest, lines.len(), cursor, ui.size());
+    draw_tooltip_box(ui, x, y, w, h);
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;
-        let line_y = y + TOOLTIP_PAD + row as f32 * pitch + if row > 0 { gap } else { 0.0 };
+        let gap = if row > 0 { TOOLTIP_TITLE_GAP } else { 0.0 };
+        let line_y = y + TOOLTIP_PAD + row as f32 * TOOLTIP_PITCH + gap;
         for piece in line {
             pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
         }
     }
+}
+
+/// Where the box goes: left of the cursor when the text would leave the screen on the right,
+/// and no lower than 3 above the bottom edge.
+fn tooltip_rect(
+    text_width: f32,
+    lines: usize,
+    cursor: (f32, f32),
+    screen: (f32, f32),
+) -> (f32, f32, f32, f32) {
+    // One line takes its glyph height alone; more take the pitch each, the gap included.
+    let text_height = if lines == 1 {
+        TOOLTIP_PITCH - TOOLTIP_TITLE_GAP
+    } else {
+        lines as f32 * TOOLTIP_PITCH
+    };
+    let mut x = cursor.0 + 12.0;
+    if x + text_width > screen.0 {
+        x = (x - 24.0 - text_width).max(4.0);
+    }
+    let y = (cursor.1 - 12.0).min(screen.1 - text_height - 3.0);
+    (
+        x - TOOLTIP_PAD,
+        y - TOOLTIP_PAD,
+        text_width + 2.0 * TOOLTIP_PAD,
+        text_height + 2.0 * TOOLTIP_PAD,
+    )
+}
+
+/// The dark box with its corner pixels cut away and, one pixel inside it, the purple outline
+/// fading from 80,0,255 to 40,0,127 (31 % opaque).
+fn draw_tooltip_box(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32) {
+    let back = rgba(0x100010, 0.94);
+    ui.rect(x + 1.0, y, w - 2.0, 1.0, back, 0.0);
+    ui.rect(x, y + 1.0, w, h - 2.0, back, 0.0);
+    ui.rect(x + 1.0, y + h - 1.0, w - 2.0, 1.0, back, 0.0);
+    let (from, to) = (rgba(0x5000ff, 0.31), rgba(0x28007f, 0.31));
+    ui.rect(x + 1.0, y + 1.0, w - 2.0, 1.0, from, 0.0);
+    ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
+    ui.gradient_rect((x + 1.0, y + 2.0, 1.0, h - 4.0), (from, to), 0.0);
+    ui.gradient_rect((x + w - 2.0, y + 2.0, 1.0, h - 4.0), (from, to), 0.0);
 }
 
 fn with_alpha(color: Color, alpha: f32) -> Color {
@@ -3353,5 +3340,23 @@ mod tests {
         order.reset(1);
         assert!(order.accept(1, 0));
         assert!(!ChatOrder::default().accept(9, 5));
+    }
+
+    #[test]
+    fn tooltip_boxes_match_the_real_client() {
+        let screen = (427.0, 240.0);
+        let cursor = (213.0, 120.0);
+        // One line, as over an item: 16 high around text at the cursor plus (12, -12).
+        assert_eq!(
+            tooltip_rect(52.0, 1, cursor, screen),
+            (221.0, 104.0, 60.0, 16.0)
+        );
+        // Three and four lines: the enchanting offers' 38 and 48.
+        assert_eq!(tooltip_rect(52.0, 3, cursor, screen).3, 38.0);
+        assert_eq!(tooltip_rect(52.0, 4, cursor, screen).3, 48.0);
+        // No room on the right: left of the cursor.
+        assert_eq!(tooltip_rect(100.0, 1, (400.0, 120.0), screen).0, 284.0);
+        // Never below 3 from the bottom.
+        assert_eq!(tooltip_rect(52.0, 4, (100.0, 235.0), screen).1, 193.0);
     }
 }

@@ -550,6 +550,7 @@ public final class Oracle {
 
 	/** Options this scenario changed, with the value to put back. */
 	private final Map<String, Object> savedOptions = new LinkedHashMap<>();
+	private final java.util.List<net.minecraft.world.entity.player.PlayerModelPart> hiddenParts = new ArrayList<>();
 	private String savedLanguage;
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
@@ -586,7 +587,14 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
-		if (!target.options.isEmpty() && target.options.containsKey("chatVisibility")) {
+		for (net.minecraft.world.entity.player.PlayerModelPart part : net.minecraft.world.entity.player.PlayerModelPart.values()) {
+			if (target.hideParts.contains(part.name().toLowerCase(java.util.Locale.ROOT))) {
+				mc.options.setModelPart(part, false);
+				hiddenParts.add(part);
+				log("skin part " + part + " off");
+			}
+		}
+		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")) {
 			// The chat, hand, particle and listing options tell the server through Client Information only when
 			// the options screen is done: do what its Done button does.
 			try {
@@ -627,6 +635,10 @@ public final class Oracle {
 			}
 		}
 		savedOptions.clear();
+		if (!hiddenParts.isEmpty()) {
+			hiddenParts.forEach(part -> mc.options.setModelPart(part, true));
+			hiddenParts.clear();
+		}
 		if (savedLanguage != null) {
 			mc.getLanguageManager().setSelected(savedLanguage);
 			mc.reloadResourcePacks();
@@ -1452,6 +1464,11 @@ public final class Oracle {
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
+			if (event.cooldown != null) {
+				Scenario.Cooldown cooldown = event.cooldown;
+				server.execute(() -> serverPlayer(mc).getCooldowns()
+						.addCooldown(new ItemStack(item(cooldown.item)), cooldown.ticks));
+			}
 			if (event.command != null) {
 				String command = event.command;
 				server.execute(() -> {
@@ -1540,6 +1557,13 @@ public final class Oracle {
 		}
 		if (spec.unbreakable) {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		}
+		if (spec.bundle != null) {
+			List<ItemStack> contents = new ArrayList<>();
+			for (Scenario.Stack inner : spec.bundle) {
+				contents.add(stack(inner, registryAccess));
+			}
+			stack.set(DataComponents.BUNDLE_CONTENTS, new net.minecraft.world.item.component.BundleContents(contents));
 		}
 		return stack;
 	}
@@ -3320,9 +3344,12 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "drag" -> current.mouseDragged(event, x - centeredX, y - centeredY);
 				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
+			centeredX = x;
+			centeredY = y;
 			return;
 		}
 		if (!(current instanceof AbstractContainerScreen<?> screen)) {
@@ -3362,7 +3389,16 @@ public final class Oracle {
 			} else if (action.key != null) {
 				Field hovered = screenField("hoveredSlot");
 				int hover = action.hover == null ? -1 : action.hover;
-				hovered.set(screen, hover < 0 ? null : screen.getMenu().slots.get(hover));
+				Slot under = hover < 0 ? null : screen.getMenu().slots.get(hover);
+				if (action.hover == null && action.x != null && action.y != null) {
+					for (Slot slot : screen.getMenu().slots) {
+						if (action.x >= slot.x - 1 && action.x < slot.x + 17 && action.y >= slot.y - 1
+								&& action.y < slot.y + 17) {
+							under = slot;
+						}
+					}
+				}
+				hovered.set(screen, under);
 				screen.keyPressed(new KeyEvent(action.key, 0, modifiers));
 			} else if (action.close != null) {
 				screen.keyPressed(new KeyEvent(256, 0, 0));
@@ -3371,6 +3407,9 @@ public final class Oracle {
 			throw new IllegalStateException(e);
 		}
 	}
+
+	private static double centeredX;
+	private static double centeredY;
 
 	/**
 	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
@@ -3625,6 +3664,13 @@ public final class Oracle {
 			slots.add(stackText(slot.getItem()));
 		}
 		ui.put("slots", slots);
+		if (menu != mc.player.inventoryMenu && menu.containerId == 0) {
+			List<String> own = new ArrayList<>();
+			for (Slot slot : mc.player.inventoryMenu.slots) {
+				own.add(stackText(slot.getItem()));
+			}
+			ui.put("inventory", own);
+		}
 		if (scenario.slotRules && menu.containerId != 0 && rulesFor != menu.containerId) {
 			rulesFor = menu.containerId;
 			List<Object> rules = new ArrayList<>();
