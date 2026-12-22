@@ -22,13 +22,27 @@
     3,
     24
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -1,
+    11,
+    -25
+   ],
+   "to": [
+    1,
+    11,
+    -23
+   ],
+   "state": "minecraft:obsidian"
   }
  ],
  "events": [
   {
    "tick": 0,
    "commands": [
+    "gamemode creative @p",
     "kill @e[type=!minecraft:player]",
     "summon minecraft:ender_dragon 0.5 12 12.5 {Silent:1b,DragonPhase:0,Rotation:[90f,0f]}"
    ]
