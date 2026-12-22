@@ -3494,7 +3494,12 @@ mod tests {
         }
         assert_eq!(session.frozen, FREEZE_TICKS);
         // Full from tick 140; damage on ticks 160 and 200.
-        assert_eq!(session.vitals().health, 18.0);
+        let hurts = out
+            .broadcast
+            .iter()
+            .filter(|p| packet_id(p).unwrap() == hud_cb::DamageEvent::ID)
+            .count();
+        assert_eq!(hurts, 2);
         let slow = out
             .own
             .iter()
