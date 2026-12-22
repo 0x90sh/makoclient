@@ -860,6 +860,9 @@ public final class Oracle {
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
 		}
+		if (scenario.lightBoxes.length > 0) {
+			state.put("light_boxes", boxedLight(mc));
+		}
 		try {
 			// The levels the sky, fog and clouds are drawn with (the client's smoothed values at the frame's partial tick).
 			state.put("rain_level", (Float) findMethod(mc.level.getClass(), "getRainLevel", float.class).invoke(mc.level, 1.0F));
@@ -2181,14 +2184,56 @@ public final class Oracle {
 	private final List<Map<String, Object>> lightWire = new ArrayList<>();
 
 	public void lightPacket(String name, int chunkX, int chunkZ, Packet<?> packet) {
-		if (scenario == null || scenario.lightProbe.length == 0 || !Minecraft.getInstance().isSameThread()
-				|| chunkX != scenario.lightProbe[0][0] >> 4 || chunkZ != scenario.lightProbe[0][2] >> 4) {
+		if (scenario == null || !Minecraft.getInstance().isSameThread() || !lightChunk(chunkX, chunkZ)) {
 			return;
 		}
 		Map<String, Object> p = new LinkedHashMap<>();
 		p.put("type", name);
 		p.put("wire", packetWire(packet));
 		lightWire.add(p);
+	}
+
+	/** The probed column, and every column of a light box with its eight neighbours. */
+	private boolean lightChunk(int chunkX, int chunkZ) {
+		if (scenario.lightProbe.length > 0 && chunkX == scenario.lightProbe[0][0] >> 4
+				&& chunkZ == scenario.lightProbe[0][2] >> 4) {
+			return true;
+		}
+		for (int[] box : scenario.lightBoxes) {
+			if (chunkX >= (box[0] >> 4) - 1 && chunkX <= (box[3] >> 4) + 1
+					&& chunkZ >= (box[2] >> 4) - 1 && chunkZ <= (box[5] >> 4) + 1) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Every light box, cells in y, z, x order: one hex digit of light per cell and the state ids. */
+	private List<Map<String, Object>> boxedLight(Minecraft mc) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int[] box : scenario.lightBoxes) {
+			StringBuilder sky = new StringBuilder();
+			StringBuilder block = new StringBuilder();
+			List<Integer> states = new ArrayList<>();
+			for (int y = box[1]; y <= box[4]; y++) {
+				for (int z = box[2]; z <= box[5]; z++) {
+					for (int x = box[0]; x <= box[3]; x++) {
+						pos.set(x, y, z);
+						sky.append(Character.forDigit(mc.level.getBrightness(LightLayer.SKY, pos), 16));
+						block.append(Character.forDigit(mc.level.getBrightness(LightLayer.BLOCK, pos), 16));
+						states.add(Block.getId(mc.level.getBlockState(pos)));
+					}
+				}
+			}
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("box", box);
+			entry.put("sky", sky.toString());
+			entry.put("block", block.toString());
+			entry.put("states", states);
+			out.add(entry);
+		}
+		return out;
 	}
 
 	private List<List<Integer>> probedLight(Minecraft mc) {
@@ -3047,7 +3092,7 @@ public final class Oracle {
 			}
 			out.put("resources", resources);
 		}
-		if (scenario.lightProbe.length > 0) {
+		if (scenario.lightProbe.length > 0 || scenario.lightBoxes.length > 0) {
 			out.put("light_wire", new ArrayList<>(lightWire));
 		}
 		lightWire.clear();
@@ -3055,6 +3100,7 @@ public final class Oracle {
 		if (scenario.receivedWire) {
 			out.put("traffic", traffic);
 		}
+		writeExtra("light-states.json", scenario.dumpLightTable ? LightTableProbe.run() : null);
 		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
