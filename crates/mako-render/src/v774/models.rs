@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use mako_assets::{BlockAtlas, Blockstate, Dir, Variant, bake_variants, blockstate_path};
 use mako_world_v774::position::{JavaRandom, block_offset, position_seed};
@@ -50,6 +51,8 @@ pub struct V774Model {
     pub ambient_occlusion: bool,
     pub pass: u8,
     pub occludes: bool,
+    /// Every face of the model is hidden when all six neighbours occlude.
+    pub enclosed: bool,
     pub is_leaves: bool,
     pub is_liquid: bool,
     pub is_translucent: bool,
@@ -107,9 +110,17 @@ struct Placed {
     parts: Box<[Choice]>,
 }
 
+/// Added to a block's height before its model is picked. Zero in play; the screenshot harness
+/// builds its world lower than the real client's and sets the difference.
+pub static PICK_Y_OFFSET: AtomicI32 = AtomicI32::new(0);
+
+const NOT_PLACED: u32 = u32::MAX;
+
 #[derive(Debug)]
 pub struct ModelSetV774 {
-    placed: HashMap<u32, Placed>,
+    placed: Vec<Placed>,
+    /// Each state's entry in `placed`, or `NOT_PLACED`.
+    state_to_placed: Vec<u32>,
     /// States whose model and outline shift inside the cell with the position.
     shifted: Vec<bool>,
     quads: Vec<V774Quad>,
@@ -137,7 +148,8 @@ impl Default for ModelSetV774 {
 impl ModelSetV774 {
     pub fn empty() -> Self {
         Self {
-            placed: Default::default(),
+            placed: Vec::new(),
+            state_to_placed: Vec::new(),
             shifted: Vec::new(),
             quads: Vec::new(),
             boxes: Vec::new(),
@@ -153,7 +165,8 @@ impl ModelSetV774 {
 
     pub fn build(registry: &BlockRegistry, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
         let mut set = Self {
-            placed: Default::default(),
+            placed: Vec::new(),
+            state_to_placed: vec![NOT_PLACED; registry.state_count()],
             shifted: vec![false; registry.state_count()],
             quads: Vec::new(),
             boxes: Vec::new(),
@@ -217,7 +230,8 @@ impl ModelSetV774 {
                 entry.render_class,
                 &info.properties,
             ) {
-                set.placed.insert(state_id, placed);
+                set.state_to_placed[state_id as usize] = set.placed.len() as u32;
+                set.placed.push(placed);
             }
             // Waterlogged blocks and the plants that always grow in water hold a water source.
             let holds_water = entry.render_class != BlockRenderClass::Liquid
@@ -293,8 +307,10 @@ impl ModelSetV774 {
         state: BlockState,
         at: [i32; 3],
     ) -> Option<impl Iterator<Item = &V774Model>> {
-        let placed = self.placed.get(&state)?;
-        let mut seed = position_seed(at[0], at[1], at[2]);
+        let index = *self.state_to_placed.get(state as usize)?;
+        let placed = self.placed.get(index as usize)?;
+        let y = at[1].wrapping_add(PICK_Y_OFFSET.load(Ordering::Relaxed));
+        let mut seed = position_seed(at[0], y, at[2]);
         if placed.reseed {
             seed = JavaRandom::new(seed).next_long();
         }
@@ -462,6 +478,7 @@ impl Builder {
             ambient_occlusion: false,
             pass: PASS_CUTOUT as u8,
             occludes: false,
+            enclosed: false,
             is_leaves: false,
             is_liquid: false,
             is_translucent: false,
@@ -590,6 +607,7 @@ impl Builder {
                 PASS_OPAQUE as u8
             },
             occludes: false,
+            enclosed: false,
             is_leaves: false,
             is_liquid: true,
             is_translucent: is_water,
@@ -760,8 +778,10 @@ impl Builder {
             };
             let occludes =
                 render_class == BlockRenderClass::Opaque && covers_all_faces(&baked_model.quads);
+            let enclosed = occludes && baked_model.quads.iter().all(|quad| quad.cull.is_some());
             let index = set.models.len() as u32;
             set.models.push(V774Model {
+                enclosed,
                 start,
                 len: set.quads.len() as u32 - start,
                 box_start,

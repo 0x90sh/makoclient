@@ -6,6 +6,7 @@ use glam::Vec3;
 use mako_render::crack::{Crack, FaceCrack};
 use mako_render::outline::MAX_OUTLINE_BOXES;
 use mako_render::v774::{ModelSetV774, V774Model};
+use mako_world_v774::position::outline_offset;
 use mako_world_v774::{BlockRegistry, BlockState};
 
 const STAGES: u8 = 10;
@@ -64,7 +65,8 @@ pub fn shape_boxes(
         kept.retain(|keep| !contains(candidate, keep));
         kept.push(*candidate);
     }
-    let shift = models.offset(registry, state, at);
+    let name = registry.short_name(state).unwrap_or_default();
+    let shift = outline_offset(name, at[0], at[2]).map(|v| v as f32);
     for part in &mut kept {
         for corner in part.iter_mut() {
             *corner = (Vec3::from_array(*corner) + Vec3::from_array(shift)).to_array();
