@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use mako_assets::{Image, VersionJar, decode_png};
 use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
+use crate::v774_locator::{Locator, LocatorView};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -40,6 +41,27 @@ const XP_TOP_FROM_BOTTOM: f32 = 29.0;
 const XP_LEVEL_TOP_FROM_BOTTOM: f32 = 35.0;
 
 /// Top left of the level number's glyphs, on a whole GUI pixel.
+fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
+    if level <= 0 {
+        return;
+    }
+    let text = level.to_string();
+    let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
+    let [tx, ty] = level_origin(width, height, advance);
+    // A black outline one pixel to each side, no drop shadow.
+    for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+        ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+    }
+    ui.text(
+        tx,
+        ty,
+        &text,
+        COUNT_SIZE,
+        Weight::Regular,
+        rgb(XP_LEVEL_GREEN),
+    );
+}
+
 fn level_origin(width: f32, height: f32, advance: f32) -> [f32; 2] {
     [
         ((width - advance) / 2.0).floor(),
@@ -1515,6 +1537,8 @@ pub struct HudInput {
     pub mount_health: Option<(f32, f32)>,
     /// The jump bar fill and whether it rests: it replaces the experience bar.
     pub jump_bar: Option<(f32, bool)>,
+    /// Where the locator bar's angles are taken from.
+    pub view: LocatorView,
 }
 
 /// The `attackIndicator` option.
@@ -1587,6 +1611,7 @@ impl HudInput {
             left_handed: false,
             mount_health: None,
             jump_bar: player.jump_bar(),
+            view: LocatorView::default(),
         }
     }
 
@@ -1639,6 +1664,13 @@ const HARDCORE_HEARTS: HeartSprites = HeartSprites {
     half_blinking: HEART_HARDCORE_HALF_BLINKING,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bar {
+    Experience,
+    Locator,
+    Jump,
+}
+
 #[derive(Default)]
 pub struct Hud {
     vitals: Vitals,
@@ -1647,6 +1679,7 @@ pub struct Hud {
     held_seen: Slot,
     /// The theme's crosshair and hotbar colours; empty draws the vanilla sprites untinted.
     colors: mako_mods::HudColors,
+    pub locator: Locator,
 }
 
 impl Hud {
@@ -1675,6 +1708,7 @@ impl Hud {
 
     pub fn advance(&mut self, dt: f32, input: &HudInput) {
         self.held.advance(dt);
+        self.locator.advance(dt);
         if !bars_visible(input.game_mode) {
             return;
         }
@@ -1719,15 +1753,21 @@ impl Hud {
             ui.end_invert();
         }
         if !hotbar_visible(input.game_mode) {
+            // A spectator has no hotbar but still sees the others.
+            if self.locator.is_tracking() {
+                self.locator.draw(ui, width, height, &input.view);
+            }
             return;
         }
         self.hotbar(ui, width, height, input);
+        match self.contextual_bar(input) {
+            Some(Bar::Jump) => self.jump_bar(ui, width, height, input),
+            Some(Bar::Experience) => self.experience(ui, width, height, input),
+            Some(Bar::Locator) => self.locator.draw(ui, width, height, &input.view),
+            None => {}
+        }
         if bars_visible(input.game_mode) {
-            if input.jump_bar.is_some() {
-                self.jump_bar(ui, width, height, input);
-            } else {
-                self.experience(ui, width, height, input);
-            }
+            level_number(ui, width, height, input.xp_level);
             let hearts = health_hearts(input.max_health) + absorption_hearts(input.absorption);
             let rows = heart_rows(hearts);
             self.hearts(ui, width, height, input, rows);
@@ -1746,6 +1786,28 @@ impl Hud {
         }
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
+    }
+
+    /// The one bar above the hotbar. A jump being charged or rested comes first, then
+    /// experience that just changed, then the locator bar, then the mount's jump bar.
+    fn contextual_bar(&self, input: &HudInput) -> Option<Bar> {
+        let bars = bars_visible(input.game_mode);
+        if let Some((scale, resting)) = input.jump_bar.filter(|_| bars)
+            && (resting || scale > 0.0)
+        {
+            return Some(Bar::Jump);
+        }
+        if bars && self.locator.shows_experience() {
+            Some(Bar::Experience)
+        } else if self.locator.is_tracking() {
+            Some(Bar::Locator)
+        } else if !bars {
+            None
+        } else if input.jump_bar.is_some() {
+            Some(Bar::Jump)
+        } else {
+            Some(Bar::Experience)
+        }
     }
 
     fn held_name(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
@@ -1768,23 +1830,6 @@ impl Hud {
             let mut src = XP_PROGRESS.src();
             src[2] = fill;
             ui.sprite(x, y, fill, XP_HEIGHT, src, rgb(WHITE));
-        }
-        if input.xp_level > 0 {
-            let text = input.xp_level.to_string();
-            let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
-            let [tx, ty] = level_origin(width, height, advance);
-            // A black outline one pixel to each side, no drop shadow.
-            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
-            }
-            ui.text(
-                tx,
-                ty,
-                &text,
-                COUNT_SIZE,
-                Weight::Regular,
-                rgb(XP_LEVEL_GREEN),
-            );
         }
     }
 
@@ -2114,6 +2159,7 @@ mod tests {
             left_handed: false,
             mount_health: None,
             jump_bar: None,
+            view: LocatorView::default(),
         }
     }
 

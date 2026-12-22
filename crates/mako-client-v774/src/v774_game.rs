@@ -1368,6 +1368,7 @@ pub fn load_assets_with(
     );
     let tiles = models.tile_table(&atlas, true);
     let sprites = SpriteSheet::load(&mut jar);
+    let locator = LocatorSprites::load(&mut jar);
     let language = load_language(&mut jar, dir, &packs);
     let mut entity_textures = Vec::new();
     for (slot, path, tex_size) in entities::texture_plan() {
@@ -1969,6 +1970,8 @@ impl Game {
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
         self.assets.sprites.upload(renderer);
+        self.assets.locator.upload(renderer);
+        self.hud.locator.set_sprites(self.assets.locator.clone());
         self.assets.containers.upload(renderer);
         if let Some(glint) = &self.assets.glint
             && !renderer.set_glint_texture(glint)
@@ -3032,6 +3035,7 @@ impl Game {
                 self.world.players.apply_update(&p)
             }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
+            PlayEvent::TrackedWaypoint(p) => self.hud.locator.apply(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
             PlayEvent::Score(p) => {
@@ -4882,6 +4886,13 @@ impl Game {
                     .local
                     .crosshair_shown(&self.world, &self.assets.registry, &collider);
             input.mount_health = self.local.mount_health(&self.world);
+            let eye = self.view_cam.eye();
+            input.view = LocatorView {
+                eye: eye.to_array(),
+                yaw: 180.0 - self.view_cam.yaw.to_degrees(),
+                pitch: -self.view_cam.pitch.to_degrees(),
+                fov_y: self.camera.fov_y,
+            };
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
             }
