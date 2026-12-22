@@ -39,7 +39,13 @@ where
         if !roofed && is_wire(block_at(x + dx, y + 1, z + dz)) {
             return "up";
         }
-        let joins = beside.is_some_and(|s| wire_joins(registry, s, dx != 0));
+        let to = match (dx, dz) {
+            (0, -1) => "north",
+            (1, 0) => "east",
+            (0, 1) => "south",
+            _ => "west",
+        };
+        let joins = beside.is_some_and(|s| wire_joins(registry, s, to));
         let solid = beside.is_some_and(|s| holds(registry, s, Direction::Up, Support::Full));
         if joins || (!solid && is_wire(block_at(x + dx, y - 1, z + dz))) {
             "side"
@@ -60,10 +66,13 @@ where
     ))
 }
 
-fn wire_joins(registry: &BlockRegistry, state: BlockState, along_x: bool) -> bool {
+/// Whether a wire reaches to the block in direction `to` of it (minecraft.wiki/w/Redstone_Dust,
+/// not measured: only wire and solid neighbours are in the recordings).
+fn wire_joins(registry: &BlockRegistry, state: BlockState, to: &str) -> bool {
     let Some(name) = registry.short_name(state) else {
         return false;
     };
+    let facing = registry.property(state, "facing");
     match name {
         "redstone_wire"
         | "redstone_torch"
@@ -74,11 +83,22 @@ fn wire_joins(registry: &BlockRegistry, state: BlockState, along_x: bool) -> boo
         | "daylight_detector"
         | "target"
         | "detector_rail"
-        | "trapped_chest" => true,
-        "repeater" => registry
-            .property(state, "facing")
-            .is_some_and(|facing| matches!(facing, "east" | "west") == along_x),
-        _ => name.ends_with("_button") || name.ends_with("_pressure_plate"),
+        | "trapped_chest"
+        | "tripwire_hook"
+        | "lectern"
+        | "sculk_sensor"
+        | "calibrated_sculk_sensor"
+        | "jukebox" => true,
+        "repeater" => {
+            facing.is_some_and(|f| matches!(f, "east" | "west") == matches!(to, "east" | "west"))
+        }
+        // Only the back of an observer puts out a signal, opposite the way it looks.
+        "observer" => facing == Some(to),
+        _ => {
+            name.ends_with("lightning_rod")
+                || name.ends_with("_button")
+                || name.ends_with("_pressure_plate")
+        }
     }
 }
 
@@ -211,8 +231,11 @@ where
         | "lily_of_the_valley" | "oxeye_daisy" | "torchflower" | "wither_rose" | "orange_tulip"
         | "pink_tulip" | "red_tulip" | "white_tulip" | "closed_eyeblossom" | "open_eyeblossom"
         | "golden_dandelion" | "short_grass" | "fern" => small_flower_support(short, below_name),
-        _ if short.ends_with("_sapling") => small_flower_support(short, below_name),
-        _ if short.ends_with("lantern") && short != "sea_lantern" => {
+        _ if short.ends_with("_sapling") && !short.starts_with("potted_") => {
+            small_flower_support(short, below_name)
+        }
+        // Not `jack_o_lantern` or `sea_lantern`, which are full blocks.
+        _ if matches!(short, "lantern" | "soul_lantern") || short.ends_with("copper_lantern") => {
             below_holds(Support::Center)
                 || block_at(x, y + 1, z)
                     .is_some_and(|above| holds(registry, above, Direction::Down, Support::Center))
@@ -220,8 +243,94 @@ where
         _ if short.ends_with("_pressure_plate") => {
             below_holds(Support::Rigid) || below_holds(Support::Center)
         }
-        _ if short.ends_with("_carpet") => below_name.is_some_and(|name| name != "air"),
+        _ if short.ends_with("_carpet") => below.is_some_and(|below| !registry.is_air(below)),
         _ if short == "candle" || short.ends_with("_candle") => below_holds(Support::Center),
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod support_tests {
+    use super::*;
+
+    /// Every block over a lone stone block: only the ones that grow on soil or hang on a wall
+    /// may be refused, so a name pattern that catches another block shows up here.
+    #[test]
+    fn only_plants_and_wall_blocks_are_refused_over_stone() {
+        let names = crate::outline::block_names();
+        assert!(names.len() > 1000, "{}", names.len());
+        let mut report = serde_json::Map::new();
+        for (id, name) in names.iter().enumerate() {
+            report.insert(
+                format!("minecraft:{name}"),
+                serde_json::json!({"states": [{"id": id, "default": true}]}),
+            );
+        }
+        let registry = BlockRegistry::from_blocks_report(
+            serde_json::Value::Object(report).to_string().as_bytes(),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let state = |name: &str| registry.default_state(&format!("minecraft:{name}"));
+        let stone = state("stone");
+        let mut refused: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|name| {
+                state(name).is_some_and(|placed| {
+                    !placement_supported(
+                        &registry,
+                        |_, y, _| if y < 0 { stone } else { state("air") },
+                        placed,
+                        0,
+                        0,
+                        0,
+                    )
+                })
+            })
+            .collect();
+        refused.sort_unstable();
+        // Plants and crops want their soil, a ladder wants a wall.
+        assert_eq!(
+            refused,
+            [
+                "acacia_sapling",
+                "allium",
+                "azure_bluet",
+                "bamboo_sapling",
+                "beetroots",
+                "birch_sapling",
+                "blue_orchid",
+                "carrots",
+                "cherry_sapling",
+                "closed_eyeblossom",
+                "cornflower",
+                "dandelion",
+                "dark_oak_sapling",
+                "fern",
+                "jungle_sapling",
+                "ladder",
+                "lily_of_the_valley",
+                "melon_stem",
+                "nether_wart",
+                "oak_sapling",
+                "open_eyeblossom",
+                "orange_tulip",
+                "oxeye_daisy",
+                "pale_oak_sapling",
+                "pink_tulip",
+                "pitcher_crop",
+                "poppy",
+                "potatoes",
+                "pumpkin_stem",
+                "red_tulip",
+                "short_grass",
+                "spruce_sapling",
+                "torchflower",
+                "torchflower_crop",
+                "wheat",
+                "white_tulip",
+                "wither_rose",
+            ]
+        );
     }
 }

@@ -157,3 +157,8 @@ pub fn push(shape: Outline, offset: [f64; 3], pos: [i32; 3], out: &mut Vec<Aabb>
         )
     }));
 }
+/// Every block of the game the outline table knows.
+#[cfg(test)]
+pub(crate) fn block_names() -> Vec<&'static str> {
+    table().blocks.keys().copied().collect()
+}
