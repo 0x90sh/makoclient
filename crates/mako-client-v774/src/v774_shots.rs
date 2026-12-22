@@ -42,7 +42,7 @@ use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, RegistryHolder, Slot,
     TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
-use mako_world_v774::{BlockRegistry, ItemRegistry, ReportNames};
+use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
 use serde_json::Value;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
@@ -426,6 +426,9 @@ pub struct Shots {
     /// Hotbar slots that hold a filled map, with the map id (`map_id` of a hotbar entry).
     hotbar_maps: Vec<(usize, i32)>,
     creative: bool,
+    /// `harness_generated`: `{"seed": n, "radius": chunks}`, our own generator's land around
+    /// the start instead of the empty world (no real frame matches it; it shows ours).
+    generated: Option<(i64, i32)>,
     /// `harness_hardcore`: the oracle ran this scenario in a hardcore world.
     hardcore: bool,
     /// `harness_cursor`: where the oracle's mouse is (GUI pixels).
@@ -1138,6 +1141,10 @@ impl Shots {
                 })
                 .collect(),
             creative: json["creative"].as_bool().unwrap_or(false),
+            generated: json["harness_generated"]["seed"].as_i64().map(|seed| {
+                let radius = json["harness_generated"]["radius"].as_i64().unwrap_or(4);
+                (seed, radius.clamp(0, 12) as i32)
+            }),
             hardcore: json["harness_hardcore"].as_bool().unwrap_or(false),
             recipes: json["harness_recipes"].as_bool().unwrap_or(false),
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
@@ -4706,7 +4713,27 @@ impl Shots {
         out
     }
 
+    fn generated_chunks(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        use mako_integrated_server::v774::{TerrainWorld, light_opacity};
+        let Some((seed, radius)) = self.generated else {
+            return;
+        };
+        let mut world = TerrainWorld::current(Dimension::OVERWORLD, ctx.blocks, seed);
+        world.set_light_opacity(light_opacity(ctx.blocks));
+        let centre = [0, 2].map(|axis| (self.start.position[axis].floor() as i32) >> 4);
+        out.push(PlayEvent::ChunkCenter {
+            x: centre[0],
+            z: centre[1],
+        });
+        for x in centre[0] - radius..=centre[0] + radius {
+            for z in centre[1] - radius..=centre[1] + radius {
+                out.push(PlayEvent::Chunk(Box::new(world.chunk_packet(x, z))));
+            }
+        }
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        self.generated_chunks(ctx, out);
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
