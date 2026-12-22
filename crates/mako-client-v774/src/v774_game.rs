@@ -4627,7 +4627,10 @@ impl Game {
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
                 sky.max(self.world.block_light(x, y, z).unwrap_or(0))
             };
-            self.vignette = vignette_next(self.vignette, eye_light, dt);
+            // The picture harness shoots seconds after joining, when the vignette of the join would
+            // still darken the corners; the real client's frames are taken long after it has faded.
+            let faded = if self.shots.is_some() { 60.0 } else { dt };
+            self.vignette = vignette_next(self.vignette, eye_light, faded);
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
