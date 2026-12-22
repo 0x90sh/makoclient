@@ -7361,7 +7361,7 @@ impl Game {
             self.reload_packs();
         }
         if let Some(percent) = frame.download {
-            self.show_download(match u64::try_from(percent) {
+            let note = match u64::try_from(percent) {
                 Ok(percent) => DownloadNote::Percent {
                     index: 1,
                     count: 1,
@@ -7371,7 +7371,8 @@ impl Game {
                     failed: 1,
                     count: 1,
                 },
-            });
+            };
+            self.show_download((note, false));
         }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);
