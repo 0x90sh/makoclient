@@ -29,8 +29,8 @@ use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{
-    FIRE_ALPHA, FireView, OverlayView, PortalView, freeze_alpha, portal_alpha, spyglass_scale,
-    view_distortion,
+    FIRE_ALPHA, FireView, OverlayView, PortalView, SPYGLASS_OPENING, freeze_alpha, portal_alpha,
+    spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
 use mako_render::v774::{
@@ -864,6 +864,8 @@ pub struct Game {
     vignette: f32,
     /// The camera overlay texture id the renderer holds.
     camera_overlays: [Option<Box<str>>; 4],
+    /// The spyglass scope's size on the last frame.
+    spyglass_size: f32,
     screenshot_pending: bool,
     mode_before_spectator: i8,
     day: DayClock,
@@ -1174,6 +1176,7 @@ impl Game {
             hud_hidden: false,
             vignette: 1.0,
             camera_overlays: Default::default(),
+            spyglass_size: SPYGLASS_OPENING,
             screenshot_pending: false,
             mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
@@ -4807,6 +4810,11 @@ impl Game {
                 self.camera_overlays = worn.map(|id| id.map(Into::into));
             }
             let worn_overlay = self.camera_overlays.iter().any(Option::is_some);
+            self.spyglass_size = if scoping {
+                spyglass_opening(self.spyglass_size, dt * 20.0)
+            } else {
+                SPYGLASS_OPENING
+            };
             gfx.renderer.set_screen_overlay(OverlayView {
                 pumpkin: vignette_shown && first_person && worn_overlay,
                 portal: (vignette_shown && portal > 0.0).then(|| PortalView {
@@ -4814,8 +4822,7 @@ impl Game {
                     alpha: portal_alpha(portal),
                 }),
                 nausea: (vignette_shown && glow > 0.0).then_some(glow),
-                spyglass: (scoping && !self.hud_hidden)
-                    .then(|| spyglass_scale(self.local.scope_ticks())),
+                spyglass: (scoping && !self.hud_hidden).then_some(self.spyglass_size),
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
                     drop: 0.0,

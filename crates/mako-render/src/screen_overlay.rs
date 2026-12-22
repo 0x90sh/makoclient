@@ -58,11 +58,16 @@ pub struct OverlayView {
     pub nausea: Option<f32>,
 }
 
-/// The scope's side as a part of the screen's shorter side, `ticks` after the spyglass went
-/// up: it starts at half and closes half of what is left to 9/8 each tick (real client's
-/// frames, `1.21.11-shots-overlays` `spyglass`).
-pub fn spyglass_scale(ticks: f32) -> f32 {
-    1.125 - 0.625 * 0.5f32.powf(ticks.max(0.0))
+/// The scope's side as a part of the screen's shorter side when the spyglass goes up.
+pub const SPYGLASS_OPENING: f32 = 0.5;
+/// The side it opens to.
+pub const SPYGLASS_SCALE: f32 = 1.125;
+
+/// The scope's size one frame on, `ticks` game ticks after the last: half of what is left to
+/// the full size per tick, frame by frame, so the first frame already shows a step (real
+/// client's frames, `1.21.11-shots-overlay-measure` `spyglass_open`).
+pub fn spyglass_opening(scale: f32, ticks: f32) -> f32 {
+    scale + (SPYGLASS_SCALE - scale) * (0.5 * ticks).clamp(0.0, 1.0)
 }
 
 /// How the world is squeezed and turned at distortion strength `k` (0 to 1), the turning axis
@@ -746,12 +751,15 @@ mod tests {
 
     #[test]
     fn the_spyglass_scope_opens_from_half_to_nine_eighths() {
-        assert_eq!(spyglass_scale(0.0), 0.5);
-        assert!((spyglass_scale(1.0) - 0.8125).abs() < 1e-6);
-        assert!((spyglass_scale(40.0) - 1.125).abs() < 1e-6);
+        let mut scale = spyglass_opening(SPYGLASS_OPENING, 1.0);
+        assert!((scale - 0.8125).abs() < 1e-6);
+        scale = spyglass_opening(scale, 1.0);
+        assert!((scale - 0.96875).abs() < 1e-6);
+        // A long frame stops at the full size.
+        assert_eq!(spyglass_opening(scale, 40.0), SPYGLASS_SCALE);
         // At full size on a 854x480 screen the scope is wider than high and the bars cover
         // only the sides.
-        let [scope, above, _, left, _] = spyglass_quads(854.0 / 480.0, 1.125);
+        let [scope, above, _, left, _] = spyglass_quads(854.0 / 480.0, SPYGLASS_SCALE);
         assert!((scope[1].clip[0] - 1.125 * 480.0 / 854.0).abs() < 1e-6);
         assert_eq!(left[1].clip[0], -scope[1].clip[0]);
         assert_eq!(above[0].clip[1], 1.0);

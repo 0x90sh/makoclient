@@ -131,6 +131,7 @@ const TICK: Duration = Duration::from_millis(50);
 const SETTLE: Duration = Duration::from_secs(3);
 const FLAG_AMBIENT: u8 = 0x01;
 const FLAG_PARTICLES: u8 = 0x02;
+const FLAG_BLEND: u8 = 0x08;
 const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
 const METADATA_FROZEN_TICKS: u8 = 7;
@@ -3018,7 +3019,8 @@ impl Shots {
                 let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
                 let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
                 let hide = word(6) == "true";
-                let flags = FLAG_ICON | if hide { 0 } else { FLAG_PARTICLES };
+                // The server sends /effect with the blend flag: the recorded nausea eases in.
+                let flags = FLAG_ICON | FLAG_BLEND | if hide { 0 } else { FLAG_PARTICLES };
                 if word(3) == "minecraft:absorption" {
                     out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                         entity_id,

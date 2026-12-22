@@ -1717,11 +1717,6 @@ impl LocalPlayer {
         self.item_user.is_using() && self.active_use().spyglass
     }
 
-    /// How long the spyglass has been up, in ticks with the part of this one.
-    pub fn scope_ticks(&self) -> f32 {
-        self.item_user.use_ticks() as f32 + self.tick_fraction()
-    }
-
     /// The hand an item is in use in (`true`: the off hand), for the player's own model.
     pub fn use_hand(&self) -> Option<bool> {
         self.item_user.is_using().then_some(self.using_offhand)
