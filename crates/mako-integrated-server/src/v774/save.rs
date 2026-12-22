@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 
+use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 use crate::save::{now_ms, write_atomic};
 
@@ -67,6 +68,14 @@ pub struct WorldMetaV774 {
     /// 0 peaceful to 3 hard; worlds saved before it was kept are Normal.
     #[serde(default = "normal_difficulty")]
     pub difficulty: u8,
+    /// The terrain generator of a generated world; worlds saved before there was a second
+    /// one keep the first.
+    #[serde(default = "first_generator")]
+    pub generator: u32,
+}
+
+fn first_generator() -> u32 {
+    1
 }
 
 fn normal_difficulty() -> u8 {
@@ -91,6 +100,7 @@ impl WorldMetaV774 {
             world_type,
             time_of_day: 6000,
             difficulty: normal_difficulty(),
+            generator: GENERATOR_VERSION,
         })
     }
 

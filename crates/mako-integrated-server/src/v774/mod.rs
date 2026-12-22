@@ -16,6 +16,7 @@ mod session;
 mod special;
 mod tcp;
 mod terrain;
+mod terrain_v2;
 mod vitals;
 mod world;
 
