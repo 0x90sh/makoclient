@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 
+use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 use crate::save::{now_ms, write_atomic};
 
@@ -67,8 +68,16 @@ pub struct WorldMetaV774 {
     /// 0 peaceful to 3 hard; worlds saved before it was kept are Normal.
     #[serde(default = "normal_difficulty")]
     pub difficulty: u8,
+    /// The terrain generator of a generated world; worlds saved before there was a second
+    /// one keep the first.
+    #[serde(default = "first_generator")]
+    pub generator: u32,
     #[serde(default)]
     pub weather: crate::v774::weather::SavedWeather,
+}
+
+fn first_generator() -> u32 {
+    1
 }
 
 fn normal_difficulty() -> u8 {
@@ -93,6 +102,7 @@ impl WorldMetaV774 {
             world_type,
             time_of_day: 6000,
             difficulty: normal_difficulty(),
+            generator: GENERATOR_VERSION,
             weather: Default::default(),
         })
     }
@@ -276,6 +286,14 @@ pub struct SavedMobV774 {
     pub age: u32,
     #[serde(default)]
     pub persistent: bool,
+    #[serde(default)]
+    pub colour: u8,
+    #[serde(default)]
+    pub sheared: bool,
+    #[serde(default)]
+    pub growth: i32,
+    #[serde(default)]
+    pub breed_wait: u32,
 }
 
 impl SavedMobV774 {
@@ -1720,6 +1738,10 @@ mod tests {
             health: 7.5,
             age: 100,
             persistent: true,
+            colour: 0,
+            sheared: false,
+            growth: 0,
+            breed_wait: 0,
         };
         let data = SavedMobsV774 {
             mobs: vec![good.clone()],

@@ -194,6 +194,7 @@ public final class Oracle {
 	 */
 	private final LinkedHashMap<String, File> pendingShots = new LinkedHashMap<>();
 	private int shotCounter;
+	private final List<String> lateShots = new ArrayList<>();
 	private int shotWait;
 
 	public static Oracle get() {
@@ -417,7 +418,7 @@ public final class Oracle {
 			case RUN:
 				if (tick >= scenario.totalTicks()) {
 					// Every tick is recorded; the last screenshot may still be on its way to disk.
-					if (pendingShots.isEmpty()) {
+					if (pendingShots.isEmpty() && lateShots.isEmpty()) {
 						finishScenario(mc);
 					} else if (++shotWait > 200) {
 						fail(mc, "screenshot " + pendingShots.keySet().iterator().next() + " was not saved");
@@ -431,6 +432,9 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
+				if (scenario.shotAfterFrame) {
+					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+				}
 				List<Map<String, Object>> played = Capture.drainSounds();
 				if (!played.isEmpty()) {
 					state.put("sounds", played);
@@ -526,7 +530,11 @@ public final class Oracle {
 				if (shots) {
 					String shot = scenario.screenshotAt(tick - 1);
 					if (shot != null) {
-						takeShot(mc, scenario.name + "-" + shot);
+						if (scenario.shotAfterFrame) {
+							lateShots.add(scenario.name + "-" + shot);
+						} else {
+							takeShot(mc, scenario.name + "-" + shot);
+						}
 					}
 				}
 				if (tick >= scenario.totalTicks() && pendingShots.isEmpty()) {
@@ -677,6 +685,31 @@ public final class Oracle {
 		});
 	}
 
+	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
+	public void afterFrame(Minecraft mc) {
+		if (lateShots.isEmpty() || mc.player == null) {
+			return;
+		}
+		for (String name : lateShots) {
+			takeShot(mc, name);
+		}
+		lateShots.clear();
+	}
+
+	private void putFrameView(Minecraft mc, Map<String, Object> state) {
+		try {
+			Object delta = findMethod(Minecraft.class, "getDeltaTracker").invoke(mc);
+			Method partial = delta.getClass().getMethod("getGameTimeDeltaPartialTick", boolean.class);
+			partial.setAccessible(true);
+			state.put("partial_tick", partial.invoke(delta, false));
+			Object camera = findMethod(mc.gameRenderer.getClass(), "getMainCamera").invoke(mc.gameRenderer);
+			Vec3 at = (Vec3) findMethod(camera.getClass(), "position").invoke(camera);
+			state.put("camera_pos", new double[] {at.x, at.y, at.z});
+		} catch (ReflectiveOperationException e) {
+			log("no frame view: " + e);
+		}
+	}
+
 	/** Asks the game to save its current frame with its normal screenshot function. */
 	private void takeShot(Minecraft mc, String name) {
 		File own = new File(mc.gameDirectory, "oracle-shots/" + (shotCounter++));
@@ -790,6 +823,11 @@ public final class Oracle {
 		state.put("walk_dist", floatField(p, "walkDist"));
 		state.put("bob_o", floatField(p, "bobO"));
 		state.put("bob", floatField(p, "bob"));
+		if (scenario != null && scenario.shotAfterFrame) {
+			putFrameView(mc, state);
+			state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+			state.put("old_fov_modifier", floatField(mc.gameRenderer, "oldFovModifier"));
+		}
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -1426,6 +1464,11 @@ public final class Oracle {
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
+			if (event.cooldown != null) {
+				Scenario.Cooldown cooldown = event.cooldown;
+				server.execute(() -> serverPlayer(mc).getCooldowns()
+						.addCooldown(new ItemStack(item(cooldown.item)), cooldown.ticks));
+			}
 			if (event.command != null) {
 				String command = event.command;
 				server.execute(() -> {
@@ -1514,6 +1557,13 @@ public final class Oracle {
 		}
 		if (spec.unbreakable) {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		}
+		if (spec.bundle != null) {
+			List<ItemStack> contents = new ArrayList<>();
+			for (Scenario.Stack inner : spec.bundle) {
+				contents.add(stack(inner, registryAccess));
+			}
+			stack.set(DataComponents.BUNDLE_CONTENTS, new net.minecraft.world.item.component.BundleContents(contents));
 		}
 		return stack;
 	}
@@ -3294,9 +3344,12 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "drag" -> current.mouseDragged(event, x - centeredX, y - centeredY);
 				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
+			centeredX = x;
+			centeredY = y;
 			return;
 		}
 		if (!(current instanceof AbstractContainerScreen<?> screen)) {
@@ -3336,7 +3389,16 @@ public final class Oracle {
 			} else if (action.key != null) {
 				Field hovered = screenField("hoveredSlot");
 				int hover = action.hover == null ? -1 : action.hover;
-				hovered.set(screen, hover < 0 ? null : screen.getMenu().slots.get(hover));
+				Slot under = hover < 0 ? null : screen.getMenu().slots.get(hover);
+				if (action.hover == null && action.x != null && action.y != null) {
+					for (Slot slot : screen.getMenu().slots) {
+						if (action.x >= slot.x - 1 && action.x < slot.x + 17 && action.y >= slot.y - 1
+								&& action.y < slot.y + 17) {
+							under = slot;
+						}
+					}
+				}
+				hovered.set(screen, under);
 				screen.keyPressed(new KeyEvent(action.key, 0, modifiers));
 			} else if (action.close != null) {
 				screen.keyPressed(new KeyEvent(256, 0, 0));
@@ -3345,6 +3407,9 @@ public final class Oracle {
 			throw new IllegalStateException(e);
 		}
 	}
+
+	private static double centeredX;
+	private static double centeredY;
 
 	/**
 	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
@@ -3599,6 +3664,13 @@ public final class Oracle {
 			slots.add(stackText(slot.getItem()));
 		}
 		ui.put("slots", slots);
+		if (menu != mc.player.inventoryMenu && menu.containerId == 0) {
+			List<String> own = new ArrayList<>();
+			for (Slot slot : mc.player.inventoryMenu.slots) {
+				own.add(stackText(slot.getItem()));
+			}
+			ui.put("inventory", own);
+		}
 		if (scenario.slotRules && menu.containerId != 0 && rulesFor != menu.containerId) {
 			rulesFor = menu.containerId;
 			List<Object> rules = new ArrayList<>();
