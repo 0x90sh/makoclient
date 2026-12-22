@@ -14,10 +14,12 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
+mod farm;
+
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
-use super::mobs::{Attacker, ItemUse, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
+use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
 use super::save::{ItemPatch, PlayerDataV774, SaveTarget, SavedItemV774, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
@@ -315,8 +317,6 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
     }
     data
 }
-
-const SHEARS_DURABILITY: i32 = 238;
 
 struct State {
     config: ServerConfig,
@@ -760,58 +760,6 @@ impl State {
         let (_, out) =
             self.mobs
                 .player_attack(interact.target, attacker, base, speed, &self.config.items);
-        self.apply_mob_output(out);
-        true
-    }
-
-    /// A use click on a mob with what the player holds. Returns true when it was about a mob.
-    fn use_on_mob(&mut self, id: u64, interact: &Interact) -> bool {
-        let InteractKind::Interact { hand } = interact.kind else {
-            return false;
-        };
-        let Some(mob) = self.mobs.get(interact.target).map(|mob| mob.position) else {
-            return false;
-        };
-        let Some(peer) = self.peers.get_mut(&id) else {
-            return true;
-        };
-        let at = peer.session.position();
-        let near = (0..3)
-            .map(|axis| (mob[axis] - at[axis]).powi(2))
-            .sum::<f64>()
-            <= 36.0;
-        if peer.session.phase() != Phase::Play || peer.session.vitals().dead || !near {
-            return true;
-        }
-        let Some(item) = peer.session.hand_item_name(hand) else {
-            return true;
-        };
-        let mut out = MobOutput::default();
-        let used = self.mobs.use_item(interact.target, &item, &mut out);
-        let mut reply = Output::default();
-        let spent = match used {
-            ItemUse::Nothing => Ok(()),
-            ItemUse::Eaten => peer.session.consume_held(hand, &mut reply),
-            ItemUse::Wore => peer.session.wear_held(hand, SHEARS_DURABILITY, &mut reply),
-            ItemUse::Milked => peer
-                .session
-                .fill_held(hand, "minecraft:milk_bucket", &mut reply)
-                .map(|rest| {
-                    if let Some(stack) = rest {
-                        out.drops.push(ItemDrop {
-                            stack,
-                            position: [at[0], at[1] + 0.5, at[2]],
-                            velocity: [0.0, 0.1, 0.0],
-                            pickup_delay: super::items::BLOCK_PICKUP_DELAY,
-                        });
-                    }
-                }),
-        };
-        if spent.is_ok() {
-            for payload in reply.own {
-                let _ = peer.tx.send(payload);
-            }
-        }
         self.apply_mob_output(out);
         true
     }
