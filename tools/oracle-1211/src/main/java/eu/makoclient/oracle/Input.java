@@ -17,6 +17,7 @@ final class Input {
 	final Float pitch;
 	final double[] velocity;
 	final Integer slot;
+	final int[] hotbarKeys;
 	final int f5;
 	final boolean tab;
 	final boolean chat;
@@ -53,5 +54,6 @@ final class Input {
 		pitch = step.pitch;
 		velocity = first ? step.velocity : null;
 		slot = first ? step.slot : null;
+		hotbarKeys = first && step.hotbar_keys != null ? step.hotbar_keys : new int[0];
 	}
 }

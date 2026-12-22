@@ -532,6 +532,8 @@ final class Scenario {
 		Float pitch;
 		double[] velocity;
 		Integer slot;
+		/** Presses these hotbar keys (1 to 9) on the first tick of this step, in order. */
+		int[] hotbar_keys;
 		Integer input;
 		/**
 		 * Saves the real client's frame as screenshots/{scenario}-{name}.png on the last tick of this

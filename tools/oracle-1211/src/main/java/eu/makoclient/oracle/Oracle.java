@@ -1908,6 +1908,9 @@ public final class Oracle {
 		if (input.slot != null) {
 			mc.player.getInventory().setSelectedSlot(input.slot);
 		}
+		for (int key : input.hotbarKeys) {
+			KeyMapping.click(o.keyHotbarSlots[key - 1].getDefaultKey());
+		}
 		if (input.click) {
 			KeyMapping.click(o.keyAttack.getDefaultKey());
 		}
