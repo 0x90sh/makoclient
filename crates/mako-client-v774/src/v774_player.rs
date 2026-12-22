@@ -2544,6 +2544,7 @@ impl LocalPlayer {
             uuid: self.uuid,
             sneaking: self.player.crouching,
             creative: self.player.abilities.instabuild,
+            spectator: self.game_mode == GAME_MODE_SPECTATOR,
         };
         let target_state = world.dig_world().and_then(|view| {
             let entity = view.world.entities.get(target)?;
@@ -2591,7 +2592,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if stack_empty {
+            if stack_empty || viewer.spectator {
                 continue;
             }
             out.push(Outgoing::Interact(
