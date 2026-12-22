@@ -753,6 +753,8 @@ enum Hit {
     StoreSearchClear,
     StoreSort,
     StoreBuy(usize),
+    StoreBuyCancel,
+    StoreAll,
     FilterChip(usize),
     PreviewZoom(i8),
     PreviewReset,
@@ -896,6 +898,8 @@ impl Hit {
                 | Self::StoreSearchClear
                 | Self::StoreSort
                 | Self::StoreBuy(_)
+                | Self::StoreBuyCancel
+                | Self::StoreAll
                 | Self::PreviewZoom(_)
                 | Self::PreviewReset
                 | Self::ClaimSend
@@ -1135,7 +1139,8 @@ pub struct ModMenu {
     store_query: String,
     store_field: StoreField,
     store_trail: Vec<(StoreView, f32)>,
-    store_confirm: Option<usize>,
+    /// The item whose price the player was asked to confirm, and when.
+    store_confirm: Option<(usize, Instant)>,
     avatar_slots: Vec<(Arc<str>, u16)>,
     player_name: String,
     player_skin: Option<u16>,
@@ -2450,6 +2455,9 @@ impl ModMenu {
     }
 
     pub fn set_locker_tab(&mut self, tab: usize) {
+        if self.locker_tab != tab {
+            self.locker_yaw = locker::start_yaw(tab == 1);
+        }
         self.locker_tab = tab;
     }
 
@@ -3134,7 +3142,7 @@ impl ModMenu {
         self.cursor = (x, y);
         self.drawer_hover = self.has_sidebar() && self.rail.contains(self.menu_point(view));
         if let Some((from, yaw)) = self.locker_drag {
-            self.locker_yaw = yaw + (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
+            self.locker_yaw = yaw - (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
             return;
         }
         self.paint(view, mods);
@@ -3938,12 +3946,14 @@ impl ModMenu {
                 self.store_back();
             }
             Hit::StoreBuy(i) => self.buy_store_item(i),
+            Hit::StoreBuyCancel => self.cancel_store_buy(),
+            Hit::StoreAll => self.enter_store(StoreView::Explore),
             Hit::PreviewZoom(step) => {
                 self.store_zoom = (self.store_zoom + f32::from(step) * 0.2).clamp(0.6, 1.8);
             }
             Hit::PreviewReset => self.reset_store_preview(),
             Hit::LockerTab(n) => {
-                self.locker_tab = n;
+                self.set_locker_tab(n);
                 self.list_scroll.reset();
             }
             Hit::Hat(n) => {
@@ -4457,10 +4467,11 @@ impl ModMenu {
         };
         let mut x = left + PAD;
         if !sidebar {
-            let (_, brand_h) = brand::lockup_size(ui, BRAND_SIZE, true);
+            let (client_w, brand_h) = brand::lockup_size(ui, BRAND_SIZE, true);
             let at = (x, p.y + (HEADER_H - brand_h) / 2.0);
             x += if self.page == Page::Store {
-                brand::lockup_store(ui, at, BRAND_SIZE, self.palette.brand)
+                // As wide as the other name, so the tabs stay in place between the pages.
+                brand::lockup_store(ui, at, BRAND_SIZE, self.palette.brand).max(client_w)
             } else {
                 brand::lockup(ui, at, BRAND_SIZE, true, self.palette.brand)
             } + 16.0;
@@ -5162,7 +5173,7 @@ impl ModMenu {
             LABEL.centered(ui, button, "Wait", self.palette.muted);
         } else {
             let main = !self.shop_frame() || !self.claim.is_empty();
-            self.button(ui, button, Hit::ClaimSend, "Claim", main);
+            self.button(ui, button, Hit::ClaimSend, "Redeem", main);
         }
         let (text, color) = match &state {
             Claim::Idle => ("", self.palette.muted),
@@ -8951,6 +8962,27 @@ mod tests {
     }
 
     #[test]
+    fn the_locker_shows_hats_from_the_front() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Locker);
+        let capes = menu.locker_yaw;
+        // The stage turns slowly by itself between two frames.
+        let near = |yaw: f32, wanted: f32| (yaw - wanted).abs() < 1.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 180.0), "{}", menu.locker_yaw);
+        menu.locker_yaw += 40.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 140.0), "{}", menu.locker_yaw);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(0));
+        assert!(near(menu.locker_yaw, capes), "{}", menu.locker_yaw);
+    }
+
+    #[test]
     fn dragging_the_locker_stage_turns_the_player() {
         let fixture = Fixture::new();
         let frame = fixture.frame();
@@ -8961,9 +8993,24 @@ mod tests {
         let (x, y) = center_of(&menu, Hit::LockerStage);
         menu.cursor(x, y, VIEW, &mut mods, &frame);
         menu.press(MouseButton::Left, VIEW, &mut mods, &frame);
-        let start = menu.locker_yaw;
+        let near_side = |yaw: f32| {
+            use mako_render::player_model::{InventoryLook, inventory_matrix, root_matrix};
+            let look = InventoryLook {
+                body_yaw: yaw,
+                head_yaw: 0.0,
+                head_pitch: 0.0,
+                tilt: 0.0,
+            };
+            inventory_matrix(0.0, 0.0, 1.0, look) * root_matrix(glam::Vec3::ZERO, yaw, false)
+        };
+        let before = near_side(menu.locker_yaw);
+        // The point of the model closest to the viewer, who looks from +z.
+        let grabbed = before
+            .inverse()
+            .transform_point3(before.w_axis.truncate() + glam::Vec3::Z);
         menu.cursor(x + 40.0, y, VIEW, &mut mods, &frame);
-        assert!(menu.locker_yaw > start);
+        let after = near_side(menu.locker_yaw);
+        assert!(after.transform_point3(grabbed).x > before.transform_point3(grabbed).x);
         let turned = menu.locker_yaw;
         menu.advance(Some(1.0));
         assert_eq!(menu.locker_yaw, turned);

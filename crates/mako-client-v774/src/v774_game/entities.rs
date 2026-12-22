@@ -10,6 +10,7 @@ pub(crate) mod projectiles;
 pub(super) mod vehicles;
 mod worn_head;
 
+use crate::v774_displays::Placement;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -28,8 +29,8 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, VILLAGER_TEX_SIZE, fire_immune,
-    flame_quads, mob_model, villager_layer_quads,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE,
+    fire_immune, flame_quads, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -544,20 +545,90 @@ const SHADOW_SIZE: u32 = 16;
 /// The strongest the ground shadow gets, straight under an entity in full light.
 const SHADOW_ALPHA: f32 = 0.65;
 
-/// A black disk with a soft edge, alpha only: the ground shadow texture.
+/// The shadow cell's image: the soft disk of the mobs' shadows at its top left and, right of it,
+/// the hard-edged disk of a display's shadow.
+pub const SHADOW_CELL: u32 = 64;
+const HARD_SIZE: u32 = SHADOW_CELL - SHADOW_SIZE;
+
 pub fn shadow_texture() -> Vec<u8> {
-    let mut rgba = Vec::with_capacity((SHADOW_SIZE * SHADOW_SIZE * 4) as usize);
-    let half = SHADOW_SIZE as f32 / 2.0;
-    for y in 0..SHADOW_SIZE {
-        for x in 0..SHADOW_SIZE {
-            let dx = (x as f32 + 0.5 - half) / half;
-            let dy = (y as f32 + 0.5 - half) / half;
-            let distance = (dx * dx + dy * dy).sqrt();
-            let alpha = ((1.0 - distance) / 0.35).clamp(0.0, 1.0);
-            rgba.extend_from_slice(&[0, 0, 0, (alpha * SHADOW_ALPHA * 255.0) as u8]);
+    let mut rgba = vec![0; (SHADOW_CELL * SHADOW_CELL * 4) as usize];
+    let mut disk = |left: u32, size: u32, alpha: f32, edge: f32| {
+        let half = size as f32 / 2.0;
+        for y in 0..size {
+            for x in 0..size {
+                let dx = (x as f32 + 0.5 - half) / half;
+                let dy = (y as f32 + 0.5 - half) / half;
+                let distance = (dx * dx + dy * dy).sqrt();
+                let cover = ((1.0 - distance) / edge).clamp(0.0, 1.0);
+                let at = ((y * SHADOW_CELL + left + x) * 4 + 3) as usize;
+                rgba[at] = (cover * alpha * 255.0) as u8;
+            }
         }
-    }
+    };
+    disk(0, SHADOW_SIZE, SHADOW_ALPHA, 0.35);
+    disk(SHADOW_SIZE, HARD_SIZE, 1.0, 2.0 / HARD_SIZE as f32);
     rgba
+}
+
+/// How dark a display's shadow is `height` blocks above the ground, seen from `distance_squared`
+/// away. Fitted on real frames (`1.21.11-shots-displays2/shadows`: 0.28, 0.30, 0.03 and 1.0 for
+/// strengths 1, 1, 0.4 and 5 at 0.6 blocks).
+fn display_shadow_alpha(strength: f32, distance_squared: f32, height: f32) -> f32 {
+    let weight = strength * (1.0 - distance_squared / 256.0);
+    ((weight - height / 2.0) * 0.5).clamp(0.0, 1.0)
+}
+
+/// The longest radius a display's shadow is drawn with (Minecraft Wiki, "Display").
+const MAX_SHADOW_RADIUS: f32 = 32.0;
+const SHADOW_DEPTH: i32 = 16;
+
+/// A display's shadow on the top of the first full block under it.
+fn push_display_shadow(
+    base: &display::DisplayBase,
+    absolute: DVec3,
+    camera: &Camera,
+    blocks: Option<&mako_physics_v774::WorldCollider<'_>>,
+    mesh: &mut EntityMeshV774,
+) {
+    let radius = base.shadow_radius.min(MAX_SHADOW_RADIUS);
+    let Some(blocks) = blocks.filter(|_| radius > 0.0) else {
+        return;
+    };
+    let (x, z) = (absolute.x.floor() as i32, absolute.z.floor() as i32);
+    let from = absolute.y.floor() as i32;
+    let ground = (from - SHADOW_DEPTH..=from).rev().find(|&y| {
+        blocks.world.block(x, y - 1, z).is_some_and(|state| {
+            blocks.registry.render_class(state) == mako_world_v774::BlockRenderClass::Opaque
+        })
+    });
+    let Some(ground) = ground else {
+        return;
+    };
+    let distance = (absolute - camera.eye()).length_squared() as f32;
+    let height = (absolute.y - f64::from(ground)) as f32;
+    let alpha = display_shadow_alpha(base.shadow_strength, distance, height);
+    if alpha <= 0.0 {
+        return;
+    }
+    let mut centre = (absolute - camera.render_origin().as_dvec3()).as_vec3();
+    centre.y -= height - 0.01;
+    let (x, z) = (Vec3::X * radius, Vec3::Z * radius);
+    let left = SHADOW_SIZE as f32 / SHADOW_CELL as f32;
+    let bottom = HARD_SIZE as f32 / SHADOW_CELL as f32;
+    let quad = mako_render::v774::MobQuad {
+        corners: [
+            centre + x + z,
+            centre - x + z,
+            centre - x - z,
+            centre + x - z,
+        ],
+        uvs: [[1.0, 0.0], [left, 0.0], [left, bottom], [1.0, bottom]],
+        normal: Vec3::Y,
+        part: "shadow",
+        overlay: false,
+        translucent: false,
+    };
+    mesh.push_glow(&[quad], shadow_slot(), [SHADOW_CELL; 2], alpha);
 }
 
 /// How far a shadow reaches from the feet, in blocks.
@@ -623,6 +694,18 @@ pub fn default_skin_index(uuid: u128) -> usize {
 /// The jar path of default skin `index` (0 to 17).
 pub fn default_skin_path(index: usize) -> String {
     default_skin_path_static(index).to_string()
+}
+
+/// The cape's extra swing back and to the side (radians) while its wearer is `lag` blocks ahead
+/// of the point it trails toward: 30 degrees a block forward and 8 a block downward (fitted on
+/// real frames, `1.21.11-shots-cape`).
+fn cape_swing(lag: [f32; 3], body_yaw: f32) -> [f32; 2] {
+    let (sin, cos) = body_yaw.to_radians().sin_cos();
+    let forward = -sin * lag[0] + cos * lag[2];
+    let right = -cos * lag[0] - sin * lag[2];
+    let lift = (forward * 30.0).clamp(0.0, 90.0) + (-lag[1] * 8.0).clamp(-6.0, 32.0);
+    let side = (right * 16.0).clamp(-20.0, 20.0);
+    [lift.to_radians(), side.to_radians()]
 }
 
 /// Size of a cape or elytra texture.
@@ -1135,6 +1218,7 @@ pub struct OwnView<'a> {
     pub pose: mako_physics_v774::Pose,
     pub burning: bool,
     pub invisible: bool,
+    pub left_handed: bool,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1177,6 +1261,7 @@ pub struct EntitiesV774Client {
     flames: bool,
     lighting: LightingState,
     display_motion: crate::v774_displays::Interpolator,
+    glint_seconds: f32,
     frame_dt: f32,
 }
 
@@ -1190,6 +1275,9 @@ impl Default for LightingState {
 
 /// A dye overlay sits this far above its base layer, so the two never z-fight.
 const ARMOUR_OVERLAY_GROW: f32 = 0.01;
+
+/// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
+const AVATAR_MAIN_HAND: u8 = 15;
 
 /// The part matrices of the last model drawn, to hang held items on its arms.
 struct PartMats([Mat4; MAX_PARTS]);
@@ -1314,6 +1402,10 @@ impl EntitiesV774Client {
         entity
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
+        entity.metadata.insert(
+            AVATAR_MAIN_HAND,
+            EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
+        );
         for (index, stack) in view.equipment.iter().enumerate() {
             let slot = index as u8;
             if entity.equipment.get(&slot) != Some(*stack) {
@@ -1741,7 +1833,6 @@ impl EntitiesV774Client {
         let camera = scene.camera;
         mesh.clear();
         self.frame_maps.clear();
-        self.display_motion.advance(scene.dt);
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
         self.motions.track_rules(&world.entities, |entity| {
@@ -1755,6 +1846,8 @@ impl EntitiesV774Client {
         } else {
             scene.dt
         };
+        self.display_motion.advance(dt);
+        self.glint_seconds = (self.glint_seconds + dt.clamp(0.0, 1.0)) % 600.0;
         self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
         let mut left = dt;
@@ -1826,7 +1919,7 @@ impl EntitiesV774Client {
             if let Some(kind) = display::kind_of(name) {
                 // Text displays are drawn with the labels (`v774_displays`).
                 if kind != display::Kind::Text {
-                    self.draw_display(scene, entity, kind, origin, max_distance, mesh);
+                    self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
                 }
                 continue;
             }
@@ -1896,6 +1989,11 @@ impl EntitiesV774Client {
                                 }
                             } else {
                                 self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                                if stack
+                                    .is_some_and(|s| crate::v774_hud::glints(s, &world.registries))
+                                {
+                                    self.dropped.draw_glint(self.glint_seconds, mesh);
+                                }
                             }
                         }
                     }
@@ -1977,29 +2075,42 @@ impl EntitiesV774Client {
         scene: &EntityScene<'_>,
         entity: &mako_world_v774::Entity,
         kind: display::Kind,
-        origin: DVec3,
+        frustum: &Frustum,
         max_distance: f32,
         mesh: &mut EntityMeshV774,
     ) {
         let world = scene.world;
         let camera = scene.camera;
         let base = display::base(entity);
-        let absolute = DVec3::from_array(entity.position);
-        let position = (absolute - origin).as_vec3();
+        let at = self.display_motion.place(
+            entity.id,
+            Placement {
+                position: DVec3::from_array(entity.position),
+                yaw: entity.yaw,
+                pitch: entity.pitch,
+            },
+            base.position_duration,
+        );
+        let absolute = at.position;
+        let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
         let reach = (64.0 * base.view_range.clamp(0.0, 64.0)).min(max_distance);
-        if position.distance_squared(camera.eye_offset()) > reach * reach {
+        if position.distance_squared(camera.eye_offset()) > reach * reach
+            || !crate::v774_displays::in_view(&base, position, frustum)
+        {
             return;
         }
+        push_display_shadow(&base, absolute, camera, scene.water.as_ref(), mesh);
         let current = self.display_motion.current(entity.id, &base);
         let brightness = match base.brightness {
             Some((block, sky)) => self.light_levels(sky, block).0,
-            None => self.brightness(world, absolute.as_vec3()),
+            // A display is lit by the cell it is in, not the one above its feet.
+            None => self.light_at(world, absolute.as_vec3(), 0.0).0,
         };
         let pose = Mat4::from_translation(position)
             * crate::v774_displays::billboard_rotation(
                 base.billboard,
-                entity.yaw,
-                entity.pitch,
+                at.yaw,
+                at.pitch,
                 camera.forward(),
             )
             * crate::v774_displays::transform_matrix(&current);
@@ -2031,6 +2142,9 @@ impl EntitiesV774Client {
                     } else {
                         self.dropped
                             .draw_display_item(name, context, pose, brightness, mesh);
+                        if crate::v774_hud::glints(stack, &world.registries) {
+                            self.dropped.draw_glint(self.glint_seconds, mesh);
+                        }
                     }
                 }
             }
@@ -2146,6 +2260,9 @@ impl EntitiesV774Client {
                     }
                 } else {
                     self.dropped.draw(item, &look, mesh);
+                    if crate::v774_hud::glints(stack, &world.registries) {
+                        self.dropped.draw_glint(self.glint_seconds, mesh);
+                    }
                 }
                 push_shadow(dropped::shadow_radius(stack.count), position, mesh);
             }
@@ -2241,6 +2358,7 @@ impl EntitiesV774Client {
         };
         let sneaking = remote_pose == mako_physics_v774::Pose::Crouching;
         let swimming = remote_pose == mako_physics_v774::Pose::Swimming;
+        let gliding = remote_pose == mako_physics_v774::Pose::FallFlying;
         let swim_in_water = pose.swim > 0.0
             && scene
                 .water
@@ -2297,8 +2415,19 @@ impl EntitiesV774Client {
         } else {
             0.0
         };
+        let left_main = humanoid
+            && matches!(
+                entity.metadata.get(&AVATAR_MAIN_HAND),
+                Some(EntityDataValue::HumanoidArm(0))
+            );
+        let [main_item, off_item] = hands.map(|item| item.is_some());
         let mob_pose = MobPose {
-            holding: hands.map(|item| item.is_some()),
+            // The arms in model order: right, left.
+            holding: if left_main {
+                [off_item, main_item]
+            } else {
+                [main_item, off_item]
+            },
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
@@ -2312,12 +2441,19 @@ impl EntitiesV774Client {
             } else {
                 pose.head_yaw
             },
-            head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
+            head_pitch: if upside_down {
+                -pose.pitch
+            } else if gliding && model.name == "minecraft:mannequin" {
+                // A gliding mannequin summoned with pitch 45 lies flat in the real client.
+                0.0
+            } else {
+                pose.pitch
+            },
             limb_swing: pose.limb_swing,
             limb_amount: pose.limb_amount,
             age: pose.age,
             swing: pose.swing,
-            swing_off_hand: pose.swing_off_hand,
+            swing_off_hand: pose.swing_off_hand != left_main,
             on_ground: entity.on_ground,
             sneaking,
             riding: self.passive.mount_of(entity.id).is_some(),
@@ -2331,6 +2467,8 @@ impl EntitiesV774Client {
             stand_poses,
             upside_down: flip,
             accessories: 0,
+            cape: cape_swing(pose.cape_lag, pose.body_yaw),
+            gliding,
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
@@ -2386,13 +2524,21 @@ impl EntitiesV774Client {
                         }
                     }
                 }
-                mesh.push(
+                // A cape is solid whatever its texture holds; wings cut their clear texels.
+                let alpha = if accessories & 1 != 0 {
+                    SOLID_ALPHA
+                } else {
+                    1.0
+                };
+                mesh.push_alpha(
                     &self.accessory_quads,
                     false,
                     cell,
                     size,
                     brightness,
                     pose.hurt,
+                    [1.0; 3],
+                    alpha,
                 );
             }
         }
@@ -2465,6 +2611,7 @@ impl EntitiesV774Client {
                 );
             }
         }
+        // Armour never takes the red hurt flash (measured, `1.21.11-shots-flash3`).
         for piece in ArmourPiece::ALL {
             let Some(stack) = entity
                 .equipment
@@ -2490,20 +2637,13 @@ impl EntitiesV774Client {
                 worn.cell,
                 ARMOUR_TEX_SIZE,
                 brightness,
-                pose.hurt,
+                false,
                 worn.tint,
             );
             if let Some(overlay) = worn.overlay {
                 model.armour_quads(mats, piece, ARMOUR_OVERLAY_GROW, &mut self.armour_quads);
                 let quads = &self.armour_quads;
-                mesh.push(
-                    quads,
-                    false,
-                    overlay,
-                    ARMOUR_TEX_SIZE,
-                    brightness,
-                    pose.hurt,
-                );
+                mesh.push(quads, false, overlay, ARMOUR_TEX_SIZE, brightness, false);
             }
         }
         if let Some(part) = model.part_index("head") {
@@ -2513,18 +2653,15 @@ impl EntitiesV774Client {
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
-        // The main hand is the right arm (a left-handed main arm in the
-        // player's Client Information is not read yet).
-        for (item, arm, left) in [(hands[0], "right_arm", false), (hands[1], "left_arm", true)] {
+        for (item, hand, left) in [
+            (hands[0], MAIN_HAND, left_main),
+            (hands[1], OFF_HAND, !left_main),
+        ] {
+            let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
                 let matrix = self.part_mats.0[part];
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
-                        let hand = if left {
-                            dropped::OFF_HAND
-                        } else {
-                            dropped::MAIN_HAND
-                        };
                         let stack = entity.equipment.get(&hand);
                         self.draw_skull_item(
                             kind,
@@ -2565,6 +2702,26 @@ mod tests {
             head_yaw: 0,
             data: 0,
         }
+    }
+
+    #[test]
+    fn a_cape_swings_back_when_walking_and_stays_down_when_rising() {
+        let degrees = |lag, yaw| cape_swing(lag, yaw).map(f32::to_degrees);
+        // South is yaw 0: ahead of the point along +Z swings it back.
+        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 30.0).abs() < 1e-3);
+        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 30.0).abs() < 1e-3);
+        assert_eq!(degrees([0.0, 0.0, -1.0], 0.0)[0], 0.0);
+        assert!((degrees([0.0, 3.0, 0.0], 0.0)[0] + 6.0).abs() < 1e-3);
+        assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
+    }
+
+    #[test]
+    fn a_displays_shadow_darkens_with_strength_and_fades_with_height() {
+        let alpha = |strength, height| display_shadow_alpha(strength, 40.0, height);
+        assert!((alpha(1.0, 0.6) - 0.27).abs() < 0.02);
+        assert!(alpha(0.4, 0.6) < 0.03);
+        assert_eq!(alpha(5.0, 0.6), 1.0);
+        assert_eq!(alpha(1.0, 2.0), 0.0);
     }
 
     #[test]
@@ -3007,6 +3164,7 @@ mod tests {
                 },
                 special: None,
                 first_person_left: None,
+                contexts: Box::default(),
                 atlas: Image {
                     width: HELD_ATLAS,
                     height: HELD_ATLAS,

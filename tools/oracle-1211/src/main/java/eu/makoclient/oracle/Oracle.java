@@ -538,6 +538,8 @@ public final class Oracle {
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void applyOptions(Minecraft mc, Scenario target) {
+		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
+				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
 		for (Map.Entry<String, Double> entry : target.options.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -2749,6 +2751,9 @@ public final class Oracle {
 				hurt.put("duration", living.hurtDuration);
 				hurt.put("death_time", living.deathTime);
 				t.put("hurt", hurt);
+				walkAnimation(living, t);
+				t.put("body_yaw", floatBits(living.yBodyRot));
+				t.put("head_yaw", floatBits(living.yHeadRot));
 			}
 			m.put("typed", t);
 			out.add(m);
@@ -2948,6 +2953,7 @@ public final class Oracle {
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
 		File file = new File(outDir, scenario.name + ".json");
@@ -3244,6 +3250,12 @@ public final class Oracle {
 		}
 		if (action.close != null && !(mc.screen instanceof AbstractContainerScreen<?>)) {
 			mc.setScreen(null);
+			return;
+		}
+		if (action.mouse == null && action.scroll != null && current != null
+				&& !(current instanceof AbstractContainerScreen<?>)) {
+			current.mouseScrolled(mc.getWindow().getGuiScaledWidth() / 2.0,
+					mc.getWindow().getGuiScaledHeight() / 2.0, 0.0, action.scroll);
 			return;
 		}
 		if (action.centered && current != null && action.mouse != null) {

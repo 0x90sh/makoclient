@@ -3,6 +3,7 @@ mod chests;
 mod crafting;
 mod drops;
 mod items;
+mod maps;
 mod mob_path;
 mod mob_sounds;
 mod mobs;

@@ -194,7 +194,8 @@ final class EntityUseProbe {
 			call(entity, "setOwner", player);
 		}
 		if (variant.contains("saddled")) {
-			if (!(entity instanceof Mob mob) || !mob.canUseSlot(EquipmentSlot.SADDLE)) {
+			// A baby keeps a saddle it was given as an adult, so ask a fresh adult.
+			if (!(entity instanceof Mob mob) || !((Mob) type.create(mc.level, EntitySpawnReason.COMMAND)).canUseSlot(EquipmentSlot.SADDLE)) {
 				return null;
 			}
 			mob.setItemSlot(EquipmentSlot.SADDLE, stack("saddle"));
