@@ -933,7 +933,7 @@ pub struct Game {
     #[cfg(feature = "dev")]
     shot_sneak: bool,
     #[cfg(feature = "dev")]
-    shot_jump: bool,
+    shot_jump_key: bool,
     #[cfg(feature = "dev")]
     shot_forward: bool,
     #[cfg(feature = "dev")]
@@ -1198,7 +1198,7 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_sneak: false,
             #[cfg(feature = "dev")]
-            shot_jump: false,
+            shot_jump_key: false,
             #[cfg(feature = "dev")]
             shot_forward: false,
             #[cfg(feature = "dev")]
@@ -6170,8 +6170,8 @@ impl Game {
             self.shot_sneak = frame.sneak;
             self.action(Action::Sneak, frame.sneak);
         }
-        if frame.jump != self.shot_jump {
-            self.shot_jump = frame.jump;
+        if frame.jump != self.shot_jump_key {
+            self.shot_jump_key = frame.jump;
             self.action(Action::Jump, frame.jump);
         }
         if frame.forward != self.shot_forward {
