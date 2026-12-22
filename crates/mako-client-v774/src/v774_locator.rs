@@ -454,7 +454,8 @@ impl Locator {
                 distance,
                 slot: (point.hash ^ (point.hash >> 16)) & (slots - 1),
                 order: point.order,
-                left: origin + (f64::from(angle) * PIXELS_PER_DEGREE).floor() as f32,
+                // Through an integer, so an angle that is not a number gives 0.
+                left: origin + (f64::from(angle) * PIXELS_PER_DEGREE).floor() as i32 as f32,
                 color: point.color,
                 sprite,
                 up,

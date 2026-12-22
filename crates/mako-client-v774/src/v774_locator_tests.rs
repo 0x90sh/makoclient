@@ -125,7 +125,12 @@ fn a_hostile_server_cannot_break_the_bar() {
         block(i32::MAX, i32::MIN, i32::MAX),
     );
     dots(&locator, &view(f32::NAN));
-    dots(&locator, &view(0.0));
+    // Not a number and infinity stand in the middle.
+    let middle = dots(&locator, &view(0.0))
+        .iter()
+        .filter(|dot| dot.left == 209.0)
+        .count();
+    assert!(middle >= 3, "{middle}");
     for i in 0..2 * MAX_WAYPOINTS {
         track(&mut locator, named(&format!("p{i}")), block(0, 64, 10));
     }
