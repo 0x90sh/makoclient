@@ -672,6 +672,8 @@ pub struct ContainerTextures {
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
     /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
     sga_advance: [u8; 128],
+    /// The map marker sprites by decoration type, for the cartography preview.
+    pub map_markers: Vec<Option<Image>>,
 }
 
 impl ContainerTextures {
@@ -682,11 +684,22 @@ impl ContainerTextures {
             uploads: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
             sga_advance: [0; 128],
+            map_markers: Vec::new(),
         }
     }
 
     pub fn load(jar: &mut VersionJar, effects: Option<&ReportNames>) -> Self {
         let mut textures = Self::empty();
+        textures.map_markers = crate::v774_game::maps::DECORATIONS
+            .iter()
+            .map(|name| {
+                let dir = crate::v774_game::maps::DECORATION_DIR;
+                jar.read(&format!("{dir}{name}.png"))
+                    .and_then(|bytes| decode_png(&bytes))
+                    .ok()
+                    .filter(|sprite| (sprite.width, sprite.height) == (8, 8))
+            })
+            .collect();
         let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
             match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
                 Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
