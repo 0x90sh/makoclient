@@ -2484,6 +2484,78 @@ mod tests {
         assert!(top(2).iter().any(|f| f.ao >= 1));
     }
 
+    /// The oak wall of scenario `1.8.9-shots-leaflog/leaflog_wall_*`: logs with leaves in front
+    /// of their upper half and beside them. On the real client (run 51073332905) the lower half
+    /// is 48.1 grey with smooth lighting off and 37.3 at maximum, Fancy and Fast alike.
+    #[test]
+    fn leaves_darken_the_corners_beside_them_as_much_as_the_real_client_shows() {
+        const LOG: BlockState = BlockState::new(17, 0);
+        let mut w = world();
+        for x in -8..=8 {
+            for z in -6..=12 {
+                w.set_block(x, 3, z, STONE);
+            }
+        }
+        for y in 4..=7 {
+            for x in -4..=-1 {
+                w.set_block(x, y, 5, LOG);
+                if y >= 6 {
+                    w.set_block(x, y, 4, LEAVES);
+                }
+            }
+            w.set_block(-5, y, 4, LEAVES);
+        }
+        w.set_block(0, 4, 4, LEAVES);
+        w.set_block(0, 5, 4, LEAVES);
+        w.compute_light();
+        for (fancy, mode) in [(true, 0), (false, 0), (true, 2), (false, 2)] {
+            let settings = TerrainSettings {
+                fancy,
+                ..smooth(mode)
+            };
+            // The lower two rows of the wall, seen from -z, in sixteenths of a block.
+            let all = fields(&mesh_with(&w, -1, 0, 0, settings));
+            let quads: Vec<&[VertexFields]> = all
+                .chunks(4)
+                .filter(|q| {
+                    q.iter()
+                        .all(|f| f.z == 5 * 16 && f.x >= 12 * 16 && f.y <= 6 * 16)
+                })
+                .filter(|q| q.iter().any(|f| f.y > 4 * 16) && q.iter().any(|f| f.y < 6 * 16))
+                .filter(|q| q.iter().any(|f| f.x != q[0].x) && q.iter().any(|f| f.y != q[0].y))
+                .collect();
+            assert_eq!(quads.len(), 8, "fancy {fancy} smooth {mode}");
+            // Their brightness over the part of the frame that was measured.
+            let (mut sum, mut samples) = (0.0, 0);
+            for row in 0..40 {
+                for column in 0..80 {
+                    let x = 12.0 * 16.0 + 16.0 * (0.33 + 3.41 * (column as f32 + 0.5) / 80.0);
+                    let y = 4.0 * 16.0 + 16.0 * (0.17 + 1.71 * (row as f32 + 0.5) / 40.0);
+                    let quad = quads
+                        .iter()
+                        .find(|q| {
+                            let low = q.iter().map(|f| (f.x, f.y)).min().unwrap();
+                            let (left, bottom) = (low.0 as f32, low.1 as f32);
+                            (left..left + 16.0).contains(&x) && (bottom..bottom + 16.0).contains(&y)
+                        })
+                        .unwrap();
+                    for corner in quad.iter() {
+                        let weight = (1.0 - (corner.x as f32 - x).abs() / 16.0)
+                            * (1.0 - (corner.y as f32 - y).abs() / 16.0);
+                        sum += weight * (1.0 - 0.2 * corner.ao as f32);
+                    }
+                    samples += 1;
+                }
+            }
+            let brightness = sum / samples as f32;
+            let real = if mode == 0 { 1.0 } else { 37.3 / 48.1 };
+            assert!(
+                (brightness - real).abs() < 0.015,
+                "fancy {fancy} smooth {mode}: {brightness} against {real}"
+            );
+        }
+    }
+
     #[test]
     fn fast_leaves_cull_like_solids_and_render_opaque() {
         let mut w = world();
