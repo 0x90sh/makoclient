@@ -1472,6 +1472,24 @@ mod tests {
     }
 
     #[test]
+    fn plant_bounds_follow_the_drawn_position() {
+        let mut w = world();
+        w.set_block(0, 0, 0, BlockState::new(32, 0));
+        w.set_block(15, 0, 15, BlockState::new(32, 0));
+        let m = mesh(&w, 0, 0, 0);
+        assert_eq!(m.counts, [0, 16, 0]);
+        assert_eq!(m.bounds, [[0, 0, 0], [16, 1, 16]]);
+
+        let mut w = world();
+        for x in 0..16 {
+            for z in 0..16 {
+                w.set_block(x, 0, z, POPPY);
+            }
+        }
+        assert_eq!(mesh(&w, 0, 0, 0).bounds, [[-1, 0, -1], [17, 1, 17]]);
+    }
+
+    #[test]
     fn two_solid_blocks_share_no_inner_faces() {
         let mut w = world();
         w.set_block(3, 3, 3, STONE);
