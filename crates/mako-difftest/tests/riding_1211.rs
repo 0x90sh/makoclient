@@ -856,7 +856,7 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
         let v = want.get("vehicle");
         if v.is_none() {
             if let Some(w) = &mut waiting {
-                w.observe(entity);
+                w.observe(entity, !entity.passengers.is_empty());
             } else {
                 waiting = Some(Waiting::new(entity, is_boat));
             }
@@ -869,7 +869,7 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
             let mut place = None;
             if seat.is_none() {
                 if let Some(w) = &mut waiting {
-                    w.observe(entity);
+                    w.observe(entity, !entity.passengers.is_empty());
                 } else {
                     waiting = Some(Waiting::new(entity, is_boat));
                 }

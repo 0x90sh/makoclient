@@ -348,13 +348,14 @@ impl Boat {
 
     /// The column of the block that carries the boat: of those under its bottom, the one
     /// whose middle is nearest. A boat half over an edge keeps standing on the higher block,
-    /// so what that block does counts and not the one under its middle (`boat_soul`,
+    /// so what that block does counts and not the one under its middle; on the tick it
+    /// leaves an edge, what was under it where it came from still counts (`boat_soul`,
     /// `boat_honey`).
-    fn support(&mut self, world: &impl CollisionWorld) -> (i32, i32) {
-        let [px, py, pz] = self.position;
-        let mut best = (floor_double(px), floor_double(pz));
+    fn support(&mut self, world: &impl CollisionWorld, (dx, dz): (f64, f64)) -> (i32, i32) {
+        let [px, _, pz] = self.position;
+        let here = (floor_double(px), floor_double(pz));
         if !self.on_ground {
-            return best;
+            return here;
         }
         let b = self.aabb();
         let slice = Aabb::new(
@@ -365,13 +366,29 @@ impl Boat {
             b.min_y,
             b.max_z,
         );
+        let before = Aabb::new(
+            slice.min_x - dx,
+            slice.min_y,
+            slice.min_z - dz,
+            slice.max_x - dx,
+            slice.max_y,
+            slice.max_z - dz,
+        );
+        self.nearest_block(world, &slice)
+            .or_else(|| self.nearest_block(world, &before))
+            .unwrap_or(here)
+    }
+
+    fn nearest_block(&mut self, world: &impl CollisionWorld, slice: &Aabb) -> Option<(i32, i32)> {
+        let [px, py, pz] = self.position;
+        let mut best = None;
         let mut nearest = f64::MAX;
         for x in floor_double(slice.min_x)..=floor_double(slice.max_x) {
             for y in floor_double(slice.min_y) - 1..=floor_double(slice.max_y) {
                 for z in floor_double(slice.min_z)..=floor_double(slice.max_z) {
                     self.boxes.clear();
                     world.block_boxes(x, y, z, &mut self.boxes);
-                    if !self.boxes.iter().any(|block| block.intersects(&slice)) {
+                    if !self.boxes.iter().any(|block| block.intersects(slice)) {
                         continue;
                     }
                     let [dx, dy, dz] = [
@@ -382,7 +399,7 @@ impl Boat {
                     let far = dx * dx + dy * dy + dz * dz;
                     if far < nearest {
                         nearest = far;
-                        best = (x, z);
+                        best = Some((x, z));
                     }
                 }
             }
@@ -533,7 +550,7 @@ impl Boat {
         let (blocked_x, blocked_y, blocked_z) = (res.dx != dx, res.dy != dy, res.dz != dz);
         self.horizontal_collision = blocked_x || blocked_z;
         self.on_ground = blocked_y && dy < 0.0;
-        let support = self.support(world);
+        let support = self.support(world, (res.dx, res.dz));
         // A blocked axis is multiplied by zero, so a falling boat keeps a negative zero.
         if blocked_x {
             self.velocity[0] *= 0.0;

@@ -52,7 +52,8 @@ impl Waiting {
         }
     }
 
-    pub fn observe(&mut self, entity: &Entity) {
+    /// `aboard` once the local player is on it: a move that comes then is not walked to.
+    pub fn observe(&mut self, entity: &Entity, aboard: bool) {
         self.seen = true;
         let standing = horse_standing(entity);
         if standing != self.last_standing {
@@ -67,7 +68,7 @@ impl Waiting {
                 self.posture = Posture { sitting, age: 0 };
             }
         }
-        if entity.places != self.places {
+        if entity.places != self.places && !aboard {
             self.places = entity.places;
             self.glide = Glide::new(entity.position, WALK_STEPS).turning(entity.yaw);
         }

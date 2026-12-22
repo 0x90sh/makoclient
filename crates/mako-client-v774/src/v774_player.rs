@@ -865,7 +865,9 @@ impl LocalPlayer {
                 .iter_mut()
                 .find(|waiting| waiting.id == entity.id)
             {
-                Some(waiting) => waiting.observe(entity),
+                Some(waiting) => {
+                    waiting.observe(entity, entity.passengers.contains(&self.entity_id));
+                }
                 None => self.waiting.push(Waiting::new(entity, boat)),
             }
         }
