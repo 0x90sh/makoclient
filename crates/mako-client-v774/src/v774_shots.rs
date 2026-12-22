@@ -50,6 +50,7 @@ use crate::v774_edit::Mods;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
+
 /// Vanilla GUI scale 2 and FOV 70 on both sides.
 pub const GUI_SCALE: u8 = 2;
 pub const FOV: f32 = 70.0;
@@ -392,6 +393,9 @@ pub struct Frame {
     pub f1: bool,
     /// The resource packs are loaded again (the step's `reload`), as after a pack change.
     pub reload: bool,
+    /// The download toast says this from now on (the step's `download`: a percentage of one
+    /// pack, or -1 for a failed one).
+    pub download: Option<i64>,
 }
 
 /// A saved world of a `worlds` scenario.
@@ -429,6 +433,7 @@ struct Step {
     f5: u32,
     f1: bool,
     reload: bool,
+    download: Option<i64>,
     tab: bool,
     chat: bool,
     shot: Option<String>,
@@ -916,6 +921,7 @@ impl Shots {
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
                 jump: step["keys"].as_str().is_some_and(|k| k.contains('J')),
                 reload: step["reload"].as_bool() == Some(true),
+                download: step["download"].as_i64(),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
@@ -1479,7 +1485,9 @@ impl Shots {
                     }
                 }
                 for (key, value) in json["options"].as_object().into_iter().flatten() {
-                    if let Some(number) = value.as_f64() {
+                    if let Some(on) = value.as_bool() {
+                        text.push_str(&format!("{key}:{on}\n"));
+                    } else if let Some(number) = value.as_f64() {
                         match key.as_str() {
                             "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
                             _ => text.push_str(&format!("{key}:{number}\n")),
@@ -1860,6 +1868,7 @@ impl Shots {
             frame.f5 = self.steps.get(self.step).map_or(0, |step| step.f5);
             frame.f1 = self.steps.get(self.step).is_some_and(|step| step.f1);
             frame.reload = self.steps.get(self.step).is_some_and(|step| step.reload);
+            frame.download = self.steps.get(self.step).and_then(|step| step.download);
             self.begin_step(entity_id, &mut frame.events);
         }
         frame.jump_scale = self.jump_scale;

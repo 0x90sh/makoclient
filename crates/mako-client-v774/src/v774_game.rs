@@ -106,7 +106,7 @@ use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
-use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
+use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
@@ -7043,11 +7043,71 @@ impl Game {
         self.pack_effects(effects);
     }
 
+    fn show_download(&mut self, (note, over): (DownloadNote, bool)) {
+        let text = |key: &str, english: &str, values: [String; 2]| {
+            let mut text = self
+                .assets
+                .language
+                .get(key)
+                .map_or(english, String::as_str)
+                .to_owned();
+            for value in values {
+                text = text.replacen("%s", &value, 1);
+            }
+            text.replace("%%", "%")
+        };
+        let title = |index: usize, count: usize| {
+            let values = [index.to_string(), count.to_string()];
+            text(
+                "download.pack.title",
+                "Downloading resource pack %s/%s",
+                values,
+            )
+        };
+        let (title, message) = match note {
+            DownloadNote::Title { index, count } => (title(index, count), None),
+            DownloadNote::Percent {
+                index,
+                count,
+                percent,
+            } => {
+                let message = text(
+                    "download.pack.progress.percent",
+                    "Progress: %s%%",
+                    [percent.to_string(), String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Bytes {
+                index,
+                count,
+                bytes,
+            } => {
+                let size = size_text(bytes);
+                let message = text(
+                    "download.pack.progress.bytes",
+                    "Progress: %s (total size unknown)",
+                    [size, String::new()],
+                );
+                (title(index, count), Some(message))
+            }
+            DownloadNote::Failed { failed, count } => {
+                let values = [failed.to_string(), count.to_string()];
+                let english = "%s out of %s pack(s) failed to download";
+                (text("download.pack.failed", english, values), None)
+            }
+        };
+        self.advancements.toasts.download(title, message, over);
+    }
+
     /// Steps of the server pack flow that finished off the main thread.
     fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_reload();
         let effects = self.server_packs.poll();
         self.pack_effects(effects);
+        if let Some(note) = self.server_packs.download_note() {
+            self.show_download(note);
+        }
         if let Some(reason) = self.pack_disconnect.take() {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
@@ -8008,6 +8068,20 @@ impl Game {
         if frame.reload {
             self.reload_packs();
         }
+        if let Some(percent) = frame.download {
+            let note = match u64::try_from(percent) {
+                Ok(percent) => DownloadNote::Percent {
+                    index: 1,
+                    count: 1,
+                    percent,
+                },
+                Err(_) => DownloadNote::Failed {
+                    failed: 1,
+                    count: 1,
+                },
+            };
+            self.show_download((note, false));
+        }
         if let Some(name) = frame.shot {
             self.shot_name = Some(name);
             self.screenshot_pending = true;
@@ -8168,7 +8242,12 @@ impl Game {
     ) -> std::result::Result<(), Box<(anyhow::Error, Renderer)>> {
         // Packs the server pushed while connecting, or a changed pack list, since the assets
         // were built.
-        if self.assets.stamp != v774_packs::Stamp::now(&self.options)
+        let stale = self.assets.stamp != v774_packs::Stamp::now(&self.options);
+        // A pack the server pushed while connecting comes in as the real client brings it in:
+        // by a reload under the overlay.
+        let server_pack = stale && !self.server_packs.stack().is_empty();
+        if stale
+            && !server_pack
             && let Err(error) = self.rebuild_assets()
         {
             log::warn!("the resource packs are not applied: {error:#}");
@@ -8184,6 +8263,9 @@ impl Game {
         self.install(&mut renderer);
         self.last_frame = Instant::now();
         self.gfx = Some(Gfx { window, renderer });
+        if server_pack {
+            self.reload_packs();
+        }
         Ok(())
     }
 
@@ -9802,6 +9884,17 @@ fn spectate_request(op_level: i8, mode: i8, previous: Option<i8>) -> Option<i32>
     } else {
         GAME_MODE_SPECTATOR
     }))
+}
+
+/// A download's size as the real toast writes it: units of 1024, `KB` below one `MB` (run
+/// 51050072890, `toast_nolength`: "366.5 KB", "916.2 KB", "1.3 MB").
+fn size_text(bytes: u64) -> String {
+    const MEGA: u64 = 1024 * 1024;
+    if bytes < MEGA {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / MEGA as f64)
+    }
 }
 
 #[cfg(test)]
