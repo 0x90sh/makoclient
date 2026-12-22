@@ -689,7 +689,7 @@ impl WorldScreen {
         };
         let lines = wrap_spans(ui, &[span], 170.0);
         let at = (cursor.0, rect.y + rect.h + 16.0);
-        crate::v774_chat::draw_tooltip_spaced(ui, &lines, at, 10.0, 2.0);
+        crate::v774_chat::draw_tooltip(ui, &lines, at);
     }
 
     fn caret(&self) -> &'static str {
