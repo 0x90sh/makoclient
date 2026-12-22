@@ -157,7 +157,7 @@ impl Launcher {
             return Ok(());
         };
         let before = self.preferences.clone();
-        let recovery = self.preferences.record_session(ended.failed);
+        let recovery = self.preferences.record_exit(ended.failed, ended.exit_code);
         if recovery.safe_mode {
             let mut warning = String::from(
                 "The game crashed twice in a row, so Mako is in safe mode. All mods are off and graphics are on default settings. Nothing was deleted.",
@@ -255,6 +255,7 @@ fn start_quick_setup(
                 download::GameFiles::Own(dir) => Some(dir),
                 _ => None,
             },
+            exit_note_dir: crash::client_dir().map(|dir| dir.join("telemetry")),
         };
         let handle = app.clone();
         launcher.quick_setup.start(job, move |report, machine| {

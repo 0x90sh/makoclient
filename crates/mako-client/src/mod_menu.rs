@@ -2455,6 +2455,9 @@ impl ModMenu {
     }
 
     pub fn set_locker_tab(&mut self, tab: usize) {
+        if self.locker_tab != tab {
+            self.locker_yaw = locker::start_yaw(tab == 1);
+        }
         self.locker_tab = tab;
     }
 
@@ -3950,7 +3953,7 @@ impl ModMenu {
             }
             Hit::PreviewReset => self.reset_store_preview(),
             Hit::LockerTab(n) => {
-                self.locker_tab = n;
+                self.set_locker_tab(n);
                 self.list_scroll.reset();
             }
             Hit::Hat(n) => {
@@ -8956,6 +8959,27 @@ mod tests {
         menu.show(Page::Store);
         assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert_eq!(menu.page, Page::HudEditor);
+    }
+
+    #[test]
+    fn the_locker_shows_hats_from_the_front() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Locker);
+        let capes = menu.locker_yaw;
+        // The stage turns slowly by itself between two frames.
+        let near = |yaw: f32, wanted: f32| (yaw - wanted).abs() < 1.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 180.0), "{}", menu.locker_yaw);
+        menu.locker_yaw += 40.0;
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(1));
+        assert!(near(menu.locker_yaw, capes - 140.0), "{}", menu.locker_yaw);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::LockerTab(0));
+        assert!(near(menu.locker_yaw, capes), "{}", menu.locker_yaw);
     }
 
     #[test]

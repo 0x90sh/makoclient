@@ -750,7 +750,50 @@ fn bed_elements(texture: &str) -> Vec<Value> {
         let z = z + shift;
         elements.push(net_box([x, 0.0, z], [x + 3.0, 3.0, z + 3.0], offset, t));
     }
+    // The slot shows the pillow at the far end.
+    for element in &mut elements {
+        turn_about_y(element);
+    }
     elements
+}
+
+/// Turns an element half a turn about the upright line through x 8, z 0.
+fn turn_about_y(element: &mut Value) {
+    let triple = |value: &Value, at: usize| -> [f32; 3] {
+        [0, 1, 2].map(|i| value[at + i].as_f64().unwrap_or(0.0) as f32)
+    };
+    let from = triple(&element["from"], 0);
+    let to = triple(&element["to"], 0);
+    element["from"] = serde_json::json!([16.0 - to[0], from[1], -to[2]]);
+    element["to"] = serde_json::json!([16.0 - from[0], to[1], -from[2]]);
+    let Some(faces) = element.get_mut("faces").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for face in faces.values_mut() {
+        if let Some(frame) = face.get("frame").cloned() {
+            let (o, u, v) = (triple(&frame, 0), triple(&frame, 3), triple(&frame, 6));
+            face["frame"] = serde_json::json!([
+                16.0 - o[0],
+                o[1],
+                -o[2],
+                -u[0],
+                u[1],
+                -u[2],
+                -v[0],
+                v[1],
+                -v[2]
+            ]);
+        }
+    }
+    for (a, b) in [("north", "south"), ("east", "west")] {
+        let (first, second) = (faces.remove(a), faces.remove(b));
+        if let Some(face) = first {
+            faces.insert(b.to_string(), face);
+        }
+        if let Some(face) = second {
+            faces.insert(a.to_string(), face);
+        }
+    }
 }
 
 /// The boxes of a special item model (the entity models the GUI draws itself), with the
@@ -809,7 +852,7 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             // turn about y.
             for element in &mut boxes {
                 if let Some(faces) = element.get_mut("faces").and_then(Value::as_object_mut) {
-                    for (a, b) in [("north", "south"), ("east", "west")] {
+                    for (a, b) in [("north", "south"), ("east", "west"), ("up", "down")] {
                         if let (Some(fa), Some(fb)) = (faces.remove(a), faces.remove(b)) {
                             faces.insert(a.to_string(), fb);
                             faces.insert(b.to_string(), fa);
@@ -820,27 +863,49 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             Some(boxes)
         }
         "shield" => {
-            // The shield model's plate (12 x 22 x 1) and handle (2 x 6 x 6), drawn turned about
-            // x and centred on the block like the item renderer does; the boxes were checked
-            // against the net of `shield_base_nopattern` (every opaque texel lies in them).
+            // The shield model's plate (12 x 22 x 1) and handle (2 x 6 x 6) as the item renderer
+            // places them: y and z turned over, the model's origin on the block's (0, 0, 0). The
+            // boxes were checked against the net of `shield_base_nopattern` (every opaque texel
+            // lies in them).
             let t = "entity/shield_base_nopattern";
             Some(vec![
                 net_box_in(
-                    [-3.7, -6.2, 9.0],
-                    [8.3, 15.8, 10.0],
+                    [-6.0, -11.0, 1.0],
+                    [6.0, 11.0, 2.0],
                     [0.0, 0.0],
                     t,
                     64.0,
                     true,
                 ),
-                net_box_in([1.3, 1.8, 3.0], [3.3, 7.8, 9.0], [26.0, 0.0], t, 64.0, true),
+                net_box_in(
+                    [-1.0, -3.0, -5.0],
+                    [1.0, 3.0, 1.0],
+                    [26.0, 0.0],
+                    t,
+                    64.0,
+                    true,
+                ),
             ])
         }
         "shulker_box" => {
             let t = named("entity/shulker")?;
             Some(vec![
-                net_box([0.0, 0.0, 0.0], [16.0, 8.0, 16.0], [0.0, 28.0], &t),
-                net_box([0.0, 4.0, 0.0], [16.0, 16.0, 16.0], [0.0, 0.0], &t),
+                net_box_in(
+                    [0.0, 0.0, 0.0],
+                    [16.0, 8.0, 16.0],
+                    [0.0, 28.0],
+                    &t,
+                    64.0,
+                    true,
+                ),
+                net_box_in(
+                    [0.0, 4.0, 0.0],
+                    [16.0, 16.0, 16.0],
+                    [0.0, 0.0],
+                    &t,
+                    64.0,
+                    true,
+                ),
             ])
         }
         _ => None,
@@ -1275,6 +1340,13 @@ mod tests {
         assert_eq!(special_elements("player_head", &player).unwrap().len(), 2);
         let piglin = serde_json::json!({"type": "minecraft:head", "kind": "piglin"});
         assert!(special_elements("head", &piglin).is_none());
+    }
+
+    #[test]
+    fn the_shield_plate_is_centred_the_way_the_item_renderer_puts_it() {
+        let shield = special_elements("shield", &serde_json::json!({})).unwrap();
+        assert_eq!(shield[0]["from"], serde_json::json!([-6.0, -11.0, 1.0]));
+        assert_eq!(shield[0]["to"], serde_json::json!([6.0, 11.0, 2.0]));
     }
 
     #[test]
