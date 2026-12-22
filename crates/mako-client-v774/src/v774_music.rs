@@ -493,7 +493,7 @@ fn slid_in(age: f32) -> f32 {
     if out > 0.0 {
         1.0 - (out / TOAST_SLIDE).min(1.0).powi(2)
     } else {
-        (age / TOAST_SLIDE).clamp(0.0, 1.0).powi(2)
+        1.0 - (1.0 - (age / TOAST_SLIDE).clamp(0.0, 1.0)).powi(2)
     }
 }
 
@@ -675,9 +675,42 @@ mod tests {
     #[test]
     fn the_toast_slides_in_stays_and_leaves() {
         assert_eq!(slid_in(0.0), 0.0);
-        assert!((slid_in(0.3) - 0.25).abs() < 1e-6);
+        assert!((slid_in(0.3) - 0.75).abs() < 1e-6);
         assert_eq!(slid_in(3.0), 1.0);
         assert_eq!(slid_in(6.5), 0.0);
+    }
+
+    /// Right edges of the toast in the real client's frames: sliding in at
+    /// ticks 110, 112 and 116 (width 306, run 50912970022) and out at ticks
+    /// 200 and 202 (width 254, run 50929090678). The same time per tick has
+    /// to explain every pair.
+    #[test]
+    fn the_toast_moves_as_in_the_real_frames() {
+        let age_of = |visible: f32, from: f32, to: f32| {
+            (0..2000)
+                .map(|step| from + (to - from) * step as f32 / 2000.0)
+                .min_by(|a, b| {
+                    (slid_in(*a) - visible)
+                        .abs()
+                        .total_cmp(&(slid_in(*b) - visible).abs())
+                })
+                .unwrap()
+        };
+        let entering = |edge: f32| age_of(edge / 306.0, 0.0, TOAST_SLIDE);
+        let leaving = |edge: f32| {
+            let start = TOAST_SLIDE + TOAST_SHOWN;
+            age_of(edge / 254.0, start, start + TOAST_SLIDE)
+        };
+        for seconds_per_tick in [
+            (entering(152.0) - entering(61.0)) / 2.0,
+            (entering(268.0) - entering(152.0)) / 4.0,
+            (leaving(17.0) - leaving(96.0)) / 2.0,
+        ] {
+            assert!(
+                (0.05..0.058).contains(&seconds_per_tick),
+                "{seconds_per_tick}"
+            );
+        }
     }
 
     #[test]
