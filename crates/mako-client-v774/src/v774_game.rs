@@ -71,6 +71,7 @@ use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
+use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Places, Situation};
@@ -837,6 +838,8 @@ pub struct Game {
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
+    /// The in-game mod menu and HUD editor; `None` when nothing handed one in.
+    mod_menu: Option<Box<dyn ModMenuHost>>,
     /// The day of the server's clock, for the Day counter mod.
     world_day: Option<u64>,
     tag_style: mako_render::LabelStyle,
@@ -1033,6 +1036,7 @@ impl Game {
         let sent_information = net
             .as_ref()
             .map(|_| v774_settings::client_information(&options));
+        mod_hud.name_tools(|key| language.get(key).map(String::as_str));
         let mut game = Game {
             target_name,
             net,
@@ -1125,6 +1129,7 @@ impl Game {
             titles: crate::v774_titles::Titles::default(),
             ui_style,
             mod_hud,
+            mod_menu: crate::v774_mod_menu::host(),
             world_day: None,
             tag_style,
             sign_text: SignTexts::default(),
@@ -2497,7 +2502,8 @@ impl Game {
             let line = self.chat.lang().get("deathScreen.score.value");
             self.death
                 .set_score(self.local.score(), line.map(String::as_str));
-            // The death screen takes the mouse: no inventory may stay open over it.
+            // The death screen takes the mouse: no inventory or menu may stay open over it.
+            self.close_mod_menu();
             self.inventory_open = false;
             self.creative = None;
             self.close_advancements();
@@ -2742,6 +2748,7 @@ impl Game {
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
                     self.close_advancements();
+                    self.close_mod_menu();
                     self.inventory_open = true;
                     let book = self.containers.book_screen().unwrap_or(
                         if table_open(&self.world.inventory) {
@@ -4788,6 +4795,7 @@ impl Game {
                 let key = format!("block.{}", name.replacen(':', ".", 1));
                 Some((name, self.chat.lang().get(&key)?.as_str()))
             });
+            let menu_open = self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             self.mod_hud.update_items(
                 &self.world.inventory,
                 self.local.selected_slot(),
@@ -4796,6 +4804,7 @@ impl Game {
                 &icons,
                 &mut resolve,
                 looked_at,
+                menu_open,
             );
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
@@ -4810,6 +4819,9 @@ impl Game {
                 gfx.renderer.render(&self.camera);
                 return;
             }
+            let menu_shows_hud = self.mod_menu.as_ref().is_some_and(|menu| menu.shows_hud());
+            // The HUD editor draws the widgets itself, the boss bars and sidebar among them.
+            let editing = menu_open && !menu_shows_hud;
             if !self.death.screen_open() && !self.hud_hidden {
                 if list_panel.is_some() {
                     input.effects.clear();
@@ -4853,6 +4865,7 @@ impl Game {
                         .then(|| self.chat.action_line(now))
                         .flatten(),
                 };
+                self.mod_hud.remember(&mod_input);
                 let lang = self.chat.lang();
                 let hud = &mut self.server_hud;
                 hud.bosses.sync(ui, &self.world.ui, lang, now);
@@ -4889,11 +4902,20 @@ impl Game {
                         }
                     }
                     self.mod_hud.update_potions(self.local.status_effects());
-                    self.mod_hud.draw(ui, &mod_input, &server[..shown], now);
+                    if !editing {
+                        let shown = &server[..shown];
+                        self.mod_hud
+                            .draw(ui, &mod_input, shown, menu_shows_hud, now);
+                    }
                 }
                 let hud = &mut self.server_hud;
-                hud.bosses.draw(ui, now, self.ui_style.boss, boss_place);
-                hud.sidebar.draw(ui, self.ui_style.board, board_place);
+                let moved = |id| editing && self.mod_hud.mods.active(id);
+                if !moved(mako_mods::BOSS_BAR) {
+                    hud.bosses.draw(ui, now, self.ui_style.boss, boss_place);
+                }
+                if !moved(mako_mods::SCOREBOARD) {
+                    hud.sidebar.draw(ui, self.ui_style.board, board_place);
+                }
                 if let Some(snapshot) = &debug_snapshot {
                     self.debug.draw(ui, snapshot);
                 }
@@ -5187,6 +5209,27 @@ impl Game {
             if let Some(consent) = &self.consent {
                 consent.draw(ui, cursor);
             }
+            // A screen the server or a death opened takes the menu's place.
+            if (self.death.screen_open() || self.inventory_open || self.server_screens.is_open())
+                && let Some(menu) = &mut self.mod_menu
+                && menu.is_open()
+            {
+                menu.close(&self.mod_hud.mods);
+            }
+            let (menu_width, menu_height) = gfx.renderer.size();
+            let menu_screen = MenuScreen {
+                width: menu_width,
+                height: menu_height,
+                gui_scale: crate::hud::scale_for(menu_width, menu_height, self.options.gui_scale),
+            };
+            if let Some(menu) = &mut self.mod_menu
+                && menu.is_open()
+            {
+                let ui = gfx.renderer.ui_mut();
+                self.mod_hud.with_seen(now, |mods, frame| {
+                    menu.draw(ui, menu_screen, mods, frame);
+                });
+            }
             let effects = self.options.modern.get(Setting::FovEffectScale);
             let scale = 1.0 + (self.fov_scale - 1.0) * effects;
             let zoom = &mut self.mod_hud.mods.zoom;
@@ -5198,13 +5241,24 @@ impl Game {
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
+            let mods = &self.mod_hud.mods;
+            let menu_look = self
+                .mod_menu
+                .as_ref()
+                .is_some_and(|menu| menu.is_open())
+                .then(|| {
+                    let blur = mods.config.hud_editor.blur;
+                    mods.visual.menu_backdrop(blur, true, true, true)
+                })
+                .flatten();
             gfx.renderer.set_background_blur(
-                self.pause.wants_blur()
+                menu_look.is_some()
+                    || self.pause.wants_blur()
                     || self.server_screens.wants_blur()
                     || self.advancements.wants_blur(),
             );
             gfx.renderer
-                .set_background_look(mako_render::BlurLook::MENU);
+                .set_background_look(menu_look.unwrap_or(mako_render::BlurLook::MENU));
             let pointer = self.advancements.cursor_icon(cursor);
             if pointer != self.cursor_icon {
                 self.cursor_icon = pointer;
@@ -5430,6 +5484,8 @@ impl Game {
             crate::v774_options::load_translations(&locale)
         };
         self.assets.language.clone_from(&lang);
+        self.mod_hud
+            .name_tools(|key| lang.get(key).map(String::as_str));
         self.chat.set_language(lang.clone());
         self.pause.set_language(lang);
         Ok(())
@@ -6092,6 +6148,10 @@ impl Game {
             if self.advancements.is_open() {
                 self.advancements.wheel(notches);
             }
+            if self.mod_menu_open() {
+                let delta = winit::event::MouseScrollDelta::LineDelta(0.0, notches as f32);
+                self.mod_menu_input(MenuInput::Wheel(delta));
+            }
             self.chat.wheel(notches, false);
             let (size, _) = self.gui_geometry();
             self.pause.scroll(notches, size);
@@ -6574,8 +6634,105 @@ impl Game {
         self.screen_opened();
     }
 
+    fn mod_menu_open(&self) -> bool {
+        self.mod_menu.as_ref().is_some_and(|menu| menu.is_open())
+    }
+
+    fn menu_screen(&self) -> Option<MenuScreen> {
+        let (width, height) = self.gfx.as_ref()?.renderer.size();
+        Some(MenuScreen {
+            width,
+            height,
+            gui_scale: crate::hud::scale_for(width, height, self.options.gui_scale),
+        })
+    }
+
+    fn open_mod_menu(&mut self) {
+        let Some(screen) = self.menu_screen() else {
+            return;
+        };
+        let Some(menu) = &mut self.mod_menu else {
+            return;
+        };
+        let centre = menu.open(screen);
+        self.set_grab(false);
+        if let (Some((x, y)), Some(gfx)) = (centre, &self.gfx) {
+            self.cursor = (x, y);
+            let at = winit::dpi::PhysicalPosition::new(f64::from(x), f64::from(y));
+            if let Err(error) = gfx.window.set_cursor_position(at) {
+                log::debug!("cannot move the cursor to the centre: {error}");
+            }
+        }
+    }
+
+    fn close_mod_menu(&mut self) {
+        if let Some(menu) = &mut self.mod_menu
+            && crate::v774_mod_menu::yield_to_screen(
+                menu.as_mut(),
+                &self.mod_hud.mods,
+                &mut self.controls,
+            )
+        {
+            self.restyle();
+        }
+    }
+
+    /// The open menu takes the mouse and the keyboard, as any screen does.
+    fn mod_menu_event(&mut self, event: &WindowEvent) -> bool {
+        let Some(input) = MenuInput::of(event) else {
+            return matches!(event, WindowEvent::KeyboardInput { .. });
+        };
+        self.mod_menu_input(input)
+    }
+
+    fn mod_menu_input(&mut self, input: MenuInput<'_>) -> bool {
+        match input {
+            MenuInput::Cursor { x, y } => self.cursor = (x, y),
+            MenuInput::Key { code, pressed, .. } => self.track_key(code, pressed),
+            _ => {}
+        }
+        let Some(screen) = self.menu_screen() else {
+            return true;
+        };
+        let (shift, ctrl) = (self.shift, self.ctrl);
+        let Some(menu) = &mut self.mod_menu else {
+            return false;
+        };
+        let reply = self
+            .mod_hud
+            .with_seen(Instant::now(), |mods, frame| {
+                menu.input(input, screen, shift, ctrl, mods, frame)
+            })
+            .unwrap_or_default();
+        let closed = reply.closed || !menu.is_open();
+        if reply.click {
+            self.sounds.play_event(
+                "ui.button.click",
+                None,
+                0.25,
+                1.0,
+                mako_audio::Category::Master,
+            );
+        }
+        self.restyle();
+        if closed {
+            self.set_grab(true);
+        }
+        true
+    }
+
+    /// The keys held down, which a closing screen hands back to the movement binds.
+    fn track_key(&mut self, code: KeyCode, pressed: bool) {
+        if !pressed {
+            self.held_keys.retain(|k| *k != code);
+        } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
+            self.held_keys.push(code);
+        }
+    }
+
     fn screen_opened(&mut self) {
         self.close_advancements();
+        self.close_mod_menu();
         self.close_inventory();
         self.pause.close();
         self.set_grab(false);
@@ -6633,6 +6790,15 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if let Some(page) = menu.strip_prefix("mod_menu:") {
+            if let Some(menu) = &mut self.mod_menu {
+                menu.show(page);
+            }
+            self.set_grab(false);
+            let (width, height) = crate::v774_shots::WINDOW;
+            self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+            return;
+        }
         if menu == "quill" {
             self.open_book_editor(0);
             return;
@@ -6715,6 +6881,7 @@ impl Game {
     }
 
     fn open_pause(&mut self) {
+        self.close_mod_menu();
         self.close_inventory();
         self.pause.open();
         self.set_grab(false);
@@ -6738,6 +6905,8 @@ impl Game {
         if information.locale != self.loaded_locale {
             let lang = crate::v774_options::load_translations(&information.locale);
             self.assets.language.clone_from(&lang);
+            self.mod_hud
+                .name_tools(|key| lang.get(key).map(String::as_str));
             self.chat.set_language(lang.clone());
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
@@ -7024,6 +7193,9 @@ impl ApplicationHandler for Game {
         ) {
             self.last_input = Instant::now();
         }
+        if self.mod_menu_open() && self.mod_menu_event(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => self.finish(event_loop, Exit::Quit),
             WindowEvent::Resized(size) => {
@@ -7255,11 +7427,7 @@ impl ApplicationHandler for Game {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
-                if !pressed {
-                    self.held_keys.retain(|k| *k != code);
-                } else if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
-                    self.held_keys.push(code);
-                }
+                self.track_key(code, pressed);
                 let zoom_code = crate::keybinds::input_code(Some(code), None);
                 if self.zoom_input(zoom_code, pressed, event.repeat) {
                     return;
@@ -7413,6 +7581,10 @@ impl ApplicationHandler for Game {
                     && self.net.is_some()
                 {
                     self.open_advancements(false);
+                    return;
+                }
+                if pressed && !event.repeat && code == KeyCode::ShiftRight && self.playing() {
+                    self.open_mod_menu();
                     return;
                 }
                 if pressed

@@ -210,6 +210,8 @@ pub struct ModInput<'a> {
 
 pub struct ModHud {
     pub mods: Mods,
+    /// The last drawn frame's values and server name, for the HUD editor's input handling.
+    seen: Option<(ModInput<'static>, Option<String>)>,
     font: BitmapFont,
     items: ItemIcons,
     inventory: Inventory,
@@ -242,6 +244,7 @@ impl ModHud {
     pub fn new(mods: Mods, now: Instant) -> Self {
         Self {
             mods,
+            seen: None,
             // Unloaded: text falls back to the UI font the 1.21.11 HUD uses.
             font: BitmapFont::from_atlas(&[]),
             items: empty_items(),
@@ -336,6 +339,16 @@ impl ModHud {
         self.use_held = pressed;
     }
 
+    /// The names of the tools the block info line can ask for, from the game's language.
+    pub fn name_tools<'a>(&mut self, name: impl Fn(&str) -> Option<&'a str>) {
+        for item in TOOL_ITEMS.iter().flatten() {
+            let key = format!("item.{}", item.replacen(':', ".", 1));
+            if let Some(name) = name(&key) {
+                self.lang.extend(&format!("{key}={name}"));
+            }
+        }
+    }
+
     /// Focus lost or a screen opened: keys stop showing as held.
     pub fn release(&mut self) {
         self.attack_held = false;
@@ -403,7 +416,16 @@ impl ModHud {
         icons: &[SlotIcon],
         resolve: IconResolver,
         target: Option<(&str, &str)>,
+        preview: bool,
     ) {
+        let counted = modern_counter_item(&self.mods.config);
+        if preview {
+            let sample = self
+                .modern
+                .sample
+                .get_or_insert_with(|| Box::new(sample_items(&mut *resolve)));
+            sample.counter.icon = resolve(counted);
+        }
         let wanted = [
             mako_mods::ARMOR_STATUS,
             mako_mods::ITEM_COUNTER,
@@ -423,7 +445,7 @@ impl ModHud {
             lookups,
             registry,
             icons,
-            modern_counter_item(&self.mods.config),
+            counted,
             resolve,
             target,
         );
@@ -461,18 +483,73 @@ impl ModHud {
         })
     }
 
-    /// `server` is where the boss bars and the sidebar are drawn.
+    /// Keeps what the menu's input handling needs from the frame being drawn.
+    pub fn remember(&mut self, input: &ModInput<'_>) {
+        let server = input.server.map(str::to_string);
+        let kept = ModInput {
+            server: None,
+            action_bar: None,
+            ..*input
+        };
+        self.seen = Some((kept, server));
+    }
+
+    /// `server` is where the boss bars and the sidebar are drawn; `sample` fills the widgets
+    /// with sample values, as the menu's preview does.
     pub fn draw(
         &mut self,
         ui: &mut Ui,
         input: &ModInput<'_>,
         server: &[(&'static str, Rect, f32)],
+        sample: bool,
         now: Instant,
     ) {
         let doll = self.mods.active(mako_mods::PAPER_DOLL)
             && (self.mods.config.choice(mako_mods::PAPER_DOLL, "show") == 0
                 || input.sprint != SprintState::Idle
                 || input.flying);
+        self.doll = doll;
+        let mut layout = std::mem::take(&mut self.layout);
+        self.with_frame(input, now, |mods, frame| {
+            let frame = HudFrame { sample, ..*frame };
+            hud_mods::draw_all_around(
+                ui,
+                &mods.config,
+                |id| supported(id) && mods.active(id),
+                &frame,
+                server,
+                &mut layout,
+            );
+        });
+        self.layout = layout;
+    }
+
+    /// Runs `f` with the mods and the frame of the last `remember`; nothing before the first.
+    pub fn with_seen<R>(
+        &mut self,
+        now: Instant,
+        f: impl FnOnce(&mut Mods, &HudFrame<'_>) -> R,
+    ) -> Option<R> {
+        let (input, server) = self.seen.take()?;
+        let result = self.with_frame(
+            &ModInput {
+                server: server.as_deref(),
+                ..input
+            },
+            now,
+            f,
+        );
+        self.seen = Some((input, server));
+        Some(result)
+    }
+
+    pub fn with_frame<R>(
+        &mut self,
+        input: &ModInput<'_>,
+        now: Instant,
+        f: impl FnOnce(&mut Mods, &HudFrame<'_>) -> R,
+    ) -> R {
+        let doll = self.doll;
         let memory = if self.mods.active(mako_mods::MEMORY) {
             self.mods.memory.bytes(now)
         } else {
@@ -524,16 +601,7 @@ impl ModHud {
             modern: Some(&self.modern),
             sample: false,
         };
-        let mods = &self.mods;
-        self.doll = doll;
-        hud_mods::draw_all_around(
-            ui,
-            &mods.config,
-            |id| supported(id) && mods.active(id),
-            &frame,
-            server,
-            &mut self.layout,
-        );
+        f(&mut self.mods, &frame)
     }
 }
 
@@ -580,6 +648,58 @@ pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> Mod
         damage: damage.clamp(0, max.max(0)),
         max_damage: max.max(0),
     }
+}
+
+/// What the menu's previews show: the 1.8.9 samples as 1.21.11 items.
+fn sample_items(resolve: IconResolver) -> ModernItems {
+    let mut stack = |name: &str, count: i32, damage: i32, max_damage: i32| ModernStack {
+        icon: resolve(name),
+        rgb: 0x808080,
+        count,
+        damage,
+        max_damage,
+    };
+    let mut items = ModernItems {
+        armor: [
+            stack("minecraft:diamond_helmet", 1, 40, 363),
+            stack("minecraft:diamond_chestplate", 1, 12, 528),
+            stack("minecraft:diamond_leggings", 1, 130, 495),
+            stack("minecraft:diamond_boots", 1, 0, 429),
+        ],
+        held: stack("minecraft:diamond_sword", 1, 300, 1561),
+        pearl: stack("minecraft:ender_pearl", 1, 0, 0),
+        apple: stack("minecraft:golden_apple", 1, 0, 0),
+        counter: stack("minecraft:arrow", 1, 0, 0),
+        counted: 16,
+        block_name: "Stone".into(),
+        tool_item: "Wooden Pickaxe".into(),
+        tool_required: true,
+        tool_works: true,
+        ..ModernItems::default()
+    };
+    for slot in [2, 3] {
+        items.main[slot] = stack("minecraft:potion", 1, 0, 0);
+    }
+    items.main[11] = stack("minecraft:golden_apple", 8, 0, 0);
+    items.main[17] = stack("minecraft:ender_pearl", 16, 0, 0);
+    items.block.present = true;
+    items.block.stack = stack("minecraft:stone", 1, 0, 0);
+    potion_lines(
+        [("minecraft:speed", 1, 1800), ("minecraft:strength", 0, 900)]
+            .into_iter()
+            .map(|(name, amplifier, duration)| {
+                let effect = ActiveEffect {
+                    amplifier,
+                    duration,
+                    ambient: false,
+                    show_icon: true,
+                    show_particles: true,
+                };
+                (name, effect)
+            }),
+        &mut items.potions,
+    );
+    items
 }
 
 /// Copies the widgets' view of the inventory into `out` without allocating.
