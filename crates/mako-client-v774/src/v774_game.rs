@@ -28,7 +28,10 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
-use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
+use mako_render::screen_overlay::{
+    FIRE_ALPHA, FireView, OverlayView, PortalView, SPYGLASS_OPENING, freeze_alpha, portal_alpha,
+    spyglass_opening, view_distortion,
+};
 use mako_render::v774::biome_tint;
 use mako_render::v774::{
     DEFAULT_BIOME_BLEND, GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb,
@@ -36,8 +39,8 @@ use mako_render::v774::{
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
-    BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MotionEvent,
-    RegistryLookups, World,
+    BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
+    Motions, RegistryLookups, World,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -87,6 +90,7 @@ use crate::v774_item_use;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
+use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
@@ -100,7 +104,7 @@ use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
-use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
 use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sign_text::{SignScene, SignTexts};
@@ -114,6 +118,7 @@ use mako_integrated_server::GameMode;
 #[cfg(feature = "dev")]
 use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
+use mako_physics_v774::pose::remote_dimensions;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
@@ -230,6 +235,32 @@ pub enum NetMessage {
     Closed(String),
 }
 
+/// Waypoints of loaded entities move with them.
+fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
+    locator.unfollow();
+    if !locator.is_tracking() {
+        return;
+    }
+    for entity in world.entities.iter() {
+        if !locator.may_follow(entity.uuid) {
+            continue;
+        }
+        let Some(name) = world.registries.entity_type_name(entity.kind) else {
+            continue;
+        };
+        // A player's eyes go with the pose; other entities take the usual 85 % of their height.
+        let eye_height = if name == "minecraft:player" {
+            f64::from(remote_dimensions(entity, 1.0).eye_height)
+        } else {
+            entity_height(name, entity) * 0.85
+        };
+        let feet = motions
+            .sample(entity.id)
+            .map_or(entity.position, |pose| pose.position);
+        locator.follow(entity.uuid, feet, eye_height);
+    }
+}
+
 pub struct Assets {
     registry: BlockRegistry,
     physics: BlockPhysicsTable,
@@ -240,6 +271,7 @@ pub struct Assets {
     animations: Vec<mako_assets::TileAnimation>,
     tiles: Vec<[f32; 4]>,
     sprites: SpriteSheet,
+    locator: LocatorSprites,
     icons: ItemIcons,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
@@ -259,8 +291,18 @@ pub struct Assets {
     portal_frames: Vec<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
     vignette: Option<mako_assets::Image>,
+    cloud_mask: Option<mako_assets::Image>,
+    /// The sun, and the eight moon phases side by side in two rows.
+    celestial: Option<(mako_assets::Image, mako_assets::Image)>,
     /// The powder snow freeze overlay (`textures/misc/powder_snow_outline.png`).
     freeze_overlay: Option<mako_assets::Image>,
+    /// The spyglass scope (`textures/misc/spyglass_scope.png`).
+    spyglass: Option<mako_assets::Image>,
+    /// The nether portal's animation strip and the nausea glow, for the screen overlays.
+    portal_strip: Option<mako_assets::Image>,
+    nausea: Option<mako_assets::Image>,
+    /// The game's files, for pictures a server names later (camera overlays).
+    jar: mako_assets::VersionJar,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -852,6 +894,12 @@ pub struct Game {
     hud_hidden: bool,
     /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
     vignette: f32,
+    /// The camera overlay texture id the renderer holds.
+    camera_overlays: [Option<Box<str>>; 4],
+    /// The spyglass scope's size on the last frame.
+    spyglass_size: f32,
+    /// The player's time on that frame, ticks.
+    spyglass_time: f32,
     screenshot_pending: bool,
     mode_before_spectator: i8,
     day: DayClock,
@@ -904,6 +952,8 @@ pub struct Game {
     game_ticks: f64,
     /// The shot harness pins the game time to the real client's.
     shot_game_time: Option<f64>,
+    /// The real client's world age at the frame a shot mirrors.
+    shot_world_time: Option<f64>,
     /// The shot harness tick last fed to the entity clock (`harness_tick_clock`).
     #[cfg(feature = "dev")]
     shot_last_tick: u32,
@@ -1161,6 +1211,9 @@ impl Game {
             ultrawarm: false,
             hud_hidden: false,
             vignette: 1.0,
+            camera_overlays: Default::default(),
+            spyglass_size: SPYGLASS_OPENING,
+            spyglass_time: 0.0,
             screenshot_pending: false,
             mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
@@ -1211,6 +1264,7 @@ impl Game {
             shot_local_seconds: 0.0,
             game_ticks: 0.0,
             shot_game_time: None,
+            shot_world_time: None,
             #[cfg(feature = "dev")]
             shot_last_tick: 0,
             #[cfg(feature = "dev")]
@@ -1353,6 +1407,89 @@ fn particle_seed() -> u64 {
         .map_or(1, |elapsed| elapsed.as_nanos() as u64)
 }
 
+/// The largest camera overlay picture taken from a server's pack.
+const MAX_OVERLAY_SIDE: u32 = 4096;
+
+/// The texture `namespace:path` names, read from the packs and the game. The id comes from
+/// the server, so anything that is not a plain resource id gives nothing.
+fn overlay_image(
+    jar: &mut mako_assets::VersionJar,
+    id: &str,
+) -> Option<(mako_assets::Image, bool)> {
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    let plain = |part: &str, extra: &str| {
+        !part.is_empty()
+            && part.bytes().all(|b| {
+                b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || b"_-.".contains(&b)
+                    || extra.as_bytes().contains(&b)
+            })
+    };
+    if !plain(namespace, "") || !plain(path, "/") || id.contains("..") {
+        return None;
+    }
+    let file = format!("assets/{namespace}/textures/{path}.png");
+    let image = jar
+        .read(&file)
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the camera overlay {file}: {error}"))
+        .ok()
+        .filter(|image| image.width.max(image.height) <= MAX_OVERLAY_SIDE)?;
+    // `texture.blur` in the texture's metadata file asks for smooth sampling.
+    let blur = jar
+        .read(&format!("{file}.mcmeta"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|meta| meta["texture"]["blur"].as_bool() == Some(true));
+    Some((image, blur))
+}
+
+/// The overlays drawn over each other as one picture, the first at the bottom.
+fn stack_overlays(
+    mut images: Vec<(mako_assets::Image, bool)>,
+) -> Option<(mako_assets::Image, bool)> {
+    if images.len() <= 1 {
+        return images.pop();
+    }
+    let width = images.iter().map(|(image, _)| image.width).max()?;
+    let height = images.iter().map(|(image, _)| image.height).max()?;
+    let blur = images.iter().any(|(_, blur)| *blur);
+    let mut rgba = vec![0u8; width as usize * height as usize * 4];
+    for (image, _) in &images {
+        if image.width == 0 || image.height == 0 {
+            continue;
+        }
+        for (at, under) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (at as u64 % u64::from(width), at as u64 / u64::from(width));
+            let sx = x * u64::from(image.width) / u64::from(width);
+            let sy = y * u64::from(image.height) / u64::from(height);
+            let from = (sy * u64::from(image.width) + sx) as usize * 4;
+            let Some(over) = image.rgba.get(from..from + 4) else {
+                continue;
+            };
+            let top = f32::from(over[3]) / 255.0;
+            let bottom = f32::from(under[3]) / 255.0 * (1.0 - top);
+            let alpha = top + bottom;
+            if alpha > 0.0 {
+                for c in 0..3 {
+                    under[c] = ((f32::from(over[c]) * top + f32::from(under[c]) * bottom) / alpha)
+                        .round() as u8;
+                }
+                under[3] = (alpha * 255.0).round() as u8;
+            }
+        }
+    }
+    Some((
+        mako_assets::Image {
+            width,
+            height,
+            rgba,
+        },
+        blur,
+    ))
+}
+
 pub fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
     let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
@@ -1396,6 +1533,7 @@ pub fn load_assets_with(
     );
     let tiles = models.tile_table(&atlas, true);
     let sprites = SpriteSheet::load(&mut jar);
+    let locator = LocatorSprites::load(&mut jar);
     let language = load_language(&mut jar, dir, &packs);
     let mut entity_textures = Vec::new();
     for (slot, path, tex_size) in entities::texture_plan() {
@@ -1492,10 +1630,33 @@ pub fn load_assets_with(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let cloud_mask = jar
+        .read("assets/minecraft/textures/environment/clouds.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the cloud texture: {error}"))
+        .ok();
+    let celestial = load_celestial(&mut jar)
+        .map_err(|error| log::warn!("cannot read the sun and moon, they are not drawn: {error}"))
+        .ok();
     let freeze_overlay = jar
         .read("assets/minecraft/textures/misc/powder_snow_outline.png")
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the freeze overlay, it is not drawn: {error}"))
+        .ok();
+    let spyglass = jar
+        .read("assets/minecraft/textures/misc/spyglass_scope.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the spyglass scope, it is not drawn: {error}"))
+        .ok();
+    let portal_strip = jar
+        .read("assets/minecraft/textures/block/nether_portal.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the portal texture: {error}"))
+        .ok();
+    let nausea = jar
+        .read("assets/minecraft/textures/misc/nausea.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the nausea picture, it is not drawn: {error}"))
         .ok();
     let shadow = jar
         .read("assets/minecraft/textures/misc/shadow.png")
@@ -1527,6 +1688,7 @@ pub fn load_assets_with(
         animations,
         tiles,
         sprites,
+        locator,
         icons,
         containers,
         language,
@@ -1540,7 +1702,16 @@ pub fn load_assets_with(
         panorama,
         portal_frames,
         vignette,
+        cloud_mask,
+        celestial,
         freeze_overlay,
+        spyglass,
+        portal_strip,
+        nausea,
+        jar: dir
+            .version(VERSION_ID)
+            .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
+            .with_packs(packs),
         label_font,
         text_font,
         fire,
@@ -1577,6 +1748,59 @@ fn load_portal_frames(jar: &mut VersionJar) -> Vec<mako_assets::Image> {
             rgba: frame.to_vec(),
         })
         .collect()
+}
+
+/// The phases in the order of the day they belong to, as `timeline/moon.json` lists them.
+const MOON_PHASES: [&str; 8] = [
+    "full_moon",
+    "waning_gibbous",
+    "third_quarter",
+    "waning_crescent",
+    "new_moon",
+    "waxing_crescent",
+    "first_quarter",
+    "waxing_gibbous",
+];
+
+fn load_celestial(
+    jar: &mut VersionJar,
+) -> mako_assets::Result<(mako_assets::Image, mako_assets::Image)> {
+    let mut read = |name: &str| {
+        let path = format!("assets/minecraft/textures/environment/celestial/{name}.png");
+        jar.read(&path).and_then(|bytes| decode_png(&bytes))
+    };
+    let sun = read("sun")?;
+    let mut phases = Vec::with_capacity(MOON_PHASES.len());
+    for name in MOON_PHASES {
+        phases.push(read(&format!("moon/{name}"))?);
+    }
+    Ok((sun, phase_sheet(&phases)))
+}
+
+/// The eight phases in four columns and two rows. A phase of another size than the first (a
+/// resource pack) is left out.
+fn phase_sheet(phases: &[mako_assets::Image]) -> mako_assets::Image {
+    let (width, height) = phases.first().map_or((1, 1), |p| (p.width, p.height));
+    let (width, height) = (width as usize, height as usize);
+    let (columns, rows) = (4, 2);
+    let line = width * 4;
+    let mut rgba = vec![0; line * columns * height * rows];
+    for (phase, image) in phases.iter().take(columns * rows).enumerate() {
+        if (image.width as usize, image.height as usize) != (width, height)
+            || image.rgba.len() != line * height
+        {
+            continue;
+        }
+        for (y, source) in image.rgba.chunks_exact(line).enumerate() {
+            let at = ((phase / columns * height + y) * columns + phase % columns) * line;
+            rgba[at..at + line].copy_from_slice(source);
+        }
+    }
+    mako_assets::Image {
+        width: (width * columns) as u32,
+        height: (height * rows) as u32,
+        rgba,
+    }
 }
 
 /// The six faces of the title panorama. The client jar holds only placeholders: the pictures are
@@ -2008,6 +2232,8 @@ impl Game {
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
         self.assets.sprites.upload(renderer);
+        self.assets.locator.upload(renderer);
+        self.hud.locator.set_sprites(self.assets.locator.clone());
         self.assets.containers.upload(renderer);
         if let Some(glint) = &self.assets.glint
             && !renderer.set_glint_texture(glint)
@@ -2068,18 +2294,37 @@ impl Game {
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
         }
+        if let Some(mask) = &self.assets.cloud_mask {
+            if !renderer.set_cloud_texture(mask) {
+                log::warn!("the cloud texture is not 256x256, clouds are not drawn");
+            }
+            renderer.set_cloud_layer(Some(mako_render::clouds::MODERN_LAYER));
+        }
+        if let Some((sun, moon)) = &self.assets.celestial
+            && !renderer.set_sky_textures(sun, moon)
+        {
+            log::warn!("the sun and moon textures were rejected, they are not drawn");
+        }
         renderer.set_screen_overlay_textures(&[
             self.assets
                 .fire
                 .as_ref()
                 .map(|fire| fire.overlay_strip().clone()),
             None,
-            None,
+            self.assets.portal_strip.clone(),
             self.assets.vignette.clone(),
         ]);
         if let Some(freeze) = &self.assets.freeze_overlay {
             renderer.set_freeze_overlay_texture(freeze);
         }
+        if let Some(spyglass) = &self.assets.spyglass {
+            renderer.set_spyglass_texture(spyglass);
+        }
+        if let Some(nausea) = &self.assets.nausea {
+            renderer.set_nausea_texture(nausea);
+        }
+        self.camera_overlays = Default::default();
+        renderer.set_camera_overlay_texture(None);
         self.entities.set_flames(self.assets.fire.is_some());
         if let Some(font) = &self.assets.label_font {
             if renderer.set_label_font(font) {
@@ -2116,7 +2361,13 @@ impl Game {
         if self.freecam {
             self.camera.rotate(dx as f32, dy as f32);
         } else {
-            let (yaw, pitch) = self.controls.look(dx, dy);
+            // Through a spyglass the mouse turns an eighth as fast (Minecraft Wiki).
+            let slow = if self.perspective.is_first() && self.local.scoping() {
+                0.125
+            } else {
+                1.0
+            };
+            let (yaw, pitch) = self.controls.look(dx * slow, dy * slow);
             self.local.turn(yaw, pitch);
         }
     }
@@ -2447,12 +2698,26 @@ impl Game {
             .as_ref()
             .map_or(0, |open| open.id);
         self.send(&CloseContainer { container_id }, "a container close");
+        self.experience_screen_closing(container_id);
         self.world
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
         self.recipe_book.screen_closed();
         self.inventory_open = false;
+    }
+
+    /// Closing an anvil or an enchanting table brings the experience bar back for a moment.
+    fn experience_screen_closing(&mut self, container_id: i32) {
+        if let Some(open) = &self.world.inventory.open_container
+            && (container_id == 0 || open.id == container_id)
+            && matches!(
+                MenuKind::from_id(open.kind),
+                Some(MenuKind::Anvil | MenuKind::Enchantment)
+            )
+        {
+            self.hud.locator.experience_screen_closed();
+        }
     }
 
     fn container_player(&self) -> PlayerView {
@@ -2790,6 +3055,9 @@ impl Game {
             let in_air = self.in_loaded_air(sync.position);
             self.loading.placed(in_air);
         }
+        if let PlayEvent::Experience(experience) = &event {
+            self.hud.locator.experience(experience.progress);
+        }
         let slept = self.local.sleeping();
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
         // The score may arrive after the death it belongs to.
@@ -2813,6 +3081,7 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                self.hud.locator.clear();
                 self.world.inventory.new_player();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
@@ -2923,6 +3192,7 @@ impl Game {
                 self.restyle();
             }
             PlayEvent::Reconfigured => {
+                self.hud.locator.clear();
                 self.mod_hud.leave_server();
                 self.restyle();
             }
@@ -2933,6 +3203,7 @@ impl Game {
             PlayEvent::Respawn(respawn) => {
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
+                self.hud.locator.respawned();
                 self.dimension_name = respawn.spawn.dimension.clone();
                 log::info!(
                     "respawn: dimension {} type {} game mode {} kept {:#04x} flat {}",
@@ -3052,6 +3323,7 @@ impl Game {
             }
             PlayEvent::CloseContainer(container) => {
                 self.death.window_closed(container.container_id);
+                self.experience_screen_closing(container.container_id);
                 if self.world.inventory.close_container(&container) && self.inventory_open {
                     self.containers.close();
                     self.inventory_open = false;
@@ -3141,6 +3413,7 @@ impl Game {
                 self.world.players.apply_update(&p)
             }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
+            PlayEvent::TrackedWaypoint(p) => self.hud.locator.apply(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
             PlayEvent::Score(p) => {
@@ -3472,7 +3745,12 @@ impl Game {
             ID_DRIPSTONE_WATER
         };
         self.ready_effects();
-        let pos = [f64::from(x) + 0.5, f64::from(y) + 0.25, f64::from(z) + 0.5];
+        let offset = mako_world_v774::position::block_offset("pointed_dripstone", x, z);
+        let pos = [
+            f64::from(x) + 0.5 + offset[0],
+            f64::from(y) + 0.25,
+            f64::from(z) + 0.5 + offset[2],
+        ];
         self.effects.spawn_id(id, pos, [0.0; 3]);
     }
 
@@ -4426,13 +4704,16 @@ impl Game {
         self.debug.frames.advance(dt);
         self.hand.advance(dt);
         let first_person = self.perspective.is_first();
+        self.local.set_first_person(first_person);
+        let scoping = self.in_world_view() && first_person && self.local.scoping();
         let third_person = !first_person && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
             && !self.hud_hidden
             && first_person
             && !zoom_hides_hand
-            && self.local.has_hand();
+            && self.local.has_hand()
+            && !scoping;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
         let vignette_shown = self.in_world_view() && !self.hud_hidden;
         let eyes_in_water = self.in_world_view() && self.view_in_water;
@@ -4610,7 +4891,22 @@ impl Game {
             } else {
                 self.options.modern.get(Setting::DamageTilt)
             };
-            gfx.renderer.set_view_warp(self.hurt_view.eye(tilt));
+            // Distortion Effects scales the view distortion by its square; what it takes off
+            // nausea shows as a green picture instead, while no portal overlay is up.
+            let scale = self.options.modern.get(Setting::ScreenEffectScale);
+            let portal = self.local.portal_intensity();
+            let nausea = self.local.nausea_intensity();
+            let distorted = view_distortion(
+                portal.max(nausea) * scale * scale,
+                self.local.distortion_angle(),
+            );
+            gfx.renderer
+                .set_view_warp(self.hurt_view.eye(tilt) * distorted);
+            let glow = if portal > 0.0 {
+                0.0
+            } else {
+                nausea * (1.0 - scale)
+            };
             let glint = GlintClock::new(
                 f64::from(self.glint_seconds),
                 self.options.modern.get(Setting::GlintSpeed),
@@ -4634,7 +4930,39 @@ impl Game {
             #[cfg(not(feature = "dev"))]
             let faded = dt;
             self.vignette = vignette_next(self.vignette, eye_light, faded);
+            let worn = self.local.camera_overlays(&self.world);
+            if worn
+                .iter()
+                .zip(&self.camera_overlays)
+                .any(|(now, drawn)| *now != drawn.as_deref())
+            {
+                let jar = &mut self.assets.jar;
+                let images: Vec<_> = worn
+                    .iter()
+                    .flatten()
+                    .filter_map(|id| overlay_image(jar, id))
+                    .collect();
+                let image = stack_overlays(images);
+                gfx.renderer
+                    .set_camera_overlay_texture(image.as_ref().map(|(image, blur)| (image, *blur)));
+                self.camera_overlays = worn.map(|id| id.map(Into::into));
+            }
+            let worn_overlay = self.camera_overlays.iter().any(Option::is_some);
+            let time = self.local.screen_time();
+            let passed = (time - std::mem::replace(&mut self.spyglass_time, time)).max(0.0);
+            self.spyglass_size = if scoping {
+                spyglass_opening(self.spyglass_size, passed)
+            } else {
+                SPYGLASS_OPENING
+            };
             gfx.renderer.set_screen_overlay(OverlayView {
+                pumpkin: vignette_shown && first_person && worn_overlay,
+                portal: (vignette_shown && portal > 0.0).then(|| PortalView {
+                    frame: u64::from(self.local.screen_ticks()),
+                    alpha: portal_alpha(portal),
+                }),
+                nausea: (vignette_shown && glow > 0.0).then_some(glow),
+                spyglass: (scoping && !self.hud_hidden).then_some(self.spyglass_size),
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
                     drop: 0.0,
@@ -4653,10 +4981,10 @@ impl Game {
                     .as_ref()
                     .and_then(|session| parse_uuid(&session.uuid))
                     .unwrap_or(own_default_uuid);
-                let [x, y, z] = self.local.eye().to_array().map(|v| v.floor() as i32);
-                let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
-                    f32::from(sky.max(self.world.block_light(x, y, z).unwrap_or(0))) / 15.0
-                });
+                // The same lightmap as the entities', so the hand is dim at night.
+                let (brightness, tint) =
+                    self.entities
+                        .light_at(&self.world, self.local.eye().as_vec3(), 0.0);
                 let frame = self.local.hand_frame();
                 let off = self.local.off_hand_frame();
                 let name = |slot: &Slot| {
@@ -4690,6 +5018,7 @@ impl Game {
                         self.local.game_mode() == 3,
                     ),
                     brightness,
+                    tint,
                     yaw: self.local.yaw(),
                     pitch: self.local.pitch(),
                     bobbing,
@@ -4885,6 +5214,14 @@ impl Game {
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
             });
+            // Clouds move with the world's age, which a shot takes from the real client's run.
+            gfx.renderer
+                .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
+            #[cfg(feature = "dev")]
+            if self.shots.is_some() {
+                gfx.renderer
+                    .set_cloud_layer(Some(crate::v774_shots::harness_cloud_layer()));
+            }
             for frame_map in self.entities.drain_frame_maps() {
                 self.map_draw.draw(
                     &self.maps,
@@ -5063,6 +5400,15 @@ impl Game {
                     .local
                     .crosshair_shown(&self.world, &self.assets.registry, &collider);
             input.mount_health = self.local.mount_health(&self.world);
+            follow_waypoints(&mut self.hud.locator, &self.world, &self.entities.motions);
+            let eye = self.view_cam.eye();
+            input.view = LocatorView {
+                eye: eye.to_array(),
+                feet: self.local.feet(),
+                yaw: 180.0 - self.view_cam.yaw.to_degrees(),
+                pitch: -self.view_cam.pitch.to_degrees(),
+                fov_y: self.camera.fov_y,
+            };
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
             }
@@ -5517,7 +5863,21 @@ impl Game {
                 );
                 crate::v774_options::set_button_sprites(button_sprites);
                 crate::v774_options::begin_buttons();
-                worlds.draw(ui, cursor, self.chat.lang(), &self.assets.containers);
+                // At the title the panorama turns behind the screen; over a world it is blurred.
+                let in_world = self.local.is_positioned();
+                let panorama =
+                    (!in_world && self.assets.panorama.is_some()).then(|| worlds.seconds());
+                worlds.draw(
+                    ui,
+                    cursor,
+                    self.chat.lang(),
+                    &self.assets.containers,
+                    in_world || panorama.is_some(),
+                );
+                gfx.renderer.set_plain_panorama(panorama);
+                gfx.renderer.set_background_blur(in_world);
+                gfx.renderer
+                    .set_background_look(mako_render::BlurLook::MENU);
                 if self.screenshot_pending {
                     gfx.renderer.request_screenshot();
                 }
@@ -5814,6 +6174,50 @@ impl Game {
                     );
                     if !lines.is_empty() {
                         crate::v774_chat::draw_tooltip(ui, &lines, logical);
+                    }
+                }
+                let book_screen_kind = if let Some(screen) = smelting {
+                    Some(screen)
+                } else if book_screen {
+                    Some(if table_open(&self.world.inventory) {
+                        Screen::Table
+                    } else {
+                        Screen::Inventory
+                    })
+                } else {
+                    None
+                };
+                if stack.is_none()
+                    && carried.is_empty()
+                    && let Some(screen) = book_screen_kind
+                    && let Some(((item_id, count), many)) =
+                        self.recipe_book.hovered_item(logical, ui.size(), screen)
+                {
+                    let shown = Slot {
+                        count,
+                        item_id,
+                        added: Vec::new(),
+                        removed: Vec::new(),
+                    };
+                    let mut lines = crate::v774_tooltip::lines(
+                        &shown,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                    );
+                    if many && let Some(more) = self.chat.lang().get("gui.recipebook.moreRecipes") {
+                        lines.push(crate::v774_tooltip::TooltipLine {
+                            text: more.clone(),
+                            color: 0xffffff,
+                            italic: false,
+                        });
+                    }
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip(
+                            ui,
+                            &crate::v774_tooltip::spans(lines),
+                            logical,
+                        );
                     }
                 }
                 if let Some(stack) = stack {
@@ -6214,6 +6618,7 @@ impl Game {
             ),
             left_handed,
             skin_parts,
+            using: local.use_hand(),
             equipment: [
                 held_stack(inventory, local),
                 inventory.offhand_item(),
@@ -7146,6 +7551,7 @@ impl Game {
         }
         self.shot_jump_rest = frame.jump_cooldown > 0;
         self.shot_game_time = frame.game_time;
+        self.shot_world_time = frame.real_time;
         // The real client's texture animations count world ticks, so a shot that carries the
         // real world time plays the fire frames of that tick.
         if let Some(time) = frame.real_time {
@@ -7176,6 +7582,9 @@ impl Game {
         }
         for event in frame.events {
             self.apply(event);
+        }
+        if frame.f1 {
+            self.hud_hidden = !self.hud_hidden;
         }
         for _ in 0..frame.f5 {
             self.perspective = self.perspective.next();
@@ -7341,6 +7750,15 @@ impl Game {
             self.inventory_release(MouseButton::Left);
             let (width, height) = crate::v774_shots::window();
             self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
+        }
+        if let Some((x, y)) = frame.panel_hover
+            && self.inventory_open
+        {
+            let scale = f32::from(crate::v774_shots::GUI_SCALE);
+            let (size, _) = self.gui_geometry();
+            let layout = self.recipe_book.layout(size.0);
+            let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
+            self.cursor = ((left + x) * scale, (top + y) * scale);
         }
         for (x, y, right) in frame.container_clicks {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
@@ -7627,6 +8045,7 @@ impl Game {
                 renderer.set_face_cracks(&[]);
                 renderer.set_outline_boxes(&[]);
                 renderer.set_cloud_weather(0.0, 0.0);
+                renderer.set_cloud_layer(None);
                 renderer.set_weather(WeatherView::default());
                 renderer.set_sky_state(SkyState::default());
                 (window, renderer)
@@ -9362,5 +9781,28 @@ mod block_entity_sprite_tests {
         assert!(shape_of("player_head", &[]).unwrap().quads.is_empty());
         let skull = skull_of("player_head").unwrap();
         assert_eq!(player_head_quads(skull, &[]).len(), 12);
+    }
+}
+
+#[cfg(test)]
+mod celestial_tests {
+    use super::*;
+
+    #[test]
+    fn the_moon_phases_fill_four_columns_of_two_rows() {
+        let phases: Vec<_> = (0..8u8)
+            .map(|n| mako_assets::Image {
+                width: 2,
+                height: 2,
+                rgba: vec![n; 16],
+            })
+            .collect();
+        let sheet = phase_sheet(&phases);
+        assert_eq!((sheet.width, sheet.height), (8, 4));
+        let at = |x: usize, y: usize| sheet.rgba[(y * 8 + x) * 4];
+        for n in 0..8 {
+            let (x, y) = (n % 4 * 2, n / 4 * 2);
+            assert_eq!([at(x, y), at(x + 1, y + 1)], [n as u8; 2]);
+        }
     }
 }

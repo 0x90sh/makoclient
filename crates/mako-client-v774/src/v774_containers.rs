@@ -432,9 +432,11 @@ pub enum Sprite {
     WorldJoinHighlighted,
     EffectBox,
     EffectBoxAmbient,
+    WidgetTab,
+    WidgetTabSelected,
 }
 
-const SPRITES: [(&str, u32, u32); 203] = [
+const SPRITES: [(&str, u32, u32); 205] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -674,6 +676,8 @@ const SPRITES: [(&str, u32, u32); 203] = [
     ("world_list/join_highlighted", 32, 32),
     ("container/inventory/effect_background", 32, 32),
     ("container/inventory/effect_background_ambient", 32, 32),
+    ("widget/tab", 130, 24),
+    ("widget/tab_selected", 130, 24),
 ];
 
 const TEXTURES: &str = "assets/minecraft/textures/";
