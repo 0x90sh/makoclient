@@ -40,6 +40,8 @@ pub enum BlockKind {
     /// A snow layer with this many layers (1 to 8); it is `layers - 1` eighths tall.
     SnowLayer(u8),
     Stairs(StairShape),
+    /// A bed: nine pixels tall, and it bounces whoever lands on it.
+    Bed,
     Passable,
 }
 
@@ -255,6 +257,8 @@ impl BlockKind {
     }
 }
 
+const BED_HEIGHT: f64 = 9.0 / 16.0;
+
 impl BlockPhysics {
     pub const AIR: Self = Self {
         kind: BlockKind::Air,
@@ -458,6 +462,10 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::Climbable,
             ..BlockPhysics::AIR
         },
+        _ if short.ends_with("_bed") => BlockPhysics {
+            kind: BlockKind::Bed,
+            ..BlockPhysics::SOLID
+        },
         _ if short.ends_with("_slab") => {
             let slab_type = registry
                 .state(state)
@@ -624,6 +632,7 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
             bz + 0.9375,
         )),
         BlockKind::SlabBottom => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.5, bz + 1.0)),
+        BlockKind::Bed => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + BED_HEIGHT, bz + 1.0)),
         BlockKind::SlabTop => out.push(Aabb::new(bx, by + 0.5, bz, bx + 1.0, by + 1.0, bz + 1.0)),
         BlockKind::Stairs(shape) => push_stair_boxes(shape, bx, by, bz, out),
         BlockKind::Wall => out.push(Aabb::new(

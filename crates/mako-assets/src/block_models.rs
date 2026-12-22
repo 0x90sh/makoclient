@@ -47,7 +47,7 @@ impl Dir {
         })
     }
 
-    const fn normal(self) -> [f32; 3] {
+    pub(crate) const fn normal(self) -> [f32; 3] {
         match self {
             Dir::Up => [0.0, 1.0, 0.0],
             Dir::Down => [0.0, -1.0, 0.0],

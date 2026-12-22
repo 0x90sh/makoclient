@@ -49,10 +49,11 @@ const HALF_W: f32 = 150.0;
 const WIDE_W: f32 = 310.0;
 const DONE_W: f32 = 200.0;
 const KNOB_W: f32 = 8.0;
-const SCROLL_STEP: f32 = ROW / 2.0;
 
 /// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
 const LIST_SHADE: f32 = 112.0 / 255.0;
+/// The Statistics list is shaded less (real frame: 0.73 of the sky above the tab bar).
+const STATS_SHADE: f32 = 64.0 / 255.0;
 const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
 const SEPARATOR_DARK: f32 = 191.0 / 255.0;
 
@@ -1135,6 +1136,19 @@ enum BindRow {
     },
 }
 
+/// The Debug category's own order (real frames `keybinds_rows`): the overlay and its modifier
+/// first, the charts last, the rest by name.
+fn debug_place(which: BindRef) -> u8 {
+    match which {
+        BindRef::Modern(ModernBind::DebugOverlay) => 0,
+        BindRef::Modern(ModernBind::DebugModifier) => 1,
+        BindRef::Modern(ModernBind::DebugProfilingChart) => 3,
+        BindRef::Modern(ModernBind::DebugFpsCharts) => 4,
+        BindRef::Modern(ModernBind::DebugNetworkCharts) => 5,
+        _ => 2,
+    }
+}
+
 /// Every 1.21.11 bind: category order of the Key Binds screen, names sorted
 /// within a category by their translated text.
 fn bind_rows(lang: &Lang) -> Vec<BindRow> {
@@ -1169,7 +1183,16 @@ fn bind_rows(lang: &Lang) -> Vec<BindRow> {
         ));
     }
     let order = |c: BindCategory| BindCategory::ALL.iter().position(|x| *x == c);
-    entries.sort_by(|x, y| order(x.0).cmp(&order(y.0)).then_with(|| x.1.cmp(&y.1)));
+    let place = |row: &BindRow| match row {
+        BindRow::Bind { which, .. } => debug_place(*which),
+        BindRow::Header(_) => 0,
+    };
+    entries.sort_by(|x, y| {
+        order(x.0)
+            .cmp(&order(y.0))
+            .then_with(|| place(&x.2).cmp(&place(&y.2)))
+            .then_with(|| x.1.cmp(&y.1))
+    });
     let mut rows = Vec::with_capacity(entries.len() + BindCategory::ALL.len());
     let mut last = None;
     for (category, _, row) in entries {
@@ -1187,16 +1210,20 @@ fn bind_conflicts(which: BindRef, options: &GameOptions) -> bool {
     if bind == Bind::None || which.category() == BindCategory::Debug {
         return false;
     }
+    // Spectator binds work only while spectating: the real client does not mark the middle button
+    // shared by Pick Block and Select On Hotbar (real frames `keybinds_rows`).
+    let spectator = which.category() == BindCategory::Spectator;
+    let clashes = |other: BindCategory| {
+        other != BindCategory::Debug && (other == BindCategory::Spectator) == spectator
+    };
     let shared = Action::ALL.iter().any(|a| {
         BindRef::Shared(*a) != which
-            && v774_settings::shared_category(*a).is_some()
+            && v774_settings::shared_category(*a).is_some_and(clashes)
             && options.keys.get(*a) == bind
     });
     shared
         || ModernBind::ALL.iter().any(|b| {
-            BindRef::Modern(*b) != which
-                && b.category() != BindCategory::Debug
-                && options.modern.bind(*b) == bind
+            BindRef::Modern(*b) != which && clashes(b.category()) && options.modern.bind(*b) == bind
         })
 }
 
@@ -1328,6 +1355,12 @@ pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
         rgba(0xffffff, SEPARATOR_LIGHT),
         0.0,
     );
+}
+
+/// The shade behind the Statistics list, without separators.
+pub fn draw_list_shade(ui: &mut Ui, top: f32, bottom: f32) {
+    let w = ui.size().0;
+    ui.rect(0.0, top, w, bottom - top, rgba(0, STATS_SHADE), 0.0);
 }
 
 /// The list pages' top and bottom for a window `height` high.
@@ -1495,7 +1528,8 @@ impl OptionsScreen {
 
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
         let max = self.max_scroll(size.1);
-        self.scroll = (self.scroll - notches as f32 * SCROLL_STEP).clamp(0.0, max);
+        // A wheel notch moves a list half a row.
+        self.scroll = (self.scroll - notches as f32 * self.row_height() / 2.0).clamp(0.0, max);
     }
 
     fn footer(&self, (w, h): (f32, f32)) -> [Option<(Hit, Rect)>; 2] {
@@ -1920,8 +1954,8 @@ impl OptionsScreen {
                     let label = self.texts.out.as_str();
                     match opt.slider(options) {
                         Some(t) => {
-                            let active = hover || self.dragging == Some(opt);
-                            if !draw_slider_widget(ui, rect, t, active) {
+                            let held = self.dragging == Some(opt);
+                            if !draw_slider_widget(ui, rect, t, hover || held, held) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
                                     rect.x + t * (rect.w - KNOB_W),
@@ -1929,9 +1963,9 @@ impl OptionsScreen {
                                     KNOB_W,
                                     rect.h,
                                 );
-                                draw_frame(ui, knob, active, true);
+                                draw_frame(ui, knob, hover || held, true);
                             }
-                            draw_label(ui, rect, label, active, true, TEXT);
+                            draw_label(ui, rect, label, hover || held, true, TEXT);
                         }
                         None => draw_button(ui, rect, label, true, hover, TEXT),
                     }
@@ -2074,6 +2108,9 @@ pub struct ButtonSprites {
     pub handle: [[f32; 4]; 2],
     /// `dialog/warning_button`, `warning_button_highlighted`.
     pub warning: Option<[[f32; 4]; 2]>,
+    /// `widget/checkbox`, `checkbox_highlighted`, `checkbox_selected`,
+    /// `checkbox_selected_highlighted`.
+    pub checkbox: Option<[[f32; 4]; 4]>,
     /// The Statistics screen's `statistics/header`, `block_mined`, `item_broken`, `item_crafted`,
     /// `item_used`, `item_picked_up`, `item_dropped` and the item frame `container/slot`.
     pub stats: Option<[[f32; 4]; 8]>,
@@ -2089,6 +2126,14 @@ pub fn stat_sprites() -> Option<[[f32; 4]; 8]> {
 /// Tells the menu drawing where the real widget sprites are.
 pub fn set_button_sprites(sprites: Option<ButtonSprites>) {
     BUTTON_SPRITES.with(|cell| cell.set(sprites));
+}
+
+/// The 17 square check box of the jar, when the sprites are known.
+pub fn checkbox_sprite(checked: bool, hover: bool) -> Option<[f32; 4]> {
+    BUTTON_SPRITES
+        .with(std::cell::Cell::get)
+        .and_then(|sprites| sprites.checkbox)
+        .map(|four| four[usize::from(checked) * 2 + usize::from(hover)])
 }
 
 /// The 20 square yellow warning button of the jar (`dialog/warning_button`), when the sprites are known.
@@ -2110,13 +2155,15 @@ fn button_sprites(rect: Rect) -> Option<[[f32; 4]; 3]> {
 }
 
 /// A slider of the real client: the dark track and the 8 wide handle at `t` (0 to 1).
-fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, active: bool) -> bool {
+/// The pointer over a slider lights only its handle; the track lights while it is held (real
+/// frame `slider_hover`).
+fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) -> bool {
     let Some(sprites) = sprites_for(rect) else {
         return false;
     };
-    let which = usize::from(active);
-    crate::v774_containers::draw_button(ui, sprites.slider[which], rect.x, rect.y, rect.w);
-    let [u, v, _, _] = sprites.handle[which];
+    let track = sprites.slider[usize::from(held)];
+    crate::v774_containers::draw_button(ui, track, rect.x, rect.y, rect.w);
+    let [u, v, _, _] = sprites.handle[usize::from(lit)];
     ui.sprite(
         rect.x + (t * (rect.w - KNOB_W)).floor(),
         rect.y,
@@ -2126,6 +2173,16 @@ fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, active: bool) -> bool {
         rgb(WHITE),
     );
     true
+}
+
+/// A slider with its label, for screens outside the options.
+pub(crate) fn draw_slider(ui: &mut Ui, rect: Rect, t: f32, lit: bool, label: &str) {
+    if !draw_slider_widget(ui, rect, t, lit, false) {
+        draw_frame(ui, rect, false, true);
+        let knob = Rect::new(rect.x + t * (rect.w - KNOB_W), rect.y, KNOB_W, rect.h);
+        draw_frame(ui, knob, lit, true);
+    }
+    draw_label(ui, rect, label, lit, true, WHITE);
 }
 
 pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
@@ -2529,6 +2586,16 @@ mod tests {
         screen.release();
         screen.drag((rect.x + rect.w, y), SIZE, &mut options);
         assert_eq!(options.render_distance, 2, "no drag after release");
+    }
+
+    #[test]
+    fn the_default_binds_conflict_nowhere() {
+        let options = GameOptions::default();
+        for row in bind_rows(&Lang::new()) {
+            if let BindRow::Bind { which, key, .. } = row {
+                assert!(!bind_conflicts(which, &options), "{key}");
+            }
+        }
     }
 
     #[test]

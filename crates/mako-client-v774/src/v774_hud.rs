@@ -80,8 +80,8 @@ const INV_RESULT_X: f32 = 153.0;
 const INV_RESULT_Y: f32 = 27.0;
 const INV_ARROW_X: f32 = 135.0;
 const INV_ARROW_Y: f32 = 28.0;
-const INV_MAIN_Y: f32 = 84.0;
-const INV_HOTBAR_Y: f32 = 142.0;
+const INV_MAIN_Y: f32 = 83.0;
+const INV_HOTBAR_Y: f32 = 141.0;
 const COUNT_SIZE: f32 = 10.0;
 const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
@@ -484,6 +484,8 @@ pub struct Backdrop<'a> {
     pub layout: f32,
     pub textures: Option<&'a ContainerTextures>,
     pub language: Option<&'a HashMap<String, String>>,
+    /// The title the server gave the open crafting table.
+    pub title: Option<&'a str>,
 }
 
 impl Backdrop<'_> {
@@ -492,6 +494,7 @@ impl Backdrop<'_> {
             layout,
             textures: None,
             language: None,
+            title: None,
         }
     }
 
@@ -504,7 +507,13 @@ impl Backdrop<'_> {
             return false;
         }
         let empty = HashMap::new();
-        ContainerTextures::draw_crafting_labels(ui, table, origin, self.language.unwrap_or(&empty));
+        ContainerTextures::draw_crafting_labels(
+            ui,
+            table,
+            origin,
+            self.language.unwrap_or(&empty),
+            self.title,
+        );
         true
     }
 
@@ -536,7 +545,6 @@ pub fn draw_inventory(
     mouse: (f32, f32),
     backdrop: Backdrop,
 ) {
-    crate::v774_containers::draw_dim(ui);
     let height = ui.size().1;
     let width = backdrop.layout;
     let origin = inventory_origin(width, height);
@@ -595,6 +603,20 @@ const HOTBAR: Sprite = Sprite::new(
     0,
     182,
     22,
+);
+const HOTBAR_OFFHAND_LEFT: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png",
+    310,
+    0,
+    29,
+    24,
+);
+const HOTBAR_OFFHAND_RIGHT: Sprite = Sprite::new(
+    "assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_right.png",
+    340,
+    0,
+    29,
+    24,
 );
 const HOTBAR_SELECTION: Sprite = Sprite::new(
     "assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png",
@@ -901,6 +923,8 @@ const JUMP_BAR_COOLDOWN: Sprite = Sprite::new(
 const SPRITES: &[Sprite] = &[
     HOTBAR,
     HOTBAR_SELECTION,
+    HOTBAR_OFFHAND_LEFT,
+    HOTBAR_OFFHAND_RIGHT,
     CROSSHAIR,
     CROSSHAIR_ATTACK_FULL,
     CROSSHAIR_ATTACK_BACKGROUND,
@@ -1429,8 +1453,11 @@ pub struct HudInput {
     pub hardcore: bool,
     pub selected_slot: i16,
     pub grabbed: bool,
+    pub crosshair: bool,
     pub freecam: bool,
     pub hotbar: [SlotIcon; 9],
+    /// The off hand's stack: it gets a slot beside the hotbar, on the side away from the main hand.
+    pub off_hand: SlotIcon,
     pub attack_strength: f32,
     /// The charge is full and the crosshair is on a living entity.
     pub attack_ready: bool,
@@ -1503,8 +1530,10 @@ impl HudInput {
             hardcore: player.hardcore(),
             selected_slot: player.selected_slot(),
             grabbed,
+            crosshair: true,
             freecam,
             hotbar: [SlotIcon::EMPTY; 9],
+            off_hand: SlotIcon::EMPTY,
             attack_strength: player.attack_strength(),
             attack_ready: false,
             attack_indicator: AttackIndicator::default(),
@@ -1617,19 +1646,30 @@ impl Hud {
             return;
         }
         let (width, height) = ui.size();
-        if input.grabbed {
+        // The real client draws it whether or not the mouse is held, under open screens too.
+        if input.crosshair {
             let (x, y) = crosshair_pos(width, height);
+            // The real crosshair and the indicator under it invert what is behind them; a
+            // theme's own crosshair colour is drawn as it is.
+            let themed = self.colors.crosshair;
+            if themed.is_none() {
+                ui.begin_invert();
+            }
             ui.sprite(
                 x,
                 y,
                 CROSSHAIR_SIZE,
                 CROSSHAIR_SIZE,
                 CROSSHAIR.src(),
-                rgb(self.colors.crosshair.unwrap_or(WHITE)),
+                rgb(themed.unwrap_or(WHITE)),
             );
+            if themed.is_some() {
+                ui.begin_invert();
+            }
             if input.attack_indicator == AttackIndicator::Crosshair {
                 crosshair_attack_indicator(ui, width, height, input);
             }
+            ui.end_invert();
         }
         if !hotbar_visible(input.game_mode) {
             return;
@@ -1713,6 +1753,15 @@ impl Hud {
         ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
         for (index, icon) in input.hotbar.iter().enumerate() {
             draw_stack(ui, x + 3.0 + index as f32 * SLOT_STEP, y + 3.0, *icon);
+        }
+        if !input.off_hand.is_empty() {
+            let (sprite, box_x, item_x) = if input.left_handed {
+                (HOTBAR_OFFHAND_RIGHT, HOTBAR_WIDTH, HOTBAR_WIDTH + 10.0)
+            } else {
+                (HOTBAR_OFFHAND_LEFT, -29.0, -26.0)
+            };
+            ui.sprite(x + box_x, y - 1.0, 29.0, 24.0, sprite.src(), tint);
+            draw_stack(ui, x + item_x, y + 3.0, input.off_hand);
         }
         if input.attack_indicator == AttackIndicator::Hotbar {
             hotbar_attack_indicator(ui, width, height, input);
@@ -2007,8 +2056,10 @@ mod tests {
             hardcore: false,
             selected_slot: 0,
             grabbed: true,
+            crosshair: true,
             freecam: false,
             hotbar: [SlotIcon::EMPTY; 9],
+            off_hand: SlotIcon::EMPTY,
             attack_strength: 1.0,
             attack_ready: false,
             attack_indicator: AttackIndicator::Crosshair,
@@ -2102,6 +2153,22 @@ mod tests {
         assert_eq!(quads(&off, 427, 240, 1.0), full);
         assert_eq!(AttackIndicator::from_option(2), AttackIndicator::Hotbar);
         assert_eq!(AttackIndicator::from_option(0), AttackIndicator::Off);
+    }
+
+    #[test]
+    fn an_off_hand_stack_adds_its_slot_and_icon() {
+        let mut held = HudInput {
+            off_hand: SlotIcon {
+                slot: Some(0),
+                count: 1,
+                ..SlotIcon::EMPTY
+            },
+            ..input()
+        };
+        let empty = quads(&input(), 427, 240, 1.0);
+        assert_eq!(quads(&held, 427, 240, 1.0), empty + 2);
+        held.left_handed = true;
+        assert_eq!(quads(&held, 427, 240, 1.0), empty + 2);
     }
 
     #[test]
@@ -2212,7 +2279,27 @@ mod tests {
         );
         let mut ungrabbed = input();
         ungrabbed.grabbed = false;
-        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count - 1);
+        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count);
+        let mut third_person = input();
+        third_person.crosshair = false;
+        assert_eq!(quads(&third_person, 1280, 720, 3.0), count - 1);
+    }
+
+    #[test]
+    fn the_vanilla_crosshair_is_inverted_and_a_themed_one_is_not() {
+        let inverted = |colour: Option<u32>| {
+            let mut hud = Hud::default();
+            hud.set_colors(mako_mods::HudColors {
+                crosshair: colour,
+                ..Default::default()
+            });
+            let mut ui = Ui::new();
+            ui.begin(1280, 720, 3.0);
+            hud.draw(&mut ui, &input());
+            ui.inverted()
+        };
+        assert_eq!(inverted(None), 0..6);
+        assert!(inverted(Some(0xff0000)).is_empty());
     }
 
     #[test]
@@ -2777,11 +2864,11 @@ mod tests {
     fn inventory_slot_rectangles_match_the_vanilla_layout() {
         let origin = inventory_origin(427.0, 240.0);
         assert_eq!(origin, (125.0, 37.0));
-        assert_eq!(inventory_slot_rect(origin, 9), Some((132.0, 121.0)));
-        assert_eq!(inventory_slot_rect(origin, 17), Some((276.0, 121.0)));
-        assert_eq!(inventory_slot_rect(origin, 35), Some((276.0, 157.0)));
-        assert_eq!(inventory_slot_rect(origin, 36), Some((132.0, 179.0)));
-        assert_eq!(inventory_slot_rect(origin, 44), Some((276.0, 179.0)));
+        assert_eq!(inventory_slot_rect(origin, 9), Some((132.0, 120.0)));
+        assert_eq!(inventory_slot_rect(origin, 17), Some((276.0, 120.0)));
+        assert_eq!(inventory_slot_rect(origin, 35), Some((276.0, 156.0)));
+        assert_eq!(inventory_slot_rect(origin, 36), Some((132.0, 178.0)));
+        assert_eq!(inventory_slot_rect(origin, 44), Some((276.0, 178.0)));
         assert_eq!(inventory_slot_rect(origin, 0), Some((278.0, 64.0)));
         assert_eq!(inventory_slot_rect(origin, 1), Some((222.0, 54.0)));
         assert_eq!(inventory_slot_rect(origin, 2), Some((240.0, 54.0)));
@@ -2896,7 +2983,7 @@ mod tests {
         let quads = ui.vertex_count() / 4;
         let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST + 5) * 2;
         let arrow = 4;
-        let panel = 2 + 1; // plus the dimmed world
+        let panel = 2;
         let hover = 1;
         let counted = 1 + 4;
         let single = 1;

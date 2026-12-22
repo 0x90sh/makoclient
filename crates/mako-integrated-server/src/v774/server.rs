@@ -14,17 +14,22 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
+mod farm;
+
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
+use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
 use super::save::{ItemPatch, PlayerDataV774, SaveTarget, SavedItemV774, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
-use super::session::{Output, Phase, ServerConfig, Session};
+use super::session::{Output, Phase, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
 use super::vitals::fall_reset_states;
+use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
+use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, now_ms};
 
 const TICK: Duration = Duration::from_millis(50);
@@ -168,6 +173,9 @@ impl LocalServer {
         config.blocks = target.blocks.clone();
         let mut world = match target.meta.world_type {
             WorldTypeV774::Flat => ServerWorld::flat(config.dimension, blocks),
+            WorldTypeV774::Generated if target.meta.generator >= GENERATOR_VERSION => {
+                ServerWorld::generated_current(config.dimension, &target.blocks, target.meta.seed)
+            }
             WorldTypeV774::Generated => ServerWorld::generated(
                 config.dimension,
                 TerrainBlocks::from_registry(&target.blocks),
@@ -278,6 +286,8 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
     data.dead = vitals.dead;
     if game_mode == GameMode::Survival {
         data.vitals = Some(vitals.to_saved());
+        data.score = session.score();
+        data.bed = session.bed_spawn();
     }
     let position = session.position();
     data.position = Some(PlayerState {
@@ -327,6 +337,7 @@ struct State {
     items: ItemEntities,
     mobs: Mobs,
     physics: mako_physics_v774::BlockPhysicsTable,
+    weather: Weather,
 }
 
 impl State {
@@ -342,6 +353,29 @@ impl State {
             for payload in payloads {
                 let _ = peer.tx.send(payload.clone());
             }
+        }
+    }
+
+    /// A player used a bed: the time, the weather and the monsters around it decide.
+    fn use_bed(&mut self, id: u64, clicked: BlockPos, out: &mut Output) {
+        let monsters_near = self.mobs.iter().any(|mob| {
+            mob.kind.hostile()
+                && (mob.position[0] - f64::from(clicked.x) - 0.5).abs() <= 8.0
+                && (mob.position[1] - f64::from(clicked.y)).abs() <= 5.0
+                && (mob.position[2] - f64::from(clicked.z) - 0.5).abs() <= 8.0
+        });
+        let conditions = SleepConditions {
+            time_of_day: self.time_of_day,
+            raining: self.weather.raining(),
+            thundering: self.weather.thundering(),
+            monsters_near,
+        };
+        if let Some(peer) = self.peers.get_mut(&id)
+            && let Err(error) = peer
+                .session
+                .use_bed(&mut self.world, clicked, conditions, out)
+        {
+            log::warn!("cannot use a bed: {error}");
         }
     }
 
@@ -569,6 +603,7 @@ impl State {
                 entity_id: peer.session.entity_id(),
                 position: peer.session.position(),
                 targetable: peer.session.vulnerable(),
+                held: peer.session.held_ids(),
                 radius,
             })
             .collect();
@@ -658,6 +693,9 @@ impl State {
             {
                 continue;
             }
+            if reply.woken && peer.session.wake(&mut self.world, &mut reply).is_err() {
+                continue;
+            }
             for payload in reply.own {
                 let _ = peer.tx.send(payload);
             }
@@ -673,6 +711,7 @@ impl State {
                 for payload in reply.own {
                     let _ = peer.tx.send(payload);
                 }
+                self.broadcast(&reply.broadcast);
             }
         }
     }
@@ -767,7 +806,7 @@ impl State {
                 .get(&id)
                 .is_some_and(|peer| peer.session.phase() == Phase::Play)
             && let Ok(interact) = Interact::decode(payload)
-            && self.attack_mob(id, &interact)
+            && (self.attack_mob(id, &interact) || self.use_on_mob(id, &interact))
         {
             return;
         }
@@ -792,6 +831,9 @@ impl State {
                         .peers
                         .get(&id)
                         .is_some_and(|p| p.session.phase() == Phase::Play);
+                if let Some(clicked) = out.bed.take() {
+                    self.use_bed(id, clicked, &mut out);
+                }
                 if let Some(difficulty) = out.difficulty.take() {
                     self.mobs.set_difficulty(difficulty);
                     if let Ok(payload) = (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
@@ -801,6 +843,13 @@ impl State {
                     .encode()
                     {
                         self.broadcast(&[payload]);
+                    }
+                }
+                if entered {
+                    for event in self.weather.joining() {
+                        if let Ok(payload) = event.encode() {
+                            out.own.push(payload);
+                        }
                     }
                 }
                 self.broadcast(&out.broadcast);
@@ -892,7 +941,17 @@ impl State {
         if let Err(error) = target.write_containers(&containers) {
             first_error.get_or_insert(error);
         }
+        let maps = self
+            .config
+            .maps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Err(error) = maps.save(target.dir()) {
+            log::error!("cannot save the map ids: {error}");
+        }
         target.meta.time_of_day = self.time_of_day;
+        target.meta.weather = self.weather.saved;
         target.meta.difficulty = self.mobs.difficulty().index();
         if let Err(error) = target.write_meta_now(now_ms()) {
             first_error.get_or_insert(error);
@@ -943,6 +1002,13 @@ impl State {
         self.tick += 1;
         self.world_age += 1;
         self.time_of_day += 1;
+        let events: Vec<Vec<u8>> = self
+            .weather
+            .tick()
+            .iter()
+            .filter_map(|event| event.encode().ok())
+            .collect();
+        self.broadcast(&events);
         for peer in self.peers.values_mut() {
             peer.session.set_time(self.world_age, self.time_of_day);
         }
@@ -981,9 +1047,23 @@ impl State {
         let mut sends: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         let mut broadcasts = Vec::new();
         let mut drops = Vec::new();
+        let raining = self.weather.raining();
+        let mut slept = false;
         for (id, peer) in &mut self.peers {
             let mut out = Output::default();
-            if peer.session.tick(&mut out).is_err() {
+            let done = peer.session.sleep_tick();
+            slept |= done;
+            if (done || peer.session.bed_broken(&mut self.world))
+                && peer.session.wake(&mut self.world, &mut out).is_err()
+            {
+                continue;
+            }
+            if peer.session.tick(&mut out).is_err()
+                || peer
+                    .session
+                    .environment_tick(&mut self.world, raining, &mut out)
+                    .is_err()
+            {
                 continue;
             }
             if !out.own.is_empty() {
@@ -1001,6 +1081,25 @@ impl State {
         }
         self.broadcast(&broadcasts);
         self.spawn_drops(drops);
+        if slept {
+            self.time_of_day = SleepConditions {
+                time_of_day: self.time_of_day,
+                raining,
+                thundering: false,
+                monsters_near: false,
+            }
+            .morning();
+            self.weather.clear();
+            if let Ok(payload) = (play_cb::UpdateTime {
+                world_age: self.world_age,
+                time_of_day: self.time_of_day,
+                tick_day_time: true,
+            })
+            .encode()
+            {
+                self.broadcast(&[payload]);
+            }
+        }
         if self.tick.is_multiple_of(AUTOSAVE_TICKS) && self.save.is_some() {
             let result = self.save_world();
             self.record_save_result(result);
@@ -1059,6 +1158,7 @@ fn thread_main(
             &target.containers,
             &config.items,
         )));
+        config.maps = Arc::new(Mutex::new(MapStore::load(target.dir())));
     }
     let physics = mako_physics_v774::BlockPhysicsTable::new(&config.blocks);
     let mut state = State {
@@ -1073,6 +1173,7 @@ fn thread_main(
         tick: 0,
         world_age: 0,
         time_of_day: 0,
+        weather: Weather::new(Default::default(), 0),
     };
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs);
@@ -1081,6 +1182,10 @@ fn thread_main(
                 .unwrap_or_default(),
         );
     }
+    let (weather, seed) = state.save.as_ref().map_or((Default::default(), 0), |save| {
+        (save.meta.weather, save.meta.seed as u64)
+    });
+    state.weather = Weather::new(weather, seed);
     state.time_of_day = state
         .save
         .as_ref()

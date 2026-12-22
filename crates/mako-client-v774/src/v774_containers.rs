@@ -351,8 +351,14 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    ToastNowPlaying,
+    MusicNotes,
+    ToastSystem,
     CartographyMap,
     CartographyError,
+    CartographyScaled,
+    CartographyDuplicated,
+    CartographyLocked,
     LoomPattern,
     LoomPatternSelected,
     LoomPatternHighlighted,
@@ -369,6 +375,10 @@ pub enum Sprite {
     FurnaceOverlayDisabledHighlighted,
     DialogWarningButton,
     DialogWarningButtonHighlighted,
+    WidgetCheckbox,
+    WidgetCheckboxHighlighted,
+    WidgetCheckboxSelected,
+    WidgetCheckboxSelectedHighlighted,
     StatHeader,
     StatBlockMined,
     StatItemBroken,
@@ -379,7 +389,7 @@ pub enum Sprite {
     ContainerSlot,
 }
 
-const SPRITES: [(&str, u32, u32); 160] = [
+const SPRITES: [(&str, u32, u32); 170] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -550,8 +560,14 @@ const SPRITES: [(&str, u32, u32); 160] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("toast/now_playing", 160, 32),
+    ("icon/music_notes", 16, 128),
+    ("toast/system", 160, 64),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
+    ("container/cartography_table/scaled_map", 66, 66),
+    ("container/cartography_table/duplicated_map", 50, 66),
+    ("container/cartography_table/locked", 10, 14),
     ("container/loom/pattern", 14, 14),
     ("container/loom/pattern_selected", 14, 14),
     ("container/loom/pattern_highlighted", 14, 14),
@@ -568,6 +584,10 @@ const SPRITES: [(&str, u32, u32); 160] = [
     ("recipe_book/furnace_overlay_disabled_highlighted", 24, 24),
     ("dialog/warning_button", 20, 20),
     ("dialog/warning_button_highlighted", 20, 20),
+    ("widget/checkbox", 20, 20),
+    ("widget/checkbox_highlighted", 20, 20),
+    ("widget/checkbox_selected", 20, 20),
+    ("widget/checkbox_selected_highlighted", 20, 20),
     ("statistics/header", 18, 18),
     ("statistics/block_mined", 18, 18),
     ("statistics/item_broken", 18, 18),
@@ -666,6 +686,8 @@ pub struct ContainerTextures {
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
     /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
     sga_advance: [u8; 128],
+    /// The map marker sprites by decoration type, for the cartography preview.
+    pub map_markers: Vec<Option<Image>>,
 }
 
 impl ContainerTextures {
@@ -676,11 +698,22 @@ impl ContainerTextures {
             uploads: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
             sga_advance: [0; 128],
+            map_markers: Vec::new(),
         }
     }
 
     pub fn load(jar: &mut VersionJar, effects: Option<&ReportNames>) -> Self {
         let mut textures = Self::empty();
+        textures.map_markers = crate::v774_game::maps::DECORATIONS
+            .iter()
+            .map(|name| {
+                let dir = crate::v774_game::maps::DECORATION_DIR;
+                jar.read(&format!("{dir}{name}.png"))
+                    .and_then(|bytes| decode_png(&bytes))
+                    .ok()
+                    .filter(|sprite| (sprite.width, sprite.height) == (8, 8))
+            })
+            .collect();
         let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
             match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
                 Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
@@ -831,15 +864,26 @@ impl ContainerTextures {
     /// An item in a slot of the sheet backgrounds, with the vanilla hover
     /// highlight around it. `(x, y)` is the item's corner.
     pub fn draw_slot(&self, ui: &mut Ui, x: f32, y: f32, icon: SlotIcon, hovered: bool) {
+        self.highlight_back(ui, x, y, hovered);
+        draw_item(ui, x, y, icon);
+        self.highlight_front(ui, x, y, hovered);
+    }
+
+    /// The part of the hover highlight under the item at `(x, y)`.
+    pub fn highlight_back(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
         if hovered && let Some(src) = self.sprite(Sprite::HighlightBack) {
             ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE));
         }
-        draw_item(ui, x, y, icon);
-        if hovered {
-            match self.sprite(Sprite::HighlightFront) {
-                Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
-                None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
-            }
+    }
+
+    /// The part of the hover highlight over the item at `(x, y)`.
+    pub fn highlight_front(&self, ui: &mut Ui, x: f32, y: f32, hovered: bool) {
+        if !hovered {
+            return;
+        }
+        match self.sprite(Sprite::HighlightFront) {
+            Some(src) => ui.sprite(x - 4.0, y - 4.0, 24.0, 24.0, src, rgb(WHITE)),
+            None => ui.rect(x, y, CELL, CELL, rgba(WHITE, 0.5), 0.0),
         }
     }
 
@@ -849,6 +893,7 @@ impl ContainerTextures {
         table: bool,
         origin: (f32, f32),
         language: &HashMap<String, String>,
+        title: Option<&str>,
     ) {
         let text = |key: &str, fallback: &'static str| -> String {
             language
@@ -858,13 +903,28 @@ impl ContainerTextures {
         };
         let crafting = text("container.crafting", "Crafting");
         if table {
-            label(ui, origin.0 + 28.0, origin.1 + 6.0, &crafting, TEXT, false);
+            let title = title.unwrap_or(&crafting);
+            label(ui, origin.0 + 28.0, origin.1 + 6.0, title, TEXT, false);
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, &inventory, TEXT, false);
         } else {
             label(ui, origin.0 + 97.0, origin.1 + 6.0, &crafting, TEXT, false);
         }
     }
+}
+
+/// What the cartography table's preview shows, by the item under the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CartographyPreview {
+    Plain,
+    /// Paper: the map one scale larger.
+    Zoom,
+    /// An empty map: a copy.
+    Clone,
+    /// A glass pane: the locked map.
+    Lock,
+    /// A locked map with paper cannot be made larger.
+    Refused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -940,7 +1000,7 @@ fn frame_of(kind: MenuKind) -> Option<Frame> {
         MenuKind::Grindstone => frame(Background::Grindstone, LEFT),
         MenuKind::Loom => frame(Background::Loom, Title::At(8.0, 4.0)),
         MenuKind::Smithing => frame(Background::Smithing, Title::At(44.0, 15.0)),
-        MenuKind::CartographyTable => frame(Background::CartographyTable, LEFT),
+        MenuKind::CartographyTable => frame(Background::CartographyTable, Title::At(8.0, 4.0)),
         MenuKind::Stonecutter => frame(Background::Stonecutter, Title::At(8.0, 5.0)),
         MenuKind::Merchant => Frame {
             width: 276.0,
@@ -1137,9 +1197,9 @@ pub struct ContainerScreen {
     trade_count: usize,
     villager_level: i32,
     villager_xp: i32,
-    /// The cartography table's map picture is up to date in the atlas: whether the error mark
-    /// shows, `None` while the table holds no map the client has data for.
-    map_shown: Option<bool>,
+    /// The cartography table's map picture is up to date in the atlas: what the table would do
+    /// with it, `None` while it holds no map the client has data for.
+    map_shown: Option<CartographyPreview>,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1184,7 +1244,10 @@ pub fn item_label(
         .unwrap_or_else(|| path.to_string())
 }
 
-fn flat_text(tag: &mako_protocol::v774::nbt::Nbt, language: &HashMap<String, String>) -> String {
+pub fn flat_text(
+    tag: &mako_protocol::v774::nbt::Nbt,
+    language: &HashMap<String, String>,
+) -> String {
     crate::v774_chat::flatten(tag, language)
         .into_iter()
         .map(|span| span.text)
@@ -1691,7 +1754,7 @@ impl ContainerScreen {
     }
 
     /// Sets whether the cartography table shows the map picture (and the error mark).
-    pub fn set_map_shown(&mut self, shown: Option<bool>) {
+    pub fn set_map_shown(&mut self, shown: Option<CartographyPreview>) {
         self.map_shown = shown;
     }
 
@@ -2012,14 +2075,39 @@ impl ContainerScreen {
                 }
             }
             MenuKind::CartographyTable => {
-                if let Some(error) = self.map_shown {
-                    // The frame, then the 128 pixel picture at 0.45 inside it.
-                    sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
-                    if let Some(src) = textures.sheet(Background::MapPreview) {
-                        ui.sprite(left + 71.0, top + 17.0, 57.6, 57.6, src, rgb(WHITE));
-                    }
-                    if error {
-                        sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                if let Some(preview) = self.map_shown {
+                    let picture = textures.sheet(Background::MapPreview);
+                    let map = |ui: &mut Ui, x: f32, y: f32, size: f32| {
+                        if let Some(src) = picture {
+                            ui.sprite(left + x, top + y, size, size, src, rgb(WHITE));
+                        }
+                    };
+                    // Frames and picture sizes (0.45, 0.34 and 0.225 of 128 pixels) measured
+                    // on the real client.
+                    match preview {
+                        CartographyPreview::Zoom => {
+                            sprite(ui, Sprite::CartographyScaled, 67.0, 13.0);
+                            map(ui, 85.0, 31.0, 28.8);
+                        }
+                        CartographyPreview::Clone => {
+                            sprite(ui, Sprite::CartographyDuplicated, 83.0, 13.0);
+                            map(ui, 86.0, 16.0, 43.52);
+                            sprite(ui, Sprite::CartographyDuplicated, 67.0, 29.0);
+                            map(ui, 70.0, 32.0, 43.52);
+                        }
+                        CartographyPreview::Plain
+                        | CartographyPreview::Lock
+                        | CartographyPreview::Refused => {
+                            // The frame, then the picture inside it.
+                            sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
+                            map(ui, 71.0, 17.0, 57.6);
+                            if preview == CartographyPreview::Lock {
+                                sprite(ui, Sprite::CartographyLocked, 118.0, 60.0);
+                            }
+                            if preview == CartographyPreview::Refused {
+                                sprite(ui, Sprite::CartographyError, 35.0, 31.0);
+                            }
+                        }
                     }
                 }
             }
