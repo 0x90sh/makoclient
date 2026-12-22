@@ -233,6 +233,8 @@ pub struct Frame {
     /// Open the pause menu or one of its options pages (the oracle's `ui.open` of `pause`,
     /// `options`, `chat_options`, `language`, `controls` or `keybinds`).
     pub menu: Option<String>,
+    /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
+    pub wheel: Option<i32>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
     pub jump_scale: Option<f32>,
     /// The real client's walk phase and bob amount before and at the last tick (`walkDistO`,
@@ -304,6 +306,7 @@ struct Timed {
     tick: u32,
     screen: Option<Screen>,
     menu: Option<String>,
+    wheel: Option<i32>,
     click: Option<(f32, f32)>,
     /// The click above is a right click.
     click_right: bool,
@@ -844,6 +847,7 @@ impl Shots {
                 .or_else(|| {
                     (event["harness_quill"].as_bool() == Some(true)).then(|| "quill".to_string())
                 });
+            let wheel = event["ui"]["scroll"].as_i64().map(|v| v as i32);
             let click = (event["ui"]["mouse"].as_str() == Some("press"))
                 .then(|| Some((event["ui"]["x"].as_f64()?, event["ui"]["y"].as_f64()?)))
                 .flatten()
@@ -951,6 +955,7 @@ impl Shots {
                 || !screens.is_empty()
                 || screen.is_some()
                 || menu.is_some()
+                || wheel.is_some()
                 || click.is_some()
                 || hover.is_some()
                 || key.is_some()
@@ -959,6 +964,7 @@ impl Shots {
                     tick: event["tick"].as_u64().unwrap_or(0) as u32,
                     screen,
                     menu,
+                    wheel,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
                     click_right,
@@ -1408,6 +1414,7 @@ impl Shots {
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
                 frame.menu = Some(menu);
             }
+            frame.wheel = self.events[self.next_event - 1].wheel;
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
             if let Some(click) = self.events[self.next_event - 1].click {
