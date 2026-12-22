@@ -856,7 +856,8 @@ impl Shots {
                         || matches!(
                             *name,
                             // F3+B and F3+G, which the real client's recording cannot press.
-                            "f3_hitboxes"
+                            "f3_advanced"
+                                | "f3_hitboxes"
                                 | "f3_chunk_borders"
                                 | "pause"
                                 | "options"

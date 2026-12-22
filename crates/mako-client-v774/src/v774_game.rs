@@ -6546,6 +6546,10 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "f3_advanced" {
+            self.debug_action(DebugAction::AdvancedTooltips);
+            return;
+        }
         if menu == "f3_hitboxes" {
             self.debug_action(DebugAction::Hitboxes);
             return;
