@@ -351,6 +351,8 @@ pub enum Sprite {
     AdvBoxObtained,
     AdvBoxUnobtained,
     ToastAdvancement,
+    ToastNowPlaying,
+    MusicNotes,
     ToastSystem,
     CartographyMap,
     CartographyError,
@@ -383,7 +385,7 @@ pub enum Sprite {
     ContainerSlot,
 }
 
-const SPRITES: [(&str, u32, u32); 164] = [
+const SPRITES: [(&str, u32, u32); 166] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -554,6 +556,8 @@ const SPRITES: [(&str, u32, u32); 164] = [
     ("advancements/box_obtained", 200, 26),
     ("advancements/box_unobtained", 200, 26),
     ("toast/advancement", 160, 32),
+    ("toast/now_playing", 160, 32),
+    ("icon/music_notes", 16, 128),
     ("toast/system", 160, 64),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
