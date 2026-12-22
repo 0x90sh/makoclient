@@ -1215,7 +1215,8 @@ impl LocalPlayer {
                                 ride.mount.yaw = mount.yaw;
                                 riding.answer_teleport = true;
                             } else if moved {
-                                ride.mount.glide = Glide::new(mount.position, TELEPORT_STEPS);
+                                ride.mount.glide =
+                                    Glide::new(mount.position, TELEPORT_STEPS).turning(mount.yaw);
                             }
                             ride.follow(&drive);
                             true

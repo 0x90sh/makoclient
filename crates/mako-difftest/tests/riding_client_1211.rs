@@ -466,6 +466,7 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         .collect();
     let script = steps(&scenario)?;
     let mut ridden = false;
+    let mut off = 0;
     for (tick, want) in recorded.iter().enumerate() {
         let step = script.get(tick).ok_or("trace longer than the scenario")?;
         out.clear();
@@ -492,7 +493,12 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
                     },
                     &mut out,
                 );
-            } else if kind == "steer" && !packets[..at].iter().any(|p| p["type"] == "look") {
+            } else if kind == "steer"
+                && !packets[..at]
+                    .iter()
+                    // A far teleport is answered before the tick (`boat_tp_far`).
+                    .any(|p| p["type"] == "look" || p["type"] == "recv_teleport_entity")
+            {
                 let event = vehicle_moves
                     .pop_front()
                     .ok_or("an unexplained early steer")?;
@@ -544,6 +550,16 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
             world.entities.place(id, position, vehicle_yaw);
         }
         ridden |= want.get("vehicle").is_some();
+        // Walking after getting off has its own traces; only the first two ticks are the
+        // ride's business, and a kicking llama pushes its rider around afterwards.
+        off = if ridden && want.get("vehicle").is_none() {
+            off + 1
+        } else {
+            0
+        };
+        if off > 1 {
+            continue;
+        }
         if !ridden {
             continue;
         }
@@ -566,7 +582,8 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         }
         // Not compared: a pig follows only a rider holding its item (`riding_mobs_1211` has
         // that), the strider's walking bob and the camel's turn are not modelled.
-        if steering_item || name == "camel_snap" {
+        // And `camel_sit`: the server's clock moved under the client mid stand-up.
+        if steering_item || name == "camel_snap" || name == "camel_sit" {
             continue;
         }
         let position = local.position();

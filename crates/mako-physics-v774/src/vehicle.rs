@@ -116,6 +116,7 @@ pub struct Glide {
     yaw: Option<f32>,
     steps: u32,
     stepped: Option<[f64; 3]>,
+    stepped_yaw: f32,
 }
 
 impl Glide {
@@ -124,6 +125,7 @@ impl Glide {
         yaw: None,
         steps: 0,
         stepped: None,
+        stepped_yaw: 0.0,
     };
 
     pub fn new(target: [f64; 3], steps: u32) -> Self {
@@ -132,6 +134,7 @@ impl Glide {
             yaw: None,
             steps,
             stepped: None,
+            stepped_yaw: 0.0,
         }
     }
 
@@ -151,6 +154,9 @@ impl Glide {
             for (target, (now, was)) in self.target.iter_mut().zip(position.iter().zip(stepped)) {
                 *target += now - was;
             }
+            if let Some(to) = &mut self.yaw {
+                *to += wrap_degrees_f32(*yaw - self.stepped_yaw);
+            }
         }
         let delta = 1.0 / f64::from(self.steps);
         for (p, t) in position.iter_mut().zip(self.target) {
@@ -161,6 +167,7 @@ impl Glide {
         }
         self.steps -= 1;
         self.stepped = Some(*position);
+        self.stepped_yaw = *yaw;
     }
 
     pub fn active(&self) -> bool {
@@ -287,7 +294,12 @@ impl Boat {
         let previous = self.status;
         let status = self.read_status(world);
         self.status = Some(status);
-        self.push_by_fluid(world);
+        // Not on the tick it splashes down (`boat_flow`).
+        let splashes = previous == Some(BoatStatus::InAir)
+            && !matches!(status, BoatStatus::InAir | BoatStatus::OnLand);
+        if !splashes {
+            self.push_by_fluid(world);
+        }
         self.glide.step(&mut self.position, &mut self.yaw);
         self.float(previous, status, world);
         let paddles = self.steer();

@@ -13,7 +13,7 @@
 use mako_protocol::v774::play::serverbound::MoveVehicle;
 
 use crate::aabb::Aabb;
-use crate::collision::{BlockKind, BlockPhysics, CollisionWorld, collide_swept};
+use crate::collision::{BlockKind, BlockPhysics, CollisionResult, CollisionWorld, collide_swept};
 use crate::math::{cos, floor_double, sin, wrap_degrees_f32};
 use crate::player::{Input, fluid_height_of, water_depth};
 use crate::projectile::{FLOW_PUSH, water_touch};
@@ -34,7 +34,6 @@ const DASH_HORIZONTAL: f32 = 22.2222;
 const DASH_VERTICAL: f32 = 1.4285;
 /// Ticks until a camel can dash again.
 pub const DASH_COOLDOWN_TICKS: u32 = 55;
-const NAUTILUS_DASH_COOLDOWN_TICKS: u32 = 40;
 const PIG_SPEED_FACTOR: f64 = 0.225;
 const STRIDER_SPEED_FACTOR: f64 = 0.55;
 const STRIDER_COLD_SPEED_FACTOR: f64 = 0.35;
@@ -64,8 +63,6 @@ pub enum MountKind {
     Strider,
     /// Flies where the rider looks, with a harness instead of a saddle.
     HappyGhast,
-    /// Nautilus and zombie nautilus: swim where the rider looks.
-    Nautilus,
 }
 
 impl MountKind {
@@ -77,7 +74,6 @@ impl MountKind {
             "horse" | "donkey" | "mule" | "skeleton_horse" | "zombie_horse" => Self::Horse,
             "camel" | "camel_husk" => Self::Camel,
             "happy_ghast" => Self::HappyGhast,
-            "nautilus" | "zombie_nautilus" => Self::Nautilus,
             "pig" => Self::Pig,
             "strider" => Self::Strider,
             _ => return None,
@@ -95,7 +91,7 @@ impl MountKind {
 
     /// Whether the rider charges a jump (and the jump bar replaces the experience bar).
     pub fn jumps(self) -> bool {
-        matches!(self, Self::Horse | Self::Camel | Self::Nautilus)
+        matches!(self, Self::Horse | Self::Camel)
     }
 
     /// Where the rider's feet sit above the mob's feet, from the real client (the player's
@@ -111,7 +107,6 @@ impl MountKind {
             (Self::Horse, "mule") => (1.2125, 0.0),
             (Self::Horse, "skeleton_horse" | "zombie_horse") => (1.31875, 0.0),
             (Self::HappyGhast, _) => (4.0, 1.7),
-            (Self::Nautilus, _) => (1.1375, 0.0),
             (Self::Horse, _) => (1.44375, 0.0),
             (Self::Camel, _) => (2.0, 0.5),
             (Self::Pig, _) => (0.86875, 0.0),
@@ -127,8 +122,12 @@ pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f64, f
     let name = entity_type
         .strip_prefix("minecraft:")
         .unwrap_or(entity_type);
-    if matches!(name, "llama" | "trader_llama") {
-        return Some((1.37, -0.3, 0.0));
+    match name {
+        "llama" | "trader_llama" => return Some((1.37, -0.3, 0.0)),
+        // Sat on, but not steered: the real client sent no Move Vehicle for a saddled one
+        // (`nautilus_swim`, `nautilus_land`).
+        "nautilus" | "zombie_nautilus" => return Some((f64::from(1.1375f32), 0.0, 0.0)),
+        _ => {}
     }
     let kind = MountKind::of(name)?;
     let (up, forward) = kind.seat(name);
@@ -253,17 +252,17 @@ pub fn default_stats(entity_type: &str) -> Option<(MountStats, f32)> {
     let name = entity_type
         .strip_prefix("minecraft:")
         .unwrap_or(entity_type);
+    // The client keeps most of these as floats.
+    let (float, tall) = (f64::from(0.42f32), 1.5);
     let (speed, jump, step, health) = match name {
-        "horse" => (0.225, 0.7, 1.0, 53.0),
-        "donkey" => (0.175, 0.5, 1.0, 53.0),
-        "mule" => (0.175, 0.5, 1.0, 53.0),
-        "skeleton_horse" => (0.2, 0.7, 1.0, 15.0),
-        "zombie_horse" => (0.225, 0.7, 1.0, 24.0),
-        "camel" | "camel_husk" => (0.09, 0.42, 1.5, 32.0),
-        "happy_ghast" => (0.05, 0.42, 0.6, 20.0),
-        "nautilus" | "zombie_nautilus" => (1.0, 0.42, 0.6, 15.0),
-        "pig" => (0.25, 0.42, 0.6, 10.0),
-        "strider" => (0.175, 0.42, 0.6, 20.0),
+        "horse" => (f64::from(0.225f32), 0.7, 1.0, 53.0),
+        "donkey" | "mule" => (f64::from(0.175f32), 0.5, 1.0, 53.0),
+        "skeleton_horse" => (f64::from(0.2f32), 0.7, 1.0, 15.0),
+        "zombie_horse" => (f64::from(0.225f32), 0.7, 1.0, 24.0),
+        "camel" | "camel_husk" => (f64::from(0.09f32), float, tall, 32.0),
+        "happy_ghast" => (0.05, float, 0.6, 20.0),
+        "pig" => (0.25, float, 0.6, 10.0),
+        "strider" => (f64::from(0.175f32), float, 0.6, 20.0),
         _ => return None,
     };
     Some((
@@ -396,7 +395,7 @@ impl Mount {
     pub fn move_packet(&self) -> MoveVehicle {
         MoveVehicle {
             position: self.glide.reported(self.position),
-            yaw: self.yaw,
+            yaw: self.glide.reported_yaw(self.yaw),
             pitch: self.pitch,
             on_ground: self.on_ground,
         }
@@ -421,7 +420,6 @@ impl Mount {
             MountKind::Camel => {
                 self.dash_cooldown == 0 && !self.posture.is_some_and(Posture::holds_still)
             }
-            MountKind::Nautilus => self.dash_cooldown == 0,
             MountKind::Horse => true,
             _ => false,
         }
@@ -444,7 +442,7 @@ impl Mount {
             MountKind::Camel if self.sprinting && self.dash_cooldown == 0 => {
                 return f64::from((speed + f64::from(0.1f32)) as f32);
             }
-            MountKind::Horse | MountKind::Camel | MountKind::HappyGhast | MountKind::Nautilus => {
+            MountKind::Horse | MountKind::Camel | MountKind::HappyGhast => {
                 return f64::from(speed as f32);
             }
             MountKind::Pig => PIG_SPEED_FACTOR,
@@ -475,7 +473,7 @@ impl Mount {
                 (self.keys.strafe * 0.5, forward)
             }
             MountKind::Pig | MountKind::Strider => (0.0, 1.0),
-            MountKind::HappyGhast | MountKind::Nautilus => (self.keys.strafe, self.keys.forward),
+            MountKind::HappyGhast => (self.keys.strafe, self.keys.forward),
         }
     }
 
@@ -518,13 +516,8 @@ impl Mount {
                 self.boost = None;
             }
         }
-        let turn = match self.kind {
-            MountKind::HappyGhast => Some(0.08f32),
-            MountKind::Nautilus => Some(0.5),
-            _ => None,
-        };
-        if let Some(share) = turn {
-            self.yaw += wrap_degrees_f32(yaw - self.yaw) * share;
+        if self.kind == MountKind::HappyGhast {
+            self.yaw += wrap_degrees_f32(yaw - self.yaw) * 0.08f32;
             self.pitch = pitch * 0.5;
         } else if !still {
             self.yaw = yaw;
@@ -543,14 +536,6 @@ impl Mount {
         }
         match self.kind {
             MountKind::HappyGhast => self.fly(world, pitch),
-            MountKind::Nautilus => {
-                self.dash(world, yaw, pitch);
-                if water_depth(world, &self.aabb()) > 0.0 {
-                    self.swim(world, pitch);
-                } else {
-                    self.travel(world, strafe, forward);
-                }
-            }
             _ => self.travel(world, strafe, forward),
         }
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
@@ -587,14 +572,6 @@ impl Mount {
         let input = [strafe, up, forward].map(|part| f64::from(part) * scale);
         self.move_looking(f64::from(flying * 5.0 / 3.0), input);
         self.glide_through(world, f64::from(0.91f32));
-    }
-
-    /// A nautilus in water.
-    fn swim(&mut self, world: &impl CollisionWorld, pitch: f32) {
-        let input = self.look_input(pitch).map(f64::from);
-        let speed = 0.0325f32 * self.stats.speed as f32;
-        self.move_looking(f64::from(speed), input);
-        self.glide_through(world, f64::from(0.9f32));
     }
 
     fn move_looking(&mut self, speed: f64, input: [f64; 3]) {
@@ -638,24 +615,6 @@ impl Mount {
             self.velocity[2] = 0.0;
         }
         self.velocity = self.velocity.map(|part| part * drag);
-    }
-
-    /// A nautilus dashes where the rider looks, in or out of the water.
-    fn dash(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
-        let scale = self.pending_jump;
-        self.pending_jump = 0.0;
-        if scale <= 0.0 || self.dash_cooldown > 0 {
-            return;
-        }
-        let wet = water_depth(world, &self.aabb()) > 0.0;
-        let strength = if wet { 1.2f32 } else { 0.5 };
-        let push =
-            f64::from(strength * scale) * self.stats.speed * f64::from(self.speed_factor(world));
-        let look = crate::math::view_vector(yaw, pitch);
-        for (v, part) in self.velocity.iter_mut().zip(look) {
-            *v += part * push;
-        }
-        self.dash_cooldown = NAUTILUS_DASH_COOLDOWN_TICKS;
     }
 
     fn run_jump(&mut self, world: &impl CollisionWorld, forward: f32) {
@@ -841,15 +800,30 @@ impl Mount {
 
         let [dx, dy, dz] = self.velocity;
         let start = self.aabb();
-        let res = collide_swept(
-            &start,
-            dx,
-            dy,
-            dz,
-            self.step_height(),
-            self.on_ground,
-            &floor,
-        );
+        // With nothing in the way the move goes through whole, even a part of it shorter
+        // than the collision epsilon (a camel's dash along an axis, `camel_husk_ride`).
+        let tiny = [dx, dy, dz].iter().any(|d| *d != 0.0 && d.abs() < 1.0e-7);
+        let res = if tiny && nothing_in(&start.expand_towards(dx, dy, dz), &floor) {
+            CollisionResult {
+                dx,
+                dy,
+                dz,
+                collided_x: false,
+                collided_y: false,
+                collided_z: false,
+                horizontal_collision: false,
+            }
+        } else {
+            collide_swept(
+                &start,
+                dx,
+                dy,
+                dz,
+                self.step_height(),
+                self.on_ground,
+                &floor,
+            )
+        };
         self.position[0] += res.dx;
         self.position[1] += res.dy;
         self.position[2] += res.dz;
@@ -1056,4 +1030,18 @@ pub fn rider_keys(input: Input) -> RiderKeys {
         strafe,
         jump: input.jump,
     }
+}
+
+/// Whether no block shape reaches into `area`.
+fn nothing_in(area: &Aabb, world: &impl CollisionWorld) -> bool {
+    let cells = |low: f64, high: f64| floor_double(low) - 1..=floor_double(high) + 1;
+    let mut boxes = Vec::new();
+    for x in cells(area.min_x, area.max_x) {
+        for y in cells(area.min_y, area.max_y) {
+            for z in cells(area.min_z, area.max_z) {
+                world.block_boxes(x, y, z, &mut boxes);
+            }
+        }
+    }
+    !boxes.iter().any(|block| block.intersects(area))
 }
