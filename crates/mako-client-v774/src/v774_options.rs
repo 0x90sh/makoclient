@@ -421,7 +421,7 @@ impl Opt {
             Self::Fov => shared(Slider::Fov, options.fov),
             Self::RenderDistance => {
                 let chunks = f32::from(v774_settings::render_distance(options));
-                Some(v774_settings::int_position(
+                Some(mako_client_base::v774_settings::int_position(
                     chunks,
                     2,
                     i32::from(MAX_DISTANCE),
@@ -429,7 +429,7 @@ impl Opt {
             }
             Self::MaxFps => shared(Slider::MaxFps, options.max_fps as f32),
             Self::Gamma => shared(Slider::Gamma, options.gamma),
-            Self::Mipmap => Some(v774_settings::int_position(
+            Self::Mipmap => Some(mako_client_base::v774_settings::int_position(
                 f32::from(options.mipmap_levels),
                 0,
                 4,
@@ -462,12 +462,12 @@ impl Opt {
             Self::Fov => shared(options, Slider::Fov),
             Self::RenderDistance => {
                 options.render_distance =
-                    v774_settings::int_at(t, 2, i32::from(MAX_DISTANCE)) as u8;
+                    mako_client_base::v774_settings::int_at(t, 2, i32::from(MAX_DISTANCE)) as u8;
             }
             Self::MaxFps => shared(options, Slider::MaxFps),
             Self::Gamma => shared(options, Slider::Gamma),
             Self::Mipmap => {
-                options.mipmap_levels = v774_settings::int_at(t, 0, 4) as u8;
+                options.mipmap_levels = mako_client_base::v774_settings::int_at(t, 0, 4) as u8;
             }
             Self::M(Setting::GraphicsPreset) => {
                 let next = (t.clamp(0.0, 1.0) * 3.0).round() as u8;
