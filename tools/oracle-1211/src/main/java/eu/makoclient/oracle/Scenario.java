@@ -97,14 +97,14 @@ final class Scenario {
 	 * the flags, name, pose, health, baby and held and worn items through the entity's public getters,
 	 * the swing and hurt fields of living entities, and the entity packets handled that tick (wire bytes).
 	 */
+	@SerializedName("entity_state")
+	boolean entityState;
 	/** Records the field of view modifier each tick. */
 	@SerializedName("fov_trace")
 	boolean fovTrace;
 	/** The FOV Effects option, 1 unless the scenario says otherwise. */
 	@SerializedName("fov_effects")
 	Double fovEffects;
-	@SerializedName("entity_state")
-	boolean entityState;
 	/**
 	 * Block positions of chests and shulker boxes: each tick the client's lid openness there is recorded
 	 * (`lids`: position, class, and the lid controller's value at partial tick 0 and 1 as float bits).
