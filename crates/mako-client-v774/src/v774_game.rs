@@ -3585,6 +3585,12 @@ impl Game {
             input.forward = true;
             input.sprint = true;
         }
+        // Its sneak and jump keys too: the harness holds no mouse, so the controls are not read.
+        #[cfg(feature = "dev")]
+        {
+            input.sneak |= self.shot_sneak;
+            input.jump |= self.shot_jump_key;
+        }
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
