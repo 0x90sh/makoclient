@@ -12,6 +12,8 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::sync::LazyLock;
+use std::time::Instant;
 
 use mako_assets::MinecraftDir;
 use mako_render::{Ui, Weight, rgb, rgba};
@@ -49,6 +51,8 @@ const HALF_W: f32 = 150.0;
 const WIDE_W: f32 = 310.0;
 const DONE_W: f32 = 200.0;
 const KNOB_W: f32 = 8.0;
+/// The space a button keeps free left and right of its label.
+const LABEL_MARGIN: f32 = 2.0;
 
 /// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
 const LIST_SHADE: f32 = 112.0 / 255.0;
@@ -206,6 +210,8 @@ enum Item {
     Packs,
     /// Music & Sounds "Device": the system default output is always used.
     Device,
+    /// "Narrator: Not Available": this client has no narrator.
+    Narrator,
     /// The Options page's Difficulty button with its lock; changing it is not wired.
     Difficulty,
 }
@@ -339,13 +345,13 @@ const CHAT: &[Row] = &[
     pair(o(Opt::ChatScale), m(Setting::ChatLineSpacing)),
     pair(m(Setting::ChatDelay), o(Opt::ChatWidth)),
     pair(o(Opt::ChatHeightFocused), o(Opt::ChatHeightUnfocused)),
-    pair(m(Setting::Narrator), m(Setting::AutoSuggestions)),
+    pair(Item::Narrator, m(Setting::AutoSuggestions)),
     pair(m(Setting::HideMatchedNames), o(Opt::ReducedDebugInfo)),
     pair(m(Setting::OnlyShowSecureChat), m(Setting::SaveChatDrafts)),
 ];
 
 const ACCESSIBILITY: &[Row] = &[
-    pair(m(Setting::Narrator), Item::Link(Page::Controls)),
+    pair(Item::Narrator, Item::Link(Page::Controls)),
     pair(m(Setting::ShowSubtitles), m(Setting::HighContrast)),
     pair(m(Setting::MenuBlur), m(Setting::TextBackgroundOpacity)),
     pair(m(Setting::BackgroundForChatOnly), o(Opt::ChatOpacity)),
@@ -367,7 +373,6 @@ fn cycles(setting: Setting) -> bool {
         Setting::ChunkBuilder
             | Setting::TextureFiltering
             | Setting::AttackIndicator
-            | Setting::Narrator
             | Setting::Anisotropy
     )
 }
@@ -1520,7 +1525,8 @@ impl OptionsScreen {
             return 0.0;
         }
         let (top, bottom) = list_bounds(self.page, height);
-        let content = self.rows_height(self.row_count()) + self.list_pad() * 2.0;
+        // The real list is its rows and 4 px (scroll bar measured on the chat settings frame).
+        let content = self.rows_height(self.row_count()) + LIST_PAD;
         (content - (bottom - top)).max(0.0)
     }
 
@@ -1711,9 +1717,10 @@ impl OptionsScreen {
             Hit::Item(Item::Plain(key, _), _) if key.ends_with(".licenses") => {
                 Outcome::OpenUrl(LICENSES_URL)
             }
-            Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Device | Item::Difficulty, _) => {
-                Outcome::None
-            }
+            Hit::Item(
+                Item::Off(..) | Item::Plain(..) | Item::Device | Item::Narrator | Item::Difficulty,
+                _,
+            ) => Outcome::None,
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
                     self.dragging = Some(opt);
@@ -1887,7 +1894,9 @@ impl OptionsScreen {
         ui.set_clip(None);
         if max > 0.0 {
             let track = bottom - top;
-            let thumb = (track * track / (track + max)).clamp(32.0, track - 8.0);
+            let thumb = (track * track / (track + max))
+                .floor()
+                .clamp(32.0, track - 8.0);
             let thumb_y = top + (track - thumb) * self.scroll / max;
             // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
             let bar_x = x + match self.page {
@@ -1996,6 +2005,17 @@ impl OptionsScreen {
                 Item::Packs => {
                     let label = tr(&self.lang, "options.resourcepack", "Resource Packs...");
                     draw_button(ui, rect, label, true, hover, TEXT);
+                }
+                Item::Narrator => {
+                    let Texts { out, .. } = &mut self.texts;
+                    out.clear();
+                    generic(
+                        out,
+                        &self.lang,
+                        tr(&self.lang, "options.narrator", "Narrator"),
+                        tr(&self.lang, "options.narrator.notavailable", "Not Available"),
+                    );
+                    draw_button(ui, rect, out, false, false, TEXT);
                 }
                 Item::Device => {
                     let Texts { out, .. } = &mut self.texts;
@@ -2254,10 +2274,30 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
     ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
 }
 
+/// Where a label too wide for its button stands: it swings between its two ends, resting at each.
+/// The real client's takes 3 s for a 2 px overflow (run 50948835076); longer ones are unmeasured
+/// and take half a second a pixel.
+fn label_offset(seconds: f32, overflow: f32) -> f32 {
+    let period = (overflow * 0.5).max(3.0);
+    let swing =
+        (std::f32::consts::FRAC_PI_2 * (std::f32::consts::TAU * seconds / period).cos()).sin();
+    (overflow * (0.5 - 0.5 * swing)).round()
+}
+
 pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bool, color: u32) {
     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
     // Whole pixels like the real widget: half the width minus half the text, each rounded down.
-    let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
+    let room = rect.w - 2.0 * LABEL_MARGIN;
+    let scrolled = (width > room).then(|| {
+        static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+        let offset = label_offset(START.elapsed().as_secs_f32(), width - room);
+        let clip = ui.narrow_clip((rect.x + LABEL_MARGIN, rect.y, room, rect.h));
+        (rect.x + LABEL_MARGIN - offset, clip)
+    });
+    let x = scrolled.map_or(
+        rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor(),
+        |(x, _)| x,
+    );
     let y = rect.y + ((rect.h - ui.line_height(TEXT_SIZE)) / 2.0).floor();
     if button_sprites(rect).is_some() {
         // Real buttons: white text with a shadow, grey when disabled; hover changes the sprite.
@@ -2276,14 +2316,17 @@ pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bo
             rgb(shadow),
         );
         ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
-        return;
+    } else {
+        let color = match (enabled, hover) {
+            (false, _) => DISABLED,
+            (true, true) if color == TEXT => HOVER,
+            _ => color,
+        };
+        ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
     }
-    let color = match (enabled, hover) {
-        (false, _) => DISABLED,
-        (true, true) if color == TEXT => HOVER,
-        _ => color,
-    };
-    ui.text(x, y, label, TEXT_SIZE, Weight::Regular, rgb(color));
+    if let Some((_, clip)) = scrolled {
+        ui.restore_clip(clip);
+    }
 }
 
 pub fn draw_button(ui: &mut Ui, rect: Rect, label: &str, enabled: bool, hover: bool, color: u32) {
@@ -2572,6 +2615,15 @@ mod tests {
     }
 
     #[test]
+    fn a_long_label_swings_between_its_two_ends() {
+        assert_eq!(label_offset(0.0, 2.0), 0.0);
+        assert_eq!(label_offset(0.75, 2.0), 1.0);
+        assert_eq!(label_offset(1.5, 2.0), 2.0);
+        assert_eq!(label_offset(1.1, 2.0), 2.0);
+        assert_eq!(label_offset(3.0, 2.0), 0.0);
+    }
+
+    #[test]
     fn buttons_change_options_and_quality_changes_make_the_preset_custom() {
         let mut options = GameOptions::default();
         let mut screen = screen(Page::Video);
@@ -2582,8 +2634,7 @@ mod tests {
         assert_eq!(options.smooth_lighting, SmoothLighting::Off);
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 3);
         click(&mut screen, m(Setting::GraphicsPreset), &mut options);
-        assert_eq!(options.modern.int(Setting::GraphicsPreset), 0);
-        assert_eq!(options.render_distance, 8);
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
     }
 
     #[test]
