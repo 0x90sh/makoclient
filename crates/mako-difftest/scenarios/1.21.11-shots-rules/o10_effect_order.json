@@ -56,6 +56,56 @@
   {
    "ticks": 48,
    "keys": "",
+   "screenshot": "p1550"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "p1590"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "p1600"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "p1610"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "p1620"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "p1700"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "p2000"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "p2600"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "q_short_long"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
+   "screenshot": "q_long_endless"
+  },
+  {
+   "ticks": 48,
+   "keys": "",
    "screenshot": "n05"
   },
   {
@@ -295,11 +345,8 @@
    "tick": 298,
    "commands": [
     "effect clear @a",
-    "effect give @a minecraft:speed 100 0 true",
-    "effect give @a minecraft:slowness 140 0 true",
-    "effect give @a minecraft:haste 180 0 true",
-    "effect give @a minecraft:mining_fatigue 220 0 true",
-    "effect give @a minecraft:strength 260 0 true"
+    "effect give @a minecraft:speed 1610 0 true",
+    "effect give @a minecraft:strength 1550 0 true"
    ]
   },
   {
@@ -326,12 +373,8 @@
    "tick": 346,
    "commands": [
     "effect clear @a",
-    "effect give @a minecraft:speed 100 0 true",
-    "effect give @a minecraft:slowness 140 0 true",
-    "effect give @a minecraft:haste 180 0 true",
-    "effect give @a minecraft:mining_fatigue 220 0 true",
-    "effect give @a minecraft:strength 260 0 true",
-    "effect give @a minecraft:jump_boost 300 0 true"
+    "effect give @a minecraft:speed 1650 0 true",
+    "effect give @a minecraft:strength 1590 0 true"
    ]
   },
   {
@@ -358,14 +401,8 @@
    "tick": 394,
    "commands": [
     "effect clear @a",
-    "effect give @a minecraft:speed 100 0 true",
-    "effect give @a minecraft:slowness 140 0 true",
-    "effect give @a minecraft:haste 180 0 true",
-    "effect give @a minecraft:mining_fatigue 220 0 true",
-    "effect give @a minecraft:strength 260 0 true",
-    "effect give @a minecraft:jump_boost 300 0 true",
-    "effect give @a minecraft:nausea 340 0 true",
-    "effect give @a minecraft:regeneration 380 0 true"
+    "effect give @a minecraft:speed 1660 0 true",
+    "effect give @a minecraft:strength 1600 0 true"
    ]
   },
   {
@@ -392,18 +429,8 @@
    "tick": 442,
    "commands": [
     "effect clear @a",
-    "effect give @a minecraft:speed 100 0 true",
-    "effect give @a minecraft:slowness 140 0 true",
-    "effect give @a minecraft:haste 180 0 true",
-    "effect give @a minecraft:mining_fatigue 220 0 true",
-    "effect give @a minecraft:strength 260 0 true",
-    "effect give @a minecraft:jump_boost 300 0 true",
-    "effect give @a minecraft:nausea 340 0 true",
-    "effect give @a minecraft:regeneration 380 0 true",
-    "effect give @a minecraft:resistance 420 0 true",
-    "effect give @a minecraft:fire_resistance 460 0 true",
-    "effect give @a minecraft:water_breathing 500 0 true",
-    "effect give @a minecraft:invisibility 540 0 true"
+    "effect give @a minecraft:speed 1670 0 true",
+    "effect give @a minecraft:strength 1610 0 true"
    ]
   },
   {
@@ -430,26 +457,8 @@
    "tick": 490,
    "commands": [
     "effect clear @a",
-    "effect give @a minecraft:speed 100 0 true",
-    "effect give @a minecraft:slowness 140 0 true",
-    "effect give @a minecraft:haste 180 0 true",
-    "effect give @a minecraft:mining_fatigue 220 0 true",
-    "effect give @a minecraft:strength 260 0 true",
-    "effect give @a minecraft:jump_boost 300 0 true",
-    "effect give @a minecraft:nausea 340 0 true",
-    "effect give @a minecraft:regeneration 380 0 true",
-    "effect give @a minecraft:resistance 420 0 true",
-    "effect give @a minecraft:fire_resistance 460 0 true",
-    "effect give @a minecraft:water_breathing 500 0 true",
-    "effect give @a minecraft:invisibility 540 0 true",
-    "effect give @a minecraft:blindness 580 0 true",
-    "effect give @a minecraft:night_vision 620 0 true",
-    "effect give @a minecraft:hunger 660 0 true",
-    "effect give @a minecraft:weakness 700 0 true",
-    "effect give @a minecraft:poison 740 0 true",
-    "effect give @a minecraft:wither 780 0 true",
-    "effect give @a minecraft:health_boost 820 0 true",
-    "effect give @a minecraft:absorption 860 0 true"
+    "effect give @a minecraft:speed 1680 0 true",
+    "effect give @a minecraft:strength 1620 0 true"
    ]
   },
   {
@@ -476,11 +485,8 @@
    "tick": 538,
    "commands": [
     "effect clear @a",
-    "effect give @a minecraft:speed 100 0 true",
-    "effect give @a minecraft:slowness 140 1 true",
-    "effect give @a minecraft:haste 180 2 true",
-    "effect give @a minecraft:mining_fatigue 220 3 true",
-    "effect give @a minecraft:strength 260 4 true"
+    "effect give @a minecraft:speed 1760 0 true",
+    "effect give @a minecraft:strength 1700 0 true"
    ]
   },
   {
@@ -507,12 +513,8 @@
    "tick": 586,
    "commands": [
     "effect clear @a",
-    "effect give @a minecraft:speed 100 5 true",
-    "effect give @a minecraft:slowness 140 6 true",
-    "effect give @a minecraft:haste 180 7 true",
-    "effect give @a minecraft:mining_fatigue 220 8 true",
-    "effect give @a minecraft:strength 260 9 true",
-    "effect give @a minecraft:jump_boost 300 10 true"
+    "effect give @a minecraft:speed 2060 0 true",
+    "effect give @a minecraft:strength 2000 0 true"
    ]
   },
   {
@@ -539,6 +541,335 @@
    "tick": 634,
    "commands": [
     "effect clear @a",
+    "effect give @a minecraft:speed 2660 0 true",
+    "effect give @a minecraft:strength 2600 0 true"
+   ]
+  },
+  {
+   "tick": 656,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 664,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 676,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 682,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 9000 0 true",
+    "effect give @a minecraft:strength 100 0 true"
+   ]
+  },
+  {
+   "tick": 704,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 712,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 724,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 730,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed infinite 0 true",
+    "effect give @a minecraft:strength 9000 0 true"
+   ]
+  },
+  {
+   "tick": 752,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 760,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 772,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 778,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 100 0 true",
+    "effect give @a minecraft:slowness 140 0 true",
+    "effect give @a minecraft:haste 180 0 true",
+    "effect give @a minecraft:mining_fatigue 220 0 true",
+    "effect give @a minecraft:strength 260 0 true"
+   ]
+  },
+  {
+   "tick": 800,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 808,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 820,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 826,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 100 0 true",
+    "effect give @a minecraft:slowness 140 0 true",
+    "effect give @a minecraft:haste 180 0 true",
+    "effect give @a minecraft:mining_fatigue 220 0 true",
+    "effect give @a minecraft:strength 260 0 true",
+    "effect give @a minecraft:jump_boost 300 0 true"
+   ]
+  },
+  {
+   "tick": 848,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 856,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 868,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 874,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 100 0 true",
+    "effect give @a minecraft:slowness 140 0 true",
+    "effect give @a minecraft:haste 180 0 true",
+    "effect give @a minecraft:mining_fatigue 220 0 true",
+    "effect give @a minecraft:strength 260 0 true",
+    "effect give @a minecraft:jump_boost 300 0 true",
+    "effect give @a minecraft:nausea 340 0 true",
+    "effect give @a minecraft:regeneration 380 0 true"
+   ]
+  },
+  {
+   "tick": 896,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 904,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 916,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 922,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 100 0 true",
+    "effect give @a minecraft:slowness 140 0 true",
+    "effect give @a minecraft:haste 180 0 true",
+    "effect give @a minecraft:mining_fatigue 220 0 true",
+    "effect give @a minecraft:strength 260 0 true",
+    "effect give @a minecraft:jump_boost 300 0 true",
+    "effect give @a minecraft:nausea 340 0 true",
+    "effect give @a minecraft:regeneration 380 0 true",
+    "effect give @a minecraft:resistance 420 0 true",
+    "effect give @a minecraft:fire_resistance 460 0 true",
+    "effect give @a minecraft:water_breathing 500 0 true",
+    "effect give @a minecraft:invisibility 540 0 true"
+   ]
+  },
+  {
+   "tick": 944,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 952,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 964,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 970,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 100 0 true",
+    "effect give @a minecraft:slowness 140 0 true",
+    "effect give @a minecraft:haste 180 0 true",
+    "effect give @a minecraft:mining_fatigue 220 0 true",
+    "effect give @a minecraft:strength 260 0 true",
+    "effect give @a minecraft:jump_boost 300 0 true",
+    "effect give @a minecraft:nausea 340 0 true",
+    "effect give @a minecraft:regeneration 380 0 true",
+    "effect give @a minecraft:resistance 420 0 true",
+    "effect give @a minecraft:fire_resistance 460 0 true",
+    "effect give @a minecraft:water_breathing 500 0 true",
+    "effect give @a minecraft:invisibility 540 0 true",
+    "effect give @a minecraft:blindness 580 0 true",
+    "effect give @a minecraft:night_vision 620 0 true",
+    "effect give @a minecraft:hunger 660 0 true",
+    "effect give @a minecraft:weakness 700 0 true",
+    "effect give @a minecraft:poison 740 0 true",
+    "effect give @a minecraft:wither 780 0 true",
+    "effect give @a minecraft:health_boost 820 0 true",
+    "effect give @a minecraft:absorption 860 0 true"
+   ]
+  },
+  {
+   "tick": 992,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 1000,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 1012,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 1018,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 100 0 true",
+    "effect give @a minecraft:slowness 140 1 true",
+    "effect give @a minecraft:haste 180 2 true",
+    "effect give @a minecraft:mining_fatigue 220 3 true",
+    "effect give @a minecraft:strength 260 4 true"
+   ]
+  },
+  {
+   "tick": 1040,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 1048,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 1060,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 1066,
+   "commands": [
+    "effect clear @a",
+    "effect give @a minecraft:speed 100 5 true",
+    "effect give @a minecraft:slowness 140 6 true",
+    "effect give @a minecraft:haste 180 7 true",
+    "effect give @a minecraft:mining_fatigue 220 8 true",
+    "effect give @a minecraft:strength 260 9 true",
+    "effect give @a minecraft:jump_boost 300 10 true"
+   ]
+  },
+  {
+   "tick": 1088,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 1096,
+   "ui": {
+    "mouse": "move",
+    "x": -60,
+    "y": -10
+   }
+  },
+  {
+   "tick": 1108,
+   "ui": {
+    "close": "yes"
+   }
+  },
+  {
+   "tick": 1114,
+   "commands": [
+    "effect clear @a",
+    "fill 1 2 1 5 2 5 minecraft:iron_block",
     "fill 2 3 2 4 3 4 minecraft:iron_block",
     "setblock 3 4 3 minecraft:beacon{primary_effect:\"minecraft:speed\"}",
     "fill -4 3 2 -2 3 4 minecraft:iron_block",
@@ -546,7 +877,7 @@
    ]
   },
   {
-   "tick": 816,
+   "tick": 1296,
    "commands": [
     "effect give @a minecraft:jump_boost 5 0 true",
     "effect give @a minecraft:luck 600 0 true",
@@ -555,13 +886,13 @@
    ]
   },
   {
-   "tick": 818,
+   "tick": 1298,
    "ui": {
     "open": "inventory"
    }
   },
   {
-   "tick": 824,
+   "tick": 1304,
    "ui": {
     "mouse": "move",
     "x": -60,
