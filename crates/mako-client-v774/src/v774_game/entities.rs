@@ -596,7 +596,8 @@ fn full_block(
 }
 
 /// Draws `shadow` block by block: in every column under its disk, the part of the disk over the
-/// top of the first full block at or under the feet.
+/// top of the first full block at or under the feet. With no blocks to look at, the ground is
+/// flat at the feet.
 fn push_shadow(
     shadow: Shadow,
     camera: &Camera,
@@ -610,51 +611,58 @@ fn push_shadow(
         strength,
     } = shadow;
     let weight = shadow_weight(strength, (feet - camera.eye()).length_squared() as f32);
-    let Some(blocks) = blocks.filter(|_| radius > 0.0 && weight > 0.0) else {
+    if radius <= 0.0 || weight <= 0.0 {
         return;
-    };
+    }
     let radius = f64::from(radius.min(MAX_SHADOW_RADIUS));
     let origin = camera.render_origin().as_dvec3();
-    let depth = ((2.0 * weight).ceil() as i32).min(MAX_SHADOW_DEPTH);
-    let top = (feet.y + 1e-3).floor() as i32 - 1;
     let [x0, z0] = [feet.x - radius, feet.z - radius];
     let [x1, z1] = [feet.x + radius, feet.z + radius];
+    let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64| {
+        let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32);
+        if alpha <= 0.0 {
+            return;
+        }
+        let corner = |x: f64, z: f64| (DVec3::new(x, surface + 0.01, z) - origin).as_vec3();
+        let uv = |x: f64, z: f64| {
+            [
+                ((x - x0) / (2.0 * radius)) as f32,
+                ((z - z0) / (2.0 * radius)) as f32,
+            ]
+        };
+        let quad = mako_render::v774::MobQuad {
+            corners: [
+                corner(xb, zb),
+                corner(xa, zb),
+                corner(xa, za),
+                corner(xb, za),
+            ],
+            uvs: [uv(xb, zb), uv(xa, zb), uv(xa, za), uv(xb, za)],
+            normal: Vec3::Y,
+            part: "shadow",
+            overlay: false,
+            translucent: false,
+        };
+        mesh.push_shadow(&[quad], shadow_slot(), [SHADOW_CELL; 2], alpha);
+    };
+    let Some(blocks) = blocks else {
+        part([x0, x1], [z0, z1], feet.y);
+        return;
+    };
+    let depth = ((2.0 * weight).ceil() as i32).min(MAX_SHADOW_DEPTH);
+    let top = (feet.y + 1e-3).floor() as i32 - 1;
     for bx in x0.floor() as i32..x1.ceil() as i32 {
         for bz in z0.floor() as i32..z1.ceil() as i32 {
-            let Some(under) = (top - depth..=top)
+            if let Some(under) = (top - depth..=top)
                 .rev()
                 .find(|&by| full_block(blocks, [bx, by, bz], boxes))
-            else {
-                continue;
-            };
-            let surface = f64::from(under + 1);
-            let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32);
-            if alpha <= 0.0 {
-                continue;
+            {
+                part(
+                    [x0.max(f64::from(bx)), x1.min(f64::from(bx + 1))],
+                    [z0.max(f64::from(bz)), z1.min(f64::from(bz + 1))],
+                    f64::from(under + 1),
+                );
             }
-            let (xa, xb) = (x0.max(f64::from(bx)), x1.min(f64::from(bx + 1)));
-            let (za, zb) = (z0.max(f64::from(bz)), z1.min(f64::from(bz + 1)));
-            let corner = |x: f64, z: f64| (DVec3::new(x, surface + 0.01, z) - origin).as_vec3();
-            let uv = |x: f64, z: f64| {
-                [
-                    ((x - x0) / (2.0 * radius)) as f32,
-                    ((z - z0) / (2.0 * radius)) as f32,
-                ]
-            };
-            let quad = mako_render::v774::MobQuad {
-                corners: [
-                    corner(xb, zb),
-                    corner(xa, zb),
-                    corner(xa, za),
-                    corner(xb, za),
-                ],
-                uvs: [uv(xb, zb), uv(xa, zb), uv(xa, za), uv(xb, za)],
-                normal: Vec3::Y,
-                part: "shadow",
-                overlay: false,
-                translucent: false,
-            };
-            mesh.push_shadow(&[quad], shadow_slot(), [SHADOW_CELL; 2], alpha);
         }
     }
 }
