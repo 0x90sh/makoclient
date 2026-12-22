@@ -70,6 +70,12 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }
 
+// The hull mask: depth only, so nothing is discarded and the colour is not written.
+@fragment
+fn fs_mask(v: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+
 // The enchantment glint: v.uv holds glint tiles (turned and moved on the CPU), v.color.xy the
 // sheet position of the glint texture and v.color.z the Glint Strength option. The product of the
 // texel with itself is added onto what is behind it.

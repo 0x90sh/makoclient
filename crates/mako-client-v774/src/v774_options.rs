@@ -209,7 +209,7 @@ enum Item {
     Off(&'static str, &'static str),
     /// Resource Packs...: asks the game to open the pack list.
     Packs,
-    /// Music & Sounds "Device": the system default output is always used.
+    /// Music & Sounds "Device": the output the sound plays on.
     Device,
     /// "Narrator: Not Available": this client has no narrator.
     Narrator,
@@ -302,8 +302,8 @@ const SOUNDS: &[Row] = &[
 
 /// Video settings that change something in this client. The vanilla entries Biome Blend, Chunk
 /// Builder, Simulation Distance, Clouds, Entity Shadows, Entity Distance, Cloud Distance,
-/// Texture Filtering, Anisotropic Filtering, Improved Transparency, Autosave Indicator, Show
-/// Vignette and Chunk Fade Time are left out until the renderer has them; the saved values stay
+/// Texture Filtering, Anisotropic Filtering, Improved Transparency, Autosave Indicator and
+/// Chunk Fade Time are left out until the renderer has them; the saved values stay
 /// in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
@@ -317,7 +317,7 @@ const VIDEO: &[Row] = &[
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
     Row::Header("options.video.preferences.header", "Preferences"),
-    Row::Left(m(Setting::AttackIndicator)),
+    pair(m(Setting::AttackIndicator), m(Setting::Vignette)),
 ];
 
 const CONTROLS: &[Row] = &[
@@ -838,6 +838,20 @@ fn number_with(
 }
 
 /// Writes the widget text of an option into `texts.out`.
+/// The device after `current` in the list, the system default (empty) before the first and
+/// after the last; a saved device that is gone goes back to the default.
+fn next_device(current: &str, devices: &[String]) -> String {
+    let next = if current.is_empty() {
+        devices.first()
+    } else {
+        devices
+            .iter()
+            .position(|name| name == current)
+            .and_then(|at| devices.get(at + 1))
+    };
+    next.cloned().unwrap_or_default()
+}
+
 fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) {
     let Texts { out, a, b } = texts;
     out.clear();
@@ -1768,10 +1782,14 @@ impl OptionsScreen {
             Hit::Item(Item::Plain(key, _), _) if key.ends_with(".licenses") => {
                 Outcome::OpenUrl(LICENSES_URL)
             }
-            Hit::Item(
-                Item::Off(..) | Item::Plain(..) | Item::Device | Item::Narrator | Item::Difficulty,
-                _,
-            ) => Outcome::None,
+            Hit::Item(Item::Device, _) => {
+                options.sound_device =
+                    next_device(&options.sound_device, &mako_audio::output_devices());
+                Outcome::Changed
+            }
+            Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Narrator | Item::Difficulty, _) => {
+                Outcome::None
+            }
             Hit::Item(Item::Opt(opt), rect) => {
                 if opt.slider(options).is_some() {
                     self.dragging = Some(opt);
@@ -2071,11 +2089,16 @@ impl OptionsScreen {
                 Item::Device => {
                     let Texts { out, .. } = &mut self.texts;
                     out.clear();
+                    let name = if options.sound_device.is_empty() {
+                        tr(&self.lang, "options.audioDevice.default", "System Default")
+                    } else {
+                        &options.sound_device
+                    };
                     generic(
                         out,
                         &self.lang,
                         tr(&self.lang, "options.audioDevice", "Device"),
-                        tr(&self.lang, "options.audioDevice.default", "System Default"),
+                        name,
                     );
                     draw_button(ui, rect, out, false, false, TEXT);
                 }
@@ -2526,6 +2549,16 @@ pub fn load_translations(code: &str) -> Lang {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_device_button_goes_round_the_devices_and_the_default() {
+        let devices = ["a".to_string(), "b".to_string()];
+        assert_eq!(next_device("", &devices), "a");
+        assert_eq!(next_device("a", &devices), "b");
+        assert_eq!(next_device("b", &devices), "");
+        assert_eq!(next_device("gone", &devices), "");
+        assert_eq!(next_device("", &[]), "");
+    }
+
     const SIZE: (f32, f32) = (427.0, 240.0);
 
     fn screen(page: Page) -> OptionsScreen {
@@ -2909,6 +2942,7 @@ mod tests {
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
             m(Setting::AttackIndicator),
+            m(Setting::Vignette),
         ];
         for row in VIDEO {
             let items: Vec<Item> = match *row {

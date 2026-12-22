@@ -7,7 +7,7 @@ use mako_render::{
     rgba,
 };
 use mako_world_v774::World;
-use mako_world_v774::sizes::{entity_size, is_living};
+use mako_world_v774::sizes::{entity_size, eye_fraction, is_living};
 
 use crate::v774_server_hud::entity_height;
 
@@ -22,7 +22,7 @@ const HITBOX: f32 = 2.5;
 const NEIGHBOUR: f32 = 4.0;
 /// How far the line along an entity's look reaches, and the strokes of its head.
 const LOOK_REACH: f32 = 2.0;
-const HEAD: f32 = 0.1;
+const HEAD: f32 = 0.2;
 const CHUNK: i32 = 16;
 /// How far above and below the player the level lines go.
 const LEVELS: i32 = 32;
@@ -107,7 +107,7 @@ pub fn hitboxes(boxes: &mut Boxes, view: &LineView, world: &World, own: i32) {
             (feet - half).as_vec3(),
             (feet + half + DVec3::Y * height).as_vec3(),
         );
-        let eye = (feet + DVec3::Y * height * 0.85).as_vec3();
+        let eye = (feet + DVec3::Y * eyes(kind, height)).as_vec3();
         for level in [min.y, max.y] {
             square(boxes, view, min, max, level, WHITE);
         }
@@ -130,6 +130,17 @@ pub fn hitboxes(boxes: &mut Boxes, view: &LineView, world: &World, own: i32) {
             yaw.cos() * pitch.cos(),
         );
         arrow(boxes, view, eye, look);
+    }
+}
+
+/// How high over the feet the eyes are. A player's depend on the pose its height shows
+/// (standing 1.62, sneaking 1.27, lying flat 0.4).
+fn eyes(kind: &str, height: f64) -> f64 {
+    let player = kind.trim_start_matches("minecraft:") == "player";
+    match height {
+        h if player && (h - 1.5).abs() < 0.01 => 1.27,
+        h if player && (h - 0.6).abs() < 0.01 => 0.4,
+        _ => height * f64::from(eye_fraction(kind)),
     }
 }
 
