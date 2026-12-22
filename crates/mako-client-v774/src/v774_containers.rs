@@ -159,10 +159,12 @@ pub enum Background {
     NetherPortal,
     /// What darkens the panorama behind the loading screen.
     MenuBackground,
+    /// The panel of the game mode switcher.
+    GameModeSwitcher,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 62] = [
+const BACKGROUNDS: [(&str, u32, u32); 63] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -225,6 +227,7 @@ const BACKGROUNDS: [(&str, u32, u32); 62] = [
     ("dynamic/smithing_stand", 224, 320),
     ("block/nether_portal", 16, 16),
     ("menu_background", 16, 16),
+    ("container/gamemode_switcher", 128, 128),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -432,9 +435,11 @@ pub enum Sprite {
     BundleBarFull,
     WidgetTab,
     WidgetTabSelected,
+    GameModeSlot,
+    GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 203] = [
+const SPRITES: [(&str, u32, u32); 205] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -674,6 +679,8 @@ const SPRITES: [(&str, u32, u32); 203] = [
     ("container/bundle/bundle_progressbar_full", 6, 6),
     ("widget/tab", 130, 24),
     ("widget/tab_selected", 130, 24),
+    ("gamemode_switcher/slot", 26, 26),
+    ("gamemode_switcher/selection", 26, 26),
 ];
 
 const TEXTURES: &str = "assets/minecraft/textures/";

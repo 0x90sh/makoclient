@@ -637,7 +637,7 @@ public final class Oracle {
 				}
 				savedOptions.putIfAbsent(entry.getKey(), current);
 				instance.set(value);
-				log("option " + entry.getKey() + " = " + value + " (was " + current + ")");
+				log("option " + entry.getKey() + " = " + value + " (was " + current + ", now " + instance.get() + ")");
 			} catch (ReflectiveOperationException | RuntimeException e) {
 				StringBuilder known = new StringBuilder();
 				for (Method m : Options.class.getMethods()) {
@@ -1997,6 +1997,18 @@ public final class Oracle {
 		return property.getName((T) value);
 	}
 
+	/** A wheel turn as the window reports it (the handler's method is private). */
+	private static void scroll(Minecraft mc, double amount) {
+		try {
+			java.lang.reflect.Method method = mc.mouseHandler.getClass()
+					.getDeclaredMethod("onScroll", long.class, double.class, double.class);
+			method.setAccessible(true);
+			method.invoke(mc.mouseHandler, mc.getWindow().handle(), 0.0, amount);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot turn the wheel", e);
+		}
+	}
+
 	/** A key press as the window reports it (the handler's method is private). */
 	private static void pressKey(Minecraft mc, int key) {
 		try {
@@ -2036,6 +2048,9 @@ public final class Oracle {
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
+		for (int i = 0; input.scroll != null && i < input.scroll.length; i++) {
+			scroll(mc, input.scroll[i]);
+		}
 		if (input.screenshotKey) {
 			pressKey(mc, 291);
 		}
@@ -2050,6 +2065,15 @@ public final class Oracle {
 		}
 		if (input.slot != null) {
 			mc.player.getInventory().setSelectedSlot(input.slot);
+		}
+		for (int key : input.hotbarKeys) {
+			KeyMapping.click(o.keyHotbarSlots[key - 1].getDefaultKey());
+		}
+		if (input.drop) {
+			KeyMapping.click(o.keyDrop.getDefaultKey());
+		}
+		if (input.swap) {
+			KeyMapping.click(o.keySwapOffhand.getDefaultKey());
 		}
 		if (input.click) {
 			KeyMapping.click(o.keyAttack.getDefaultKey());

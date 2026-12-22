@@ -2500,7 +2500,6 @@ mod tests {
 
     #[test]
     fn hud_input_reads_the_tracked_player_state() {
-        use crate::v774_player::Outgoing;
         let mut player = LocalPlayer::new();
         player.join(5, 0, false);
         player.apply_health(&SetHealth {
@@ -2508,8 +2507,7 @@ mod tests {
             food: 13,
             saturation: 3.0,
         });
-        let mut out: Vec<Outgoing> = Vec::new();
-        player.select_slot(4, &mut out);
+        player.select_slot(4);
         let input = HudInput::from_player(&player, true, false);
         assert_eq!(input.health, 16.5);
         assert_eq!(input.food, 13);

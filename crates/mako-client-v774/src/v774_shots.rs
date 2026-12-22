@@ -1106,6 +1106,7 @@ impl Shots {
                             "f3_advanced"
                                 | "f3_hitboxes"
                                 | "f3_chunk_borders"
+                                | "f3_switcher"
                                 | "pause"
                                 | "options"
                                 | "options_online"

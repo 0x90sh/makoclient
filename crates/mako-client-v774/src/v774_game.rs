@@ -110,6 +110,7 @@ use crate::v774_server_packs::{ConfigPacks, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
+use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_worlds::{WorldAction, WorldScreen};
@@ -903,9 +904,13 @@ pub struct Game {
     /// The player's time on that frame, ticks.
     spyglass_time: f32,
     screenshot_pending: bool,
+    /// The game mode last seen and the one played before it, which F3+N and F3+F4 return to.
+    seen_mode: Option<i8>,
+    previous_mode: Option<i8>,
+    switcher: Switcher,
+    hotbar_wheel: crate::v774_controls::HotbarWheel,
     /// The player list generation the chat has the names of.
     chat_players: u64,
-    mode_before_spectator: i8,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1220,8 +1225,11 @@ impl Game {
             spyglass_size: SPYGLASS_OPENING,
             spyglass_time: 0.0,
             screenshot_pending: false,
+            seen_mode: None,
+            previous_mode: None,
+            switcher: Switcher::default(),
+            hotbar_wheel: Default::default(),
             chat_players: 0,
-            mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -3161,6 +3169,8 @@ impl Game {
                 self.set_render_distance(login.view_distance);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                (self.seen_mode, self.previous_mode) =
+                    spawn_modes(login.spawn.game_mode, login.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.loading.begin(Instant::now(), LoadingBackdrop::Plain);
                 self.local.begin_loading();
@@ -3286,6 +3296,8 @@ impl Game {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                (self.seen_mode, self.previous_mode) =
+                    spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
                 let backdrop = LoadingBackdrop::for_change(
@@ -5742,6 +5754,13 @@ impl Game {
                 }
             };
             self.pause.resolve_stat_icons(&mut icon_slot);
+            let switcher_icons = self.switcher.is_open().then(|| {
+                MODES.map(|(_, _, item)| SlotIcon {
+                    count: 1,
+                    slot: icon_slot(item),
+                    ..SlotIcon::EMPTY
+                })
+            });
             let (cooldowns, partial) = self.local.item_cooldowns();
             let mut resolve = Cooling {
                 icon: icon_slot,
@@ -5961,6 +5980,14 @@ impl Game {
             let held = held_stack(&self.world.inventory, &self.local);
             let (lookups, items, lang) =
                 (&self.world.registries, &self.assets.items, self.chat.lang());
+            if self.net.is_some() {
+                let mode = self.local.game_mode();
+                if let Some(seen) = self.seen_mode.replace(mode)
+                    && seen != mode
+                {
+                    self.previous_mode = Some(seen);
+                }
+            }
             self.hud.set_held(held, || {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
@@ -6557,6 +6584,12 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
+            }
+            if let Some(icons) = switcher_icons {
+                let key = self.options.modern.bind(ModernBind::DebugGameMode).name();
+                let textures = &self.assets.containers;
+                self.switcher
+                    .draw(ui, textures, icons, self.chat.lang(), &key);
             }
             // The debug screen's text lies over the screens (real recording).
             if !self.hud_hidden
@@ -7499,21 +7532,19 @@ impl Game {
                 }
             }
             DebugAction::Spectate => {
-                let request = spectate_request(
-                    self.op_level,
-                    self.local.game_mode(),
-                    self.mode_before_spectator,
-                );
-                let Some((mode, before)) = request else {
-                    self.chat
-                        .debug_feedback("debug.creative_spectator.error", true, now);
-                    return;
-                };
-                self.mode_before_spectator = before;
-                if let Some(net) = &self.net
-                    && let Err(error) = net.sender.send(&ChangeGameMode { mode })
-                {
-                    log::warn!("cannot ask for a game mode: {error}");
+                match spectate_request(self.op_level, self.local.game_mode(), self.previous_mode) {
+                    Some(mode) => self.request_game_mode(mode),
+                    None => self
+                        .chat
+                        .debug_feedback("debug.creative_spectator.error", true, now),
+                }
+            }
+            DebugAction::Switcher => {
+                if self.op_level >= OPERATOR_LEVEL {
+                    self.switcher
+                        .press(self.local.game_mode(), self.previous_mode);
+                } else {
+                    self.chat.debug_feedback("debug.gamemodes.error", true, now);
                 }
             }
             DebugAction::VersionInfo => {
@@ -7525,6 +7556,14 @@ impl Game {
                 self.reload_packs();
                 say(&mut self.chat, "debug.reload_resourcepacks.message");
             }
+        }
+    }
+
+    fn request_game_mode(&mut self, mode: i32) {
+        if let Some(net) = &self.net
+            && let Err(error) = net.sender.send(&ChangeGameMode { mode })
+        {
+            log::warn!("cannot ask for a game mode: {error}");
         }
     }
 
@@ -8524,6 +8563,11 @@ impl Game {
     /// the window as the real client leaves it.
     #[cfg(feature = "dev")]
     fn open_shot_menu(&mut self, menu: &str) {
+        if menu == "f3_switcher" {
+            self.switcher
+                .press(self.local.game_mode(), self.previous_mode);
+            return;
+        }
         if menu == "f3_advanced" {
             self.debug_action(DebugAction::AdvancedTooltips);
             return;
@@ -8849,7 +8893,7 @@ impl Game {
                 self.set_grab(false);
             }
             Action::Hotbar(slot) if !self.freecam => {
-                self.local.select_slot(i16::from(slot), &mut self.outgoing);
+                self.local.select_slot(i16::from(slot));
             }
             Action::Screenshot => self.screenshot_pending = true,
             Action::Fullscreen => {
@@ -8878,6 +8922,7 @@ impl Game {
     }
 
     fn drop_item(&mut self, whole_stack: bool) {
+        self.send_owed_slot();
         let packet = PlayerAction {
             status: if whole_stack {
                 ACTION_DROP_STACK
@@ -8891,7 +8936,15 @@ impl Game {
         self.send(&packet, "drop item");
     }
 
+    /// A wheel change the next tick would tell goes before an action sent right away.
+    fn send_owed_slot(&mut self) {
+        if let Some(packet) = self.local.owed_slot() {
+            self.send(&packet, "held slot");
+        }
+    }
+
     fn swap_hands(&mut self) {
+        self.send_owed_slot();
         let packet = PlayerAction {
             status: ACTION_SWAP_HANDS,
             location: BlockPos { x: 0, y: 0, z: 0 },
@@ -8907,7 +8960,7 @@ impl Game {
         }
         // Wheel down moves right, like vanilla.
         let slot = (i32::from(self.local.selected_slot()) - notches).rem_euclid(9);
-        self.local.select_slot(slot as i16, &mut self.outgoing);
+        self.local.scroll_slot(slot as i16);
     }
 
     fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {
@@ -9125,7 +9178,6 @@ impl ApplicationHandler for Game {
                     crate::smooth_scroll::wheel_lines(delta),
                     self.options.modern.get(Setting::ScrollSensitivity),
                     self.options.modern.on(Setting::DiscreteScroll),
-                    self.playing(),
                 );
                 let notches = crate::wheel::wheel_notches(MouseScrollDelta::LineDelta(0.0, amount));
                 if self.chat.is_open() {
@@ -9161,6 +9213,11 @@ impl ApplicationHandler for Game {
                         .zoom
                         .scroll(crate::smooth_scroll::wheel_lines(delta))
                 {
+                    let notches = self.hotbar_wheel.turn(
+                        crate::smooth_scroll::wheel_lines(delta),
+                        self.options.modern.get(Setting::ScrollSensitivity),
+                        self.options.modern.on(Setting::DiscreteScroll),
+                    );
                     self.scroll_hotbar(notches);
                 }
             }
@@ -9334,6 +9391,13 @@ impl ApplicationHandler for Game {
                 {
                     self.action(action, true);
                     return;
+                }
+                if !pressed
+                    && self.options.modern.bind(ModernBind::DebugModifier) == Bind::Key(code)
+                    && let Some(mode) = self.switcher.close()
+                    && mode != self.local.game_mode()
+                {
+                    self.request_game_mode(i32::from(mode));
                 }
                 // F3 and its combinations work with a screen open too (real recording).
                 if !self.pause.capturing()
@@ -9721,17 +9785,23 @@ fn held_shape(
     })
 }
 
-/// F3+N: the mode to ask for and the one to return to afterwards, or `None` without the
-/// permission to change it.
-fn spectate_request(op_level: i8, mode: i8, before: i8) -> Option<(i32, i8)> {
+/// The current and the previous game mode as the Login and Respawn packets give them; -1
+/// (255 on the wire) stands for no previous mode.
+fn spawn_modes(mode: i8, previous: u8) -> (Option<i8>, Option<i8>) {
+    let previous = i8::try_from(previous).ok().filter(|p| (0..=3).contains(p));
+    (Some(mode), previous)
+}
+
+/// F3+N: the mode to ask for, or `None` without the permission to change it.
+fn spectate_request(op_level: i8, mode: i8, previous: Option<i8>) -> Option<i32> {
     if op_level < OPERATOR_LEVEL {
         return None;
     }
-    Some(if mode == GAME_MODE_SPECTATOR {
-        (i32::from(before), before)
+    Some(i32::from(if mode == GAME_MODE_SPECTATOR {
+        previous.unwrap_or(GAME_MODE_CREATIVE)
     } else {
-        (i32::from(GAME_MODE_SPECTATOR), mode)
-    })
+        GAME_MODE_SPECTATOR
+    }))
 }
 
 #[cfg(test)]
@@ -9751,9 +9821,10 @@ mod spectate_tests {
 
     #[test]
     fn spectating_needs_permission_and_returns_to_the_old_mode() {
-        assert_eq!(spectate_request(1, 0, 1), None);
-        assert_eq!(spectate_request(2, 2, 1), Some((3, 2)));
-        assert_eq!(spectate_request(2, 3, 2), Some((2, 2)));
+        assert_eq!(spectate_request(1, 0, Some(1)), None);
+        assert_eq!(spectate_request(2, 2, None), Some(3));
+        assert_eq!(spectate_request(2, 3, Some(2)), Some(2));
+        assert_eq!(spectate_request(2, 3, None), Some(1));
     }
 }
 
@@ -9778,7 +9849,7 @@ mod held_slot_tests {
             inventory.player_slots[hotbar_menu(slot)] = stack(i32::from(slot) + 1);
         }
         let mut local = LocalPlayer::new();
-        local.select_slot(4, &mut Vec::new());
+        local.select_slot(4);
         assert_eq!(held_stack(&inventory, &local).item_id, 5);
         local.apply_held_slot(7);
         assert_eq!(held_stack(&inventory, &local).item_id, 8);
@@ -9926,4 +9997,10 @@ mod celestial_tests {
             assert_eq!([at(x, y), at(x + 1, y + 1)], [9, n as u8]);
         }
     }
+}
+#[test]
+fn the_previous_game_mode_comes_from_the_spawn_packets() {
+    assert_eq!(spawn_modes(1, 3), (Some(1), Some(3)));
+    assert_eq!(spawn_modes(0, 255), (Some(0), None));
+    assert_eq!(spawn_modes(2, 9), (Some(2), None));
 }

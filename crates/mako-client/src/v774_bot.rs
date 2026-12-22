@@ -496,7 +496,7 @@ fn run_tick(
     number: u64,
 ) -> Result<()> {
     if let Some(slot) = frame.slot {
-        bot.local.select_slot(i16::from(slot), &mut bot.outgoing);
+        bot.local.select_slot(i16::from(slot));
     }
     bot.steer(frame);
     let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
