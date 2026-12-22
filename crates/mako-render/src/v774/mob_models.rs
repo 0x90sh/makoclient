@@ -681,10 +681,12 @@ const WING_GLIDE_Z: f32 = HALF_PI;
 const WING_SNEAK_X: f32 = 0.1981;
 const WING_SNEAK_Z: f32 = FRAC_PI_4;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
-const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
+// The art's long slope lies on each wing's outer side (real frames, run 50960564122), so it is the
+// right wing that takes the mirrored copy.
+const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
+const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
     .flip()];
-const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
 
 /// The elytra's own texture cell holds the picture only; the wings are parts of the players.
 static ELYTRA_PARTS: [MobPart; 0] = [];
