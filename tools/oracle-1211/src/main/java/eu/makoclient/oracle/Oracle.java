@@ -498,6 +498,9 @@ public final class Oracle {
 				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
 				}
+				if (scenario.recordHand) {
+					state.put("hand", HandRecorder.take());
+				}
 				if (scenario.hasUi()) {
 					state.put("ui", uiState(mc));
 				}
@@ -538,6 +541,8 @@ public final class Oracle {
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private void applyOptions(Minecraft mc, Scenario target) {
+		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
+				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
 		for (Map.Entry<String, Double> entry : target.options.entrySet()) {
 			try {
 				Method accessor = Options.class.getMethod(entry.getKey());
@@ -626,6 +631,10 @@ public final class Oracle {
 			mc.setScreen(null);
 		}
 		restoreOptions(mc);
+		if (scenario.entityUseProbe) {
+			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
+			writeExtra("block-probe.json", BlockProbe.run(mc));
+		}
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();
@@ -2947,6 +2956,7 @@ public final class Oracle {
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
 		File file = new File(outDir, scenario.name + ".json");
