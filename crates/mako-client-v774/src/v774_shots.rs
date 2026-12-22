@@ -80,6 +80,9 @@ fn worn_components(items: &ItemRegistry, stack: &Value) -> Vec<DataComponent> {
     if !enchantments.is_empty() {
         out.push(DataComponent::Enchantments(enchantments));
     }
+    if let Some(name) = stack["custom_name"].as_str() {
+        out.push(DataComponent::CustomName(Nbt::String(name.to_string())));
+    }
     if let Some(bundle) = stack["bundle"].as_array() {
         let contents = bundle
             .iter()
@@ -103,6 +106,7 @@ fn is_worn(stack: &Value) -> bool {
         || stack["damage"].as_i64().is_some_and(|damage| damage != 0)
         || stack["unbreakable"].as_bool() == Some(true)
         || stack["bundle"].is_array()
+        || stack["custom_name"].is_string()
 }
 
 /// Splits the item name of a scenario stack from the JSON of its worn components.

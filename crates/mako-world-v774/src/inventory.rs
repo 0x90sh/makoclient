@@ -255,6 +255,7 @@ impl InventoryState {
     }
 
     pub fn apply_content(&mut self, p: &ContainerSetContent) -> bool {
+        self.bundle_selected = None;
         if p.container_id == 0 {
             self.player_state_id = p.state_id;
             for (dst, src) in self.player_slots.iter_mut().zip(p.items.iter()) {
@@ -283,6 +284,9 @@ impl InventoryState {
     }
 
     pub fn apply_slot(&mut self, p: &ContainerSetSlot) -> bool {
+        if p.container_id >= 0 {
+            self.unpick(p.slot);
+        }
         if p.container_id == -1 {
             self.cursor = p.item.clone();
             return true;
@@ -346,6 +350,13 @@ impl InventoryState {
         }
     }
 
+    /// A stack the server sends anew has nothing picked in it.
+    fn unpick(&mut self, menu: i16) {
+        if self.bundle_selected.is_some_and(|(at, _)| at == menu) {
+            self.bundle_selected = None;
+        }
+    }
+
     pub fn apply_data(&mut self, p: &ContainerSetData) -> bool {
         if let Some(open) = &mut self.open_container
             && open.id == p.container_id
@@ -364,6 +375,9 @@ impl InventoryState {
         let Some(idx) = player_inventory_slot_to_menu_index(p.slot) else {
             return false;
         };
+        if let Ok(menu) = i16::try_from(idx) {
+            self.unpick(menu);
+        }
         self.player_slots[idx] = p.item.clone();
         true
     }

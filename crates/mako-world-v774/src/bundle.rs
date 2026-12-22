@@ -231,7 +231,9 @@ pub fn before_move(
     items: &ItemRegistry,
     menu: i16,
 ) -> Option<Selection> {
-    leave(inventory, items, menu)
+    // The click may already have moved the bundle away from the slot.
+    let hovered = inventory.bundle_hover == Some(menu);
+    leave(inventory, items, menu).or_else(|| hovered.then_some((menu, -1)))
 }
 
 /// After a click that takes from or places on the stack under the pointer,

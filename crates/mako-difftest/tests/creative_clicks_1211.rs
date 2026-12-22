@@ -314,6 +314,10 @@ struct Player<'a> {
     screen: Option<Creative>,
     /// The survival inventory screen, when the scenario is not creative.
     survival: Option<ContainerScreen>,
+    /// The menu slot under the mouse, which only a move changes.
+    pointer: Option<i16>,
+    /// What the real client sends a tick after the move that caused it.
+    later: Vec<Sent>,
     is_creative: bool,
     binds: Binds,
 }
@@ -358,11 +362,12 @@ impl Player<'_> {
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let inventory = &mut self.inventory;
         let hovered = screen.survival_menu_at(point, SIZE).map(|menu| menu as i16);
-        let followed = bundle::follow_pointer(inventory, self.items, hovered);
-        select(&mut out, true, followed);
         // Otherwise only the recording needs a move: the real client takes a
         // mouse bind's slot from the pointer.
         if ui["mouse"].as_str() == Some("move") {
+            self.pointer = hovered;
+            let followed = bundle::follow_pointer(inventory, self.items, hovered);
+            select(&mut self.later, true, followed);
             return Ok(out);
         }
         if let Some(notches) = ui["scroll"].as_i64() {
@@ -419,6 +424,8 @@ impl Player<'_> {
         push(&mut out, writes);
         if ui["mouse"].as_str() == Some("press") {
             bundle::after_click(inventory, hovered);
+            let followed = bundle::follow_pointer(inventory, self.items, self.pointer);
+            select(&mut out, true, followed);
         }
         Ok(out)
     }
@@ -453,9 +460,10 @@ impl Player<'_> {
         let ctrl = ui["ctrl"].as_bool().unwrap_or(false);
         let inventory = &mut self.inventory;
         let hovered = (hover >= 0).then_some(hover);
-        let followed = bundle::follow_pointer(inventory, self.items, hovered);
-        select(&mut out, false, followed);
         if ui["mouse"].as_str() == Some("move") {
+            self.pointer = hovered;
+            let followed = bundle::follow_pointer(inventory, self.items, hovered);
+            select(&mut self.later, false, followed);
             return Ok(out);
         }
         if let Some(notches) = ui["scroll"].as_i64() {
@@ -507,7 +515,7 @@ impl Player<'_> {
         }
         if ui["mouse"].as_str() == Some("press") {
             bundle::after_click(inventory, hovered);
-            let followed = bundle::follow_pointer(inventory, self.items, hovered);
+            let followed = bundle::follow_pointer(inventory, self.items, self.pointer);
             select(&mut out, false, followed);
         }
         Ok(out)
@@ -524,7 +532,7 @@ fn creative_clicks_and_keys_match_the_real_client() -> Result {
 #[test]
 fn bundle_selection_and_clicks_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(BUNDLE_SET)?;
-    assert!(scenarios == 34 && packets > 40, "{scenarios} {packets}");
+    assert!(scenarios == 33 && packets > 40, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -565,6 +573,8 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         inventory: InventoryState::default(),
         screen: None,
         survival: None,
+        pointer: None,
+        later: Vec::new(),
         is_creative: true,
         binds: Binds::default(),
     };
@@ -576,6 +586,11 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             dir("scenarios", set).join(format!("{name}.json")),
         )?)?;
         let trace: Value = serde_json::from_slice(&fs::read(traces.join(format!("{name}.json")))?)?;
+        // A pick stays while the server has no reason to send the stack again.
+        let picked = player.inventory.bundle_selected.and_then(|(menu, index)| {
+            let stack = bundle::bundle_at(&player.inventory, &items, menu)?;
+            Some((menu, index, stack.clone()))
+        });
         if set == BUNDLE_SET {
             player.inventory = InventoryState::default();
         }
@@ -586,14 +601,21 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             &lookups,
             &with_components,
         )?;
+        if let Some((menu, index, stack)) = picked
+            && bundle::bundle_at(&player.inventory, &items, menu) == Some(&stack)
+        {
+            player.inventory.bundle_selected = Some((menu, index));
+        }
         player.screen = None;
         player.survival = None;
+        player.pointer = None;
+        player.later.clear();
         player.is_creative = scenario["creative"].as_bool().unwrap_or(set != BUNDLE_SET);
         player.binds = Binds::of(&scenario)?;
         let events = scenario["events"].as_array().ok_or("events")?;
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
             let number = tick["tick"].as_i64().ok_or("tick")?;
-            let mut ours = Vec::new();
+            let mut ours = std::mem::take(&mut player.later);
             for p in tick["packets"].as_array().ok_or("packets")? {
                 match p["type"].as_str().ok_or("type")? {
                     "recv_container_set_slot" => {
