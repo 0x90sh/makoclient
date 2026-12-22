@@ -3330,6 +3330,53 @@ impl Shots {
                 }
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
+            // `fill x y z x y z block`: a Section Blocks Update per chunk section, as a real
+            // server sends it.
+            ("fill", _) => {
+                let number = |i: usize| {
+                    word(i)
+                        .parse::<i32>()
+                        .context("fill needs six block coordinates")
+                };
+                let (from, to) = (
+                    [number(1)?, number(2)? + Y_SHIFT, number(3)?],
+                    [number(4)?, number(5)? + Y_SHIFT, number(6)?],
+                );
+                let state = Self::state_id(blocks, word(7)).context("fill needs a known block")?;
+                let mut sections = std::collections::BTreeMap::<[i32; 3], Vec<_>>::new();
+                for x in from[0].min(to[0])..=from[0].max(to[0]) {
+                    for y in from[1].min(to[1])..=from[1].max(to[1]) {
+                        for z in from[2].min(to[2])..=from[2].max(to[2]) {
+                            sections.entry([x >> 4, y >> 4, z >> 4]).or_default().push(
+                                mako_protocol::v774::play::SectionBlockChange {
+                                    x: (x & 15) as u8,
+                                    y: (y & 15) as u8,
+                                    z: (z & 15) as u8,
+                                    state,
+                                },
+                            );
+                        }
+                    }
+                }
+                out.extend(sections.into_iter().map(|([x, y, z], records)| {
+                    PlayEvent::SectionBlocksUpdate(play_cb::SectionBlocksUpdate {
+                        section: mako_protocol::v774::play::SectionPos { x, y, z },
+                        records,
+                    })
+                }));
+            }
+            // `tp @p x y z [yaw pitch]`: moves the camera player.
+            ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID + 200,
+                    position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                    motion: [0.0; 3],
+                    yaw: number(5) as f32,
+                    pitch: number(6) as f32,
+                    relative: 0,
+                }));
+            }
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
             ("time", "set") => {
                 let time_of_day = match word(2) {
@@ -4594,29 +4641,6 @@ impl Shots {
                     pitch: word(6).parse().unwrap_or(0.0),
                     relative: 0,
                 }));
-            }
-            // `fill x1 y1 z1 x2 y2 z2 state`, for a few blocks.
-            ("fill", _) => {
-                let mut ends = [0i32; 6];
-                for (i, end) in ends.iter_mut().enumerate() {
-                    *end = word(i + 1).parse().context("fill needs six coordinates")?;
-                }
-                let state = Self::state_id(blocks, word(7)).context("unknown block")?;
-                let span = |a: i32, b: i32| a.min(b)..=a.max(b);
-                for x in span(ends[0], ends[3]) {
-                    for y in span(ends[1], ends[4]) {
-                        for z in span(ends[2], ends[5]) {
-                            out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
-                                location: BlockPos {
-                                    x,
-                                    y: y + Y_SHIFT,
-                                    z,
-                                },
-                                block_state: state as i32,
-                            }));
-                        }
-                    }
-                }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
