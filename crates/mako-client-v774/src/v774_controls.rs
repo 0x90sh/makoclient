@@ -360,6 +360,13 @@ mod tests {
                 10.0,
                 false,
             ),
+            // Three seconds between two turns: what was left is still there.
+            (
+                include_str!("../../mako-difftest/scenarios/1.21.11-wheel/09_idle.json"),
+                include_str!("../../mako-difftest/traces/1.21.11-wheel/idle.json"),
+                1.0,
+                false,
+            ),
         ];
         for (scenario, trace, sensitivity, discrete) in cases {
             let scenario: serde_json::Value = serde_json::from_str(scenario).unwrap();
