@@ -154,6 +154,8 @@ pub struct InventoryState {
     /// The trades of the open villager or trader screen and the one selected.
     pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
     pub selected_trade: Option<usize>,
+    /// The menu slot and index of the bundle stack the wheel picked.
+    pub bundle_selected: Option<(i16, usize)>,
     /// The player menu as the creative screen last told the server.
     pub creative_sent: Vec<Slot>,
 }
@@ -170,6 +172,7 @@ impl Default for InventoryState {
             furnace_inputs: Vec::new(),
             trades: Vec::new(),
             selected_trade: None,
+            bundle_selected: None,
             creative_sent: vec![Slot::empty(); PLAYER_MENU_SLOTS],
         }
     }

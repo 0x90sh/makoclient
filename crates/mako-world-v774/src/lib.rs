@@ -1,4 +1,5 @@
 pub mod block_sounds;
+pub mod bundle;
 mod block_sounds_data;
 pub mod component_hash;
 pub mod display;

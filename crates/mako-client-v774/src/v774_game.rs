@@ -120,6 +120,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
 mod banners;
+mod bundle;
 mod dirty;
 pub(crate) mod entities;
 mod lids;
@@ -2122,6 +2123,14 @@ impl Game {
     }
 
     fn inventory_click(&mut self, button: MouseButton) {
+        if self.shift {
+            self.bundle_before_move();
+        }
+        self.inventory_press(button);
+        self.bundle_after_click();
+    }
+
+    fn inventory_press(&mut self, button: MouseButton) {
         let button = match button {
             MouseButton::Left => 0,
             MouseButton::Right => 1,
@@ -2356,6 +2365,7 @@ impl Game {
             .inventory
             .close_container(&ClosedContainer { container_id });
         self.containers.close();
+        self.bundle_unselect();
         self.recipe_book.screen_closed();
         self.inventory_open = false;
     }
@@ -2403,6 +2413,12 @@ impl Game {
         let Some(creative) = &mut self.creative else {
             return;
         };
+        if pressed && self.shift {
+            self.bundle_before_move();
+        }
+        let Some(creative) = &mut self.creative else {
+            return;
+        };
         let inventory = &mut self.world.inventory;
         let writes = if pressed {
             let double = creative.double_click(cursor, size, button);
@@ -2426,6 +2442,9 @@ impl Game {
             )
         };
         self.creative_writes(writes);
+        if pressed {
+            self.bundle_after_click();
+        }
     }
 
     /// Sends what the creative screen wrote; a stack thrown out swings the arm first.
@@ -6830,7 +6849,9 @@ impl Game {
             }
         }
         for notches in frame.scrolls {
-            if self.server_screens.takes_wheel() {
+            if self.inventory_open {
+                self.bundle_wheel(notches);
+            } else if self.server_screens.takes_wheel() {
                 let (size, _) = self.gui_geometry();
                 self.server_screens.scroll(notches, size);
             }
@@ -8004,7 +8025,7 @@ impl ApplicationHandler for Game {
                     if let Some(worlds) = &mut self.worlds {
                         worlds.scroll(notches, size.1);
                     }
-                } else if self.inventory_open {
+                } else if self.inventory_open && !self.bundle_wheel(notches) {
                     if let Some(creative) = &mut self.creative {
                         creative.scroll(notches);
                     }
@@ -8275,6 +8296,9 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.inventory_open {
+                    if pressed && is_swap_key(code) {
+                        self.bundle_before_move();
+                    }
                     if pressed && self.creative_key(code) {
                         return;
                     }
