@@ -1,7 +1,7 @@
 pub mod aabb;
 pub mod attributes;
-pub mod clicks;
-mod collision;
+mod clicks;
+pub mod collision;
 pub mod combat;
 pub mod command;
 pub mod dig;
