@@ -4299,13 +4299,11 @@ impl ModMenu {
             (false, true) => self.palette.control_hover,
         };
         ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 4.0);
-        let mut color = rgb(TEXT);
-        if primary && !shop {
-            let mut edge = self.palette.accent;
-            edge[3] = if hovered { 0.9 } else { 0.55 };
-            ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, 4.0, 0.7);
-            color = self.palette.accent_text;
-        }
+        let color = if primary && !shop {
+            self.palette.accent_text
+        } else {
+            rgb(TEXT)
+        };
         LABEL.centered(ui, rect, label, color);
         self.push(rect, hit);
     }
