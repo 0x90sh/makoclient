@@ -1311,13 +1311,10 @@ impl ChatOverlay {
         }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
-<<<<<<< HEAD
         let before = (input.edit.text(), input.edit.cursor());
         let mut recompute = true;
         let mut reopen = false;
-=======
         let mut paged = 0;
->>>>>>> feat/1211-chat-scroll
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
                 input.list = None;
