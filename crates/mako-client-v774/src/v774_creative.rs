@@ -1385,8 +1385,8 @@ impl Creative {
             if entry.id == 0 || entry.label.is_empty() {
                 continue;
             }
-            // The real search matches the whole tooltip text of a stack, so a music disc is
-            // found by its song.
+            // The real search matches the tooltip text of a stack: a song, an attribute header
+            // or a potion's "No Effects" finds it, a tab's name finds nothing (run 51052808673).
             let slot = Slot {
                 count: 1,
                 item_id: entry.id,
