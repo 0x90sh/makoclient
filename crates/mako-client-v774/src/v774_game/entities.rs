@@ -3055,7 +3055,7 @@ mod tests {
             ),
             (offhand_item_slot(), 1),
             (trims::trim_start(), trims::TRIM_SLOTS as u16),
-            (crystal_slot(), 2),
+            (end_crystal::crystal_slot(), 2),
         ];
         for (i, &(start, len)) in blocks.iter().enumerate() {
             for &(other, other_len) in &blocks[i + 1..] {
