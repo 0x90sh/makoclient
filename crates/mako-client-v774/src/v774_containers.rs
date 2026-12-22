@@ -3603,11 +3603,11 @@ impl ContainerTextures {
 }
 
 /// Where the enchanting screen's book stands in its panel and how many GUI pixels a block is.
-const BOOK_CENTER: (f32, f32) = (33.0, 31.0);
+const BOOK_CENTER: (f32, f32) = (32.0, 30.0);
 const BOOK_SCALE: f32 = 40.0;
 
 /// The book above the enchanting table's slots: the block's model seen from the front, shaded
-/// per face, with the covers closed until there are offers.
+/// per face, closed until there are offers.
 fn draw_enchant_book(
     ui: &mut Ui,
     textures: &ContainerTextures,

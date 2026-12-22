@@ -12,6 +12,7 @@ const SPREAD_RATE: f32 = 0.02;
 const SHEET_THICKNESS: f32 = 0.02;
 const OPEN_SHIFT: Vec3 = Vec3::new(0.2, 0.1, 0.25);
 const OPEN_TURN: f32 = 90.0;
+const SCREEN_CLOSED_SHIFT: f32 = -0.2;
 const LOOK_DOWN: f32 = 25.0;
 const UNIT: f32 = 16.0;
 const TABLE_TOP: f32 = 0.75;
@@ -40,13 +41,39 @@ fn book_box(uv: [f32; 2], origin: [f32; 3], size: [f32; 3]) -> SkinBox {
     }
 }
 
+/// How the boxes hang together: how far each cover stands from the middle (model pixels),
+/// the spine's turn and the side the left page block shifts to.
+struct Joint {
+    cover_gap: f32,
+    spine_turn: f32,
+    left_pages: f32,
+}
+
+const ENTITY_JOINT: Joint = Joint {
+    cover_gap: 0.0,
+    spine_turn: 0.0,
+    left_pages: -1.0,
+};
+
+/// Measured on the 1.21.11 enchanting screen: a closed book is as thick as its pages, with
+/// the spine across its back.
+const SCREEN_JOINT: Joint = Joint {
+    cover_gap: 1.0,
+    spine_turn: std::f32::consts::FRAC_PI_2,
+    left_pages: 1.0,
+};
+
 /// The seven boxes of the book (two covers, the spine, two page blocks and two loose
 /// pages), each with the transform `pose` puts it in.
-fn book_parts(base: Mat4, pose: &BookPose) -> [(SkinBox, Mat4); 7] {
+fn book_parts(base: Mat4, pose: &BookPose, joint: &Joint) -> [(SkinBox, Mat4); 7] {
     let open = pose.open.clamp(0.0, 1.0);
     let spread = ((pose.time * SPREAD_RATE).sin() * SPREAD_WOBBLE + SPREAD_BASE) * open;
     let pivot = |sign: f32, angle: f32| {
         base * Mat4::from_translation(Vec3::new(sign * spread.sin(), 0.0, 0.0) / UNIT)
+            * Mat4::from_rotation_y(angle)
+    };
+    let lid = |sign: f32, angle: f32| {
+        base * Mat4::from_translation(Vec3::new(0.0, 0.0, sign * joint.cover_gap) / UNIT)
             * Mat4::from_rotation_y(angle)
     };
     let sweep = |angle: f32| {
@@ -58,15 +85,15 @@ fn book_parts(base: Mat4, pose: &BookPose) -> [(SkinBox, Mat4); 7] {
     [
         (
             book_box([0.0, 0.0], [-6.0, -5.0, 0.0], [6.0, 10.0, t]),
-            pivot(0.0, pi + spread),
+            lid(-1.0, pi + spread),
         ),
         (
             book_box([16.0, 0.0], [0.0, -5.0, 0.0], [6.0, 10.0, t]),
-            pivot(0.0, -spread),
+            lid(1.0, -spread),
         ),
         (
             book_box([12.0, 0.0], [-1.0, -5.0, 0.0], [2.0, 10.0, t]),
-            base,
+            base * Mat4::from_rotation_y(joint.spine_turn),
         ),
         (
             book_box([0.0, 10.0], [0.0, -4.0, -0.99], [5.0, 8.0, 1.0]),
@@ -74,7 +101,7 @@ fn book_parts(base: Mat4, pose: &BookPose) -> [(SkinBox, Mat4); 7] {
         ),
         (
             book_box([12.0, 10.0], [0.0, -4.0, -0.01], [5.0, 8.0, 1.0]),
-            pivot(-1.0, -spread),
+            pivot(joint.left_pages, -spread),
         ),
         (
             book_box([24.0, 10.0], [0.0, -4.0, 0.0], [5.0, 8.0, t]),
@@ -111,10 +138,19 @@ pub struct BookQuad {
 }
 
 /// Replaces `out` with the faces of the GUI book that look at the viewer, back to front.
+///
+/// `center` is where the open book's spine stands; the closed book sits a little to its left.
 pub fn gui_book_quads(center: (f32, f32), scale: f32, pose: &BookPose, out: &mut Vec<BookQuad>) {
     out.clear();
     let light = inventory_light();
-    for (b, m) in book_parts(gui_base(center, scale, pose), pose) {
+    let open = pose.open.clamp(0.0, 1.0);
+    let base = Mat4::from_translation(Vec3::new(center.0, center.1, BOOK_DEPTH))
+        * Mat4::from_scale(Vec3::new(scale, -scale, scale))
+        * Mat4::from_translation(Vec3::new(SCREEN_CLOSED_SHIFT * (1.0 - open), 0.0, 0.0))
+        * Mat4::from_rotation_x((-LOOK_DOWN * open).to_radians())
+        * Mat4::from_rotation_y((-OPEN_TURN * open).to_radians())
+        * Mat4::from_rotation_x(std::f32::consts::PI);
+    for (b, m) in book_parts(base, pose, &SCREEN_JOINT) {
         for face in box_faces(&b) {
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
             if normal.z <= 0.0 {
@@ -149,7 +185,7 @@ impl EntityMesh {
 
     fn book_boxes(&mut self, base: Mat4, pose: &BookPose, light: Mat3) {
         let origin = texture_origin(MobTexture::EnchantBook);
-        for (b, m) in &book_parts(base, pose) {
+        for (b, m) in &book_parts(base, pose, &ENTITY_JOINT) {
             self.skin_box(b, *m, light, origin, [1.0; 4], [1.0, 0.0]);
         }
     }
@@ -193,6 +229,36 @@ mod tests {
         };
         assert_ne!(positions(&open), positions(&shut));
         assert!(positions(&open).iter().flatten().all(|c| c.is_finite()));
+    }
+
+    #[test]
+    fn the_screen_book_covers_what_the_real_frames_show() {
+        let bounds = |open: f32| {
+            let mut quads = Vec::new();
+            gui_book_quads((32.0, 30.0), 40.0, &pose(open), &mut quads);
+            let points: Vec<[f32; 2]> = quads.iter().flat_map(|quad| quad.pos).collect();
+            let edge = |axis: usize, pick: fn(f32, f32) -> f32| {
+                points.iter().map(|p| p[axis]).reduce(pick).unwrap()
+            };
+            [
+                edge(0, f32::min),
+                edge(0, f32::max),
+                edge(1, f32::min),
+                edge(1, f32::max),
+            ]
+        };
+        for (open, real) in [
+            (0.0, [24.0, 39.0, 17.0, 42.0]),
+            (1.0, [15.5, 48.5, 16.0, 41.5]),
+        ] {
+            let ours = bounds(open);
+            for (a, b) in ours.into_iter().zip(real) {
+                assert!(
+                    (a - b).abs() < 1.6,
+                    "open {open}: {ours:?} against {real:?}"
+                );
+            }
+        }
     }
 
     #[test]
