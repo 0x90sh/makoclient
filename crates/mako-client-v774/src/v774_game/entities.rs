@@ -31,8 +31,8 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE,
-    fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
+    VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -2594,16 +2594,50 @@ impl EntitiesV774Client {
             }
             _ => [false; 2],
         };
-        // Bit 2 of a mob's flags: it is attacking. A player's byte 15 means something else.
+        // Bits of a mob's flags: 2 it is left-handed, 4 it is attacking. A player's byte 15
+        // means something else.
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
-        let aggressive = name != "minecraft:player"
-            && !crossbow_piglin
-            && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
+        let mob_flags = match entity.metadata.get(&15) {
+            Some(EntityDataValue::Byte(flags)) if name != "minecraft:player" => *flags,
+            _ => 0,
+        };
+        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0;
+        let piglin_arms = if name != "minecraft:piglin" {
+            PiglinArms::Free
+        } else if crossbow_piglin {
+            entity
+                .equipment
+                .get(&MAIN_HAND)
+                .map_or(PiglinArms::Free, |stack| {
+                    if let Some(using) = pose.using {
+                        let ticks = crate::v774_item_use::crossbow_charge_ticks(stack, |id| {
+                            world.registries.name("minecraft:enchantment", id)
+                        });
+                        PiglinArms::Charging((using / ticks.max(1) as f32).min(1.0))
+                    } else if crate::v774_item_use::loaded_crossbow_model(
+                        "minecraft:crossbow",
+                        stack,
+                        |id| world.item_name(id),
+                    )
+                    .is_some()
+                    {
+                        PiglinArms::Holding
+                    } else {
+                        PiglinArms::Free
+                    }
+                })
+        } else if off_item {
+            PiglinArms::Admiring
+        } else {
+            PiglinArms::Free
+        };
         let mob_pose = MobPose {
             spyglass,
             aggressive,
             bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
+            left_handed: mob_flags & 0x02 != 0,
+            piglin_arms,
             // The arms in model order: right, left.
             holding: if left_main {
                 [off_item, main_item]
