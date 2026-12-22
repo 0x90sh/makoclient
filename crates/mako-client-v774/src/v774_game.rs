@@ -90,6 +90,8 @@ use crate::widgets::Rect;
 
 /// A loyalty trident starting back plays this sound at volume 10, on the client
 /// (wiki sound name; volume 10 as in the task brief, not measured: sounds are not in the trace).
+/// An eighth of a texel: enough to put every pixel of an item icon inside one texel.
+const ICON_NUDGE: f32 = 0.125;
 const TRIDENT_RETURN_SOUND: &str = "item.trident.return";
 const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 
@@ -4626,6 +4628,7 @@ impl Game {
             );
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
+            ui.set_icon_nudge(ICON_NUDGE);
             ui.set_glint_time(self.glint_seconds);
             if let Some(worlds) = &self.worlds {
                 let cursor = (
