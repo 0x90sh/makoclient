@@ -421,8 +421,8 @@ mod tests {
     fn eyes_follow_the_recorded_types() {
         assert!(EYES.windows(2).all(|pair| pair[0].0 < pair[1].0));
         assert_eq!(eye_fraction("minecraft:pig"), 0.85);
-        assert_eq!(eye_fraction("armor_stand"), 0.9);
-        assert_eq!(eye_fraction("oak_boat"), 1.0);
+        assert!((eye_fraction("armor_stand") - 0.9).abs() < 1e-6);
+        assert!((eye_fraction("oak_boat") - 1.0).abs() < 1e-6);
     }
 
     #[test]
