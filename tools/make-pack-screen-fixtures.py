@@ -4,10 +4,12 @@
 """
 import json
 import struct
+import subprocess
 import zipfile
 import zlib
 from pathlib import Path
-out = Path(__file__).resolve().parent.parent / "crates/mako-difftest/scenarios/1.21.11-pack-screen"; (out / "packs").mkdir(parents=True, exist_ok=True); (out / "drop").mkdir(exist_ok=True)
+root = Path(__file__).resolve().parent.parent / "crates/mako-difftest"
+out = root / "scenarios/1.21.11-pack-screen"; (out / "packs").mkdir(parents=True, exist_ok=True); (out / "drop").mkdir(exist_ok=True)
 
 def png(w, h, pixel):
     raw = b"".join(b"\0" + b"".join(bytes(pixel(x, y)) for x in range(w)) for y in range(h))
@@ -33,3 +35,37 @@ pack(out / "packs/zz_words.zip", dict(now, description="Language and font"), {
 })
 pack(out / "drop/dropped_pack.zip", dict(now, description="Dropped on the window"))
 (out / "drop/not_a_pack.txt").write_text("not a pack\n")
+
+# A pack for the sound recording (1.21.11-pack-sound): every kind of sounds.json entry, on quiet tones of our own.
+def ogg(hz):
+    return subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency={hz}:duration=0.2:sample_rate=44100", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "libvorbis", "-q:a", "0", "-f", "ogg", "-"], check=True, capture_output=True).stdout
+
+a, b = "mako:a", "mako:b"
+events = {
+    "block.stone.break": {"replace": True, "sounds": [a]},
+    "block.wool.break": {"sounds": [b]},
+    "block.glass.break": {"replace": True, "sounds": [{"name": a, "weight": 3, "volume": 0.5, "pitch": 1.5}, b]},
+    "block.sand.break": {"replace": True, "sounds": [{"name": "block.wood.break", "type": "event", "volume": 0.5}]},
+    "block.gravel.break": {"replace": True, "sounds": []},
+    "block.snow.break": {"replace": True, "sounds": [a, "mako:missing"]},
+    "block.grass.break": {"replace": True, "sounds": [{"name": "mako:chime", "type": "event"}]},
+    "mako.minecraft_event": {"sounds": [a]},
+}
+pack(root / "fixtures/mako-sound-pack.zip", dict(now, description="Sounds"), {
+    "assets/minecraft/sounds.json": json.dumps(events).encode(),
+    "assets/mako/sounds.json": json.dumps({"chime": {"sounds": [a, {"name": b, "attenuation_distance": 48}]}}).encode(),
+    "assets/mako/sounds/a.ogg": ogg(440),
+    "assets/mako/sounds/b.ogg": ogg(660),
+})
+
+played = [e if ":" in e else f"minecraft:{e}" for e in [*events, "mako:chime"]]
+scenes = root / "scenarios/1.21.11-pack-sound"; scenes.mkdir(exist_ok=True)
+base = {"wire": True, "received_wire": True, "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+        "blocks": [{"from": [-4, 3, -4], "to": [4, 3, 4], "state": "minecraft:stone"}], "cleanup": ["kill @e[type=!player]"]}
+def scene(name, **rest):
+    (scenes / f"{name}.json").write_text(json.dumps(dict(base, name=name.split("_", 1)[1], **rest), indent=1) + "\n")
+scene("00_warmup", steps=[{"ticks": 30, "keys": ""}])
+for i, event in enumerate(played):
+    scene(f"{i + 1:02}_{event.split(':')[1].replace('.', '_')}",
+          events=[{"tick": 5 + 2 * n, "commands": [f"playsound {event} master @p 3 5 3 1 1"]} for n in range(24)],
+          steps=[{"ticks": 60, "keys": ""}])

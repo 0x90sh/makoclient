@@ -447,7 +447,7 @@ pub enum Sprite {
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 205] = [
+const SPRITES: [(&str, u32, u32); 213] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),

@@ -7943,6 +7943,7 @@ impl Game {
         }
         if self.pack_screen.is_some() {
             let (size, cursor) = self.gui_geometry();
+            let mut done = false;
             if let Some(screen) = &mut self.pack_screen {
                 for path in std::mem::take(&mut frame.dropped) {
                     screen.dropped(path);
@@ -7951,12 +7952,15 @@ impl Game {
                     screen.scroll(cursor, size, notches);
                 }
                 for click in std::mem::take(&mut frame.clicks) {
-                    screen.press(click, size);
+                    done |= screen.press(click, size) == PackAction::Done;
                     screen.release();
                 }
                 for (code, text, _) in std::mem::take(&mut frame.keys) {
                     screen.key(code, text.as_deref());
                 }
+            }
+            if done {
+                self.close_pack_screen();
             }
         }
         self.say_copy_failure();
@@ -8779,12 +8783,13 @@ impl Game {
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
         // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
-        // `options_online`: the Options page while joined to a server (real frame `options_online`).
-        let connected = menu == "options_online";
+        // `options_online`: the Options page while joined to a server (real frame `options_online`);
+        // `pause_online`: the pause menu there (real frame `words_pause`, run 50995324333).
+        let connected = matches!(menu, "options_online" | "pause_online");
         self.pause
             .set_singleplayer(!connected && !self.server_screens.has_links());
         self.pause
-            .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
+            .open_page_for_shot(menu.trim_end_matches("_online"), &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }

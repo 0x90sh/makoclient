@@ -1180,6 +1180,7 @@ impl Shots {
                                 | "f3_chunk_borders"
                                 | "f3_switcher"
                                 | "pause"
+                                | "pause_online"
                                 | "options"
                                 | "options_online"
                                 | "chat_options"
