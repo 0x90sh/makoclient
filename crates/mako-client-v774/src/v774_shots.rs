@@ -256,6 +256,9 @@ pub struct Frame {
     /// Every swinging lid drawn at this openness (`mako_lid` in the shot's state file, which
     /// the real client does not write: a comparison puts it there).
     pub lid_openness: Option<f32>,
+    /// The partial tick the real client drew the step's frame with, and where its camera was.
+    pub partial_tick: Option<f32>,
+    pub camera_pos: Option<[f64; 3]>,
     /// The attack key is held (the oracle's `L` in a step's `keys`).
     pub attack: bool,
     /// The use key is held (`U`).
@@ -501,6 +504,8 @@ pub struct Shots {
     real_time: Option<f64>,
     glint_millis: Option<f64>,
     lid_openness: Option<f32>,
+    partial_tick: Option<f32>,
+    camera_pos: Option<[f64; 3]>,
     player_name: String,
     /// Players the scenario's `server_fake_player` events added.
     fakes: Vec<Fake>,
@@ -1260,6 +1265,8 @@ impl Shots {
             real_time: None,
             glint_millis: None,
             lid_openness: None,
+            partial_tick: None,
+            camera_pos: None,
             player_name: String::new(),
             fakes: Vec::new(),
             team_of: HashMap::new(),
@@ -1516,6 +1523,8 @@ impl Shots {
         frame.real_time = self.real_time;
         frame.glint_millis = self.glint_millis;
         frame.lid_openness = self.lid_openness;
+        frame.partial_tick = self.partial_tick;
+        frame.camera_pos = self.camera_pos;
         let Some(step) = self.steps.get(self.step) else {
             frame.done = true;
             return frame;
@@ -2128,6 +2137,11 @@ impl Shots {
             .as_f64()
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
+        self.partial_tick = state["partial_tick"].as_f64().map(|v| v as f32);
+        self.camera_pos = state["camera_pos"].as_array().and_then(|at| {
+            let axis = |i: usize| at.get(i).and_then(Value::as_f64);
+            Some([axis(0)?, axis(1)? + f64::from(Y_SHIFT), axis(2)?])
+        });
         self.bob = match (
             state["walk_dist_o"].as_f64(),
             state["walk_dist"].as_f64(),

@@ -5741,6 +5741,10 @@ impl Game {
         if let Some([walked_o, walked, amount_o, amount]) = frame.bob {
             self.local.set_view_bob(walked_o, walked, amount_o, amount);
         }
+        self.local.set_shot_partial(frame.partial_tick);
+        if let Some(at) = frame.camera_pos {
+            self.view_cam.set_eye(DVec3::from_array(at));
+        }
         self.shot_jump_rest = frame.jump_cooldown > 0;
         self.shot_game_time = frame.game_time;
         // The real client's texture animations count world ticks, so a shot that carries the

@@ -483,6 +483,8 @@ pub struct LocalPlayer {
     entity_names: Vec<String>,
     on_fire: bool,
     view_bob: ViewBob,
+    #[cfg(feature = "dev")]
+    shot_partial: Option<f32>,
     hand_motion: HandMotion,
     /// Paddling a boat this tick: both hands lowered.
     hands_busy: bool,
@@ -1055,6 +1057,8 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             on_fire: false,
             view_bob: ViewBob::default(),
+            #[cfg(feature = "dev")]
+            shot_partial: None,
             hand_motion: HandMotion::default(),
             hands_busy: false,
             steps: StepTracker::new(),
@@ -1245,6 +1249,10 @@ impl LocalPlayer {
 
     /// How far into the next tick the clock is, from 0 to 1.
     fn tick_fraction(&self) -> f32 {
+        #[cfg(feature = "dev")]
+        if let Some(partial) = self.shot_partial {
+            return partial;
+        }
         (self.clock_us as f32 / TICK_US as f32).clamp(0.0, 1.0)
     }
 
@@ -1431,6 +1439,12 @@ impl LocalPlayer {
     }
 
     /// Puts the walk phase and bob amount of a real recording in (the shot harness presses no keys).
+    /// The screenshot harness draws a frame with the real client's partial tick.
+    #[cfg(feature = "dev")]
+    pub fn set_shot_partial(&mut self, partial: Option<f32>) {
+        self.shot_partial = partial;
+    }
+
     pub fn set_view_bob(&mut self, walked_o: f32, walked: f32, amount_o: f32, amount: f32) {
         self.view_bob = ViewBob::from_ticks(walked_o, walked, amount_o, amount);
     }
