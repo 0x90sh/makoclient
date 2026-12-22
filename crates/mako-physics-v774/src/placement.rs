@@ -1,49 +1,19 @@
 use mako_world_v774::{BlockRegistry, BlockState};
 
 use crate::collision::classify_block;
+use crate::outline::{Support, supports};
 use crate::raycast::Direction;
 
-fn solid_support<F>(registry: &BlockRegistry, block_at: &mut F, x: i32, y: i32, z: i32) -> bool
-where
-    F: FnMut(i32, i32, i32) -> Option<BlockState>,
-{
-    block_at(x, y, z).is_some_and(|state| classify_block(registry, state).is_solid_support())
-}
+const HORIZONTAL: [Direction; 4] = [
+    Direction::North,
+    Direction::South,
+    Direction::West,
+    Direction::East,
+];
 
-/// Slabs and stairs only have a full supporting top face when they are upside down
-/// (or a double slab). The bottom/top slab and stair oracle pairs are silent for
-/// redstone and torch in the bottom case and place in the top case. Other partial
-/// blocks remain unpinned here.
-fn partial_top_support(registry: &BlockRegistry, state: BlockState) -> Option<bool> {
-    let short = registry.short_name(state)?;
-    if short.ends_with("_slab") {
-        return Some(matches!(
-            registry.property(state, "type"),
-            Some("top" | "double")
-        ));
-    }
-    if short.ends_with("_stairs") {
-        return Some(registry.property(state, "half") == Some("top"));
-    }
-    None
-}
-
-fn top_surface_support<F>(
-    registry: &BlockRegistry,
-    block_at: &mut F,
-    x: i32,
-    y: i32,
-    z: i32,
-) -> bool
-where
-    F: FnMut(i32, i32, i32) -> Option<BlockState>,
-{
-    if let Some(state) = block_at(x, y, z)
-        && let Some(supported) = partial_top_support(registry, state)
-    {
-        return supported;
-    }
-    solid_support(registry, block_at, x, y, z)
+fn holds(registry: &BlockRegistry, state: BlockState, face: Direction, support: Support) -> bool {
+    supports(registry, state, face, support)
+        .unwrap_or_else(|| classify_block(registry, state).is_solid_support())
 }
 
 /// Snow-on-snow clicks do not always use the generic replaceable-cell rule. Return
@@ -92,32 +62,15 @@ pub fn slab_merge_target(
     )
 }
 
-/// The deliberately small snow-support rule pinned by oracle and wiki evidence:
-/// missing/air support fails, the `cannot_support_snow_layer` examples ice and
-/// barrier fail, the `support_override_snow_layer` blocks honey, soul sand and mud
-/// pass, and slabs/stairs use the same partial-top rule as redstone and torch.
-/// Other full- or partial-top support cases keep the coarse solid-support fallback
-/// and remain unpinned.
-fn snow_support<F>(registry: &BlockRegistry, block_at: &mut F, x: i32, y: i32, z: i32) -> bool
-where
-    F: FnMut(i32, i32, i32) -> Option<BlockState>,
-{
-    let Some(state) = block_at(x, y, z) else {
-        return false;
-    };
-    let Some(short) = registry.short_name(state) else {
-        return false;
-    };
-    if matches!(short, "ice" | "barrier") {
-        return false;
+// minecraft.wiki/w/Snow: never on ice, packed ice or a barrier; always on honey, soul sand,
+// mud and a full stack of snow.
+fn snow_support(registry: &BlockRegistry, below: BlockState) -> bool {
+    match registry.short_name(below) {
+        Some("ice" | "packed_ice" | "barrier") => false,
+        Some("honey_block" | "soul_sand" | "mud") => true,
+        Some("snow") => registry.property(below, "layers") == Some("8"),
+        _ => holds(registry, below, Direction::Up, Support::Full),
     }
-    if matches!(short, "honey_block" | "soul_sand" | "mud") {
-        return true;
-    }
-    if let Some(supported) = partial_top_support(registry, state) {
-        return supported;
-    }
-    solid_support(registry, block_at, x, y, z)
 }
 
 fn small_flower_support(flower: &str, support: Option<&str>) -> bool {
@@ -144,16 +97,12 @@ fn small_flower_support(flower: &str, support: Option<&str>) -> bool {
             && matches!(support, Some("netherrack" | "soul_sand" | "soul_soil")))
 }
 
-/// Whether the placed block can survive at its target cell with the support already
-/// known to the client or integrated server. The oracle's silent clicks pin the
-/// negative cases: torch on a bottom face or partial bottom top, seeds on stone,
-/// redstone without a supporting top below, nether wart without soul sand, and
-/// flowers without soil. This deliberately covers only those pinned placements, not
-/// the full fence/wall/leaf/hopper support matrix.
+/// Whether the placed block can stay in its target cell, which the real client predicts: it
+/// sends a refused click without a swing. A block that takes its direction from the player
+/// (a torch, a lantern) is refused only when no direction holds it.
 pub fn placement_supported<F>(
     registry: &BlockRegistry,
     mut block_at: F,
-    face: Direction,
     state: BlockState,
     x: i32,
     y: i32,
@@ -166,37 +115,41 @@ where
         return true;
     };
     let below = block_at(x, y - 1, z);
+    let below_holds =
+        |support| below.is_some_and(|below| holds(registry, below, Direction::Up, support));
+    let below_name = below.and_then(|below| registry.short_name(below));
     match short {
-        // minecraft.wiki/w/Nether_Wart: nether wart can only be planted on soul sand,
-        // not soul soil. `nether_wart_bare_stone` pins the silent failed click.
-        "nether_wart" => {
-            below.is_some_and(|support| registry.short_name(support) == Some("soul_sand"))
+        // minecraft.wiki/w/Nether_Wart: soul sand only, not soul soil.
+        "nether_wart" => below_name == Some("soul_sand"),
+        "wheat" => below_name == Some("farmland"),
+        "torch" | "soul_torch" | "redstone_torch" | "copper_torch" => {
+            below_holds(Support::Center)
+                || HORIZONTAL.iter().any(|&facing| {
+                    let (dx, _, dz) = facing.offset();
+                    block_at(x - dx, y, z - dz)
+                        .is_some_and(|wall| holds(registry, wall, facing, Support::Full))
+                })
         }
-        "torch" => match face {
-            Direction::Down => false,
-            Direction::Up => top_surface_support(registry, &mut block_at, x, y - 1, z),
-            Direction::North | Direction::South | Direction::East | Direction::West => {
-                let (dx, _, dz) = face.offset();
-                // A wall torch attaches behind the destination cell. When a replaceable
-                // clicked block occupies that cell there is no wall in it, so vanilla falls
-                // back to a floor torch on the block below (`replace_short_grass_torch` and
-                // `replace_snow_layer_torch`).
-                solid_support(registry, &mut block_at, x - dx, y, z - dz)
-                    || top_surface_support(registry, &mut block_at, x, y - 1, z)
-            }
-        },
-        "wheat" => below.is_some_and(|support| registry.short_name(support) == Some("farmland")),
-        "redstone_wire" => top_surface_support(registry, &mut block_at, x, y - 1, z),
-        // `stack_snow_layer_side_unsupported` is silent when the side-neighbor cell has
-        // air beneath it; the supported side click and top-face stacking traces pass.
-        "snow" => snow_support(registry, &mut block_at, x, y - 1, z),
+        "redstone_wire" => below_holds(Support::Full) || below_name == Some("hopper"),
+        "repeater" | "comparator" => below_holds(Support::Rigid),
+        "rail" | "powered_rail" | "detector_rail" | "activator_rail" => below_holds(Support::Rigid),
+        "cake" => below.is_some_and(|below| classify_block(registry, below).is_solid_support()),
+        "snow" => below.is_some_and(|below| snow_support(registry, below)),
         "poppy" | "dandelion" | "allium" | "azure_bluet" | "blue_orchid" | "cornflower"
         | "lily_of_the_valley" | "oxeye_daisy" | "torchflower" | "wither_rose" | "orange_tulip"
         | "pink_tulip" | "red_tulip" | "white_tulip" | "closed_eyeblossom" | "open_eyeblossom"
-        | "golden_dandelion" => small_flower_support(
-            short,
-            below.and_then(|support| registry.short_name(support)),
-        ),
+        | "golden_dandelion" | "short_grass" | "fern" => small_flower_support(short, below_name),
+        _ if short.ends_with("_sapling") => small_flower_support(short, below_name),
+        _ if short.ends_with("lantern") && short != "sea_lantern" => {
+            below_holds(Support::Center)
+                || block_at(x, y + 1, z)
+                    .is_some_and(|above| holds(registry, above, Direction::Down, Support::Center))
+        }
+        _ if short.ends_with("_pressure_plate") => {
+            below_holds(Support::Rigid) || below_holds(Support::Center)
+        }
+        _ if short.ends_with("_carpet") => below_name.is_some_and(|name| name != "air"),
+        _ if short == "candle" || short.ends_with("_candle") => below_holds(Support::Center),
         _ => true,
     }
 }

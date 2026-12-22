@@ -2237,7 +2237,6 @@ impl LocalPlayer {
             || !placement_supported(
                 view.registry,
                 |x, y, z| view.world.block(x, y, z),
-                hit.face,
                 state,
                 x,
                 y,

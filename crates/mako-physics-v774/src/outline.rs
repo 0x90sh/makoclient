@@ -8,6 +8,7 @@ use mako_world_v774::{BlockRegistry, BlockState};
 use rustc_hash::FxHashMap;
 
 use crate::aabb::Aabb;
+use crate::raycast::Direction;
 
 /// One shape of the table: its boxes as `[min x, min y, min z, max x, max y, max z]` in the cell.
 pub type Outline = u16;
@@ -16,7 +17,7 @@ struct Block {
     /// The properties the shape depends on, each with its values in table order.
     properties: Vec<(&'static str, Vec<&'static str>)>,
     /// One shape per combination of values, the last property turning fastest.
-    shapes: Vec<Outline>,
+    shapes: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -65,7 +66,16 @@ fn table() -> &'static Table {
 /// The shape of a block called `short_name` whose properties `property` answers; `None` for a
 /// block the table does not know. A property it cannot answer counts as its first value.
 pub fn find<'a>(short_name: &str, property: impl Fn(&str) -> Option<&'a str>) -> Option<Outline> {
-    let block = table().blocks.get(short_name)?;
+    let shape = value(table(), short_name, property)?;
+    Outline::try_from(shape).ok()
+}
+
+fn value<'a>(
+    table: &Table,
+    short_name: &str,
+    property: impl Fn(&str) -> Option<&'a str>,
+) -> Option<u32> {
+    let block = table.blocks.get(short_name)?;
     let mut index = 0;
     for (key, values) in &block.properties {
         let value = property(key);
@@ -73,6 +83,39 @@ pub fn find<'a>(short_name: &str, property: impl Fn(&str) -> Option<&'a str>) ->
         index = index * values.len() + at.unwrap_or(0);
     }
     block.shapes.get(index).copied()
+}
+
+fn sturdy_table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| parse(include_str!("../data/sturdy-faces.txt")))
+}
+
+/// How much of a face holds another block, as the real client tells them apart.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Support {
+    Full = 0,
+    Center = 6,
+    Rigid = 12,
+}
+
+/// Whether the `face` of `state` gives that `support`; `None` for a block the table does not know.
+pub(crate) fn supports(
+    registry: &BlockRegistry,
+    state: BlockState,
+    face: Direction,
+    support: Support,
+) -> Option<bool> {
+    let name = registry.short_name(state)?;
+    let faces = value(sturdy_table(), name, |key| registry.property(state, key))?;
+    let face = match face {
+        Direction::Down => 0,
+        Direction::Up => 1,
+        Direction::North => 2,
+        Direction::South => 3,
+        Direction::West => 4,
+        Direction::East => 5,
+    };
+    Some(faces & (1 << (support as u32 + face)) != 0)
 }
 
 /// The shape of a state of `registry`.
