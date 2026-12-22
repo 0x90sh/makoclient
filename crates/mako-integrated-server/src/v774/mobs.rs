@@ -640,7 +640,7 @@ fn clear_line(
 ) -> bool {
     let delta: [f64; 3] = std::array::from_fn(|a| to[a] - from[a]);
     let length = delta.iter().map(|d| d * d).sum::<f64>().sqrt();
-    if !(length <= 128.0) {
+    if length.is_nan() || length > 128.0 {
         return false;
     }
     let hits = |b: &Aabb| {
