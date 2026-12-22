@@ -1,5 +1,5 @@
 {
- "name": "21_global",
+ "name": "ev_02_composter7",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -24,11 +24,24 @@
     16
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:composter[level=7]"
   }
  ],
  "steps": [
   {
-   "ticks": 105,
+   "ticks": 93,
    "keys": ""
   }
  ],
@@ -36,40 +49,49 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 1023,
+    "type": 1500,
     "pos": [
-     20,
+     0,
      4,
-     30
+     6
     ],
-    "data": 0,
-    "global": true
+    "data": 0
    }
   },
   {
-   "tick": 25,
+   "tick": 17,
    "level_event": {
-    "type": 1028,
+    "type": 1500,
     "pos": [
-     20,
+     0,
      4,
-     30
+     6
     ],
-    "data": 0,
-    "global": true
+    "data": 0
    }
   },
   {
-   "tick": 45,
+   "tick": 29,
    "level_event": {
-    "type": 1038,
+    "type": 1500,
     "pos": [
-     20,
+     0,
      4,
-     30
+     6
     ],
-    "data": 0,
-    "global": true
+    "data": 0
+   }
+  },
+  {
+   "tick": 41,
+   "level_event": {
+    "type": 1500,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
    }
   }
  ],

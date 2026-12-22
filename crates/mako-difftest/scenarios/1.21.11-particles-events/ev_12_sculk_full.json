@@ -1,5 +1,5 @@
 {
- "name": "03_meal_grass",
+ "name": "ev_12_sculk_full",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -24,24 +24,11 @@
     16
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    2
-   ],
-   "to": [
-    6,
-    3,
-    14
-   ],
-   "state": "minecraft:grass_block"
   }
  ],
  "steps": [
   {
-   "ticks": 205,
+   "ticks": 165,
    "keys": ""
   }
  ],
@@ -49,49 +36,37 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 1505,
+    "type": 3006,
     "pos": [
      0,
      3,
-     8
+     6
     ],
-    "data": 15
+    "data": 0
    }
   },
   {
    "tick": 45,
    "level_event": {
-    "type": 1505,
+    "type": 3006,
     "pos": [
      0,
      3,
-     8
+     6
     ],
-    "data": 15
+    "data": 0
    }
   },
   {
    "tick": 85,
    "level_event": {
-    "type": 1505,
+    "type": 3006,
     "pos": [
      0,
      3,
-     8
+     6
     ],
-    "data": 15
-   }
-  },
-  {
-   "tick": 125,
-   "level_event": {
-    "type": 1505,
-    "pos": [
-     0,
-     3,
-     8
-    ],
-    "data": 15
+    "data": 0
    }
   }
  ],

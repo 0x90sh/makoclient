@@ -1,5 +1,5 @@
 {
- "name": "06_meal_stone",
+ "name": "ev_14_spark_y",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -24,6 +24,19 @@
     16
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:lightning_rod[facing=up]"
   }
  ],
  "steps": [
@@ -36,37 +49,37 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 1505,
+    "type": 3002,
     "pos": [
      0,
-     3,
+     4,
      6
     ],
-    "data": 15
+    "data": 1
    }
   },
   {
    "tick": 45,
    "level_event": {
-    "type": 1505,
+    "type": 3002,
     "pos": [
      0,
-     3,
+     4,
      6
     ],
-    "data": 15
+    "data": 1
    }
   },
   {
    "tick": 85,
    "level_event": {
-    "type": 1505,
+    "type": 3002,
     "pos": [
      0,
-     3,
+     4,
      6
     ],
-    "data": 15
+    "data": 1
    }
   }
  ],

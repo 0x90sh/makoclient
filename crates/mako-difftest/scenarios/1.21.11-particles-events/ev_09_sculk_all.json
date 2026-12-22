@@ -1,5 +1,5 @@
 {
- "name": "01_composter0",
+ "name": "ev_09_sculk_all",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -24,24 +24,11 @@
     16
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    4,
-    6
-   ],
-   "to": [
-    0,
-    4,
-    6
-   ],
-   "state": "minecraft:composter[level=0]"
   }
  ],
  "steps": [
   {
-   "ticks": 93,
+   "ticks": 165,
    "keys": ""
   }
  ],
@@ -49,49 +36,37 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 1500,
+    "type": 3006,
     "pos": [
      0,
      4,
      6
     ],
-    "data": 0
+    "data": 1343
    }
   },
   {
-   "tick": 17,
+   "tick": 45,
    "level_event": {
-    "type": 1500,
+    "type": 3006,
     "pos": [
      0,
      4,
      6
     ],
-    "data": 0
+    "data": 1343
    }
   },
   {
-   "tick": 29,
+   "tick": 85,
    "level_event": {
-    "type": 1500,
+    "type": 3006,
     "pos": [
      0,
      4,
      6
     ],
-    "data": 0
-   }
-  },
-  {
-   "tick": 41,
-   "level_event": {
-    "type": 1500,
-    "pos": [
-     0,
-     4,
-     6
-    ],
-    "data": 0
+    "data": 1343
    }
   }
  ],

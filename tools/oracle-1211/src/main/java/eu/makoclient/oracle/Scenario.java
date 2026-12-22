@@ -211,8 +211,29 @@ final class Scenario {
 		boolean global;
 	}
 
+	/** Particles the integrated server sends (the Level Particles packet), with both of its flags. */
+	static final class ParticleSpec {
+		String type;
+		double[] pos;
+		double[] spread = new double[3];
+		double speed;
+		int count = 1;
+		boolean force;
+		boolean always;
+	}
+
+	/** An Entity Event packet for every entity carrying `tag`, or for the player without one. */
+	static final class EntityEventSpec {
+		String tag;
+		int status;
+	}
+
 	static final class Event {
 		int tick;
+		@SerializedName("send_particles")
+		ParticleSpec sendParticles;
+		@SerializedName("entity_event")
+		EntityEventSpec entityEvent;
 		@SerializedName("level_event")
 		LevelEventSpec levelEvent;
 		@SerializedName("held_slot")

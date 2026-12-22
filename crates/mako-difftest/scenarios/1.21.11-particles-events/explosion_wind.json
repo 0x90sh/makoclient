@@ -1,5 +1,5 @@
 {
- "name": "16_shriek",
+ "name": "explosion_wind",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -14,61 +14,36 @@
  "blocks": [
   {
    "from": [
-    -8,
+    -12,
     3,
     -8
    ],
    "to": [
-    8,
+    12,
     3,
-    16
+    24
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    4,
-    6
-   ],
-   "to": [
-    0,
-    4,
-    6
-   ],
-   "state": "minecraft:sculk_shrieker"
   }
  ],
  "steps": [
   {
-   "ticks": 165,
+   "ticks": 100,
    "keys": ""
   }
  ],
  "events": [
   {
    "tick": 5,
-   "level_event": {
-    "type": 3007,
-    "pos": [
-     0,
-     4,
-     6
-    ],
-    "data": 0
-   }
+   "commands": [
+    "summon minecraft:wind_charge 0.5 6 9.5 {Motion:[0.0,-0.4,0.0]}"
+   ]
   },
   {
-   "tick": 65,
-   "level_event": {
-    "type": 3007,
-    "pos": [
-     0,
-     4,
-     6
-    ],
-    "data": 0
-   }
+   "tick": 50,
+   "commands": [
+    "summon minecraft:breeze_wind_charge -4.5 6 9.5 {Motion:[0.0,-0.4,0.0]}"
+   ]
   }
  ],
  "cleanup": [

@@ -1,5 +1,5 @@
 {
- "name": "18_sounds_b",
+ "name": "ev_17_sounds_a",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -36,7 +36,7 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 1501,
+    "type": 1000,
     "pos": [
      0,
      4,
@@ -48,7 +48,7 @@
   {
    "tick": 15,
    "level_event": {
-    "type": 1502,
+    "type": 1019,
     "pos": [
      0,
      4,
@@ -60,7 +60,7 @@
   {
    "tick": 25,
    "level_event": {
-    "type": 1505,
+    "type": 1020,
     "pos": [
      0,
      4,
@@ -72,7 +72,7 @@
   {
    "tick": 35,
    "level_event": {
-    "type": 2000,
+    "type": 1021,
     "pos": [
      0,
      4,
@@ -84,7 +84,7 @@
   {
    "tick": 45,
    "level_event": {
-    "type": 2003,
+    "type": 1022,
     "pos": [
      0,
      4,
@@ -96,7 +96,7 @@
   {
    "tick": 55,
    "level_event": {
-    "type": 2009,
+    "type": 1029,
     "pos": [
      0,
      4,
@@ -108,7 +108,7 @@
   {
    "tick": 65,
    "level_event": {
-    "type": 2011,
+    "type": 1030,
     "pos": [
      0,
      4,
@@ -120,7 +120,7 @@
   {
    "tick": 75,
    "level_event": {
-    "type": 2013,
+    "type": 1032,
     "pos": [
      0,
      4,
@@ -132,7 +132,7 @@
   {
    "tick": 85,
    "level_event": {
-    "type": 3000,
+    "type": 1033,
     "pos": [
      0,
      4,
@@ -144,7 +144,7 @@
   {
    "tick": 95,
    "level_event": {
-    "type": 3001,
+    "type": 1035,
     "pos": [
      0,
      4,
@@ -156,7 +156,7 @@
   {
    "tick": 105,
    "level_event": {
-    "type": 3002,
+    "type": 1042,
     "pos": [
      0,
      4,
@@ -168,7 +168,7 @@
   {
    "tick": 115,
    "level_event": {
-    "type": 3003,
+    "type": 1043,
     "pos": [
      0,
      4,
@@ -180,7 +180,7 @@
   {
    "tick": 125,
    "level_event": {
-    "type": 3004,
+    "type": 1044,
     "pos": [
      0,
      4,
@@ -192,7 +192,7 @@
   {
    "tick": 135,
    "level_event": {
-    "type": 3005,
+    "type": 1048,
     "pos": [
      0,
      4,

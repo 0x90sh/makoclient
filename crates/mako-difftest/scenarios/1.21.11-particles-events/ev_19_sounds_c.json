@@ -1,5 +1,5 @@
 {
- "name": "17_sounds_a",
+ "name": "ev_19_sounds_c",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -24,11 +24,24 @@
     16
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:vault"
   }
  ],
  "steps": [
   {
-   "ticks": 185,
+   "ticks": 195,
    "keys": ""
   }
  ],
@@ -36,7 +49,7 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 1000,
+    "type": 3006,
     "pos": [
      0,
      4,
@@ -48,7 +61,7 @@
   {
    "tick": 15,
    "level_event": {
-    "type": 1019,
+    "type": 3007,
     "pos": [
      0,
      4,
@@ -60,7 +73,7 @@
   {
    "tick": 25,
    "level_event": {
-    "type": 1020,
+    "type": 3008,
     "pos": [
      0,
      4,
@@ -72,7 +85,7 @@
   {
    "tick": 35,
    "level_event": {
-    "type": 1021,
+    "type": 3009,
     "pos": [
      0,
      4,
@@ -84,7 +97,7 @@
   {
    "tick": 45,
    "level_event": {
-    "type": 1022,
+    "type": 3011,
     "pos": [
      0,
      4,
@@ -96,7 +109,7 @@
   {
    "tick": 55,
    "level_event": {
-    "type": 1029,
+    "type": 3012,
     "pos": [
      0,
      4,
@@ -108,7 +121,7 @@
   {
    "tick": 65,
    "level_event": {
-    "type": 1030,
+    "type": 3013,
     "pos": [
      0,
      4,
@@ -120,7 +133,7 @@
   {
    "tick": 75,
    "level_event": {
-    "type": 1032,
+    "type": 3014,
     "pos": [
      0,
      4,
@@ -132,7 +145,7 @@
   {
    "tick": 85,
    "level_event": {
-    "type": 1033,
+    "type": 3015,
     "pos": [
      0,
      4,
@@ -144,7 +157,7 @@
   {
    "tick": 95,
    "level_event": {
-    "type": 1035,
+    "type": 3016,
     "pos": [
      0,
      4,
@@ -156,7 +169,7 @@
   {
    "tick": 105,
    "level_event": {
-    "type": 1042,
+    "type": 3017,
     "pos": [
      0,
      4,
@@ -168,7 +181,7 @@
   {
    "tick": 115,
    "level_event": {
-    "type": 1043,
+    "type": 3018,
     "pos": [
      0,
      4,
@@ -180,7 +193,7 @@
   {
    "tick": 125,
    "level_event": {
-    "type": 1044,
+    "type": 3019,
     "pos": [
      0,
      4,
@@ -192,7 +205,19 @@
   {
    "tick": 135,
    "level_event": {
-    "type": 1048,
+    "type": 3020,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 145,
+   "level_event": {
+    "type": 3021,
     "pos": [
      0,
      4,

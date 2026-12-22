@@ -1,5 +1,5 @@
 {
- "name": "02_composter7",
+ "name": "ev_01_composter0",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -36,7 +36,7 @@
     4,
     6
    ],
-   "state": "minecraft:composter[level=7]"
+   "state": "minecraft:composter[level=0]"
   }
  ],
  "steps": [

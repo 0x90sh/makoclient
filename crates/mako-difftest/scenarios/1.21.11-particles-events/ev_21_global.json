@@ -1,5 +1,5 @@
 {
- "name": "10_sculk_side",
+ "name": "ev_21_global",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -28,7 +28,7 @@
  ],
  "steps": [
   {
-   "ticks": 165,
+   "ticks": 105,
    "keys": ""
   }
  ],
@@ -36,37 +36,40 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 3006,
+    "type": 1023,
     "pos": [
-     0,
+     20,
      4,
-     6
+     30
     ],
-    "data": 1296
+    "data": 0,
+    "global": true
+   }
+  },
+  {
+   "tick": 25,
+   "level_event": {
+    "type": 1028,
+    "pos": [
+     20,
+     4,
+     30
+    ],
+    "data": 0,
+    "global": true
    }
   },
   {
    "tick": 45,
    "level_event": {
-    "type": 3006,
+    "type": 1038,
     "pos": [
-     0,
+     20,
      4,
-     6
+     30
     ],
-    "data": 1296
-   }
-  },
-  {
-   "tick": 85,
-   "level_event": {
-    "type": 3006,
-    "pos": [
-     0,
-     4,
-     6
-    ],
-    "data": 1296
+    "data": 0,
+    "global": true
    }
   }
  ],

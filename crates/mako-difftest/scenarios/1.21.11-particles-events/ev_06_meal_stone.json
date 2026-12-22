@@ -1,5 +1,5 @@
 {
- "name": "11_sculk_one",
+ "name": "ev_06_meal_stone",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -28,7 +28,7 @@
  ],
  "steps": [
   {
-   "ticks": 205,
+   "ticks": 165,
    "keys": ""
   }
  ],
@@ -36,49 +36,37 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 3006,
+    "type": 1505,
     "pos": [
      0,
-     4,
+     3,
      6
     ],
-    "data": 65
+    "data": 15
    }
   },
   {
    "tick": 45,
    "level_event": {
-    "type": 3006,
+    "type": 1505,
     "pos": [
      0,
-     4,
+     3,
      6
     ],
-    "data": 65
+    "data": 15
    }
   },
   {
    "tick": 85,
    "level_event": {
-    "type": 3006,
+    "type": 1505,
     "pos": [
      0,
-     4,
+     3,
      6
     ],
-    "data": 65
-   }
-  },
-  {
-   "tick": 125,
-   "level_event": {
-    "type": 3006,
-    "pos": [
-     0,
-     4,
-     6
-    ],
-    "data": 65
+    "data": 15
    }
   }
  ],

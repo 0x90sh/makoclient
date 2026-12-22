@@ -1194,6 +1194,29 @@ public final class Oracle {
 					}
 				});
 			}
+			if (event.sendParticles != null) {
+				Scenario.ParticleSpec spec = event.sendParticles;
+				server.execute(() -> {
+					var type = (net.minecraft.core.particles.SimpleParticleType) BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(spec.type));
+					server.overworld().sendParticles(type, spec.force, spec.always, spec.pos[0], spec.pos[1], spec.pos[2],
+							spec.count, spec.spread[0], spec.spread[1], spec.spread[2], spec.speed);
+				});
+			}
+			if (event.entityEvent != null) {
+				Scenario.EntityEventSpec spec = event.entityEvent;
+				server.execute(() -> {
+					var level = server.overworld();
+					if (spec.tag == null) {
+						level.broadcastEntityEvent(server.getPlayerList().getPlayers().get(0), (byte) spec.status);
+						return;
+					}
+					for (var entity : level.getAllEntities()) {
+						if (entity.getTags().contains(spec.tag)) {
+							level.broadcastEntityEvent(entity, (byte) spec.status);
+						}
+					}
+				});
+			}
 			if (event.awardStats != null) {
 				List<Scenario.StatAward> awards = event.awardStats;
 				server.execute(() -> awardStats(server, awards));

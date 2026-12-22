@@ -1,5 +1,5 @@
 {
- "name": "07_meal_tall",
+ "name": "ev_15_dragon0",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -24,32 +24,6 @@
     16
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    3,
-    6
-   ],
-   "to": [
-    0,
-    3,
-    6
-   ],
-   "state": "minecraft:dirt"
-  },
-  {
-   "from": [
-    0,
-    4,
-    6
-   ],
-   "to": [
-    0,
-    4,
-    6
-   ],
-   "state": "minecraft:short_grass"
   }
  ],
  "steps": [
@@ -62,37 +36,25 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 1505,
+    "type": 2006,
     "pos": [
      0,
      4,
      6
     ],
-    "data": 15
+    "data": 0
    }
   },
   {
-   "tick": 45,
+   "tick": 65,
    "level_event": {
-    "type": 1505,
+    "type": 2006,
     "pos": [
      0,
      4,
      6
     ],
-    "data": 15
-   }
-  },
-  {
-   "tick": 85,
-   "level_event": {
-    "type": 1505,
-    "pos": [
-     0,
-     4,
-     6
-    ],
-    "data": 15
+    "data": 0
    }
   }
  ],

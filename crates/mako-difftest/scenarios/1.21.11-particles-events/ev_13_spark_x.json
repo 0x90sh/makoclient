@@ -1,5 +1,5 @@
 {
- "name": "12_sculk_full",
+ "name": "ev_13_spark_x",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -24,6 +24,19 @@
     16
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:lightning_rod[facing=east]"
   }
  ],
  "steps": [
@@ -36,10 +49,10 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 3006,
+    "type": 3002,
     "pos": [
      0,
-     3,
+     4,
      6
     ],
     "data": 0
@@ -48,10 +61,10 @@
   {
    "tick": 45,
    "level_event": {
-    "type": 3006,
+    "type": 3002,
     "pos": [
      0,
-     3,
+     4,
      6
     ],
     "data": 0
@@ -60,10 +73,10 @@
   {
    "tick": 85,
    "level_event": {
-    "type": 3006,
+    "type": 3002,
     "pos": [
      0,
-     3,
+     4,
      6
     ],
     "data": 0

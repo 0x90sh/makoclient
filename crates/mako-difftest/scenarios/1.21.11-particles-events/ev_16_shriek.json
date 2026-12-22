@@ -1,5 +1,5 @@
 {
- "name": "14_spark_y",
+ "name": "ev_16_shriek",
  "record_particles": true,
  "received_wire": true,
  "wire": true,
@@ -36,7 +36,7 @@
     4,
     6
    ],
-   "state": "minecraft:lightning_rod[facing=up]"
+   "state": "minecraft:sculk_shrieker"
   }
  ],
  "steps": [
@@ -49,37 +49,25 @@
   {
    "tick": 5,
    "level_event": {
-    "type": 3002,
+    "type": 3007,
     "pos": [
      0,
      4,
      6
     ],
-    "data": 1
+    "data": 0
    }
   },
   {
-   "tick": 45,
+   "tick": 65,
    "level_event": {
-    "type": 3002,
+    "type": 3007,
     "pos": [
      0,
      4,
      6
     ],
-    "data": 1
-   }
-  },
-  {
-   "tick": 85,
-   "level_event": {
-    "type": 3002,
-    "pos": [
-     0,
-     4,
-     6
-    ],
-    "data": 1
+    "data": 0
    }
   }
  ],
