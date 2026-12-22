@@ -4421,6 +4421,13 @@ impl Game {
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
         }
+        if let Some(used) = self.local.take_tool_use() {
+            if let Some(event) = used.event {
+                self.ready_effects();
+                self.event_particles(event, 0, used.at);
+            }
+            self.level_sound(used.at, used.sound, 1.0, 1.0);
+        }
         let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
         for bite in crumbs {
             if let Some(texture) = self.item_particle_texture(bite.item_id) {
