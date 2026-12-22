@@ -2068,7 +2068,6 @@ impl LocalPlayer {
         };
         let [x, y, z] = hit.pos;
         let block_state = view.world.block(x, y, z);
-        let block_name = block_state.and_then(|block| view.registry.block_name(block));
         let Some(state) = block_state else {
             return HitUseResult::Pass;
         };
