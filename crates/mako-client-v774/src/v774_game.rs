@@ -65,7 +65,7 @@ use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
-use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded};
+use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
 use crate::v774_more_particles::ItemTexture;
 use crate::v774_motion_sounds::{self, Chime};
 use crate::v774_music::{BOSS_MUSIC_FLAG, Music, Places, Situation};
@@ -3615,13 +3615,15 @@ impl Game {
             let bottom = f64::from(self.world.dimension.min_y);
             let outside =
                 at[1] < bottom || at[1] >= bottom + f64::from(self.world.dimension.height);
-            // A dead player and one above or below the world wait for no chunk (recorded: `dead`
-            // and `above_world` in `traces/1.21.11-server-play/loading.json`).
-            self.local.is_dead()
-                || outside
-                || self.loading.placed_in_air()
-                || (neighbours_loaded(cx, cz, |x, z| self.world.column(x, z).is_some())
-                    && (self.gfx.is_none() || !self.dirty.has_column(cx, cz)))
+            terrain_ready(
+                self.local.is_dead(),
+                outside,
+                self.loading.placed_in_air(),
+                || {
+                    neighbours_loaded(cx, cz, |x, z| self.world.column(x, z).is_some())
+                        && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
+                },
+            )
         };
         if let Some(open) = self.loading.update(now, ready) {
             // Player Loaded goes out ahead of this tick's movement, as in the real client.

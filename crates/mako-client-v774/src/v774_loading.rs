@@ -155,6 +155,20 @@ pub fn neighbours_loaded(cx: i32, cz: i32, loaded: impl Fn(i32, i32) -> bool) ->
         .all(|(dx, dz)| loaded(cx.saturating_add(dx), cz.saturating_add(dz)))
 }
 
+/// Whether the screen has nothing left to wait for. A dead player waits for no chunk (the real
+/// client shows the death screen at once, also with none sent: `dead_join`, `dead_no_chunk`,
+/// `dead_late_health` in `scenarios/1.21.11-server-play/loading_dead.json`), nor does one above or
+/// below the world or placed in air. A spectator inside blocks waits like anyone
+/// (`spectator_blocks`, `spectator_blocks_alone`).
+pub fn terrain_ready(
+    dead: bool,
+    outside_world: bool,
+    placed_in_air: bool,
+    built_around: impl FnOnce() -> bool,
+) -> bool {
+    dead || outside_world || placed_in_air || built_around()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,6 +191,15 @@ mod tests {
         let closed = screen.update(start + Duration::from_millis(250), true);
         assert_eq!(closed, Some(Duration::from_millis(250)));
         assert!(!screen.is_open());
+    }
+
+    #[test]
+    fn a_dead_player_waits_for_no_chunk() {
+        assert!(terrain_ready(true, false, false, || false));
+        assert!(terrain_ready(false, true, false, || false));
+        assert!(terrain_ready(false, false, true, || false));
+        assert!(!terrain_ready(false, false, false, || false));
+        assert!(terrain_ready(false, false, false, || true));
     }
 
     #[test]
