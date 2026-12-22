@@ -313,7 +313,6 @@ pub enum DebugAction {
     CopyData,
     Spectate,
     FocusPause,
-    Help,
     VersionInfo,
     ReloadPacks,
 }
@@ -342,7 +341,6 @@ fn action_for(code: KeyCode, binds: &ModernOptions) -> Option<DebugAction> {
         .iter()
         .find(|(bind, _)| binds.bind(*bind) == key)
         .map(|&(_, action)| action)
-        .or((code == KeyCode::KeyQ).then_some(DebugAction::Help))
 }
 
 /// Keys that count as combo keys whatever the debug binds say: the vanilla F3 combo keys that
@@ -359,7 +357,6 @@ fn fixed_combo_key(code: KeyCode) -> bool {
             | KeyCode::F10
             | KeyCode::F11
             | KeyCode::F12
-            | KeyCode::KeyQ
     )
 }
 
@@ -586,7 +583,6 @@ mod tests {
             (KeyCode::KeyB, DebugAction::Hitboxes),
             (KeyCode::KeyG, DebugAction::ChunkBorders),
             (KeyCode::KeyH, DebugAction::AdvancedTooltips),
-            (KeyCode::KeyQ, DebugAction::Help),
         ] {
             assert!(screen.key(code, true, false, &binds));
             assert_eq!(screen.take_action(), Some(action));

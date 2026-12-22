@@ -22,6 +22,7 @@ use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
+use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
 use mako_render::first_person::HandUse;
 use mako_render::screen_overlay::{FIRE_ALPHA, FireView, OverlayView, freeze_alpha};
@@ -752,22 +753,6 @@ fn boss_darkening(level: f32, wanted: bool, seconds: f32) -> f32 {
 fn takes_mouse(focused: bool, screens_open: impl IntoIterator<Item = bool>) -> bool {
     focused && !screens_open.into_iter().any(|open| open)
 }
-
-/// The combinations F3+Q lists: the ones that work here.
-const HELP_KEYS: [&str; 12] = [
-    "debug.reload_chunks.help",
-    "debug.show_hitboxes.help",
-    "debug.copy_location.help",
-    "debug.clear_chat.help",
-    "debug.chunk_boundaries.help",
-    "debug.advanced_tooltips.help",
-    "debug.inspect.help",
-    "debug.creative_spectator.help",
-    "debug.pause_focus.help",
-    "debug.help.help",
-    "debug.reload_resourcepacks.help",
-    "debug.version.help",
-];
 
 pub struct Game {
     target_name: String,
@@ -4059,15 +4044,22 @@ impl Game {
             self.particles.fill(batch, partial);
             gfx.renderer.set_outline_boxes(&outline);
             let boxes = gfx.renderer.boxes_mut();
-            v774_debug_world::begin(boxes, self.view_cam.render_origin());
+            let origin = self.view_cam.render_origin();
+            v774_debug_world::begin(boxes, origin);
+            let height = gfx.window.inner_size().height.max(1) as f32;
+            let lines = LineView {
+                eye: (self.view_cam.eye() - origin.as_dvec3()).as_vec3(),
+                forward: self.view_cam.forward(),
+                per_pixel: 2.0 * (self.view_cam.fov_y / 2.0).tan() / height,
+            };
             if self.debug.chunk_borders {
                 let dimension = &self.world.dimension;
                 let ceiling = dimension.min_y.saturating_add_unsigned(dimension.height);
                 let feet = self.local.position();
-                v774_debug_world::chunk_borders(boxes, feet, dimension.min_y, ceiling);
+                v774_debug_world::chunk_borders(boxes, &lines, feet, dimension.min_y, ceiling);
             }
             if self.debug.hitboxes {
-                v774_debug_world::hitboxes(boxes, &self.world, self.local.entity_id());
+                v774_debug_world::hitboxes(boxes, &lines, &self.world, self.local.entity_id());
             }
             let (cube, faces) = match &crack {
                 Some(v774_overlay::BlockCrack::Cube(cube)) => (Some(*cube), None),
@@ -6086,14 +6078,6 @@ impl Game {
                     log::warn!("cannot ask for a game mode: {error}");
                 }
             }
-            DebugAction::Help => {
-                say(&mut self.chat, "debug.help.message");
-                for key in HELP_KEYS {
-                    let text = self.chat.lang().get(key).map_or(key, String::as_str);
-                    let text = text.to_string();
-                    self.chat.local_message(&text, now);
-                }
-            }
             DebugAction::VersionInfo => {
                 say(&mut self.chat, "debug.version.header");
                 self.chat.local_message(v774_debug::VERSION, now);
@@ -7667,6 +7651,18 @@ impl ApplicationHandler for Game {
                     self.action(action, true);
                     return;
                 }
+                // F3 and its combinations work with a screen open too (real recording).
+                if !self.pause.capturing()
+                    && self.consent.is_none()
+                    && self
+                        .debug
+                        .key(code, pressed, event.repeat, &self.options.modern)
+                {
+                    if let Some(action) = self.debug.take_action() {
+                        self.debug_action(action);
+                    }
+                    return;
+                }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed
                         && self.consent.is_none()
@@ -7800,15 +7796,6 @@ impl ApplicationHandler for Game {
                     {
                         self.close_inventory();
                         self.set_grab(true);
-                    }
-                    return;
-                }
-                if self
-                    .debug
-                    .key(code, pressed, event.repeat, &self.options.modern)
-                {
-                    if let Some(action) = self.debug.take_action() {
-                        self.debug_action(action);
                     }
                     return;
                 }
