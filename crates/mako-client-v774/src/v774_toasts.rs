@@ -96,10 +96,10 @@ fn notice_height(lines: usize) -> f32 {
 /// The nine pieces of a `w` by `h` box: each is its place in the box and in the sprite, as
 /// `[x, y, width, height]`.
 fn toast_slices(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
-    // A box smaller than the borders takes half of itself from each side, as vanilla does.
+    // A box shorter than the borders keeps the bottom one and takes the rest from the top
+    // (the real 32 high download toast shows the whole "!").
     let [left, top, right, bottom] = NOTICE_BORDER;
-    let (left, right) = (left.min(w / 2.0), right.min(w / 2.0));
-    let (top, bottom) = (top.min(h / 2.0), bottom.min(h / 2.0));
+    let top = top.min(h - bottom);
     let (sw, sh) = NOTICE_SOURCE;
     let columns = [
         (0.0, left, 0.0, left),
@@ -571,6 +571,14 @@ mod tests {
 
     fn shown(toasts: &Toasts) -> usize {
         toasts.shown.len()
+    }
+
+    #[test]
+    fn the_download_toast_keeps_the_top_of_the_sprite() {
+        let slices = toast_slices(190.0, 32.0);
+        assert_eq!(slices[0].0, [0.0, 0.0, 17.0, 28.0]);
+        assert_eq!(slices[3].0[3], 0.0);
+        assert_eq!(slices[6].0, [0.0, 28.0, 17.0, 4.0]);
     }
 
     #[test]
