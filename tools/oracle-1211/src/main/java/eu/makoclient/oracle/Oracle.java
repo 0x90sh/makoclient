@@ -175,6 +175,8 @@ public final class Oracle {
 	private List<Map<String, Object>> trace;
 	private Input current;
 	private float yaw;
+	/** The mouse turned the player: leave the rotation alone until a step sets one. */
+	private boolean freeLook;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -348,6 +350,10 @@ public final class Oracle {
 		}
 		if (shots) {
 			mc.options.bobView().set(scenario != null && scenario.bobView);
+			int[] size = scenario != null && scenario.window != null ? scenario.window : new int[] {854, 480};
+			if (mc.getWindow().getScreenWidth() != size[0] || mc.getWindow().getScreenHeight() != size[1]) {
+				mc.getWindow().setWindowed(size[0], size[1]);
+			}
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
 		mc.options.glintSpeed().set(scenario != null && scenario.glintSpeed != null ? scenario.glintSpeed : 0.5);
@@ -367,6 +373,8 @@ public final class Oracle {
 				} else if (setupVisible(mc)) {
 					phase = Phase.SETTLE;
 					settled = 0;
+					freeLook = false;
+					mousePrimed = false;
 					yaw = scenario.start.yaw;
 					pitch = scenario.start.pitch;
 					pinRotation(mc);
@@ -622,6 +630,10 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
+		// The server hears of the main hand and skin parts only when the options are sent.
+		if (!target.options.isEmpty()) {
+			mc.options.broadcastOptions();
+		}
 		for (net.minecraft.world.entity.player.PlayerModelPart part : net.minecraft.world.entity.player.PlayerModelPart.values()) {
 			if (target.hideParts.contains(part.name().toLowerCase(java.util.Locale.ROOT))) {
 				mc.options.setModelPart(part, false);
@@ -688,6 +700,7 @@ public final class Oracle {
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+		mc.options.hideGui = false;
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -1660,6 +1673,11 @@ public final class Oracle {
 		if (spec.unbreakable) {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		}
+		if (spec.potion != null) {
+			stack.set(DataComponents.POTION_CONTENTS, new net.minecraft.world.item.alchemy.PotionContents(registryAccess
+					.lookupOrThrow(Registries.POTION)
+					.getOrThrow(ResourceKey.create(Registries.POTION, Identifier.parse(spec.potion)))));
+		}
 		if (spec.bundle != null) {
 			List<ItemStack> contents = new ArrayList<>();
 			for (Scenario.Stack inner : spec.bundle) {
@@ -1913,6 +1931,24 @@ public final class Oracle {
 		return property.getName((T) value);
 	}
 
+	/** A key press as the window reports it (the handler's method is private). */
+	private static void pressKey(Minecraft mc, int key) {
+		try {
+			for (java.lang.reflect.Method method : mc.keyboardHandler.getClass().getDeclaredMethods()) {
+				Class<?>[] types = method.getParameterTypes();
+				if (types.length == 3 && types[0] == long.class && types[1] == int.class && types[2] == KeyEvent.class) {
+					method.setAccessible(true);
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 1, new KeyEvent(key, 0, 0));
+					method.invoke(mc.keyboardHandler, mc.getWindow().handle(), 0, new KeyEvent(key, 0, 0));
+					return;
+				}
+			}
+			throw new IllegalStateException("no key handler found");
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("cannot press a key", e);
+		}
+	}
+
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
 		Options o = mc.options;
@@ -1934,6 +1970,15 @@ public final class Oracle {
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
 		}
+		if (input.screenshotKey) {
+			pressKey(mc, 291);
+		}
+		if (input.f1) {
+			o.hideGui = !o.hideGui;
+		}
+		if (input.mouse != null) {
+			moveMouse(mc, input.mouse[0], input.mouse[1]);
+		}
 		for (int i = 0; i < input.f5; i++) {
 			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());
 		}
@@ -1945,6 +1990,9 @@ public final class Oracle {
 		}
 		if (input.pick) {
 			KeyMapping.click(o.keyPickItem.getDefaultKey());
+		}
+		if (input.yaw != null || input.pitch != null) {
+			freeLook = false;
 		}
 		if (input.yaw != null) {
 			yaw = input.yaw;
@@ -2255,6 +2303,9 @@ public final class Oracle {
 	}
 
 	private void pinRotation(Minecraft mc) {
+		if (freeLook) {
+			return;
+		}
 		mc.player.setYRot(yaw);
 		mc.player.setXRot(pitch);
 		mc.player.yRotO = yaw;
@@ -3207,6 +3258,7 @@ public final class Oracle {
 		writeExtra("block-sounds.json", scenario.dumpBlockSounds ? Capture.blockSounds() : null);
 		writeExtra("sound-events.json", scenario.dumpBlockSounds ? Capture.soundEvents() : null);
 		writeExtra("sounds-catalog.json", scenario.dumpSoundCatalog ? Capture.soundCatalog() : null);
+		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
@@ -3220,6 +3272,35 @@ public final class Oracle {
 		}
 		log("wrote " + file);
 		writeItems();
+	}
+
+	/** The devices the Device button offers, and the line options.txt gets for each. */
+	private static List<Map<String, Object>> soundDevices() {
+		Minecraft mc = Minecraft.getInstance();
+		List<String> devices = new ArrayList<>();
+		devices.add("");
+		devices.addAll(mc.getSoundManager().getAvailableSoundDevices());
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (String device : devices) {
+			mc.options.soundDevice().set(device);
+			mc.options.save();
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("device", device);
+			try {
+				for (String line : Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(),
+						StandardCharsets.UTF_8)) {
+					if (line.startsWith("soundDevice")) {
+						entry.put("line", line);
+					}
+				}
+			} catch (IOException e) {
+				throw new IllegalStateException("cannot read options.txt", e);
+			}
+			out.add(entry);
+		}
+		mc.options.soundDevice().set("");
+		mc.options.save();
+		return out;
 	}
 
 	private void writeExtra(String name, Object value) {
@@ -3460,6 +3541,49 @@ public final class Oracle {
 			org.lwjgl.glfw.GLFW.glfwSetKeyCallback(handle, previous);
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot press keys", e);
+		}
+	}
+
+	/**
+	 * A mouse movement through the real mouse handler: take the GLFW cursor callback, call it, put
+	 * it back. The first call after the mouse is grabbed only sets where the cursor is.
+	 */
+	private void moveMouse(Minecraft mc, double dx, double dy) {
+		long handle = windowHandle(mc);
+		org.lwjgl.glfw.GLFWCursorPosCallback previous = org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(handle, null);
+		if (previous == null) {
+			throw new IllegalStateException("no cursor callback");
+		}
+		freeLook = true;
+		if (!mc.mouseHandler.isMouseGrabbed()) {
+			mc.mouseHandler.grabMouse();
+		}
+		if (!mousePrimed) {
+			previous.invoke(handle, mouseX, mouseY);
+			mousePrimed = true;
+		}
+		log("mouse " + dx + " " + dy + " grabbed " + mc.mouseHandler.isMouseGrabbed() + " active " + mc.isWindowActive()
+				+ " yaw " + mc.player.getYRot() + " pitch " + mc.player.getXRot());
+		mouseX += dx;
+		mouseY += dy;
+		previous.invoke(handle, mouseX, mouseY);
+		org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(handle, previous);
+	}
+
+	private double mouseX = 400.0;
+	private double mouseY = 300.0;
+	private boolean mousePrimed;
+
+	private long windowHandle(Minecraft mc) {
+		try {
+			Object window = mc.getWindow();
+			try {
+				return (Long) window.getClass().getMethod("handle").invoke(window);
+			} catch (NoSuchMethodException e) {
+				return (Long) window.getClass().getMethod("getWindow").invoke(window);
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("no window handle", e);
 		}
 	}
 
