@@ -108,18 +108,17 @@ impl StateSpec {
         if !name.starts_with("minecraft:") {
             return Err(format!("state needs minecraft: prefix: {state}").into());
         }
-        let props = props
-            .split(',')
-            .filter(|part| !part.is_empty())
-            .map(|part| {
-                part.split_once('=')
-                    .map(|(key, value)| (key.to_string(), value.to_string()))
-                    .ok_or_else(|| format!("bad block property in {state}").into())
-            })
-            .collect::<Result<_>>()?;
+        // As in the real client, a property the scenario leaves out has its default.
+        let mut all = default_properties(short_name(name));
+        for part in props.split(',').filter(|part| !part.is_empty()) {
+            let (key, value) = part
+                .split_once('=')
+                .ok_or_else(|| format!("bad block property in {state}"))?;
+            all.insert(key.to_string(), value.to_string());
+        }
         Ok(Self {
             block: name.to_string(),
-            props,
+            props: all,
         })
     }
 
@@ -166,6 +165,14 @@ fn default_properties(short: &str) -> BTreeMap<String, String> {
             ("in_wall", "false"),
             ("open", "false"),
             ("powered", "false"),
+        ],
+        "cobblestone_wall" => &[
+            ("east", "none"),
+            ("north", "none"),
+            ("south", "none"),
+            ("up", "true"),
+            ("waterlogged", "false"),
+            ("west", "none"),
         ],
         "red_bed" => &[("facing", "north"), ("occupied", "false"), ("part", "foot")],
         "stone_button" => &[("face", "wall"), ("facing", "north"), ("powered", "false")],
