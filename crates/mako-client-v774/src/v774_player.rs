@@ -482,8 +482,10 @@ pub struct LocalPlayer {
     pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
-    /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
-    slot_echo: Option<i16>,
+    /// The hotbar slot the server last heard about, and the one the next tick tells it: the real
+    /// client sends a change one tick after the key (`1.21.11-held-key`).
+    sent_slot: i16,
+    due_slot: i16,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
     offhand: Slot,
@@ -1075,7 +1077,8 @@ impl LocalPlayer {
             use_down: false,
             pending_use_swing: None,
             held_use: HeldUse::default(),
-            slot_echo: None,
+            sent_slot: 0,
+            due_slot: 0,
             held: Slot::empty(),
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
@@ -1708,11 +1711,8 @@ impl LocalPlayer {
     }
 
     pub fn apply_held_slot(&mut self, slot: i32) {
-        let before = self.interactor.selected_slot();
         self.interactor.server_slot(slot);
-        if self.interactor.selected_slot() != before {
-            self.slot_echo.get_or_insert(before);
-        }
+        self.due_slot = self.interactor.selected_slot();
     }
 
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
@@ -2151,7 +2151,12 @@ impl LocalPlayer {
         {
             self.player.slow_after_hit();
         }
+        let at = out.len();
         out.extend(self.interaction_scratch.drain(..).map(Outgoing::Interact));
+        // A block dig starts before the new slot is told, an attack on an entity after.
+        if entity.is_some() {
+            self.send_selected_before(at, out);
+        }
     }
 
     /// The attack charge the attack indicator shows.
@@ -2272,7 +2277,11 @@ impl LocalPlayer {
         }
         self.use_down = true;
         if self.positioned && self.item_user.click() == UseKey::Use {
+            let at = out.len();
             self.use_item(world, out, false);
+            if out.len() > at {
+                self.send_selected_before(at, out);
+            }
         }
     }
 
@@ -2776,14 +2785,22 @@ impl LocalPlayer {
         })
     }
 
-    pub fn select_slot(&mut self, slot: i16, out: &mut Vec<Outgoing>) {
+    pub fn select_slot(&mut self, slot: i16) {
         // A spectator's number keys and wheel do not move the hotbar selection.
         if self.dead || self.game_mode() == GAME_MODE_SPECTATOR {
             return;
         }
-        if let Some(packet) = self.interactor.select_slot(slot) {
-            self.slot_echo = None;
-            out.push(Outgoing::Interact(packet));
+        let _ = self.interactor.select_slot(slot);
+    }
+
+    /// Puts the held-slot packet at `at` in `out` when the server does not know the selection:
+    /// the real client tells it before it uses an item or touches an entity.
+    fn send_selected_before(&mut self, at: usize, out: &mut Vec<Outgoing>) {
+        let slot = self.selected_slot();
+        self.due_slot = slot;
+        if std::mem::replace(&mut self.sent_slot, slot) != slot {
+            let packet = InteractionPacket::HeldSlot(SetHeldSlot { slot });
+            out.insert(at, Outgoing::Interact(packet));
         }
     }
 
@@ -2904,16 +2921,15 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
-        // The real client answers a Set Held Slot that moved its selection with the same slot
-        // (`1.21.11-held-slot`).
-        if let Some(before) = self.slot_echo.take()
-            && before != self.selected_slot()
-        {
-            let slot = self.selected_slot();
+        // A change made by a key or by the server goes out here, at the start of the tick
+        // (`1.21.11-held-key`, `1.21.11-held-slot`).
+        if std::mem::replace(&mut self.sent_slot, self.due_slot) != self.due_slot {
+            let slot = self.due_slot;
             out.push(Outgoing::Interact(InteractionPacket::HeldSlot(
                 SetHeldSlot { slot },
             )));
         }
+        self.due_slot = self.selected_slot();
         if let Some((hand, delay)) = &mut self.pending_use_swing {
             if *delay == 0 {
                 let hand = *hand;
@@ -2928,7 +2944,13 @@ impl LocalPlayer {
         let action = self.active_use().action;
         match self.item_user.key(self.use_down && !self.dead, false) {
             UseKey::Nothing => {}
-            UseKey::Use => self.use_item(world, out, true),
+            UseKey::Use => {
+                let at = out.len();
+                self.use_item(world, out, true);
+                if out.len() > at {
+                    self.send_selected_before(at, out);
+                }
+            }
             UseKey::Release(packet) => {
                 out.push(Outgoing::Interact(InteractionPacket::Action(packet)));
                 let wet = UseContext {
@@ -4852,8 +4874,12 @@ mod tests {
     fn hotbar_slots_are_selected_once_and_the_server_can_override() {
         let (mut local, _) = joined();
         let mut out = Vec::new();
-        local.select_slot(3, &mut out);
-        local.select_slot(3, &mut out);
+        local.select_slot(3);
+        local.select_slot(3);
+        assert!(interactions(&out).is_empty());
+        for _ in 0..3 {
+            local.advance(0.05, Input::default(), &world(), &mut out);
+        }
         let packets = interactions(&out);
         let [InteractionPacket::HeldSlot(held)] = packets[..] else {
             panic!("expected exactly one held-slot packet");
@@ -4862,7 +4888,12 @@ mod tests {
         assert_eq!(local.selected_slot(), 3);
         local.apply_held_slot(5);
         assert_eq!(local.selected_slot(), 5);
-        local.select_slot(5, &mut out);
+        local.select_slot(5);
+        out.clear();
+        for _ in 0..3 {
+            local.advance(0.05, Input::default(), &world(), &mut out);
+        }
+        // The server's own change is answered with the same slot.
         assert_eq!(interactions(&out).len(), 1);
     }
 
@@ -4909,7 +4940,7 @@ mod tests {
                 local.apply_held_slot(slot as i32);
             }
             if let Some(&slot) = keys.get(&tick) {
-                local.select_slot(slot as i16, &mut out);
+                local.select_slot(slot as i16);
             }
             local.advance(0.05, Input::default(), &flat, &mut out);
         }
@@ -4922,6 +4953,88 @@ mod tests {
             .collect();
         assert_eq!(ours, real);
         assert_eq!(ours, [5, 7, 2]);
+    }
+
+    /// `1.21.11-held-key`: the tick each held-slot packet of the real client goes out on, with
+    /// the hotbar keys pressed the way the scenario pressed them.
+    #[test]
+    fn held_slot_keys_are_sent_on_the_real_clients_ticks() {
+        let scenario: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/scenarios/1.21.11-held-key/01_key_slot.json"
+        ))
+        .unwrap();
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-held-key/key_slot.json"
+        ))
+        .unwrap();
+        let real: Vec<(u64, i64)> = trace["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|tick| {
+                let at = tick["tick"].as_u64().unwrap();
+                tick["packets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|packet| packet["type"] == "held_item")
+                    .map(move |packet| (at, packet["slot"].as_i64().unwrap()))
+            })
+            .collect();
+
+        let mut presses = BTreeMap::new();
+        let mut start = 0;
+        for step in scenario["steps"].as_array().unwrap() {
+            let ticks = step["ticks"].as_u64().unwrap();
+            presses.insert(start, step);
+            start += ticks;
+        }
+        let (mut local, _) = joined();
+        let flat = world();
+        let (mut out, mut ours) = (Vec::new(), Vec::new());
+        for tick in 0..start {
+            if let Some(step) = presses.get(&tick) {
+                for key in step["hotbar_keys"].as_array().into_iter().flatten() {
+                    local.select_slot(key.as_i64().unwrap() as i16 - 1);
+                }
+                // The use key goes down on the same tick: it takes the new slot with it.
+                if step["keys"] == "V" {
+                    local.player.pitch = 90.0;
+                    local.press_use(&flat, &mut out);
+                    local.release_use();
+                }
+            }
+            local.advance(0.05, Input::default(), &flat, &mut out);
+            for packet in interactions(&out) {
+                if let InteractionPacket::HeldSlot(held) = packet {
+                    ours.push((tick, i64::from(held.slot)));
+                }
+            }
+            out.clear();
+        }
+        assert_eq!(ours, real);
+    }
+
+    #[test]
+    fn an_attack_on_an_entity_tells_the_server_the_slot_first() {
+        let (mut local, _) = joined();
+        local.player.yaw = 0.0;
+        local.player.pitch = 0.0;
+        let [x, y, z] = local.player.position;
+        let target = PickTarget {
+            id: 9,
+            bounds: Aabb::from_feet(x, y, z + 2.0, 0.6, 2.0),
+        };
+        let mut out = Vec::new();
+        local.select_slot(4);
+        local.press_attack(&world(), [target], &mut out);
+        let packets = interactions(&out);
+        assert!(
+            matches!(packets[0], InteractionPacket::HeldSlot(held) if held.slot == 4),
+            "{}",
+            packets.len()
+        );
+        assert!(packets.len() > 1);
     }
 
     #[test]
@@ -5229,7 +5342,7 @@ mod tests {
         let mut out = Vec::new();
         local.press_attack(&world(), std::iter::empty(), &mut out);
         local.press_use(&world(), &mut out);
-        local.select_slot(3, &mut out);
+        local.select_slot(3);
         assert!(out.is_empty());
         let start = local.player().position;
         let forward = Input {
@@ -5371,7 +5484,7 @@ mod tests {
         let mut local = LocalPlayer::new();
         local.game_mode = GAME_MODE_SPECTATOR;
         let mut out = Vec::new();
-        local.select_slot(3, &mut out);
+        local.select_slot(3);
         assert_eq!(local.selected_slot(), 0);
         assert!(out.is_empty());
     }

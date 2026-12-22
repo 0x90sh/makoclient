@@ -680,7 +680,7 @@ mod loopback {
             .local
             .press_attack(&Ground, std::iter::empty(), &mut out);
         client.local.press_use(&Ground, &mut out);
-        client.local.select_slot(3, &mut out);
+        client.local.select_slot(3);
         assert!(out.is_empty(), "interaction input is frozen while dead");
 
         client.death.advance(ACTIVATE_SECONDS);

@@ -2457,7 +2457,7 @@ mod tests {
             saturation: 3.0,
         });
         let mut out: Vec<Outgoing> = Vec::new();
-        player.select_slot(4, &mut out);
+        player.select_slot(4);
         let input = HudInput::from_player(&player, true, false);
         assert_eq!(input.health, 16.5);
         assert_eq!(input.food, 13);

@@ -7850,7 +7850,7 @@ impl Game {
                 self.set_grab(false);
             }
             Action::Hotbar(slot) if !self.freecam => {
-                self.local.select_slot(i16::from(slot), &mut self.outgoing);
+                self.local.select_slot(i16::from(slot));
             }
             Action::Screenshot => self.screenshot_pending = true,
             Action::Fullscreen => {
@@ -7908,7 +7908,7 @@ impl Game {
         }
         // Wheel down moves right, like vanilla.
         let slot = (i32::from(self.local.selected_slot()) - notches).rem_euclid(9);
-        self.local.select_slot(slot as i16, &mut self.outgoing);
+        self.local.select_slot(slot as i16);
     }
 
     fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {
@@ -8673,7 +8673,7 @@ mod held_slot_tests {
             inventory.player_slots[hotbar_menu(slot)] = stack(i32::from(slot) + 1);
         }
         let mut local = LocalPlayer::new();
-        local.select_slot(4, &mut Vec::new());
+        local.select_slot(4);
         assert_eq!(held_stack(&inventory, &local).item_id, 5);
         local.apply_held_slot(7);
         assert_eq!(held_stack(&inventory, &local).item_id, 8);
