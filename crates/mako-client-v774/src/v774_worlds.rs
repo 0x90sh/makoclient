@@ -91,7 +91,6 @@ pub struct WorldScreen {
     message: Option<String>,
     last_click: Option<(usize, Instant)>,
     opened: Instant,
-    back_to_title: bool,
 }
 
 impl WorldScreen {
@@ -117,18 +116,12 @@ impl WorldScreen {
             message: None,
             last_click: None,
             opened: Instant::now(),
-            back_to_title: false,
         };
         screen.refresh();
         if screen.worlds.is_empty() {
             screen.page = Self::create_page();
         }
         screen
-    }
-
-    /// Opened from the title screen: the quit button goes back there.
-    pub fn set_back_to_title(&mut self) {
-        self.back_to_title = true;
     }
 
     fn create_page() -> Page {
@@ -625,8 +618,7 @@ impl WorldScreen {
             (_, Button::Edit) => ("selectWorld.edit", "Edit"),
             (_, Button::Delete) => ("selectWorld.delete", "Delete"),
             (_, Button::Recreate) => ("selectWorld.recreate", "Re-Create"),
-            (_, Button::Quit) if self.back_to_title => ("gui.back", "Back"),
-            (_, Button::Quit) => ("", "Quit to Launcher"),
+            (_, Button::Quit) => ("gui.back", "Back"),
             (Page::Create { mode, .. }, Button::Mode) => {
                 let mode = match mode {
                     GameMode::Survival => tr(lang, "selectWorld.gameMode.survival", "Survival"),
@@ -661,13 +653,14 @@ fn display_name(entry: &WorldEntryV774) -> String {
         .map_or_else(|_| entry.folder.clone(), |meta| meta.name.clone())
 }
 
-/// A date as the real list writes it in US English: `12/17/25, 7:33 PM`, local time.
+/// A date as the real list writes it in US English: `12/17/25, 7:33 PM` with a narrow space
+/// before `PM`, local time.
 fn date(ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ms).map_or_else(
         |_| String::new(),
         |at| {
             at.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%-m/%-d/%y, %-I:%M %p")
+                .strftime("%-m/%-d/%y, %-I:%M\u{202f}%p")
                 .to_string()
         },
     )

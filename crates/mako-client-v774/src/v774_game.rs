@@ -6111,9 +6111,7 @@ impl Game {
     pub fn hosted(start: Start, assets: Assets) -> Result<Self> {
         let mut game = Self::new(start, false, assets)?;
         game.shell = true;
-        if let Some(worlds) = &mut game.worlds {
-            worlds.set_back_to_title();
-        }
+        if let Some(worlds) = &mut game.worlds {}
         Ok(game)
     }
 
@@ -6208,9 +6206,7 @@ impl Game {
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         let mut worlds = WorldScreen::new(crate::v774_host::saves());
-        if self.shell {
-            worlds.set_back_to_title();
-        }
+        if self.shell {}
         self.worlds = Some(worlds);
     }
 
