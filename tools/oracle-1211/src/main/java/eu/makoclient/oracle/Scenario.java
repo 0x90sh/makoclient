@@ -16,6 +16,9 @@ final class Scenario {
 	boolean adventure;
 	boolean spectator;
 	boolean wire;
+	/** Ask the real client what every entity does with every item (EntityUseProbe). */
+	@SerializedName("entity_use_probe")
+	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
 	boolean tooltips;
 	/** Records, for each slot of the first open container menu, which items it accepts. */
@@ -59,6 +62,12 @@ final class Scenario {
 	boolean dumpDataSerializers;
 	/** Records the music manager's fields (timers, current track) each tick. */
 	boolean music;
+	/** The master volume for this scenario; the run is silent otherwise. */
+	@SerializedName("master_volume")
+	Double masterVolume;
+	/** Writes `registry-biomes.json`: every biome and dimension type as the client holds them, in network form. */
+	@SerializedName("dump_biomes")
+	boolean dumpBiomes;
 	/** Writes `net-fixtures.json`: vanilla's encoding of packets the integrated server never sends. */
 	@SerializedName("net_fixtures")
 	boolean netFixtures;
@@ -121,6 +130,9 @@ final class Scenario {
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
 	@SerializedName("record_particles")
 	boolean recordParticles;
+	/** Writes the first-person item matrix of every frame drawn since the last tick. */
+	@SerializedName("record_hand")
+	boolean recordHand;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;

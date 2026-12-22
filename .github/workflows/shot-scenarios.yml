@@ -101,14 +101,19 @@ jobs:
           name="$(python3 -c "import json,glob,sys;print(json.load(open(glob.glob(sys.argv[1]+'/*.state.json')[0]))['name'])" "$STATE_DIR")"
           mkdir -p out
           port=26000
+          failed=0
           for sc in $NAMES; do
-            case "$sc" in *[!A-Za-z0-9._-]*) echo "bad name $sc"; continue ;; esac
+            case "$sc" in *[!A-Za-z0-9._-]*) echo "bad name $sc"; failed=1; continue ;; esac
             port=$((port+1))
             echo "== $sc"
             MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" MAKO_SHOT_STATE="$STATE_DIR" \
-              timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || echo "exit $?"
+              timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || { echo "exit $?"; failed=1; }
+            if [ -z "$(find "out/$sc" -name '*.png' -print -quit 2>/dev/null)" ]; then
+              echo "::error::$sc gave no frame"; tail -n 5 "out/$sc.log"; failed=1
+            fi
           done
           find out -maxdepth 2 | sort | sed -n 1,50p
+          exit "$failed"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -11,6 +11,15 @@ use crate::queue_gate::GatedQueue;
 const ATLAS_SIZE: u32 = 1024;
 const GUI_WIDTH: u32 = mako_assets::GUI_ATLAS_SIZE;
 const GUI_HEIGHT: u32 = mako_assets::GUI_ATLAS_HEIGHT;
+/// Rows `set_gui` copies, as (first row, count). The glyph and skull rows between them are
+/// filled while the game runs.
+const GUI_UPLOADS: [(u32, u32); 2] = [
+    (0, mako_assets::GUI_GLYPH_TOP),
+    (
+        mako_assets::GUI_ICONS_EXTRA_TOP,
+        mako_assets::GUI_ICONS_EXTRA_HEIGHT,
+    ),
+];
 /// The size of the pictures callers hand in (server favicons); they are stored at twice that, see `ICON_CELL`.
 pub const ICON_SIZE: u32 = 64;
 /// One slot of the icon texture. 128 keeps a 128x128 picture (the unknown server and pack icons) sharp, as the real
@@ -319,6 +328,11 @@ impl Ui {
 
     pub fn end_invert(&mut self) {
         self.invert.end = self.index_count();
+    }
+
+    /// The indices blended with what is behind them.
+    pub fn inverted(&self) -> std::ops::Range<u32> {
+        self.invert.clone()
     }
 
     pub fn split_for_models(&mut self) {
@@ -1802,21 +1816,24 @@ impl UiRenderer {
         if rgba.len() != (GUI_WIDTH * GUI_HEIGHT * 4) as usize {
             return false;
         }
-        let rows = mako_assets::GUI_GLYPH_TOP;
-        queue.write_texture(
-            self.gui.as_image_copy(),
-            &rgba[..(GUI_WIDTH * rows * 4) as usize],
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(GUI_WIDTH * 4),
-                rows_per_image: Some(rows),
-            },
-            wgpu::Extent3d {
-                width: GUI_WIDTH,
-                height: rows,
-                depth_or_array_layers: 1,
-            },
-        );
+        for (top, rows) in GUI_UPLOADS {
+            let mut destination = self.gui.as_image_copy();
+            destination.origin.y = top;
+            queue.write_texture(
+                destination,
+                &rgba[(GUI_WIDTH * top * 4) as usize..(GUI_WIDTH * (top + rows) * 4) as usize],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(GUI_WIDTH * 4),
+                    rows_per_image: Some(rows),
+                },
+                wgpu::Extent3d {
+                    width: GUI_WIDTH,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         true
     }
 
@@ -2099,6 +2116,19 @@ fn double_icon(rgba: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_resolution_item_icons_are_uploaded() {
+        let first = mako_assets::GUI_ICONS_EXTRA_TOP;
+        let last = first + mako_assets::GUI_ICONS_EXTRA_HEIGHT - 1;
+        for row in [first, last] {
+            assert!(
+                GUI_UPLOADS
+                    .iter()
+                    .any(|(top, rows)| (*top..top + rows).contains(&row))
+            );
+        }
+    }
 
     #[test]
     fn theme_pictures_fill_the_screen_without_stretching() {
