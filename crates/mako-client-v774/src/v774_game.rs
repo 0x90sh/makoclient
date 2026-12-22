@@ -4769,7 +4769,10 @@ impl Game {
                             .iter()
                             .map(|(key, value)| (key.as_ref(), value.as_ref()))
                             .collect();
-                        jar.held_state_v774(short, &properties)
+                        registry
+                            .state(id)
+                            .and_then(|info| block_entity_sprite(&mut jar, short, &info.properties))
+                            .or_else(|| jar.held_state_v774(short, &properties))
                             .or_else(|| jar.held_model_v774(&format!("block/{short}")))
                     } else {
                         jar.held_item_v774(name)
@@ -8533,6 +8536,109 @@ fn is_living(name: &str) -> bool {
         ))
 }
 
+/// A chest, shulker box, bed or head carried by a block display: the block entity shape with
+/// its entity texture, `None` for every other block. The real client draws these as it draws
+/// their items: chests face south whatever the state says, and a bed state shows both halves
+/// (`1.21.11-shots-displays3/block_entities`).
+fn block_entity_sprite(
+    jar: &mut VersionJar,
+    short_name: &str,
+    properties: &[(Box<str>, Box<str>)],
+) -> Option<mako_assets::HeldSprite> {
+    use mako_render::v774::block_entities::{self, shape_of};
+    let property = |key: &str, value: &str| (Box::<str>::from(key), Box::<str>::from(value));
+    let shape = if block_entities::is_chest(short_name) {
+        shape_of(short_name, &[property("facing", "south")])
+    } else if short_name.ends_with("_bed") {
+        let mut head = shape_of(short_name, &[property("part", "head")])?;
+        let foot = shape_of(short_name, &[property("part", "foot")])?;
+        head.quads.extend(foot.quads.into_iter().map(|mut quad| {
+            for corner in &mut quad.corners {
+                corner[2] -= 16.0;
+            }
+            quad
+        }));
+        Some(head)
+    } else {
+        let mut shape = shape_of(short_name, properties)?;
+        // A player head's faces come with its skin; with no profile it wears the default.
+        if shape.quads.is_empty()
+            && let Some(skull) = block_entities::skull_of(short_name)
+        {
+            shape.quads = block_entities::player_head_quads(skull, properties);
+        }
+        Some(shape)
+    }?;
+    let path = format!("assets/minecraft/textures/{}.png", shape.texture);
+    let image = decode_png(&jar.read(&path).ok()?).ok()?;
+    held_shape(&shape, &image)
+}
+
+/// `shape` as a held model, its texture at the top left of the model's own atlas.
+fn held_shape(
+    shape: &mako_render::v774::block_entities::Shape,
+    image: &mako_assets::Image,
+) -> Option<mako_assets::HeldSprite> {
+    const SIZE: u32 = mako_assets::HELD_ATLAS;
+    if image.width == 0 || image.width > SIZE || image.height > SIZE {
+        return None;
+    }
+    let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
+    let row = image.width as usize * 4;
+    for (from, to) in image
+        .rgba
+        .chunks_exact(row)
+        .zip(rgba.chunks_mut(SIZE as usize * 4))
+    {
+        to[..row].copy_from_slice(from);
+    }
+    let scale = [
+        image.width as f32 / shape.size[0],
+        image.height as f32 / shape.size[1],
+    ];
+    // The order of `block_entities`' directions.
+    let normals = [
+        [0.0, 1.0, 0.0],
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        [-1.0, 0.0, 0.0],
+    ];
+    let quads = shape
+        .quads
+        .iter()
+        .map(|quad| {
+            // Held quads run top left, top right, bottom right, bottom left.
+            let order = [0, 3, 2, 1];
+            mako_assets::HeldQuad {
+                corners: order.map(|i| quad.corners[i].map(|v| v / 16.0)),
+                uv: order.map(|i| [quad.uvs[i][0] * scale[0], quad.uvs[i][1] * scale[1]]),
+                normal: normals[usize::from(quad.direction).min(5)],
+                tint: u8::MAX,
+            }
+        })
+        .collect();
+    Some(mako_assets::HeldSprite {
+        model: mako_assets::HeldModel {
+            quads,
+            block: true,
+            frame_turned: false,
+            third_person: Default::default(),
+            first_person: Default::default(),
+            head: Default::default(),
+        },
+        special: None,
+        atlas: mako_assets::Image {
+            width: SIZE,
+            height: SIZE,
+            rgba,
+        },
+        first_person_left: None,
+        contexts: Box::default(),
+    })
+}
+
 #[cfg(test)]
 mod horizon_tests {
     use super::horizon_height;
@@ -8669,5 +8775,17 @@ mod font_tests {
         assert!(!font_file_comes_from_assets(
             "assets/minecraft/textures/font/ascii.png"
         ));
+    }
+}
+
+#[cfg(test)]
+mod block_entity_sprite_tests {
+    use mako_render::v774::block_entities::{player_head_quads, shape_of, skull_of};
+
+    #[test]
+    fn a_displayed_player_head_has_faces() {
+        assert!(shape_of("player_head", &[]).unwrap().quads.is_empty());
+        let skull = skull_of("player_head").unwrap();
+        assert_eq!(player_head_quads(skull, &[]).len(), 12);
     }
 }
