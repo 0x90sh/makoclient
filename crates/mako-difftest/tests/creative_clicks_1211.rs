@@ -461,7 +461,7 @@ fn creative_clicks_and_keys_match_the_real_client() -> Result {
 #[test]
 fn rebound_menu_keys_and_mouse_buttons_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(KEYS_SET)?;
-    assert!(scenarios == 9 && packets > 90, "{scenarios} {packets}");
+    assert!(scenarios == 12 && packets > 120, "{scenarios} {packets}");
     Ok(())
 }
 

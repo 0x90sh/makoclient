@@ -1069,21 +1069,37 @@ impl Creative {
         inventory: &mut InventoryState,
         items: &ItemRegistry,
     ) -> Writes {
-        // Bound to nothing else, the middle button over the item grid takes one
-        // off the stack on the cursor; as pick block it leaves it alone.
-        if button == 2
-            && !input.pick
-            && !inventory.cursor.is_empty()
-            && let Some(Target::Grid(index)) = self.target(&self.hit(point, size))
-        {
-            if !pressed {
-                self.click_grid(index, BUTTON_RIGHT, shift, inventory, items);
+        // Unless it is pick block, any of these buttons takes one off a held
+        // stack over the item grid, and beside the survival tab drops it.
+        if !input.pick && !inventory.cursor.is_empty() {
+            match self.target(&self.hit(point, size)) {
+                Some(Target::Grid(index)) => {
+                    if !pressed {
+                        self.click_grid(index, BUTTON_RIGHT, shift, inventory, items);
+                    }
+                    return Writes::new();
+                }
+                Some(Target::Outside) if self.survival => {
+                    if pressed {
+                        return Writes::new();
+                    }
+                    let mut writes =
+                        self.press(point, size, BUTTON_LEFT, shift, false, inventory, items);
+                    writes.extend(self.release(point, size, BUTTON_LEFT, shift, inventory, items));
+                    return writes;
+                }
+                _ => {}
             }
-            return Writes::new();
         }
-        // The middle button with a stack on the cursor works whatever it is bound to.
-        let middle = button == 2 && !inventory.cursor.is_empty();
-        if input.pick || middle {
+        // With a stack on the cursor only the middle button still drags over
+        // slots, whatever it is bound to; an empty cursor follows pick block.
+        let clicks = if inventory.cursor.is_empty() {
+            input.pick
+        } else {
+            button == 2
+        };
+        // A release belongs to the press that began it, whatever it did since.
+        if clicks || (!pressed && button == 2 && self.middle_drag.is_some()) {
             return if pressed {
                 let double = self.double_click(point, size, 2);
                 self.press(point, size, 2, shift, double, inventory, items)

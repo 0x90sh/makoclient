@@ -1162,7 +1162,7 @@ fn slot_at(kind: MenuKind, frame: &Frame, point: (f32, f32)) -> Option<usize> {
 /// swing before the click.
 pub fn swings(click: &ContainerClick) -> bool {
     click.mode == MODE_THROW && click.slot >= 0
-        || click.mode == MODE_PICKUP && click.slot == OUTSIDE
+        || click.mode == MODE_PICKUP && click.slot == OUTSIDE && matches!(click.button, 0 | 1)
 }
 
 /// A packet a container screen wants sent; `Close` also leaves the screen.
@@ -1522,8 +1522,12 @@ impl ContainerScreen {
         button: i8,
         creative: bool,
     ) -> Option<ContainerClick> {
+        // A press of another button ends a double click in the making.
+        self.last_press = None;
         self.extra_held = (!inventory.cursor.is_empty()).then_some(button);
-        if self.extra_held.is_some() {
+        // Outside creative the server ignores a mouse pick, and the real client
+        // sends none.
+        if self.extra_held.is_some() || input.pick && !creative {
             return None;
         }
         let input = BoundInput {
