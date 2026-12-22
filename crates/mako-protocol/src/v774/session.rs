@@ -38,9 +38,13 @@ use crate::packet::{Handshake, LoginDisconnect, NextState, Packet, SetCompressio
 use crate::status;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a server may be silent during login and configuration: the real client gives up after
+/// 30 s with "Timed out" (`silent_server` in `scenarios/1.21.11-server-play`).
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-const CONFIGURATION_DEADLINE: Duration = Duration::from_secs(60);
+/// The real client stays in configuration as long as the server keeps talking (75 s recorded, so a
+/// slow server or a resource pack question is fine). This bound only ends a join nobody waits for.
+const CONFIGURATION_DEADLINE: Duration = Duration::from_secs(30 * 60);
 const MAX_LOGIN_PACKETS: usize = 16;
 const MAX_CONFIGURATION_PACKETS: usize = 2048;
 const BRAND_CHANNEL: &str = "minecraft:brand";
@@ -1714,6 +1718,27 @@ mod tests {
             let _ = std::io::Read::read_to_end(&mut s.reader, &mut sink);
         });
         (port, handle)
+    }
+
+    /// A server that loads its world before answering, longer than the 10 s this client once
+    /// waited. The real one waits 30 s (`silent_server` recording).
+    #[test]
+    fn a_server_that_answers_late_is_waited_for() {
+        const LATE: Duration = Duration::from_secs(12);
+        let (listener, port) = listener();
+        let server = std::thread::spawn(move || {
+            let mut s = ServerSide::accept(&listener);
+            s.handshake_and_start();
+            std::thread::sleep(LATE);
+            s.success();
+            s.expect_login_acknowledged();
+            s.expect_brand_and_information();
+            std::thread::sleep(LATE);
+            s.send(&cb::FinishConfiguration);
+            let _ = s.read();
+        });
+        connect_local(port).unwrap();
+        server.join().unwrap();
     }
 
     /// The payloads and links of the "channels" and "links_config" scenarios in
