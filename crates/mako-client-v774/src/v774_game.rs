@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
@@ -6861,7 +6861,7 @@ impl Game {
                     worlds.press((x, y), size);
                 }
             }
-            for (code, text) in &frame.keys {
+            for (code, text, _) in &frame.keys {
                 let (size, _) = self.gui_geometry();
                 if let Some(worlds) = &mut self.worlds {
                     worlds.key(*code, text.as_deref(), size.1);
