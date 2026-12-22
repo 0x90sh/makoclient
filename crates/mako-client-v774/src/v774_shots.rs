@@ -261,6 +261,8 @@ pub struct Frame {
     /// The use key is held (`U`).
     pub use_key: bool,
     pub sneak: bool,
+    /// Jump (`J`), which also starts gliding.
+    pub jump: bool,
     pub forward: bool,
     /// Sprint (`R`).
     pub sprint: bool,
@@ -275,6 +277,7 @@ struct Step {
     attack: bool,
     use_key: bool,
     sneak: bool,
+    jump: bool,
     forward: bool,
     sprint: bool,
     strafe: [bool; 3],
@@ -691,6 +694,7 @@ impl Shots {
                     .is_some_and(|k| k.contains(['L', 'C'])),
                 use_key: step["keys"].as_str().is_some_and(|k| k.contains('U')),
                 sneak: step["keys"].as_str().is_some_and(|k| k.contains('N')),
+                jump: step["keys"].as_str().is_some_and(|k| k.contains('J')),
                 forward: step["keys"].as_str().is_some_and(|k| k.contains('W')),
                 sprint: step["keys"].as_str().is_some_and(|k| k.contains('R')),
                 strafe: ['S', 'A', 'D']
@@ -1515,6 +1519,7 @@ impl Shots {
         frame.attack = step.attack;
         frame.use_key = step.use_key;
         frame.sneak = step.sneak;
+        frame.jump = step.jump;
         frame.forward = step.forward;
         frame.sprint = step.sprint;
         frame.strafe = step.strafe;
