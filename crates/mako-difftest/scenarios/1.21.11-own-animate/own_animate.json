@@ -80,6 +80,66 @@
     "self": true,
     "hand": "off"
    }
+  },
+  {
+   "tick": 60,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 61,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 62,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 63,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 70,
+   "effect": {
+    "effect": "minecraft:instant_damage",
+    "amplifier": 6,
+    "duration": 1
+   }
+  },
+  {
+   "tick": 80,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 81,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 86,
+   "respawn": true
   }
  ],
  "steps": [
@@ -101,7 +161,7 @@
    "chat": true
   },
   {
-   "ticks": 8,
+   "ticks": 48,
    "keys": ""
   }
  ]

@@ -358,6 +358,8 @@ final class Scenario {
 		String hand = "main";
 		/** The recorded player swings, not the tagged entities. */
 		boolean self;
+		/** With `self`: send the animation packet alone, past the server's "already swinging" check. */
+		boolean raw;
 	}
 
 	static final class Window {

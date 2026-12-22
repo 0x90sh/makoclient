@@ -1299,7 +1299,13 @@ public final class Oracle {
 					net.minecraft.world.InteractionHand hand = "off".equals(spec.hand)
 							? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND;
 					if (spec.self) {
-						server.getPlayerList().getPlayers().get(0).swing(hand, true);
+						ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+						if (spec.raw) {
+							player.connection.send(new net.minecraft.network.protocol.game.ClientboundAnimatePacket(
+									player, hand == net.minecraft.world.InteractionHand.OFF_HAND ? 3 : 0));
+						} else {
+							player.swing(hand, true);
+						}
 						return;
 					}
 					for (Entity entity : entities(server.overworld())) {
