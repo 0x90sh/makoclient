@@ -255,6 +255,8 @@ final class Scenario {
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
 		/** The integrated server starts the glide of the fake player of this name. */
+		@SerializedName("server_swim")
+		String serverSwim;
 		@SerializedName("server_glide")
 		String serverGlide;
 		@SerializedName("server_tab_list")

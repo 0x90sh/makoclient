@@ -1231,6 +1231,9 @@ public final class Oracle {
 						new net.minecraft.network.protocol.game.ClientboundTabListPacket(
 								Component.literal(text.header), Component.literal(text.footer))));
 			}
+			if (event.serverSwim != null) {
+				server.execute(() -> FakePlayer.swim(event.serverSwim));
+			}
 			if (event.serverGlide != null) {
 				server.execute(() -> FakePlayer.glide(event.serverGlide));
 			}

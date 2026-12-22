@@ -182,6 +182,16 @@ final class FakePlayer {
 		}
 	}
 
+	/** Swimming flags, which the server keeps while the player sprints in water. */
+	static void swim(String name) {
+		for (ServerPlayer p : PLAYERS) {
+			if (p.getScoreboardName().equals(name)) {
+				p.setSprinting(true);
+				p.setSwimming(true);
+			}
+		}
+	}
+
 	static void glide(String name) {
 		for (ServerPlayer p : PLAYERS) {
 			if (p.getScoreboardName().equals(name)) {
