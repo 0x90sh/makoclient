@@ -4,16 +4,18 @@ use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
+use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
-    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
-    MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
-    UseAction, UseContext, UseKey, Viewer, WithEntityBoxes, WorldCollider, attack_knocks_back,
-    classify_block, entity_hit_point, held_item_key, movement_flags, passenger_attachment,
-    pick_entity, placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
-    snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
+    Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher,
+    SpinTarget, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes, WorldCollider,
+    attack_knocks_back, classify_block, click, entity_hit_point, held_item_key, movement_flags,
+    passenger_attachment, pick_entity, placement_supported, raycast_pick_block_in, rider_keys,
+    slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -41,7 +43,7 @@ use serde_json::Value;
 
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
-use crate::v774_item_use::{self, HeldUse};
+use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
 
 const TICK_US: u32 = 50_000;
@@ -59,6 +61,11 @@ const COMMAND_STOP_SPRINTING: i32 = 2;
 const COMMAND_START_FALL_FLYING: i32 = 6;
 /// The saddle's slot in Set Equipment (Minecraft Wiki, Java Edition protocol: Set Equipment).
 const EQUIPMENT_SADDLE: u8 = 7;
+/// Ticks a brush stays in use.
+const BRUSH_USE_TICKS: f32 = 200.0;
+/// The Entity Animation numbers of the two arm swings (Minecraft Wiki, Java Edition protocol).
+const ANIMATE_MAIN_HAND: u8 = 0;
+const ANIMATE_OFF_HAND: u8 = 3;
 // Entity data indices of the player's own entity (Entity, then Player).
 const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
@@ -348,6 +355,8 @@ impl DigData {
             .copied()
             .unwrap_or_default();
         let mut held = v774_item_use::patched(base, slot);
+        held.charge_ticks =
+            v774_item_use::crossbow_charge_ticks(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
         if let UseAction::Trident {
             riptide,
             last_point,
@@ -392,23 +401,47 @@ pub struct VitalSigns {
     pub saturation: f32,
 }
 
-fn without_minecraft_prefix(name: &str) -> &str {
-    name.strip_prefix("minecraft:").unwrap_or(name)
+/// The wire placed at `at` and the wires around it, which turn their arms to it at once.
+fn plan_wire(
+    view: &WorldCollider<'_>,
+    at: [i32; 3],
+    plan: &mut Vec<(mako_world_v774::BlockState, [i32; 3])>,
+) {
+    let registry = view.registry;
+    let block = |x, y, z| view.world.block(x, y, z);
+    let Some(placed) = wire_state(registry, block, at, "0") else {
+        return;
+    };
+    plan.push((placed, at));
+    let with_placed = |x, y, z| {
+        if [x, y, z] == at {
+            Some(placed)
+        } else {
+            view.world.block(x, y, z)
+        }
+    };
+    let [x, y, z] = at;
+    for (dx, dz) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+        for dy in [-1, 0, 1] {
+            let beside = [x + dx, y + dy, z + dz];
+            let Some(state) = view.world.block(beside[0], beside[1], beside[2]) else {
+                continue;
+            };
+            if registry.short_name(state) != Some("redstone_wire") {
+                continue;
+            }
+            let power = registry.property(state, "power").unwrap_or("0");
+            if let Some(joined) = wire_state(registry, with_placed, beside, power)
+                && joined != state
+            {
+                plan.push((joined, beside));
+            }
+        }
+    }
 }
 
-/// Whether using `item` directly on `block` consumes the click before placement or the
-/// other hand. `strip_log_offhand_stone` pins an axe on a log: Use Item On then Swing,
-/// with no Use Item or offhand placement. minecraft.wiki/w/Axe documents the same
-/// stripping family for logs, wood, stems and hyphae; already-stripped blocks have no action.
-fn item_use_on_acts(item_name: &str, block_name: &str) -> bool {
-    let item = without_minecraft_prefix(item_name);
-    let block = without_minecraft_prefix(block_name);
-    item.ends_with("_axe")
-        && !block.starts_with("stripped_")
-        && (block.ends_with("_log")
-            || block.ends_with("_wood")
-            || block.ends_with("_stem")
-            || block.ends_with("_hyphae"))
+fn without_minecraft_prefix(name: &str) -> &str {
+    name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -417,11 +450,14 @@ enum HitUseResult {
     Pass,
     /// This hand consumed the click and swings in the same tick.
     Swing,
-    /// This hand consumed the click and swings on the next tick (beds).
-    SwingNextTick,
     /// This hand consumed the click without a swing (failed placement or a powered button).
     Fail,
+    /// This hand consumed the click without a swing; food or a brush starts its use.
+    Consume,
 }
+
+/// A dead player's body stays for 20 ticks.
+const BODY_TICKS: u8 = 20;
 
 /// Respawn data-kept mask bits (protocol wiki, Respawn).
 const KEEP_ATTRIBUTES: u8 = 0x01;
@@ -446,8 +482,6 @@ pub struct LocalPlayer {
     suppress_dig_continue: bool,
     item_user: ItemUser,
     use_down: bool,
-    /// Bed use swings one tick after Use Item On (`bed_empty` / `action_shapes` traces).
-    pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
     /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
@@ -494,6 +528,10 @@ pub struct LocalPlayer {
     on_fire: bool,
     /// The bed the player lies in.
     bed: Option<[i32; 3]>,
+    /// Ticks in bed up to 100; after waking it runs on to 110 while the darkness fades.
+    sleep_ticks: u8,
+    /// Ticks since the player died; its body is gone after `BODY_TICKS`.
+    dead_ticks: u8,
     score: i32,
     view_bob: ViewBob,
     /// The field of view modifier before and after the last tick.
@@ -1041,7 +1079,6 @@ impl LocalPlayer {
             suppress_dig_continue: false,
             item_user: ItemUser::new(),
             use_down: false,
-            pending_use_swing: None,
             held_use: HeldUse::default(),
             slot_echo: None,
             held: Slot::empty(),
@@ -1075,6 +1112,8 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             on_fire: false,
             bed: None,
+            sleep_ticks: 0,
+            dead_ticks: 0,
             score: 0,
             view_bob: ViewBob::default(),
             fov: [1.0; 2],
@@ -1373,6 +1412,28 @@ impl LocalPlayer {
         self.bed.is_some()
     }
 
+    /// The alpha, out of 255, of the dark sheet over a sleeper's picture (up to 220).
+    pub fn sleep_darkness(&self) -> u8 {
+        let ticks = u16::from(self.sleep_ticks);
+        let share = if ticks <= 100 {
+            ticks
+        } else {
+            110u16.saturating_sub(ticks) * 10
+        };
+        (share * 220 / 100).min(220) as u8
+    }
+
+    fn sleep_tick(&mut self) {
+        if self.bed.is_some() {
+            self.sleep_ticks = (self.sleep_ticks + 1).min(100);
+        } else if self.sleep_ticks > 0 {
+            self.sleep_ticks = self.sleep_ticks.max(100) + 1;
+            if self.sleep_ticks >= 110 {
+                self.sleep_ticks = 0;
+            }
+        }
+    }
+
     pub fn score(&self) -> i32 {
         self.score
     }
@@ -1580,23 +1641,37 @@ impl LocalPlayer {
     /// first person: a meal or a drink shakes and tucks in, a raised shield sits still. Other
     /// uses (a bow, a spyglass) have no pose of their own yet.
     pub fn hand_use(&self) -> Option<(bool, HandUse)> {
+        // A riptide launch spins whatever both hands hold.
+        if self.player.spin_attack {
+            return Some((false, HandUse::Spin));
+        }
         if !self.item_user.is_using() {
             return None;
         }
         let held = self.active_use();
+        let drawn = self.item_user.use_ticks() as f32 + self.tick_fraction();
         let kind = match held.action {
             UseAction::Consume { .. } if held.consume_ticks > 0 => {
                 let total = held.consume_ticks as f32;
-                let used = self.item_user.use_ticks() as f32 + self.tick_fraction();
                 HandUse::Eat {
-                    remaining: total - used + 1.0,
+                    remaining: total - drawn + 1.0,
                     total,
                 }
             }
             UseAction::Hold if held.block_delay.is_some() => HandUse::Block,
-            UseAction::Bow => HandUse::Bow {
-                drawn: self.item_user.use_ticks() as f32 + self.tick_fraction(),
+            UseAction::Hold => match held.tool {
+                Some(HeldTool::Brush) => HandUse::Brush {
+                    remaining: BRUSH_USE_TICKS - drawn + 1.0,
+                },
+                Some(HeldTool::Horn) => HandUse::Horn,
+                None => return None,
             },
+            UseAction::Bow => HandUse::Bow { drawn },
+            UseAction::Crossbow { .. } => HandUse::Crossbow {
+                drawn,
+                charge: held.charge_ticks as f32,
+            },
+            UseAction::Trident { .. } => HandUse::Trident { drawn },
             _ => return None,
         };
         Some((self.using_offhand, kind))
@@ -1618,11 +1693,6 @@ impl LocalPlayer {
 
     pub fn max_health(&self) -> f32 {
         self.max_health
-    }
-
-    /// Active mob effects by registry id, in id order.
-    pub fn status_effect_ids(&self) -> impl Iterator<Item = (i32, ActiveEffect)> + '_ {
-        self.status.iter().map(|(id, effect)| (*id, *effect))
     }
 
     /// Active mob effects by registry name, in id order.
@@ -1708,6 +1778,19 @@ impl LocalPlayer {
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
                 .set(&cooldown.cooldown_group, cooldown.cooldown_ticks),
+            // A swing the server gives our own arm (a bed, a sign): the real client swings it
+            // and reports the swing like one of its own (`1.21.11-own-animate`).
+            PlayEvent::Animate(packet)
+                if packet.entity_id == self.entity_id
+                    && matches!(packet.animation, ANIMATE_MAIN_HAND | ANIMATE_OFF_HAND) =>
+            {
+                let hand = if packet.animation == ANIMATE_OFF_HAND {
+                    OFF_HAND
+                } else {
+                    MAIN_HAND
+                };
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             _ => return false,
         }
         true
@@ -2226,7 +2309,7 @@ impl LocalPlayer {
         }
         self.use_down = true;
         if self.positioned && self.item_user.click() == UseKey::Use {
-            self.use_item(world, out, false);
+            self.use_item(world, out);
         }
     }
 
@@ -2251,53 +2334,64 @@ impl LocalPlayer {
         };
         let [x, y, z] = hit.pos;
         let block_state = view.world.block(x, y, z);
-        let block_name = block_state.and_then(|block| view.registry.block_name(block));
-        if !bypass_actions && block_name.is_some_and(v774_item_use::block_has_action) {
-            // `button_floor_ceiling` consumes a click on an already-powered button
-            // silently: it sends Use Item On but neither swings nor tries the offhand.
-            if block_name.is_some_and(|name| name.ends_with("_button"))
-                && block_state
-                    .is_some_and(|state| view.registry.property(state, "powered") == Some("true"))
-            {
-                return HitUseResult::Fail;
-            }
-            // Beds are the observed exception: `bed_empty` and `action_shapes` send the
-            // swing one tick after Use Item On instead of in the same tick.
-            return if block_name.is_some_and(|name| name.ends_with("_bed")) {
-                HitUseResult::SwingNextTick
-            } else {
-                HitUseResult::Swing
-            };
-        }
-        if slot.is_empty() {
-            return HitUseResult::Pass;
-        }
-        let Some(item_name) = self
-            .dig_data
-            .item_name(slot.item_id, &view.world.registries)
-        else {
+        let Some(state) = block_state else {
             return HitUseResult::Pass;
         };
-        if block_name.is_some_and(|block| item_use_on_acts(item_name, block)) {
-            return HitUseResult::Swing;
-        }
-        if !self
-            .dig_data
-            .is_block_item(slot.item_id, &view.world.registries)
+        let item_name = if slot.is_empty() {
+            None
+        } else {
+            let Some(name) = self
+                .dig_data
+                .item_name(slot.item_id, &view.world.registries)
+            else {
+                return HitUseResult::Pass;
+            };
+            Some(name)
+        };
+        // A block that takes a stick reacts to whatever is held; sneaking skips that, and the
+        // item then does what it would do on plain stone.
+        let reacts = click(view.registry, state, Some("stick")).is_some()
+            && faces_front(view.registry, state, hit.face);
+        let clicked = if bypass_actions && reacts {
+            view.registry
+                .default_state("minecraft:stone")
+                .and_then(|stone| click(view.registry, stone, item_name))
+        } else if reacts || !front_only(view.registry, state) {
+            click(view.registry, state, item_name)
+        } else {
+            None
+        };
+        let takes = match clicked {
+            Some(Click::Swing) => Some(HitUseResult::Swing),
+            // The arm swings when the server says so (`apply_event`).
+            Some(Click::ServerSwing) => Some(HitUseResult::Fail),
+            Some(Click::Consume) => Some(HitUseResult::Consume),
+            None => None,
+        };
+        let block_item = !slot.is_empty()
+            && self
+                .dig_data
+                .is_block_item(slot.item_id, &view.world.registries);
+        // Food that is also a block (carrots) is eaten only where it cannot be planted.
+        if let Some(takes) = takes
+            && !(block_item && !reacts && takes == HitUseResult::Consume)
         {
-            return HitUseResult::Pass;
+            return takes;
         }
+        let Some(item_name) = item_name.filter(|_| block_item) else {
+            return HitUseResult::Pass;
+        };
         let Some(placed) = view.registry.default_state(placed_block_name(item_name)) else {
             return HitUseResult::Pass;
         };
         if self.placement_succeeds(&view, hit, placed) {
             HitUseResult::Swing
         } else {
-            HitUseResult::Fail
+            takes.unwrap_or(HitUseResult::Fail)
         }
     }
 
-    /// Works out the state a directional block gets from this click with the server's own
+    /// Works out the state a block gets from this click with the server's own
     /// rules (`mako_integrated_server::v774::resolve_placement`) and keeps the cells the real
     /// client shows at once. The real client's world holds, on the tick of the click, the placed
     /// block with the state its own placement code chose: for a rail the default shape (the
@@ -2315,21 +2409,8 @@ impl LocalPlayer {
         let Some(name) = view.registry.short_name(state) else {
             return;
         };
-        let directional = name.ends_with("_stairs")
-            || name.ends_with("_slab")
-            || name.ends_with("_log")
-            || name.ends_with("_wood")
-            || name.ends_with("_stem")
-            || name.ends_with("_hyphae")
-            || name.ends_with("_door")
-            || name.ends_with("_bed")
-            || name.ends_with("_trapdoor")
-            || name.ends_with("_button")
-            || matches!(
-                name,
-                "rail" | "powered_rail" | "detector_rail" | "activator_rail"
-            );
-        if !directional {
+        if name == "redstone_wire" {
+            plan_wire(view, target, &mut plan);
             return;
         }
         let click = mako_integrated_server::v774::PlacementClick {
@@ -2422,7 +2503,6 @@ impl LocalPlayer {
             || !placement_supported(
                 view.registry,
                 |x, y, z| view.world.block(x, y, z),
-                hit.face,
                 state,
                 x,
                 y,
@@ -2457,7 +2537,7 @@ impl LocalPlayer {
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
-    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>, in_tick: bool) {
+    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
         self.hand_motion.allow_shrink();
         let hit = self.crosshair_hit(world);
         let (yaw, pitch) = (self.player.yaw, self.player.pitch);
@@ -2532,11 +2612,13 @@ impl LocalPlayer {
                         }
                         return;
                     }
-                    HitUseResult::SwingNextTick => {
-                        self.pending_use_swing = Some((hand, u8::from(!in_tick)));
+                    HitUseResult::Fail => return,
+                    HitUseResult::Consume => {
+                        if held.action.starts(context) && !self.cooling_down(stack, world) {
+                            self.start_use(offhand);
+                        }
                         return;
                     }
-                    HitUseResult::Fail => return,
                 }
             }
             if stack.is_empty() {
@@ -2839,6 +2921,17 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.tick_fov();
+        self.dead_ticks = if self.dead {
+            self.dead_ticks.saturating_add(1)
+        } else {
+            0
+        };
+        if self.dead_ticks > BODY_TICKS {
+            // The real client stops moving a dead player once its body is taken away: no more
+            // position packets until the respawn (`1.21.11-death-screen` traces).
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -2856,6 +2949,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.sleep_tick();
         // The real client answers a Set Held Slot that moved its selection with the same slot
         // (`1.21.11-held-slot`).
         if let Some(before) = self.slot_echo.take()
@@ -2866,21 +2960,12 @@ impl LocalPlayer {
                 SetHeldSlot { slot },
             )));
         }
-        if let Some((hand, delay)) = &mut self.pending_use_swing {
-            if *delay == 0 {
-                let hand = *hand;
-                self.pending_use_swing = None;
-                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-            } else {
-                *delay -= 1;
-            }
-        }
         // The use key before the player moves, like vanilla `handleKeybinds`.
         let held_ticks = self.item_user.use_ticks();
         let action = self.active_use().action;
         match self.item_user.key(self.use_down && !self.dead, false) {
             UseKey::Nothing => {}
-            UseKey::Use => self.use_item(world, out, true),
+            UseKey::Use => self.use_item(world, out),
             UseKey::Release(packet) => {
                 out.push(Outgoing::Interact(InteractionPacket::Action(packet)));
                 let wet = UseContext {
@@ -3464,6 +3549,38 @@ impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
     }
 }
 
+/// Shelves and the chiseled bookshelf react on their front face only, a bell on its sides.
+fn front_only(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+) -> bool {
+    registry
+        .short_name(state)
+        .is_some_and(|name| name.ends_with("_shelf") || name == "chiseled_bookshelf")
+}
+
+fn faces_front(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+    face: Dir,
+) -> bool {
+    if registry.short_name(state) == Some("bell") {
+        return !matches!(face, Dir::Up | Dir::Down);
+    }
+    if !front_only(registry, state) {
+        return true;
+    }
+    let face = match face {
+        Dir::North => "north",
+        Dir::South => "south",
+        Dir::West => "west",
+        Dir::East => "east",
+        Dir::Up => "up",
+        Dir::Down => "down",
+    };
+    registry.property(state, "facing") == Some(face)
+}
+
 #[cfg(test)]
 mod tests {
     use mako_physics_v774::dig::DESTROY_DELAY_TICKS;
@@ -3482,6 +3599,27 @@ mod tests {
             suffix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             members: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_sleepers_darkness_grows_for_100_ticks_and_fades_in_10() {
+        let mut player = LocalPlayer::new();
+        player.bed = Some([0, 4, 1]);
+        for _ in 0..10 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 22);
+        for _ in 0..200 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 220);
+        player.bed = None;
+        player.sleep_tick();
+        assert_eq!(player.sleep_darkness(), 198);
+        for _ in 0..9 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 0);
     }
 
     #[test]
@@ -5170,6 +5308,68 @@ mod tests {
         }
         assert_eq!(local.player().position[0], start[0]);
         assert_eq!(local.player().position[2], start[2]);
+    }
+
+    /// The movement packets of the recorded death (`1.21.11-death-screen`, `death_short`), as
+    /// ticks after the death reached the client: the reminder of a standing player keeps coming
+    /// while the body is there and no longer once it is gone, until the respawn.
+    #[test]
+    fn a_dead_player_sends_the_recorded_movement_packets() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-death-screen/death_short.json"
+        ))
+        .unwrap();
+        let ticks = trace["ticks"].as_array().unwrap();
+        let sent = |tick: &serde_json::Value, name: &str| {
+            let packets = tick["packets"].as_array();
+            packets.is_some_and(|all| all.iter().any(|packet| packet["type"] == name))
+        };
+        let at = |name: &str| {
+            let tick = ticks.iter().find(|tick| sent(tick, name)).unwrap();
+            tick["tick"].as_i64().unwrap()
+        };
+        let death = at("recv_damage_event");
+        let respawn = at("client_status");
+        let recorded: Vec<i64> = ticks
+            .iter()
+            .filter(|tick| sent(tick, "position"))
+            .map(|tick| tick["tick"].as_i64().unwrap())
+            .filter(|tick| (death..respawn).contains(tick))
+            .map(|tick| tick - death)
+            .collect();
+        assert_eq!(recorded, [8]);
+
+        let (mut local, mut out) = joined();
+        let flat = world();
+        let mut tick = |local: &mut LocalPlayer| {
+            out.clear();
+            local.advance(0.05, Input::default(), &flat, &mut out);
+            out.iter()
+                .filter(|packet| matches!(packet, Outgoing::Move(_)))
+                .count()
+        };
+        for _ in 0..40 {
+            tick(&mut local);
+        }
+        // Standing still, one reminder every 20 ticks; die 8 ticks before one is due.
+        while tick(&mut local) == 0 {}
+        // The tick the damage arrives on is already a dead one.
+        for _ in 0..20 - 8 - 1 {
+            assert_eq!(tick(&mut local), 0);
+        }
+        dead(&mut local);
+        let ours: Vec<i64> = (0..respawn - death)
+            .filter(|_| tick(&mut local) > 0)
+            .collect();
+        assert_eq!(ours, recorded);
+
+        local.apply_health(&SetHealth {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        });
+        let after: usize = (0..20).map(|_| tick(&mut local)).sum();
+        assert_eq!(after, 1, "the reminders are back after the respawn");
     }
 
     #[test]

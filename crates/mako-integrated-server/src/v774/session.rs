@@ -218,7 +218,7 @@ impl Phase {
 }
 
 #[cfg(test)]
-mod bed_tests;
+pub(super) mod bed_tests;
 mod beds;
 
 pub use beds::SleepConditions;
@@ -2504,7 +2504,6 @@ impl Session {
             placement_supported(
                 &self.config.blocks,
                 |x, y, z| world.block(x, y, z),
-                face,
                 state,
                 target.x,
                 target.y,
