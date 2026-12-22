@@ -1450,7 +1450,9 @@ impl EntitiesV774Client {
         entity.yaw = view.yaw;
         entity.pitch = view.pitch;
         entity.head_yaw = view.yaw;
-        let flags = u8::from(view.burning) | (u8::from(view.invisible) << 5);
+        let flags = u8::from(view.burning)
+            | (u8::from(view.invisible) << 5)
+            | (u8::from(view.pose == mako_physics_v774::Pose::FallFlying) << 7);
         entity
             .metadata
             .insert(0, EntityDataValue::Byte(flags as i8));
@@ -2423,8 +2425,10 @@ impl EntitiesV774Client {
             mako_physics_v774::Pose::Standing
         };
         let sneaking = remote_pose == mako_physics_v774::Pose::Crouching;
-        let swimming = remote_pose == mako_physics_v774::Pose::Swimming;
-        let gliding = remote_pose == mako_physics_v774::Pose::FallFlying;
+        let gliding = pose.gliding.is_some();
+        // The gliding pose without the flag swims (a mannequin posed by a command).
+        let swimming = remote_pose == mako_physics_v774::Pose::Swimming
+            || (remote_pose == mako_physics_v774::Pose::FallFlying && !gliding);
         let swim_in_water = pose.swim > 0.0
             && scene
                 .water
@@ -2507,14 +2511,7 @@ impl EntitiesV774Client {
             } else {
                 pose.head_yaw
             },
-            head_pitch: if upside_down {
-                -pose.pitch
-            } else if gliding && model.name == "minecraft:mannequin" {
-                // A gliding mannequin summoned with pitch 45 lies flat in the real client.
-                0.0
-            } else {
-                pose.pitch
-            },
+            head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
             limb_swing: pose.limb_swing,
             limb_amount: pose.limb_amount,
             age: pose.age,
@@ -2535,6 +2532,9 @@ impl EntitiesV774Client {
             accessories: 0,
             cape: cape_swing(pose.cape_lag, pose.body_yaw),
             gliding,
+            glide_lean: pose
+                .gliding
+                .map_or(0.0, |ticks| (ticks * ticks / 100.0).clamp(0.0, 1.0)),
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
