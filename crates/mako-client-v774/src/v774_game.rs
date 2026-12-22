@@ -4661,7 +4661,8 @@ impl Game {
                     (icon.bar, icon.cooldown) = (None, 0);
                     icon
                 });
-                self.advancements.resolve_backgrounds(&mut resolve);
+                self.advancements
+                    .resolve_backgrounds(&mut |key| resolve.icon(key));
             }
             input
                 .hotbar
@@ -7769,7 +7770,7 @@ mod held_slot_tests {
         let mut local = LocalPlayer::new();
         local.apply_held_slot(3);
         let empty = Slot::empty();
-        let view = Game::own_view(&local, &world, 0, &empty, false);
+        let view = Game::own_view(&local, &world, 0, &empty, false, 0x7f);
         assert_eq!(view.equipment[0].item_id, 9);
     }
 }

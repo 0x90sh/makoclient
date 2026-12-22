@@ -424,7 +424,7 @@ impl ModHud {
                 .modern
                 .sample
                 .get_or_insert_with(|| Box::new(sample_items(&mut *resolve)));
-            sample.counter.icon = resolve(counted);
+            sample.counter.icon = resolve.icon(counted);
         }
         let wanted = [
             mako_mods::ARMOR_STATUS,
@@ -653,7 +653,7 @@ pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> Mod
 /// What the menu's previews show: the 1.8.9 samples as 1.21.11 items.
 fn sample_items(resolve: IconResolver) -> ModernItems {
     let mut stack = |name: &str, count: i32, damage: i32, max_damage: i32| ModernStack {
-        icon: resolve(name),
+        icon: resolve.icon(name),
         rgb: 0x808080,
         count,
         damage,
