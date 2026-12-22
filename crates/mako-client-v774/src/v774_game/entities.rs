@@ -2741,8 +2741,9 @@ impl EntitiesV774Client {
                     cell,
                     size,
                     brightness,
-                    // Wings keep their own colours on a hurt wearer (`1.21.11-shots-flash4`).
-                    pose.hurt && accessories & 1 != 0,
+                    // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4` and
+                    // `flash5`, a black cape stays black).
+                    false,
                     [1.0; 3],
                     alpha,
                 );
