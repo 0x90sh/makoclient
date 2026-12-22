@@ -90,6 +90,7 @@ const SPAWN_MAX_DISTANCE: f64 = 56.0;
 const DESPAWN_FAR: f64 = 128.0;
 const DESPAWN_NEAR: f64 = 32.0;
 const DESPAWN_CHANCE: f64 = 1.0 / 800.0;
+const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
 const HOSTILE_CAP: usize = 70;
 const PASSIVE_CAP: usize = 10;
 const SPAWN_EVERY: u64 = 20;
@@ -994,7 +995,8 @@ impl Mob {
         let pitch = if event == SoundEvent::Step {
             1.0
         } else {
-            1.0 + (self.rng.unit() - self.rng.unit()) as f32 * 0.2
+            let base = if self.farm.is_baby() { 1.5 } else { 1.0 };
+            base + (self.rng.unit() - self.rng.unit()) as f32 * 0.2
         };
         let seed = (self.rng.unit() * 9.0e15) as i64;
         out.broadcast
@@ -1991,7 +1993,7 @@ impl Mobs {
                 // input is cut by 0.98: an acceleration of 0.98 * speed^2 on plain ground
                 // (the 0.216 / slip^3 factor is 1 there), which makes a zombie walk about 2.3
                 // blocks a second and a cow 1.7.
-                let input = mob.kind.speed() * fraction * 0.98;
+                let input = mob.speed() * fraction * 0.98;
                 let accel = if in_water || !mob.on_ground {
                     0.02 * input
                 } else {
@@ -2004,7 +2006,7 @@ impl Mobs {
         } else if let Some([forward, left]) = intent.strafe
             && !dead
         {
-            let speed = mob.kind.speed() * STRAFE_SPEED * 0.98;
+            let speed = mob.speed() * STRAFE_SPEED * 0.98;
             let accel = if in_water || !mob.on_ground {
                 0.02 * 0.98
             } else {
@@ -2106,7 +2108,7 @@ impl Mobs {
         if let Some(target) = intent.look_at {
             let eye = [
                 mob.position[0],
-                mob.position[1] + mob.kind.eye_height(),
+                mob.position[1] + mob.eye_height(),
                 mob.position[2],
             ];
             let dx = target[0] - eye[0];
@@ -2297,7 +2299,7 @@ impl Mobs {
             mob.look_ticks = 20 + (mob.rng.unit() * 20.0) as u32;
             mob.look_target = Some([
                 mob.position[0] + angle.cos() * 5.0,
-                mob.position[1] + mob.kind.eye_height(),
+                mob.position[1] + mob.eye_height(),
                 mob.position[2] + angle.sin() * 5.0,
             ]);
         }
@@ -2362,7 +2364,7 @@ impl Mobs {
     fn sees(mob: &Mob, ctx: &mut World, player: [f64; 3]) -> bool {
         let from = [
             mob.position[0],
-            mob.position[1] + mob.kind.eye_height(),
+            mob.position[1] + mob.eye_height(),
             mob.position[2],
         ];
         let to = [player[0], player[1] + PLAYER_EYE, player[2]];
@@ -2470,7 +2472,7 @@ impl Mobs {
         }
         let from = [
             mob.position[0],
-            mob.position[1] + mob.kind.eye_height() - 0.1,
+            mob.position[1] + mob.eye_height() - 0.1,
             mob.position[2],
         ];
         let mut direction = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]];
@@ -2934,7 +2936,7 @@ impl Mobs {
     }
 
     fn drop_loot(&mut self, mob: &Mob, out: &mut MobOutput) {
-        if mob.farm.is_baby() {
+        if mob.farm.is_baby() && !mob.kind.hostile() {
             return;
         }
         let mut rng = Rng::new(mob.id as u64 ^ self.ticks.rotate_left(17));
@@ -2955,7 +2957,11 @@ impl Mobs {
                 position: [mob.position[0], mob.position[1] + 0.3, mob.position[2]],
             });
         }
-        let value = mob.kind.experience(&mut rng);
+        let value = if mob.kind.hostile() && mob.farm.is_baby() {
+            BABY_ZOMBIE_EXPERIENCE
+        } else {
+            mob.kind.experience(&mut rng)
+        };
         let orb = Orb {
             id: self.allocate(),
             position: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
@@ -3434,7 +3440,10 @@ impl Mobs {
             } else {
                 0
             };
-            let baby = !kind.hostile() && spawned > 0 && Husbandry::wild_baby(self.rng().unit());
+            let baby = match kind {
+                MobKind::Zombie => Husbandry::wild_baby(self.rng().unit()),
+                _ => !kind.hostile() && spawned > 0 && Husbandry::wild_baby(self.rng().unit()),
+            };
             let farm = Husbandry::wild(colour, baby);
             out.broadcast
                 .extend(self.spawn_with(kind, at, yaw, farm, false));
@@ -3861,6 +3870,29 @@ mod tests {
         let (second, _) = mobs.player_attack(id, attacker(100), 4.0, 1.6, &fx.items);
         assert!(!second);
         assert_eq!(mobs.get(id).unwrap().health, 16.0);
+    }
+
+    #[test]
+    fn a_baby_zombie_is_small_fast_stays_small_and_gives_twelve_experience() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Zombie, [0.5, ground, 0.5], 0.0);
+        mobs.list[0].farm = Husbandry::wild(0, true);
+        let baby = &mobs.list[0];
+        assert_eq!(baby.size(), (0.3, 0.975));
+        assert_eq!(baby.eye_height(), 0.93);
+        assert!((baby.speed() - 0.345).abs() < 1e-9);
+        let grown = baby.farm.growth;
+        let players = [player([0.5, ground, 30.0])];
+        let mut out = MobOutput::default();
+        fx.tick(&mut mobs, &players, 18000, &mut out);
+        assert_eq!(mobs.list[0].farm.growth, grown, "never grows up");
+        let mut swing = attacker(100);
+        swing.position[1] = ground;
+        let (applied, _) = mobs.player_attack(id, swing, 30.0, 1.6, &fx.items);
+        assert!(applied);
+        assert_eq!(mobs.orbs[0].value, 12);
     }
 
     #[test]
