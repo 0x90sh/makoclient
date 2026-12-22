@@ -2189,7 +2189,8 @@ impl Renderer {
         let merge_overlay = blur.is_none()
             && motion.is_none()
             && scaled.is_none()
-            && !(self.panorama_active && gui_layer);
+            // The panorama is a post pass: without one it was never drawn.
+            && !self.panorama_active;
         self.ui_renderer.prepare(
             &self.device,
             &self.queue,

@@ -195,6 +195,7 @@ public final class Oracle {
 	 */
 	private final LinkedHashMap<String, File> pendingShots = new LinkedHashMap<>();
 	private int shotCounter;
+	private final List<String> lateShots = new ArrayList<>();
 	private int shotWait;
 
 	public static Oracle get() {
@@ -411,13 +412,14 @@ public final class Oracle {
 					packets = new ArrayList<>();
 					capturing = true;
 					Capture.recordSounds(true);
+					ModelRecorder.start(scenario.recordModel);
 					phase = Phase.RUN;
 				}
 				break;
 			case RUN:
 				if (tick >= scenario.totalTicks()) {
 					// Every tick is recorded; the last screenshot may still be on its way to disk.
-					if (pendingShots.isEmpty()) {
+					if (pendingShots.isEmpty() && lateShots.isEmpty()) {
 						finishScenario(mc);
 					} else if (++shotWait > 200) {
 						fail(mc, "screenshot " + pendingShots.keySet().iterator().next() + " was not saved");
@@ -431,6 +433,9 @@ public final class Oracle {
 				capturing = false;
 				Map<String, Object> state = snapshot(mc.player, tick);
 				state.put("packets", packets);
+				if (scenario.shotAfterFrame) {
+					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+				}
 				List<Map<String, Object>> played = Capture.drainSounds();
 				if (!played.isEmpty()) {
 					state.put("sounds", played);
@@ -499,6 +504,10 @@ public final class Oracle {
 				if (scenario.recordParticles) {
 					state.put("particles", recordParticles(mc));
 				}
+				if (scenario.recordModel) {
+					state.put("models", ModelRecorder.take());
+					state.put("glint", ModelRecorder.glint(mc.options.glintSpeed().get()));
+				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());
 				}
@@ -522,7 +531,11 @@ public final class Oracle {
 				if (shots) {
 					String shot = scenario.screenshotAt(tick - 1);
 					if (shot != null) {
-						takeShot(mc, scenario.name + "-" + shot);
+						if (scenario.shotAfterFrame) {
+							lateShots.add(scenario.name + "-" + shot);
+						} else {
+							takeShot(mc, scenario.name + "-" + shot);
+						}
 					}
 				}
 				if (tick >= scenario.totalTicks() && pendingShots.isEmpty()) {
@@ -538,6 +551,7 @@ public final class Oracle {
 
 	/** Options this scenario changed, with the value to put back. */
 	private final Map<String, Object> savedOptions = new LinkedHashMap<>();
+	private final java.util.List<net.minecraft.world.entity.player.PlayerModelPart> hiddenParts = new ArrayList<>();
 	private String savedLanguage;
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
@@ -574,7 +588,14 @@ public final class Oracle {
 				throw new IllegalStateException("cannot set option " + entry.getKey() + " (music options:" + known + ")", e);
 			}
 		}
-		if (!target.options.isEmpty() && target.options.containsKey("chatVisibility")) {
+		for (net.minecraft.world.entity.player.PlayerModelPart part : net.minecraft.world.entity.player.PlayerModelPart.values()) {
+			if (target.hideParts.contains(part.name().toLowerCase(java.util.Locale.ROOT))) {
+				mc.options.setModelPart(part, false);
+				hiddenParts.add(part);
+				log("skin part " + part + " off");
+			}
+		}
+		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")) {
 			// The chat, hand, particle and listing options tell the server through Client Information only when
 			// the options screen is done: do what its Done button does.
 			try {
@@ -615,6 +636,10 @@ public final class Oracle {
 			}
 		}
 		savedOptions.clear();
+		if (!hiddenParts.isEmpty()) {
+			hiddenParts.forEach(part -> mc.options.setModelPart(part, true));
+			hiddenParts.clear();
+		}
 		if (savedLanguage != null) {
 			mc.getLanguageManager().setSelected(savedLanguage);
 			mc.reloadResourcePacks();
@@ -659,6 +684,31 @@ public final class Oracle {
 				server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
 			}
 		});
+	}
+
+	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
+	public void afterFrame(Minecraft mc) {
+		if (lateShots.isEmpty() || mc.player == null) {
+			return;
+		}
+		for (String name : lateShots) {
+			takeShot(mc, name);
+		}
+		lateShots.clear();
+	}
+
+	private void putFrameView(Minecraft mc, Map<String, Object> state) {
+		try {
+			Object delta = findMethod(Minecraft.class, "getDeltaTracker").invoke(mc);
+			Method partial = delta.getClass().getMethod("getGameTimeDeltaPartialTick", boolean.class);
+			partial.setAccessible(true);
+			state.put("partial_tick", partial.invoke(delta, false));
+			Object camera = findMethod(mc.gameRenderer.getClass(), "getMainCamera").invoke(mc.gameRenderer);
+			Vec3 at = (Vec3) findMethod(camera.getClass(), "position").invoke(camera);
+			state.put("camera_pos", new double[] {at.x, at.y, at.z});
+		} catch (ReflectiveOperationException e) {
+			log("no frame view: " + e);
+		}
 	}
 
 	/** Asks the game to save its current frame with its normal screenshot function. */
@@ -774,6 +824,11 @@ public final class Oracle {
 		state.put("walk_dist", floatField(p, "walkDist"));
 		state.put("bob_o", floatField(p, "bobO"));
 		state.put("bob", floatField(p, "bob"));
+		if (scenario != null && scenario.shotAfterFrame) {
+			putFrameView(mc, state);
+			state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
+			state.put("old_fov_modifier", floatField(mc.gameRenderer, "oldFovModifier"));
+		}
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -1233,6 +1288,12 @@ public final class Oracle {
 						new net.minecraft.network.protocol.game.ClientboundTabListPacket(
 								Component.literal(text.header), Component.literal(text.footer))));
 			}
+			if (event.serverSwim != null) {
+				server.execute(() -> FakePlayer.swim(event.serverSwim));
+			}
+			if (event.serverGlide != null) {
+				server.execute(() -> FakePlayer.glide(event.serverGlide));
+			}
 			if (event.serverSwing != null) {
 				Scenario.Swing spec = event.serverSwing;
 				server.execute(() -> {
@@ -1407,6 +1468,11 @@ public final class Oracle {
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
+			if (event.cooldown != null) {
+				Scenario.Cooldown cooldown = event.cooldown;
+				server.execute(() -> serverPlayer(mc).getCooldowns()
+						.addCooldown(new ItemStack(item(cooldown.item)), cooldown.ticks));
+			}
 			if (event.command != null) {
 				String command = event.command;
 				server.execute(() -> {
@@ -1495,6 +1561,13 @@ public final class Oracle {
 		}
 		if (spec.unbreakable) {
 			stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		}
+		if (spec.bundle != null) {
+			List<ItemStack> contents = new ArrayList<>();
+			for (Scenario.Stack inner : spec.bundle) {
+				contents.add(stack(inner, registryAccess));
+			}
+			stack.set(DataComponents.BUNDLE_CONTENTS, new net.minecraft.world.item.component.BundleContents(contents));
 		}
 		return stack;
 	}
@@ -3288,8 +3361,11 @@ public final class Oracle {
 		}
 		if (action.mouse == null && action.scroll != null && current != null
 				&& !(current instanceof AbstractContainerScreen<?>)) {
-			current.mouseScrolled(mc.getWindow().getGuiScaledWidth() / 2.0,
-					mc.getWindow().getGuiScaledHeight() / 2.0, 0.0, action.scroll);
+			double x = action.x == null && !action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0
+					: (action.centered ? mc.getWindow().getGuiScaledWidth() / 2.0 : 0.0) + (action.x == null ? 0.0 : action.x);
+			double y = action.y == null ? mc.getWindow().getGuiScaledHeight() / 2.0 : action.y;
+			log("ui scroll " + action.scroll + " on " + current.getClass().getName());
+			current.mouseScrolled(x, y, 0.0, action.scroll);
 			return;
 		}
 		if (action.centered && current != null && action.mouse != null) {
@@ -3299,9 +3375,12 @@ public final class Oracle {
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
+				case "drag" -> current.mouseDragged(event, x - centeredX, y - centeredY);
 				case "move" -> moveCursor(mc, x, y);
 				default -> throw new IllegalStateException("unknown mouse action " + action.mouse);
 			}
+			centeredX = x;
+			centeredY = y;
 			return;
 		}
 		if (!(current instanceof AbstractContainerScreen<?> screen)) {
@@ -3341,7 +3420,16 @@ public final class Oracle {
 			} else if (action.key != null) {
 				Field hovered = screenField("hoveredSlot");
 				int hover = action.hover == null ? -1 : action.hover;
-				hovered.set(screen, hover < 0 ? null : screen.getMenu().slots.get(hover));
+				Slot under = hover < 0 ? null : screen.getMenu().slots.get(hover);
+				if (action.hover == null && action.x != null && action.y != null) {
+					for (Slot slot : screen.getMenu().slots) {
+						if (action.x >= slot.x - 1 && action.x < slot.x + 17 && action.y >= slot.y - 1
+								&& action.y < slot.y + 17) {
+							under = slot;
+						}
+					}
+				}
+				hovered.set(screen, under);
 				screen.keyPressed(new KeyEvent(action.key, 0, modifiers));
 			} else if (action.close != null) {
 				screen.keyPressed(new KeyEvent(256, 0, 0));
@@ -3350,6 +3438,9 @@ public final class Oracle {
 			throw new IllegalStateException(e);
 		}
 	}
+
+	private static double centeredX;
+	private static double centeredY;
 
 	/**
 	 * Moves the real mouse pointer to a GUI position (the next frames hover what is there, for tooltips).
@@ -3604,6 +3695,13 @@ public final class Oracle {
 			slots.add(stackText(slot.getItem()));
 		}
 		ui.put("slots", slots);
+		if (menu != mc.player.inventoryMenu && menu.containerId == 0) {
+			List<String> own = new ArrayList<>();
+			for (Slot slot : mc.player.inventoryMenu.slots) {
+				own.add(stackText(slot.getItem()));
+			}
+			ui.put("inventory", own);
+		}
 		if (scenario.slotRules && menu.containerId != 0 && rulesFor != menu.containerId) {
 			rulesFor = menu.containerId;
 			List<Object> rules = new ArrayList<>();
