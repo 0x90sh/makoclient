@@ -118,6 +118,8 @@ fn celestial_matrix(env: &Environment) -> Mat4 {
     }
 }
 
+const RAY_DEPTH: f64 = 0.5;
+
 struct PlaneRays {
     origin: [[f32; 4]; 3],
     ray: [[f32; 4]; 3],
@@ -141,7 +143,7 @@ fn plane_rays(view_proj: &Mat4) -> PlaneRays {
     PlaneRays {
         origin: affine_in_ndc(|ndc| unproject_exact(&inverse, ndc, 0.0)),
         ray: affine_in_ndc(|ndc| {
-            unproject_exact(&inverse, ndc, 1.0) - unproject_exact(&inverse, ndc, 0.0)
+            unproject_exact(&inverse, ndc, RAY_DEPTH) - unproject_exact(&inverse, ndc, 0.0)
         }),
     }
 }
