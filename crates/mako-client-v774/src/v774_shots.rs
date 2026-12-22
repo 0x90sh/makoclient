@@ -115,6 +115,22 @@ fn is_worn(stack: &Value) -> bool {
         || stack["bundle"].is_array()
 }
 
+/// The trim component of a vanilla pattern and material.
+fn trim_component(pattern: &str, material: &str) -> DataComponent {
+    DataComponent::Trim(Box::new(ArmorTrim {
+        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
+            asset_base: material.to_string(),
+            override_armor_assets: Vec::new(),
+            description: text(""),
+        })),
+        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
+            asset_id: format!("minecraft:{pattern}"),
+            description: text(""),
+            decal: false,
+        })),
+    }))
+}
+
 /// Splits the item name of a scenario stack from the JSON of its worn components.
 const WORN_MARK: &str = "\u{1}worn";
 /// Marks a stack that holds a lodestone tracker: `<item>\u{2}<dimension>|x|y|z`.
@@ -2818,18 +2834,7 @@ impl Shots {
                     stack.added.push(DataComponent::DyedColor(colour));
                 }
                 if let Some((pattern, material)) = trim {
-                    stack.added.push(DataComponent::Trim(Box::new(ArmorTrim {
-                        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
-                            asset_base: material.to_string(),
-                            override_armor_assets: Vec::new(),
-                            description: text(""),
-                        })),
-                        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
-                            asset_id: format!("minecraft:{pattern}"),
-                            description: text(""),
-                            decal: false,
-                        })),
-                    })));
+                    stack.added.push(trim_component(pattern, material));
                 }
                 *cell = stack;
             }
@@ -3806,6 +3811,19 @@ impl Shots {
                                 .parse::<i32>()
                         {
                             slot.added.push(DataComponent::DyedColor(rgb));
+                        }
+                        // "minecraft:trim":{pattern:"minecraft:wild",material:"minecraft:gold"}
+                        if let Some(trim) = item_text.split("minecraft:trim\":{").nth(1) {
+                            let field = |key: &str| {
+                                trim.split(&format!("{key}:\"minecraft:"))
+                                    .nth(1)
+                                    .and_then(|rest| rest.split('"').next())
+                            };
+                            if let (Some(pattern), Some(material)) =
+                                (field("pattern"), field("material"))
+                            {
+                                slot.added.push(trim_component(pattern, material));
+                            }
                         }
                         // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
                         // default skin; {hash:"<hex>"} (this harness only) names a skin of the
