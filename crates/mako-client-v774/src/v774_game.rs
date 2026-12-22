@@ -1422,7 +1422,7 @@ fn stack_overlays(
         if image.width == 0 || image.height == 0 {
             continue;
         }
-        for (at, under) in rgba.chunks_exact_mut(4).enumerate() {
+        for (at, under) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (at as u64 % u64::from(width), at as u64 / u64::from(width));
             let sx = x * u64::from(image.width) / u64::from(width);
             let sy = y * u64::from(image.height) / u64::from(height);

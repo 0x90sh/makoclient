@@ -2531,19 +2531,23 @@ impl Shots {
                 duration as i32,
                 // The oracle gives its own effects with the particles hidden and records
                 // `particles` (visible) per effect; older state files have none, so hidden.
-                if effect["particles"].as_bool().unwrap_or(false) {
-                    FLAG_PARTICLES
-                } else {
-                    0
-                } | if effect["icon"].as_bool().unwrap_or(true) {
-                    FLAG_ICON
-                } else {
-                    0
-                } | if effect["ambient"].as_bool().unwrap_or(false) {
-                    FLAG_AMBIENT
-                } else {
-                    0
-                },
+                // Blend, or re-sending a running nausea would jump to full strength.
+                FLAG_BLEND
+                    | if effect["particles"].as_bool().unwrap_or(false) {
+                        FLAG_PARTICLES
+                    } else {
+                        0
+                    }
+                    | if effect["icon"].as_bool().unwrap_or(true) {
+                        FLAG_ICON
+                    } else {
+                        0
+                    }
+                    | if effect["ambient"].as_bool().unwrap_or(false) {
+                        FLAG_AMBIENT
+                    } else {
+                        0
+                    },
             ));
         }
         for effect_id in std::mem::replace(&mut self.effects_shown, shown) {
