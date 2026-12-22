@@ -882,6 +882,10 @@ public final class Oracle {
 			state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 			state.put("old_fov_modifier", floatField(mc.gameRenderer, "oldFovModifier"));
 		}
+		// Where a player who lies in a bed is, so the shot harness can lie down too.
+		if (p.isSleeping()) {
+			state.put("sleeping_at", List.of(p.getX(), p.getY(), p.getZ()));
+		}
 		// The glint scrolls with this clock (System.nanoTime, the one Util.getMillis reads): taken as the shot is asked for.
 		state.put("nano_millis", System.nanoTime() / 1_000_000L);
 		if (p.getVehicle() instanceof LivingEntity vehicle) {
@@ -910,6 +914,11 @@ public final class Oracle {
 			entry.put("particles", effect.isVisible());
 		}
 		state.put("effects", effects);
+		for (Entity e : mc.level.entitiesForRendering()) {
+			if (e instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal crystal) {
+				state.put("crystal_time", crystal.time);
+			}
+		}
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
 		}
@@ -2049,6 +2058,16 @@ public final class Oracle {
 	}
 
 	private static void configureTarget(Entity entity, Scenario.Target t) {
+		if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal crystal) {
+			// The client starts each crystal at a random time: from 0 the frames can be repeated.
+			crystal.time = 0;
+			if (t.showBottom != null) {
+				crystal.setShowBottom(t.showBottom);
+			}
+			if (t.beamTarget != null) {
+				crystal.setBeamTarget(new net.minecraft.core.BlockPos(t.beamTarget[0], t.beamTarget[1], t.beamTarget[2]));
+			}
+		}
 		if (t.floating) {
 			entity.setNoGravity(true);
 		}
@@ -3261,6 +3280,7 @@ public final class Oracle {
 		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("eye-heights.json", scenario.dumpEyes ? Capture.eyeHeights() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);

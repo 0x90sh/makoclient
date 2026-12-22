@@ -976,6 +976,7 @@ pub struct Game {
     weather: Weather,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
+    captions: crate::v774_captions::Captions,
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
@@ -1280,6 +1281,7 @@ impl Game {
             weather: Weather::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
+            captions: Default::default(),
             ui_style,
             mod_hud,
             mod_menu: crate::v774_mod_menu::host(),
@@ -1574,6 +1576,25 @@ pub fn load_assets_with(
         entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
     } else {
         log::warn!("missing dragon texture; dragon heads are not drawn");
+    }
+    let (slot, path, [w, h]) = entities::crystal_texture();
+    if let Some(image) = jar.entity_texture(path, w, h) {
+        entity_textures.push((slot, [w, h], image.rgba));
+    } else {
+        log::warn!("missing entity texture {path}");
+    }
+    let [w, h] = mako_render::v774::BEAM_TEX_SIZE;
+    if let Some(cell) = jar
+        .entity_texture(entities::beam_texture(), w, h)
+        .and_then(|image| mako_render::v774::beam_cell(&image.rgba))
+    {
+        entity_textures.push((
+            entities::beam_slot(),
+            mako_render::v774::BEAM_CELL_SIZE,
+            cell,
+        ));
+    } else {
+        log::warn!("missing end crystal beam texture");
     }
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
@@ -4442,6 +4463,13 @@ impl Game {
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
         }
+        if let Some(used) = self.local.take_tool_use() {
+            if let Some(event) = used.event {
+                self.ready_effects();
+                self.event_particles(event, 0, used.at);
+            }
+            self.level_sound(used.at, used.sound, 1.0, 1.0);
+        }
         let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
         for bite in crumbs {
             if let Some(texture) = self.item_particle_texture(bite.item_id) {
@@ -4742,10 +4770,12 @@ impl Game {
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
         let third_person = !first_person && self.in_world_view();
+        let in_bed = self.local.sleeping() && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
             && !self.hud_hidden
             && first_person
+            && !self.local.sleeping()
             && !zoom_hides_hand
             && self.local.has_hand()
             && !scoping;
@@ -4849,6 +4879,7 @@ impl Game {
                     mako_world::Medium::Air
                 },
                 modern_water_fog: true,
+                modern_sky: true,
                 biome_sky,
                 biome_fog,
                 ..SkyState::default()
@@ -5161,7 +5192,9 @@ impl Game {
                 })
                 .map(|v| v.2);
             self.entities.set_own_ride_yaw(boat_yaw);
-            self.entities.set_own(third_person.then(|| {
+            // A sleeper sees their own body lying in the bed (real frames, `1.21.11-shots-sleep`).
+            let own_shown = third_person || in_bed;
+            self.entities.set_own(own_shown.then(|| {
                 Self::own_view(
                     &self.local,
                     &self.world,
@@ -5777,6 +5810,10 @@ impl Game {
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
                 self.containers.set_book_open(self.recipe_book.is_open());
             }
+            self.containers.advance_book(
+                &self.world.inventory,
+                std::time::Duration::from_secs_f32(dt.clamp(0.0, 1.0)),
+            );
             if container {
                 if self.containers.is_smithing() {
                     refresh_smithing_stand(
@@ -6076,6 +6113,43 @@ impl Game {
             if let Some(creative) = &self.creative {
                 self.creative_memory = creative.memory();
             }
+            let heard = self.sounds.take_heard();
+            // The lines of this frame, and whether a window will take them.
+            let windowed = self.inventory_open || self.server_screens.dims_world();
+            let mut subtitles = None;
+            if self.options.modern.on(Setting::ShowSubtitles) {
+                let time = self.options.modern.get(Setting::NotificationTime);
+                // The harness's tick clock where a shot runs on it, like the toasts.
+                self.captions.update(heard, toast_now, time);
+                // F1 hides them with the HUD, but not in a window.
+                if windowed || !self.hud_hidden {
+                    let box_alpha = if self.options.modern.on(Setting::BackgroundForChatOnly) {
+                        crate::v774_captions::BOX_ALPHA
+                    } else {
+                        self.options.modern.get(Setting::TextBackgroundOpacity)
+                    };
+                    let view = (self.view_cam.eye(), self.view_cam.forward());
+                    subtitles = Some(self.captions.lay_out(
+                        self.chat.lang(),
+                        view,
+                        toast_now,
+                        time,
+                        box_alpha,
+                    ));
+                }
+            } else {
+                self.captions.clear();
+            }
+            // Under every screen with the titles, or held back for a window to draw.
+            let under_window = if windowed {
+                subtitles
+            } else {
+                if let Some(subtitles) = subtitles {
+                    subtitles.draw(ui);
+                }
+                None
+            };
+            crate::v774_captions::set_under_window(under_window);
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
@@ -7612,7 +7686,11 @@ impl Game {
         if frame.f1 {
             self.hud_hidden = !self.hud_hidden;
         }
-        for _ in 0..frame.f5 {
+        // The key does nothing on the sleeper's screen.
+        for _ in 0..frame
+            .f5
+            .min(if self.local.sleeping() { 0 } else { u32::MAX })
+        {
             self.perspective = self.perspective.next();
         }
         if frame.sneak != self.shot_sneak {
@@ -8718,7 +8796,7 @@ impl Game {
                 self.open_book_editor_if_used();
             }
             Action::PickBlock if !self.freecam => self.pick_block(),
-            Action::TogglePerspective if !self.freecam => {
+            Action::TogglePerspective if !self.freecam && !self.local.sleeping() => {
                 self.perspective = self.perspective.next();
             }
             Action::Drop if !self.freecam => self.drop_item(self.ctrl),

@@ -88,6 +88,9 @@ final class Scenario {
 	/** The master volume for this scenario; the run is silent otherwise. */
 	@SerializedName("master_volume")
 	Double masterVolume;
+	/** Writes `eye-heights.json`: eye height and height of every entity type. */
+	@SerializedName("dump_eyes")
+	boolean dumpEyes;
 	/** Writes `registry-biomes.json`: every biome and dimension type as the client holds them, in network form. */
 	@SerializedName("dump_biomes")
 	boolean dumpBiomes;
@@ -556,6 +559,12 @@ final class Scenario {
 		String item;
 		/** Entity type carried as this target's passenger. */
 		String passenger;
+		/** End crystals: the base plate, on when absent. */
+		@SerializedName("show_bottom")
+		Boolean showBottom;
+		/** End crystals: the block the beam reaches to. */
+		@SerializedName("beam_target")
+		int[] beamTarget;
 	}
 
 	static final class Step {

@@ -31,6 +31,7 @@ use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::hud::{
     ChatDecoration, ChatTypeBound, ChatTypeHolder, DirectChatType, NumberFormat,
 };
+use mako_protocol::v774::hud::{CustomSound, SoundHolder};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue, clientbound as meta_cb};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -147,6 +148,7 @@ const FLAG_PARTICLES: u8 = 0x02;
 const FLAG_BLEND: u8 = 0x08;
 const FLAG_ICON: u8 = 0x04;
 const METADATA_AIR: u8 = 1;
+const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_FROZEN_TICKS: u8 = 7;
 const METADATA_ABSORPTION: u8 = 17;
 const METADATA_LIVING_HEALTH: u8 = 9;
@@ -677,6 +679,7 @@ pub struct Shots {
     experience_level: i32,
     jump_scale: Option<f32>,
     bob: Option<[f32; 4]>,
+    asleep: bool,
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
@@ -1576,6 +1579,7 @@ impl Shots {
             mount_id: None,
             jump_scale: None,
             bob: None,
+            asleep: false,
             jump_cooldown: 0,
             game_time: None,
             real_time: None,
@@ -2190,15 +2194,91 @@ fn listed_entities(json: &serde_json::Value) -> Vec<String> {
         .filter_map(|e| {
             // With a decimal point, so that summon does not move it to a block's middle.
             let at = |key: &str| e[key].as_f64().map(|v| format!("{v:?}"));
+            let name = e["name"].as_str()?;
+            let mut nbt = String::from("NoAI:1b");
+            // The oracle sets an end crystal's plate and beam on the entity itself; without
+            // `show_bottom` its crystal has no plate.
+            if name == "minecraft:end_crystal" {
+                let plate = u8::from(e["show_bottom"].as_bool().unwrap_or(false));
+                nbt.push_str(&format!(",ShowBottom:{plate}b"));
+                if let Some([x, y, z]) = block_of(&e["beam_target"]) {
+                    nbt.push_str(&format!(",beam_target:[{x},{y},{z}]"));
+                }
+            }
             Some(format!(
-                "summon {} {} {} {} {{NoAI:1b}}",
-                e["name"].as_str()?,
+                "summon {name} {} {} {} {{{nbt}}}",
                 at("x")?,
                 at("y")?,
                 at("z")?
             ))
         })
         .collect()
+}
+
+/// A block written as `[x, y, z]`.
+fn block_of(value: &serde_json::Value) -> Option<[i32; 3]> {
+    let at = |i: usize| value.get(i)?.as_i64().map(|v| v as i32);
+    Some([at(0)?, at(1)?, at(2)?])
+}
+
+/// The entity data of a summoned end crystal, from its NBT in the command.
+fn crystal_data(line: &str) -> Vec<EntityDataEntry> {
+    let mut entries = Vec::new();
+    if line.contains("ShowBottom:0b") {
+        entries.push(EntityDataEntry {
+            index: 9,
+            value: EntityDataValue::Boolean(false),
+        });
+    }
+    let target = line.split("beam_target:[").nth(1).and_then(|rest| {
+        let mut parts = rest
+            .split(']')
+            .next()?
+            .split(',')
+            .map(|v| v.trim().parse::<i32>().ok());
+        Some(BlockPos {
+            x: parts.next()??,
+            y: parts.next()?? + Y_SHIFT,
+            z: parts.next()??,
+        })
+    });
+    if let Some(target) = target {
+        entries.push(EntityDataEntry {
+            index: 8,
+            value: EntityDataValue::OptionalBlockPos(Some(target)),
+        });
+    }
+    entries
+}
+
+/// The Sound packet of `playsound <sound> <source> <target> <x> <y> <z> <volume> <pitch>`.
+fn play_sound(line: &str) -> Result<mako_protocol::v774::hud::clientbound::Sound> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let [_, name, source, _, x, y, z, rest @ ..] = words.as_slice() else {
+        bail!("playsound needs a sound, a source, a target and a place");
+    };
+    let sources = [
+        "master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient",
+        "voice", "ui",
+    ];
+    let number = |raw: &str| -> Result<f64> { raw.parse().context("playsound number") };
+    let fixed = |v: f64| (v * 8.0) as i32;
+    Ok(mako_protocol::v774::hud::clientbound::Sound {
+        sound: SoundHolder::Direct(CustomSound {
+            name: (*name).to_string(),
+            fixed_range: None,
+        }),
+        source: sources
+            .iter()
+            .position(|s| s == source)
+            .context("playsound source")? as i32,
+        x: fixed(number(x)?),
+        y: fixed(number(y)? + f64::from(Y_SHIFT)),
+        z: fixed(number(z)?),
+        volume: rest.first().map_or(Ok(1.0), |v| number(v))? as f32,
+        pitch: rest.get(1).map_or(Ok(1.0), |v| number(v))? as f32,
+        seed: 0,
+    })
 }
 
 /// Experience points from `level` to the next one (Minecraft Wiki, Experience).
@@ -2546,6 +2626,31 @@ impl Shots {
             .as_ref()
             .and_then(|(name, ..)| mako_physics_v774::MountKind::of(name))
             .is_some_and(mako_physics_v774::MountKind::jumps);
+        let crystal = state["crystal_time"]
+            .as_f64()
+            .map_or(f32::NAN, |t| t as f32);
+        mako_render::v774::CRYSTAL_AGE_PIN
+            .store(crystal.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        // The real player lay down in a bed: ours does too, and gets up with it.
+        let bed = state["sleeping_at"].as_array();
+        if bed.is_some() != self.asleep {
+            self.asleep = bed.is_some();
+            let bed = bed.map(|at| {
+                let block = |i: usize| at[i].as_f64().unwrap_or(0.0).floor() as i32;
+                BlockPos {
+                    x: block(0),
+                    y: block(1) + Y_SHIFT,
+                    z: block(2),
+                }
+            });
+            out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                entity_id,
+                entries: vec![EntityDataEntry {
+                    index: METADATA_SLEEPING_POS,
+                    value: EntityDataValue::OptionalBlockPos(bed),
+                }],
+            }));
+        }
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
         self.glint_millis = state["nano_millis"].as_f64();
@@ -3306,6 +3411,53 @@ impl Shots {
                 }
             }
             ("fillbiome", _) => out.extend(self.fill_biome(&words)?),
+            // `fill x y z x y z block`: a Section Blocks Update per chunk section, as a real
+            // server sends it.
+            ("fill", _) => {
+                let number = |i: usize| {
+                    word(i)
+                        .parse::<i32>()
+                        .context("fill needs six block coordinates")
+                };
+                let (from, to) = (
+                    [number(1)?, number(2)? + Y_SHIFT, number(3)?],
+                    [number(4)?, number(5)? + Y_SHIFT, number(6)?],
+                );
+                let state = Self::state_id(blocks, word(7)).context("fill needs a known block")?;
+                let mut sections = std::collections::BTreeMap::<[i32; 3], Vec<_>>::new();
+                for x in from[0].min(to[0])..=from[0].max(to[0]) {
+                    for y in from[1].min(to[1])..=from[1].max(to[1]) {
+                        for z in from[2].min(to[2])..=from[2].max(to[2]) {
+                            sections.entry([x >> 4, y >> 4, z >> 4]).or_default().push(
+                                mako_protocol::v774::play::SectionBlockChange {
+                                    x: (x & 15) as u8,
+                                    y: (y & 15) as u8,
+                                    z: (z & 15) as u8,
+                                    state,
+                                },
+                            );
+                        }
+                    }
+                }
+                out.extend(sections.into_iter().map(|([x, y, z], records)| {
+                    PlayEvent::SectionBlocksUpdate(play_cb::SectionBlocksUpdate {
+                        section: mako_protocol::v774::play::SectionPos { x, y, z },
+                        records,
+                    })
+                }));
+            }
+            // `tp @p x y z [yaw pitch]`: moves the camera player.
+            ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
+                let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                out.push(PlayEvent::Position(play_cb::SyncPosition {
+                    teleport_id: TELEPORT_ID + 200,
+                    position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],
+                    motion: [0.0; 3],
+                    yaw: number(5) as f32,
+                    pitch: number(6) as f32,
+                    relative: 0,
+                }));
+            }
             // `time set <ticks|day|noon|night|midnight>`: the clock a vanilla server sends.
             ("time", "set") => {
                 let time_of_day = match word(2) {
@@ -3319,6 +3471,7 @@ impl Shots {
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
             ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
+            ("playsound", _) => out.push(PlayEvent::Sound(Box::new(play_sound(line)?))),
             ("tellraw", _) => {
                 let json: Value = serde_json::from_str(rest(line, 2)).context("tellraw JSON")?;
                 out.push(PlayEvent::Chat {
@@ -3984,6 +4137,15 @@ impl Shots {
                     head_yaw: angle(yaw),
                     data: if hanging { direction } else { 0 },
                 })));
+                if raw_type == "minecraft:end_crystal" {
+                    let entries = crystal_data(line);
+                    if !entries.is_empty() {
+                        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                            entity_id,
+                            entries,
+                        }));
+                    }
+                }
                 // attributes:[{id:"minecraft:scale",base:3.0d}] in the NBT.
                 if let Some(scale) = line
                     .split("minecraft:scale\",base:")
@@ -4569,29 +4731,6 @@ impl Shots {
                     pitch: word(6).parse().unwrap_or(0.0),
                     relative: 0,
                 }));
-            }
-            // `fill x1 y1 z1 x2 y2 z2 state`, for a few blocks.
-            ("fill", _) => {
-                let mut ends = [0i32; 6];
-                for (i, end) in ends.iter_mut().enumerate() {
-                    *end = word(i + 1).parse().context("fill needs six coordinates")?;
-                }
-                let state = Self::state_id(blocks, word(7)).context("unknown block")?;
-                let span = |a: i32, b: i32| a.min(b)..=a.max(b);
-                for x in span(ends[0], ends[3]) {
-                    for y in span(ends[1], ends[4]) {
-                        for z in span(ends[2], ends[5]) {
-                            out.push(PlayEvent::BlockUpdate(play_cb::BlockUpdate {
-                                location: BlockPos {
-                                    x,
-                                    y: y + Y_SHIFT,
-                                    z,
-                                },
-                                block_state: state as i32,
-                            }));
-                        }
-                    }
-                }
             }
             // `tp @e[type=!player] ...` and `kill`: take away what `summon` made.
             ("kill", _) | ("tp", _) => {
@@ -5885,6 +6024,25 @@ mod tests {
         assert_eq!(
             listed_entities(&json),
             ["summon minecraft:cow 0.5 4.0 -2.0 {NoAI:1b}"]
+        );
+        let crystal = serde_json::json!({"entities": [
+            {"type": "object", "name": "minecraft:end_crystal", "x": 0.5, "y": 4.0, "z": 3.5,
+             "beam_target": [-4, 8, 9]}
+        ]});
+        let line = &listed_entities(&crystal)[0];
+        assert_eq!(
+            line,
+            "summon minecraft:end_crystal 0.5 4.0 3.5 {NoAI:1b,ShowBottom:0b,beam_target:[-4,8,9]}"
+        );
+        let data = crystal_data(line);
+        assert_eq!(data[0].value, EntityDataValue::Boolean(false));
+        assert_eq!(
+            data[1].value,
+            EntityDataValue::OptionalBlockPos(Some(BlockPos {
+                x: -4,
+                y: 8 + Y_SHIFT,
+                z: 9
+            }))
         );
         assert_eq!([0, 16, 30, 31].map(points_for_level), [7, 42, 112, 121]);
     }
