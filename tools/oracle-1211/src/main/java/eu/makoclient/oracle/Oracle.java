@@ -638,6 +638,7 @@ public final class Oracle {
 	private void finishScenario(Minecraft mc) {
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+		mc.options.hideGui = false;
 		releaseKeys(mc);
 		if (mc.screen != null) {
 			mc.player.closeContainer();
@@ -1807,6 +1808,9 @@ public final class Oracle {
 		}
 		if (input.useClick) {
 			KeyMapping.click(o.keyUse.getDefaultKey());
+		}
+		if (input.f1) {
+			o.hideGui = !o.hideGui;
 		}
 		for (int i = 0; i < input.f5; i++) {
 			KeyMapping.click(o.keyTogglePerspective.getDefaultKey());

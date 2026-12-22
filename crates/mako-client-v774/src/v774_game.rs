@@ -5836,6 +5836,9 @@ impl Game {
         if let Some((lo, hi)) = placed {
             self.relight_shot_blocks(lo, hi);
         }
+        if frame.f1 {
+            self.hud_hidden = !self.hud_hidden;
+        }
         for _ in 0..frame.f5 {
             self.perspective = self.perspective.next();
         }
