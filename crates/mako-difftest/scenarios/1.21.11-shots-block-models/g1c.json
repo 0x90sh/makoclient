@@ -1,11 +1,11 @@
 {
- "name": "g1b_left",
+ "name": "g1c",
  "start": {
-  "x": -6.5,
+  "x": -3.5,
   "y": 7.0,
-  "z": -0.5,
-  "yaw": -35.0,
-  "pitch": 32.0
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 45.0
  },
  "blocks": [
   {
@@ -23,14 +23,14 @@
   },
   {
    "from": [
-    -7,
+    -4,
     6,
-    -1
+    4
    ],
    "to": [
-    -7,
+    -4,
     6,
-    -1
+    4
    ],
    "state": "minecraft:barrier"
   },
@@ -675,11 +675,11 @@
  ],
  "steps": [
   {
-   "ticks": 40,
+   "ticks": 50,
    "keys": "",
-   "yaw": -35,
-   "pitch": 32,
-   "screenshot": "left"
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "v"
   }
  ]
 }

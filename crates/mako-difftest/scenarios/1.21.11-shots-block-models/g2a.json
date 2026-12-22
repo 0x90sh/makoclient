@@ -1,11 +1,11 @@
 {
- "name": "g2c_right",
+ "name": "g2a",
  "start": {
-  "x": 7.5,
+  "x": -3.5,
   "y": 7.0,
   "z": -0.5,
-  "yaw": 35.0,
-  "pitch": 32.0
+  "yaw": 0.0,
+  "pitch": 45.0
  },
  "blocks": [
   {
@@ -23,12 +23,12 @@
   },
   {
    "from": [
-    7,
+    -4,
     6,
     -1
    ],
    "to": [
-    7,
+    -4,
     6,
     -1
    ],
@@ -662,11 +662,11 @@
  ],
  "steps": [
   {
-   "ticks": 40,
+   "ticks": 50,
    "keys": "",
-   "yaw": 35,
-   "pitch": 32,
-   "screenshot": "right"
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "v"
   }
  ]
 }

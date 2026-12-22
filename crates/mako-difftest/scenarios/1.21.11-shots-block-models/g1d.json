@@ -1,11 +1,11 @@
 {
- "name": "g2b_left",
+ "name": "g1d",
  "start": {
-  "x": -6.5,
+  "x": 4.5,
   "y": 7.0,
-  "z": -0.5,
-  "yaw": -35.0,
-  "pitch": 32.0
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 45.0
  },
  "blocks": [
   {
@@ -23,14 +23,14 @@
   },
   {
    "from": [
-    -7,
+    4,
     6,
-    -1
+    4
    ],
    "to": [
-    -7,
+    4,
     6,
-    -1
+    4
    ],
    "state": "minecraft:barrier"
   },
@@ -45,7 +45,7 @@
     4,
     2
    ],
-   "state": "minecraft:anvil"
+   "state": "minecraft:oak_stairs[facing=north]"
   },
   {
    "from": [
@@ -58,7 +58,7 @@
     4,
     2
    ],
-   "state": "minecraft:damaged_anvil[facing=east]"
+   "state": "minecraft:oak_stairs[facing=east,half=top]"
   },
   {
    "from": [
@@ -71,7 +71,7 @@
     4,
     2
    ],
-   "state": "minecraft:cauldron"
+   "state": "minecraft:stone_brick_stairs[facing=north,shape=inner_left]"
   },
   {
    "from": [
@@ -84,7 +84,7 @@
     4,
     2
    ],
-   "state": "minecraft:water_cauldron[level=2]"
+   "state": "minecraft:stone_brick_stairs[facing=south,shape=outer_right]"
   },
   {
    "from": [
@@ -97,7 +97,7 @@
     4,
     2
    ],
-   "state": "minecraft:lava_cauldron"
+   "state": "minecraft:brick_stairs[facing=west,half=top,shape=inner_right]"
   },
   {
    "from": [
@@ -110,7 +110,7 @@
     4,
     2
    ],
-   "state": "minecraft:hopper"
+   "state": "minecraft:oak_slab"
   },
   {
    "from": [
@@ -123,7 +123,7 @@
     4,
     2
    ],
-   "state": "minecraft:hopper[facing=east]"
+   "state": "minecraft:oak_slab[type=top]"
   },
   {
    "from": [
@@ -136,7 +136,7 @@
     4,
     2
    ],
-   "state": "minecraft:brewing_stand"
+   "state": "minecraft:stone_slab[type=double]"
   },
   {
    "from": [
@@ -149,18 +149,395 @@
     4,
     4
    ],
-   "state": "minecraft:stone_button[face=floor]"
+   "state": "minecraft:oak_fence"
   },
   {
    "from": [
     -5,
     4,
-    5
+    4
    ],
    "to": [
     -5,
     4,
-    5
+    4
+   ],
+   "state": "minecraft:oak_fence_gate"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence_gate[open=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence_gate[in_wall=true,facing=east]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:cobblestone_wall"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:stone_brick_wall[north=tall,south=low,up=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:cobblestone_wall[east=low,west=tall]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[east=true]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    4
+   ],
+   "to": [
+    8,
+    4,
+    4
+   ],
+   "state": "minecraft:oak_fence[west=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    6
+   ],
+   "to": [
+    -7,
+    4,
+    6
+   ],
+   "state": "minecraft:glass_pane"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    -5,
+    4,
+    6
+   ],
+   "state": "minecraft:glass_pane[east=true,west=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    6
+   ],
+   "to": [
+    -3,
+    4,
+    6
+   ],
+   "state": "minecraft:iron_bars[north=true,south=true,east=true,west=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    6
+   ],
+   "to": [
+    -1,
+    4,
+    6
+   ],
+   "state": "minecraft:red_stained_glass_pane[north=true,east=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_door[half=lower]"
+  },
+  {
+   "from": [
+    1,
+    5,
+    6
+   ],
+   "to": [
+    1,
+    5,
+    6
+   ],
+   "state": "minecraft:oak_door[half=upper]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:iron_door[half=lower,open=true]"
+  },
+  {
+   "from": [
+    3,
+    5,
+    6
+   ],
+   "to": [
+    3,
+    5,
+    6
+   ],
+   "state": "minecraft:iron_door[half=upper,open=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_trapdoor"
+  },
+  {
+   "from": [
+    7,
+    4,
+    6
+   ],
+   "to": [
+    7,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_trapdoor[open=true,facing=north]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    8
+   ],
+   "to": [
+    -7,
+    4,
+    8
+   ],
+   "state": "minecraft:iron_trapdoor[half=top]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=north_south]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=south_east]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    -1,
+    4,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    -1,
+    4,
+    8
+   ],
+   "state": "minecraft:rail[shape=ascending_south]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    8
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:powered_rail[shape=ascending_east]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    4,
+    8
+   ],
+   "state": "minecraft:powered_rail"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:detector_rail[shape=east_west]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    8
+   ],
+   "to": [
+    7,
+    4,
+    8
+   ],
+   "state": "minecraft:activator_rail"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    10
+   ],
+   "to": [
+    -7,
+    4,
+    10
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    11
+   ],
+   "to": [
+    -5,
+    4,
+    11
    ],
    "state": "minecraft:stone"
   },
@@ -168,482 +545,118 @@
    "from": [
     -5,
     4,
-    4
+    10
    ],
    "to": [
     -5,
     4,
-    4
+    10
    ],
-   "state": "minecraft:oak_button[face=wall,facing=north]"
+   "state": "minecraft:wall_torch[facing=north]"
   },
   {
    "from": [
     -3,
     4,
-    4
+    10
    ],
    "to": [
     -3,
     4,
-    4
+    10
    ],
-   "state": "minecraft:lever[face=floor]"
+   "state": "minecraft:redstone_torch"
   },
   {
    "from": [
     -1,
     4,
-    5
+    10
    ],
    "to": [
     -1,
     4,
-    5
+    10
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    4
-   ],
-   "to": [
-    -1,
-    4,
-    4
-   ],
-   "state": "minecraft:lever[face=wall,facing=north,powered=true]"
+   "state": "minecraft:soul_torch"
   },
   {
    "from": [
     1,
     4,
-    4
+    10
    ],
    "to": [
     1,
     4,
-    4
+    10
    ],
-   "state": "minecraft:red_carpet"
+   "state": "minecraft:lantern"
   },
   {
    "from": [
     3,
-    4,
-    4
-   ],
-   "to": [
-    3,
-    4,
-    4
-   ],
-   "state": "minecraft:flower_pot"
-  },
-  {
-   "from": [
-    5,
-    4,
-    4
-   ],
-   "to": [
-    5,
-    4,
-    4
-   ],
-   "state": "minecraft:potted_cactus"
-  },
-  {
-   "from": [
-    7,
-    4,
-    4
-   ],
-   "to": [
-    7,
-    4,
-    4
-   ],
-   "state": "minecraft:potted_red_tulip"
-  },
-  {
-   "from": [
-    -7,
-    4,
-    6
-   ],
-   "to": [
-    -7,
-    4,
-    6
-   ],
-   "state": "minecraft:candle[lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    6
-   ],
-   "to": [
-    -5,
-    4,
-    6
-   ],
-   "state": "minecraft:red_candle[candles=2]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    6
-   ],
-   "to": [
-    -3,
-    4,
-    6
-   ],
-   "state": "minecraft:candle[candles=3]"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    6
-   ],
-   "to": [
-    -1,
-    4,
-    6
-   ],
-   "state": "minecraft:blue_candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    6
-   ],
-   "to": [
-    1,
-    4,
-    6
-   ],
-   "state": "minecraft:bamboo[leaves=large,age=1]"
-  },
-  {
-   "from": [
-    3,
-    4,
-    6
-   ],
-   "to": [
-    3,
-    4,
-    6
-   ],
-   "state": "minecraft:pointed_dripstone[vertical_direction=up]"
-  },
-  {
-   "from": [
-    5,
     6,
-    6
+    10
    ],
    "to": [
-    5,
+    3,
     6,
-    6
+    10
    ],
    "state": "minecraft:stone"
   },
   {
    "from": [
+    3,
     5,
+    10
+   ],
+   "to": [
+    3,
     5,
-    6
+    10
+   ],
+   "state": "minecraft:lantern[hanging=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
    ],
    "to": [
     5,
-    5,
-    6
+    4,
+    10
    ],
-   "state": "minecraft:pointed_dripstone[vertical_direction=down]"
+   "state": "minecraft:soul_lantern"
   },
   {
    "from": [
     7,
-    4,
-    6
+    6,
+    10
    ],
    "to": [
     7,
-    4,
-    6
-   ],
-   "state": "minecraft:amethyst_cluster"
-  },
-  {
-   "from": [
-    -7,
-    4,
-    9
-   ],
-   "to": [
-    -7,
-    4,
-    9
+    6,
+    10
    ],
    "state": "minecraft:stone"
   },
   {
    "from": [
-    -7,
-    4,
-    8
-   ],
-   "to": [
-    -7,
-    4,
-    8
-   ],
-   "state": "minecraft:small_amethyst_bud[facing=north]"
-  },
-  {
-   "from": [
-    -5,
-    3,
-    8
-   ],
-   "to": [
-    -5,
-    3,
-    8
-   ],
-   "state": "minecraft:water"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    8
-   ],
-   "to": [
-    -5,
-    4,
-    8
-   ],
-   "state": "minecraft:lily_pad"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    9
-   ],
-   "to": [
-    -3,
-    4,
-    9
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    8
-   ],
-   "to": [
-    -3,
-    4,
-    8
-   ],
-   "state": "minecraft:vine[south=true]"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    9
-   ],
-   "to": [
-    -1,
-    4,
-    9
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    8
-   ],
-   "to": [
-    -1,
-    4,
-    8
-   ],
-   "state": "minecraft:ladder[facing=north]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    8
-   ],
-   "to": [
-    1,
-    4,
-    8
-   ],
-   "state": "minecraft:end_rod"
-  },
-  {
-   "from": [
-    3,
-    4,
-    8
-   ],
-   "to": [
-    3,
-    4,
-    8
-   ],
-   "state": "minecraft:lightning_rod"
-  },
-  {
-   "from": [
-    5,
-    4,
-    8
-   ],
-   "to": [
-    5,
-    4,
-    8
-   ],
-   "state": "minecraft:campfire"
-  },
-  {
-   "from": [
     7,
-    4,
-    8
-   ],
-   "to": [
-    7,
-    4,
-    8
-   ],
-   "state": "minecraft:lectern"
-  },
-  {
-   "from": [
-    -7,
-    4,
-    10
-   ],
-   "to": [
-    -7,
-    4,
-    10
-   ],
-   "state": "minecraft:grindstone[face=floor]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    10
-   ],
-   "to": [
-    -5,
-    4,
-    10
-   ],
-   "state": "minecraft:stonecutter"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    10
-   ],
-   "to": [
-    -3,
-    4,
-    10
-   ],
-   "state": "minecraft:snow[layers=3]"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    10
-   ],
-   "to": [
-    -1,
-    4,
-    10
-   ],
-   "state": "minecraft:cake[bites=2]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    10
-   ],
-   "to": [
-    1,
-    4,
-    10
-   ],
-   "state": "minecraft:sea_pickle[pickles=3,waterlogged=false]"
-  },
-  {
-   "from": [
-    3,
-    4,
-    10
-   ],
-   "to": [
-    3,
-    4,
-    10
-   ],
-   "state": "minecraft:turtle_egg[eggs=3]"
-  },
-  {
-   "from": [
     5,
-    4,
-    10
-   ],
-   "to": [
-    5,
-    4,
-    10
-   ],
-   "state": "minecraft:scaffolding[distance=0]"
-  },
-  {
-   "from": [
-    7,
-    4,
     10
    ],
    "to": [
     7,
-    4,
+    5,
     10
    ],
-   "state": "minecraft:sculk_sensor"
+   "state": "minecraft:iron_chain"
   }
  ],
  "events": [
@@ -662,11 +675,11 @@
  ],
  "steps": [
   {
-   "ticks": 40,
+   "ticks": 50,
    "keys": "",
-   "yaw": -35,
-   "pitch": 32,
-   "screenshot": "left"
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "v"
   }
  ]
 }

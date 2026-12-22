@@ -1,11 +1,11 @@
 {
- "name": "g2a_front",
+ "name": "g2b",
  "start": {
-  "x": 0.5,
-  "y": 9.0,
-  "z": -3.5,
+  "x": 4.5,
+  "y": 7.0,
+  "z": -0.5,
   "yaw": 0.0,
-  "pitch": 35.0
+  "pitch": 45.0
  },
  "blocks": [
   {
@@ -23,14 +23,14 @@
   },
   {
    "from": [
-    0,
-    8,
-    -4
+    4,
+    6,
+    -1
    ],
    "to": [
-    0,
-    8,
-    -4
+    4,
+    6,
+    -1
    ],
    "state": "minecraft:barrier"
   },
@@ -662,11 +662,11 @@
  ],
  "steps": [
   {
-   "ticks": 60,
+   "ticks": 50,
    "keys": "",
    "yaw": 0,
-   "pitch": 35,
-   "screenshot": "front"
+   "pitch": 45,
+   "screenshot": "v"
   }
  ]
 }
