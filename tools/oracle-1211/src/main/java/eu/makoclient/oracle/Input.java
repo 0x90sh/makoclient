@@ -1,6 +1,7 @@
 package eu.makoclient.oracle;
 
 final class Input {
+	final boolean first;
 	final boolean forward;
 	final boolean back;
 	final boolean left;
@@ -25,6 +26,7 @@ final class Input {
 	final boolean f1;
 	final boolean tab;
 	final boolean chat;
+	final double[] turn;
 	/** F2 goes down on this tick, through the keyboard handler, so it also reaches an open screen. */
 	final boolean screenshotKey;
 	/** Wheel turns of this tick, as the window reports them, before the tick runs. */
@@ -63,6 +65,8 @@ final class Input {
 		chat = step.chat;
 		drop = first && step.drop_key;
 		swap = first && step.swap_key;
+		turn = first ? step.turn : null;
+		this.first = first;
 		screenshotKey = first && step.screenshotKey;
 		scroll = first ? step.scroll : null;
 		mouse = first ? step.mouse : null;

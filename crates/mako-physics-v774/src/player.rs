@@ -519,8 +519,6 @@ impl Player {
         // The last sent position stays: the next move compares against it, so the tick after
         // a teleport sends a position even when the player stood still (`server_boat_dismount`
         // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
-        self.sent.yaw = self.yaw;
-        self.sent.pitch = self.pitch;
     }
 
     /// A tick on a vehicle that already moved this tick. The rider sends its keys when they
@@ -573,8 +571,8 @@ impl Player {
             pitch: self.pitch,
             flags: movement_flags(self.on_ground, self.horizontal_collision),
         };
-        self.sent.yaw = self.yaw;
-        self.sent.pitch = self.pitch;
+        // The rider's turns do not count as sent: the first walking tick after getting off
+        // reports them again (`1.21.11-ride-finish` `donkey_bare`).
         self.sent.on_ground = self.on_ground;
         self.sent.horizontal_collision = self.horizontal_collision;
         RideOutput {

@@ -256,3 +256,14 @@ From 2026-11-25 `fight-stairs` flagged now and then: 3 of about 22 full runs (ru
 `lava-bucket` flagged RotationPlace 1 or Simulation (offsets 0.001 to 0.008) in about one of four full runs, `water-bucket-mlg` Simulation now and then. The traced runs 47854481620 (both scenarios x10) and 47855336667 (full suite) flagged RotationPlace at the same tick with the same positions. After the water pickup the bot stood in draining water, which pushed it from z -90.977152 to -91.003188 in route tick 177. That is under the 0.03 threshold, so the tick sent only a ground packet, as vanilla does. The click in the next tick aimed from z -91.003 at block (209, 130, -92). RotationPlace rays from the last sent position (z -90.977) and widens only its "eye inside the block" test by 0.03, so its ray stayed in row -91 and missed. A vanilla client sends the same packets here, so this is Grim, not Mako. Every Simulation flag of both scenarios also came while the bot stood in draining water.
 
 The routes now pick the water up 3 ticks after placing it, before it flows (5 ticks), so no draining water is left. `water-bucket-mlg` also clicked 6 blocks above the ground, out of reach, so the water was placed only after landing and drained around the bot (and the fall killed it now and then). It now clicks with the eye 2.9 or 4.3 blocks above the ground (the teleport comes 1 or 2 ticks after the chat line) and has Resistance V.
+
+### Mounting a moving mount (1.21.11, 2026-12-22)
+
+GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something that is still moving. The real 1.21.11 client moves the same way as Mako there, so the `ride-*` routes let the mount come to rest first and the mount itself is proven by recordings of the real client instead.
+
+| Case | What Grim expects | What the real client does (recording `1.21.11-ride-grim`) |
+| --- | --- | --- |
+| Boat still bobbing on the water (`ride-boat`, flagged in all 6 GitHub runs, in four of them starting with 0.010925, 0.066284) | a different height, up to 0.066 off | the rider's height in `boat_drop_8`, `_10` and `_12` replays exactly in `riding_client_1211`; the rider in flagged run 51047891094 is within 0.00033 of it |
+| Camel walking off (`ride-camel`, run 51047891094, flagged once in 7 runs) | the mount slides on, about 0.54 of the speed left each tick (0.204671, 0.110340, 0.058835) | in `camel_pushed` the client receives a motion of 0.4 one tick before the ride, has no sideways motion on the first ridden tick, finishes the interpolation it had started and stands still |
+
+So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.

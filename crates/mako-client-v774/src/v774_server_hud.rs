@@ -1898,6 +1898,10 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            places: 0,
+            seatings: 0,
+            moves: 0,
+            motions: 0,
         };
         assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
         assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
@@ -2076,6 +2080,10 @@ mod tests {
             metadata: FxHashMap::default(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            places: 0,
+            seatings: 0,
+            moves: 0,
+            motions: 0,
         };
         assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity

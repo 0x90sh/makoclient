@@ -3432,6 +3432,7 @@ impl Game {
                 self.world.entities.spawn(&spawn);
             }
             PlayEvent::RemoveEntities(remove) => {
+                self.local.entities_removed(&remove.entity_ids);
                 self.world.entities.remove(&remove);
             }
             PlayEvent::MoveEntityPos(p) => {
@@ -3456,6 +3457,7 @@ impl Game {
                 self.world.entities.move_minecart(&p);
             }
             PlayEvent::Passengers(p) => {
+                self.local.passengers_changed(p.entity_id, &p.passengers);
                 self.world.entities.set_passengers(&p);
             }
             PlayEvent::AttachEntity(p) => {

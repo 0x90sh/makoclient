@@ -16,7 +16,7 @@ use mako_integrated_server::{
 use mako_inventory::{Key, creative::KeyPress, items::armor_points};
 use mako_physics::{
     Aabb, ClickAction, ClickEnv, ClickInput, Clicker, Pick, adventure_outline, eye_medium,
-    outline_box, pick,
+    outline_box, pick, trace_any_block_point,
 };
 use mako_protocol::client::ClientSettingsConfig;
 use mako_protocol::codec::Position;
@@ -134,7 +134,7 @@ use crate::text_field;
 use crate::tile_view::TileView;
 use crate::ui_style::ChatStyle;
 use crate::v774_mod_menu::MenuInput;
-use crate::view::{Perspective, SelfModel, blocks_camera, render_camera};
+use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
 use crate::waypoints::{MarkerStyle, WaypointAction, WaypointMenu};
@@ -336,6 +336,7 @@ pub struct App {
     click_actions: Vec<ClickAction>,
     pick_boxes: Vec<Aabb>,
     outline_boxes: Vec<Aabb>,
+    camera_scratch: Vec<Aabb>,
     cracks: Vec<Crack>,
     ambient: Ambient,
     ambient_sounds: Vec<AmbientSound>,
@@ -1558,6 +1559,7 @@ impl App {
             click_actions: Vec::new(),
             pick_boxes: Vec::new(),
             outline_boxes: Vec::new(),
+            camera_scratch: Vec::new(),
             cracks: Vec::new(),
             ambient: Ambient::default(),
             ambient_sounds: Vec::new(),
@@ -5637,8 +5639,17 @@ impl App {
             first.pitch = camera_pitch(pitch);
             return first;
         }
-        render_camera(&first, self.view_perspective(), |x, y, z| {
-            blocks_camera(self.world.block(x, y, z).id())
+        let perspective = self.view_perspective();
+        let world = &self.world;
+        let scratch = &mut self.camera_scratch;
+        render_camera(&first, perspective, |from, to| {
+            trace_any_block_point(
+                world,
+                from.as_dvec3().to_array(),
+                to.as_dvec3().to_array(),
+                scratch,
+            )
+            .map(|hit| DVec3::from_array(hit).as_vec3())
         })
     }
 
