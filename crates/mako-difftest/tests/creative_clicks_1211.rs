@@ -279,7 +279,8 @@ fn creative_clicks_and_keys_match_the_real_client() -> Result {
     };
     let mut failures = Vec::new();
     let mut packets = 0;
-    'scenarios: for name in &names {
+    for name in &names {
+        let mut failed = false;
         let scenario: Value =
             serde_json::from_slice(&fs::read(dir("scenarios").join(format!("{name}.json")))?)?;
         let trace: Value = serde_json::from_slice(&fs::read(traces.join(format!("{name}.json")))?)?;
@@ -319,11 +320,12 @@ fn creative_clicks_and_keys_match_the_real_client() -> Result {
             }
             let real = recorded(tick)?;
             packets += real.len();
-            if ours != real {
+            // Only the first difference of a scenario; the rest of it still runs.
+            if ours != real && !failed {
+                failed = true;
                 failures.push(format!(
                     "{name} tick {number}:\n  ours {ours:?}\n  real {real:?}"
                 ));
-                continue 'scenarios;
             }
         }
     }

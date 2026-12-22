@@ -857,6 +857,21 @@ pub fn lines(
         }
     }
 
+    if matches!(item.as_str(), "spawner" | "trial_spawner")
+        && !slot
+            .added
+            .iter()
+            .any(|c| matches!(c, DataComponent::BlockEntityData(..)))
+    {
+        out.push(gray(String::new()));
+        out.push(gray(tr(lang, "block.minecraft.spawner.desc1")));
+        out.push(TooltipLine {
+            text: tr(lang, "block.minecraft.spawner.desc2"),
+            color: BLUE,
+            italic: false,
+        });
+    }
+
     for c in &slot.added {
         match c {
             DataComponent::Fireworks(fireworks) => {

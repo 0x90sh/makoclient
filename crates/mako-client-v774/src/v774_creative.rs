@@ -11,6 +11,7 @@ use mako_protocol::v774::slot::{
     DataComponent, EitherHolder, PotionContents, RegistryHolder, Slot, SuspiciousStewEffect,
 };
 use mako_render::{Ui, Weight, rgb, rgba};
+use mako_world_v774::inventory::same_kind;
 use mako_world_v774::menu_click::{
     Layout, MODE_CLONE, MODE_PICKUP, MODE_PICKUP_ALL, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP,
     MenuCopy, OFFHAND_BUTTON, OUTSIDE,
@@ -820,6 +821,12 @@ impl Creative {
             Some(Target::Menu(menu)) => menu as i16,
             _ => NO_SLOT,
         };
+        if let Some(moved) = self
+            .pointer
+            .take_double_shift(Layout::Player, slot, button, shift)
+        {
+            return self.move_likes(&moved, slot as usize, inventory, items);
+        }
         let held = !inventory.cursor.is_empty();
         let pressed_with_item = self.pointer.dragging();
         let ops = self
@@ -835,6 +842,39 @@ impl Creative {
             }
             Some(_) => Vec::new(),
         }
+    }
+
+    /// Shift double click: every slot that holds the same stack when its turn
+    /// comes is shift clicked, also one an earlier click has just filled.
+    fn move_likes(
+        &mut self,
+        moved: &Slot,
+        clicked: usize,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Writes {
+        let mut out = Vec::new();
+        if moved.is_empty() {
+            return out;
+        }
+        for menu in 0..inventory.player_slots.len() {
+            let held = &inventory.player_slots[menu];
+            let shown = self.survival || (MENU_HOTBAR_FIRST..MENU_HOTBAR_END).contains(&menu);
+            if shown
+                && !held.is_empty()
+                && same_kind(held, moved)
+                && Layout::Player.same_inventory(menu, clicked)
+            {
+                let op = ClickOp {
+                    slot: menu as i16,
+                    button: BUTTON_LEFT,
+                    mode: MODE_QUICK_MOVE,
+                    drag: None,
+                };
+                out.extend(self.run(&op, inventory, items));
+            }
+        }
+        out
     }
 
     /// A click on anything but a player slot.
