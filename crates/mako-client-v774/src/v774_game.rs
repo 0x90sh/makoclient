@@ -4061,7 +4061,7 @@ impl Game {
                             .collect();
                         registry
                             .state(id)
-                            .and_then(|info| block_entity_sprite(jar, short, &info.properties))
+                            .and_then(|info| block_entity_sprite(&mut jar, short, &info.properties))
                             .or_else(|| jar.held_state_v774(short, &properties))
                             .or_else(|| jar.held_model_v774(&format!("block/{short}")))
                     } else {
@@ -7213,12 +7213,12 @@ fn held_shape(
     ];
     // The order of `block_entities`' directions.
     let normals = [
-        Vec3::Y,
-        Vec3::NEG_Y,
-        Vec3::NEG_Z,
-        Vec3::Z,
-        Vec3::X,
-        Vec3::NEG_X,
+        [0.0, 1.0, 0.0],
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        [-1.0, 0.0, 0.0],
     ];
     let quads = shape
         .quads
@@ -7227,7 +7227,7 @@ fn held_shape(
             // Held quads run top left, top right, bottom right, bottom left.
             let order = [0, 3, 2, 1];
             mako_assets::HeldQuad {
-                corners: order.map(|i| Vec3::from(quad.corners[i]) / 16.0),
+                corners: order.map(|i| quad.corners[i].map(|v| v / 16.0)),
                 uv: order.map(|i| [quad.uvs[i][0] * scale[0], quad.uvs[i][1] * scale[1]]),
                 normal: normals[usize::from(quad.direction).min(5)],
                 tint: u8::MAX,
