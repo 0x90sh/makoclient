@@ -4229,6 +4229,8 @@ impl Game {
             input.attack_indicator =
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            // F5 has no crosshair, and F3 draws its own.
+            input.crosshair = self.perspective.is_first() && debug_snapshot.is_none();
             input.mount_health = self.local.mount_health(&self.world);
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
