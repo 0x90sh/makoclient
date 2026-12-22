@@ -355,9 +355,12 @@ pub(super) fn opacity_of(
     }
 }
 
-/// Sky light straight down each column; no sideways spread yet.
+/// Sky light: straight down each column, then sideways and up into what that left darker, within
+/// the chunk (a neighbouring chunk's light does not come over the border).
 fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<Vec<u8>> {
-    let mut arrays = vec![vec![0u8; LIGHT_ARRAY_BYTES]; sections.len()];
+    let height = sections.len() * 16;
+    let mut levels = vec![0u8; height * 256];
+    let mut shaded_below = 0;
     for z in 0..16usize {
         for x in 0..16usize {
             let mut level = 15u8;
@@ -366,17 +369,58 @@ fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<V
                 for y in (0..16usize).rev() {
                     if !all_air {
                         level = level.saturating_sub(opacity(section.get(x, y, z)));
+                        if level < 15 {
+                            shaded_below = shaded_below.max(index * 16 + y + 1);
+                        }
                     }
                     if level == 0 {
                         break 'column;
                     }
-                    let i = (y << 8) | (z << 4) | x;
-                    arrays[index][i >> 1] |= level << ((i & 1) * 4);
+                    levels[((index * 16 + y) << 8) | (z << 4) | x] = level;
                 }
             }
         }
     }
-    arrays
+    spread(sections, opacity, &mut levels, shaded_below);
+    levels
+        .as_chunks::<SECTION_BLOCKS>()
+        .0
+        .iter()
+        .map(|cells| {
+            let pairs = cells.as_chunks::<2>().0;
+            pairs.iter().map(|[low, high]| low | high << 4).collect()
+        })
+        .collect()
+}
+
+/// Lets light flow from each cell below `top` into darker neighbours, one level lost per block.
+fn spread(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8, levels: &mut [u8], top: usize) {
+    let mut queue: Vec<usize> = (0..(top * 256).min(levels.len()))
+        .filter(|&cell| levels[cell] > 1)
+        .collect();
+    while let Some(cell) = queue.pop() {
+        let level = levels[cell];
+        let (x, z, y) = (cell & 15, (cell >> 4) & 15, cell >> 8);
+        let next = [
+            (x > 0).then(|| cell - 1),
+            (x < 15).then(|| cell + 1),
+            (z > 0).then(|| cell - 16),
+            (z < 15).then(|| cell + 16),
+            (y > 0).then(|| cell - 256),
+            (cell + 256 < levels.len()).then(|| cell + 256),
+        ];
+        for next in next.into_iter().flatten() {
+            if levels[next] + 1 >= level {
+                continue;
+            }
+            let state = sections[next >> 12].get(next & 15, (next >> 8) & 15, (next >> 4) & 15);
+            let reaches = level.saturating_sub(opacity(state).max(1));
+            if reaches > levels[next] {
+                levels[next] = reaches;
+                queue.push(next);
+            }
+        }
+    }
 }
 
 fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
@@ -417,6 +461,13 @@ impl ServerWorld {
         Self::Generated(super::terrain::TerrainWorld::new(dimension, blocks, seed))
     }
 
+    /// A generated world of the current generator.
+    pub fn generated_current(dimension: Dimension, registry: &BlockRegistry, seed: i64) -> Self {
+        Self::Generated(super::terrain::TerrainWorld::current(
+            dimension, registry, seed,
+        ))
+    }
+
     pub fn is_flat(&self) -> bool {
         matches!(self, Self::Flat(_))
     }
@@ -447,6 +498,21 @@ impl ServerWorld {
             Self::Flat(world) => world.dimension(),
             Self::Generated(world) => world.dimension(),
         }
+    }
+
+    /// Whether what falls on this column is rain: deserts and savannas stay dry and cold
+    /// biomes get snow.
+    pub fn rains_at(&self, x: i32, z: i32) -> bool {
+        let Self::Generated(world) = self else {
+            return true;
+        };
+        super::registries::BIOME_NAMES
+            .get(usize::from(world.biome_at(x, z)))
+            .is_none_or(|name| {
+                !["desert", "savanna", "badlands", "snowy", "frozen"]
+                    .iter()
+                    .any(|dry| name.contains(dry))
+            })
     }
 
     pub fn surface_y(&self) -> i32 {
@@ -665,8 +731,8 @@ mod tests {
         assert_eq!(sky_at(&arrays, 0, 1, 7, 0), 14);
         assert_eq!(
             sky_at(&arrays, 0, 1, 5, 0),
-            12,
-            "three blocks of water take three levels"
+            14,
+            "light comes into the water from the air beside it"
         );
         assert_eq!(sky_at(&arrays, 0, 2, 8, 0), 14, "under leaves");
         assert_eq!(sky_at(&arrays, 0, 2, 5, 0), 14);
@@ -675,6 +741,27 @@ mod tests {
             15,
             "an empty column is lit to the bottom"
         );
+    }
+
+    #[test]
+    fn sky_light_spreads_under_a_roof_one_level_a_block() {
+        const STONE: BlockState = 1;
+        let opacity = |state: BlockState| if state == AIR { 0 } else { 15 };
+        let mut section = Section::Uniform(AIR);
+        for x in 0..16 {
+            for z in 0..16 {
+                section.set(x, 0, z, STONE);
+                if x > 0 {
+                    section.set(x, 3, z, STONE);
+                }
+            }
+        }
+        let arrays = sky_arrays(&[section], &opacity);
+        assert_eq!(sky_at(&arrays, 0, 0, 1, 8), 15);
+        assert_eq!(sky_at(&arrays, 0, 1, 1, 8), 14);
+        assert_eq!(sky_at(&arrays, 0, 9, 2, 8), 6);
+        assert_eq!(sky_at(&arrays, 0, 15, 1, 8), 0);
+        assert_eq!(sky_at(&arrays, 0, 9, 4, 8), 15, "above the roof");
     }
 
     #[test]

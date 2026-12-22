@@ -17,7 +17,9 @@ Play scenarios ("stage": "play") go on to a real join: configuration (registries
 the recorded join in `--join`, default traces/1.21.11-sound/join.json, which needs the repo
 root as working directory), then play with one empty chunk. "config" lists events sent in
 configuration, "script" events sent "at" milliseconds after the player position, "end" is the
-run time in milliseconds. An event is {"kind": "payload", "channel", "data" (hex)},
+run time in milliseconds. "stall": {"at": "login"|"config", "seconds": N} keeps silent for N
+seconds there ("keepalive": true sends configuration keep alives meanwhile), then goes on; OUT.json says how long it was quiet and whether the client left.
+An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
 {"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
 {"kind": "disconnect", "text"}. The same file drives the oracle (PackSession), whose "steps"
@@ -136,8 +138,35 @@ def serve_http(zip_bytes, port):
     return server.server_address[1]
 
 
-def login(sock):
-    """Handshake and login; returns when the client acknowledged the login (configuration)."""
+def stall(sock, spec, log):
+    """Says nothing for spec["seconds"], or until the client gives up; False when it did."""
+    started = time.monotonic()
+    sock.settimeout(0.25)
+    gave_up = False
+    beat = started
+    while time.monotonic() - started < spec["seconds"]:
+        try:
+            # Configuration keep alives, for a server that is slow but says it is there.
+            if spec.get("keepalive") and time.monotonic() - beat >= 10:
+                beat = time.monotonic()
+                sock.sendall(frame(0x04, struct.pack(">q", int(beat - started))))
+            if not sock.recv(4096):
+                gave_up = True
+                break
+        except socket.timeout:
+            continue
+        except OSError:
+            gave_up = True
+            break
+    log["silent_ms"] = int((time.monotonic() - started) * 1000)
+    log["closed_by_client"] = gave_up
+    sock.settimeout(10)
+    return not gave_up
+
+
+def login(sock, pause=None, log=None):
+    """Handshake and login; returns when the client acknowledged the login (configuration).
+    A "stall" at "login" goes quiet before Login Success."""
     packet_id, body = read_frame(sock)
     if packet_id != 0:
         raise Closed()
@@ -168,6 +197,8 @@ def login(sock):
     packet_id, body = read_frame(sock)  # login start
     name, i = read_string(body, 0)
     uuid = body[i : i + 16]
+    if pause and pause["at"] == "login" and not stall(sock, pause, log):
+        raise Closed()
     sock.sendall(frame(0x02, uuid + string(name) + varint(0)))
     while True:
         packet_id, _ = read_frame(sock)
@@ -434,15 +465,26 @@ def main():
         conn, _ = listener.accept()
         try:
             conn.settimeout(10)
+            pause = scenarios[index].get("stall")
+            waited = {}
             try:
-                login(conn)
+                login(conn, pause, waited)
+                if pause and pause["at"] == "config" and not stall(conn, pause, waited):
+                    raise Closed()
             except (Closed, OSError, IndexError):
                 conn.close()
-                continue
-            if scenarios[index].get("stage") == "play":
-                log = run_play_scenario(conn, scenarios[index], url, sha1, args.join)
+                if "silent_ms" not in waited:
+                    continue
+                log = {"name": scenarios[index]["name"], "frames": [], "statuses": []}
             else:
+                log = None
+            if log is None and scenarios[index].get("stage") == "play":
+                log = run_play_scenario(conn, scenarios[index], url, sha1, args.join)
+            elif log is None:
                 log = run_scenario(conn, scenarios[index], url, sha1, time.monotonic())
+            log.update(waited)
+            if waited:
+                print(f"scenario {log['name']}: stall {waited}", flush=True)
             results.append(log)
             print(f"scenario {scenarios[index]['name']}: {[s['status'] for s in log['statuses']]}", flush=True)
             index += 1

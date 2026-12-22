@@ -13,6 +13,7 @@ pub mod menu_pointer;
 pub mod menus;
 pub mod merchant_ui;
 pub mod motion;
+pub mod position;
 pub mod registry;
 pub mod sizes;
 pub mod tool;

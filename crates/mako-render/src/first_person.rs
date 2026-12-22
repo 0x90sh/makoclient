@@ -231,35 +231,26 @@ pub fn bow_pull(drawn: f32) -> f32 {
     ((f * f + f * 2.0) / 3.0).min(1.0)
 }
 
-/// The 1.21 bow in use, as a move of the hand: six numbers (x, y, z, then the turns about x, y
-/// and z in degrees) from the pose at the start of the draw to the pose of a full draw. Fitted to
-/// the real frames of `1.21.11-shots-use` (`bowd`, drawn 12, 16 and 24 ticks) by a search over
-/// the six numbers on renders of our client (about 650 poses); the best one still shows the
-/// arrow thicker and nearer than the real one, so this is an approximation.
-const BOW_MODERN: [[f32; 6]; 2] = [[0.0; 6], [-0.341, 0.507, 0.357, -63.018, 8.609, -24.6]];
-
-static BOW_OVERRIDE: std::sync::Mutex<Option<[[f32; 6]; 2]>> = std::sync::Mutex::new(None);
-
-/// Replaces the bow pose (the shot harness fits it from scenario files).
-pub fn set_bow_pose(pose: Option<[[f32; 6]; 2]>) {
-    if let Ok(mut slot) = BOW_OVERRIDE.lock() {
-        *slot = pose;
-    }
-}
-
+/// The 1.21 bow in use, as a move of the hand on from its resting place, `side` being 1 for the
+/// right hand and -1 for the left. The numbers are the real client's own item matrix, read frame
+/// by frame while it drew (`1.21.11-hand-pose`); `drawn` counts the ticks of use plus the part of
+/// the tick. The rise at the start is the hand coming up from the bottom, not part of this.
 fn bow_modern(drawn: f32, side: f32) -> Mat4 {
-    let pose = BOW_OVERRIDE
-        .lock()
-        .ok()
-        .and_then(|slot| *slot)
-        .unwrap_or(BOW_MODERN);
-    let t = (drawn / BOW_RISE_TICKS).clamp(0.0, 1.0);
-    let at = |i: usize| pose[0][i] + (pose[1][i] - pose[0][i]) * t;
-    shift(side * at(0), at(1), at(2)) * rot_x(at(3)) * rot_y(side * at(4)) * rot_z(side * at(5))
+    let drawn = drawn - 1.0;
+    let pull = bow_pull(drawn);
+    let tremble = if pull > 0.1 {
+        sin((drawn - 0.1) * 1.3) * (pull - 0.1) * 0.004
+    } else {
+        0.0
+    };
+    shift(side * -0.278_57, 0.183_44, 0.157_32)
+        * rot_x(-13.935)
+        * rot_y(side * 35.3)
+        * rot_z(side * -9.785)
+        * shift(0.0, tremble, pull * 0.04)
+        * Mat4::from_scale(Vec3::new(1.0, 1.0, 1.0 + pull * 0.2))
+        * rot_y(side * -45.0)
 }
-
-/// Ticks the bow takes to rise from its start pose to the drawn one.
-const BOW_RISE_TICKS: f32 = 10.0;
 
 fn bow_pose(drawn: f32, old: bool) -> Mat4 {
     let drawn = drawn - 1.0;
