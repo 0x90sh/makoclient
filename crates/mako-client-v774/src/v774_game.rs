@@ -5680,6 +5680,50 @@ impl Game {
                         crate::v774_chat::draw_tooltip(ui, &lines, logical);
                     }
                 }
+                let book_screen_kind = if let Some(screen) = smelting {
+                    Some(screen)
+                } else if book_screen {
+                    Some(if table_open(&self.world.inventory) {
+                        Screen::Table
+                    } else {
+                        Screen::Inventory
+                    })
+                } else {
+                    None
+                };
+                if stack.is_none()
+                    && carried.is_empty()
+                    && let Some(screen) = book_screen_kind
+                    && let Some(((item_id, count), many)) =
+                        self.recipe_book.hovered_item(logical, ui.size(), screen)
+                {
+                    let shown = Slot {
+                        count,
+                        item_id,
+                        added: Vec::new(),
+                        removed: Vec::new(),
+                    };
+                    let mut lines = crate::v774_tooltip::lines(
+                        &shown,
+                        &self.world.registries,
+                        &self.assets.items,
+                        self.chat.lang(),
+                    );
+                    if many && let Some(more) = self.chat.lang().get("gui.recipebook.moreRecipes") {
+                        lines.push(crate::v774_tooltip::TooltipLine {
+                            text: more.clone(),
+                            color: 0xffffff,
+                            italic: false,
+                        });
+                    }
+                    if !lines.is_empty() {
+                        crate::v774_chat::draw_tooltip(
+                            ui,
+                            &crate::v774_tooltip::spans(lines),
+                            logical,
+                        );
+                    }
+                }
                 if let Some(stack) = stack {
                     let mut lines = crate::v774_tooltip::lines(
                         stack,

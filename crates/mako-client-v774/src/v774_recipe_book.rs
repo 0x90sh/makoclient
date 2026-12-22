@@ -447,6 +447,32 @@ fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<
 /// The ghost's stand-in for "any fuel".
 const FUEL_GHOST: i32 = -1;
 
+/// A furnace's input, fuel and result slot items, from the panel's corner.
+const FURNACE_GHOST_SLOTS: [(f32, f32); 3] = [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)];
+
+/// The corner of the slot (its border included) that shows ingredient `index` of a
+/// crafting ghost.
+fn ghost_slot(
+    ghost: &Ghost,
+    index: usize,
+    screen: Screen,
+    panel: (f32, f32),
+) -> Option<(f32, f32)> {
+    let cell = if ghost.shapeless {
+        index
+    } else {
+        (index / ghost.width) * screen.grid_width() + index % ghost.width
+    };
+    let slot = 1 + cell;
+    match screen {
+        Screen::Table => table_slot_rect(panel, slot),
+        Screen::Inventory => inventory_slot_rect(panel, slot),
+        Screen::Furnace | Screen::BlastFurnace | Screen::Smoker => {
+            Some((panel.0 + 55.0, panel.1 + 16.0))
+        }
+    }
+}
+
 fn shown_item(display: &SlotDisplay, lookups: &RegistryLookups) -> Option<i32> {
     match display {
         SlotDisplay::Item(id) => Some(*id),
@@ -1507,6 +1533,38 @@ impl RecipeBookUi {
 
     /// The faint items of the recipe the server could not place, over the
     /// empty grid.
+    /// The item the mouse reads a tooltip from: a cell's shown result (`true` when the cell
+    /// offers more than one recipe) or a ghost slot's item. A cell has none while the
+    /// variant popup is open.
+    pub fn hovered_item(
+        &self,
+        mouse: (f32, f32),
+        size: (f32, f32),
+        screen: Screen,
+    ) -> Option<((i32, i32), bool)> {
+        if let Some(Hit::Recipe(index)) = self.hit(mouse, size, screen) {
+            if self.overlay.is_some() {
+                return None;
+            }
+            let collection = *self.view.get(self.page * PAGE_SIZE + index)?;
+            let entry = self.entries.get(self.current(collection)? as usize)?;
+            return Some((entry.result, self.selected(collection).nth(1).is_some()));
+        }
+        let ghost = self.ghost.as_ref()?;
+        let panel = self.panel(size);
+        ghost.items.iter().enumerate().find_map(|(index, item)| {
+            let item = (*item)?;
+            let (x, y) = if ghost.furnace {
+                let (x, y) = *FURNACE_GHOST_SLOTS.get(index)?;
+                (panel.0 + x, panel.1 + y)
+            } else {
+                let (x, y) = ghost_slot(ghost, index, screen, panel)?;
+                (x + 1.0, y + 1.0)
+            };
+            (item != FUEL_GHOST && inside(mouse, x, y, ICON, ICON)).then_some(((item, 1), false))
+        })
+    }
+
     pub fn draw_ghost(&self, ui: &mut Ui, screen: Screen) {
         let Some(ghost) = &self.ghost else {
             return;
@@ -1516,25 +1574,11 @@ impl RecipeBookUi {
             self.draw_furnace_ghost(ui, panel);
             return;
         }
-        let width = screen.grid_width();
         for (index, icon) in self.ghost_icons.iter().enumerate().take(ghost.items.len()) {
             if icon.is_empty() {
                 continue;
             }
-            let cell = if ghost.shapeless {
-                index
-            } else {
-                (index / ghost.width) * width + index % ghost.width
-            };
-            let slot = 1 + cell;
-            let at = match screen {
-                Screen::Table => table_slot_rect(panel, slot),
-                Screen::Inventory => inventory_slot_rect(panel, slot),
-                Screen::Furnace | Screen::BlastFurnace | Screen::Smoker => {
-                    Some((panel.0 + 55.0, panel.1 + 16.0))
-                }
-            };
-            let Some((x, y)) = at else {
+            let Some((x, y)) = ghost_slot(ghost, index, screen, panel) else {
                 continue;
             };
             match icon.slot {
@@ -1552,12 +1596,11 @@ impl RecipeBookUi {
     fn draw_furnace_ghost(&self, ui: &mut Ui, panel: (f32, f32)) {
         let light = rgba(0xff8b8b, 0.345);
         let dark = rgba(0xff7171, 0.338);
-        let slots = [(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)];
         ui.rect(panel.0 + 112.0, panel.1 + 31.0, 24.0, 4.0, dark, 0.0);
         ui.rect(panel.0 + 112.0, panel.1 + 51.0, 24.0, 4.0, dark, 0.0);
         ui.rect(panel.0 + 112.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
         ui.rect(panel.0 + 132.0, panel.1 + 35.0, 4.0, 16.0, dark, 0.0);
-        for ((x, y), icon) in slots.into_iter().zip(&self.ghost_icons) {
+        for ((x, y), icon) in FURNACE_GHOST_SLOTS.into_iter().zip(&self.ghost_icons) {
             let (x, y) = (panel.0 + x, panel.1 + y);
             ui.rect(x, y, ICON, ICON, light, 0.0);
             if icon.is_empty() {
