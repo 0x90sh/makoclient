@@ -2585,9 +2585,12 @@ impl Shots {
             }
         }
         for (slot, item, n) in &self.hotbar {
-            if let (Some(cell), Some(stack)) =
+            if let (Some(cell), Some(mut stack)) =
                 (player.get_mut(27 + *slot), Self::item_slot(items, item, *n))
             {
+                if let Some((_, id)) = self.hotbar_maps.iter().find(|(s, _)| s == slot) {
+                    stack.added.push(DataComponent::MapId(*id));
+                }
                 *cell = stack;
             }
         }
