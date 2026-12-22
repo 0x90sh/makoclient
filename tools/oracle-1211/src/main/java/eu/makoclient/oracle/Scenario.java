@@ -130,6 +130,9 @@ final class Scenario {
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
 	@SerializedName("record_particles")
 	boolean recordParticles;
+	/** Writes the first-person item matrix of every frame drawn since the last tick. */
+	@SerializedName("record_hand")
+	boolean recordHand;
 	@SerializedName("held_state")
 	boolean heldState;
 	int selected;

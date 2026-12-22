@@ -46,7 +46,9 @@ use crate::net_types::{Target, parse_uuid};
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
-use crate::v774_containers::{ContainerPacket, ContainerScreen, ContainerTextures, PlayerView};
+use crate::v774_containers::{
+    CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures, PlayerView,
+};
 use crate::v774_controls::Controls;
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
@@ -99,7 +101,7 @@ mod banners;
 mod dirty;
 pub(crate) mod entities;
 mod lids;
-mod maps;
+pub(crate) mod maps;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;
@@ -121,7 +123,9 @@ const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
 const MESH_BUDGET: Duration = Duration::from_millis(4);
 const MAX_EVENTS_PER_FRAME: usize = 512;
-const MAX_PITCH_DEGREES: f32 = 89.0;
+// A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
+// `Camera::forward` backwards for everything that takes a right hand side from it.
+const MAX_PITCH_DEGREES: f32 = 89.999;
 const TICKS_PER_SECOND: f64 = 20.0;
 const DEFAULT_RENDER_DISTANCE: u32 = 8;
 const GAME_MODE_CREATIVE: i8 = 1;
@@ -234,21 +238,26 @@ fn refresh_map_preview(
                 _ => None,
             })
         });
-    let paper = slot(1).is_some_and(|stack| {
-        !stack.is_empty() && world.item_name(stack.item_id) == Some("minecraft:paper")
-    });
+    let under = slot(1)
+        .filter(|stack| !stack.is_empty())
+        .and_then(|stack| world.item_name(stack.item_id));
     let Some((id, entry)) = map_id.and_then(|id| maps.get(id).map(|entry| (id, entry))) else {
         containers.set_map_shown(None);
         return;
     };
-    // A locked map cannot be made larger: the table shows the error mark over the arrow.
-    containers.set_map_shown(Some(entry.locked && paper));
+    containers.set_map_shown(Some(match under {
+        Some("minecraft:paper") if entry.locked => CartographyPreview::Refused,
+        Some("minecraft:paper") => CartographyPreview::Zoom,
+        Some("minecraft:map") => CartographyPreview::Clone,
+        Some("minecraft:glass_pane") => CartographyPreview::Lock,
+        _ => CartographyPreview::Plain,
+    }));
     if *shown != Some((id, entry.revision)) {
         *shown = Some((id, entry.revision));
         textures.write_dynamic(
             renderer,
             crate::v774_containers::Background::MapPreview,
-            &entry.image(),
+            &entry.preview(&textures.map_markers),
         );
     }
 }
@@ -2386,6 +2395,9 @@ impl Game {
             self.death.set_message(text);
         }
         if self.death.apply_event(&event) {
+            let line = self.chat.lang().get("deathScreen.score.value");
+            self.death
+                .set_score(self.local.score(), line.map(String::as_str));
             // The death screen takes the mouse: no inventory may stay open over it.
             self.inventory_open = false;
             self.creative = None;
@@ -2400,7 +2412,18 @@ impl Game {
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
-        if self.local.apply_event(&event, &mut self.outgoing) {
+        let slept = self.local.sleeping();
+        let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        if slept != self.local.sleeping() {
+            // The cursor is free for the "Leave Bed" button, and comes back to the game only
+            // when no screen wants it.
+            if !slept {
+                self.set_grab(false);
+            } else if !self.screen_wants_mouse() {
+                self.set_grab(true);
+            }
+        }
+        if consumed {
             return;
         }
         match event {
@@ -4227,6 +4250,8 @@ impl Game {
             input.attack_indicator =
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
             input.left_handed = self.options.modern.int(Setting::MainHand) == 0;
+            // F5 has no crosshair, and F3 draws its own.
+            input.crosshair = self.perspective.is_first() && debug_snapshot.is_none();
             input.mount_health = self.local.mount_health(&self.world);
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));
@@ -4760,6 +4785,8 @@ impl Game {
                         } else {
                             Screen::Inventory
                         };
+                        // The dimmed world lies under the recipe book too.
+                        crate::v774_containers::draw_dim(ui);
                         if book_screen {
                             self.recipe_book
                                 .draw(ui, &self.assets.containers, screen, mouse);
@@ -4867,7 +4894,7 @@ impl Game {
                         self.chat.lang(),
                     );
                     if self.world.item_name(stack.item_id) == Some("minecraft:filled_map") {
-                        let data = stack
+                        let locked = stack
                             .added
                             .iter()
                             .find_map(|c| match c {
@@ -4875,8 +4902,8 @@ impl Game {
                                 _ => None,
                             })
                             .and_then(|id| self.maps.get(id))
-                            .map(|entry| (entry.scale, entry.locked));
-                        crate::v774_tooltip::map_lines(stack, data, self.chat.lang(), &mut lines);
+                            .map(|entry| entry.locked);
+                        crate::v774_tooltip::map_lines(stack, locked, self.chat.lang(), &mut lines);
                     }
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
@@ -4934,6 +4961,10 @@ impl Game {
             );
             crate::v774_options::set_button_sprites(button_sprites);
             self.death.draw(ui, self.local.hardcore(), cursor);
+            if self.local.sleeping() {
+                let label = self.chat.lang().get("multiplayer.stopSleeping");
+                crate::v774_death::draw_bed(ui, cursor, label.map(String::as_str));
+            }
             self.advancements
                 .draw_toasts(ui, now, &self.assets.containers);
             self.advancements
@@ -5546,8 +5577,12 @@ impl Game {
             let Some(texture) = state.and_then(|state| self.particle_texture(state)) else {
                 continue;
             };
-            let shape =
-                v774_overlay::shape_boxes(&self.assets.models, &self.assets.registry, state);
+            let shape = v774_overlay::shape_boxes(
+                &self.assets.models,
+                &self.assets.registry,
+                state,
+                hit.pos,
+            );
             self.particles.hit(
                 hit.pos,
                 hit.face.id() as u8,
@@ -5570,7 +5605,7 @@ impl Game {
         let assets = &self.assets;
         let outline = target.map_or_else(Vec::new, |block| {
             let shape =
-                v774_overlay::shape_boxes(&assets.models, &assets.registry, state_at(block));
+                v774_overlay::shape_boxes(&assets.models, &assets.registry, state_at(block), block);
             v774_overlay::outline(block, &shape)
         });
         let crack = v774_overlay::crack(
@@ -6206,6 +6241,18 @@ impl Game {
         true
     }
 
+    fn screen_wants_mouse(&self) -> bool {
+        self.chat.is_open()
+            || self.pause.is_open()
+            || self.inventory_open
+            || self.death.screen_open()
+            || self.advancements.is_open()
+            || self.server_screens.is_open()
+            || self.worlds.is_some()
+            || self.consent.is_some()
+            || self.pack_screen.is_some()
+    }
+
     fn stopwatch_input(&mut self, code: Option<i32>) -> bool {
         let held_keys = &self.held_keys;
         self.mod_hud.stopwatch_key(
@@ -6666,6 +6713,13 @@ impl Game {
         }
     }
 
+    /// The real client sends the command twice on Escape (`22_bed_leave`).
+    fn leave_bed(&mut self, times: usize) {
+        for _ in 0..times {
+            self.outgoing.extend(self.local.leave_bed());
+        }
+    }
+
     fn respawn_key(&mut self) {
         if let Some(command) = self.death.perform_respawn(self.local.hardcore()) {
             self.outgoing.push(Outgoing::Command(command));
@@ -6869,6 +6923,15 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.local.sleeping() && !self.grabbed && !self.pause.is_open() {
+                    if pressed && button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        if crate::v774_death::bed_button(size.0, size.1).contains(cursor) {
+                            self.leave_bed(1);
+                        }
+                    }
+                    return;
+                }
                 if self.death.screen_open() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -6999,7 +7062,9 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if pressed && code == KeyCode::Escape {
-                    if self.inventory_open {
+                    if self.local.sleeping() {
+                        self.leave_bed(2);
+                    } else if self.inventory_open {
                         if !self.creative.as_mut().is_some_and(Creative::stop_typing) {
                             self.close_inventory();
                             self.set_grab(true);

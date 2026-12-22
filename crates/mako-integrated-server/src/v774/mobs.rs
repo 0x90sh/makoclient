@@ -18,7 +18,7 @@ use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{Slot, clientbound::SetEquipment};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 use super::items::{ItemDrop, Rng};
@@ -59,6 +59,10 @@ const POSE_DYING: i32 = 7;
 const CREEPER_SWELL_INDEX: u8 = 16;
 const ORB_VALUE_INDEX: u8 = 8;
 const FLAG_ON_FIRE: i8 = 1;
+const LIVING_FLAGS_INDEX: u8 = 8;
+const LIVING_USING_ITEM: i8 = 1;
+const MOB_FLAGS_INDEX: u8 = 15;
+const MOB_AGGRESSIVE: i8 = 4;
 /// Entity event 3: the entity died. 60: the poof of its removal.
 const EVENT_DEATH: i8 = 3;
 const EVENT_POOF: i8 = 60;
@@ -90,6 +94,16 @@ const MAX_MOBS: usize = 400;
 const MAX_ORBS: usize = 256;
 /// Ticks after spawning before a hunter picks a target.
 const TARGET_DELAY: u32 = 22;
+/// A skeleton with a bow draws on its second tick (traces/1.21.11-mobs-ai2).
+const BOW_TARGET_DELAY: u32 = 2;
+/// Ticks a zombie or creeper walks at its target before it raises its arms.
+const ARMS_DELAY: u32 = 4;
+const BOW_DRAW: u32 = 20;
+const BOW_WAIT: i32 = 40;
+const BOW_WAIT_HARD: i32 = 20;
+const BOW_MEMORY: i32 = 60;
+const STRAFE_INPUT: f64 = 0.5;
+const STRAFE_SPEED: f64 = 0.25;
 /// Ticks a mob pushes against something before it asks for a path.
 const STUCK_TICKS: u32 = 6;
 /// Climbing a ladder: the player's clamp (0.15) and the upward push when walking into a wall
@@ -122,6 +136,7 @@ pub struct PlayerRef {
 
 const PLAYER_WIDTH: f64 = 0.6;
 const PLAYER_HEIGHT: f64 = 1.8;
+const PLAYER_EYE: f64 = 1.62;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MobKind {
@@ -442,7 +457,7 @@ const STEP_VOLUME: f32 = 0.15;
 const AMBIENT_QUIET: i32 = -80;
 
 /// A sound packet at `at`.
-fn sound_payload(
+pub(super) fn sound_payload(
     id: i32,
     source: i32,
     at: [f64; 3],
@@ -609,6 +624,64 @@ fn clip(
     allowed
 }
 
+/// Whether the segment from `from` to `to` passes every block shape.
+fn clear_line(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
+    from: [f64; 3],
+    to: [f64; 3],
+) -> bool {
+    let delta: [f64; 3] = std::array::from_fn(|a| to[a] - from[a]);
+    let length = delta.iter().map(|d| d * d).sum::<f64>().sqrt();
+    if length.is_nan() || length > 128.0 {
+        return false;
+    }
+    let hits = |b: &Aabb| {
+        let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+        for axis in 0..3 {
+            let (low, high) = box_range(b, axis);
+            if delta[axis].abs() < EPSILON {
+                if from[axis] <= low || from[axis] >= high {
+                    return false;
+                }
+                continue;
+            }
+            let a = (low - from[axis]) / delta[axis];
+            let z = (high - from[axis]) / delta[axis];
+            enter = enter.max(a.min(z));
+            leave = leave.min(a.max(z));
+        }
+        enter < leave
+    };
+    let steps = (length * 4.0).ceil().max(1.0) as i32;
+    let mut last = None;
+    BOXES.with_borrow_mut(|boxes| {
+        for step in 0..=steps {
+            let t = f64::from(step) / f64::from(steps);
+            let cell: [i32; 3] = std::array::from_fn(|a| (from[a] + delta[a] * t).floor() as i32);
+            if last == Some(cell) {
+                continue;
+            }
+            last = Some(cell);
+            for y in [cell[1] - 1, cell[1]] {
+                let Some(state) = world.block(cell[0], y, cell[2]) else {
+                    continue;
+                };
+                if state == AIR {
+                    continue;
+                }
+                boxes.clear();
+                push_block_boxes(table.get(blocks, state), cell[0], y, cell[2], boxes);
+                if boxes.iter().any(hits) {
+                    return false;
+                }
+            }
+        }
+        true
+    })
+}
+
 /// What a move did: where the box ended and which axes it hit a block on.
 struct Moved {
     position: [f64; 3],
@@ -709,6 +782,10 @@ struct Intent {
     look_at: Option<[f64; 3]>,
     /// Keep still and face this way (a creeper swelling).
     hold: bool,
+    /// Forward and leftward input while circling a target.
+    strafe: Option<[f64; 2]>,
+    /// Degrees the head may turn this tick; 0 means the idle 10.
+    turn: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -773,8 +850,28 @@ pub struct Mob {
     /// Ticks a zombie has pushed on the same wooden door (Hard only).
     door_ticks: u32,
     ambient_time: i32,
+    bow: Bow,
+    aggressive: bool,
+    /// Ticks spent walking at the target since it last stood still or hit.
+    chase_ticks: u32,
+    sent_living_flags: i8,
+    sent_mob_flags: i8,
     step_distance: f64,
     rng: Rng,
+}
+
+/// What a skeleton's bow goal remembers.
+#[derive(Debug, Clone, Copy, Default)]
+struct Bow {
+    /// The item id of the bow it was shown holding, 0 before the first tick.
+    item: i32,
+    drawing: Option<u32>,
+    wait: i32,
+    /// Ticks the target has been in sight (positive) or out of it (negative).
+    seen: i32,
+    strafing: i32,
+    left: bool,
+    back: bool,
 }
 
 /// Fuse length and swell trigger distance of a creeper, from the Wiki.
@@ -784,10 +881,7 @@ const CREEPER_CANCEL: f64 = 7.0;
 const CREEPER_POWER: f64 = 3.0;
 const MELEE_COOLDOWN: u32 = 20;
 const MELEE_STOP_DISTANCE: f64 = 1.3;
-/// Ticks between shots; the real skeleton shot at 23, 83, 143, 203 and 263.
-const SKELETON_COOLDOWN: u32 = 60;
 const SKELETON_RANGE: f64 = 15.0;
-const SKELETON_KEEP: f64 = 8.0;
 
 impl Mob {
     fn new(id: i32, kind: MobKind, position: [f64; 3], yaw: f32, rng_seed: u64) -> Self {
@@ -834,6 +928,11 @@ impl Mob {
             path_cooldown: 0,
             door_ticks: 0,
             ambient_time: 0,
+            bow: Bow::default(),
+            aggressive: false,
+            chase_ticks: 0,
+            sent_living_flags: 0,
+            sent_mob_flags: 0,
             step_distance: 0.0,
             rng,
         }
@@ -878,6 +977,57 @@ impl Mob {
         if self.burning > 0 { FLAG_ON_FIRE } else { 0 }
     }
 
+    fn living_flags(&self) -> i8 {
+        if self.bow.drawing.is_some() {
+            LIVING_USING_ITEM
+        } else {
+            0
+        }
+    }
+
+    fn mob_flags(&self) -> i8 {
+        if self.aggressive { MOB_AGGRESSIVE } else { 0 }
+    }
+
+    fn equipment_payload(&self) -> Option<Vec<u8>> {
+        if self.bow.item == 0 {
+            return None;
+        }
+        (SetEquipment {
+            entity_id: self.id,
+            slots: vec![(
+                0,
+                Slot {
+                    count: 1,
+                    item_id: self.bow.item,
+                    added: Vec::new(),
+                    removed: Vec::new(),
+                },
+            )],
+        })
+        .encode()
+        .ok()
+    }
+
+    /// Data entries for the flags that changed since they were last sent.
+    fn changed_entries(&mut self) -> Vec<EntityDataEntry> {
+        let mut entries = Vec::new();
+        let mut note = |index, value: i8, sent: &mut i8| {
+            if value != *sent {
+                *sent = value;
+                entries.push(EntityDataEntry {
+                    index,
+                    value: EntityDataValue::Byte(value),
+                });
+            }
+        };
+        let (fire, living, mob) = (self.flags(), self.living_flags(), self.mob_flags());
+        note(FLAGS_INDEX, fire, &mut self.sent_flags);
+        note(LIVING_FLAGS_INDEX, living, &mut self.sent_living_flags);
+        note(MOB_FLAGS_INDEX, mob, &mut self.sent_mob_flags);
+        entries
+    }
+
     fn health_entry(&self) -> EntityDataEntry {
         EntityDataEntry {
             index: HEALTH_INDEX,
@@ -894,7 +1044,19 @@ impl Mob {
                 value: EntityDataValue::Byte(self.flags()),
             });
         }
+        if self.living_flags() != 0 {
+            entries.push(EntityDataEntry {
+                index: LIVING_FLAGS_INDEX,
+                value: EntityDataValue::Byte(self.living_flags()),
+            });
+        }
         entries.push(self.health_entry());
+        if self.mob_flags() != 0 {
+            entries.push(EntityDataEntry {
+                index: MOB_FLAGS_INDEX,
+                value: EntityDataValue::Byte(self.mob_flags()),
+            });
+        }
         if self.kind == MobKind::Creeper && self.swelling {
             entries.push(EntityDataEntry {
                 index: CREEPER_SWELL_INDEX,
@@ -931,6 +1093,7 @@ impl Mob {
         spawn
             .into_iter()
             .chain(self.data_payload(self.spawn_entries()))
+            .chain(self.equipment_payload())
             .collect()
     }
 
@@ -1107,10 +1270,13 @@ struct Arrow {
     owner: i32,
     position: [f64; 3],
     velocity: [f64; 3],
+    /// Damage per block of speed.
+    power: f64,
     age: u32,
     sent: [f64; 3],
 }
 
+const ARROW_NOISE: f64 = 0.017_227_5;
 const ARROW_GRAVITY: f64 = 0.05;
 const ARROW_DRAG: f64 = 0.99;
 const ARROW_LIFETIME: u32 = 200;
@@ -1549,15 +1715,16 @@ impl Mobs {
                 }
             }
         }
-        if mob.flags() != mob.sent_flags {
-            mob.sent_flags = mob.flags();
-            out.broadcast.extend(mob.data_payload(vec![EntityDataEntry {
-                index: FLAGS_INDEX,
-                value: EntityDataValue::Byte(mob.flags()),
-            }]));
+        if mob.kind == MobKind::Skeleton && mob.bow.item == 0 {
+            mob.bow.item = ctx.items.index("minecraft:bow").map_or(0, i32::from);
+            out.broadcast.extend(mob.equipment_payload());
         }
         let mut intent = self.think(mob, ctx, players, night, out);
         Self::steer(mob, ctx, &mut intent);
+        let changed = mob.changed_entries();
+        if !changed.is_empty() {
+            out.broadcast.extend(mob.data_payload(changed));
+        }
         if mob.is_dead() {
             return false;
         }
@@ -1730,6 +1897,19 @@ impl Mobs {
                 mob.velocity[0] += -radians.sin() * accel;
                 mob.velocity[2] += radians.cos() * accel;
             }
+        } else if let Some([forward, left]) = intent.strafe
+            && !dead
+        {
+            let speed = mob.kind.speed() * STRAFE_SPEED * 0.98;
+            let accel = if in_water || !mob.on_ground {
+                0.02 * 0.98
+            } else {
+                speed * (0.216_000_02 / (slip * slip * slip))
+            };
+            let radians = f64::from(mob.yaw).to_radians();
+            let (sin, cos) = radians.sin_cos();
+            mob.velocity[0] += (-sin * forward + cos * left) * accel;
+            mob.velocity[2] += (cos * forward + sin * left) * accel;
         } else if intent.hold {
             mob.velocity[0] *= 0.5;
             mob.velocity[2] *= 0.5;
@@ -1830,7 +2010,8 @@ impl Mobs {
             let flat = (dx * dx + dz * dz).sqrt();
             if flat > 1.0e-3 || dy.abs() > 1.0e-3 {
                 let want = yaw_to(dx, dz);
-                mob.head_yaw = approach(mob.head_yaw, want, 10.0);
+                let turn = if intent.turn > 0.0 { intent.turn } else { 10.0 };
+                mob.head_yaw = approach(mob.head_yaw, want, turn);
                 let pitch = -(dy.atan2(flat).to_degrees()) as f32;
                 mob.pitch = approach(mob.pitch, pitch, 40.0).clamp(-90.0, 90.0);
             }
@@ -1873,9 +2054,16 @@ impl Mobs {
             })
             .filter(|(_, distance, dy)| *distance <= mob.kind.follow_range() && dy.abs() <= 16.0)
             .min_by(|a, b| a.1.total_cmp(&b.1));
-        // A fresh hunter takes about 20 ticks to notice anyone: the real zombie and skeleton set
-        // off 24 and 21 ticks after their spawn packet (traces/1.21.11-mobs-ai).
-        let prey = prey.filter(|_| mob.target.is_some() || mob.age >= TARGET_DELAY);
+        // A fresh zombie or creeper takes about 20 ticks to notice anyone: they set off 22 to 24
+        // ticks after their spawn packet (traces/1.21.11-mobs-ai).
+        let delay = if mob.kind == MobKind::Skeleton {
+            BOW_TARGET_DELAY
+        } else {
+            TARGET_DELAY
+        };
+        let prey = prey.filter(|(player, ..)| {
+            mob.target.is_some() || mob.age >= delay && Self::sees(mob, ctx, player.position)
+        });
         if aggressive && let Some((player, distance, dy)) = prey {
             mob.target = Some(player.entity_id);
             let aim = [
@@ -1886,32 +2074,17 @@ impl Mobs {
             intent.look_at = Some(aim);
             match mob.kind {
                 MobKind::Skeleton => {
-                    if distance > SKELETON_KEEP {
-                        intent.walk_to = Some(([player.position[0], player.position[2]], 1.0));
-                    } else if distance < SKELETON_KEEP * 0.5 {
-                        // Back away.
-                        let away = [
-                            mob.position[0] - (player.position[0] - mob.position[0]),
-                            mob.position[2] - (player.position[2] - mob.position[2]),
-                        ];
-                        intent.walk_to = Some((away, 0.8));
-                    }
-                    if distance <= SKELETON_RANGE && mob.attack_cooldown == 0 {
-                        mob.attack_cooldown = SKELETON_COOLDOWN;
-                        // Arrows go at a third of the player's height.
-                        let chest = [
-                            player.position[0],
-                            player.position[1] + PLAYER_HEIGHT / 3.0,
-                            player.position[2],
-                        ];
-                        self.shoot(mob, chest, out);
-                    }
+                    self.bow_goal(mob, ctx, player, &mut intent, out);
                 }
                 MobKind::Creeper => {
                     if mob.swelling {
                         intent.hold = true;
+                        mob.chase_ticks = 0;
+                        mob.aggressive = false;
                     } else {
                         intent.walk_to = Some(([player.position[0], player.position[2]], 1.0));
+                        mob.chase_ticks += 1;
+                        mob.aggressive = mob.chase_ticks > ARMS_DELAY;
                     }
                 }
                 _ => {
@@ -1925,12 +2098,20 @@ impl Mobs {
                     if flat <= MELEE_STOP_DISTANCE {
                         intent.walk_to = None;
                         intent.hold = true;
+                        mob.chase_ticks = 0;
+                    } else {
+                        mob.chase_ticks += 1;
+                        if mob.chase_ticks > ARMS_DELAY && mob.kind == MobKind::Zombie {
+                            mob.aggressive = true;
+                        }
                     }
                     if distance * distance <= reach * reach
                         && dy.abs() < 1.5
                         && mob.attack_cooldown == 0
                     {
                         mob.attack_cooldown = MELEE_COOLDOWN;
+                        mob.chase_ticks = 0;
+                        mob.aggressive = false;
                         out.broadcast.extend(
                             (Animate {
                                 entity_id: mob.id,
@@ -1954,6 +2135,11 @@ impl Mobs {
             return intent;
         }
         mob.target = None;
+        mob.aggressive = false;
+        mob.chase_ticks = 0;
+        mob.bow.drawing = None;
+        mob.bow.seen = 0;
+        mob.bow.strafing = -1;
         // Glance at a nearby player now and then.
         if mob.look_ticks > 0 {
             mob.look_ticks -= 1;
@@ -2021,6 +2207,98 @@ impl Mobs {
         intent
     }
 
+    /// Whether a straight line from the mob's eyes to a player's eyes clears every block shape.
+    fn sees(mob: &Mob, ctx: &mut World, player: [f64; 3]) -> bool {
+        let from = [
+            mob.position[0],
+            mob.position[1] + mob.kind.eye_height(),
+            mob.position[2],
+        ];
+        let to = [player[0], player[1] + PLAYER_EYE, player[2]];
+        clear_line(ctx.world, ctx.blocks, ctx.physics, from, to)
+    }
+
+    /// The bow goal: walk up, circle while it can see, draw for a second, shoot, wait.
+    fn bow_goal(
+        &mut self,
+        mob: &mut Mob,
+        ctx: &mut World,
+        player: &PlayerRef,
+        intent: &mut Intent,
+        out: &mut MobOutput,
+    ) {
+        let visible = Self::sees(mob, ctx, player.position);
+        if visible != (mob.bow.seen > 0) {
+            mob.bow.seen = 0;
+        }
+        mob.bow.seen += if visible { 1 } else { -1 };
+        mob.aggressive = true;
+        intent.turn = 30.0;
+        let dx = player.position[0] - mob.position[0];
+        let dy = player.position[1] - mob.position[1];
+        let dz = player.position[2] - mob.position[2];
+        let squared = dx * dx + dy * dy + dz * dz;
+        let range = SKELETON_RANGE * SKELETON_RANGE;
+        if squared > range || mob.bow.seen < BOW_DRAW as i32 {
+            intent.walk_to = Some(([player.position[0], player.position[2]], 1.0));
+            mob.bow.strafing = -1;
+        } else {
+            mob.bow.strafing += 1;
+            if mob.bow.strafing >= 20 {
+                if mob.rng.unit() < 0.3 {
+                    mob.bow.left = !mob.bow.left;
+                }
+                if mob.rng.unit() < 0.3 {
+                    mob.bow.back = !mob.bow.back;
+                }
+                mob.bow.strafing = 0;
+            }
+            if squared > range * 0.75 {
+                mob.bow.back = false;
+            } else if squared < range * 0.25 {
+                mob.bow.back = true;
+            }
+            let mut forward = if mob.bow.back { -1.0 } else { 1.0 } * STRAFE_INPUT;
+            let mut left = if mob.bow.left { 1.0 } else { -1.0 } * STRAFE_INPUT;
+            mob.yaw = approach(mob.yaw, yaw_to(dx, dz), 30.0);
+            let (sin, cos) = f64::from(mob.yaw).to_radians().sin_cos();
+            let ahead = [
+                mob.position[0] + (-sin * forward + cos * left) * 2.0,
+                mob.position[2] + (cos * forward + sin * left) * 2.0,
+            ];
+            if !self.safe_ground(mob, ctx, ahead) {
+                (forward, left) = (STRAFE_INPUT, 0.0);
+            }
+            intent.strafe = Some([forward, left]);
+        }
+        if let Some(drawn) = mob.bow.drawing {
+            if !visible && mob.bow.seen < -BOW_MEMORY {
+                mob.bow.drawing = None;
+            } else if visible && drawn + 1 >= BOW_DRAW {
+                mob.bow.drawing = None;
+                mob.bow.wait = if self.difficulty == Difficulty::Hard {
+                    BOW_WAIT_HARD
+                } else {
+                    BOW_WAIT
+                };
+                // Arrows go at a third of the player's height.
+                let chest = [
+                    player.position[0],
+                    player.position[1] + PLAYER_HEIGHT / 3.0,
+                    player.position[2],
+                ];
+                self.shoot(mob, chest, out);
+            } else {
+                mob.bow.drawing = Some(drawn + 1);
+            }
+        } else {
+            mob.bow.wait -= 1;
+            if mob.bow.wait <= 0 && mob.bow.seen >= -BOW_MEMORY {
+                mob.bow.drawing = Some(0);
+            }
+        }
+    }
+
     /// Whether the mob may walk toward `target`: no water or lava-like drop at the end.
     fn safe_ground(&mut self, mob: &Mob, ctx: &mut World, target: [f64; 2]) -> bool {
         let x = target[0].floor() as i32;
@@ -2052,20 +2330,24 @@ impl Mobs {
         if length < 1.0e-6 {
             return;
         }
-        let spread = |rng: &mut Rng| rng.spread(0.0075 * 14.0 / 2.0);
+        let level = f64::from(self.difficulty.index());
+        let noise = ARROW_NOISE * (14.0 - 4.0 * level);
         let rng = self.rng();
-        let jitter = [spread(rng), spread(rng), spread(rng)];
-        let velocity = [
-            direction[0] / length * ARROW_SPEED + jitter[0],
-            direction[1] / length * ARROW_SPEED + jitter[1],
-            direction[2] / length * ARROW_SPEED + jitter[2],
+        let jitter = [
+            rng.triangle(noise),
+            rng.triangle(noise),
+            rng.triangle(noise),
         ];
+        let velocity =
+            std::array::from_fn(|axis| (direction[axis] / length + jitter[axis]) * ARROW_SPEED);
+        let power = 2.0 + 0.11 * level + rng.triangle(0.574);
         let id = self.allocate();
         let arrow = Arrow {
             id,
             owner: mob.id,
             position: from,
             velocity,
+            power,
             age: 0,
             sent: from,
         };
@@ -2126,7 +2408,7 @@ impl Mobs {
                         .sqrt();
                         out.hits.push(PlayerHit {
                             entity_id: player.entity_id,
-                            amount: (speed * 2.0).ceil() as f32,
+                            amount: (speed * arrow.power).ceil() as f32,
                             from: arrow.position,
                             attacker: Some(arrow.owner),
                             damage_type: DAMAGE_MOB_PROJECTILE,
@@ -3082,6 +3364,7 @@ mod tests {
     }"#;
     const ITEMS: &[u8] = br#"{
         "minecraft:porkchop": {}, "minecraft:rotten_flesh": {}, "minecraft:bone": {},
+        "minecraft:bow": {},
         "minecraft:arrow": {}, "minecraft:gunpowder": {}, "minecraft:string": {},
         "minecraft:beef": {}, "minecraft:leather": {}, "minecraft:feather": {},
         "minecraft:chicken": {}, "minecraft:mutton": {}, "minecraft:white_wool": {},
@@ -3140,6 +3423,14 @@ mod tests {
     }
 
     /// A mobs set with the spawn cycle and chunk population kept quiet.
+    /// Mobs that already know the player: these tests hide it behind blocks, and a mob only
+    /// starts hunting what it sees.
+    fn alert(mobs: &mut Mobs) {
+        for mob in &mut mobs.list {
+            mob.target = Some(1);
+        }
+    }
+
     fn quiet() -> Mobs {
         let mut mobs = Mobs::new(7);
         mobs.set_spawning(false);
@@ -3215,6 +3506,7 @@ mod tests {
         }
         let mut mobs = quiet();
         let (id, _) = mobs.spawn(MobKind::Zombie, [0.5, ground, 0.5], -90.0);
+        alert(&mut mobs);
         // A player beyond the wall draws the zombie east.
         let players = [player([12.5, ground, 0.5])];
         let mut out = MobOutput::default();
@@ -4117,6 +4409,7 @@ mod tests {
         }
         let mut mobs = quiet();
         let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        alert(&mut mobs);
         let players = [player([0.5, f64::from(ground), 8.5])];
         let mut out = MobOutput::default();
         let mut crossed = None;
@@ -4153,6 +4446,7 @@ mod tests {
         for _ in 0..10 {
             mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
         }
+        alert(&mut mobs);
         let players = [player([0.5, f64::from(ground), 8.5])];
         for tick in 0..700 {
             let mut out = MobOutput::default();
@@ -4191,6 +4485,7 @@ mod tests {
         }
         let mut mobs = quiet();
         let (zombie, _) = mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
+        alert(&mut mobs);
         let players = [player([0.5, f64::from(ground + 6), 4.5])];
         let mut top = None;
         for tick in 0..300 {
@@ -4395,5 +4690,142 @@ mod tests {
         assert!(is_night(22_999));
         assert!(!is_night(23_000));
         assert!(is_night(24_000 * 3 + 15_000));
+    }
+
+    fn trace_ticks(dir: &str, name: &str) -> Vec<serde_json::Value> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces")
+            .join(dir)
+            .join(name);
+        let trace: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        trace["ticks"].as_array().unwrap().clone()
+    }
+
+    /// (tick, value) of every data entry with `index` (a byte entry) the server sent.
+    fn real_bytes(ticks: &[serde_json::Value], index: u8) -> Vec<(i64, u8)> {
+        let mut out = Vec::new();
+        for tick in ticks {
+            for p in tick["packets"].as_array().into_iter().flatten() {
+                let wire = p["wire"].as_str().unwrap_or_default();
+                if p["type"] != "recv_set_entity_data" {
+                    continue;
+                }
+                let bytes: Vec<u8> = (0..wire.len() / 2)
+                    .map(|i| u8::from_str_radix(&wire[i * 2..i * 2 + 2], 16).unwrap())
+                    .collect();
+                // Entity id, then (index, serializer 0 = byte, value) until 0xff.
+                let mut at = 1;
+                while at + 2 < bytes.len() && bytes[at + 1] == 0 {
+                    if bytes[at] == index {
+                        out.push((tick["tick"].as_i64().unwrap(), bytes[at + 2]));
+                    }
+                    at += 3;
+                }
+            }
+        }
+        out
+    }
+
+    /// (tick, value) of every byte entry with `index` in `payloads` of the given tick.
+    fn sent_bytes(payloads: &[Vec<u8>], index: u8, tick: i64, out: &mut Vec<(i64, u8)>) {
+        for payload in payloads {
+            if mako_protocol::packet::packet_id(payload).ok() != Some(SetEntityData::ID) {
+                continue;
+            }
+            for entry in SetEntityData::decode(payload).unwrap().entries {
+                if entry.index == index
+                    && let EntityDataValue::Byte(value) = entry.value
+                {
+                    out.push((tick, value as u8));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_skeleton_holds_draws_and_circles_like_the_real_one() {
+        let real = trace_ticks("1.21.11-mobs-ai2", "01_skeleton_bow.json");
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Skeleton, [0.5, ground, 12.5], 180.0);
+        let players = [player([0.5, ground, 0.5])];
+        let (mut using, mut aggressive, mut arrows) = (Vec::new(), Vec::new(), Vec::new());
+        let mut equipment = None;
+        let mut track = Vec::new();
+        for tick in 1..=200 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            sent_bytes(&out.broadcast, LIVING_FLAGS_INDEX, tick, &mut using);
+            sent_bytes(&out.broadcast, MOB_FLAGS_INDEX, tick, &mut aggressive);
+            for payload in &out.broadcast {
+                match mako_protocol::packet::packet_id(payload) {
+                    Ok(SetEquipment::ID) => equipment = Some(payload.clone()),
+                    Ok(SpawnEntity::ID) => arrows.push(tick),
+                    _ => {}
+                }
+            }
+            let mob = mobs.get(id).unwrap();
+            track.push((tick, mob.position[0], mob.position[2]));
+        }
+        // The recorded packet after its entity id: main hand, one bow (item 894 there, the test
+        // registry's own id here), no components.
+        let payload = equipment.expect("the bow is shown");
+        let bow = u8::try_from(fx.items.index("minecraft:bow").unwrap()).unwrap();
+        assert!(bow < 0x80);
+        assert_eq!(payload[payload.len() - 5..], [0, 1, bow, 0, 0]);
+        let recorded = real
+            .iter()
+            .flat_map(|t| t["packets"].as_array().cloned().unwrap_or_default())
+            .find(|p| p["type"] == "recv_set_equipment")
+            .unwrap();
+        assert!(recorded["wire"].as_str().unwrap().ends_with("0001fe060000"));
+        let real_using: Vec<(i64, u8)> = real_bytes(&real, LIVING_FLAGS_INDEX)
+            .into_iter()
+            .filter(|(t, _)| *t <= 200)
+            .collect();
+        eprintln!("using: real {real_using:?}\n       ours {using:?}\narrows {arrows:?}");
+        assert_eq!(using.len(), real_using.len());
+        for (ours, theirs) in using.iter().zip(&real_using) {
+            assert_eq!(ours.1, theirs.1);
+            assert!((ours.0 - theirs.0).abs() <= 2, "{ours:?} {theirs:?}");
+        }
+        assert_eq!(aggressive.first().map(|a| a.1), Some(MOB_AGGRESSIVE as u8));
+        assert_eq!(aggressive.len(), 1);
+        assert_eq!(arrows.len(), 3);
+        assert!((arrows[0] - 21).abs() <= 2 && (arrows[1] - arrows[0]) == 60);
+        // It walks for a second, then circles at the recorded pace (0.097 blocks a tick).
+        let speed = best_speed(&track[29..60], 5);
+        assert!((speed / 0.097 - 1.0).abs() < 0.15, "{speed}");
+    }
+
+    #[test]
+    fn a_zombie_raises_its_arms_on_the_way_and_drops_them_at_the_first_hit() {
+        let real = real_bytes(
+            &trace_ticks("1.21.11-mobs-ai", "01_zombie_hunt.json"),
+            MOB_FLAGS_INDEX,
+        );
+        let raised = real.iter().find(|r| r.1 == 4).unwrap().0;
+        let dropped = real.iter().find(|r| r.1 == 0 && r.0 > raised).unwrap().0;
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.spawn(MobKind::Zombie, [0.5, ground, 12.5], 180.0);
+        let players = [player([0.5, ground, 0.5])];
+        let mut ours = Vec::new();
+        let mut first_hit = 0;
+        for tick in 1..=300 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &players, 18_000, &mut out);
+            sent_bytes(&out.broadcast, MOB_FLAGS_INDEX, tick, &mut ours);
+            if first_hit == 0 && !out.hits.is_empty() {
+                first_hit = tick;
+            }
+        }
+        eprintln!("arms: real up {raised} down {dropped}; ours {ours:?}, hit {first_hit}");
+        assert_eq!(ours.len(), 2, "{ours:?}");
+        assert!(ours[0].1 == 4 && (ours[0].0 - raised).abs() <= 5);
+        assert_eq!(ours[1], (first_hit, 0));
     }
 }

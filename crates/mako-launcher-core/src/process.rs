@@ -85,9 +85,15 @@ pub struct ClientProcess {
 
 const EXIT_NOTE: &str = "last-exit";
 
+pub(crate) fn write_exit_note(dir: &Path, how: &str) {
+    if std::fs::create_dir_all(dir).is_ok() {
+        let _ = std::fs::write(dir.join(EXIT_NOTE), format!("exit={how}\n"));
+    }
+}
+
 /// A short, plain description of how the client ended: the exit code (Windows crash codes such as 0xC0000005 in
 /// hex, the way they are looked up) or the signal that ended it.
-fn describe_exit(status: &std::process::ExitStatus) -> String {
+pub(crate) fn describe_exit(status: &std::process::ExitStatus) -> String {
     if let Some(code) = status.code() {
         return if cfg!(windows) && code < 0 {
             format!("0x{:08X}", code as u32)
@@ -177,10 +183,8 @@ impl ClientProcess {
     }
 
     fn note_exit(&self, how: &str) {
-        if let Some(dir) = &self.exit_note_dir
-            && std::fs::create_dir_all(dir).is_ok()
-        {
-            let _ = std::fs::write(dir.join(EXIT_NOTE), format!("exit={how}\n"));
+        if let Some(dir) = &self.exit_note_dir {
+            write_exit_note(dir, how);
         }
     }
 
@@ -264,6 +268,7 @@ impl ClientProcess {
                 (Err(error), _) => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    self.note_exit("stopped");
                     return Err(error);
                 }
                 (Ok(stdin), Some(link)) => match child.stdout.take() {
