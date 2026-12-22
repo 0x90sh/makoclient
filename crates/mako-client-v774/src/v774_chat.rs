@@ -828,6 +828,8 @@ pub struct ChatLook {
     /// Multiplies the text alpha (vanilla: opacity * 0.9 + 0.1).
     pub text_alpha: f32,
     pub background_alpha: f32,
+    /// The opacity of the box behind the action bar, when Background For Chat Only is off.
+    pub backdrop: Option<f32>,
     pub line_height: f32,
     pub width: f32,
     pub lines_open: usize,
@@ -847,6 +849,7 @@ impl Default for ChatLook {
             suggest: true,
             text_alpha: 1.0,
             background_alpha: 0.5,
+            backdrop: None,
             line_height: LINE,
             width: WRAP_WIDTH + 4.0,
             lines_open: MAX_VISIBLE_OPEN,
@@ -870,6 +873,8 @@ impl ChatLook {
             suggest: options.modern.on(Setting::AutoSuggestions),
             text_alpha: options.chat_opacity * 0.9 + 0.1,
             background_alpha: options.modern.get(Setting::TextBackgroundOpacity),
+            backdrop: (!options.modern.on(Setting::BackgroundForChatOnly))
+                .then(|| options.modern.get(Setting::TextBackgroundOpacity)),
             line_height,
             width: (options.chat_width * 280.0 + 40.0).floor(),
             lines_open: lines(options.chat_height_focused).min(MAX_LINES),
@@ -1796,6 +1801,8 @@ impl ChatOverlay {
             let total = spans_width(ui, &bar.spans);
             let mut pen = ((width - total) / 2.0).max(0.0);
             let y = height - ACTION_BAR_BOTTOM;
+            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
+            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
             for piece in &bar.spans {
                 pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
             }
@@ -2029,7 +2036,7 @@ impl ChatOverlay {
 }
 
 /// Text with the game font's drop shadow (a quarter of the colour, one pixel down and right).
-fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
+pub(crate) fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
     if ui.has_mc_font() {
         let shadow = (color & 0xfcfcfc) >> 2;
         ui.text(
@@ -2056,38 +2063,59 @@ fn contains(rect: [f32; 4], point: (f32, f32)) -> bool {
 /// every side (measured on the real client's item, offer, tab and map tooltips, runs
 /// 50515828661, 50489123115 and 50498370824).
 pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
+    draw_tooltip_around(ui, lines, cursor, (0.0, 0.0));
+}
+
+/// [`draw_tooltip`] with room for a drawing of size `part` under the first line
+/// (a bundle's contents). Returns where the drawing's top left corner goes.
+pub fn draw_tooltip_around(
+    ui: &mut Ui,
+    lines: &[Vec<FlatSpan>],
+    cursor: (f32, f32),
+    part: (f32, f32),
+) -> (f32, f32) {
     if lines.is_empty() {
-        return;
+        return (0.0, 0.0);
     }
     let widest = lines
         .iter()
         .map(|line| spans_width(ui, line))
-        .fold(0.0f32, f32::max);
-    let (x, y, w, h) = tooltip_rect(widest, lines.len(), cursor, ui.size());
+        .fold(part.0, f32::max);
+    let (x, y, w, h) = tooltip_rect(widest, lines.len(), part.1, cursor, ui.size());
     draw_tooltip_box(ui, x, y, w, h);
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;
-        let gap = if row > 0 { TOOLTIP_TITLE_GAP } else { 0.0 };
-        let line_y = y + TOOLTIP_PAD + row as f32 * TOOLTIP_PITCH + gap;
+        let below = if row > 0 {
+            TOOLTIP_TITLE_GAP + part.1
+        } else {
+            0.0
+        };
+        let line_y = y + TOOLTIP_PAD + row as f32 * TOOLTIP_PITCH + below;
         for piece in line {
             pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
         }
     }
+    (
+        x + TOOLTIP_PAD + ((widest - part.0) / 2.0).floor(),
+        y + TOOLTIP_PAD + TOOLTIP_PITCH + TOOLTIP_TITLE_GAP,
+    )
 }
 
 /// Where the box goes: left of the cursor when the text would leave the screen on the right,
-/// and no lower than 3 above the bottom edge.
+/// but not left of 4, and its text no lower than 3 above the bottom edge, even if the top then
+/// leaves the screen (short, tall and over-wide tooltips of run 51054841142).
 fn tooltip_rect(
     text_width: f32,
     lines: usize,
+    part_height: f32,
     cursor: (f32, f32),
     screen: (f32, f32),
 ) -> (f32, f32, f32, f32) {
     // One line takes its glyph height alone; more take the pitch each, the gap included.
-    let text_height = if lines == 1 {
+    let text_height = if lines == 1 && part_height == 0.0 {
         TOOLTIP_PITCH - TOOLTIP_TITLE_GAP
     } else {
-        lines as f32 * TOOLTIP_PITCH
+        lines as f32 * TOOLTIP_PITCH + part_height
     };
     // The real client's mouse position is a whole GUI pixel.
     let cursor = (cursor.0.floor(), cursor.1.floor());
@@ -3114,6 +3142,16 @@ mod tests {
         );
     }
 
+    #[test]
+    fn text_backgrounds_leave_the_chat_only_when_asked() {
+        use crate::v774_settings::Setting;
+        let mut options = GameOptions::default();
+        assert_eq!(ChatLook::from_options(&options).backdrop, None);
+        options.modern.set(Setting::BackgroundForChatOnly, 0.0);
+        options.modern.set(Setting::TextBackgroundOpacity, 0.9);
+        assert_eq!(ChatLook::from_options(&options).backdrop, Some(0.9));
+    }
+
     /// The colour of the first row background of a one line chat drawn with these options.
     fn first_background(options: &GameOptions) -> [f32; 4] {
         let mut overlay = ChatOverlay::new(lang());
@@ -3540,15 +3578,15 @@ mod tests {
         let cursor = (213.0, 120.0);
         // One line, as over an item: 16 high around text at the cursor plus (12, -12).
         assert_eq!(
-            tooltip_rect(52.0, 1, cursor, screen),
+            tooltip_rect(52.0, 1, 0.0, cursor, screen),
             (221.0, 104.0, 60.0, 16.0)
         );
         // Three and four lines: the enchanting offers' 38 and 48.
-        assert_eq!(tooltip_rect(52.0, 3, cursor, screen).3, 38.0);
-        assert_eq!(tooltip_rect(52.0, 4, cursor, screen).3, 48.0);
+        assert_eq!(tooltip_rect(52.0, 3, 0.0, cursor, screen).3, 38.0);
+        assert_eq!(tooltip_rect(52.0, 4, 0.0, cursor, screen).3, 48.0);
         // No room on the right: left of the cursor.
-        assert_eq!(tooltip_rect(100.0, 1, (400.0, 120.0), screen).0, 284.0);
+        assert_eq!(tooltip_rect(100.0, 1, 0.0, (400.0, 120.0), screen).0, 284.0);
         // Never below 3 from the bottom.
-        assert_eq!(tooltip_rect(52.0, 4, (100.0, 235.0), screen).1, 193.0);
+        assert_eq!(tooltip_rect(52.0, 4, 0.0, (100.0, 235.0), screen).1, 193.0);
     }
 }

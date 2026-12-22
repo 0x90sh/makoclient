@@ -189,6 +189,14 @@ impl Flow {
             .collect()
     }
 
+    /// How many packs are being downloaded or waiting for it.
+    pub fn downloading(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| entry.state == State::Downloading)
+            .count()
+    }
+
     /// The packs on the stack plus the ones a reload is about to bring in.
     pub fn pending_stack(&self) -> Vec<ResourcePack> {
         self.entries

@@ -68,6 +68,8 @@ pub struct HeldUse {
     pub consume_ticks: u32,
     /// The consumable is drunk, not eaten.
     pub drink: bool,
+    /// Using it looks through it (the spyglass).
+    pub spyglass: bool,
     /// The items whose use has its own first-person look.
     pub tool: Option<HeldTool>,
     /// Ticks a crossbow takes to load.
@@ -162,6 +164,7 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
         block_delay,
         consume_ticks,
         drink,
+        spyglass: short == "spyglass",
         tool: match short {
             "brush" => Some(HeldTool::Brush),
             "goat_horn" => Some(HeldTool::Horn),
