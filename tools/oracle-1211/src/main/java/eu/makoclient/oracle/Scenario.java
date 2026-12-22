@@ -560,6 +560,8 @@ final class Scenario {
 		boolean tab;
 		/** Holds the chat screen open during this step. */
 		boolean chat;
+		@SerializedName("screenshot_key")
+		boolean screenshotKey;
 	}
 
 	void validate(String file) {
