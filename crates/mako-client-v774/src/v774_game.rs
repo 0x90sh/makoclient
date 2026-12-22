@@ -151,6 +151,8 @@ const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
 pub enum NetMessage {
     Event(Box<PlayEvent>),
     Dimension(Dimension),
+    /// The dimension type's `has_skylight` flag, sent with `Ultrawarm`.
+    SkyLight(bool),
     /// The dimension type's `ultrawarm` flag, sent before the Join Game or Respawn it belongs to.
     Ultrawarm(bool),
     DimensionType(i32),
@@ -1609,7 +1611,9 @@ pub fn spawn_network(
                 };
                 if let Some(kind) = dimension_type {
                     let ultrawarm = play.configured().dimension_ultrawarm(kind);
+                    let sky_light = play.configured().dimension_has_sky_light(kind);
                     if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err()
+                        || tx.send(NetMessage::SkyLight(sky_light)).is_err()
                         || tx.send(NetMessage::DimensionType(kind)).is_err()
                     {
                         break "window closed".to_string();
@@ -2209,6 +2213,7 @@ impl Game {
                 }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
+                Ok(NetMessage::SkyLight(flag)) => self.world.set_has_sky_light(flag),
                 Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
