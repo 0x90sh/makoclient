@@ -46,7 +46,7 @@
   const art = (mod) => `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">${mod.icon}</svg>`;
   const rgba = (hex) => `#${hex}`;
 
-  const GAME_TEXT = (4.6 / 111.75) * 0.95;
+  const SMALLEST_TEXT = 0.86;
 
   window.MakoMenu = function (host) {
     const state = {
@@ -141,8 +141,9 @@
         fitted.set(target, target.clientWidth);
         target.style.fontSize = "";
         if (target.scrollWidth <= target.clientWidth) continue;
-        const size = (parseFloat(getComputedStyle(target).fontSize) * target.clientWidth) / (target.scrollWidth + 1);
-        if (size >= target.clientWidth * GAME_TEXT) target.style.fontSize = `${size}px`;
+        const base = parseFloat(getComputedStyle(target).fontSize);
+        const size = (base * target.clientWidth) / (target.scrollWidth + 1);
+        if (size >= base * SMALLEST_TEXT) target.style.fontSize = `${size}px`;
       }
     });
     const refit = () => {
