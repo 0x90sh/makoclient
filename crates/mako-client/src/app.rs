@@ -4529,6 +4529,8 @@ impl App {
             portal,
             sleep,
             freeze: None,
+            spyglass: None,
+            nausea: None,
         }
     }
 

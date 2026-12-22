@@ -1407,6 +1407,11 @@ const HEADER_GAP: f32 = 18.0;
 /// show the blurred world as it is. Measured on the real Controls frame.
 pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     ui.rect(0.0, top, w, bottom - top, rgba(0, LIST_SHADE), 0.0);
+    draw_separators(ui, w, top, bottom);
+}
+
+/// The header and footer lines of a page whose middle has no shade (the create world screen).
+pub fn draw_separators(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     ui.rect(0.0, top - 2.0, w, 1.0, rgba(0xffffff, SEPARATOR_LIGHT), 0.0);
     ui.rect(0.0, top - 1.0, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
     ui.rect(0.0, bottom, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
@@ -1612,7 +1617,8 @@ impl OptionsScreen {
 
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
         let max = self.max_scroll(size.1);
-        // A wheel notch moves a list half a row.
+        // A wheel notch moves a list half a row (measured on Key Binds, rows of 20, run
+        // 51050914126, and on the world list).
         self.scroll = (self.scroll - notches as f32 * self.row_height() / 2.0).clamp(0.0, max);
     }
 
@@ -2398,14 +2404,15 @@ pub fn draw_frame(ui: &mut Ui, rect: Rect, hover: bool, enabled: bool) {
     ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 0.0);
 }
 
-/// Where a label too wide for its button stands: it swings between its two ends, resting at each.
-/// The real client's takes 3 s for an overflow of 2 or 4 px, 7 s for 14 and 21.4 s for 43, and
-/// stands on whole pixels, cut and not rounded (runs 50948835076 and 50959312060).
+/// Where a label too wide for its button stands: it swings between its two ends, resting at each,
+/// and stands on whole pixels, cut and not rounded. Measured on the real client for labels that
+/// overflow by 6, 36 and 101 px (run 51050970892, 240 timed frames): one swing takes half the
+/// overflow in seconds, at least 3 s. The curve is three odd cosines fitted to those frames.
 fn label_offset(seconds: f32, overflow: f32) -> f32 {
     let period = (overflow * 0.5).max(3.0);
-    let swing =
-        (std::f32::consts::FRAC_PI_2 * (std::f32::consts::TAU * seconds / period).cos()).sin();
-    (overflow * (0.5 - 0.5 * swing)).floor()
+    let turn = std::f32::consts::TAU * seconds / period;
+    let along = 0.5 - 0.566 * turn.cos() + 0.069 * (3.0 * turn).cos() - 0.003 * (5.0 * turn).cos();
+    (overflow * along).clamp(0.0, overflow).floor()
 }
 
 pub fn draw_label(ui: &mut Ui, rect: Rect, label: &str, hover: bool, enabled: bool, color: u32) {

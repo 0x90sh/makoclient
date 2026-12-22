@@ -438,10 +438,14 @@ impl DroppedItems {
     /// display transform. Measured on the real client (run 50586022973, `worn_close-b`): a
     /// carved pumpkin on a husk's head is 86 px wide and high, ours 86 by 85, where the husk's
     /// 8-unit head is 66 px: 16 pixels times 0.625 is 10 units, good to about 1.2 % (1 px of 86).
+    ///
+    /// A spyglass in use is drawn the same way, `aside` blocks off the middle, at the eye
+    /// (`1.21.11-shots-overlays` `spyglass_views-front`).
     pub fn draw_worn(
         &mut self,
         name: &str,
         head: Mat4,
+        aside: f32,
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
@@ -450,7 +454,7 @@ impl DroppedItems {
             return;
         };
         let matrix = head
-            * Mat4::from_translation(Vec3::new(0.0, -0.25, 0.0))
+            * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * display_matrix(&sprite.model.head);

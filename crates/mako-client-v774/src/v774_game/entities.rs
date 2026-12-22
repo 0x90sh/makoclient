@@ -1234,6 +1234,8 @@ pub struct OwnView<'a> {
     pub left_handed: bool,
     /// The displayed skin parts of the options, as the client information packet sends them.
     pub skin_parts: u8,
+    /// The hand an item is in use in (`true`: the off hand).
+    pub using: Option<bool>,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1302,6 +1304,10 @@ impl Default for LightingState {
 
 /// The entity data index of a player's or mannequin's main arm (0 left, 1 right).
 const AVATAR_MAIN_HAND: u8 = 15;
+/// Bit 1: an item is in use; bit 2: in the off hand.
+const LIVING_FLAGS: u8 = 8;
+/// How far an eye is from the middle of the head: two of its pixels.
+const EYE_ASIDE: f32 = 2.0 / 16.0;
 
 /// The part matrices of the last model drawn, to hang held items on its arms.
 struct PartMats([Mat4; MAX_PARTS]);
@@ -1432,6 +1438,10 @@ impl EntitiesV774Client {
             META_PLAYER_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
+        let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1));
+        entity
+            .metadata
+            .insert(LIVING_FLAGS, EntityDataValue::Byte(using as i8));
         entity.metadata.insert(
             AVATAR_MAIN_HAND,
             EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
@@ -1749,7 +1759,7 @@ impl EntitiesV774Client {
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item) {
-                self.dropped.draw_worn(item, matrix, brightness, mesh);
+                self.dropped.draw_worn(item, matrix, 0.0, brightness, mesh);
             }
             return;
         };
@@ -1834,7 +1844,7 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
+    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
         let x = pos.x.floor() as i32;
         let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
@@ -2564,6 +2574,17 @@ impl EntitiesV774Client {
                 Some(EntityDataValue::HumanoidArm(0))
             );
         let [main_item, off_item] = hands.map(|item| item.is_some());
+        // The arms that hold a spyglass to the eye, in model order: right, left.
+        let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
+            Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {
+                let offhand = flags & 2 != 0;
+                let held =
+                    hands[usize::from(offhand)].is_some_and(|name| name.ends_with("spyglass"));
+                let left = offhand != left_main;
+                [held && !left, held && left]
+            }
+            _ => [false; 2],
+        };
         // Bit 2 of a mob's flags: it is attacking. A player's byte 15 means something else.
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
@@ -2571,6 +2592,7 @@ impl EntitiesV774Client {
             && !crossbow_piglin
             && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
         let mob_pose = MobPose {
+            spyglass,
             aggressive,
             bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
             // The arms in model order: right, left.
@@ -2855,6 +2877,16 @@ impl EntitiesV774Client {
             (hands[0], MAIN_HAND, left_main),
             (hands[1], OFF_HAND, !left_main),
         ] {
+            // A spyglass in use leaves the fist and sits at the eye on that side.
+            if spyglass[usize::from(left)]
+                && let (Some(item), Some(head)) = (item, model.part_index("head"))
+            {
+                let aside = if left { EYE_ASIDE } else { -EYE_ASIDE };
+                let matrix = self.part_mats.0[head];
+                self.dropped
+                    .draw_worn(item, matrix, aside, brightness, mesh);
+                continue;
+            }
             let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
                 let matrix = self.part_mats.0[part];
@@ -2976,6 +3008,7 @@ mod tests {
             burning: false,
             invisible: false,
             left_handed: false,
+            using: None,
             skin_parts: 0x7e,
             equipment: [&empty; 6],
         }));
