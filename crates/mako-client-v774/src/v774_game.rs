@@ -853,6 +853,7 @@ pub struct Game {
     /// The smoothed darkness at the eyes that scales the vignette, 1 in the dark.
     vignette: f32,
     screenshot_pending: bool,
+    hotbar_wheel: crate::v774_controls::HotbarWheel,
     mode_before_spectator: i8,
     day: DayClock,
     flat_world: bool,
@@ -1162,6 +1163,7 @@ impl Game {
             hud_hidden: false,
             vignette: 1.0,
             screenshot_pending: false,
+            hotbar_wheel: Default::default(),
             mode_before_spectator: GAME_MODE_CREATIVE,
             day: DayClock::default(),
             flat_world: false,
@@ -8462,7 +8464,6 @@ impl ApplicationHandler for Game {
                     crate::smooth_scroll::wheel_lines(delta),
                     self.options.modern.get(Setting::ScrollSensitivity),
                     self.options.modern.on(Setting::DiscreteScroll),
-                    self.playing(),
                 );
                 let notches = crate::wheel::wheel_notches(MouseScrollDelta::LineDelta(0.0, amount));
                 if self.chat.is_open() {
@@ -8498,6 +8499,11 @@ impl ApplicationHandler for Game {
                         .zoom
                         .scroll(crate::smooth_scroll::wheel_lines(delta))
                 {
+                    let notches = self.hotbar_wheel.turn(
+                        crate::smooth_scroll::wheel_lines(delta),
+                        self.options.modern.get(Setting::ScrollSensitivity),
+                        self.options.modern.on(Setting::DiscreteScroll),
+                    );
                     self.scroll_hotbar(notches);
                 }
             }
