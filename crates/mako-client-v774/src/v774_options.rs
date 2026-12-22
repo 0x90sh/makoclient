@@ -1407,6 +1407,11 @@ const HEADER_GAP: f32 = 18.0;
 /// show the blurred world as it is. Measured on the real Controls frame.
 pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     ui.rect(0.0, top, w, bottom - top, rgba(0, LIST_SHADE), 0.0);
+    draw_separators(ui, w, top, bottom);
+}
+
+/// The header and footer lines of a page whose middle has no shade (the create world screen).
+pub fn draw_separators(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     ui.rect(0.0, top - 2.0, w, 1.0, rgba(0xffffff, SEPARATOR_LIGHT), 0.0);
     ui.rect(0.0, top - 1.0, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
     ui.rect(0.0, bottom, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);

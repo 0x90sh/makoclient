@@ -5605,7 +5605,21 @@ impl Game {
                 );
                 crate::v774_options::set_button_sprites(button_sprites);
                 crate::v774_options::begin_buttons();
-                worlds.draw(ui, cursor, self.chat.lang(), &self.assets.containers);
+                // At the title the panorama turns behind the screen; over a world it is blurred.
+                let in_world = self.local.is_positioned();
+                let panorama =
+                    (!in_world && self.assets.panorama.is_some()).then(|| worlds.seconds());
+                worlds.draw(
+                    ui,
+                    cursor,
+                    self.chat.lang(),
+                    &self.assets.containers,
+                    in_world || panorama.is_some(),
+                );
+                gfx.renderer.set_plain_panorama(panorama);
+                gfx.renderer.set_background_blur(in_world);
+                gfx.renderer
+                    .set_background_look(mako_render::BlurLook::MENU);
                 if self.screenshot_pending {
                     gfx.renderer.request_screenshot();
                 }
