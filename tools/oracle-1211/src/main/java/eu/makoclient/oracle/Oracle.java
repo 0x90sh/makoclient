@@ -84,6 +84,7 @@ import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerButtonClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundSelectBundleItemPacket;
 import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -2278,6 +2279,9 @@ public final class Oracle {
 			if (scenario.wire) {
 				p.put("wire", packetWire(packet));
 			}
+		} else if (packet instanceof ServerboundSelectBundleItemPacket) {
+			p.put("type", "select_bundle_item");
+			p.put("wire", packetWire(packet));
 		} else if (packet instanceof ServerboundSelectTradePacket) {
 			p.put("type", "select_trade");
 			p.put("wire", packetWire(packet));
