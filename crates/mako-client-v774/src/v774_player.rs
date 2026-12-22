@@ -3237,6 +3237,38 @@ impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
     }
 }
 
+/// Shelves and the chiseled bookshelf react on their front face only, a bell on its sides.
+fn front_only(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+) -> bool {
+    registry
+        .short_name(state)
+        .is_some_and(|name| name.ends_with("_shelf") || name == "chiseled_bookshelf")
+}
+
+fn faces_front(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+    face: Dir,
+) -> bool {
+    if registry.short_name(state) == Some("bell") {
+        return !matches!(face, Dir::Up | Dir::Down);
+    }
+    if !front_only(registry, state) {
+        return true;
+    }
+    let face = match face {
+        Dir::North => "north",
+        Dir::South => "south",
+        Dir::West => "west",
+        Dir::East => "east",
+        Dir::Up => "up",
+        Dir::Down => "down",
+    };
+    registry.property(state, "facing") == Some(face)
+}
+
 #[cfg(test)]
 mod tests {
     use mako_physics_v774::dig::DESTROY_DELAY_TICKS;
@@ -4885,36 +4917,4 @@ mod tests {
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
     }
-}
-
-/// Shelves and the chiseled bookshelf react on their front face only, a bell on its sides.
-fn front_only(
-    registry: &mako_world_v774::BlockRegistry,
-    state: mako_world_v774::BlockState,
-) -> bool {
-    registry
-        .short_name(state)
-        .is_some_and(|name| name.ends_with("_shelf") || name == "chiseled_bookshelf")
-}
-
-fn faces_front(
-    registry: &mako_world_v774::BlockRegistry,
-    state: mako_world_v774::BlockState,
-    face: Dir,
-) -> bool {
-    if registry.short_name(state) == Some("bell") {
-        return !matches!(face, Dir::Up | Dir::Down);
-    }
-    if !front_only(registry, state) {
-        return true;
-    }
-    let face = match face {
-        Dir::North => "north",
-        Dir::South => "south",
-        Dir::West => "west",
-        Dir::East => "east",
-        Dir::Up => "up",
-        Dir::Down => "down",
-    };
-    registry.property(state, "facing") == Some(face)
 }
