@@ -8,13 +8,14 @@ use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hand::{display_matrix, held_quads};
-use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_render::v774::{EntityMeshV774, MobQuad, held_trident_quads};
 use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
 use super::projectiles::thrown_item;
 use super::{glint_slot, held_item_slot};
+use crate::v774_hand::hand_model;
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
 /// The entity metadata index of an item entity's stack.
@@ -210,6 +211,11 @@ impl DroppedItems {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
+                    let name = if hand == super::worn_head::HEAD {
+                        name
+                    } else {
+                        hand_model(name)
+                    };
                     self.ensure(name, bake);
                 }
             }
@@ -240,6 +246,7 @@ impl DroppedItems {
                         && let Some(name) = world.item_name(stack.item_id)
                     {
                         self.ensure(name, bake);
+                        self.ensure(hand_model(name), bake);
                     }
                 }
                 Some(display::Kind::Block) => {
@@ -362,13 +369,7 @@ impl DroppedItems {
         };
         let matrix = held_matrix(sprite, arm, left);
         self.quads.clear();
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            &mut self.quads,
-        );
+        push_quads(sprite, matrix, &mut self.quads);
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         if glint {
             self.draw_glint(mesh);
@@ -478,13 +479,7 @@ impl DroppedItems {
         else {
             return;
         };
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            &mut self.quads,
-        );
+        push_quads(sprite, matrix, &mut self.quads);
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
     }
 
@@ -522,6 +517,21 @@ impl DroppedItems {
             );
         }
         mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+    }
+}
+
+/// An item's quads under `matrix`: its baked ones, or the trident's own model.
+fn push_quads(sprite: &HeldSprite, matrix: Mat4, out: &mut Vec<MobQuad>) {
+    if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
+        held_trident_quads(matrix, Mat3::IDENTITY, HELD_ATLAS as f32, out);
+    } else {
+        held_quads(
+            matrix,
+            &sprite.model,
+            HELD_ATLAS as f32,
+            Mat3::IDENTITY,
+            out,
+        );
     }
 }
 

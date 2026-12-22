@@ -4629,7 +4629,13 @@ impl Game {
                 let sky = self.world.sky_light(x, y, z).unwrap_or(15);
                 sky.max(self.world.block_light(x, y, z).unwrap_or(0))
             };
-            self.vignette = vignette_next(self.vignette, eye_light, dt);
+            // The picture harness shoots seconds after joining, when the vignette of the join would
+            // still darken the corners; the real client's frames are taken long after it has faded.
+            #[cfg(feature = "dev")]
+            let faded = if self.shots.is_some() { 60.0 } else { dt };
+            #[cfg(not(feature = "dev"))]
+            let faded = dt;
+            self.vignette = vignette_next(self.vignette, eye_light, faded);
             gfx.renderer.set_screen_overlay(OverlayView {
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
@@ -4852,6 +4858,19 @@ impl Game {
                     dir.version(VERSION_ID).ok()?.read(path).ok()
                 },
             );
+            // Opened once, and only when a trim has to be baked.
+            let mut trim_jar = None;
+            self.entities.prepare_trims(
+                &self.world,
+                [eye.x, eye.y, eye.z],
+                f64::from(self.render_distance) * 16.0 + 16.0,
+                &mut |path| {
+                    if trim_jar.is_none() {
+                        trim_jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
+                    }
+                    trim_jar.as_mut()?.read(path).ok()
+                },
+            );
             self.entities.prepare_passive(
                 &self.world,
                 [eye.x, eye.y, eye.z],
@@ -4961,6 +4980,13 @@ impl Game {
                 );
             }
             for (slot, image) in self.entities.drain_item_uploads() {
+                gfx.renderer.write_entity_v774_texture(
+                    slot,
+                    [image.width, image.height],
+                    &image.rgba,
+                );
+            }
+            for (slot, image) in self.entities.drain_trim_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],
@@ -5600,8 +5626,14 @@ impl Game {
                 if !moved(mako_mods::SCOREBOARD) {
                     hud.sidebar.draw(ui, self.ui_style.board, board_place);
                 }
-                if let Some(snapshot) = &debug_snapshot {
-                    self.debug.draw(ui, snapshot);
+            }
+            // Titles and the closed chat lie under every screen; a sleeper's chat lies over
+            // the darkness, so it is drawn further down.
+            let chat_over = self.chat.is_open() || self.local.sleeping();
+            if !self.hud_hidden {
+                self.titles.draw(ui);
+                if !chat_over {
+                    self.chat.draw(ui, now, (0.0, 0.0));
                 }
             }
             if let Some(creative) = &self.creative {
@@ -5634,7 +5666,16 @@ impl Game {
             } else {
                 self.captions.clear();
             }
-            crate::v774_captions::set_under_window(if windowed { subtitles.take() } else { None });
+            // Under every screen with the titles, or held back for a window to draw.
+            let under_window = if windowed {
+                subtitles
+            } else {
+                if let Some(subtitles) = subtitles {
+                    subtitles.draw(ui);
+                }
+                None
+            };
+            crate::v774_captions::set_under_window(under_window);
             if self.inventory_open {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
                 match &self.creative {
@@ -5869,13 +5910,7 @@ impl Game {
                 self.cursor.0 / scale.max(1.0),
                 self.cursor.1 / scale.max(1.0),
             );
-            if !self.hud_hidden {
-                self.titles.draw(ui);
-            }
-            if let Some(subtitles) = subtitles {
-                subtitles.draw(ui);
-            }
-            if !self.hud_hidden || self.chat.is_open() {
+            if chat_over && (!self.hud_hidden || self.chat.is_open()) {
                 self.chat.draw(ui, now, chat_cursor);
                 if let Some(events) = self.chat.hovered_item()
                     && let Some(hover) = &events.hover
@@ -5950,6 +5985,12 @@ impl Game {
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
+            }
+            // The debug screen's text lies over the screens (real recording).
+            if !self.hud_hidden
+                && let Some(snapshot) = &debug_snapshot
+            {
+                self.debug.draw(ui, snapshot);
             }
             let panorama = self
                 .loading
