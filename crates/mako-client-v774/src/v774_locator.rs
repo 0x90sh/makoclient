@@ -94,7 +94,7 @@ impl LocatorSprites {
         sheet.missing = sheet
             .cell(&mut cells, missing_picture())
             .unwrap_or_default();
-        let mut read = |jar: &mut VersionJar, path: &str| {
+        let read = |jar: &mut VersionJar, path: &str| {
             jar.read(path).and_then(|bytes| decode_png(&bytes)).ok()
         };
         if let Some(image) = read(

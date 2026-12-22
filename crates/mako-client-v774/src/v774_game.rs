@@ -37,7 +37,7 @@ use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, Weather
 use mako_world::SectionPos;
 use mako_world_v774::{
     BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
-    RegistryLookups, World,
+    Motions, RegistryLookups, World,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -87,7 +87,7 @@ use crate::v774_item_use;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready};
-use crate::v774_locator::{LocatorSprites, LocatorView};
+use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
@@ -230,6 +230,31 @@ pub enum NetMessage {
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
     Closed(String),
+}
+
+/// Waypoints of loaded entities move with them.
+fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
+    locator.unfollow();
+    if !locator.is_tracking() {
+        return;
+    }
+    for entity in world.entities.iter() {
+        if !locator.may_follow(entity.uuid) {
+            continue;
+        }
+        let Some(name) = world.registries.entity_type_name(entity.kind) else {
+            continue;
+        };
+        let eye_height = match name {
+            "minecraft:player" => f64::from(remote_dimensions(entity, 1.0).eye_height),
+            "minecraft:armor_stand" => entity_height(name, entity) * 0.9,
+            _ => entity_height(name, entity) * 0.85,
+        };
+        let feet = motions
+            .sample(entity.id)
+            .map_or(entity.position, |pose| pose.position);
+        locator.follow(entity.uuid, feet, eye_height);
+    }
 }
 
 pub struct Assets {
@@ -2473,33 +2498,6 @@ impl Game {
             )
         {
             self.hud.locator.experience_screen_closed();
-        }
-    }
-
-    /// Waypoints of loaded entities move with them.
-    fn follow_waypoints(&mut self) {
-        self.hud.locator.unfollow();
-        if !self.hud.locator.is_tracking() {
-            return;
-        }
-        for entity in self.world.entities.iter() {
-            if !self.hud.locator.may_follow(entity.uuid) {
-                continue;
-            }
-            let Some(name) = self.world.registries.entity_type_name(entity.kind) else {
-                continue;
-            };
-            let eye_height = match name {
-                "minecraft:player" => f64::from(remote_dimensions(entity, 1.0).eye_height),
-                "minecraft:armor_stand" => entity_height(name, entity) * 0.9,
-                _ => entity_height(name, entity) * 0.85,
-            };
-            let feet = self
-                .entities
-                .motions
-                .sample(entity.id)
-                .map_or(entity.position, |pose| pose.position);
-            self.hud.locator.follow(entity.uuid, feet, eye_height);
         }
     }
 
@@ -5093,7 +5091,7 @@ impl Game {
                     .local
                     .crosshair_shown(&self.world, &self.assets.registry, &collider);
             input.mount_health = self.local.mount_health(&self.world);
-            self.follow_waypoints();
+            follow_waypoints(&mut self.hud.locator, &self.world, &self.entities.motions);
             let eye = self.view_cam.eye();
             input.view = LocatorView {
                 eye: eye.to_array(),
