@@ -3261,6 +3261,7 @@ public final class Oracle {
 		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("eye-heights.json", scenario.dumpEyes ? Capture.eyeHeights() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
