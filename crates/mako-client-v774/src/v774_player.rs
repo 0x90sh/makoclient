@@ -4,16 +4,18 @@ use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use glam::DVec3;
+use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockHit, BlockKind, Boat, CollisionWorld, EntityHit, EntityUse, EntityUseState, Input,
-    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND, MountKind,
-    MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher, SpinTarget,
-    UseAction, UseContext, UseKey, WithEntityBoxes, WorldCollider, attack_knocks_back,
-    classify_block, entity_hit_point, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, slab_merge_target,
-    snow_layer_target_override, turn_with_boat, vehicle, view_vector, wire_state,
+    Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
+    Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pusher,
+    SpinTarget, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes, WorldCollider,
+    attack_knocks_back, classify_block, click, entity_hit_point, held_item_key, movement_flags,
+    passenger_attachment, pick_entity, placement_supported, raycast_pick_block_in, rider_keys,
+    slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle, view_vector,
+    wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -172,6 +174,8 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network id of `minecraft:max_health`.
+    max_health_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
     /// mounts the player steers move with.
     mount_attributes: [Option<i32>; 4],
@@ -283,6 +287,10 @@ impl DigData {
             let id = i32::try_from(id).ok()?;
             (attributes.name(id)? == "minecraft:scale").then_some(id)
         });
+        let max_health_attribute = (0..attributes.len()).find_map(|id| {
+            let id = i32::try_from(id).ok()?;
+            (attributes.name(id)? == "minecraft:max_health").then_some(id)
+        });
         let find = |wanted: &str| {
             (0..attributes.len()).find_map(|id| {
                 let id = i32::try_from(id).ok()?;
@@ -302,6 +310,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            max_health_attribute,
             mount_attributes,
             effects,
             gliders,
@@ -423,21 +432,6 @@ fn without_minecraft_prefix(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-/// Whether using `item` directly on `block` consumes the click before placement or the
-/// other hand. `strip_log_offhand_stone` pins an axe on a log: Use Item On then Swing,
-/// with no Use Item or offhand placement. minecraft.wiki/w/Axe documents the same
-/// stripping family for logs, wood, stems and hyphae; already-stripped blocks have no action.
-fn item_use_on_acts(item_name: &str, block_name: &str) -> bool {
-    let item = without_minecraft_prefix(item_name);
-    let block = without_minecraft_prefix(block_name);
-    item.ends_with("_axe")
-        && !block.starts_with("stripped_")
-        && (block.ends_with("_log")
-            || block.ends_with("_wood")
-            || block.ends_with("_stem")
-            || block.ends_with("_hyphae"))
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HitUseResult {
     /// The block click did not finish this hand; its item use or the next hand follows.
@@ -448,6 +442,8 @@ enum HitUseResult {
     SwingNextTick,
     /// This hand consumed the click without a swing (failed placement or a powered button).
     Fail,
+    /// This hand consumed the click without a swing; food or a brush starts its use.
+    Consume,
 }
 
 /// Respawn data-kept mask bits (protocol wiki, Respawn).
@@ -456,6 +452,8 @@ const KEEP_METADATA: u8 = 0x02;
 
 pub struct LocalPlayer {
     entity_id: i32,
+    /// The player's own uuid, which tamed animals name as their owner.
+    uuid: u128,
     player: Player,
     previous: [f64; 3],
     positioned: bool,
@@ -1040,6 +1038,7 @@ impl LocalPlayer {
     pub fn new() -> Self {
         Self {
             entity_id: -1,
+            uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
@@ -2062,6 +2061,10 @@ impl LocalPlayer {
         self.dig_data.scale_attribute
     }
 
+    pub fn set_uuid(&mut self, uuid: u128) {
+        self.uuid = uuid;
+    }
+
     pub fn release_attack(&mut self, out: &mut Vec<Outgoing>) {
         if self.dead {
             return;
@@ -2105,49 +2108,59 @@ impl LocalPlayer {
         };
         let [x, y, z] = hit.pos;
         let block_state = view.world.block(x, y, z);
-        let block_name = block_state.and_then(|block| view.registry.block_name(block));
-        if !bypass_actions && block_name.is_some_and(v774_item_use::block_has_action) {
-            // `button_floor_ceiling` consumes a click on an already-powered button
-            // silently: it sends Use Item On but neither swings nor tries the offhand.
-            if block_name.is_some_and(|name| name.ends_with("_button"))
-                && block_state
-                    .is_some_and(|state| view.registry.property(state, "powered") == Some("true"))
-            {
-                return HitUseResult::Fail;
-            }
-            // Beds are the observed exception: `bed_empty` and `action_shapes` send the
-            // swing one tick after Use Item On instead of in the same tick.
-            return if block_name.is_some_and(|name| name.ends_with("_bed")) {
-                HitUseResult::SwingNextTick
-            } else {
-                HitUseResult::Swing
-            };
-        }
-        if slot.is_empty() {
-            return HitUseResult::Pass;
-        }
-        let Some(item_name) = self
-            .dig_data
-            .item_name(slot.item_id, &view.world.registries)
-        else {
+        let Some(state) = block_state else {
             return HitUseResult::Pass;
         };
-        if block_name.is_some_and(|block| item_use_on_acts(item_name, block)) {
-            return HitUseResult::Swing;
-        }
-        if !self
-            .dig_data
-            .is_block_item(slot.item_id, &view.world.registries)
+        let item_name = if slot.is_empty() {
+            None
+        } else {
+            let Some(name) = self
+                .dig_data
+                .item_name(slot.item_id, &view.world.registries)
+            else {
+                return HitUseResult::Pass;
+            };
+            Some(name)
+        };
+        // A block that takes a stick reacts to whatever is held; sneaking skips that, and the
+        // item then does what it would do on plain stone.
+        let reacts = click(view.registry, state, Some("stick")).is_some()
+            && faces_front(view.registry, state, hit.face);
+        let clicked = if bypass_actions && reacts {
+            view.registry
+                .default_state("minecraft:stone")
+                .and_then(|stone| click(view.registry, stone, item_name))
+        } else if reacts || !front_only(view.registry, state) {
+            click(view.registry, state, item_name)
+        } else {
+            None
+        };
+        let takes = match clicked {
+            Some(Click::Swing) => Some(HitUseResult::Swing),
+            Some(Click::ServerSwing) => Some(HitUseResult::SwingNextTick),
+            Some(Click::Consume) => Some(HitUseResult::Consume),
+            None => None,
+        };
+        let block_item = !slot.is_empty()
+            && self
+                .dig_data
+                .is_block_item(slot.item_id, &view.world.registries);
+        // Food that is also a block (carrots) is eaten only where it cannot be planted.
+        if let Some(takes) = takes
+            && !(block_item && !reacts && takes == HitUseResult::Consume)
         {
-            return HitUseResult::Pass;
+            return takes;
         }
+        let Some(item_name) = item_name.filter(|_| block_item) else {
+            return HitUseResult::Pass;
+        };
         let Some(placed) = view.registry.default_state(placed_block_name(item_name)) else {
             return HitUseResult::Pass;
         };
         if self.placement_succeeds(&view, hit, placed) {
             HitUseResult::Swing
         } else {
-            HitUseResult::Fail
+            takes.unwrap_or(HitUseResult::Fail)
         }
     }
 
@@ -2377,6 +2390,12 @@ impl LocalPlayer {
                         return;
                     }
                     HitUseResult::Fail => return,
+                    HitUseResult::Consume => {
+                        if held.action.starts(context) && !self.cooling_down(stack, world) {
+                            self.start_use(offhand);
+                        }
+                        return;
+                    }
                 }
             }
             if stack.is_empty() {
@@ -2480,12 +2499,23 @@ impl LocalPlayer {
             has_ammo: self.has_arrows(world),
             wet: self.is_wet(),
         };
+        let viewer = Viewer {
+            entity_id: self.entity_id,
+            uuid: self.uuid,
+            sneaking: self.player.crouching,
+            creative: self.player.abilities.instabuild,
+        };
         let target_state = world.dig_world().and_then(|view| {
             let entity = view.world.entities.get(target)?;
             let name = view.world.registries.entity_type_name(entity.kind)?;
+            let max_health = self
+                .dig_data
+                .max_health_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map(|attribute| attribute.value() as f32);
             Some((
                 name,
-                EntityUseState::from_entity(name, entity, self.player.crouching, false),
+                EntityUseState::from_entity(name, entity, max_health, viewer),
             ))
         });
         for (hand, offhand) in [(MAIN_HAND, false), (OFF_HAND, true)] {
@@ -2502,26 +2532,17 @@ impl LocalPlayer {
                 )
             };
             let held_slot = if offhand { &self.offhand } else { &self.held };
-            let held_slot_item = if stack_empty {
-                None
-            } else {
-                world
-                    .dig_world()
-                    .and_then(|view| view.world.registries.item_name(held_slot.item_id))
-                    .and_then(mako_physics_v774::entity_use_item)
-            };
+            let held_name = (!stack_empty)
+                .then(|| {
+                    world
+                        .dig_world()
+                        .and_then(|view| view.world.registries.item_name(held_slot.item_id))
+                })
+                .flatten();
+            let item = held_item_key(held_name, held_slot, offhand);
             let kind = target_state
                 .as_ref()
-                .map(|(name, state)| {
-                    EntityUse::of_state(
-                        name,
-                        EntityUseState {
-                            held_item: !stack_empty,
-                            item: held_slot_item,
-                            ..*state
-                        },
-                    )
-                })
+                .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
             let (packets, consumed) =
                 self.interactor
@@ -3241,6 +3262,38 @@ impl mako_integrated_server::v774::PlacementWorld for EmptyPlacementWorld {
     fn block(&mut self, _x: i32, _y: i32, _z: i32) -> Option<mako_world_v774::BlockState> {
         Some(mako_world_v774::AIR)
     }
+}
+
+/// Shelves and the chiseled bookshelf react on their front face only, a bell on its sides.
+fn front_only(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+) -> bool {
+    registry
+        .short_name(state)
+        .is_some_and(|name| name.ends_with("_shelf") || name == "chiseled_bookshelf")
+}
+
+fn faces_front(
+    registry: &mako_world_v774::BlockRegistry,
+    state: mako_world_v774::BlockState,
+    face: Dir,
+) -> bool {
+    if registry.short_name(state) == Some("bell") {
+        return !matches!(face, Dir::Up | Dir::Down);
+    }
+    if !front_only(registry, state) {
+        return true;
+    }
+    let face = match face {
+        Dir::North => "north",
+        Dir::South => "south",
+        Dir::West => "west",
+        Dir::East => "east",
+        Dir::Up => "up",
+        Dir::Down => "down",
+    };
+    registry.property(state, "facing") == Some(face)
 }
 
 #[cfg(test)]

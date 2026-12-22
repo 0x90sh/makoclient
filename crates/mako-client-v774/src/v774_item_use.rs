@@ -233,61 +233,6 @@ pub fn is_arrow(name: &str) -> bool {
     )
 }
 
-/// Blocks whose right click does something on the client before the held
-/// item gets a turn (open a screen, toggle, eat cake). Vanilla then sends no
-/// Use Item packet after Use Item On.
-pub fn block_has_action(name: &str) -> bool {
-    let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    if short.starts_with("iron_") && (short.ends_with("_door") || short.ends_with("_trapdoor")) {
-        return false;
-    }
-    const SUFFIXES: [&str; 8] = [
-        "_door",
-        "_trapdoor",
-        "_fence_gate",
-        "_button",
-        "_bed",
-        "_shulker_box",
-        "anvil",
-        "_sign",
-    ];
-    SUFFIXES.iter().any(|suffix| short.ends_with(suffix))
-        || short == "shulker_box"
-        || matches!(
-            short,
-            "chest"
-                | "trapped_chest"
-                | "ender_chest"
-                | "barrel"
-                | "crafting_table"
-                | "furnace"
-                | "blast_furnace"
-                | "smoker"
-                | "enchanting_table"
-                | "brewing_stand"
-                | "hopper"
-                | "dispenser"
-                | "dropper"
-                | "crafter"
-                | "beacon"
-                | "loom"
-                | "stonecutter"
-                | "grindstone"
-                | "cartography_table"
-                | "smithing_table"
-                | "lectern"
-                | "lever"
-                | "note_block"
-                | "repeater"
-                | "comparator"
-                | "daylight_detector"
-                | "bell"
-                | "jukebox"
-                | "cake"
-                | "respawn_anchor"
-        )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -373,14 +318,5 @@ mod tests {
             patched(crossbow, &slot).action,
             UseAction::Crossbow { charged: true }
         );
-    }
-
-    #[test]
-    fn plain_blocks_let_the_item_be_used() {
-        assert!(block_has_action("minecraft:chest"));
-        assert!(block_has_action("minecraft:oak_door"));
-        assert!(!block_has_action("minecraft:iron_door"));
-        assert!(!block_has_action("minecraft:stone"));
-        assert!(!block_has_action("minecraft:grass_block"));
     }
 }

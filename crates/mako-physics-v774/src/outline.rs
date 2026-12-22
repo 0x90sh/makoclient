@@ -13,11 +13,11 @@ use crate::raycast::Direction;
 /// One shape of the table: its boxes as `[min x, min y, min z, max x, max y, max z]` in the cell.
 pub type Outline = u16;
 
-struct Block {
-    /// The properties the shape depends on, each with its values in table order.
+pub(crate) struct Block {
+    /// The properties the value depends on, each with its values in table order.
     properties: Vec<(&'static str, Vec<&'static str>)>,
-    /// One shape per combination of values, the last property turning fastest.
-    shapes: Vec<u32>,
+    /// One value per combination of values, the last property turning fastest.
+    values: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -41,21 +41,37 @@ fn parse(text: &'static str) -> Table {
             table.shapes.push(shape);
             continue;
         }
-        let mut fields = line.split('|');
-        let (Some(name), Some(properties), Some(shapes)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        let properties = properties
-            .split(';')
-            .filter_map(|p| p.split_once(':'))
-            .map(|(key, values)| (key, values.split(',').collect()))
-            .collect();
-        let shapes = shapes.split(' ').filter_map(|s| s.parse().ok()).collect();
-        table.blocks.insert(name, Block { properties, shapes });
+        if let Some((name, block)) = parse_block(line) {
+            table.blocks.insert(name, block);
+        }
     }
     table
+}
+
+/// A table line `name|property:value,value;...|one number per combination`.
+pub(crate) fn parse_block(line: &'static str) -> Option<(&'static str, Block)> {
+    let mut fields = line.split('|');
+    let (name, properties, values) = (fields.next()?, fields.next()?, fields.next()?);
+    let properties = properties
+        .split(';')
+        .filter_map(|p| p.split_once(':'))
+        .map(|(key, values)| (key, values.split(',').collect()))
+        .collect();
+    let values = values.split(' ').filter_map(|s| s.parse().ok()).collect();
+    Some((name, Block { properties, values }))
+}
+
+impl Block {
+    /// The number of the state whose properties `property` answers.
+    pub(crate) fn value<'a>(&self, property: impl Fn(&str) -> Option<&'a str>) -> Option<u32> {
+        let mut index = 0;
+        for (key, values) in &self.properties {
+            let value = property(key);
+            let at = value.and_then(|value| values.iter().position(|v| *v == value));
+            index = index * values.len() + at.unwrap_or(0);
+        }
+        self.values.get(index).copied()
+    }
 }
 
 fn table() -> &'static Table {
@@ -75,14 +91,7 @@ fn value<'a>(
     short_name: &str,
     property: impl Fn(&str) -> Option<&'a str>,
 ) -> Option<u32> {
-    let block = table.blocks.get(short_name)?;
-    let mut index = 0;
-    for (key, values) in &block.properties {
-        let value = property(key);
-        let at = value.and_then(|value| values.iter().position(|v| *v == value));
-        index = index * values.len() + at.unwrap_or(0);
-    }
-    block.shapes.get(index).copied()
+    table.blocks.get(short_name)?.value(property)
 }
 
 fn sturdy_table() -> &'static Table {
