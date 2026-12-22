@@ -2682,7 +2682,7 @@ impl Game {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
             PlayEvent::DamageEvent(p) => {
-                self.entities.event(p.entity_id, MotionEvent::Hurt);
+                self.entities.event(p.entity_id, MotionEvent::Damage);
             }
             PlayEvent::TakeItemEntity(take) => {
                 if let Some(entity) = self.world.entities.get(take.item_entity_id) {
@@ -3258,10 +3258,11 @@ impl Game {
     /// The camera tilt starts when the server says the player was hurt.
     fn apply_hurt(&mut self, event: &PlayEvent) {
         let own = self.local.entity_id();
-        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own)
-            || matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own)
-        {
+        if matches!(event, PlayEvent::HurtAnimation(p) if p.entity_id == own) {
             self.entities.own_event(MotionEvent::Hurt);
+        }
+        if matches!(event, PlayEvent::DamageEvent(p) if p.entity_id == own) {
+            self.entities.own_event(MotionEvent::Damage);
         }
         match event {
             PlayEvent::HurtAnimation(p) if p.entity_id == own => self.hurt_view.hit(p.yaw),
@@ -4121,6 +4122,13 @@ impl Game {
                 && self.creative.is_none()
                 && !self.containers.is_open(&self.world.inventory)
                 && !table_open(&self.world.inventory);
+            let creative_model = self
+                .creative
+                .as_ref()
+                .filter(|_| self.inventory_open)
+                .and_then(|creative| {
+                    creative.player_model((width as f32 / scale, height as f32 / scale))
+                });
             #[allow(unused_mut)]
             let mut preview_uuid = own_uuid;
             #[cfg(feature = "dev")]
@@ -4144,6 +4152,16 @@ impl Game {
                     ),
                     scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
                 })
+            } else if let Some(model) = creative_model {
+                let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
+                Some(PreviewPlace {
+                    at: model.feet,
+                    look: (
+                        (model.look.0 - mouse.0).round(),
+                        (model.look.1 - mouse.1).round(),
+                    ),
+                    scale: model.scale,
+                })
             } else if !self.inventory_open {
                 self.mod_hud
                     .doll_view(self.local.pitch())
@@ -4155,6 +4173,20 @@ impl Game {
             } else {
                 None
             };
+            // The model holds the selected item, which needs its texture cell like a mob's.
+            let held = place
+                .and_then(|_| {
+                    let menu = 36 + usize::from(self.world.inventory.held_slot).min(8);
+                    self.world.inventory.player_slots.get(menu)
+                })
+                .filter(|stack| !stack.is_empty())
+                .and_then(|stack| self.world.item_name(stack.item_id));
+            if let Some(name) = held {
+                self.entities.item_icon_origin(name, &mut |name| {
+                    let dir = MinecraftDir::locate().ok()?;
+                    dir.version(VERSION_ID).ok()?.held_item_v774(name)
+                });
+            }
             refresh_player_preview(
                 PreviewInput {
                     place,
@@ -5605,6 +5637,10 @@ impl Game {
         if let Some(menu) = frame.menu {
             self.open_shot_menu(&menu);
         }
+        if let Some(notches) = frame.wheel {
+            let (size, _) = self.gui_geometry();
+            self.pause.scroll(notches, size);
+        }
         if let Some((x, y)) = frame.cursor {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             self.cursor = (x * scale, y * scale);
@@ -5685,6 +5721,10 @@ impl Game {
                     .press(MouseButton::Left, cursor, size, &mut self.options);
                 self.pause_action(action, event_loop);
                 self.pause.release();
+            } else if self.chat.is_open() {
+                let (_, cursor) = self.gui_geometry();
+                let outcome = self.chat.press(cursor);
+                self.chat_clicked(outcome);
             }
             // The oracle's clicks never move its mouse, which stays in the middle.
             let (width, height) = crate::v774_shots::WINDOW;
