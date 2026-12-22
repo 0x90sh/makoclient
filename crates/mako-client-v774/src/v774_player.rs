@@ -27,7 +27,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{SetExperience, SetHealth, SyncPosition};
 use mako_protocol::v774::play::serverbound::{
     ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SteerBoat,
+    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -445,6 +445,8 @@ pub struct LocalPlayer {
     pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
+    /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
+    slot_echo: Option<i16>,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
     held: Slot,
     offhand: Slot,
@@ -1025,6 +1027,7 @@ impl LocalPlayer {
             use_down: false,
             pending_use_swing: None,
             held_use: HeldUse::default(),
+            slot_echo: None,
             held: Slot::empty(),
             offhand: Slot::empty(),
             offhand_use: HeldUse::default(),
@@ -1539,7 +1542,11 @@ impl LocalPlayer {
     }
 
     pub fn apply_held_slot(&mut self, slot: i32) {
+        let before = self.interactor.selected_slot();
         self.interactor.server_slot(slot);
+        if self.interactor.selected_slot() != before {
+            self.slot_echo.get_or_insert(before);
+        }
     }
 
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
@@ -2557,10 +2564,12 @@ impl LocalPlayer {
     }
 
     pub fn select_slot(&mut self, slot: i16, out: &mut Vec<Outgoing>) {
-        if self.dead {
+        // A spectator's number keys and wheel do not move the hotbar selection.
+        if self.dead || self.game_mode() == GAME_MODE_SPECTATOR {
             return;
         }
         if let Some(packet) = self.interactor.select_slot(slot) {
+            self.slot_echo = None;
             out.push(Outgoing::Interact(packet));
         }
     }
@@ -2681,6 +2690,16 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        // The real client answers a Set Held Slot that moved its selection with the same slot
+        // (`1.21.11-held-slot`).
+        if let Some(before) = self.slot_echo.take()
+            && before != self.selected_slot()
+        {
+            let slot = self.selected_slot();
+            out.push(Outgoing::Interact(InteractionPacket::HeldSlot(
+                SetHeldSlot { slot },
+            )));
+        }
         if let Some((hand, delay)) = &mut self.pending_use_swing {
             if *delay == 0 {
                 let hand = *hand;
@@ -4443,6 +4462,64 @@ mod tests {
         assert_eq!(interactions(&out).len(), 1);
     }
 
+    /// `1.21.11-held-slot`: the real client's held-slot packets while the server and the player
+    /// change the slot in turn.
+    #[test]
+    fn held_slot_packets_match_the_real_client() {
+        let scenario: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/scenarios/1.21.11-held-slot/01_server_slot.json"
+        ))
+        .unwrap();
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-held-slot/server_slot.json"
+        ))
+        .unwrap();
+        let ticks = trace
+            .as_array()
+            .or_else(|| trace["ticks"].as_array())
+            .unwrap();
+        let real: Vec<i64> = ticks
+            .iter()
+            .flat_map(|tick| tick["packets"].as_array().into_iter().flatten())
+            .filter(|packet| packet["type"] == "held_item")
+            .map(|packet| packet["slot"].as_i64().unwrap())
+            .collect();
+
+        let mut server = BTreeMap::new();
+        for event in scenario["events"].as_array().unwrap() {
+            server.insert(event["tick"].as_u64().unwrap(), event["held_slot"].clone());
+        }
+        let mut keys = BTreeMap::new();
+        let mut start = 0;
+        for step in scenario["steps"].as_array().unwrap() {
+            if let Some(slot) = step["slot"].as_i64() {
+                keys.insert(start, slot);
+            }
+            start += step["ticks"].as_u64().unwrap();
+        }
+        let (mut local, _) = joined();
+        let flat = world();
+        let mut out = Vec::new();
+        for tick in 0..start {
+            if let Some(slot) = server.get(&tick).and_then(serde_json::Value::as_i64) {
+                local.apply_held_slot(slot as i32);
+            }
+            if let Some(&slot) = keys.get(&tick) {
+                local.select_slot(slot as i16, &mut out);
+            }
+            local.advance(0.05, Input::default(), &flat, &mut out);
+        }
+        let ours: Vec<i64> = interactions(&out)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                InteractionPacket::HeldSlot(held) => Some(i64::from(held.slot)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ours, real);
+        assert_eq!(ours, [5, 7, 2]);
+    }
+
     #[test]
     fn set_health_tracks_vitals_and_the_sprint_food_level() {
         let (mut local, _) = joined();
@@ -4881,5 +4958,15 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+
+    #[test]
+    fn a_spectator_keeps_its_hotbar_slot() {
+        let mut local = LocalPlayer::new();
+        local.game_mode = GAME_MODE_SPECTATOR;
+        let mut out = Vec::new();
+        local.select_slot(3, &mut out);
+        assert_eq!(local.selected_slot(), 0);
+        assert!(out.is_empty());
     }
 }

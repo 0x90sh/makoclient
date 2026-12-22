@@ -393,9 +393,11 @@ impl ModHud {
     /// Refreshes what the item widgets show from the player's inventory, when one of them is
     /// on. `icons` are the menu icons of this frame, `target` the block under the crosshair
     /// (its registry name and translated name).
+    #[allow(clippy::too_many_arguments)]
     pub fn update_items(
         &mut self,
         inventory: &InventoryState,
+        selected: i16,
         lookups: &RegistryLookups,
         registry: &ItemRegistry,
         icons: &[SlotIcon],
@@ -417,6 +419,7 @@ impl ModHud {
         fill_items(
             &mut self.modern,
             inventory,
+            selected,
             lookups,
             registry,
             icons,
@@ -584,6 +587,7 @@ pub fn modern_stack(slot: &Slot, icon: SlotIcon, registry: &ItemRegistry) -> Mod
 pub fn fill_items(
     out: &mut ModernItems,
     inventory: &InventoryState,
+    selected: i16,
     lookups: &RegistryLookups,
     registry: &ItemRegistry,
     icons: &[SlotIcon],
@@ -602,7 +606,8 @@ pub fn fill_items(
     for (i, stack) in out.main.iter_mut().enumerate() {
         *stack = stack_at(MENU_MAIN + i);
     }
-    out.held = stack_at(MENU_HOTBAR + usize::from(inventory.held_slot).min(8));
+    let held_menu = MENU_HOTBAR + selected.clamp(0, 8) as usize;
+    out.held = stack_at(held_menu);
     let mut total = 0;
     for menu in (MENU_MAIN..=MENU_OFFHAND).chain(std::iter::once(MENU_ARMOUR)) {
         if let Some(slot) = slots.get(menu).filter(|slot| !slot.is_empty())
@@ -648,7 +653,7 @@ pub fn fill_items(
     }
     let held_id = inventory
         .player_slots
-        .get(MENU_HOTBAR + usize::from(inventory.held_slot).min(8))
+        .get(held_menu)
         .map(|slot| slot.item_id);
     let held_name = held_id.and_then(|id| lookups.item_name(id));
     set_tool(out, lookups, target.map(|(name, _)| name), held_name);
@@ -868,11 +873,11 @@ mod tests {
         icons[10] = icon(20);
         inventory.player_slots[38] = slot(1, 1, vec![]);
         icons[38] = icon(1);
-        inventory.held_slot = 2;
         let mut out = ModernItems::default();
         fill_items(
             &mut out,
             &inventory,
+            2,
             &lookups,
             &registry,
             &icons,
@@ -892,6 +897,7 @@ mod tests {
         fill_items(
             &mut out,
             &inventory,
+            2,
             &lookups,
             &registry,
             &icons,

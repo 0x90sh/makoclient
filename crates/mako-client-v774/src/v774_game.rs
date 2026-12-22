@@ -29,7 +29,8 @@ use mako_render::v774::{DEFAULT_BIOME_BLEND, MesherV774, ModelSetV774, TintKind,
 use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
-    BlockRegistry, BlockState, Dimension, ItemRegistry, MotionEvent, RegistryLookups, World,
+    BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MotionEvent,
+    RegistryLookups, World,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
@@ -347,6 +348,7 @@ struct PreviewPlace {
 struct PreviewInput {
     place: Option<PreviewPlace>,
     uuid: u128,
+    selected: i16,
 }
 
 /// Keeps the GUI player model current (inventory preview, paper doll). It is a GPU model drawn
@@ -378,9 +380,7 @@ fn refresh_player_preview(
         place.scale.to_bits(),
     )
         .hash(&mut hasher);
-    for menu in (5..9).chain(std::iter::once(
-        36 + usize::from(world.inventory.held_slot).min(8),
-    )) {
+    for menu in (5..9).chain(std::iter::once(hotbar_menu(input.selected))) {
         world
             .inventory
             .player_slots
@@ -397,7 +397,14 @@ fn refresh_player_preview(
     *last = key;
     let tilt = mako_render::player_model::InventoryLook::new(place.look.0, place.look.1);
     let matrix = mako_render::player_model::inventory_matrix(0.0, 0.0, place.scale, tilt);
-    entities.fill_inventory_player(world, input.uuid, tilt, matrix, renderer.gui_v774_mut());
+    entities.fill_inventory_player(
+        world,
+        input.uuid,
+        input.selected,
+        tilt,
+        matrix,
+        renderer.gui_v774_mut(),
+    );
 }
 
 /// Keeps the smithing table's armor stand picture current: it wears what the result slot
@@ -2844,7 +2851,7 @@ impl Game {
                 let held = if packet.hand == 1 {
                     self.world.inventory.player_slots.get(45)
                 } else {
-                    Some(self.world.inventory.held_item())
+                    Some(held_stack(&self.world.inventory, &self.local))
                 };
                 let pages: Option<Vec<Nbt>> = held.and_then(|slot| {
                     slot.added.iter().find_map(|c| match c {
@@ -3486,6 +3493,7 @@ impl Game {
         }
         let sender = self.net.as_ref().map(|net| net.sender.clone());
         let sent_at = Instant::now();
+        let selected = self.local.selected_slot();
         for packet in self.outgoing.drain(..) {
             if let Outgoing::Interact(interaction) = &packet {
                 let (world, mods) = (&self.world, &mut self.mod_hud);
@@ -3496,7 +3504,7 @@ impl Game {
                         let slot = if hand == mako_physics_v774::OFF_HAND {
                             inventory.offhand_item()
                         } else {
-                            inventory.held_item()
+                            inventory.hotbar_item(selected)
                         };
                         (!slot.is_empty())
                             .then(|| world.registries.item_name(slot.item_id))
@@ -4313,7 +4321,7 @@ impl Game {
             // The model holds the selected item, which needs its texture cell like a mob's.
             let held = place
                 .and_then(|_| {
-                    let menu = 36 + usize::from(self.world.inventory.held_slot).min(8);
+                    let menu = hotbar_menu(self.local.selected_slot());
                     self.world.inventory.player_slots.get(menu)
                 })
                 .filter(|stack| !stack.is_empty())
@@ -4330,6 +4338,7 @@ impl Game {
                     // The real client's inventory shows the skin of its session uuid (0 in the
                     // oracle: slim Alex), not of the offline uuid the server knows it by.
                     uuid: preview_uuid,
+                    selected: self.local.selected_slot(),
                 },
                 &self.world,
                 &mut self.entities,
@@ -4572,7 +4581,7 @@ impl Game {
                 self.recipe_book.advance(dt * 20.0);
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
-            let held = self.world.inventory.held_item();
+            let held = held_stack(&self.world.inventory, &self.local);
             let (lookups, items, lang) =
                 (&self.world.registries, &self.assets.items, self.chat.lang());
             self.hud.set_held(held, || {
@@ -4595,6 +4604,7 @@ impl Game {
             });
             self.mod_hud.update_items(
                 &self.world.inventory,
+                self.local.selected_slot(),
                 &self.world.registries,
                 &self.assets.items,
                 &icons,
@@ -5123,7 +5133,7 @@ impl Game {
             invisible: local.has_effect("minecraft:invisibility") || local.game_mode() == 3,
             left_handed,
             equipment: [
-                inventory.held_item(),
+                held_stack(inventory, local),
                 inventory.offhand_item(),
                 slot(8),
                 slot(7),
@@ -6261,8 +6271,8 @@ impl Game {
             )
         } else {
             (
-                Some(inventory.held_item()),
-                i32::from(inventory.held_slot.min(8)),
+                Some(held_stack(inventory, &self.local)),
+                i32::from(self.local.selected_slot()),
             )
         };
         let Some(slot) = slot.filter(|s| !s.is_empty()) else {
@@ -7163,6 +7173,16 @@ impl ApplicationHandler for Game {
     }
 }
 
+/// The main hand stack. The selected slot lives in the player only: the inventory's own
+/// `held_slot` is the integrated server's and stays 0 on the client.
+fn held_stack<'a>(inventory: &'a InventoryState, local: &LocalPlayer) -> &'a Slot {
+    inventory.hotbar_item(local.selected_slot())
+}
+
+fn hotbar_menu(selected: i16) -> usize {
+    36 + selected.clamp(0, 8) as usize
+}
+
 /// A pickable entity is living unless it is a vehicle, a hanging entity or a few projectiles.
 fn is_living(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -7179,6 +7199,45 @@ fn is_living(name: &str) -> bool {
                 | "painting"
                 | "shulker_bullet"
         ))
+}
+
+#[cfg(test)]
+mod held_slot_tests {
+    use super::{
+        Dimension, Game, InventoryState, LocalPlayer, Slot, World, held_stack, hotbar_menu,
+    };
+
+    fn stack(item_id: i32) -> Slot {
+        Slot {
+            item_id,
+            count: 1,
+            ..Slot::empty()
+        }
+    }
+
+    #[test]
+    fn the_held_stack_follows_the_keys_and_the_server() {
+        let mut inventory = InventoryState::default();
+        for slot in 0..9 {
+            inventory.player_slots[hotbar_menu(slot)] = stack(i32::from(slot) + 1);
+        }
+        let mut local = LocalPlayer::new();
+        local.select_slot(4, &mut Vec::new());
+        assert_eq!(held_stack(&inventory, &local).item_id, 5);
+        local.apply_held_slot(7);
+        assert_eq!(held_stack(&inventory, &local).item_id, 8);
+    }
+
+    #[test]
+    fn the_own_body_holds_the_selected_stack() {
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.inventory.player_slots[hotbar_menu(3)] = stack(9);
+        let mut local = LocalPlayer::new();
+        local.apply_held_slot(3);
+        let empty = Slot::empty();
+        let view = Game::own_view(&local, &world, 0, &empty, false);
+        assert_eq!(view.equipment[0].item_id, 9);
+    }
 }
 
 #[cfg(test)]
