@@ -1,4 +1,5 @@
-//! The 1.21.11 toasts in the top right corner: "Advancement Made!" and the new recipe toast.
+//! The 1.21.11 toasts in the top right corner: "Advancement Made!", "Chat messages can't be
+//! verified" and the new recipe toast. (The music toast is not one of them: `v774_music`.)
 //!
 //! Five slots of 32 pixels; a toast waits until one is free, slides in over 600 ms on `p^2`,
 //! stays for its display time and leaves on `q^2`. The curves and the advancement layout were
@@ -24,6 +25,15 @@ const SLIDE: Duration = Duration::from_millis(600);
 const SHOWN_MS: f32 = 5000.0;
 const MAX_WAITING: usize = 64;
 const MAX_RECIPES: usize = 256;
+/// The "Chat messages can't be verified" toast (real 1.21.11 frames, oracle run 50614914693):
+/// 230 GUI pixels of `toast/system`, a nine-sliced 160x64 sprite (its mcmeta borders), the title
+/// and the message wrapped at 200 pixels, 12 pixels a line (56 high: two slots), shown 10 s.
+const NOTICE_W: f32 = 230.0;
+const NOTICE_WRAP: f32 = 200.0;
+const NOTICE_SHOWN_MS: f32 = 10_000.0;
+const NOTICE_SOURCE: (f32, f32) = (160.0, 64.0);
+/// Left, top, right, bottom.
+const NOTICE_BORDER: [f32; 4] = [17.0, 30.0, 4.0, 4.0];
 const TITLE_WRAP: f32 = 125.0;
 const TEXT_SIZE: f32 = 8.0;
 const RECIPE_TITLE: u32 = 0x500050;
@@ -49,9 +59,54 @@ enum Kind {
         text: String,
         added: bool,
     },
+    Notice {
+        title: String,
+        message: String,
+        /// The message's lines, wrapped on the first draw.
+        lines: Vec<Vec<FlatSpan>>,
+    },
+}
+
+impl Kind {
+    fn slots(&self) -> usize {
+        match self {
+            Kind::Notice { lines, .. } => {
+                (notice_height(lines.len()) / HEIGHT).ceil().max(1.0) as usize
+            }
+            _ => 1,
+        }
+    }
+}
+
+fn notice_height(lines: usize) -> f32 {
+    20.0 + lines.max(1) as f32 * 12.0
+}
+
+/// The nine pieces of a `w` by `h` box: each is its place in the box and in the sprite, as
+/// `[x, y, width, height]`.
+fn toast_slices(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
+    let [left, top, right, bottom] = NOTICE_BORDER;
+    let (sw, sh) = NOTICE_SOURCE;
+    let columns = [
+        (0.0, left, 0.0, left),
+        (left, w - left - right, left, sw - left - right),
+        (w - right, right, sw - right, right),
+    ];
+    let rows = [
+        (0.0, top, 0.0, top),
+        (top, h - top - bottom, top, sh - top - bottom),
+        (h - bottom, bottom, sh - bottom, bottom),
+    ];
+    std::array::from_fn(|i| {
+        let (x, width, u, source_width) = columns[i % 3];
+        let (y, height, v, source_height) = rows[i / 3];
+        ([x, y, width, height], [u, v, source_width, source_height])
+    })
 }
 
 struct Shown {
+    /// The first of the slots it takes.
+    at: usize,
     kind: Kind,
     start: Instant,
     /// When the latest recipe joined, counted from the end of the slide in.
@@ -69,7 +124,7 @@ pub struct ToastSounds {
 #[derive(Default)]
 pub struct Toasts {
     waiting: VecDeque<Kind>,
-    slots: [Option<Shown>; SLOTS],
+    shown: Vec<Shown>,
 }
 
 /// How much of a toast is on screen `t` into its slide in.
@@ -85,12 +140,12 @@ fn slid_out(t: Duration) -> f32 {
 
 impl Toasts {
     pub fn is_empty(&self) -> bool {
-        self.waiting.is_empty() && self.slots.iter().all(Option::is_none)
+        self.waiting.is_empty() && self.shown.is_empty()
     }
 
     pub fn clear(&mut self) {
         self.waiting.clear();
-        self.slots = Default::default();
+        self.shown.clear();
     }
 
     fn queue(&mut self, kind: Kind) {
@@ -107,6 +162,18 @@ impl Toasts {
             title,
             lines: Vec::new(),
             item: Icon { item, icon: None },
+        });
+    }
+
+    /// A system toast; a new one takes the place of the last.
+    pub fn notice(&mut self, title: String, message: String) {
+        let old = |k: &Kind| matches!(k, Kind::Notice { .. });
+        self.shown.retain(|s| !old(&s.kind));
+        self.waiting.retain(|k| !old(k));
+        self.queue(Kind::Notice {
+            title,
+            message,
+            lines: Vec::new(),
         });
     }
 
@@ -130,9 +197,8 @@ impl Toasts {
             };
             let pair = (stack(station), stack(result));
             let open = self
-                .slots
+                .shown
                 .iter_mut()
-                .flatten()
                 .map(|s| &mut s.kind)
                 .chain(self.waiting.iter_mut())
                 .find(|k| matches!(k, Kind::Recipes { .. }));
@@ -159,10 +225,11 @@ impl Toasts {
                 icon.icon = Some(resolve(&icon.item));
             }
         };
-        let shown = self.slots.iter_mut().flatten().map(|s| &mut s.kind);
+        let shown = self.shown.iter_mut().map(|s| &mut s.kind);
         for kind in shown.chain(self.waiting.iter_mut()) {
             match kind {
                 Kind::Advancement { item, .. } => one(item),
+                Kind::Notice { .. } => {}
                 Kind::Recipes { entries, .. } => {
                     for (station, result) in entries {
                         one(station);
@@ -174,12 +241,12 @@ impl Toasts {
     }
 
     /// Moves the toasts to `now`: leaves, frees and fills the slots. `time` is the player's
-    /// notification display time multiplier.
+    /// notification display time multiplier. A notice's height is only known once `draw` has
+    /// wrapped it, so it takes two slots until then.
     pub fn update(&mut self, now: Instant, time: f32) -> ToastSounds {
         let mut sounds = ToastSounds::default();
-        let stay = Duration::from_secs_f32(SHOWN_MS * time.clamp(0.5, 10.0) / 1000.0);
-        for slot in &mut self.slots {
-            let Some(shown) = slot else { continue };
+        let time = time.clamp(0.5, 10.0);
+        self.shown.retain_mut(|shown| {
             let age = now.saturating_duration_since(shown.start);
             let seen = age.saturating_sub(SLIDE);
             if let Kind::Recipes { added, .. } = &mut shown.kind
@@ -193,20 +260,41 @@ impl Toasts {
                     shown.refreshed = Duration::ZERO;
                 }
             }
+            let ms = match shown.kind {
+                Kind::Notice { .. } => NOTICE_SHOWN_MS,
+                _ => SHOWN_MS,
+            };
+            let stay = Duration::from_secs_f32(ms * time / 1000.0);
             match shown.out {
                 None if age >= SLIDE && seen >= shown.refreshed + stay => {
                     shown.out = Some(now);
                     sounds.leaves = true;
                 }
-                Some(out) if now.saturating_duration_since(out) > SLIDE => *slot = None,
+                Some(out) if now.saturating_duration_since(out) > SLIDE => return false,
                 _ => {}
             }
-        }
-        for slot in &mut self.slots {
-            if slot.is_some() {
+            true
+        });
+        // Each waiting toast takes the lowest run of free slots that holds it; a smaller one may
+        // pass a bigger one.
+        let mut i = 0;
+        while i < self.waiting.len() {
+            let kind = &self.waiting[i];
+            let height = match kind {
+                Kind::Notice { lines, .. } if lines.is_empty() => 2,
+                _ => kind.slots(),
+            };
+            let free = |at: usize| {
+                self.shown.iter().all(|s| {
+                    let taken = s.at..s.at + s.kind.slots().max(1);
+                    !(at..at + height).any(|slot| taken.contains(&slot))
+                })
+            };
+            let Some(at) = (0..=SLOTS.saturating_sub(height)).find(|&at| free(at)) else {
+                i += 1;
                 continue;
-            }
-            let Some(kind) = self.waiting.pop_front() else {
+            };
+            let Some(kind) = self.waiting.remove(i) else {
                 break;
             };
             sounds.appears = true;
@@ -217,7 +305,8 @@ impl Toasts {
                     ..
                 }
             );
-            *slot = Some(Shown {
+            self.shown.push(Shown {
+                at,
                 kind,
                 start: now,
                 refreshed: Duration::ZERO,
@@ -230,18 +319,27 @@ impl Toasts {
 
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, textures: &ContainerTextures) {
         let (screen_w, _) = ui.size();
-        for (row, slot) in self.slots.iter_mut().enumerate() {
-            let Some(shown) = slot else { continue };
+        for shown in &mut self.shown {
             let age = now.saturating_duration_since(shown.start);
             let visible = match shown.out {
                 Some(out) => slid_out(now.saturating_duration_since(out)),
                 None => slid_in(age),
             };
+            let y = shown.at as f32 * HEIGHT;
+            if let Kind::Notice {
+                title,
+                message,
+                lines,
+            } = &mut shown.kind
+            {
+                let x = screen_w - NOTICE_W * visible;
+                draw_notice(ui, (x, y), textures, (title, message), lines);
+                continue;
+            }
             let x = screen_w - WIDTH * visible;
-            let y = row as f32 * HEIGHT;
             let sprite = match shown.kind {
-                Kind::Advancement { .. } => Sprite::ToastAdvancement,
                 Kind::Recipes { .. } => Sprite::ToastRecipe,
+                _ => Sprite::ToastAdvancement,
             };
             match textures.sprite(sprite) {
                 Some(src) => ui.sprite(x, y, WIDTH, HEIGHT, src, rgb(0xffffff)),
@@ -249,6 +347,7 @@ impl Toasts {
             }
             let seen = age.saturating_sub(SLIDE).as_secs_f32() * 1000.0;
             match &mut shown.kind {
+                Kind::Notice { .. } => {}
                 Kind::Advancement {
                     heading,
                     frame,
@@ -307,6 +406,52 @@ impl Toasts {
     }
 }
 
+fn draw_notice(
+    ui: &mut Ui,
+    (x, y): (f32, f32),
+    textures: &ContainerTextures,
+    (title, message): (&str, &str),
+    lines: &mut Vec<Vec<FlatSpan>>,
+) {
+    if lines.is_empty() {
+        let message = [FlatSpan {
+            events: None,
+            text: message.to_owned(),
+            color: 0xffffff,
+            bold: false,
+            marks: 0,
+        }];
+        *lines = wrap_spans(ui, &message, NOTICE_WRAP);
+    }
+    let h = notice_height(lines.len());
+    match textures.sprite(Sprite::ToastSystem) {
+        Some([u0, v0, _, _]) => {
+            for ([px, py, pw, ph], [u, v, uw, vh]) in toast_slices(NOTICE_W, h) {
+                let src = [u0 + u, v0 + v, uw, vh];
+                ui.sprite(x + px, y + py, pw, ph, src, rgb(0xffffff));
+            }
+        }
+        None => ui.rect(x, y, NOTICE_W, h, rgb(0x2b2b2b), 0.0),
+    }
+    ui.text(
+        x + 18.0,
+        y + 7.0,
+        title,
+        TEXT_SIZE,
+        Weight::Regular,
+        rgb(0xffff00),
+    );
+    for (row, line) in lines.iter().enumerate() {
+        draw_spans(
+            ui,
+            (x + 18.0, y + 18.0 + row as f32 * 12.0),
+            line,
+            1.0,
+            false,
+        );
+    }
+}
+
 /// One title line sits under the type. A longer title takes the toast over after 1.5 s.
 fn draw_advancement(
     ui: &mut Ui,
@@ -347,7 +492,40 @@ mod tests {
     }
 
     fn shown(toasts: &Toasts) -> usize {
-        toasts.slots.iter().flatten().count()
+        toasts.shown.len()
+    }
+
+    #[test]
+    fn the_unverified_chat_toast_is_sliced_to_230_by_56() {
+        let pieces = toast_slices(NOTICE_W, 56.0);
+        assert_eq!(pieces[0], ([0.0, 0.0, 17.0, 30.0], [0.0, 0.0, 17.0, 30.0]));
+        assert_eq!(
+            pieces[4],
+            ([17.0, 30.0, 209.0, 22.0], [17.0, 30.0, 139.0, 30.0])
+        );
+        assert_eq!(
+            pieces[8],
+            ([226.0, 52.0, 4.0, 4.0], [156.0, 60.0, 4.0, 4.0])
+        );
+    }
+
+    #[test]
+    fn the_notice_takes_two_slots_and_shares_them_with_the_others() {
+        let mut toasts = Toasts::default();
+        toasts.notice("a".into(), "b".into());
+        for _ in 0..4 {
+            add(&mut toasts, 0);
+        }
+        let t0 = Instant::now();
+        toasts.update(t0, 1.0);
+        let slots: Vec<usize> = toasts.shown.iter().map(|s| s.at).collect();
+        assert_eq!((slots, toasts.waiting.len()), (vec![0, 2, 3, 4], 1));
+        // The advancements leave after 5 s, the notice after 10.
+        let ms = |ms| t0 + Duration::from_millis(ms);
+        toasts.update(ms(5600), 1.0);
+        toasts.update(ms(6220), 1.0);
+        assert_eq!(shown(&toasts), 2);
+        assert!(toasts.shown.iter().any(|s| s.at == 0));
     }
 
     #[test]

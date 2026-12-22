@@ -283,6 +283,21 @@ impl Advancements {
             .advancement(heading.to_owned(), d.frame, d.title.clone(), d.item.clone());
     }
 
+    /// The server joined does not enforce secure chat.
+    pub fn unverified_chat(&mut self, lang: &Lang) {
+        let title = tr(
+            lang,
+            "multiplayer.unsecureserver.toast.title",
+            "Chat messages can't be verified",
+        );
+        let message = tr(
+            lang,
+            "multiplayer.unsecureserver.toast",
+            "Messages sent on this server may be modified and might not reflect the original message",
+        );
+        self.toasts.notice(title.to_owned(), message.to_owned());
+    }
+
     /// Select Advancements Tab from the server.
     pub fn select(&mut self, packet: &SelectAdvancementsTab) {
         match &packet.id {
