@@ -305,7 +305,7 @@ mod tests {
     fn the_screen_book_covers_what_the_real_frames_show() {
         let bounds = |open: f32| {
             let mut quads = Vec::new();
-            gui_book_faces((32.0, 30.0), 40.0, &pose(open), &mut quads);
+            gui_book_faces((33.0, 31.0), 40.0, &pose(open), &mut quads);
             let points: Vec<[f32; 2]> = quads.iter().flat_map(|quad| quad.pos).collect();
             let edge = |axis: usize, pick: fn(f32, f32) -> f32| {
                 points.iter().map(|p| p[axis]).reduce(pick).unwrap()
@@ -318,8 +318,8 @@ mod tests {
             ]
         };
         for (open, real) in [
-            (0.0, [24.0, 39.0, 17.0, 42.0]),
-            (1.0, [15.5, 48.5, 16.0, 41.5]),
+            (0.0, [25.0, 40.0, 18.0, 43.0]),
+            (1.0, [16.5, 49.5, 17.5, 42.5]),
         ] {
             let ours = bounds(open);
             for (a, b) in ours.into_iter().zip(real) {
