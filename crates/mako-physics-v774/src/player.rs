@@ -566,10 +566,8 @@ impl Player {
             pitch: self.pitch,
             flags: movement_flags(self.on_ground, self.horizontal_collision),
         };
-        self.sent.yaw = self.yaw;
-        self.sent.pitch = self.pitch;
-        self.sent.on_ground = self.on_ground;
-        self.sent.horizontal_collision = self.horizontal_collision;
+        // The rider's turns do not count as sent: the first walking tick after getting off
+        // reports them again (`1.21.11-ride-finish` `donkey_bare`).
         RideOutput {
             input_packet,
             look,

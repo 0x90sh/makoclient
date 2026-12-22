@@ -28,6 +28,8 @@ const GRAVITY: f64 = 0.04;
 const SMALLEST_PUSH: f64 = 0.0045000000000000005;
 const BUOYANCY: f64 = 0.04 / 0.65;
 const BUOYANCY_DAMPING: f64 = 0.75;
+/// What a slime block gives back of a fall to anything that is not alive.
+const SLIME_BOUNCE: f64 = 0.8;
 const WATER_FRICTION: f32 = 0.9;
 const AIR_FRICTION: f32 = 0.9;
 const UNDER_WATER_FRICTION: f32 = 0.45;
@@ -57,7 +59,7 @@ pub fn passenger_attachment(entity_type: &str) -> Option<f64> {
 
 /// The seat of the passenger at `index` of `count` in a boat or raft: height over its feet and
 /// distance along its heading (`1.21.11-ride-finish` `raft`, `chest_boat`, `boat_second`).
-pub fn boat_seat(entity_type: &str, index: usize, count: usize) -> (f32, f32) {
+pub fn boat_seat(entity_type: &str, index: usize, count: usize) -> (f32, f64) {
     let name = entity_type
         .strip_prefix("minecraft:")
         .unwrap_or(entity_type);
@@ -66,25 +68,28 @@ pub fn boat_seat(entity_type: &str, index: usize, count: usize) -> (f32, f32) {
     } else {
         BOAT_HEIGHT / 3.0
     };
-    let forward = if count > 1 {
+    let forward: f32 = if count > 1 {
         if index == 0 { 0.2 } else { -0.6 }
     } else if name.contains("_chest_") {
         0.15
     } else {
         0.0
     };
-    (up, forward)
+    (up, f64::from(forward))
+}
+
+/// How far along x and z a seat `forward` of and `side`ways from a mount turned to `yaw` is.
+pub fn seat_offset(yaw: f32, forward: f64, side: f64) -> (f64, f64) {
+    let rad = -yaw * DEG_TO_RAD;
+    let (sin, cos) = (f64::from(sin(rad)), f64::from(cos(rad)));
+    (side * cos + forward * sin, forward * cos - side * sin)
 }
 
 /// Where a rider's feet are on a boat at `position` turned to `yaw`.
-pub fn boat_seat_position(position: [f64; 3], yaw: f32, (up, forward): (f32, f32)) -> [f64; 3] {
-    let rad = -yaw * DEG_TO_RAD;
+pub fn boat_seat_position(position: [f64; 3], yaw: f32, (up, forward): (f32, f64)) -> [f64; 3] {
     let [x, y, z] = position;
-    [
-        x + f64::from(forward * sin(rad)),
-        y + f64::from(up) - PLAYER_RIDING_OFFSET,
-        z + f64::from(forward * cos(rad)),
-    ]
+    let (dx, dz) = seat_offset(yaw, forward, 0.0);
+    [x + dx, y + f64::from(up) - PLAYER_RIDING_OFFSET, z + dz]
 }
 
 /// Whether the rider steers this vehicle on the client (and sends Move Vehicle).
@@ -191,7 +196,7 @@ pub struct Boat {
     /// rider sat down.
     pub glide: Glide,
     /// The rider's seat: height over the boat's feet and distance along its heading.
-    seat: (f32, f32),
+    seat: (f32, f64),
     /// What a block the boat is stuck in leaves of the next move.
     stuck: Option<[f64; 3]>,
     water_level: f64,
@@ -238,7 +243,7 @@ impl Boat {
         self.keys = input;
     }
 
-    pub fn set_seat(&mut self, seat: (f32, f32)) {
+    pub fn set_seat(&mut self, seat: (f32, f64)) {
         self.seat = seat;
     }
 
@@ -341,16 +346,64 @@ impl Boat {
         }
     }
 
-    /// The speed factor of the block at the boat's feet, or of the one under it.
-    fn speed_factor(&self, world: &impl CollisionWorld) -> f32 {
+    /// The column of the block that carries the boat: of those under its bottom, the one
+    /// whose middle is nearest. A boat half over an edge keeps standing on the higher block,
+    /// so what that block does counts and not the one under its middle (`boat_soul`,
+    /// `boat_honey`).
+    fn support(&mut self, world: &impl CollisionWorld) -> (i32, i32) {
+        let [px, py, pz] = self.position;
+        let mut best = (floor_double(px), floor_double(pz));
+        if !self.on_ground {
+            return best;
+        }
+        let b = self.aabb();
+        let slice = Aabb::new(
+            b.min_x,
+            b.min_y - 1.0e-6,
+            b.min_z,
+            b.max_x,
+            b.min_y,
+            b.max_z,
+        );
+        let mut nearest = f64::MAX;
+        for x in floor_double(slice.min_x)..=floor_double(slice.max_x) {
+            for y in floor_double(slice.min_y) - 1..=floor_double(slice.max_y) {
+                for z in floor_double(slice.min_z)..=floor_double(slice.max_z) {
+                    self.boxes.clear();
+                    world.block_boxes(x, y, z, &mut self.boxes);
+                    if !self.boxes.iter().any(|block| block.intersects(&slice)) {
+                        continue;
+                    }
+                    let [dx, dy, dz] = [
+                        f64::from(x) + 0.5 - px,
+                        f64::from(y) + 0.5 - py,
+                        f64::from(z) + 0.5 - pz,
+                    ];
+                    let far = dx * dx + dy * dy + dz * dz;
+                    if far < nearest {
+                        nearest = far;
+                        best = (x, z);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    fn on_slime(&self, world: &impl CollisionWorld, (x, z): (i32, i32)) -> bool {
+        let y = floor_double(self.position[1] - f64::from(0.2f32));
+        world.block_physics(x, y, z).kind == BlockKind::Slime
+    }
+
+    /// The speed factor of the block at the boat's feet, or of the one that carries it.
+    fn speed_factor(&self, world: &impl CollisionWorld, (sx, sz): (i32, i32)) -> f32 {
         let [x, y, z] = self.position;
-        let (x, z) = (floor_double(x), floor_double(z));
-        let here = world.block_physics(x, floor_double(y), z);
+        let here = world.block_physics(floor_double(x), floor_double(y), floor_double(z));
         if here.speed_factor != 1.0 || here.is_liquid() {
             here.speed_factor
         } else {
             world
-                .block_physics(x, floor_double(y - 0.500001), z)
+                .block_physics(sx, floor_double(y - 0.500001), sz)
                 .speed_factor
         }
     }
@@ -480,17 +533,29 @@ impl Boat {
         let (blocked_x, blocked_y, blocked_z) = (res.dx != dx, res.dy != dy, res.dz != dz);
         self.horizontal_collision = blocked_x || blocked_z;
         self.on_ground = blocked_y && dy < 0.0;
+        let support = self.support(world);
         // A blocked axis is multiplied by zero, so a falling boat keeps a negative zero.
         if blocked_x {
             self.velocity[0] *= 0.0;
         }
         if blocked_y {
+            let fall = self.velocity[1];
             self.velocity[1] *= 0.0;
+            if fall < 0.0 && self.on_slime(world, support) {
+                self.velocity[1] = -fall * SLIME_BOUNCE;
+            }
         }
         if blocked_z {
             self.velocity[2] *= 0.0;
         }
-        let factor = f64::from(self.speed_factor(world));
+        // Walking on slime drags, the harder the less it bounces (`boat_slime`).
+        let rise = self.velocity[1].abs();
+        if self.on_ground && rise < 0.1 && self.on_slime(world, support) {
+            let drag = 0.4 + rise * 0.2;
+            self.velocity[0] *= drag;
+            self.velocity[2] *= drag;
+        }
+        let factor = f64::from(self.speed_factor(world, support));
         self.velocity[0] *= factor;
         self.velocity[2] *= factor;
     }

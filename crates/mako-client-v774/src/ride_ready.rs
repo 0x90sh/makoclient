@@ -1,7 +1,8 @@
-use mako_physics_v774::{Boat, CollisionWorld, Glide, Mount};
+use mako_physics_v774::{Boat, CollisionWorld, Glide, Mount, Posture};
+use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
 
-const WALK_STEPS: u32 = 3;
+pub(crate) const WALK_STEPS: u32 = 3;
 const IDLE_DRAG: f64 = 0.98;
 const MIN_MOTION: f64 = 0.003;
 
@@ -12,9 +13,12 @@ pub struct Waiting {
     position: [f64; 3],
     velocity: [f64; 3],
     glide: Glide,
-    moves: u32,
+    places: u32,
     motions: u32,
     boat: Option<Boat>,
+    /// A camel's sitting down or standing up, seen from the server's posture changes.
+    posture: Posture,
+    last_pose: Option<i64>,
 }
 
 impl Waiting {
@@ -29,21 +33,31 @@ impl Waiting {
             } else {
                 [0.0; 3]
             },
-            glide: if entity.moves > 0 {
+            glide: if entity.places > 0 {
                 Glide::new(entity.position, WALK_STEPS).turning(entity.yaw)
             } else {
                 Glide::NONE
             },
-            moves: entity.moves,
+            places: entity.places,
             motions: entity.motions,
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
+            posture: Posture::settled(false),
+            last_pose: None,
         }
     }
 
     pub fn observe(&mut self, entity: &Entity) {
         self.seen = true;
-        if entity.moves != self.moves {
-            self.moves = entity.moves;
+        let pose = camel_pose(entity);
+        if pose != self.last_pose {
+            self.last_pose = pose;
+            let sitting = pose.is_some_and(|at| at < 0);
+            if self.posture.sitting != sitting {
+                self.posture = Posture { sitting, age: 0 };
+            }
+        }
+        if entity.places != self.places {
+            self.places = entity.places;
             self.glide = Glide::new(entity.position, WALK_STEPS).turning(entity.yaw);
         }
         if entity.motions != self.motions {
@@ -58,6 +72,7 @@ impl Waiting {
     }
 
     pub fn tick(&mut self, world: &impl CollisionWorld) {
+        self.posture.age = self.posture.age.saturating_add(1);
         if let Some(boat) = &mut self.boat {
             boat.position = self.position;
             boat.settle(world);
@@ -81,6 +96,14 @@ impl Waiting {
         if self.boat.is_some() {
             self.velocity = [0.0; 3];
         }
+    }
+
+    pub fn posture(&self) -> Posture {
+        self.posture
+    }
+
+    pub fn glide(&self) -> Glide {
+        self.glide
     }
 
     pub fn position(&self) -> [f64; 3] {
@@ -110,5 +133,15 @@ impl Waiting {
         mount.position = self.position;
         mount.velocity = self.velocity;
         mount.glide = self.glide;
+    }
+}
+
+/// Entity data index of a camel's last change of posture: negative while it sits.
+const CAMEL_LAST_POSE: u8 = 19;
+
+pub(crate) fn camel_pose(entity: &Entity) -> Option<i64> {
+    match entity.metadata.get(&CAMEL_LAST_POSE) {
+        Some(EntityDataValue::Long(at)) => Some(*at),
+        _ => None,
     }
 }

@@ -54,5 +54,5 @@ pub use raycast::{
 };
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,
-    passenger_attachment, turn_with_boat,
+    passenger_attachment, seat_offset, turn_with_boat,
 };

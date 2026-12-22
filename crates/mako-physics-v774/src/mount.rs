@@ -107,9 +107,10 @@ impl MountKind {
             .unwrap_or(entity_type);
         // The real client keeps these as floats, so the rider's height has their rounding.
         let (up, forward) = match (self, name) {
+            (Self::Horse, "zombie_horse") => (1.46875f32, -0.7),
             (Self::Horse, "donkey") => (1.1125f32, 0.0),
             (Self::Horse, "mule") => (1.2125, 0.0),
-            (Self::Horse, "skeleton_horse" | "zombie_horse") => (1.31875, 0.0),
+            (Self::Horse, "skeleton_horse") => (1.31875, 0.0),
             (Self::HappyGhast, _) => (4.0, 1.7),
             (Self::Nautilus, _) => (1.1375, 0.0),
             (Self::Horse, _) => (1.44375, 0.0),
@@ -123,7 +124,7 @@ impl MountKind {
 
 /// Where the passenger at `index` of `count` sits on a mob: height over its feet, distance
 /// along its heading and to its side (`1.21.11-ride-finish`). `None` for a mob not measured.
-pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f32, f32, f32)> {
+pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f64, f64, f64)> {
     let name = entity_type
         .strip_prefix("minecraft:")
         .unwrap_or(entity_type);
@@ -132,7 +133,6 @@ pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f32, f
     }
     let kind = MountKind::of(name)?;
     let (up, forward) = kind.seat(name);
-    let (up, forward) = (up as f32, forward as f32);
     Some(match (kind, index) {
         (MountKind::HappyGhast, 1) => (up, 0.0, -forward),
         (MountKind::HappyGhast, 2) => (up, -forward, 0.0),
@@ -141,6 +141,9 @@ pub fn mob_seat(entity_type: &str, index: usize, count: usize) -> Option<(f32, f
         _ => (up, forward, 0.0),
     })
 }
+
+/// The seat of a sitting camel, as the recordings have it.
+const CAMEL_SITTING_SEAT: f32 = 0.770_000_1;
 
 /// Ticks a camel takes to stand up and to sit down.
 pub const CAMEL_STAND_TICKS: u32 = 52;
@@ -170,16 +173,16 @@ impl Posture {
     /// Minecraft Wiki's timings).
     pub fn seat_up(self) -> f64 {
         // The seat shows the tick before the mount's last one.
-        let age = self.age.saturating_sub(1);
-        let (sitting, step) = (self.sitting, age);
-        let age = f64::from(age);
-        let part = |from: f64, to: f64, done: f64| from + (to - from) * done.min(1.0);
-        match (sitting, step) {
-            (false, 0..24) => part(0.77, 1.508, age / 24.0),
+        let step = self.age.saturating_sub(1);
+        let age = step as f32;
+        let part = |from: f32, to: f32, done: f32| from + (to - from) * done.min(1.0);
+        let sat = CAMEL_SITTING_SEAT;
+        f64::from(match (self.sitting, step) {
+            (false, 0..24) => part(sat, 1.508, age / 24.0),
             (false, _) => part(1.508, 2.0, (age - 24.0) / 28.0),
             (true, 0..28) => part(2.0, 1.385, age / 28.0),
-            (true, _) => part(1.385, 0.77, (age - 28.0) / 12.0),
-        }
+            (true, _) => part(1.385, sat, (age - 28.0) / 12.0),
+        })
     }
 }
 

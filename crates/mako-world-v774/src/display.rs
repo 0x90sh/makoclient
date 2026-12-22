@@ -280,6 +280,7 @@ mod tests {
             metadata: entries.into_iter().collect(),
             equipment: FxHashMap::default(),
             teleports: 0,
+            places: 0,
             seatings: 0,
             moves: 0,
             motions: 0,

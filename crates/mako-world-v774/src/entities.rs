@@ -96,6 +96,9 @@ pub struct Entity {
     pub teleports: u32,
     /// How many position or turn packets this entity has had: each one starts a new walk.
     pub moves: u32,
+    /// How many move, turn and place packets it has had, with riders or without: a vehicle
+    /// starts a new walk at each.
+    pub places: u32,
     /// How many times the server has set this entity's motion.
     pub motions: u32,
     /// How many times the server has listed who sits on it.
@@ -104,6 +107,7 @@ pub struct Entity {
 
 impl Entity {
     fn count_move(&mut self) {
+        self.places = self.places.wrapping_add(1);
         if self.passengers.is_empty() {
             self.moves = self.moves.wrapping_add(1);
         }
@@ -146,6 +150,7 @@ impl EntityStore {
                 teleports: 0,
                 moves: 0,
                 motions: 0,
+                places: 0,
                 seatings: 0,
             },
         );
