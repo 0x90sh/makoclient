@@ -24,7 +24,7 @@ use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::{FlatSpan, draw_tooltip_title, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_options::{draw_button, draw_title, shadowed};
@@ -761,7 +761,7 @@ impl Advancements {
                 .and_then(|&(_, node)| self.nodes[node].display.as_ref())
                 .map(|d| &d.title);
             if let Some(title) = title {
-                draw_tooltip_title(ui, title, cursor);
+                draw_tooltip(ui, std::slice::from_ref(title), cursor);
             }
         }
     }
