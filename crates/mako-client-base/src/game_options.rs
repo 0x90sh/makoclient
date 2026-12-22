@@ -442,11 +442,15 @@ pub struct GameOptions {
     pub chat_height_unfocused: f32,
     pub reduced_debug_info: bool,
     pub advanced_item_tooltips: bool,
+    /// F3+P: the game pauses when its window loses focus.
+    pub pause_on_lost_focus: bool,
     pub skin_parts: u8,
     pub keys: KeyBinds,
     pub last_server: String,
     /// Options only the 1.21.11 client has, under their vanilla keys.
     pub modern: crate::v774_settings::ModernOptions,
+    /// The 1.21.11 client's `soundDevice`, empty for the system's default.
+    pub sound_device: String,
     extra: Vec<(String, String)>,
 }
 
@@ -499,10 +503,12 @@ impl Default for GameOptions {
             chat_height_unfocused: 0.44366196,
             reduced_debug_info: false,
             advanced_item_tooltips: false,
+            pause_on_lost_focus: true,
             skin_parts: 0x7f,
             keys: KeyBinds::default(),
             last_server: String::new(),
             modern: crate::v774_settings::ModernOptions::default(),
+            sound_device: String::new(),
             extra: Vec::new(),
         }
     }
@@ -1092,6 +1098,8 @@ impl GameOptions {
                     self.sensitivity = v;
                 }
             }
+            // Written with quotes (`1.21.11-audio-device`).
+            "soundDevice" => self.sound_device = value.trim().trim_matches('"').to_string(),
             "guiScale" => {
                 if let Some(v) = value.trim().parse::<u8>().ok().filter(|v| *v < GUI_SCALES) {
                     self.gui_scale = v;
@@ -1283,6 +1291,11 @@ impl GameOptions {
                     self.reduced_debug_info = v;
                 }
             }
+            "pauseOnLostFocus" => {
+                if let Some(v) = parse_bool(value) {
+                    self.pause_on_lost_focus = v;
+                }
+            }
             "advancedItemTooltips" => {
                 if let Some(v) = parse_bool(value) {
                     self.advanced_item_tooltips = v;
@@ -1340,6 +1353,9 @@ impl GameOptions {
             self.inactivity_fps.as_str().to_string(),
         );
         line("guiScale", self.gui_scale.to_string());
+        if !self.sound_device.is_empty() {
+            line("soundDevice", format!("\"{}\"", self.sound_device));
+        }
         line("fullscreen", self.fullscreen.to_string());
         line("fullscreenMode", self.fullscreen_mode.as_str().to_string());
         if let Some(mode) = &self.fullscreen_resolution {
@@ -1380,6 +1396,7 @@ impl GameOptions {
             format!("{}", self.chat_height_unfocused),
         );
         line("reducedDebugInfo", self.reduced_debug_info.to_string());
+        line("pauseOnLostFocus", self.pause_on_lost_focus.to_string());
         line(
             "advancedItemTooltips",
             self.advanced_item_tooltips.to_string(),
@@ -1454,6 +1471,18 @@ mod tests {
     use winit::keyboard::KeyCode;
 
     use super::*;
+
+    /// The lines the real client writes (`1.21.11-audio-device`): the name in quotes.
+    #[test]
+    fn the_sound_device_is_read_and_written_like_the_real_client() {
+        let mut options = GameOptions::default();
+        assert!(!options.to_text().contains("soundDevice"));
+        options.apply_lines("soundDevice:\"No Output\"");
+        assert_eq!(options.sound_device, "No Output");
+        assert!(options.to_text().contains("soundDevice:\"No Output\"\n"));
+        options.apply_lines("soundDevice:\"\"");
+        assert_eq!(options.sound_device, "");
+    }
     use crate::keybinds::Bind;
 
     #[test]

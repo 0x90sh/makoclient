@@ -459,7 +459,7 @@ const COW_HEAD: [Cube; 4] = [
     c([0.0, 0.0], [-4.0, -4.0, -6.0], [8.0, 8.0, 6.0]),
     c([22.0, 0.0], [-5.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
     c([22.0, 0.0], [4.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
-    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 1.0]),
+    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 2.0]),
 ];
 const COW_BODY: [Cube; 2] = [
     c([18.0, 4.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]),
@@ -659,32 +659,34 @@ static PLAYER_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
 
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
 const CAPE_REST: f32 = 0.1;
-/// How much further down its back a crouching wearer's wings sit, in model pixels.
+// The wings hang from the model's root, not from the body: these are their own offsets and turns,
+// read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
+/// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
+/// 51038635567, `hold_side`), where any other item's arm is at 18.
+const SPEAR_ARM: f32 = FRAC_PI_4;
 const WING_REST_X: f32 = 0.2618;
 const WING_REST_Z: f32 = 0.2618;
-/// The wings of a glider in level flight: 20 degrees back and straight out.
+/// What a glider in level flight tends to: 20 degrees back and straight out.
 const WING_GLIDE_X: f32 = FRAC_PI_9;
 const WING_GLIDE_Z: f32 = HALF_PI;
-// A crouching wearer's wings spread: 40 and 45 degrees in the world, the body's lean taken off.
-const WING_SNEAK_X: f32 = 0.1981;
+const WING_SNEAK_X: f32 = 0.6981;
+const WING_SNEAK_Y: f32 = 0.0873;
 const WING_SNEAK_Z: f32 = FRAC_PI_4;
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
-const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0])
+// The art's long slope lies on each wing's outer side (real frames, run 50960564122), so it is the
+// right wing that takes the mirrored copy.
+const WING_L: [Cube; 1] = [c([22.0, 0.0], [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
+const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0])
     .grow(1.0)
     .flip()];
-const WING_R: [Cube; 1] = [c([22.0, 0.0], [0.0, 0.0, 0.0], [10.0, 20.0, 2.0]).grow(1.0)];
 
 /// The elytra's own texture cell holds the picture only; the wings are parts of the players.
 static ELYTRA_PARTS: [MobPart; 0] = [];
@@ -710,12 +712,8 @@ static PLAYER_SLIM_PARTS: [MobPart; 9] = [
         .of(1)
         .rot(0.0, PI, 0.0)
         .anim(PartAnim::Accessory { bit: 0, side: 0.0 }),
-    part("left_wing", &WING_L, [5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
-    part("right_wing", &WING_R, [-5.0, 2.5, 2.0])
-        .of(1)
-        .anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
+    part("left_wing", &WING_L, [5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: 1.0 }),
+    part("right_wing", &WING_R, [-5.0, 0.0, 2.0]).anim(PartAnim::Accessory { bit: 1, side: -1.0 }),
 ];
 
 const SLIME_CUBE: [Cube; 1] = [c([0.0, 16.0], [-3.0, 17.0, -3.0], [6.0, 6.0, 6.0])];
@@ -1168,7 +1166,13 @@ pub(crate) fn push_cube(
         let corners = face
             .corners
             .map(|corner| m.transform_point3(corner * PIXEL));
-        let [u0, v0, u1, v1] = face.uv;
+        let [u0, mut v0, u1, mut v1] = face.uv;
+        // A box's underside runs the same way up as its top: the cow's net has a pink row in
+        // the underside's square next to the udder, and the real client shows it there
+        // (`1.21.11-shots-crystal/53_cow_top`).
+        if face.normal == Vec3::Y {
+            std::mem::swap(&mut v0, &mut v1);
+        }
         out.push(MobQuad {
             corners,
             uvs: [
@@ -1292,6 +1296,10 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
+    /// The item in the right or left hand is a spear: a player holds that arm further out.
+    pub spear: [bool; 2],
+    /// A player's arm that holds a spyglass to the eye: right, left.
+    pub spyglass: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
     /// aim the bow.
     pub aggressive: bool,
@@ -1345,6 +1353,8 @@ impl Default for MobPose {
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
+            spear: [false; 2],
+            spyglass: [false; 2],
             sneaking: false,
             riding: false,
             swim: 0.0,
@@ -1493,8 +1503,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     "left_arm" => Some(1),
                     _ => None,
                 };
-                if side.is_some_and(|side| pose.holding[side]) {
-                    a.x = a.x * 0.5 - PI / 10.0;
+                if let Some(side) = side.filter(|&side| pose.holding[side]) {
+                    let raise = if player && pose.spear[side] {
+                        SPEAR_ARM
+                    } else {
+                        PI / 10.0
+                    };
+                    a.x = a.x * 0.5 - raise;
                 }
                 if (player || piglin)
                     && let Some(side) = side
@@ -1579,11 +1594,12 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     a.z = -pose.cape[1];
                 } else if pose.sneaking {
                     a.x = WING_SNEAK_X;
-                    a.z = side * WING_SNEAK_Z;
+                    a.y = side * WING_SNEAK_Y;
+                    a.z = -side * WING_SNEAK_Z;
                 } else {
                     let spread = pose.wing_spread;
                     a.x = WING_REST_X + spread * (WING_GLIDE_X - WING_REST_X);
-                    a.z = side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
+                    a.z = -side * (WING_REST_Z + spread * (WING_GLIDE_Z - WING_REST_Z));
                 }
             }
             PartAnim::Tail => {
@@ -1649,8 +1665,26 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 _ => {}
             }
         }
+        // The raised arm follows the head, so the glass stays at the eye. The angles are fitted
+        // to the real client's frame (`1.21.11-shots-overlays` `spyglass_views-front`).
+        let side = match part.name {
+            "right_arm" => 0,
+            "left_arm" => 1,
+            _ => continue,
+        };
+        if pose.spyglass[side] && matches!(part.anim, PartAnim::Arm { .. }) {
+            let mirror = if side == 0 { 1.0 } else { -1.0 };
+            joints[i].angles = Vec3::new(
+                pose.head_pitch.to_radians() - SPYGLASS_ARM_RAISE,
+                pose.head_yaw.to_radians() - mirror * SPYGLASS_ARM_TURN,
+                0.0,
+            );
+        }
     }
 }
+
+const SPYGLASS_ARM_RAISE: f32 = PI * 2.0 / 3.0;
+const SPYGLASS_ARM_TURN: f32 = PI / 9.0;
 
 /// Blends a swimmer's arms and legs into the stroke. It comes after the attack swing, and the
 /// swinging arm keeps the swing (`1.21.11-model-pose`).
@@ -2778,6 +2812,89 @@ mod tests {
         }
     }
 
+    /// The real client's `elytraRotZ` is negative on the left wing, so a level glider's wings
+    /// reach out past the shoulders instead of crossing behind the back.
+    #[test]
+    fn a_gliders_wings_reach_outward() {
+        for name in ["minecraft:player", "minecraft:player_slim"] {
+            let pose = MobPose {
+                accessories: 2,
+                gliding: true,
+                wing_spread: 1.0,
+                ..MobPose::default()
+            };
+            let mut quads = Vec::new();
+            let mut parts = [Mat4::IDENTITY; MAX_PARTS];
+            mob_model(name)
+                .unwrap()
+                .quads_and_parts(&pose, &mut quads, &mut parts);
+            for (part, outward) in [("left_wing", 1.0), ("right_wing", -1.0)] {
+                let xs: Vec<f32> = quads
+                    .iter()
+                    .filter(|q| q.part == part)
+                    .flat_map(|q| q.corners.map(|c| c.x * outward))
+                    .collect();
+                let far = xs.iter().copied().fold(f32::MIN, f32::max);
+                let near = xs.iter().copied().fold(f32::MAX, f32::min);
+                assert!(far > 1.4 && near > 0.0, "{name} {part}: {near} to {far}");
+            }
+        }
+    }
+
+    #[test]
+    fn folded_and_crouching_wings_sit_where_the_real_clients_model_puts_them() {
+        let model = mob_model("minecraft:player").unwrap();
+        let left = model.part_index("left_wing").unwrap();
+        // Oracle run 51050258324: the left wing's offset (2 behind the back) and x, y, z turns.
+        // The crouched z turn was recorded as -0.7854, a quarter of pi.
+        let cases: [(bool, [f32; 3], [f32; 3]); 2] = [
+            (false, [5.0, 0.0, 2.0], [0.2618, 0.0, -0.2618]),
+            (true, [5.0, 3.0, 2.0], [0.6981, 0.0873, -FRAC_PI_4]),
+        ];
+        for (sneaking, pivot, turns) in cases {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                sneaking,
+                accessories: 2,
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            let joint = Joint {
+                pivot: Vec3::from(pivot),
+                angles: Vec3::from(turns),
+            };
+            // What is left is the model's root, the same for both poses.
+            let root = mats[left] * joint.matrix().inverse();
+            let up = root.transform_vector3(Vec3::Y).normalize();
+            assert!((up + Vec3::Y).length() < 1e-3, "{sneaking} {up}");
+            let side = root.transform_vector3(Vec3::X).normalize();
+            assert!(
+                side.y.abs() < 1e-3 && side.z.abs() < 1e-3,
+                "{sneaking} {side}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_player_holds_a_spear_further_forward_than_another_item() {
+        let model = mob_model("minecraft:player").unwrap();
+        let hand = model.part_index("right_arm").unwrap();
+        let forward = |spear| {
+            let mut quads = Vec::new();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let pose = MobPose {
+                holding: [true, false],
+                spear: [spear, false],
+                ..pose()
+            };
+            model.quads_and_parts(&pose, &mut quads, &mut mats);
+            mats[hand].transform_vector3(Vec3::Y).normalize()
+        };
+        let apart = forward(true).angle_between(forward(false));
+        assert!((apart - (SPEAR_ARM - PI / 10.0)).abs() < 1e-3, "{apart}");
+    }
+
     #[test]
     fn a_skeleton_swings_its_free_arm() {
         let model = mob_model("minecraft:skeleton").unwrap();
@@ -3671,7 +3788,8 @@ mod tests {
     fn cow_muzzle_and_udder() {
         let m = mob_model("minecraft:cow").unwrap();
         let head = &m.parts[0];
-        assert_eq!(head.cubes[3].size, [6.0, 3.0, 1.0]);
+        // The net in the texture is 16 texels wide: twice the width of 6 and twice the depth.
+        assert_eq!(head.cubes[3].size, [6.0, 3.0, 2.0]);
         assert_eq!(head.cubes[3].uv, [0.0, 32.0]);
         let body = &m.parts[1];
         assert_eq!(body.cubes[0].size, [12.0, 18.0, 10.0]);

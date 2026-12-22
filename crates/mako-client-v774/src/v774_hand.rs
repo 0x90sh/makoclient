@@ -101,12 +101,34 @@ pub fn use_model(item: &str, using: HandUse) -> Option<&'static str> {
     })
 }
 
+/// The model an item shows in a hand, where that is another than its flat one.
+pub fn hand_model(item: &str) -> &str {
+    match item {
+        TRIDENT => "minecraft:trident_in_hand",
+        "minecraft:wooden_spear" => "minecraft:wooden_spear_in_hand",
+        "minecraft:stone_spear" => "minecraft:stone_spear_in_hand",
+        "minecraft:copper_spear" => "minecraft:copper_spear_in_hand",
+        "minecraft:iron_spear" => "minecraft:iron_spear_in_hand",
+        "minecraft:golden_spear" => "minecraft:golden_spear_in_hand",
+        "minecraft:diamond_spear" => "minecraft:diamond_spear_in_hand",
+        "minecraft:netherite_spear" => "minecraft:netherite_spear_in_hand",
+        _ => item,
+    }
+}
+
+/// Whether [`hand_model`] gave the item a spear's model.
+pub fn is_spear(model: &str) -> bool {
+    model.ends_with("_spear_in_hand")
+}
+
 /// One hand's item and how far its hand is lowered.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HandItem<'a> {
     pub name: Option<&'a str>,
     /// How far the hand is lowered by the equip dip, 0 to 1.
     pub lowered: f32,
+    /// The item shows the enchantment glint.
+    pub glint: bool,
 }
 
 /// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
@@ -153,6 +175,8 @@ pub struct HandScene<'a> {
     /// The bare arms are not drawn.
     pub invisible: bool,
     pub brightness: f32,
+    /// The colour of the light at the eyes, over the brightness.
+    pub tint: [f32; 3],
     pub yaw: f32,
     pub pitch: f32,
     pub bobbing: Bobbing,
@@ -229,6 +253,7 @@ impl Hand {
         mesh: &mut EntityMeshV774,
     ) -> (Mat4, Option<HandUpload>) {
         mesh.clear();
+        mesh.set_light_tint(Some(scene.tint));
         self.quads.clear();
         let pose = HandPose {
             left: scene.left_handed,
@@ -283,6 +308,7 @@ impl Hand {
         mesh: &mut EntityMeshV774,
     ) -> [Option<HandUpload>; 2] {
         mesh.clear();
+        mesh.set_light_tint(Some(scene.tint));
         let mut uploads = [None, None];
         let only = only_hand(scene);
         // The off hand first: it is drawn behind the main hand.
@@ -323,11 +349,7 @@ impl Hand {
         let item = item.map(|name| {
             using
                 .and_then(|using| use_model(name, using))
-                .unwrap_or(if name == TRIDENT {
-                    "minecraft:trident_in_hand"
-                } else {
-                    name
-                })
+                .unwrap_or_else(|| hand_model(name))
         });
         if let Some(name) = item
             && !self.baked.contains_key(name)
@@ -371,6 +393,13 @@ impl Hand {
             scene.brightness,
             false,
         );
+        if side.glint {
+            mesh.push_item_glint(
+                &self.quads,
+                [HELD_ATLAS; 2],
+                crate::v774_game::entities::glint_slot(),
+            );
+        }
         let name = item?;
         if self.uploaded[hand].as_deref() == Some(name) {
             return None;
@@ -426,12 +455,14 @@ mod tests {
             main: HandItem {
                 name: item,
                 lowered: 0.0,
+                glint: false,
             },
             off: HandItem::default(),
             left_handed: false,
             skin: (3, SkinModel::Classic),
             invisible: false,
             brightness: 1.0,
+            tint: [1.0; 3],
             yaw: 0.0,
             pitch: 0.0,
             bobbing: Bobbing::default(),
@@ -601,6 +632,7 @@ mod tests {
     fn a_crossbow_charged_while_the_button_is_held_rests_in_the_off_hand() {
         let mut scene = scene(None);
         scene.off = HandItem {
+            glint: false,
             name: Some("minecraft:crossbow_arrow"),
             lowered: 0.0,
         };
@@ -648,6 +680,7 @@ mod tests {
         scene.off = HandItem {
             name: Some("minecraft:torch"),
             lowered: 0.0,
+            glint: false,
         };
         let [main, off] = hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
         assert_eq!(main.map(|u| u.slot), Some(60));

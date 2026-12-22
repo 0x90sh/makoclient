@@ -424,9 +424,11 @@ pub enum Sprite {
     WorldJoinHighlighted,
     EffectBox,
     EffectBoxAmbient,
+    WidgetTab,
+    WidgetTabSelected,
 }
 
-const SPRITES: [(&str, u32, u32); 195] = [
+const SPRITES: [(&str, u32, u32); 197] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -658,6 +660,8 @@ const SPRITES: [(&str, u32, u32); 195] = [
     ("world_list/join_highlighted", 32, 32),
     ("container/inventory/effect_background", 32, 32),
     ("container/inventory/effect_background_ambient", 32, 32),
+    ("widget/tab", 130, 24),
+    ("widget/tab_selected", 130, 24),
 ];
 
 const TEXTURES: &str = "assets/minecraft/textures/";
@@ -3348,7 +3352,7 @@ pub fn draw_item(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => {
             ui.icon(x, y, CELL, CELL, slot, rgb(WHITE));
             if icon.glint {
-                ui.glint_icon(x, y, CELL, CELL, slot, crate::v774_hud::ITEM_GLINT_STRENGTH);
+                ui.glint_icon(x, y, CELL, CELL, slot);
             }
         }
         None => ui.rect(x, y, CELL, CELL, rgb(icon.rgb), 0.0),

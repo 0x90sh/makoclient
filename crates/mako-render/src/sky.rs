@@ -19,8 +19,10 @@ const STAR_COUNT: usize = 1500;
 const STAR_MIN_LENGTH_SQUARED: f32 = 0.01;
 const STAR_SEED: u64 = 0x4D41_4B4F_5354_4152;
 const BODY_DISTANCE: f32 = 100.0;
-const SUN_HALF: f32 = 15.0;
-const MOON_HALF: f32 = 10.0;
+/// Half the width of the sun and moon pictures. Measured on the real 1.8.9 and 1.21.11 clients:
+/// looking straight up at FOV 70, the white core (8 of the 32 texels) covers 15 and 10 units.
+const SUN_HALF: f32 = 30.0;
+const MOON_HALF: f32 = 20.0;
 const GLOW_SEGMENTS: usize = 16;
 const GLOW_RADIUS: f32 = 120.0;
 const GLOW_BULGE: f32 = 40.0;
@@ -1280,7 +1282,7 @@ mod tests {
 
     #[test]
     fn body_quads_span_the_full_texture_rect() {
-        let quad = body_quad(100.0, 15.0, [0.0, 0.0, 1.0, 1.0]);
+        let quad = body_quad(BODY_DISTANCE, SUN_HALF, [0.0, 0.0, 1.0, 1.0]);
         let us: Vec<f32> = quad.iter().map(|v| v.uv[0]).collect();
         let vs: Vec<f32> = quad.iter().map(|v| v.uv[1]).collect();
         assert!(us.contains(&0.0) && us.contains(&1.0));

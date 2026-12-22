@@ -1171,6 +1171,35 @@ impl ChatOverlay {
         self.push_now(spans, false, now);
     }
 
+    /// The "[Debug]:" line of an F3 combination; `key` is its text in the language file.
+    pub fn debug_feedback(&mut self, key: &str, warning: bool, now: Instant) {
+        let span = |text: String, color: u32, bold: bool| FlatSpan {
+            events: None,
+            text,
+            color,
+            bold,
+            marks: 0,
+        };
+        let translated = |key: &str| self.lang.get(key).map_or(key, String::as_str).to_string();
+        let prefix = if warning { 0xff5555 } else { 0xffff55 };
+        let spans = vec![
+            span(translated("debug.prefix"), prefix, true),
+            span(format!(" {}", translated(key)), 0xffffff, false),
+        ];
+        self.push_now(spans, false, now);
+    }
+
+    /// F3+D: forgets the messages, not what was typed.
+    pub fn clear_messages(&mut self) {
+        self.messages.clear();
+        self.lines.clear();
+        self.delayed.clear();
+    }
+
+    pub fn copy(&mut self, text: &str) {
+        self.clipboard.set(text);
+    }
+
     pub fn player_chat(&mut self, chat: &PlayerChat, now: Instant) {
         if chat.filter_mask == FilterMask::FullyFiltered
             || self.look.visibility != ChatVisibility::Shown
@@ -1947,7 +1976,8 @@ pub fn draw_tooltip(ui: &mut Ui, lines: &[Vec<FlatSpan>], cursor: (f32, f32)) {
 }
 
 /// Where the box goes: left of the cursor when the text would leave the screen on the right,
-/// and no lower than 3 above the bottom edge.
+/// but not left of 4, and its text no lower than 3 above the bottom edge, even if the top then
+/// leaves the screen (short, tall and over-wide tooltips of run 51054841142).
 fn tooltip_rect(
     text_width: f32,
     lines: usize,

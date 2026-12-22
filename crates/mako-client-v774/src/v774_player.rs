@@ -63,6 +63,9 @@ const COMMAND_START_FALL_FLYING: i32 = 6;
 const EQUIPMENT_SADDLE: u8 = 7;
 /// Ticks a brush stays in use.
 const BRUSH_USE_TICKS: f32 = 200.0;
+/// The Entity Animation numbers of the two arm swings (Minecraft Wiki, Java Edition protocol).
+const ANIMATE_MAIN_HAND: u8 = 0;
+const ANIMATE_OFF_HAND: u8 = 3;
 // Entity data indices of the player's own entity (Entity, then Player).
 const COMMAND_LEAVE_BED: i32 = 0;
 const METADATA_SHARED_FLAGS: u8 = 0;
@@ -97,6 +100,8 @@ const EFFECT_FLAG_AMBIENT: u8 = 0x01;
 const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 const EFFECT_FLAG_ICON: u8 = 0x04;
 const EFFECT_FLAG_PARTICLES: u8 = 0x02;
+/// The effect's screen distortion eases in (protocol documentation, Update Mob Effect).
+const EFFECT_FLAG_BLEND: u8 = 0x08;
 const EFFECT_INFINITE: i32 = -1;
 
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
@@ -189,6 +194,8 @@ struct DigData {
     effects: ReportNames,
     /// Items worn in the chest slot that glide (`glider` and a chest `equippable`).
     gliders: FxHashSet<Box<str>>,
+    /// Armour that draws a picture over the view by default: its slot and the texture id.
+    camera_overlays: FxHashMap<Box<str>, (&'static str, Box<str>)>,
     /// The `max_damage` of durable items.
     max_damage: FxHashMap<Box<str>, i32>,
 }
@@ -251,6 +258,7 @@ impl DigData {
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
         let mut gliders = FxHashSet::default();
+        let mut camera_overlays = FxHashMap::default();
         let mut max_damage = FxHashMap::default();
         let mut block_items = FxHashSet::default();
         for index in 0..items.item_count() {
@@ -276,6 +284,15 @@ impl DigData {
                     == Some("chest")
             {
                 gliders.insert(item.name.as_str().into());
+            }
+            if let Some(equippable) = item.components.get("minecraft:equippable")
+                && let Some(texture) = equippable.get("camera_overlay").and_then(Value::as_str)
+                && let Some(slot) = equippable
+                    .get("slot")
+                    .and_then(Value::as_str)
+                    .and_then(|slot| ARMOUR_SLOT_NAMES.iter().find(|name| **name == slot))
+            {
+                camera_overlays.insert(item.name.as_str().into(), (*slot, texture.into()));
             }
             if let Some(max) = item
                 .components
@@ -321,6 +338,7 @@ impl DigData {
             mount_attributes,
             effects,
             gliders,
+            camera_overlays,
             max_damage,
         }
     }
@@ -447,19 +465,44 @@ enum HitUseResult {
     Pass,
     /// This hand consumed the click and swings in the same tick.
     Swing,
-    /// This hand consumed the click and swings on the next tick (beds).
-    SwingNextTick,
     /// This hand consumed the click without a swing (failed placement or a powered button).
     Fail,
     /// This hand consumed the click without a swing; food or a brush starts its use.
     Consume,
 }
 
+/// A dead player's body stays for 20 ticks.
+const BODY_TICKS: u8 = 20;
+
 /// Respawn data-kept mask bits (protocol wiki, Respawn).
 const KEEP_ATTRIBUTES: u8 = 0x01;
 const KEEP_METADATA: u8 = 0x02;
 
+/// The armour slots in the order of the menu's slots 5 to 8.
+const ARMOUR_SLOT_NAMES: [&str; 4] = ["head", "chest", "legs", "feet"];
+/// How fast the distortions build and the portal's fades, per tick.
+const PORTAL_GAIN: f32 = 1.0 / 80.0;
+const PORTAL_FADE: f32 = 1.0 / 20.0;
+const NAUSEA_GAIN: f32 = 1.0 / 150.0;
+const NAUSEA_FADE: f32 = 1.0 / 20.0;
+/// Nausea fades once this many ticks or fewer are left.
+const NAUSEA_LAST_TICKS: i32 = 60;
+/// How far the view distortion turns per tick, degrees.
+const PORTAL_TURN: f32 = 20.0;
+const NAUSEA_TURN: f32 = 7.0;
+/// The wire id of the `equippable` component.
+const EQUIPPABLE_COMPONENT: i32 = 32;
+
 pub struct LocalPlayer {
+    /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
+    portal: [f32; 2],
+    nausea: [f32; 2],
+    /// The angle of the distortion's turning axis, degrees, `[last tick, this tick]`.
+    turn: [f32; 2],
+    /// Ticks since joining, which turns the distortion.
+    screen_ticks: u32,
+    /// The first-person camera is in use, as the game last said (the spyglass zooms only then).
+    first_person: bool,
     entity_id: i32,
     /// The player's own uuid, which tamed animals name as their owner.
     uuid: u128,
@@ -478,8 +521,6 @@ pub struct LocalPlayer {
     suppress_dig_continue: bool,
     item_user: ItemUser,
     use_down: bool,
-    /// Bed use swings one tick after Use Item On (`bed_empty` / `action_shapes` traces).
-    pending_use_swing: Option<(i32, u8)>,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
     /// The slot the server last heard from us, while its own Set Held Slot waits to be answered.
@@ -526,6 +567,10 @@ pub struct LocalPlayer {
     on_fire: bool,
     /// The bed the player lies in.
     bed: Option<[i32; 3]>,
+    /// Ticks in bed up to 100; after waking it runs on to 110 while the darkness fades.
+    sleep_ticks: u8,
+    /// Ticks since the player died; its body is gone after `BODY_TICKS`.
+    dead_ticks: u8,
     score: i32,
     view_bob: ViewBob,
     /// The field of view modifier before and after the last tick.
@@ -1059,6 +1104,11 @@ impl LocalPlayer {
 
     pub fn new() -> Self {
         Self {
+            portal: [0.0; 2],
+            nausea: [0.0; 2],
+            turn: [0.0; 2],
+            screen_ticks: 0,
+            first_person: true,
             entity_id: -1,
             uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
@@ -1073,7 +1123,6 @@ impl LocalPlayer {
             suppress_dig_continue: false,
             item_user: ItemUser::new(),
             use_down: false,
-            pending_use_swing: None,
             held_use: HeldUse::default(),
             slot_echo: None,
             held: Slot::empty(),
@@ -1107,6 +1156,8 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             on_fire: false,
             bed: None,
+            sleep_ticks: 0,
+            dead_ticks: 0,
             score: 0,
             view_bob: ViewBob::default(),
             fov: [1.0; 2],
@@ -1405,6 +1456,28 @@ impl LocalPlayer {
         self.bed.is_some()
     }
 
+    /// The alpha, out of 255, of the dark sheet over a sleeper's picture (up to 220).
+    pub fn sleep_darkness(&self) -> u8 {
+        let ticks = u16::from(self.sleep_ticks);
+        let share = if ticks <= 100 {
+            ticks
+        } else {
+            110u16.saturating_sub(ticks) * 10
+        };
+        (share * 220 / 100).min(220) as u8
+    }
+
+    fn sleep_tick(&mut self) {
+        if self.bed.is_some() {
+            self.sleep_ticks = (self.sleep_ticks + 1).min(100);
+        } else if self.sleep_ticks > 0 {
+            self.sleep_ticks = self.sleep_ticks.max(100) + 1;
+            if self.sleep_ticks >= 110 {
+                self.sleep_ticks = 0;
+            }
+        }
+    }
+
     pub fn score(&self) -> i32 {
         self.score
     }
@@ -1593,13 +1666,161 @@ impl LocalPlayer {
         }
         target *= self.bow_fov_scale();
         target = 1.0 + (target - 1.0) * self.fov_effects;
+        // A spyglass shows a tenth of the field of view, whatever else changes it.
+        if self.first_person && self.scoping() {
+            target = 0.1;
+        }
         self.fov[0] = self.fov[1];
         self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
+    }
+
+    /// What the view narrows to with the camera under water: 6/7 (FOV 70 draws as 60), blended
+    /// by FOV Effects (real frames at 0.5 and 1, `1.21.11-shots-underfov`).
+    pub fn water_fov_scale(&self) -> f32 {
+        1.0 - self.fov_effects / 7.0
     }
 
     /// The FOV Effects option, from 0 to 1.
     pub fn set_fov_effects(&mut self, scale: f32) {
         self.fov_effects = scale;
+    }
+
+    /// The texture ids of the pictures the worn armour draws over the view (a carved pumpkin's
+    /// blur, or any `equippable` camera overlay), bottom one first: feet up to head.
+    pub fn camera_overlays<'a>(&'a self, world: &'a World) -> [Option<&'a str>; 4] {
+        std::array::from_fn(|from_feet| {
+            let index = ARMOUR_SLOT_NAMES.len() - 1 - from_feet;
+            // Menu slots 5 to 8 are head, chest, legs, feet.
+            let stack = world.inventory.player_slots.get(5 + index)?;
+            if stack.is_empty() {
+                return None;
+            }
+            let patched = stack.added.iter().find_map(|component| match component {
+                DataComponent::Equippable(equippable) => Some(equippable),
+                _ => None,
+            });
+            if let Some(equippable) = patched {
+                // Equipment slot ids: feet 1, legs 2, chest 3, head 4 (the `equippable` component
+                // in the protocol documentation, minecraft.wiki Java_Edition_protocol/Slot_data).
+                let worn = equippable.slot == 4 - index as i32;
+                return equippable.camera_overlay.as_deref().filter(|_| worn);
+            }
+            if stack.removed.contains(&EQUIPPABLE_COMPONENT) {
+                return None;
+            }
+            let name = self.dig_data.item_name(stack.item_id, &world.registries)?;
+            let (slot, texture) = self.dig_data.camera_overlays.get(name)?;
+            (*slot == ARMOUR_SLOT_NAMES[index]).then_some(&**texture)
+        })
+    }
+
+    pub fn set_first_person(&mut self, first_person: bool) {
+        self.first_person = first_person;
+    }
+
+    /// Looking through a spyglass.
+    pub fn scoping(&self) -> bool {
+        self.item_user.is_using() && self.active_use().spyglass
+    }
+
+    /// The hand an item is in use in (`true`: the off hand), for the player's own model.
+    pub fn use_hand(&self) -> Option<bool> {
+        self.item_user.is_using().then_some(self.using_offhand)
+    }
+
+    /// The portal and nausea strengths and the turning of the distortion (Minecraft Wiki,
+    /// Nausea and Nether portal; real client, `1.21.11-shots-overlay-measure`).
+    fn tick_distortion(&mut self, world: &impl CollisionWorld) {
+        self.screen_ticks = self.screen_ticks.wrapping_add(1);
+        let step = if self.in_nether_portal(world) {
+            PORTAL_GAIN
+        } else {
+            -PORTAL_FADE
+        };
+        self.portal = [self.portal[1], (self.portal[1] + step).clamp(0.0, 1.0)];
+        let left = self
+            .status_effects()
+            .find_map(|(name, effect)| (name == "minecraft:nausea").then_some(effect.duration));
+        self.nausea = match left {
+            None => [0.0; 2],
+            Some(left) => {
+                let step = if left == EFFECT_INFINITE || left > NAUSEA_LAST_TICKS {
+                    NAUSEA_GAIN
+                } else {
+                    -NAUSEA_FADE
+                };
+                [self.nausea[1], (self.nausea[1] + step).clamp(0.0, 1.0)]
+            }
+        };
+        // Each distortion turns at its own speed, both together by the mean of the two
+        // weighted by strength. The angle is kept when they end.
+        let (portal, nausea) = (self.portal[1], self.nausea[1]);
+        let both = portal + nausea;
+        let speed = if both > 0.0 {
+            (PORTAL_TURN * portal + NAUSEA_TURN * nausea) / both
+        } else {
+            0.0
+        };
+        let before = self.turn[1] % 360.0;
+        self.turn = [before, before + speed];
+    }
+
+    /// Whether the player's box reaches into a nether portal's pane.
+    fn in_nether_portal(&self, world: &impl CollisionWorld) -> bool {
+        let Some(view) = world.dig_world() else {
+            return false;
+        };
+        let feet = self.feet();
+        let [x, y, z] = feet;
+        let (lo, hi) = ([x - 0.3, y, z - 0.3], [x + 0.3, y + 1.8, z + 0.3]);
+        let cells = |axis: usize| lo[axis].floor() as i32..=hi[axis].floor() as i32;
+        cells(0).any(|bx| {
+            cells(1).any(|by| {
+                cells(2).any(|bz| {
+                    view.world.block(bx, by, bz).is_some_and(|state| {
+                        view.registry.block_name(state) == Some("minecraft:nether_portal")
+                            // The pane is a quarter block thick, across the other axis.
+                            && {
+                                let across = if view.registry.property(state, "axis") == Some("z") {
+                                    (0, bx)
+                                } else {
+                                    (2, bz)
+                                };
+                                let start = f64::from(across.1);
+                                lo[across.0] < start + 0.625 && hi[across.0] > start + 0.375
+                            }
+                    })
+                })
+            })
+        })
+    }
+
+    /// The portal distortion this frame, 0 to 1.
+    pub fn portal_intensity(&self) -> f32 {
+        let [before, after] = self.portal;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The nausea distortion this frame, 0 to 1.
+    pub fn nausea_intensity(&self) -> f32 {
+        let [before, after] = self.nausea;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The angle of the distortion's turning axis this frame, degrees.
+    pub fn distortion_angle(&self) -> f32 {
+        let [before, after] = self.turn;
+        before + (after - before) * self.tick_fraction()
+    }
+
+    /// The player's ticks with the part of this one, for what the screen moves by frame.
+    pub fn screen_time(&self) -> f32 {
+        self.screen_ticks as f32 + self.tick_fraction()
+    }
+
+    /// Ticks since the player appeared, which the portal texture animates by.
+    pub fn screen_ticks(&self) -> u32 {
+        self.screen_ticks
     }
 
     /// The field of view this frame as a multiple of the option.
@@ -1664,11 +1885,6 @@ impl LocalPlayer {
 
     pub fn max_health(&self) -> f32 {
         self.max_health
-    }
-
-    /// Active mob effects by registry id, in id order.
-    pub fn status_effect_ids(&self) -> impl Iterator<Item = (i32, ActiveEffect)> + '_ {
-        self.status.iter().map(|(id, effect)| (*id, *effect))
     }
 
     /// Active mob effects by registry name, in id order.
@@ -1754,6 +1970,19 @@ impl LocalPlayer {
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
                 .set(&cooldown.cooldown_group, cooldown.cooldown_ticks),
+            // A swing the server gives our own arm (a bed, a sign): the real client swings it
+            // and reports the swing like one of its own (`1.21.11-own-animate`).
+            PlayEvent::Animate(packet)
+                if packet.entity_id == self.entity_id
+                    && matches!(packet.animation, ANIMATE_MAIN_HAND | ANIMATE_OFF_HAND) =>
+            {
+                let hand = if packet.animation == ANIMATE_OFF_HAND {
+                    OFF_HAND
+                } else {
+                    MAIN_HAND
+                };
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             _ => return false,
         }
         true
@@ -1877,6 +2106,11 @@ impl LocalPlayer {
                 show_particles: packet.flags & EFFECT_FLAG_PARTICLES != 0,
             },
         );
+        if packet.flags & EFFECT_FLAG_BLEND == 0
+            && self.dig_data.effects.name(packet.effect_id) == Some("minecraft:nausea")
+        {
+            self.nausea = [1.0; 2];
+        }
         if let Some(slot) = self.effect_slot(packet.effect_id) {
             *slot = level;
         }
@@ -2272,7 +2506,7 @@ impl LocalPlayer {
         }
         self.use_down = true;
         if self.positioned && self.item_user.click() == UseKey::Use {
-            self.use_item(world, out, false);
+            self.use_item(world, out);
         }
     }
 
@@ -2326,7 +2560,8 @@ impl LocalPlayer {
         };
         let takes = match clicked {
             Some(Click::Swing) => Some(HitUseResult::Swing),
-            Some(Click::ServerSwing) => Some(HitUseResult::SwingNextTick),
+            // The arm swings when the server says so (`apply_event`).
+            Some(Click::ServerSwing) => Some(HitUseResult::Fail),
             Some(Click::Consume) => Some(HitUseResult::Consume),
             None => None,
         };
@@ -2499,7 +2734,7 @@ impl LocalPlayer {
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
-    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>, in_tick: bool) {
+    fn use_item(&mut self, world: &impl CollisionWorld, out: &mut Vec<Outgoing>) {
         self.hand_motion.allow_shrink();
         let hit = self.crosshair_hit(world);
         let (yaw, pitch) = (self.player.yaw, self.player.pitch);
@@ -2572,10 +2807,6 @@ impl LocalPlayer {
                                 tick: self.tick_count,
                             });
                         }
-                        return;
-                    }
-                    HitUseResult::SwingNextTick => {
-                        self.pending_use_swing = Some((hand, u8::from(!in_tick)));
                         return;
                     }
                     HitUseResult::Fail => return,
@@ -2887,6 +3118,18 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.tick_fov();
+        self.tick_distortion(world);
+        self.dead_ticks = if self.dead {
+            self.dead_ticks.saturating_add(1)
+        } else {
+            0
+        };
+        if self.dead_ticks > BODY_TICKS {
+            // The real client stops moving a dead player once its body is taken away: no more
+            // position packets until the respawn (`1.21.11-death-screen` traces).
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
+        }
         if self.loading {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
@@ -2904,6 +3147,7 @@ impl LocalPlayer {
         moving: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.sleep_tick();
         // The real client answers a Set Held Slot that moved its selection with the same slot
         // (`1.21.11-held-slot`).
         if let Some(before) = self.slot_echo.take()
@@ -2914,21 +3158,12 @@ impl LocalPlayer {
                 SetHeldSlot { slot },
             )));
         }
-        if let Some((hand, delay)) = &mut self.pending_use_swing {
-            if *delay == 0 {
-                let hand = *hand;
-                self.pending_use_swing = None;
-                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
-            } else {
-                *delay -= 1;
-            }
-        }
         // The use key before the player moves, like vanilla `handleKeybinds`.
         let held_ticks = self.item_user.use_ticks();
         let action = self.active_use().action;
         match self.item_user.key(self.use_down && !self.dead, false) {
             UseKey::Nothing => {}
-            UseKey::Use => self.use_item(world, out, true),
+            UseKey::Use => self.use_item(world, out),
             UseKey::Release(packet) => {
                 out.push(Outgoing::Interact(InteractionPacket::Action(packet)));
                 let wet = UseContext {
@@ -3562,6 +3797,27 @@ mod tests {
             suffix: mako_protocol::v774::nbt::Nbt::String(String::new()),
             members: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_sleepers_darkness_grows_for_100_ticks_and_fades_in_10() {
+        let mut player = LocalPlayer::new();
+        player.bed = Some([0, 4, 1]);
+        for _ in 0..10 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 22);
+        for _ in 0..200 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 220);
+        player.bed = None;
+        player.sleep_tick();
+        assert_eq!(player.sleep_darkness(), 198);
+        for _ in 0..9 {
+            player.sleep_tick();
+        }
+        assert_eq!(player.sleep_darkness(), 0);
     }
 
     #[test]
@@ -5250,6 +5506,68 @@ mod tests {
         }
         assert_eq!(local.player().position[0], start[0]);
         assert_eq!(local.player().position[2], start[2]);
+    }
+
+    /// The movement packets of the recorded death (`1.21.11-death-screen`, `death_short`), as
+    /// ticks after the death reached the client: the reminder of a standing player keeps coming
+    /// while the body is there and no longer once it is gone, until the respawn.
+    #[test]
+    fn a_dead_player_sends_the_recorded_movement_packets() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-death-screen/death_short.json"
+        ))
+        .unwrap();
+        let ticks = trace["ticks"].as_array().unwrap();
+        let sent = |tick: &serde_json::Value, name: &str| {
+            let packets = tick["packets"].as_array();
+            packets.is_some_and(|all| all.iter().any(|packet| packet["type"] == name))
+        };
+        let at = |name: &str| {
+            let tick = ticks.iter().find(|tick| sent(tick, name)).unwrap();
+            tick["tick"].as_i64().unwrap()
+        };
+        let death = at("recv_damage_event");
+        let respawn = at("client_status");
+        let recorded: Vec<i64> = ticks
+            .iter()
+            .filter(|tick| sent(tick, "position"))
+            .map(|tick| tick["tick"].as_i64().unwrap())
+            .filter(|tick| (death..respawn).contains(tick))
+            .map(|tick| tick - death)
+            .collect();
+        assert_eq!(recorded, [8]);
+
+        let (mut local, mut out) = joined();
+        let flat = world();
+        let mut tick = |local: &mut LocalPlayer| {
+            out.clear();
+            local.advance(0.05, Input::default(), &flat, &mut out);
+            out.iter()
+                .filter(|packet| matches!(packet, Outgoing::Move(_)))
+                .count()
+        };
+        for _ in 0..40 {
+            tick(&mut local);
+        }
+        // Standing still, one reminder every 20 ticks; die 8 ticks before one is due.
+        while tick(&mut local) == 0 {}
+        // The tick the damage arrives on is already a dead one.
+        for _ in 0..20 - 8 - 1 {
+            assert_eq!(tick(&mut local), 0);
+        }
+        dead(&mut local);
+        let ours: Vec<i64> = (0..respawn - death)
+            .filter(|_| tick(&mut local) > 0)
+            .collect();
+        assert_eq!(ours, recorded);
+
+        local.apply_health(&SetHealth {
+            health: 20.0,
+            food: 20,
+            saturation: 5.0,
+        });
+        let after: usize = (0..20).map(|_| tick(&mut local)).sum();
+        assert_eq!(after, 1, "the reminders are back after the respawn");
     }
 
     #[test]
