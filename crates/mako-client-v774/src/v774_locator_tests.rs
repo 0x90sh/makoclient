@@ -264,14 +264,15 @@ fn a_loaded_entity_near_its_waypoint_takes_the_dot_along() {
     let mut locator = locator();
     track(&mut locator, WaypointId::Uuid(7), block(0, 64, 10));
     assert!(locator.may_follow(7) && !locator.may_follow(8));
-    let at = |locator: &Locator| dots(locator, &view(0.0))[0].distance;
+    let at = |locator: &Locator| dots(locator, &view(0.0))[0].left;
     let still = at(&locator);
-    locator.follow(7, [0.5, 64.0, 13.5], 0.5);
-    assert!((at(&locator) - 13.0).abs() < 1e-9);
+    // Two blocks to the side: the dot turns towards it.
+    locator.follow(7, [2.5, 64.0, 10.5], 0.5);
+    assert!(at(&locator) < still);
     locator.unfollow();
-    // Four blocks away: the server's block counts.
-    locator.follow(7, [2.5, 63.0, 11.5], 1.5);
-    locator.follow(7, [0.5, 64.0, 14.5], 1.5);
+    // Four steps away: the server's block counts.
+    locator.follow(7, [2.5, 63.0, 11.5], 0.5);
+    locator.follow(7, [0.5, 64.0, 14.5], 0.5);
     assert_eq!(at(&locator), still);
 }
 

@@ -286,8 +286,6 @@ struct Point {
 struct Dot {
     /// What the dots are ordered by.
     apart: f64,
-    /// What picks the sprite: from the camera to where the dot points.
-    distance: f64,
     order: u64,
     left: f32,
     color: u32,
@@ -453,7 +451,6 @@ impl Locator {
             let (up, down) = arrows(direction, view);
             dots.push(Dot {
                 apart: apart(&point.data, view.feet),
-                distance,
                 order: point.order,
                 // Through an integer, so an angle that is not a number gives 0.
                 left: origin + (f64::from(angle) * PIXELS_PER_DEGREE).floor() as i32 as f32,
