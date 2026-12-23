@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mako_assets::{
-    BANNER_TEXTURE_AT, GuiAtlas, HeldModel, ICON, ItemModel, ItemModels, banner_slot_origin,
+    BANNER_TEXTURE_AT, GuiAtlas, HeldModel, ICON, ItemModel, ItemModels, Layer, banner_slot_origin,
     frame_key,
 };
 use mako_render::tile_mesh::dye_color;
@@ -331,13 +331,19 @@ impl ItemIcons {
         let glint = stack.glints() || self.shiny(stack.item);
         match model {
             ItemModel::Flat(layers) => {
+                let src = |layer: &Layer| {
+                    let icon = self.needle_icon(stack.item, layer.icon);
+                    [icon[0], icon[1], icon[2], icon[2]]
+                };
                 for layer in layers {
                     let color = shaded(self.tint(stack, layer.tint), 1.0);
-                    let icon = self.needle_icon(stack.item, layer.icon);
-                    let src = [icon[0], icon[1], icon[2], icon[2]];
-                    ui.sprite(x, y, ICON as f32, ICON as f32, src, color);
-                    if glint {
-                        ui.glint_sprite(x, y, ICON as f32, ICON as f32, src);
+                    ui.sprite(x, y, ICON as f32, ICON as f32, src(layer), color);
+                }
+                // The client shines every layer over the whole item: a potion twice.
+                if glint && let Some(first) = layers.first() {
+                    let masks = [src(first), src(layers.get(1).unwrap_or(first))];
+                    for layer in layers {
+                        ui.glint_sprite(x, y, ICON as f32, ICON as f32, masks, src(layer));
                     }
                 }
             }
