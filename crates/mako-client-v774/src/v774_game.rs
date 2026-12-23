@@ -7846,6 +7846,7 @@ impl Game {
             }
         }
         self.chat.hold_open(frame.chat, now);
+        self.serve_chat_suggestions();
         if frame.vanilla_chat_types {
             self.chat.set_chat_formats(ChatFormat::vanilla_list());
         }
