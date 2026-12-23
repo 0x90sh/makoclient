@@ -15,10 +15,12 @@ pub use mako_client_base::{
     ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 
+pub mod ride_ready;
 pub mod v774_advancements;
 pub mod v774_ambient;
 pub mod v774_bob;
 pub mod v774_book;
+pub mod v774_captions;
 pub mod v774_chat;
 pub mod v774_chat_events;
 pub mod v774_containers;
@@ -79,6 +81,9 @@ pub mod v774_shots;
 mod v774_shots_snbt;
 pub mod v774_sign_text;
 pub mod v774_sounds;
+pub mod v774_spectator_menu;
+mod v774_suggest;
+mod v774_switcher;
 pub mod v774_titles;
 pub mod v774_toasts;
 pub mod v774_tooltip;

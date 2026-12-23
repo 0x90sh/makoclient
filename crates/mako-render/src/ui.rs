@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
+use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::quad_indices::{QUAD_WINDING, QuadIndices};
@@ -141,6 +142,8 @@ pub struct Ui {
     parked_mc: Option<mc_text::McState>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
+    /// Glyph atlas rectangles of `mask_icon` pictures, by picture address and pixel size.
+    masks: HashMap<(usize, u32), [f32; 4]>,
 }
 
 impl Ui {
@@ -179,6 +182,7 @@ impl Ui {
             mc: None,
             parked_mc: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
+            masks: HashMap::new(),
         }
     }
 
@@ -981,6 +985,67 @@ impl Ui {
         Some(uv)
     }
 
+    /// Draws the alpha of a square pixel-art PNG in `color`, centred on `center`. The picture is
+    /// resampled once to a whole multiple of its 16 art units and drawn one texel per pixel.
+    pub fn mask_icon(
+        &mut self,
+        png: &'static [u8],
+        center: (f32, f32),
+        size: f32,
+        color: Color,
+    ) -> bool {
+        let s = self.scale;
+        let wanted = size * s;
+        if color[3] <= 0.0 || !(wanted > 0.0 && wanted.is_finite()) {
+            return false;
+        }
+        let side = mask_side(wanted);
+        let Some([u0, v0, u1, v1]) = self.mask_uv(png, side) else {
+            return false;
+        };
+        let side = side as f32;
+        let x = (center.0 * s - side / 2.0).round();
+        let y = (center.1 * s - side / 2.0).round();
+        for (px, py, u, v) in [
+            (x, y, u0, v0),
+            (x + side, y, u1, v0),
+            (x + side, y + side, u1, v1),
+            (x, y + side, u0, v1),
+        ] {
+            self.vertices.push(UiVertex {
+                pos: [px, py],
+                uv: [u, v],
+                color,
+                local: [0.0, 0.0],
+                half: [0.0, 0.0],
+                shape: [0.0, 1.0],
+                clip: self.clip,
+            });
+        }
+        true
+    }
+
+    fn mask_uv(&mut self, png: &'static [u8], side: u32) -> Option<[f32; 4]> {
+        let key = (png.as_ptr() as usize, side);
+        if let Some(uv) = self.masks.get(&key) {
+            return Some(*uv);
+        }
+        let image = mako_assets::decode_png(png).ok()?;
+        if image.width != image.height || image.width == 0 {
+            return None;
+        }
+        let bitmap = resample_alpha(&image.rgba, image.width, side);
+        let uv = match self.pack_alpha(side, side, &bitmap) {
+            Some(uv) => uv,
+            None => {
+                self.reset_atlas();
+                self.pack_alpha(side, side, &bitmap)?
+            }
+        };
+        self.masks.insert(key, uv);
+        Some(uv)
+    }
+
     pub fn line_height(&self, size: f32) -> f32 {
         if self.mc.is_some() {
             return 8.0 * mc_factor(size);
@@ -1172,6 +1237,7 @@ impl Ui {
     fn reset_atlas(&mut self) {
         self.glyphs.clear();
         self.particles = [[None; 2]; PARTICLE_SHAPES];
+        self.masks.clear();
         for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {
             mc.forget_glyphs();
         }
@@ -1193,6 +1259,41 @@ impl Ui {
             None => Dirty { min_y, max_y },
         });
     }
+}
+
+const MASK_UNITS: u32 = 16;
+const MASK_MAX_STEPS: f32 = 16.0;
+
+fn mask_side(wanted: f32) -> u32 {
+    let steps = (wanted / MASK_UNITS as f32)
+        .round()
+        .clamp(1.0, MASK_MAX_STEPS);
+    steps as u32 * MASK_UNITS
+}
+
+/// Area average of the alpha of a `from` x `from` RGBA picture into `to` x `to` coverage.
+fn resample_alpha(rgba: &[u8], from: u32, to: u32) -> Vec<u8> {
+    let (from, to) = (u64::from(from), u64::from(to));
+    let span = |at: u64| {
+        let (start, end) = (at * from, (at + 1) * from);
+        (start / to..end.div_ceil(to))
+            .map(move |source| (source, end.min((source + 1) * to) - start.max(source * to)))
+    };
+    let area = from * from;
+    let mut out = Vec::with_capacity((to * to) as usize);
+    for y in 0..to {
+        for x in 0..to {
+            let mut sum = 0;
+            for (row, high) in span(y) {
+                for (column, wide) in span(x) {
+                    let alpha = rgba[((row * from + column) * 4 + 3) as usize];
+                    sum += u64::from(alpha) * high * wide;
+                }
+            }
+            out.push(((sum + area / 2) / area) as u8);
+        }
+    }
+    out
 }
 
 /// The soft shapes `Ui::particle` draws: our own simple generated shapes, no art from anywhere else.
@@ -1296,11 +1397,15 @@ struct ScreenUniform {
     pad: [f32; 2],
 }
 
+struct Pipelines {
+    normal: wgpu::RenderPipeline,
+    normal_in_depth_pass: wgpu::RenderPipeline,
+    invert: wgpu::RenderPipeline,
+    invert_in_depth_pass: wgpu::RenderPipeline,
+}
+
 pub struct UiRenderer {
-    pipeline: wgpu::RenderPipeline,
-    pipeline_in_depth_pass: wgpu::RenderPipeline,
-    invert_pipeline: wgpu::RenderPipeline,
-    invert_pipeline_in_depth_pass: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     screen: wgpu::Buffer,
@@ -1543,74 +1648,78 @@ impl UiRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
-        let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
-                             blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("ui"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<UiVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
-                            3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
-                            6 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
+                let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
+                                     blend: wgpu::BlendState| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("ui"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<UiVertex>() as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
+                                    3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
+                                    6 => Float32x4
+                                ],
+                            })],
+                        },
+                        primitive: Default::default(),
+                        depth_stencil,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some("fs_main"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+                let invert = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::OneMinusDst,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                };
+                let depth_state = || wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                };
+                Pipelines {
+                    normal: make_pipeline(None, premultiplied),
+                    normal_in_depth_pass: make_pipeline(Some(depth_state()), premultiplied),
+                    invert: make_pipeline(None, invert),
+                    invert_in_depth_pass: make_pipeline(Some(depth_state()), invert),
+                }
             })
         };
-        let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let invert = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::OneMinusDst,
-                dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let depth_state = || wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        };
-        let pipeline = make_pipeline(None, premultiplied);
-        let pipeline_in_depth_pass = make_pipeline(Some(depth_state()), premultiplied);
-        let invert_pipeline = make_pipeline(None, invert);
-        let invert_pipeline_in_depth_pass = make_pipeline(Some(depth_state()), invert);
         let quad_indices =
             QuadIndices::new(device, "ui quad indices", INITIAL_UI_QUADS, QUAD_WINDING);
         Self {
-            pipeline,
-            pipeline_in_depth_pass,
-            invert_pipeline,
-            invert_pipeline_in_depth_pass,
+            pipelines,
             layout,
             bind_group,
             screen,
@@ -2092,11 +2201,11 @@ impl UiRenderer {
     ) {
         let (normal, invert) = if in_depth_pass {
             (
-                &self.pipeline_in_depth_pass,
-                &self.invert_pipeline_in_depth_pass,
+                &self.pipelines.normal_in_depth_pass,
+                &self.pipelines.invert_in_depth_pass,
             )
         } else {
-            (&self.pipeline, &self.invert_pipeline)
+            (&self.pipelines.normal, &self.pipelines.invert)
         };
         let start = self.invert.start.clamp(range.start, range.end);
         let end = self.invert.end.clamp(start, range.end);
@@ -2178,6 +2287,33 @@ mod tests {
                 .collect();
             assert!(texels.iter().all(|column| *column == texels[0]), "{scale}");
         }
+    }
+
+    #[test]
+    fn mask_icons_take_whole_art_steps() {
+        for (wanted, side) in [
+            (3.0, 16),
+            (37.3, 32),
+            (74.7, 80),
+            (149.3, 144),
+            (900.0, 256),
+        ] {
+            assert_eq!(mask_side(wanted), side, "{wanted}");
+        }
+    }
+
+    #[test]
+    fn resampled_masks_keep_hard_edges_on_whole_steps() {
+        let mut rgba = vec![0; 4 * 4 * 4];
+        for row in 0..4 {
+            for column in 0..2 {
+                rgba[(row * 4 + column) * 4 + 3] = 255;
+            }
+        }
+        assert_eq!(resample_alpha(&rgba, 4, 2), [255, 0, 255, 0]);
+        let grown = resample_alpha(&rgba, 4, 8);
+        assert_eq!(&grown[..8], [255, 255, 255, 255, 0, 0, 0, 0]);
+        assert_eq!(resample_alpha(&rgba, 4, 1), [128]);
     }
 
     #[test]

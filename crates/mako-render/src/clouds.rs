@@ -3,6 +3,7 @@ use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
 use crate::daylight::{Dimension, Environment, brightness, horizon_glow};
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::queue_gate::GatedQueue;
 
@@ -269,6 +270,13 @@ struct MeshKey {
     fancy: bool,
 }
 
+struct Pipelines {
+    depth: wgpu::RenderPipeline,
+    color: wgpu::RenderPipeline,
+    culled_depth: wgpu::RenderPipeline,
+    culled_color: wgpu::RenderPipeline,
+}
+
 pub struct CloudRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
@@ -279,10 +287,7 @@ pub struct CloudRenderer {
     built: Option<MeshKey>,
     vertex_count: u32,
     mask: Option<CloudMask>,
-    depth_pipeline: wgpu::RenderPipeline,
-    color_pipeline: wgpu::RenderPipeline,
-    culled_depth_pipeline: wgpu::RenderPipeline,
-    culled_color_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     active: bool,
     fancy: bool,
     cull: bool,
@@ -324,59 +329,67 @@ impl CloudRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
-        let targets = |mask| {
-            [Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: mask,
-            })]
-        };
-        let visible = targets(wgpu::ColorWrites::ALL);
-        let hidden = targets(wgpu::ColorWrites::empty());
-        let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(!with_color),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(if with_color { "fs_main" } else { "fs_depth" }),
-                    compilation_options: Default::default(),
-                    targets: if with_color { &visible } else { &hidden },
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
+                let targets = |mask| {
+                    [Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: mask,
+                    })]
+                };
+                let visible = targets(wgpu::ColorWrites::ALL);
+                let hidden = targets(wgpu::ColorWrites::empty());
+                let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32],
+                            })],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode: cull,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(!with_color),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(if with_color { "fs_main" } else { "fs_depth" }),
+                            compilation_options: Default::default(),
+                            targets: if with_color { &visible } else { &hidden },
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                Pipelines {
+                    depth: make("cloud depth", false, None),
+                    color: make("clouds", true, None),
+                    culled_depth: make("cloud depth culled", false, Some(wgpu::Face::Back)),
+                    culled_color: make("clouds culled", true, Some(wgpu::Face::Back)),
+                }
             })
         };
         Self {
             device: device.clone(),
             queue: queue.clone(),
-            depth_pipeline: make("cloud depth", false, None),
-            color_pipeline: make("clouds", true, None),
-            culled_depth_pipeline: make("cloud depth culled", false, Some(wgpu::Face::Back)),
-            culled_color_pipeline: make("clouds culled", true, Some(wgpu::Face::Back)),
+            pipelines,
             vertices: Self::buffer(device, INITIAL_VERTICES),
             capacity: INITIAL_VERTICES,
             group,
@@ -496,9 +509,9 @@ impl CloudRenderer {
                 .slice(..u64::from(self.vertex_count) * VERTEX_SIZE),
         );
         let (depth, color) = if self.cull {
-            (&self.culled_depth_pipeline, &self.culled_color_pipeline)
+            (&self.pipelines.culled_depth, &self.pipelines.culled_color)
         } else {
-            (&self.depth_pipeline, &self.color_pipeline)
+            (&self.pipelines.depth, &self.pipelines.color)
         };
         if self.fancy {
             pass.set_pipeline(depth);
