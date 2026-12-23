@@ -130,14 +130,20 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
         // blue 0.41 minus 0.14 per unit of the red), turning whiter from about level 10.
         warm = vec3<f32>(b, b * max(0.52 + 0.43 * b, 0.65), b * max(0.41 - 0.14 * b, 0.2 + 0.51 * b));
     }
-    var c = clamp((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    var c = (vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03;
+    // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
+    // (measured on the real client); 1.21.11 cuts first.
+    if frame.extra.w > 0.0 {
+        c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
     if frame.extra.x > 0.5 {
-        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + c * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
+        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
-        c = clamp(mix(c, c / peak, frame.extra.y), vec3<f32>(0.0), vec3<f32>(1.0));
+        c = mix(c, c / peak, frame.extra.y);
     }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let inv = vec3<f32>(1.0) - c;
     let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
     c = mix(c, boosted, frame.light.y);
