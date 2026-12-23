@@ -199,6 +199,30 @@ test("a broken or missing counter never breaks a download", async () => {
   }
 });
 
+test("a download whose press was not saved is never counted as finished", async () => {
+  const failures = [
+    () => new Response(null, { status: 500 }),
+    () => {
+      throw new Error("not ready");
+    },
+  ];
+  for (const fail of failures) {
+    const storage = memory();
+    const object = new DownloadCounter({ storage });
+    let calls = 0;
+    const s = site({ env: { DOWNLOADS: namespace({ fetch: (request) => (calls++ ? object.fetch(request) : fail()) }) } });
+    try {
+      const response = await s.get();
+      assert.deepEqual(new Uint8Array(await response.arrayBuffer()), BYTES);
+      await s.settle();
+      assert.equal(calls, 1);
+      assert.equal(storage.data.size, 0);
+    } finally {
+      s.restore();
+    }
+  }
+});
+
 test("the counter adds up over days and rejects unknown names", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 23, 23, 59) });
   const storage = memory();

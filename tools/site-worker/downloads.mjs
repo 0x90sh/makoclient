@@ -34,8 +34,11 @@ function counter(env) {
 
 async function count(env, target, event) {
   try {
-    await counter(env).fetch(COUNTER, { method: "POST", body: JSON.stringify({ target, event }) });
-  } catch {}
+    const response = await counter(env).fetch(COUNTER, { method: "POST", body: JSON.stringify({ target, event }) });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 function isCounted(request) {
@@ -77,7 +80,7 @@ export async function countedDownload(request, env, ctx, target, fileUrl) {
     ctx.waitUntil(clicked);
     ctx.waitUntil(
       piped.then(
-        () => clicked.then(() => count(env, target, "finished")),
+        () => clicked.then((saved) => saved && count(env, target, "finished")),
         () => {},
       ),
     );
