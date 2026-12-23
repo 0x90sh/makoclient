@@ -36,6 +36,19 @@
     1
    ],
    "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    12,
+    4
+   ],
+   "to": [
+    0,
+    12,
+    4
+   ],
+   "state": "minecraft:stone"
   }
  ],
  "events": [
