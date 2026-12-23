@@ -2301,7 +2301,7 @@ impl AsRef<[u8]> for PartLayer {
 /// What a stream draws. A layer is drawn in three ranges: the mesh's own vertices before its
 /// inserted meshes, the inserted meshes, and its own after them. Own vertices go through the frame
 /// arena; inserted ones are written from where they were built into a buffer of their own.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Geometry {
     own: Option<ArenaSlice>,
     crowd: Option<wgpu::Buffer>,
@@ -2325,6 +2325,10 @@ impl Geometry {
         self.own = None;
         let crowd: usize = (0..LAYERS).map(|layer| mesh.crowd_vertices(layer)).sum();
         let own: usize = mesh.batches.iter().map(|b| b.vertices.len()).sum();
+        // As when the arena cannot hold a frame, one too large for any buffer is not drawn.
+        if (crowd * VERTEX_SIZE) as u64 > device.limits().max_buffer_size {
+            return 0;
+        }
         if own > 0 {
             let Some(slice) = arena.reserve((own * VERTEX_SIZE) as u64) else {
                 return 0;
@@ -2374,8 +2378,7 @@ impl Geometry {
         }
         let size = size
             .next_power_of_two()
-            .min(device.limits().max_buffer_size)
-            .max(size);
+            .min(device.limits().max_buffer_size);
         self.crowd = Some(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("entity crowd"),
             size,
@@ -4800,6 +4803,10 @@ mod tests {
     }
 
     fn noop_device() -> (wgpu::Device, GatedQueue) {
+        noop_device_with(wgpu::Limits::default())
+    }
+
+    fn noop_device_with(required_limits: wgpu::Limits) -> (wgpu::Device, GatedQueue) {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::NOOP,
             backend_options: wgpu::BackendOptions {
@@ -4812,8 +4819,11 @@ mod tests {
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits,
+            ..Default::default()
+        }))
+        .unwrap();
         (device, GatedQueue::new(queue, Default::default()))
     }
 
@@ -4834,20 +4844,25 @@ mod tests {
 
     /// The bytes the draws of each layer would read, in the order they are drawn.
     fn uploaded(device: &wgpu::Device, queue: &GatedQueue, geometry: &Geometry) -> Vec<Vec<u8>> {
-        let own = geometry.own.as_ref().unwrap();
-        let own_bytes = read_back(device, queue, own.buffer());
-        let crowd = read_back(device, queue, geometry.crowd.as_ref().unwrap());
+        let own = geometry.own.as_ref().map(|own| {
+            let bytes = read_back(device, queue, own.buffer());
+            (bytes, own.offset() as usize)
+        });
+        let crowd = geometry
+            .crowd
+            .as_ref()
+            .map(|crowd| (read_back(device, queue, crowd), 0));
         geometry
             .ranges
             .iter()
             .map(|ranges| {
                 let mut layer = Vec::new();
                 for (i, range) in ranges.iter().enumerate() {
-                    let (bytes, start) = if i == CROWD {
-                        (&crowd, 0)
-                    } else {
-                        (&own_bytes, own.offset() as usize)
-                    };
+                    if range.count == 0 {
+                        continue;
+                    }
+                    let source = if i == CROWD { &crowd } else { &own };
+                    let (bytes, start) = source.as_ref().unwrap();
                     let from = start + range.base_vertex as usize * VERTEX_SIZE;
                     let len = range.count as usize / 6 * 4 * VERTEX_SIZE;
                     layer.extend_from_slice(&bytes[from..from + len]);
@@ -4857,8 +4872,8 @@ mod tests {
             .collect()
     }
 
-    fn crowd_frame(mesh: &mut EntityMesh, builder: &mut crate::MobCrowd, turn: f32) {
-        let mobs: Vec<crate::MobDraw> = (0..200)
+    fn mobs(count: usize, turn: f32) -> Vec<crate::MobDraw<'static>> {
+        (0..count)
             .map(|i| {
                 let kind = if i % 2 == 0 {
                     crate::MobKind::Sheep
@@ -4870,10 +4885,13 @@ mod tests {
                 mob.body_yaw = turn + i as f32;
                 crate::MobDraw::new(mob)
             })
-            .collect();
+            .collect()
+    }
+
+    fn crowd_frame(mesh: &mut EntityMesh, builder: &mut crate::MobCrowd, turn: f32) {
         mesh.clear();
         mesh.player(&player(SkinModel::Classic, true));
-        builder.draw(mesh, &mobs);
+        builder.draw(mesh, &mobs(200, turn));
         mesh.player(&player(SkinModel::Slim, true));
     }
 
@@ -4888,25 +4906,99 @@ mod tests {
     }
 
     #[test]
-    fn a_crowd_reaches_the_buffers_in_draw_order_while_the_next_frame_is_built() {
+    fn a_crowd_reaches_the_buffers_in_draw_order_while_two_frames_wait_to_be_written() {
         let (device, queue) = noop_device();
         let mut arena = FrameArena::new(&device);
         let mut geometry = Geometry::default();
         let mut builder = crate::MobCrowd::with_threads(2);
         let mut mesh = EntityMesh::default();
         queue.set_deferred(true);
-        for frame in 0..3 {
-            crowd_frame(&mut mesh, &mut builder, frame as f32 * 10.0);
-            let first = expected(&mesh);
-            geometry.upload(&device, &queue, &mut arena, &mesh);
-            arena.flush(&device, &queue);
-            // The next frame is built while the queue has not written this one yet.
+        for round in 0..3 {
+            // Two frames are built and encoded before the render thread writes either.
+            let waiting = [0.0, 45.0].map(|turn| {
+                crowd_frame(&mut mesh, &mut builder, turn + round as f32);
+                let want = expected(&mesh);
+                geometry.upload(&device, &queue, &mut arena, &mesh);
+                arena.flush(&device, &queue);
+                (
+                    want,
+                    geometry.clone(),
+                    queue.take_deferred(Default::default()),
+                )
+            });
+            // And a third is being built while they wait.
             crowd_frame(&mut mesh, &mut builder, 123.0);
-            queue.flush_deferred();
-            assert!(
-                uploaded(&device, &queue, &geometry) == first,
-                "frame {frame}"
-            );
+            for (want, geometry, mut writes) in waiting {
+                writes.apply(queue.raw());
+                assert!(
+                    uploaded(&device, &queue, &geometry) == want,
+                    "round {round}"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn crowd_writes_still_waiting_are_applied_when_a_resize_flushes_the_queue() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut builder = crate::MobCrowd::with_threads(2);
+        let mut mesh = EntityMesh::default();
+        queue.set_deferred(true);
+        crowd_frame(&mut mesh, &mut builder, 0.0);
+        geometry.upload(&device, &queue, &mut arena, &mesh);
+        arena.flush(&device, &queue);
+        queue.flush_deferred();
+        assert!(uploaded(&device, &queue, &geometry) == expected(&mesh));
+    }
+
+    #[test]
+    fn a_crowd_larger_than_the_arena_starts_is_drawn_in_its_first_frame() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut mesh = EntityMesh::default();
+        crate::MobCrowd::with_threads(2).draw(&mut mesh, &mobs(2000, 0.0));
+        assert!(mesh.quad_count() * 4 * VERTEX_SIZE > 8 << 20);
+        let quads = geometry.upload(&device, &queue, &mut arena, &mesh);
+        assert!(quads > 0 && geometry.own.is_none());
+        assert!(uploaded(&device, &queue, &geometry) == expected(&mesh));
+    }
+
+    #[test]
+    fn a_crowd_beyond_the_largest_buffer_is_left_out_without_an_error() {
+        let (device, queue) = noop_device_with(wgpu::Limits {
+            max_buffer_size: 1 << 20,
+            ..Default::default()
+        });
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut mesh = EntityMesh::default();
+        crate::MobCrowd::with_threads(2).draw(&mut mesh, &mobs(200, 0.0));
+        assert!(mesh.quad_count() * 4 * VERTEX_SIZE > 1 << 20);
+        assert_eq!(geometry.upload(&device, &queue, &mut arena, &mesh), 0);
+        assert!(geometry.is_empty());
+    }
+
+    #[test]
+    fn an_empty_frame_after_a_crowd_draws_nothing() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut builder = crate::MobCrowd::with_threads(2);
+        let mut mesh = EntityMesh::default();
+        crowd_frame(&mut mesh, &mut builder, 0.0);
+        geometry.upload(&device, &queue, &mut arena, &mesh);
+        mesh.clear();
+        assert!(mesh.is_empty());
+        assert_eq!(geometry.upload(&device, &queue, &mut arena, &mesh), 0);
+        assert!(geometry.is_empty());
+        let mut unseen = mobs(100, 0.0);
+        unseen.iter_mut().for_each(|mob| mob.body = false);
+        builder.draw(&mut mesh, &unseen);
+        assert!(mesh.is_empty());
+        assert_eq!(geometry.upload(&device, &queue, &mut arena, &mesh), 0);
+        assert!(geometry.is_empty());
     }
 }
