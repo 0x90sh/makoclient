@@ -3878,7 +3878,8 @@ public final class Oracle {
 		if (action.centered && current != null && action.mouse != null) {
 			double x = mc.getWindow().getGuiScaledWidth() / 2.0 + (action.x == null ? 0.0 : action.x);
 			double y = action.y == null ? 0.0 : action.y;
-			MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, 0));
+			int modifiers = (action.shift ? GLFW_SHIFT : 0) | (action.ctrl ? GLFW_CONTROL : 0);
+			MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(action.button, modifiers));
 			switch (action.mouse) {
 				case "press" -> current.mouseClicked(event, false);
 				case "release" -> current.mouseReleased(event);
