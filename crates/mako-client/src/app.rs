@@ -37,9 +37,9 @@ use mako_render::shadows::{
 use mako_render::{
     Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EarlyGpu, EntityMesh,
     FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard,
-    MapCardIcon, MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance,
-    PlayerPose, Renderer, Shadows, SkyState, StandInstance, TerrainSettings, WeatherState,
-    checker_atlas, mesh_sections_with, name_tag_anchor, rgb, rgba,
+    MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance, MobKind, MobLook,
+    OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows, SkyState, StandInstance,
+    TerrainSettings, WeatherState, checker_atlas, mesh_sections_with, name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
 use mako_world::entities::META_ALWAYS_NAME;
@@ -378,6 +378,7 @@ pub struct App {
     entity_buckets: EntityBuckets,
     custom_labels: CustomLabelCache,
     label_scratch: LabelLayout,
+    mob_crowd: MobCrowd,
     own_death: f32,
     animator: Animator,
     projectiles: Projectiles,
@@ -1636,6 +1637,7 @@ impl App {
             entity_buckets: EntityBuckets::default(),
             custom_labels: CustomLabelCache::default(),
             label_scratch: LabelLayout::default(),
+            mob_crowd: MobCrowd::default(),
             own_death: 0.0,
             animator: Animator::default(),
             projectiles: Projectiles::default(),
@@ -6724,6 +6726,7 @@ impl App {
             .map(|blocks| blocks * blocks)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push_mobs(
         &self,
         mesh: &mut EntityMesh,
@@ -6732,6 +6735,7 @@ impl App {
         ids: &[i32],
         custom_labels: &mut CustomLabelCache,
         label_scratch: &mut LabelLayout,
+        crowd: &mut MobCrowd,
     ) {
         if !self.mobs_loaded {
             return;
@@ -6742,6 +6746,9 @@ impl App {
         let health = (self.mods.active(mako_mods::HEALTH_INDICATOR)
             && self.mods.config.flag(mako_mods::HEALTH_INDICATOR, "mobs"))
         .then(|| health_tag::Style::read(&self.mods.config));
+        // The bodies are built after the loop, on several threads in a large crowd; labels go into
+        // their own layers, so drawing them here keeps every layer in order.
+        let mut draws = crowd.list();
         for &id in ids {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
@@ -6820,43 +6827,31 @@ impl App {
             }
             instance.shake = sample.shake;
             instance.light = light;
-            if !entity.is_invisible() {
-                mesh.mob(&instance);
+            let mut draw = MobDraw::new(instance);
+            draw.body = !entity.is_invisible();
+            draw.held = entity.equipment[SLOT_HELD]
+                .as_ref()
+                .and_then(|worn| self.item_icons.held(worn));
+            if instance.rose > 0.0 {
+                draw.rose = self.item_icons.held(&Worn::plain(POPPY));
             }
-            if let Some(worn) = entity.equipment[SLOT_HELD].as_ref()
-                && let Some(held) = self.item_icons.held(worn)
-            {
-                mesh.mob_held(&instance, &held);
-            }
-            if instance.rose > 0.0
-                && let Some(held) = self.item_icons.held(&Worn::plain(POPPY))
-            {
-                mesh.mob_rose(&instance, &held);
-            }
-            if kind == MobKind::Mooshroom
-                && let Some(held) = self.item_icons.held(&Worn::plain(RED_MUSHROOM))
-            {
-                mesh.mob_mushrooms(&instance, &held);
+            if kind == MobKind::Mooshroom {
+                draw.mushrooms = self.item_icons.held(&Worn::plain(RED_MUSHROOM));
             }
             if holds_items(kind) {
                 let armour = gear::armour_from(&entity.equipment);
                 if armour.iter().any(Option::is_some) {
-                    mesh.mob_armour(&instance, &armour);
+                    draw.armour = Some(armour);
                 }
             }
             if wears_head_items(kind) {
-                let pumpkin;
-                let crown = if kind == MobKind::Snowman {
-                    pumpkin = Worn::plain(PUMPKIN);
+                draw.crown = if kind == MobKind::Snowman {
                     self.item_icons
-                        .held(&pumpkin)
+                        .held(&Worn::plain(PUMPKIN))
                         .map(|held| HeadItem { held, skull: false })
                 } else {
                     gear::head_item(&self.item_icons, &entity.equipment)
                 };
-                if let Some(crown) = crown {
-                    mesh.mob_crown(&instance, &crown);
-                }
             }
             self.push_mob_label(
                 mesh,
@@ -6872,22 +6867,22 @@ impl App {
                 && let Some(&ticks) = self.use_draw.get(&id)
                 && let Some((target, target_height)) = self.beam_target(entity, t)
             {
-                let eye = at + Vec3::Y * (height * 0.5);
-                mesh.guardian_beam(
-                    eye,
-                    view.rel(target) + Vec3::Y * target_height,
-                    ticks / GUARDIAN_BEAM_TICKS,
-                    sample.age,
-                );
+                draw.beam = Some(MobBeam {
+                    from: at + Vec3::Y * (height * 0.5),
+                    to: view.rel(target) + Vec3::Y * target_height,
+                    progress: ticks / GUARDIAN_BEAM_TICKS,
+                    time: sample.age,
+                });
             }
             if kind == MobKind::Enderman && instance.look.carried != 0 {
                 let mut worn = Worn::plain(instance.look.carried);
                 worn.damage = i16::from(instance.look.carried_meta);
-                if let Some(block) = self.item_icons.held(&worn) {
-                    mesh.mob_carried(&instance, &block);
-                }
+                draw.carried = self.item_icons.held(&worn);
             }
+            draws.push(draw);
         }
+        crowd.draw(mesh, &draws);
+        crowd.recycle(draws);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -9160,6 +9155,7 @@ impl App {
         let mut buckets = std::mem::take(&mut self.entity_buckets);
         let mut custom_labels = std::mem::take(&mut self.custom_labels);
         let mut label_scratch = std::mem::take(&mut self.label_scratch);
+        let mut mob_crowd = std::mem::take(&mut self.mob_crowd);
         let frame_maps = self.frame_maps(&mut buckets.frame_maps);
         self.push_players(&mut figures, view, lighting, &buckets);
         self.push_mobs(
@@ -9169,6 +9165,7 @@ impl App {
             &buckets.mobs,
             &mut custom_labels,
             &mut label_scratch,
+            &mut mob_crowd,
         );
         self.push_objects(
             &mut figures,
@@ -9186,6 +9183,7 @@ impl App {
         self.entity_buckets = buckets;
         self.custom_labels = custom_labels;
         self.label_scratch = label_scratch;
+        self.mob_crowd = mob_crowd;
         self.push_hand(&mut hand, lighting);
         self.push_shadows(&mut shadows, render_camera.position);
         let bobbing = self.view_bob_sample();

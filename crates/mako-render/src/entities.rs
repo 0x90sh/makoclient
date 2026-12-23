@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
@@ -19,11 +21,11 @@ use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
 use crate::hearts::{self, HeartBar};
 use crate::player_model::{
-    ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape,
+    ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, FACE_POINTS,
     INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
-    Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, cape_rows, corpse_root_matrix,
-    display_matrix, entity_shade, hand_matrix, inventory_light, inventory_matrix, old_held_matrix,
-    render_feet, root_matrix, skin_boxes, sleep_root_matrix,
+    Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs, cape_rows,
+    corpse_root_matrix, display_matrix, entity_shade, entity_shades, hand_matrix, inventory_light,
+    inventory_matrix, old_held_matrix, render_feet, root_matrix, skin_boxes, sleep_root_matrix,
 };
 use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
@@ -244,10 +246,12 @@ impl Batch {
         self.vertices.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn quad_count(&self) -> usize {
         self.vertices.len() / 4
     }
 
+    #[cfg(test)]
     pub(crate) fn index_count(&self) -> usize {
         self.quad_count() * 6
     }
@@ -431,9 +435,22 @@ pub struct PlayerInstance {
     pub armour: [Option<Armour>; ARMOUR_SLOTS],
 }
 
+/// Meshes built on other threads. In every layer they are drawn after the first `at` vertices of
+/// the mesh that holds them and before the rest, so they are not copied into it.
+#[derive(Debug, Default)]
+struct Inserted {
+    /// Shared with the queue while their vertices wait to be written.
+    parts: Vec<Arc<EntityMesh>>,
+    /// Parts of an earlier frame the queue still held when they were wanted again.
+    held: Vec<Arc<EntityMesh>>,
+    used: usize,
+    at: [usize; LAYERS],
+}
+
 #[derive(Debug)]
 pub struct EntityMesh {
     pub(crate) batches: [Batch; LAYERS],
+    inserted: Inserted,
     pub(crate) lamp: [f32; 3],
     glint_on: bool,
     glint_tint: [f32; 3],
@@ -444,8 +461,7 @@ pub struct EntityMesh {
     still_capes: bool,
     worn: Vec<WornModel>,
     /// 3D skin layers per skin slot, classic and slim (`skin_mesh`).
-    skin_meshes:
-        std::collections::HashMap<u16, [Option<std::sync::Arc<crate::skin_mesh::SkinMesh>>; 2]>,
+    skin_meshes: std::collections::HashMap<u16, [Option<Arc<crate::skin_mesh::SkinMesh>>; 2]>,
     /// The camera, for the distance at which skin meshes give way to the flat layer; `None` draws them at any range.
     eye: Option<Vec3>,
     /// Whether the player drawn now is close enough for its skin mesh.
@@ -453,12 +469,16 @@ pub struct EntityMesh {
     /// The integer block world positions in this mesh are relative to; zero
     /// means absolute positions.
     origin: IVec3,
+    /// Builds boxes the slow, plain way that the fast one is compared with.
+    #[cfg(test)]
+    pub(crate) reference: bool,
 }
 
 impl Default for EntityMesh {
     fn default() -> Self {
         Self {
             batches: Default::default(),
+            inserted: Inserted::default(),
             lamp: [1.0; 3],
             glint_on: false,
             glint_tint: GLINT_VANILLA_TINT,
@@ -472,6 +492,8 @@ impl Default for EntityMesh {
             eye: None,
             mesh_here: true,
             origin: IVec3::ZERO,
+            #[cfg(test)]
+            reference: false,
         }
     }
 }
@@ -502,7 +524,7 @@ impl EntityMesh {
     pub fn set_skin_mesh(
         &mut self,
         slot: u16,
-        meshes: [Option<std::sync::Arc<crate::skin_mesh::SkinMesh>>; 2],
+        meshes: [Option<Arc<crate::skin_mesh::SkinMesh>>; 2],
     ) {
         if meshes.iter().all(Option::is_none) {
             self.skin_meshes.remove(&slot);
@@ -580,13 +602,108 @@ impl EntityMesh {
         self.hd_capes = 0;
         self.still_capes = false;
         self.worn.clear();
+        self.inserted.used = 0;
         for batch in &mut self.batches {
             batch.vertices.clear();
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.batches.iter().all(Batch::is_empty)
+        self.batches.iter().all(Batch::is_empty) && self.parts().iter().all(|part| part.is_empty())
+    }
+
+    fn parts(&self) -> &[Arc<Self>] {
+        &self.inserted.parts[..self.inserted.used]
+    }
+
+    /// The own vertices of a layer that come before the inserted meshes and after them.
+    fn own_around(&self, layer: usize) -> (&[EntityVertex], &[EntityVertex]) {
+        let own = self.batches[layer].vertices.as_slice();
+        let at = if self.inserted.used == 0 {
+            own.len()
+        } else {
+            self.inserted.at[layer]
+        };
+        own.split_at(at)
+    }
+
+    /// The vertices of a layer in drawing order.
+    #[cfg(test)]
+    pub(crate) fn runs(&self, layer: usize) -> impl Iterator<Item = &[EntityVertex]> {
+        let (before, after) = self.own_around(layer);
+        std::iter::once(before)
+            .chain(
+                self.parts()
+                    .iter()
+                    .map(move |part| part.batches[layer].vertices.as_slice()),
+            )
+            .chain(std::iter::once(after))
+    }
+
+    fn crowd_vertices(&self, layer: usize) -> usize {
+        self.parts()
+            .iter()
+            .map(|part| part.batches[layer].vertices.len())
+            .sum()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reference() -> Self {
+        Self {
+            reference: true,
+            ..Self::default()
+        }
+    }
+
+    /// Empties this mesh and gives it the settings of `of`, so what is drawn here can be appended there.
+    pub(crate) fn start_part(&mut self, of: &Self) {
+        self.clear();
+        self.lamp = of.lamp;
+        self.glint_tint = of.glint_tint;
+        self.old_held = of.old_held;
+        self.armour_hurt = of.armour_hurt;
+        self.ghost = of.ghost;
+        self.eye = of.eye;
+        self.origin = of.origin;
+        #[cfg(test)]
+        {
+            self.reference = of.reference;
+        }
+    }
+
+    /// `count` empty meshes with this mesh's settings, drawn after what it holds now and before
+    /// whatever it is given later. `None` if it already holds such meshes.
+    pub(crate) fn insert_parts(&mut self, count: usize) -> Option<Vec<&mut Self>> {
+        if self.inserted.used != 0 {
+            return None;
+        }
+        let mut parts = std::mem::take(&mut self.inserted.parts);
+        let mut held = std::mem::take(&mut self.inserted.held);
+        if parts.len() < count {
+            parts.resize_with(count, Arc::default);
+        }
+        for part in &mut parts[..count] {
+            if Arc::get_mut(part).is_none() {
+                let free = held.iter_mut().position(|h| Arc::get_mut(h).is_some());
+                let next = free.map_or_else(Arc::default, |i| held.swap_remove(i));
+                held.push(std::mem::replace(part, next));
+            }
+            if let Some(part) = Arc::get_mut(part) {
+                part.start_part(self);
+            }
+        }
+        self.inserted = Inserted {
+            parts,
+            held,
+            used: count,
+            at: std::array::from_fn(|layer| self.batches[layer].vertices.len()),
+        };
+        Some(
+            self.inserted.parts[..count]
+                .iter_mut()
+                .filter_map(Arc::get_mut)
+                .collect(),
+        )
     }
 
     /// Adds a model cosmetic to the next player drawn; the player draw uses it once and forgets it.
@@ -751,7 +868,9 @@ impl EntityMesh {
     }
 
     pub fn quad_count(&self) -> usize {
-        self.batches.iter().map(Batch::quad_count).sum()
+        (0..LAYERS)
+            .map(|layer| (self.batches[layer].vertices.len() + self.crowd_vertices(layer)) / 4)
+            .sum()
     }
 
     pub(crate) fn quad(
@@ -765,15 +884,28 @@ impl EntityMesh {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
-        let batch = &mut self.batches[layer as usize];
-        for (pos, uv) in corners.iter().zip(uv) {
-            batch.vertices.push(EntityVertex {
-                pos: pos.to_array(),
-                uv,
-                color,
-                extra,
-            });
-        }
+        self.push_quad(layer, corners, uv, color, extra);
+    }
+
+    #[inline]
+    fn push_quad(
+        &mut self,
+        layer: Layer,
+        corners: [Vec3; 4],
+        uv: [[f32; 2]; 4],
+        color: Color,
+        extra: [f32; 2],
+    ) {
+        let vertex = |i: usize| EntityVertex {
+            pos: corners[i].to_array(),
+            uv: uv[i],
+            color,
+            extra,
+        };
+        // A range knows its length, so the vertices are written in place after one capacity check.
+        self.batches[layer as usize]
+            .vertices
+            .extend((0..4).map(vertex));
     }
 
     pub fn border_wall(&mut self, corners: [Vec3; 4], tile: [[f32; 2]; 4], color: Color) {
@@ -1378,6 +1510,59 @@ impl EntityMesh {
         base: Color,
         extra: [f32; 2],
     ) {
+        #[cfg(test)]
+        if self.reference {
+            self.scaled_box_reference(layer, b, m, light, (origin, scale), base, extra);
+            return;
+        }
+        let points = box_points(b);
+        let corners = points.map(|c| m.transform_point3(c * PIXEL));
+        // A box with a corner that is not finite goes face by face through `quad`, which drops the bad ones.
+        let whole = corners.iter().all(|c| c.is_finite());
+        // Opposite faces share their normal up to the sign, so each axis is worked out once.
+        let [(x, neg_x), (y, neg_y), (z, neg_z)] = [Vec3::X, Vec3::Y, Vec3::Z]
+            .map(|axis| entity_shades(light * m.transform_vector3(axis).normalize_or_zero()));
+        let shades = [neg_z, z, neg_x, x, neg_y, y];
+        let uvs = box_uvs(b);
+        if whole {
+            self.batches[layer as usize].vertices.reserve(24);
+        }
+        for ((face, shade), rect) in FACE_POINTS.iter().zip(shades).zip(uvs) {
+            let color = [
+                base[0] * shade * self.lamp[0],
+                base[1] * shade * self.lamp[1],
+                base[2] * shade * self.lamp[2],
+                base[3],
+            ];
+            let [u0, v0, u1, v1] = rect.map(|c| c * scale);
+            let [left, top] = sheet_uv(origin, u0, v0);
+            let [right, bottom] = sheet_uv(origin, u1, v1);
+            let uv = [[left, top], [right, top], [right, bottom], [left, bottom]];
+            let at = face.map(|i| corners[i]);
+            if whole {
+                self.push_quad(layer, at, uv, color, extra);
+            } else {
+                self.quad(layer, at, uv, color, extra);
+            }
+            if self.glint_on {
+                let local = face.map(|i| points[i] * PIXEL);
+                self.glint_quad(at, local, uv);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    fn scaled_box_reference(
+        &mut self,
+        layer: Layer,
+        b: &SkinBox,
+        m: Mat4,
+        light: Mat3,
+        (origin, scale): ((u32, u32), f32),
+        base: Color,
+        extra: [f32; 2],
+    ) {
         for face in box_faces(b) {
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
             let shade = entity_shade(light * normal);
@@ -1461,16 +1646,30 @@ impl EntityMesh {
         scroll: [f32; 2],
     ) {
         let cell = [origin.0 as f32, origin.1 as f32];
-        for face in box_faces(b) {
-            let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-            let [u0, v0, u1, v1] = face.uv;
+        #[cfg(test)]
+        if self.reference {
+            for face in box_faces(b) {
+                let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
+                let [u0, v0, u1, v1] = face.uv;
+                let uv = [
+                    [u0 + scroll[0], v0 + scroll[1]],
+                    [u1 + scroll[0], v0 + scroll[1]],
+                    [u1 + scroll[0], v1 + scroll[1]],
+                    [u0 + scroll[0], v1 + scroll[1]],
+                ];
+                self.quad(Layer::Emissive, corners, uv, color, cell);
+            }
+            return;
+        }
+        let corners = box_points(b).map(|c| m.transform_point3(c * PIXEL));
+        for (face, [u0, v0, u1, v1]) in FACE_POINTS.iter().zip(box_uvs(b)) {
             let uv = [
                 [u0 + scroll[0], v0 + scroll[1]],
                 [u1 + scroll[0], v0 + scroll[1]],
                 [u1 + scroll[0], v1 + scroll[1]],
                 [u0 + scroll[0], v1 + scroll[1]],
             ];
-            self.quad(Layer::Emissive, corners, uv, color, cell);
+            self.quad(Layer::Emissive, face.map(|i| corners[i]), uv, color, cell);
         }
     }
 
@@ -2045,12 +2244,127 @@ struct Range {
     count: u32,
 }
 
+impl Range {
+    fn new(first_vertex: usize, vertices: usize) -> Self {
+        Self {
+            base_vertex: first_vertex as i32,
+            count: (vertices / 4 * 6) as u32,
+        }
+    }
+}
+
+/// The vertices of one layer of an inserted mesh, as the queue reads them.
+struct PartLayer(Arc<EntityMesh>, usize);
+
+impl AsRef<[u8]> for PartLayer {
+    fn as_ref(&self) -> &[u8] {
+        bytemuck::cast_slice(&self.0.batches[self.1].vertices)
+    }
+}
+
+/// What a stream draws. A layer is drawn in three ranges: the mesh's own vertices before its
+/// inserted meshes, the inserted meshes, and its own after them. Own vertices go through the frame
+/// arena; inserted ones are written from where they were built into a buffer of their own.
+#[derive(Default)]
+struct Geometry {
+    own: Option<ArenaSlice>,
+    crowd: Option<wgpu::Buffer>,
+    ranges: [[Range; 3]; LAYERS],
+}
+
+impl Geometry {
+    fn is_empty(&self) -> bool {
+        self.ranges.iter().flatten().all(|r| r.count == 0)
+    }
+
+    /// Returns the most quads any one range draws.
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        arena: &mut FrameArena,
+        mesh: &EntityMesh,
+    ) -> u32 {
+        self.ranges = [[Range::default(); 3]; LAYERS];
+        self.own = None;
+        let crowd: usize = (0..LAYERS).map(|layer| mesh.crowd_vertices(layer)).sum();
+        let own: usize = mesh.batches.iter().map(|b| b.vertices.len()).sum();
+        if own > 0 {
+            let Some(slice) = arena.reserve((own * VERTEX_SIZE) as u64) else {
+                return 0;
+            };
+            self.own = Some(slice);
+        }
+        if crowd > 0 {
+            self.reserve_crowd(device, (crowd * VERTEX_SIZE) as u64);
+        }
+        let mut own_at = 0usize;
+        let mut crowd_at = 0usize;
+        let mut max_quads = 0u32;
+        for (layer, ranges) in self.ranges.iter_mut().enumerate() {
+            let (before, after) = mesh.own_around(layer);
+            for (i, run) in [(0, before), (2, after)] {
+                if let Some(slice) = &self.own
+                    && !run.is_empty()
+                {
+                    let at = (own_at * VERTEX_SIZE) as u64;
+                    arena.write(slice, at, bytemuck::cast_slice(run));
+                    ranges[i] = Range::new(own_at, run.len());
+                    own_at += run.len();
+                }
+            }
+            let first = crowd_at;
+            for part in mesh.parts() {
+                let len = part.batches[layer].vertices.len();
+                if let Some(buffer) = &self.crowd
+                    && len > 0
+                {
+                    let at = (crowd_at * VERTEX_SIZE) as u64;
+                    queue.write_buffer_shared(buffer, at, Box::new(PartLayer(part.clone(), layer)));
+                    crowd_at += len;
+                }
+            }
+            ranges[CROWD] = Range::new(first, crowd_at - first);
+            max_quads = ranges
+                .iter()
+                .fold(max_quads, |most, r| most.max(r.count / 6));
+        }
+        max_quads
+    }
+
+    fn reserve_crowd(&mut self, device: &wgpu::Device, size: u64) {
+        if self.crowd.as_ref().is_some_and(|b| b.size() >= size) {
+            return;
+        }
+        let size = size
+            .next_power_of_two()
+            .min(device.limits().max_buffer_size)
+            .max(size);
+        self.crowd = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("entity crowd"),
+            size,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | read_back_in_tests(),
+            mapped_at_creation: false,
+        }));
+    }
+}
+
+pub(crate) fn read_back_in_tests() -> wgpu::BufferUsages {
+    if cfg!(test) {
+        wgpu::BufferUsages::COPY_SRC
+    } else {
+        wgpu::BufferUsages::empty()
+    }
+}
+
+/// The index of the middle range, which reads from the crowd buffer.
+const CROWD: usize = 1;
+
 struct Stream {
     bind_group: wgpu::BindGroup,
     slot: Slot,
     fog: wgpu::Buffer,
-    vertices: Option<ArenaSlice>,
-    ranges: [Range; LAYERS],
+    geometry: Geometry,
 }
 
 impl Stream {
@@ -2094,25 +2408,25 @@ impl Stream {
             bind_group,
             slot,
             fog,
-            vertices: None,
-            ranges: [Range::default(); LAYERS],
+            geometry: Geometry::default(),
         }
     }
 
     fn is_empty(&self) -> bool {
-        self.ranges.iter().all(|r| r.count == 0)
+        self.geometry.is_empty()
     }
 
     fn prepare(
         &mut self,
+        (device, queue): (&wgpu::Device, &GatedQueue),
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
         (view_proj, origin): (&Mat4, Vec3),
         mesh: &EntityMesh,
         glint_time: f32,
     ) -> u32 {
-        self.ranges = [Range::default(); LAYERS];
-        self.vertices = None;
+        self.geometry.ranges = [[Range::default(); 3]; LAYERS];
+        self.geometry.own = None;
         if mesh.is_empty() {
             return 0;
         }
@@ -2121,31 +2435,7 @@ impl Stream {
             glint: glint_offsets(glint_time),
         };
         uniforms.set(self.slot, bytemuck::bytes_of(&frame));
-        let vertex_count: usize = mesh.batches.iter().map(|b| b.vertices.len()).sum();
-        let Some(vertices) = arena.reserve((vertex_count * VERTEX_SIZE) as u64) else {
-            return 0;
-        };
-        let mut vertex_at = 0usize;
-        let mut max_quads = 0u32;
-        for (range, batch) in self.ranges.iter_mut().zip(&mesh.batches) {
-            let quads = batch.quad_count() as u32;
-            max_quads = max_quads.max(quads);
-            *range = Range {
-                base_vertex: vertex_at as i32,
-                count: batch.index_count() as u32,
-            };
-            if batch.is_empty() {
-                continue;
-            }
-            arena.write(
-                &vertices,
-                (vertex_at * VERTEX_SIZE) as u64,
-                bytemuck::cast_slice(&batch.vertices),
-            );
-            vertex_at += batch.vertices.len();
-        }
-        self.vertices = Some(vertices);
-        max_quads
+        self.geometry.upload(device, queue, arena, mesh)
     }
 
     fn draw(
@@ -2157,18 +2447,24 @@ impl Stream {
         if self.is_empty() {
             return;
         }
-        let Some(vertices) = &self.vertices else {
-            return;
-        };
+        let geometry = &self.geometry;
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_vertex_buffer(0, vertices.slice());
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (pipeline, range) in pipelines.iter().zip(&self.ranges) {
-            if range.count == 0 {
-                continue;
+        for (pipeline, ranges) in pipelines.iter().zip(&geometry.ranges) {
+            for (i, range) in ranges.iter().enumerate() {
+                let vertices = if i == CROWD {
+                    geometry.crowd.as_ref().map(|b| b.slice(..))
+                } else {
+                    geometry.own.as_ref().map(ArenaSlice::slice)
+                };
+                if let Some(vertices) = vertices
+                    && range.count > 0
+                {
+                    pass.set_pipeline(pipeline);
+                    pass.set_vertex_buffer(0, vertices);
+                    pass.draw_indexed(0..range.count, range.base_vertex, 0..1);
+                }
             }
-            pass.set_pipeline(pipeline);
-            pass.draw_indexed(0..range.count, range.base_vertex, 0..1);
         }
     }
 }
@@ -2716,15 +3012,21 @@ impl EntityRenderer {
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
+        queue: &GatedQueue,
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
         view_proj: &Mat4,
         mesh: &EntityMesh,
     ) {
         let origin = uniforms.offset(mesh.origin());
-        let quads = self
-            .world
-            .prepare(uniforms, arena, (view_proj, origin), mesh, self.glint_time);
+        let quads = self.world.prepare(
+            (device, queue),
+            uniforms,
+            arena,
+            (view_proj, origin),
+            mesh,
+            self.glint_time,
+        );
         if quads > 0 {
             self.quad_indices.ensure(device, quads);
         }
@@ -2733,12 +3035,14 @@ impl EntityRenderer {
     pub fn prepare_gui(
         &mut self,
         device: &wgpu::Device,
+        queue: &GatedQueue,
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
         let quads = self.gui.prepare(
+            (device, queue),
             uniforms,
             arena,
             (projection, Vec3::ZERO),
@@ -2753,12 +3057,14 @@ impl EntityRenderer {
     pub fn prepare_hand(
         &mut self,
         device: &wgpu::Device,
+        queue: &GatedQueue,
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
         projection: &Mat4,
         mesh: &EntityMesh,
     ) {
         let quads = self.hand.prepare(
+            (device, queue),
             uniforms,
             arena,
             (projection, Vec3::ZERO),
@@ -4426,5 +4732,116 @@ mod tests {
         let high = mesh.positions().fold(Vec3::splat(f32::MIN), Vec3::max);
         assert!((low - (lift + Vec3::new(-0.25, -0.625, -0.25))).length() < 1e-4);
         assert!((high - (lift + Vec3::new(0.25, -0.5, 0.25))).length() < 1e-4);
+    }
+
+    fn noop_device() -> (wgpu::Device, GatedQueue) {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        (device, GatedQueue::new(queue, Default::default()))
+    }
+
+    fn read_back(device: &wgpu::Device, queue: &GatedQueue, from: &wgpu::Buffer) -> Vec<u8> {
+        let to = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: from.size(),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(from, 0, &to, 0, from.size());
+        queue.raw().submit([encoder.finish()]);
+        to.map_async(wgpu::MapMode::Read, .., |result| result.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        to.get_mapped_range(..).unwrap().to_vec()
+    }
+
+    /// The bytes the draws of each layer would read, in the order they are drawn.
+    fn uploaded(device: &wgpu::Device, queue: &GatedQueue, geometry: &Geometry) -> Vec<Vec<u8>> {
+        let own = geometry.own.as_ref().unwrap();
+        let own_bytes = read_back(device, queue, own.buffer());
+        let crowd = read_back(device, queue, geometry.crowd.as_ref().unwrap());
+        geometry
+            .ranges
+            .iter()
+            .map(|ranges| {
+                let mut layer = Vec::new();
+                for (i, range) in ranges.iter().enumerate() {
+                    let (bytes, start) = if i == CROWD {
+                        (&crowd, 0)
+                    } else {
+                        (&own_bytes, own.offset() as usize)
+                    };
+                    let from = start + range.base_vertex as usize * VERTEX_SIZE;
+                    let len = range.count as usize / 6 * 4 * VERTEX_SIZE;
+                    layer.extend_from_slice(&bytes[from..from + len]);
+                }
+                layer
+            })
+            .collect()
+    }
+
+    fn crowd_frame(mesh: &mut EntityMesh, builder: &mut crate::MobCrowd, turn: f32) {
+        let mobs: Vec<crate::MobDraw> = (0..200)
+            .map(|i| {
+                let kind = if i % 2 == 0 {
+                    crate::MobKind::Sheep
+                } else {
+                    crate::MobKind::Slime
+                };
+                let at = Vec3::new(i as f32, 64.0, 0.0);
+                let mut mob = crate::MobInstance::new(kind, Default::default(), at);
+                mob.body_yaw = turn + i as f32;
+                crate::MobDraw::new(mob)
+            })
+            .collect();
+        mesh.clear();
+        mesh.player(&player(SkinModel::Classic, true));
+        builder.draw(mesh, &mobs);
+        mesh.player(&player(SkinModel::Slim, true));
+    }
+
+    fn expected(mesh: &EntityMesh) -> Vec<Vec<u8>> {
+        (0..LAYERS)
+            .map(|layer| {
+                mesh.runs(layer)
+                    .flat_map(|run| bytemuck::cast_slice::<_, u8>(run).to_vec())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_crowd_reaches_the_buffers_in_draw_order_while_the_next_frame_is_built() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut builder = crate::MobCrowd::with_threads(2);
+        let mut mesh = EntityMesh::default();
+        queue.set_deferred(true);
+        for frame in 0..3 {
+            crowd_frame(&mut mesh, &mut builder, frame as f32 * 10.0);
+            let first = expected(&mesh);
+            geometry.upload(&device, &queue, &mut arena, &mesh);
+            arena.flush(&device, &queue);
+            // The next frame is built while the queue has not written this one yet.
+            crowd_frame(&mut mesh, &mut builder, 123.0);
+            queue.flush_deferred();
+            assert!(
+                uploaded(&device, &queue, &geometry) == first,
+                "frame {frame}"
+            );
+        }
     }
 }
