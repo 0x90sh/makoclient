@@ -1333,6 +1333,7 @@ impl Shots {
                 || menu.is_some()
                 || wheel.is_some()
                 || screenshot_message.is_some()
+                || event["ui"]["drop"].is_array()
                 || click.is_some()
                 || drag.is_some()
                 || hover.is_some()
