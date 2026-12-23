@@ -1030,6 +1030,10 @@ fn store_creators_catalog() {
             creator("neo", "M00nNeo", Some(picture)),
             creator("straw", "strawbariz", None),
         ],
+        models: crate::model_cosmetics::items()
+            .iter()
+            .map(|item| (**item).clone())
+            .collect(),
         collections: vec![Collection {
             id: "sample".into(),
             title: "Sample collection".into(),
@@ -1047,6 +1051,11 @@ fn store_creators_catalog() {
 /// A signed-in player with some coins, so the Store shows its real states without a server.
 fn store_wallet(scene: &str) {
     if scene == "store-signed-out" {
+        return;
+    }
+    if scene.starts_with("store-offline") {
+        crate::coins::set_signed_in();
+        crate::coins::set_unreachable();
         return;
     }
     let daily = mako_auth::EarnRule {
@@ -1126,12 +1135,12 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         | "inventory-hud-editor"
         | "hud-editor-sakura"
         | "hub-sakura" => Some(ModPage::HudEditor),
-        "store" | "store-coins" | "store-explore" | "store-signed-out" => {
+        "store" | "store-coins" | "store-explore" | "store-signed-out" | "store-offline" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
         "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search"
-        | "store-halo" => {
+        | "store-halo" | "store-nothing" | "store-offline-item" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
@@ -2324,6 +2333,7 @@ fn snapshot_hats() -> Result<()> {
         let source = match meta["source"].as_str() {
             Some("coins") => crate::cosmetics::Source::Coins,
             Some("free") => crate::cosmetics::Source::Free,
+            Some("private") => crate::cosmetics::Source::Private,
             _ => crate::cosmetics::Source::Code,
         };
         let id = text("item");
@@ -4398,7 +4408,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some((_, Some(menu))) = &mut mod_scene {
         menu.pump_icons(&renderer);
     }
-    let scale = gui_scale(width, height);
+    let scale = std::env::var("MAKO_SNAPSHOT_GUI_SCALE")
+        .ok()
+        .and_then(|setting| setting.parse().ok())
+        .map_or_else(
+            || gui_scale(width, height),
+            |setting| crate::hud::scale_for(width, height, setting),
+        );
     let view = Viewport::new(width, height, scale);
     if let Some((mods, _)) = &mut mod_scene {
         mods.config.gui_height = mako_mods::GuiHeight((height as f32 / scale).ceil());
@@ -4544,7 +4560,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Some("store-creator") => menu.open_store_view(crate::mod_menu::StoreView::Creator(0)),
             Some("store-earn") => menu.open_store_view(crate::mod_menu::StoreView::Coins),
             Some("store-search") => menu.set_store_query("gold"),
+            Some("store-nothing") => menu.set_store_query("wings"),
             Some("store-item" | "store-short") => menu.open_store_hat("hat_shark_beanie", false),
+            Some("store-offline-item") => menu.open_store_hat("hat_shark_beanie", false),
             Some("store-confirm") => menu.open_store_hat("hat_shark_beanie", true),
             Some("store-halo") => menu.open_store_hat("hat_halo", false),
             Some("store-collections") => {

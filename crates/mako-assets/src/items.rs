@@ -191,8 +191,9 @@ pub(crate) fn place_icons_with_blocks(
     sorted.sort();
     let mut icons = HashMap::new();
     let mut packer = IconPacker::new(size, top);
-    let mut pending_raw: Vec<(usize, String, Vec<u8>)> = Vec::new();
+    let mut pending_raw: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut entries: Vec<(String, Option<&Image>)> = Vec::with_capacity(sorted.len());
+    let mut names: Vec<&str> = Vec::with_capacity(sorted.len());
 
     for name in &sorted {
         let Some(key) = ICON_DIRS
@@ -205,33 +206,30 @@ pub(crate) fn place_icons_with_blocks(
             .and_then(|dir| name.strip_prefix(dir))
             .and_then(|rest| rest.strip_suffix(".png"))
             .and_then(|stem| block_map.get(stem).copied());
-        let slot = entries.len();
-        if cached.is_some() {
-            entries.push((key, cached));
-        } else {
-            let bytes = jar.read(name)?;
-            pending_raw.push((slot, name.clone(), bytes));
-            entries.push((key, None));
+        if cached.is_none()
+            && let Ok(bytes) = jar.read(name)
+        {
+            pending_raw.push((entries.len(), bytes));
         }
+        entries.push((key, cached));
+        names.push(name);
     }
 
     let decoded_raw: Vec<(usize, Option<Image>)> = pending_raw
         .into_par_iter()
-        .map(|(slot, name, bytes)| {
-            let img = match crate::decode_png(&bytes) {
-                Ok(image) if image.width > 0 && image.height >= image.width => Some(image),
-                Ok(_) => None,
-                Err(e) => {
-                    log::warn!("skipping icon {name}: {e}");
-                    None
-                }
-            };
-            (slot, img)
-        })
+        .map(|(slot, bytes)| (slot, crate::decode_png(&bytes).ok().and_then(icon_strip)))
         .collect();
     let mut decoded_slots: Vec<Option<Image>> = vec![None; entries.len()];
     for (slot, img) in decoded_raw {
         decoded_slots[slot] = img;
+    }
+    for (slot, (_, cached)) in entries.iter().enumerate() {
+        if cached.is_none() && decoded_slots[slot].is_none() {
+            decoded_slots[slot] = jar
+                .usable_image(names[slot], icon_strip)
+                .inspect_err(|error| log::warn!("skipping icon {}: {error}", names[slot]))
+                .ok();
+        }
     }
 
     let mut animated_sources: [Option<Image>; ANIMATED_ICONS.len()] = [None, None];
@@ -293,6 +291,11 @@ pub(crate) fn place_icons_with_blocks(
         }
     }
     Ok(icons)
+}
+
+/// An item picture is a square or a strip of them.
+fn icon_strip(image: Image) -> Option<Image> {
+    (image.width > 0 && image.height >= image.width).then_some(image)
 }
 
 fn icon_key(name: &str, dir: &str, prefix: &str) -> Option<String> {

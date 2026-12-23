@@ -98,3 +98,167 @@ fn pack_rejects_invalid_metadata_and_paths() {
         assert!(pack.read(path).is_err(), "{path}");
     }
 }
+
+fn picture(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+    encode_png(&Image {
+        width,
+        height,
+        rgba: [rgb[0], rgb[1], rgb[2], 255].repeat((width * height) as usize),
+    })
+    .unwrap()
+}
+
+const GAME: [u8; 3] = [10, 20, 30];
+const PACK: [u8; 3] = [200, 100, 50];
+
+/// A game with every picture the client cannot start without, and a pack on top of it.
+fn game_with_pack(temp: &crate::tests::TempDir, files: &[(&str, Vec<u8>)]) -> VersionJar {
+    let mut entries: Vec<(&str, Vec<u8>)> = GUI_SHEETS
+        .iter()
+        .map(|sheet| (sheet.path, picture(sheet.size, sheet.size, GAME)))
+        .collect();
+    for (path, edge) in [
+        (STEVE_SKIN, 64),
+        (ALEX_SKIN, 64),
+        (SUN_TEXTURE, 32),
+        (MOON_PHASES_TEXTURE, 32),
+        (SWORD, 16),
+    ] {
+        entries.push((path, picture(edge, edge, GAME)));
+    }
+    crate::tests::write_jar(&temp.0, "test", &entries);
+
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("pack.mcmeta", options).unwrap();
+    zip.write_all(META).unwrap();
+    for (path, bytes) in files {
+        zip.start_file(*path, options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let zip = zip.finish().unwrap().into_inner();
+    let pack = ResourcePack::from_zip("Mine".into(), zip).unwrap();
+    MinecraftDir::at(&temp.0)
+        .version("test")
+        .unwrap()
+        .with_packs(vec![pack])
+}
+
+const SWORD: &str = "assets/minecraft/textures/items/iron_sword.png";
+
+fn gui_colour(atlas: &GuiAtlas, x: u32, y: u32) -> [u8; 3] {
+    let at = ((y * atlas.image.width + x) * 4) as usize;
+    atlas.image.rgba[at..at + 3].try_into().unwrap()
+}
+
+fn block_colour(atlas: &BlockAtlas, name: &str) -> [u8; 3] {
+    let edge = atlas.image.width as f32;
+    let uv = atlas.tiles[name];
+    let at = ((uv.v0 * edge) as u32 * atlas.image.width + (uv.u0 * edge) as u32) as usize * 4;
+    atlas.image.rgba[at..at + 3].try_into().unwrap()
+}
+
+#[test]
+fn an_unreadable_picture_falls_back_to_the_games_own() {
+    let temp = crate::tests::TempDir::new();
+    let broken = || b"not a picture".to_vec();
+    let mut jar = game_with_pack(
+        &temp,
+        &[
+            (GUI_WIDGETS.path, broken()),
+            (GUI_ICONS.path, picture(256, 256, PACK)),
+            (GUI_TILE_DIRT.path, broken()),
+            (STONE, picture(16, 16, PACK)),
+            (STEVE_SKIN, broken()),
+            (SUN_TEXTURE, broken()),
+            (SWORD, broken()),
+        ],
+    );
+    let decoded = jar.decode_block_textures().unwrap();
+    let blocks = jar.block_atlas_from(&decoded).unwrap();
+    assert_eq!(block_colour(&blocks, "dirt"), GAME);
+    assert_eq!(block_colour(&blocks, "stone"), PACK);
+    let gui = jar.gui_atlas_with(Some(&decoded), None, None).unwrap();
+    assert_eq!(gui_colour(&gui, GUI_WIDGETS.x, GUI_WIDGETS.y), GAME);
+    assert_eq!(gui_colour(&gui, GUI_ICONS.x, GUI_ICONS.y), PACK);
+    let [x, y, _] = gui.icons["items/iron_sword"];
+    assert_eq!(gui_colour(&gui, x as u32, y as u32), GAME);
+    assert_eq!(jar.default_skins().unwrap().0.rgba[..3], GAME);
+    assert_eq!(jar.sky_textures().unwrap().0.rgba[..3], GAME);
+}
+
+#[test]
+fn a_pack_may_bring_sheets_of_any_size_and_animated_blocks() {
+    let temp = crate::tests::TempDir::new();
+    for (width, height) in [(16, 64), (8, 8), (100, 300)] {
+        let mut frames = decode_png(&picture(width, height, GAME)).unwrap();
+        for pixel in frames.rgba[..(width * width * 4) as usize].chunks_mut(4) {
+            pixel[..3].copy_from_slice(&PACK);
+        }
+        let mut jar = game_with_pack(
+            &temp,
+            &[
+                (STONE, encode_png(&frames).unwrap()),
+                (GUI_WIDGETS.path, picture(128, 128, PACK)),
+                (GUI_ICONS.path, picture(1024, 1024, PACK)),
+                (GUI_INVENTORY.path, picture(300, 256, PACK)),
+                (STEVE_SKIN, picture(64, 32, PACK)),
+            ],
+        );
+        let gui = jar.gui_atlas().unwrap();
+        for sheet in [GUI_TILE_STONE, GUI_WIDGETS, GUI_ICONS, GUI_INVENTORY] {
+            let far = sheet.size - 1;
+            for (x, y) in [(0, 0), (far, 0), (0, far), (far, far)] {
+                let colour = gui_colour(&gui, sheet.x + x, sheet.y + y);
+                assert_eq!(colour, PACK, "{} {x} {y}", sheet.path);
+            }
+        }
+        assert_eq!(jar.default_skins().unwrap().0.rgba[..3], GAME);
+    }
+}
+
+#[test]
+fn a_stretched_sheet_keeps_every_part_in_its_place() {
+    let quarters = |edge: u32| Image {
+        width: edge,
+        height: edge,
+        rgba: (0..edge * edge)
+            .flat_map(|i| {
+                [
+                    (i % edge * 2 / edge) as u8,
+                    (i / edge * 2 / edge) as u8,
+                    0,
+                    255,
+                ]
+            })
+            .collect(),
+    };
+    for edge in [128, 512, 1024] {
+        assert_eq!(
+            fit_sheet(quarters(edge), 256),
+            Some(quarters(256)),
+            "{edge}"
+        );
+    }
+}
+
+#[test]
+fn one_very_large_texture_does_not_refuse_the_pack() {
+    let temp = crate::tests::TempDir::new();
+    let names: Vec<String> = (0..450)
+        .map(|i| format!("assets/minecraft/textures/blocks/b{i}.png"))
+        .collect();
+    let mut files: Vec<(&str, Vec<u8>)> = names
+        .iter()
+        .map(|name| (name.as_str(), picture(1, 1, GAME)))
+        .collect();
+    files.push((STONE, picture(512, 1024, PACK)));
+    let mut jar = game_with_pack(&temp, &files);
+    let decoded = jar.decode_block_textures().unwrap();
+    let stone = decoded.tiles.iter().find(|(stem, _)| stem == "stone");
+    let stone = &stone.unwrap().1;
+    assert_eq!((stone.width, stone.height), (256, 512));
+    let atlas = jar.block_atlas_from(&decoded).unwrap();
+    assert!(atlas.image.width <= MAX_ATLAS_SIZE);
+    assert_eq!(block_colour(&atlas, "stone"), PACK);
+}
