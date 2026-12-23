@@ -427,6 +427,7 @@ public final class Oracle {
 					capturing = true;
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
+					DrawRecorder.start(scenario.recordDraws);
 					phase = Phase.RUN;
 				}
 				break;
@@ -544,6 +545,9 @@ public final class Oracle {
 					state.put("models", ModelRecorder.take());
 					state.put("submitted", ModelRecorder.takeSubmitted());
 					state.put("glint", ModelRecorder.glint(mc.options.glintSpeed().get()));
+				}
+				if (scenario.recordDraws) {
+					state.put("draws", DrawRecorder.take());
 				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());
