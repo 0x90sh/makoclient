@@ -269,58 +269,64 @@ pub struct Face {
 }
 
 pub fn box_faces(b: &SkinBox) -> [Face; 6] {
-    let lo = b.origin - Vec3::splat(b.inflate);
-    let hi = b.origin + b.size + Vec3::splat(b.inflate);
-    let mut faces = unmirrored_faces(lo, hi, b.uv, b.size);
-    if b.mirror {
-        for face in &mut faces {
-            face.uv.swap(0, 2);
-        }
-        let west = faces[2].uv;
-        faces[2].uv = faces[3].uv;
-        faces[3].uv = west;
-    }
-    faces
+    let points = box_points(b);
+    let uvs = box_uvs(b);
+    let normals = [
+        Vec3::NEG_Z,
+        Vec3::Z,
+        Vec3::NEG_X,
+        Vec3::X,
+        Vec3::NEG_Y,
+        Vec3::Y,
+    ];
+    std::array::from_fn(|i| Face {
+        corners: FACE_POINTS[i].map(|p| points[p]),
+        uv: uvs[i],
+        normal: normals[i],
+    })
 }
 
-fn unmirrored_faces(lo: Vec3, hi: Vec3, uv: [f32; 2], size: Vec3) -> [Face; 6] {
-    let (x0, y0, z0) = (lo.x, lo.y, lo.z);
-    let (x1, y1, z1) = (hi.x, hi.y, hi.z);
-    let [u, v] = uv;
-    let (w, h, d) = (size.x, size.y, size.z);
-    let p = Vec3::new;
-    [
-        Face {
-            corners: [p(x0, y0, z0), p(x1, y0, z0), p(x1, y1, z0), p(x0, y1, z0)],
-            uv: [u + d, v + d, u + d + w, v + d + h],
-            normal: Vec3::NEG_Z,
-        },
-        Face {
-            corners: [p(x1, y0, z1), p(x0, y0, z1), p(x0, y1, z1), p(x1, y1, z1)],
-            uv: [u + 2.0 * d + w, v + d, u + 2.0 * d + 2.0 * w, v + d + h],
-            normal: Vec3::Z,
-        },
-        Face {
-            corners: [p(x0, y0, z1), p(x0, y0, z0), p(x0, y1, z0), p(x0, y1, z1)],
-            uv: [u, v + d, u + d, v + d + h],
-            normal: Vec3::NEG_X,
-        },
-        Face {
-            corners: [p(x1, y0, z0), p(x1, y0, z1), p(x1, y1, z1), p(x1, y1, z0)],
-            uv: [u + d + w, v + d, u + 2.0 * d + w, v + d + h],
-            normal: Vec3::X,
-        },
-        Face {
-            corners: [p(x0, y0, z1), p(x1, y0, z1), p(x1, y0, z0), p(x0, y0, z0)],
-            uv: [u + d, v, u + d + w, v + d],
-            normal: Vec3::NEG_Y,
-        },
-        Face {
-            corners: [p(x0, y1, z0), p(x1, y1, z0), p(x1, y1, z1), p(x0, y1, z1)],
-            uv: [u + d + w, v, u + d + 2.0 * w, v + d],
-            normal: Vec3::Y,
-        },
-    ]
+/// The corners of each face as indices into `box_points`, in the order of `box_faces`.
+pub(crate) const FACE_POINTS: [[usize; 4]; 6] = [
+    [0, 1, 3, 2],
+    [5, 4, 6, 7],
+    [4, 0, 2, 6],
+    [1, 5, 7, 3],
+    [4, 5, 1, 0],
+    [2, 3, 7, 6],
+];
+
+/// The eight corners of a box; bits 0, 1 and 2 of the index pick the far side in x, y and z.
+pub(crate) fn box_points(b: &SkinBox) -> [Vec3; 8] {
+    let lo = b.origin - Vec3::splat(b.inflate);
+    let hi = b.origin + b.size + Vec3::splat(b.inflate);
+    std::array::from_fn(|i| {
+        Vec3::new(
+            if i & 1 == 0 { lo.x } else { hi.x },
+            if i & 2 == 0 { lo.y } else { hi.y },
+            if i & 4 == 0 { lo.z } else { hi.z },
+        )
+    })
+}
+
+pub(crate) fn box_uvs(b: &SkinBox) -> [[f32; 4]; 6] {
+    let [u, v] = b.uv;
+    let (w, h, d) = (b.size.x, b.size.y, b.size.z);
+    let mut uvs = [
+        [u + d, v + d, u + d + w, v + d + h],
+        [u + 2.0 * d + w, v + d, u + 2.0 * d + 2.0 * w, v + d + h],
+        [u, v + d, u + d, v + d + h],
+        [u + d + w, v + d, u + 2.0 * d + w, v + d + h],
+        [u + d, v, u + d + w, v + d],
+        [u + d + w, v, u + d + 2.0 * w, v + d],
+    ];
+    if b.mirror {
+        for uv in &mut uvs {
+            uv.swap(0, 2);
+        }
+        uvs.swap(2, 3);
+    }
+    uvs
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -684,13 +690,34 @@ const LIGHT_AMBIENT: f32 = 0.4;
 const LIGHT_DIFFUSE: f32 = 0.6;
 
 pub fn entity_shade(normal: Vec3) -> f32 {
+    entity_lights(normal).0.min(1.0)
+}
+
+/// The light on a face with this normal and on the opposite one. A face turned to both lamps gets
+/// more than 1, which counts for a colour multiplied with it (see `lit`).
+pub(crate) fn entity_lights(normal: Vec3) -> (f32, f32) {
     let lights = [
         Vec3::new(0.2, 1.0, -0.7).normalize(),
         Vec3::new(-0.2, 1.0, 0.7).normalize(),
     ];
     let n = normal.normalize_or_zero();
-    let diffuse: f32 = lights.iter().map(|l| n.dot(*l).max(0.0)).sum();
-    (LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse).min(1.0)
+    let dots = lights.map(|l| n.dot(l));
+    let light = |sign: f32| {
+        let diffuse: f32 = dots.iter().map(|d| (sign * d).max(0.0)).sum();
+        LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse
+    };
+    (light(1.0), light(-1.0))
+}
+
+/// The vertex colour of a lit face, as the real client makes it: the colour times the whole light,
+/// each channel cut to 1 only then, and the lamp of the place after that.
+pub(crate) fn lit(color: [f32; 4], light: f32, lamp: [f32; 3]) -> [f32; 4] {
+    [
+        (color[0] * light).min(1.0) * lamp[0],
+        (color[1] * light).min(1.0) * lamp[1],
+        (color[2] * light).min(1.0) * lamp[2],
+        color[3],
+    ]
 }
 
 #[cfg(test)]
@@ -717,6 +744,20 @@ mod tests {
             held.transform_point3(Vec3::splat(0.5)),
             Vec3::new(0.0, 0.5, 0.25)
         ));
+    }
+
+    /// Ratio measured on the real client: a sheep's coloured back is 1.37 times as bright as a
+    /// colour times a light cut to 1.
+    #[test]
+    fn a_colour_takes_more_than_full_light_and_white_does_not() {
+        let (top, _) = entity_lights(Vec3::Y);
+        assert!((top - 1.37).abs() < 0.005, "{top}");
+        let lamp = [1.0, 0.5, 1.0];
+        let colour = lit([0.5, 0.6, 0.9, 0.5], top, lamp);
+        assert!((colour[0] - 0.5 * top).abs() < 1e-6, "{colour:?}");
+        assert!((colour[1] - 0.6 * top * 0.5).abs() < 1e-6, "{colour:?}");
+        assert_eq!(colour[2..], [1.0, 0.5]);
+        assert_eq!(lit([1.0; 4], top, lamp), [1.0, 0.5, 1.0, 1.0]);
     }
 
     #[test]

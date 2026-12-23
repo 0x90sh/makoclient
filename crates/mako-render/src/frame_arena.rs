@@ -37,7 +37,8 @@ fn create(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
         usage: wgpu::BufferUsages::VERTEX
             | wgpu::BufferUsages::INDEX
             | wgpu::BufferUsages::INDIRECT
-            | wgpu::BufferUsages::COPY_DST,
+            | wgpu::BufferUsages::COPY_DST
+            | crate::entities::read_back_in_tests(),
         mapped_at_creation: false,
     })
 }
@@ -70,6 +71,15 @@ impl FrameArena {
         let start = (slice.offset + at) as usize;
         let end = start + data.len();
         debug_assert!(at + data.len() as u64 <= slice.len);
+        if self.bytes.len() <= start {
+            // Appending needs no zero fill first: only the alignment gap is filled.
+            // Room for the whole slice at once, so a fresh buffer does not grow step by step.
+            let last = (slice.offset + slice.len) as usize;
+            self.bytes.reserve(last - self.bytes.len());
+            self.bytes.resize(start, 0);
+            self.bytes.extend_from_slice(data);
+            return;
+        }
         if self.bytes.len() < end {
             self.bytes.resize(end, 0);
         }

@@ -938,7 +938,7 @@ impl EntityMesh {
         if let Some(crown) = crown {
             let head = root * skeleton.joint(PartKind::Head).matrix();
             self.held_item(
-                head * head_item_matrix(crown.skull),
+                head * head_item_matrix(crown),
                 &crown.held,
                 Mat3::IDENTITY,
                 extra[1],

@@ -43,7 +43,7 @@ use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
     Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
-use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
+use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
 
 use crate::v774_edit::Mods;
@@ -296,8 +296,8 @@ pub struct FrameContext<'a> {
     pub entity_id: i32,
     pub items: &'a ItemRegistry,
     pub blocks: &'a BlockRegistry,
-    /// Chunk columns loaded so far.
-    pub chunks: usize,
+    /// The world as loaded so far.
+    pub world: &'a World,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -383,6 +383,8 @@ pub struct Frame {
     pub worlds: Vec<WorldFixture>,
     /// `ui.scroll`: wheel notches on the open pause menu screen, up positive.
     pub wheel: Option<i32>,
+    /// Files dropped on the window (`ui.drop`, paths from the scenarios folder).
+    pub dropped: Vec<PathBuf>,
     /// `harness_screenshot`: the file name of a screenshot saved now, for its chat line.
     pub screenshot_message: Option<String>,
     /// The real client's jump bar fill while riding (the harness presses no keys).
@@ -436,6 +438,17 @@ pub struct WorldFixture {
     pub name: String,
     pub played: i64,
     pub creative: bool,
+}
+
+/// Copies the zips a pack screen scenario lists into the game's `resourcepacks` folder.
+fn install_packs(from: &Path) -> Result<()> {
+    let folder = mako_assets::MinecraftDir::locate()?.resource_pack_dir();
+    std::fs::create_dir_all(&folder)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        std::fs::copy(entry.path(), folder.join(entry.file_name()))?;
+    }
+    Ok(())
 }
 
 fn world_fixtures(value: &Value) -> Vec<WorldFixture> {
@@ -499,6 +512,7 @@ struct Timed {
     menu: Option<String>,
     worlds: Vec<WorldFixture>,
     wheel: Option<i32>,
+    dropped: Vec<PathBuf>,
     screenshot_message: Option<String>,
     click: Option<(f32, f32)>,
     /// `ui.mouse` `drag` (to a spot) or `release` (`None`).
@@ -551,6 +565,9 @@ enum ScreenEvent {
     /// `harness_chat_packets`: `[{"id": n, "wire": hex}]`, whole Play packets (system chat, player
     /// chat, disguised chat, delete chat) the real server sent, shown in order.
     ChatPackets(Vec<(i32, String)>),
+    /// `harness_commands`: the command tree the real server sent, as
+    /// `v774_command_line::nodes_from_json` reads it.
+    Commands(Vec<mako_protocol::v774::play::CommandNode>),
     /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
     PackOffer {
         forced: bool,
@@ -725,6 +742,13 @@ pub struct Shots {
     lid_openness: Option<f32>,
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
+    /// `harness_normal_world`: the real run's world is not flat, and its scene stands far out in
+    /// empty air. Our hosted world sends its chunks there only once the player is there, so the
+    /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
+    normal_world: bool,
+    sent_ahead: bool,
+    /// `harness_view_distance`: the real run's render distance in chunks.
+    view_distance: Option<i32>,
     player_name: String,
     /// `harness_death`: the death message and score the real server would send.
     death_message: Option<Nbt>,
@@ -930,10 +954,23 @@ impl Shots {
         let state_dir = std::env::var_os("MAKO_SHOT_STATE").map(PathBuf::from);
         let text = std::fs::read_to_string(&file)
             .with_context(|| format!("cannot read {}", Path::new(&file).display()))?;
-        Self::parse(&text, PathBuf::from(dir), state_dir).map(Some)
+        let scenarios = Path::new(&file).parent().and_then(Path::parent);
+        let scenarios = scenarios.unwrap_or(Path::new(".")).to_path_buf();
+        let json: Value = serde_json::from_str(&text).unwrap_or_default();
+        if let Some(packs) = json["harness_packs"].as_str()
+            && let Err(error) = install_packs(&scenarios.join(packs))
+        {
+            log::warn!("the scenario's resource packs are not installed: {error}");
+        }
+        Self::parse(&text, PathBuf::from(dir), state_dir, &scenarios).map(Some)
     }
 
-    pub fn parse(text: &str, dir: PathBuf, state_dir: Option<PathBuf>) -> Result<Self> {
+    pub fn parse(
+        text: &str,
+        dir: PathBuf,
+        state_dir: Option<PathBuf>,
+        scenarios: &Path,
+    ) -> Result<Self> {
         let json: Value = serde_json::from_str(text).context("the scenario is not JSON")?;
         let scenario = json["name"]
             .as_str()
@@ -1153,6 +1190,7 @@ impl Shots {
                                 | "f3_chunk_borders"
                                 | "f3_switcher"
                                 | "pause"
+                                | "pause_online"
                                 | "options"
                                 | "options_online"
                                 | "chat_options"
@@ -1274,6 +1312,11 @@ impl Shots {
                         .collect(),
                 ));
             }
+            if event["harness_commands"].is_array() {
+                screens.push(ScreenEvent::Commands(
+                    crate::v774_command_line::nodes_from_json(&event["harness_commands"]),
+                ));
+            }
             if let Some(wire) = event["harness_player_chat"].as_str() {
                 screens.push(ScreenEvent::PlayerChat(wire.to_string()));
             }
@@ -1305,6 +1348,7 @@ impl Shots {
                 || menu.is_some()
                 || wheel.is_some()
                 || screenshot_message.is_some()
+                || event["ui"]["drop"].is_array()
                 || click.is_some()
                 || drag.is_some()
                 || hover.is_some()
@@ -1320,6 +1364,13 @@ impl Shots {
                     menu,
                     worlds,
                     wheel,
+                    dropped: event["ui"]["drop"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(|name| scenarios.join(name))
+                        .collect(),
                     screenshot_message,
                     centered: event["ui"]["centered"].as_bool() == Some(true),
                     click,
@@ -1414,6 +1465,8 @@ impl Shots {
                 ))
             })
             .collect();
+        let normal_world = json["harness_normal_world"].as_bool().unwrap_or(false);
+        let view_distance = json["harness_view_distance"].as_i64().map(|n| n as i32);
         // Models are picked by position: pick them as at the oracle's height.
         mako_render::v774::models::PICK_Y_OFFSET
             .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
@@ -1428,6 +1481,9 @@ impl Shots {
             events,
             boxes,
             start,
+            normal_world,
+            sent_ahead: false,
+            view_distance,
             placed: false,
             begin_pending: false,
             spawned: Vec::new(),
@@ -1532,6 +1588,14 @@ impl Shots {
                     } else if let Some(number) = value.as_f64() {
                         match key.as_str() {
                             "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
+                            "cloudStatus" => {
+                                let saved = match number as u8 {
+                                    0 => "false",
+                                    1 => "fast",
+                                    _ => "true",
+                                };
+                                text.push_str(&format!("renderClouds:{saved}\n"));
+                            }
                             _ => text.push_str(&format!("{key}:{number}\n")),
                         }
                     }
@@ -1561,6 +1625,13 @@ impl Shots {
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                if normal_world {
+                    crate::v774_game::entities::SHOT_SKY_LIFT
+                        .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
+                }
+                if let Some(chunks) = view_distance {
+                    text.push_str(&format!("renderDistance:{chunks}\n"));
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -1754,7 +1825,14 @@ impl Shots {
             return frame;
         };
         if !self.placed {
-            if ctx.chunks == 0 {
+            if ctx.world.is_empty() {
+                return frame;
+            }
+            if self.normal_world && !self.scene_loaded(ctx.world) {
+                if !self.sent_ahead {
+                    self.sent_ahead = true;
+                    frame.events.push(self.start_position());
+                }
                 return frame;
             }
             self.placed = true;
@@ -1816,7 +1894,10 @@ impl Shots {
                 frame.menu = Some(menu);
                 frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
-            frame.wheel = self.events[self.next_event - 1].wheel;
+            frame.wheel = self.events[self.next_event - 1].wheel.or(frame.wheel);
+            frame
+                .dropped
+                .append(&mut self.events[self.next_event - 1].dropped);
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
@@ -2875,6 +2956,12 @@ impl Shots {
                     Some(PlayEvent::ContainerSetSlot(Box::new(packet)))
                 })
                 .collect(),
+            ScreenEvent::Commands(nodes) => {
+                vec![PlayEvent::Commands(Box::new(play_cb::Commands {
+                    nodes,
+                    root: 0,
+                }))]
+            }
             ScreenEvent::Dialog(dialog) => {
                 vec![PlayEvent::ShowDialog(Box::new(screens_cb::ShowDialog {
                     dialog: DialogRef::Inline(dialog),
@@ -4212,7 +4299,16 @@ impl Shots {
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
-                    data: if hanging { direction } else { 0 },
+                    data: if hanging {
+                        direction
+                    } else if raw_type == "minecraft:falling_block" {
+                        // The block it is, by state id (sand when the command names none).
+                        Self::state_in(blocks, line, "BlockState:{Name:\"")
+                            .or_else(|| Self::state_id(blocks, "minecraft:sand"))
+                            .map_or(0, |state| state as i32)
+                    } else {
+                        0
+                    },
                 })));
                 if raw_type == "minecraft:end_crystal" {
                     let entries = crystal_data(line);
@@ -4691,22 +4787,25 @@ impl Shots {
                 meta.extend(passive_meta(raw_type, line));
                 meta.extend(display_meta(raw_type, line));
                 if raw_type.ends_with("block_display")
-                    && let Some(at) = line.find("block_state:{Name:\"")
+                    && let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"")
                 {
-                    let mut name = line[at + 19..].split('"').next().unwrap_or("").to_string();
-                    // Properties:{facing:"east",half:"top"}
-                    if let Some(at) = line.find("Properties:{") {
-                        let list = line[at + 12..].split('}').next().unwrap_or("");
-                        let list: String = list
-                            .chars()
-                            .filter(|&c| c != '"')
-                            .map(|c| if c == ':' { '=' } else { c })
-                            .collect();
-                        name = format!("{name}[{list}]");
-                    }
-                    if let Some(state) = Self::state_id(blocks, &name) {
+                    meta.push(EntityDataEntry {
+                        index: mako_world_v774::display::META_BLOCK_STATE,
+                        value: EntityDataValue::BlockState(state as i32),
+                    });
+                }
+                if raw_type == "minecraft:tnt" {
+                    // Entity data as the real server sent it (oracle run 51201288844): 8 the fuse,
+                    // 9 the block.
+                    if let Some(fuse) = nbt_number(line, "fuse:") {
                         meta.push(EntityDataEntry {
-                            index: mako_world_v774::display::META_BLOCK_STATE,
+                            index: 8,
+                            value: EntityDataValue::Int(fuse),
+                        });
+                    }
+                    if let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"") {
+                        meta.push(EntityDataEntry {
+                            index: 9,
                             value: EntityDataValue::BlockState(state as i32),
                         });
                     }
@@ -5485,6 +5584,23 @@ impl Shots {
         ))))
     }
 
+    /// The block state of a summon command's NBT, whose name follows `key`, with its
+    /// `Properties:{facing:"east",half:"top"}`.
+    fn state_in(blocks: &BlockRegistry, line: &str, key: &str) -> Option<u32> {
+        let at = line.find(key)? + key.len();
+        let mut name = line[at..].split('"').next().unwrap_or("").to_string();
+        if let Some(at) = line.find("Properties:{") {
+            let list = line[at + 12..].split('}').next().unwrap_or("");
+            let list: String = list
+                .chars()
+                .filter(|&c| c != '"')
+                .map(|c| if c == ':' { '=' } else { c })
+                .collect();
+            name = format!("{name}[{list}]");
+        }
+        Self::state_id(blocks, &name)
+    }
+
     /// The id of a state written like the scenarios do, `minecraft:oak_sign[rotation=8]`: the
     /// properties may come in any order and the ones left out keep the block's defaults.
     fn state_id(blocks: &BlockRegistry, state: &str) -> Option<u32> {
@@ -5626,8 +5742,36 @@ impl Shots {
         }
     }
 
+    /// Whether the columns under the start and the scene's blocks are there.
+    fn scene_loaded(&self, world: &World) -> bool {
+        let [x, _, z] = self.start.position.map(|v| v.floor() as i32);
+        let start = ([x, 0, z], [x, 0, z]);
+        self.boxes
+            .iter()
+            .map(|(from, to, _)| (*from, *to))
+            .chain([start])
+            .all(|(from, to)| {
+                let columns =
+                    |axis: usize| from[axis].min(to[axis]) >> 4..=from[axis].max(to[axis]) >> 4;
+                columns(0).all(|x| columns(2).all(|z| world.column(x, z).is_some()))
+            })
+    }
+
+    fn start_position(&self) -> PlayEvent {
+        let [x, y, z] = self.start.position;
+        PlayEvent::Position(play_cb::SyncPosition {
+            teleport_id: TELEPORT_ID,
+            position: [x, y + f64::from(Y_SHIFT), z],
+            motion: [0.0; 3],
+            yaw: self.start.yaw,
+            pitch: self.start.pitch,
+            relative: 0,
+        })
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         self.generated_chunks(ctx, out);
+        out.extend(self.view_distance.map(PlayEvent::ViewDistance));
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
@@ -5660,15 +5804,7 @@ impl Shots {
             time_of_day: NOON,
             tick_day_time: false,
         }));
-        let [x, y, z] = self.start.position;
-        out.push(PlayEvent::Position(play_cb::SyncPosition {
-            teleport_id: TELEPORT_ID,
-            position: [x, y + f64::from(Y_SHIFT), z],
-            motion: [0.0; 3],
-            yaw: self.start.yaw,
-            pitch: self.start.pitch,
-            relative: 0,
-        }));
+        out.push(self.start_position());
     }
 }
 

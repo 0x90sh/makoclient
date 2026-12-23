@@ -3,6 +3,7 @@ struct Frame {
     origin: vec4<f32>,
     // Glint scroll in tiles: first layer in xy, second in zw.
     glint: vec4<f32>,
+    worn_glint: vec4<f32>,
 };
 
 struct Fog {
@@ -84,20 +85,37 @@ fn glint_rotate(p: vec2<f32>, degrees: f32) -> vec2<f32> {
     return vec2<f32>(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
+fn glint_texel(at: vec2<f32>) -> vec3<f32> {
+    let pixel = GLINT_ORIGIN + (at - floor(at / 64.0) * 64.0) + 0.5;
+    return textureSampleLevel(sheet, sheet_sampler, pixel / SHEET_SIZE, 0.0).rgb;
+}
+
+// The picture filtered and repeating, which the sheet's sampler does not do.
 fn glint_layer(p: vec2<f32>, tint: vec3<f32>) -> vec3<f32> {
-    let pixel = GLINT_ORIGIN + fract(p) * 64.0;
-    let c = textureSample(sheet, sheet_sampler, pixel / SHEET_SIZE).rgb * tint;
+    let at = fract(p) * 64.0 - 0.5;
+    let low = floor(at);
+    let part = at - low;
+    let upper = mix(glint_texel(low), glint_texel(low + vec2<f32>(1.0, 0.0)), part.x);
+    let lower = mix(glint_texel(low + vec2<f32>(0.0, 1.0)), glint_texel(low + 1.0), part.x);
+    let c = mix(upper, lower, part.y) * tint;
     return c * c;
 }
 
-// Two layers at different angles and speeds added onto the item, the same as
-// `glint_color` in ui.wgsl. v.uv holds static glint coordinates in tiles, the
+// Two layers at different angles and speeds added onto the item or armour, the
+// items' like `glint_color` in ui.wgsl. v.uv holds static glint coordinates, the
 // scroll comes from the frame, so the glint moves even on a reused mesh.
 @fragment
 fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
     let base = textureSample(sheet, sheet_sampler, v.extra);
-    let first = glint_rotate(v.uv, 30.0) + frame.glint.xy;
-    let second = glint_rotate(v.uv, -60.0) + frame.glint.zw;
+    let worn = v.color.a < 0.75;
+    let turn = select(vec2<f32>(-50.0, 10.0), vec2<f32>(30.0, -30.0), worn);
+    let size = select(1.0, 1.0 / 3.0, worn);
+    var scroll = frame.glint;
+    if worn {
+        scroll = frame.worn_glint;
+    }
+    let first = glint_rotate(v.uv, turn.x) * size + scroll.xy;
+    let second = glint_rotate(v.uv, turn.y) * size + scroll.zw;
     let a = glint_layer(first, v.color.rgb);
     let b = glint_layer(second, v.color.rgb);
     if (base.a < 0.1) {

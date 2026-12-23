@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mako_assets::{
-    BANNER_TEXTURE_AT, GuiAtlas, HeldModel, ICON, ItemModel, ItemModels, banner_slot_origin,
+    BANNER_TEXTURE_AT, GuiAtlas, HeldModel, ICON, ItemModel, ItemModels, Layer, banner_slot_origin,
     frame_key,
 };
 use mako_render::tile_mesh::dye_color;
@@ -109,12 +109,14 @@ fn frames(atlas: &GuiAtlas, stem: &str) -> Vec<[f32; 3]> {
 
 fn shaded(color: u32, shade: f32) -> Color {
     let c = rgb(color);
-    [c[0] * shade, c[1] * shade, c[2] * shade, 1.0]
+    let channel = |c: f32| (c * shade).min(1.0);
+    [channel(c[0]), channel(c[1]), channel(c[2]), 1.0]
 }
 
 fn banner_color(damage: i16) -> u32 {
     let [r, g, b] = dye_color((damage & 15) as u8);
-    (((r * 255.0) as u32) << 16) | (((g * 255.0) as u32) << 8) | (b * 255.0) as u32
+    let byte = |channel: f32| (channel * 255.0).round() as u32;
+    (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }
 
 fn potion_color(damage: i16) -> u32 {
@@ -331,13 +333,19 @@ impl ItemIcons {
         let glint = stack.glints() || self.shiny(stack.item);
         match model {
             ItemModel::Flat(layers) => {
+                let src = |layer: &Layer| {
+                    let icon = self.needle_icon(stack.item, layer.icon);
+                    [icon[0], icon[1], icon[2], icon[2]]
+                };
                 for layer in layers {
                     let color = shaded(self.tint(stack, layer.tint), 1.0);
-                    let icon = self.needle_icon(stack.item, layer.icon);
-                    let src = [icon[0], icon[1], icon[2], icon[2]];
-                    ui.sprite(x, y, ICON as f32, ICON as f32, src, color);
-                    if glint {
-                        ui.glint_sprite(x, y, ICON as f32, ICON as f32, src);
+                    ui.sprite(x, y, ICON as f32, ICON as f32, src(layer), color);
+                }
+                // The client shines every layer over the whole item: a potion twice.
+                if glint && let Some(first) = layers.first() {
+                    let masks = [src(first), src(layers.get(1).unwrap_or(first))];
+                    for layer in layers {
+                        ui.glint_sprite(x, y, ICON as f32, ICON as f32, masks, src(layer));
                     }
                 }
             }
@@ -451,6 +459,14 @@ mod tests {
         assert!(icons.shiny(373));
         assert!(!icons.shiny(276));
         assert!(icons.clone().shiny(373));
+    }
+
+    #[test]
+    fn a_tinted_top_takes_more_than_full_light_before_it_is_cut() {
+        let green = shaded(0x64c832, 1.31);
+        assert!((green[0] - 100.0 / 255.0 * 1.31).abs() < 1e-6, "{green:?}");
+        assert_eq!(green[1], 1.0);
+        assert_eq!(shaded(WHITE, 1.31), [1.0; 4]);
     }
 
     #[test]

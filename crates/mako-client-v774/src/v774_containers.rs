@@ -302,6 +302,7 @@ pub enum Sprite {
     EmptyLeggings,
     EmptyBoots,
     EmptyShield,
+    EmptyLapis,
     TradeArrow,
     TradeArrowOutOfStock,
     PageForward,
@@ -390,6 +391,14 @@ pub enum Sprite {
     ToastNowPlaying,
     MusicNotes,
     ToastSystem,
+    PackSelect,
+    PackSelectHighlighted,
+    PackUnselect,
+    PackUnselectHighlighted,
+    PackUp,
+    PackUpHighlighted,
+    PackDown,
+    PackDownHighlighted,
     CartographyMap,
     CartographyError,
     CartographyScaled,
@@ -439,7 +448,7 @@ pub enum Sprite {
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 205] = [
+const SPRITES: [(&str, u32, u32); 214] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -518,6 +527,7 @@ const SPRITES: [(&str, u32, u32); 205] = [
     ("container/slot/leggings", 16, 16),
     ("container/slot/boots", 16, 16),
     ("container/slot/shield", 16, 16),
+    ("container/slot/lapis_lazuli", 16, 16),
     ("container/villager/trade_arrow", 10, 9),
     ("container/villager/trade_arrow_out_of_stock", 10, 9),
     ("widget/page_forward", 23, 13),
@@ -634,6 +644,14 @@ const SPRITES: [(&str, u32, u32); 205] = [
     ("toast/now_playing", 160, 32),
     ("icon/music_notes", 16, 128),
     ("toast/system", 160, 64),
+    ("transferable_list/select", 32, 32),
+    ("transferable_list/select_highlighted", 32, 32),
+    ("transferable_list/unselect", 32, 32),
+    ("transferable_list/unselect_highlighted", 32, 32),
+    ("transferable_list/move_up", 32, 32),
+    ("transferable_list/move_up_highlighted", 32, 32),
+    ("transferable_list/move_down", 32, 32),
+    ("transferable_list/move_down_highlighted", 32, 32),
     ("container/cartography_table/map", 66, 66),
     ("container/cartography_table/error", 28, 21),
     ("container/cartography_table/scaled_map", 66, 66),
@@ -2488,6 +2506,9 @@ impl ContainerScreen {
             MenuKind::Enchantment => {
                 let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
                 draw_enchant_book(ui, textures, &self.book_quads, (left, top));
+                if !has(1) {
+                    sprite(ui, Sprite::EmptyLapis, 35.0, 47.0);
+                }
                 for row in 0..3 {
                     let cost = Self::property(inventory, row as i16);
                     let (x, y) = (60.0, 14.0 + 19.0 * row as f32);

@@ -478,6 +478,9 @@ enum Row {
 impl Row {
     fn help(self) -> &'static str {
         match self {
+            Self::LauncherTheme if !crate::theme_studio::AVAILABLE => {
+                "Shows the theme picked in the launcher here too: its picture, figure, logo and colors. Picking a built-in theme turns it off."
+            }
             Self::LauncherTheme => {
                 "Shows the theme picked or made in the launcher's Theme Studio here too: its picture, figure, logo and colors. Edit theme opens the Theme Studio. Picking a built-in theme turns it off."
             }
@@ -5755,8 +5758,10 @@ impl ModMenu {
         match row {
             Row::LauncherTheme => {
                 let seg = Self::right_control(rect, 72.0, 14.0);
-                let edit = Rect::new(seg.x - 62.0, seg.y, 56.0, seg.h);
-                self.button(ui, edit, Hit::EditTheme, "Edit theme", false);
+                if crate::theme_studio::AVAILABLE {
+                    let edit = Rect::new(seg.x - 62.0, seg.y, 56.0, seg.h);
+                    self.button(ui, edit, Hit::EditTheme, "Edit theme", false);
+                }
                 let on = mods.config.launcher_theme;
                 let choices = [
                     (Hit::LauncherTheme(true), "On", on),
@@ -8083,6 +8088,18 @@ mod tests {
         menu.open(Page::Mods);
         menu.close();
         assert_eq!(menu.take_cursor_request(VIEW), None);
+    }
+
+    #[test]
+    fn edit_theme_is_offered_only_in_a_dev_build() {
+        let fixture = Fixture::new();
+        let mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open_themes();
+        draw(&mut menu, &mods, &fixture);
+        let has = |hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        assert!(has(Hit::LauncherTheme(true)));
+        assert_eq!(has(Hit::EditTheme), cfg!(feature = "dev"));
     }
 
     #[derive(Default)]

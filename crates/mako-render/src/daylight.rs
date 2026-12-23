@@ -1374,9 +1374,12 @@ impl Lighting {
         let base = [s_rg + warm[0], s_rg + warm[1], s + warm[2]];
         let mut mixed = [0.0; 3];
         for ((out, v), end) in mixed.iter_mut().zip(base).zip(END_LIGHT) {
-            let mut c = (v * 0.96 + 0.03).clamp(0.0, 1.0);
+            let mut c = v * 0.96 + 0.03;
+            if modern {
+                c = c.clamp(0.0, 1.0);
+            }
             if self.end {
-                c = (end + c * 0.75).clamp(0.0, 1.0);
+                c = (end + c.clamp(0.0, 1.0) * 0.75).clamp(0.0, 1.0);
             }
             *out = c;
         }
@@ -1420,6 +1423,28 @@ mod lighting_tests {
         assert!(day.iter().all(|c| *c > 0.95), "{day:?}");
         let dark = Lighting::FULL.light(0, 0);
         assert!(dark.iter().all(|c| (*c - 0.0588).abs() < 0.01), "{dark:?}");
+    }
+
+    /// Ratios measured on the real client: stone lit by block light 8 at noon with night vision
+    /// and brightness 50 %, against the same stone without the torch.
+    #[test]
+    fn night_vision_keeps_the_torch_hue_where_day_light_overflows() {
+        let seeing = Lighting {
+            night_vision: 1.0,
+            gamma: 0.5,
+            ..Lighting::FULL
+        };
+        let (plain, lit) = (seeing.light(15, 0), seeing.light(15, 8));
+        for (channel, measured) in [1.0, 0.972, 0.939].into_iter().enumerate() {
+            let ratio = lit[channel] / plain[channel];
+            assert!((ratio - measured).abs() < 0.006, "{channel}: {ratio}");
+        }
+        let unaided = Lighting {
+            night_vision: 0.0,
+            ..seeing
+        };
+        let lit = unaided.light(15, 8);
+        assert!(lit[0] == lit[1] && lit[1] == lit[2], "{lit:?}");
     }
 
     #[test]
