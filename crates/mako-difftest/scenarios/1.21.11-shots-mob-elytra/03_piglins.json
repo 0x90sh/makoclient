@@ -1,0 +1,65 @@
+{
+ "name": "03_piglins",
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    9,
+    -6
+   ],
+   "to": [
+    12,
+    9,
+    30
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:piglin 2.1 4 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[0f,0f],equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:piglin_brute 0.5 4 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[0f,0f],equipment:{chest:{id:\"minecraft:elytra\",count:1}}}",
+    "summon minecraft:zombified_piglin -1.1 4 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[0f,0f],equipment:{chest:{id:\"minecraft:elytra\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
