@@ -1,0 +1,239 @@
+{
+ "name": "f_bot_main",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    10,
+    2,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    3
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bot -1.5 4 1.5 0 20",
+    "item replace entity Bot weapon.mainhand with minecraft:fishing_rod"
+   ]
+  },
+  {
+   "tick": 20,
+   "server_fake_player": {
+    "name": "Bot",
+    "update": true,
+    "use": "main"
+   }
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp @p[name=!Bot] 2.0 4 2.5 90 20"
+   ]
+  },
+  {
+   "tick": 77,
+   "commands": [
+    "tp @p[name=!Bot] -1.5 4 -1.8 0 15"
+   ]
+  },
+  {
+   "tick": 93,
+   "commands": [
+    "tp @p[name=!Bot] -4.8 4 3.0 -90 20"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp Bot -1.5 4 1.5 -70 20"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "tp @p[name=!Bot] 2.0 4 2.5 90 20"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p[name=!Bot] -1.5 4 -1.8 0 15"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "tp @p[name=!Bot] -4.8 4 3.0 -90 20"
+   ]
+  },
+  {
+   "tick": 156,
+   "server_fake_player": {
+    "name": "Bot",
+    "update": true,
+    "sneak": true
+   }
+  },
+  {
+   "tick": 157,
+   "commands": [
+    "tp @p[name=!Bot] 2.0 4 2.5 90 20"
+   ]
+  },
+  {
+   "tick": 173,
+   "commands": [
+    "tp @p[name=!Bot] -1.5 4 -1.8 0 15"
+   ]
+  },
+  {
+   "tick": 189,
+   "commands": [
+    "tp @p[name=!Bot] -4.8 4 3.0 -90 20"
+   ]
+  },
+  {
+   "tick": 208,
+   "server_fake_player": {
+    "name": "Bot",
+    "remove": true
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "pitch": 20.0
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 20.0,
+   "screenshot": "p0_c0"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 15.0,
+   "screenshot": "p0_c1"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 20.0,
+   "screenshot": "p0_c2"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 20.0,
+   "screenshot": "p1_c0"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 15.0,
+   "screenshot": "p1_c1"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 20.0,
+   "screenshot": "p1_c2"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 20.0,
+   "screenshot": "p2_c0"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 15.0,
+   "screenshot": "p2_c1"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 20.0,
+   "screenshot": "p2_c2"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "loose": true,
+ "remote_motion": true,
+ "entity_state": true
+}

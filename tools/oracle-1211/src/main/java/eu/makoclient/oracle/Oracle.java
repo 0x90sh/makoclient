@@ -358,6 +358,9 @@ public final class Oracle {
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
 		mc.options.glintSpeed().set(scenario != null && scenario.glintSpeed != null ? scenario.glintSpeed : 0.5);
+		if (shots) {
+			mc.options.fov().set(scenario != null && scenario.fov != null ? scenario.fov : 70);
+		}
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {

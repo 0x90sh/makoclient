@@ -1,0 +1,54 @@
+{
+ "name": "a_rockets",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:firework_rocket -5.5 5.5 9.0 {LifeTime:80,Motion:[0.08,0.05,-0.03]}",
+    "summon minecraft:firework_rocket 4.5 5.5 9.0 {LifeTime:80,ShotAtAngle:1b,Motion:[-0.2,0.05,0.03]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true
+}
