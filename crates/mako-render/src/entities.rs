@@ -363,20 +363,23 @@ pub struct HeadItem<'a> {
     pub skull: bool,
 }
 
-pub(crate) fn head_item_matrix(skull: bool) -> Mat4 {
-    head_item_lifted(skull, HEAD_ITEM_LIFT)
+pub(crate) fn head_item_matrix(crown: &HeadItem<'_>) -> Mat4 {
+    head_item_lifted(crown, HEAD_ITEM_LIFT)
 }
 
-pub(crate) fn head_item_lifted(skull: bool, lift: f32) -> Mat4 {
-    let (scale, centre) = if skull {
-        (SKULL_ON_HEAD, Vec3::new(0.5, 1.0, 0.5))
+/// An item in the helmet slot, in the space of the head. A block follows the `head` display of its model, which
+/// resource packs use for hats; skulls have their own place.
+pub(crate) fn head_item_lifted(crown: &HeadItem<'_>, lift: f32) -> Mat4 {
+    let (scale, item) = if crown.skull {
+        let centre = Vec3::new(0.5, 1.0, 0.5);
+        (SKULL_ON_HEAD, Mat4::from_translation(-centre))
     } else {
-        (BLOCK_ON_HEAD, Vec3::splat(0.5))
+        (BLOCK_ON_HEAD, display_matrix(&crown.held.model.head))
     };
     Mat4::from_translation(Vec3::new(0.0, -lift, 0.0))
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::new(scale, -scale, -scale))
-        * Mat4::from_translation(-centre)
+        * item
 }
 
 fn hidden_by_gear(
@@ -1314,12 +1317,7 @@ impl EntityMesh {
         }
         if let Some(crown) = crown {
             let head = root * skeleton.joint(PartKind::Head).matrix();
-            self.held_item(
-                head * head_item_matrix(crown.skull),
-                &crown.held,
-                light,
-                hurt,
-            );
+            self.held_item(head * head_item_matrix(crown), &crown.held, light, hurt);
         }
     }
 
