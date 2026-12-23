@@ -4205,7 +4205,16 @@ impl Shots {
                     pitch: angle(pitch),
                     yaw: angle(yaw),
                     head_yaw: angle(yaw),
-                    data: if hanging { direction } else { 0 },
+                    data: if hanging {
+                        direction
+                    } else if raw_type == "minecraft:falling_block" {
+                        // The block it is, by state id (sand when the command names none).
+                        Self::state_in(blocks, line, "BlockState:{Name:\"")
+                            .or_else(|| Self::state_id(blocks, "minecraft:sand"))
+                            .map_or(0, |state| state as i32)
+                    } else {
+                        0
+                    },
                 })));
                 if raw_type == "minecraft:end_crystal" {
                     let entries = crystal_data(line);
@@ -4668,22 +4677,25 @@ impl Shots {
                 meta.extend(passive_meta(raw_type, line));
                 meta.extend(display_meta(raw_type, line));
                 if raw_type.ends_with("block_display")
-                    && let Some(at) = line.find("block_state:{Name:\"")
+                    && let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"")
                 {
-                    let mut name = line[at + 19..].split('"').next().unwrap_or("").to_string();
-                    // Properties:{facing:"east",half:"top"}
-                    if let Some(at) = line.find("Properties:{") {
-                        let list = line[at + 12..].split('}').next().unwrap_or("");
-                        let list: String = list
-                            .chars()
-                            .filter(|&c| c != '"')
-                            .map(|c| if c == ':' { '=' } else { c })
-                            .collect();
-                        name = format!("{name}[{list}]");
-                    }
-                    if let Some(state) = Self::state_id(blocks, &name) {
+                    meta.push(EntityDataEntry {
+                        index: mako_world_v774::display::META_BLOCK_STATE,
+                        value: EntityDataValue::BlockState(state as i32),
+                    });
+                }
+                if raw_type == "minecraft:tnt" {
+                    // Entity data as the real server sent it (oracle run 51201288844): 8 the fuse,
+                    // 9 the block.
+                    if let Some(fuse) = nbt_number(line, "fuse:") {
                         meta.push(EntityDataEntry {
-                            index: mako_world_v774::display::META_BLOCK_STATE,
+                            index: 8,
+                            value: EntityDataValue::Int(fuse),
+                        });
+                    }
+                    if let Some(state) = Self::state_in(blocks, line, "block_state:{Name:\"") {
+                        meta.push(EntityDataEntry {
+                            index: 9,
                             value: EntityDataValue::BlockState(state as i32),
                         });
                     }
@@ -5460,6 +5472,23 @@ impl Shots {
         Ok(Some(PlayEvent::ChunkBiomes(Box::new(
             mako_protocol::v774::chunk::ChunkBiomes { chunks },
         ))))
+    }
+
+    /// The block state of a summon command's NBT, whose name follows `key`, with its
+    /// `Properties:{facing:"east",half:"top"}`.
+    fn state_in(blocks: &BlockRegistry, line: &str, key: &str) -> Option<u32> {
+        let at = line.find(key)? + key.len();
+        let mut name = line[at..].split('"').next().unwrap_or("").to_string();
+        if let Some(at) = line.find("Properties:{") {
+            let list = line[at + 12..].split('}').next().unwrap_or("");
+            let list: String = list
+                .chars()
+                .filter(|&c| c != '"')
+                .map(|c| if c == ':' { '=' } else { c })
+                .collect();
+            name = format!("{name}[{list}]");
+        }
+        Self::state_id(blocks, &name)
     }
 
     /// The id of a state written like the scenarios do, `minecraft:oak_sign[rotation=8]`: the
