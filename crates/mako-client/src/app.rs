@@ -9007,6 +9007,7 @@ impl App {
                 gfx.renderer.size(),
                 self.in_game,
             );
+            let shown_before = self.launcher_look.shown().cloned();
             let look_change = self.launcher_look.poll(wants.look);
             // While the first theme is decoded, the built-in wallpaper is not started just to be replaced.
             let themed = self.launcher_look.shown().is_some()
@@ -9030,8 +9031,12 @@ impl App {
                 Some(crate::launcher_look::Change::Show(picture)) => {
                     let shown = gfx.renderer.set_theme_image(picture.size, &picture.rgba);
                     // The fade of the built-in wallpaper is reused; its aspect is not, the parts carry their own.
+                    // The same theme read again, for example when the window gets the focus back, does not fade.
+                    let again = shown_before
+                        .zip(self.launcher_look.shown())
+                        .is_some_and(|(before, shown)| before.name == shown.name);
                     self.wallpaper
-                        .set_visible(shown.then_some(1.0), now, first_frame);
+                        .set_visible(shown.then_some(1.0), now, first_frame || again);
                 }
                 Some(crate::launcher_look::Change::Clear) => {
                     // The built-in wallpaper loads again and shows when it is decoded.
