@@ -32,7 +32,7 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
     VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
@@ -3026,7 +3026,13 @@ impl EntitiesV774Client {
             }
             let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
-                let matrix = self.part_mats.0[part];
+                let mut matrix = self.part_mats.0[part];
+                // A skeleton's thin arm has the item in its middle, a model pixel further in than
+                // the fist of a wider arm (`1.21.11-model-pose-piglin`, `arms_left`).
+                if matches!(model.parts[part].anim, PartAnim::SkeletonArm { .. }) {
+                    let inward = if left { -1.0 } else { 1.0 };
+                    matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
+                }
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
