@@ -32,8 +32,8 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE,
-    fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
+    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
+    VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -126,6 +126,10 @@ pub static SHOT_TICK_CLOCK: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 /// Seconds of harness ticks since the last entity pass, as `f32` bits.
 pub static SHOT_TICK_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Shot harness only: how far the harness world lies below a real world that is not flat, 0 for the
+/// flat ones. The sky counts its horizon from the real height.
+pub static SHOT_SKY_LIFT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 /// Shot harness switch (scenario key `harness_spot_force`): 0 or 1 draws only that pulsating
 /// spots layer at full strength, 255 leaves the timed pulse alone.
@@ -1813,7 +1817,6 @@ impl EntitiesV774Client {
         entity: &mako_world_v774::Entity,
         part: usize,
         brightness: f32,
-        hurt: bool,
         mesh: &mut EntityMeshV774,
     ) {
         let Some(stack) = entity
@@ -1840,7 +1843,7 @@ impl EntitiesV774Client {
             return;
         };
         self.worn_heads
-            .draw(kind, matrix, slot, tex, brightness, hurt, mesh);
+            .draw(kind, matrix, slot, tex, brightness, false, mesh);
     }
 
     /// The texture cell and its size for the skull `kind`; a player head takes the skin of the
@@ -2645,11 +2648,23 @@ impl EntitiesV774Client {
         } else {
             0.0
         };
-        let left_main = humanoid
-            && matches!(
-                entity.metadata.get(&AVATAR_MAIN_HAND),
-                Some(EntityDataValue::HumanoidArm(0))
-            );
+        // Bits of a mob's flags: 2 it is left-handed, 4 it is attacking. The byte 15 of a player
+        // or an armour stand means something else.
+        let mob_flags = match entity.metadata.get(&15) {
+            Some(EntityDataValue::Byte(flags))
+                if !matches!(name, "minecraft:player" | "minecraft:armor_stand") =>
+            {
+                *flags
+            }
+            _ => 0,
+        };
+        let left_handed = mob_flags & 0x02 != 0;
+        let left_main = left_handed
+            || humanoid
+                && matches!(
+                    entity.metadata.get(&AVATAR_MAIN_HAND),
+                    Some(EntityDataValue::HumanoidArm(0))
+                );
         let [main_item, off_item] = hands.map(|item| item.is_some());
         // The arms that hold a spyglass to the eye, in model order: right, left.
         let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
@@ -2662,12 +2677,38 @@ impl EntitiesV774Client {
             }
             _ => [false; 2],
         };
-        // Bit 2 of a mob's flags: it is attacking. A player's byte 15 means something else.
         let crossbow_piglin =
             name == "minecraft:piglin" && hands[0].is_some_and(|item| item == "minecraft:crossbow");
-        let aggressive = name != "minecraft:player"
-            && !crossbow_piglin
-            && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x04 != 0);
+        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0;
+        let piglin_arms = if name != "minecraft:piglin" {
+            PiglinArms::Free
+        } else if crossbow_piglin {
+            entity
+                .equipment
+                .get(&MAIN_HAND)
+                .map_or(PiglinArms::Free, |stack| {
+                    if let Some(using) = pose.using {
+                        let ticks = crate::v774_item_use::crossbow_charge_ticks(stack, |id| {
+                            world.registries.name("minecraft:enchantment", id)
+                        });
+                        PiglinArms::Charging((using / ticks.max(1) as f32).min(1.0))
+                    } else if crate::v774_item_use::loaded_crossbow_model(
+                        "minecraft:crossbow",
+                        stack,
+                        |id| world.item_name(id),
+                    )
+                    .is_some()
+                    {
+                        PiglinArms::Holding
+                    } else {
+                        PiglinArms::Free
+                    }
+                })
+        } else if off_item {
+            PiglinArms::Admiring
+        } else {
+            PiglinArms::Free
+        };
         let lying = matches!(
             entity.metadata.get(&6),
             Some(EntityDataValue::Pose(id)) if *id == mako_physics_v774::Pose::Sleeping.id()
@@ -2679,7 +2720,9 @@ impl EntitiesV774Client {
             lying,
             spyglass,
             aggressive,
-            bow: hands[usize::from(left_main)].is_some_and(|item| item == "minecraft:bow"),
+            bow: hands[0].is_some_and(|item| item == "minecraft:bow"),
+            left_handed,
+            piglin_arms,
             // The arms in model order: right, left.
             holding: if left_main {
                 [off_item, main_item]
@@ -2817,7 +2860,9 @@ impl EntitiesV774Client {
                     cell,
                     size,
                     brightness,
-                    pose.hurt,
+                    // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4`, a
+                    // black cape stays black).
+                    false,
                     [1.0; 3],
                     alpha,
                 );
@@ -2892,7 +2937,8 @@ impl EntitiesV774Client {
                 );
             }
         }
-        // Armour never takes the red hurt flash (measured, `1.21.11-shots-flash3`).
+        // Armour and worn heads never take the red hurt flash (measured,
+        // `1.21.11-shots-flash3` and `flash4`).
         for piece in ArmourPiece::ALL {
             let Some(stack) = entity
                 .equipment
@@ -2951,7 +2997,7 @@ impl EntitiesV774Client {
             }
         }
         if let Some(part) = model.part_index("head") {
-            self.draw_worn_head(world, entity, part, brightness, pose.hurt, mesh);
+            self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         let shadow = Shadow {
             feet: absolute,
@@ -2984,7 +3030,13 @@ impl EntitiesV774Client {
             }
             let arm = if left { "left_arm" } else { "right_arm" };
             if let (Some(item), Some(part)) = (item, model.part_index(arm)) {
-                let matrix = self.part_mats.0[part];
+                let mut matrix = self.part_mats.0[part];
+                // A skeleton's thin arm has the item in its middle, a model pixel further in than
+                // the fist of a wider arm (`1.21.11-model-pose-piglin`, `arms_left`).
+                if matches!(model.parts[part].anim, PartAnim::SkeletonArm { .. }) {
+                    let inward = if left { -1.0 } else { 1.0 };
+                    matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
+                }
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);

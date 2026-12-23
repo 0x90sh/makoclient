@@ -6,17 +6,17 @@ use mako_protocol::v774::play::{
 };
 
 /// A hostile tree can branch and redirect without end.
-const MAX_VISITS: usize = 512;
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_VISITS: usize = 512;
+pub(crate) const MAX_DEPTH: usize = 64;
 const SHOWN: usize = 10;
 /// `minecraft:gamemode` in the parser ids of the wiki's Command Data page. The real client
 /// knows these words itself and asks the server nothing (recorded packets).
 const GAMEMODE_PARSER: i32 = 42;
-const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
+pub(crate) const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
 
 pub struct CommandTree {
-    nodes: Vec<CommandNode>,
-    root: usize,
+    pub(crate) nodes: Vec<CommandNode>,
+    pub(crate) root: usize,
 }
 
 /// What stands at the end of a command line.
@@ -115,7 +115,7 @@ impl CommandTree {
 }
 
 /// How many bytes of `rest` the argument takes when more of the line follows it.
-fn argument_length(node: &CommandNode, rest: &str) -> Option<usize> {
+pub(crate) fn argument_length(node: &CommandNode, rest: &str) -> Option<usize> {
     let words = match node.parser? {
         8 | 10 => 3,
         9 | 11 | 29 => 2,
@@ -202,7 +202,6 @@ impl SuggestList {
         self.items.len().min(SHOWN)
     }
 
-    /// Moves the selection, wrapping, and keeps it in view.
     /// Whether there is something to show: a single entry that is what already stands there
     /// opens no list (recorded: a fully typed `/gamemode creative`, with or without Tab).
     pub fn offers(&self) -> bool {
@@ -214,6 +213,7 @@ impl SuggestList {
         !(self.items.len() == 1 && units.eq(self.items[0].encode_utf16()))
     }
 
+    /// Moves the selection, wrapping, and keeps it in view.
     pub fn select(&mut self, step: isize) {
         let len = self.items.len() as isize;
         self.selected = (self.selected as isize + step).rem_euclid(len) as usize;

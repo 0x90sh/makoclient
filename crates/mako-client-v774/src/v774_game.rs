@@ -35,10 +35,10 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
-use mako_render::v774::{
-    DEFAULT_BIOME_BLEND, GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb,
+use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::{
+    Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
 };
-use mako_render::{Camera, DayClock, Renderer, SkyState, TerrainSettings, WeatherView};
 use mako_world::SectionPos;
 use mako_world_v774::{
     BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
@@ -55,7 +55,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
-use crate::game_options::{GameOptions, SmoothLighting};
+use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
@@ -1196,6 +1196,9 @@ impl Game {
         let mut world = World::new(Dimension::OVERWORLD);
         world.track_block_entities(block_things::tracked_states(&assets.registry));
         world.track_light_changes();
+        let mut mesher = MesherV774::with_settings(terrain);
+        let biome_blend = options.modern.int(Setting::BiomeBlend) as u8;
+        mesher.set_biome_blend(biome_blend);
         let mut game = Game {
             target_name,
             net,
@@ -1205,8 +1208,8 @@ impl Game {
             worlds,
             assets,
             world,
-            mesher: MesherV774::with_settings(terrain),
-            biome_blend: DEFAULT_BIOME_BLEND,
+            mesher,
+            biome_blend,
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_cam: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
@@ -1398,6 +1401,13 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
         fancy: options.modern.on(Setting::CutoutLeaves),
         mipmap_levels: options.mipmap_levels,
         ..TerrainSettings::default()
+    }
+}
+
+fn cloud_settings(options: &GameOptions) -> CloudSettings {
+    CloudSettings {
+        enabled: options.clouds != Clouds::Off,
+        fancy: options.clouds == Clouds::Fancy,
     }
 }
 
@@ -2273,6 +2283,7 @@ impl Game {
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
+        renderer.set_cloud_settings(cloud_settings(&self.options));
         renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -3422,7 +3433,8 @@ impl Game {
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::Commands(commands) => {
-                self.chat.set_commands(commands.nodes, commands.root);
+                self.chat
+                    .set_commands(commands.nodes, commands.root, &self.world.registries);
             }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
@@ -4913,11 +4925,14 @@ impl Game {
                 biome_fog
             };
             gfx.renderer.set_boss_darken(darken);
+            let sky_lift = entities::SHOT_SKY_LIFT.load(std::sync::atomic::Ordering::Relaxed);
+            let sky_eye_y = eye.y + f64::from(sky_lift);
+            let flat = self.flat_world && sky_lift == 0;
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
-                eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
-                flat: self.flat_world,
-                void_plane: eye.y < horizon_height(self.flat_world, self.world.dimension.min_y),
+                eye_y: (sky_eye_y - f64::from(self.world.dimension.min_y)) as f32,
+                flat,
+                void_plane: sky_eye_y < horizon_height(flat, self.world.dimension.min_y),
                 dimension: if in_end {
                     mako_render::daylight::Dimension::End
                 } else {
@@ -7674,9 +7689,9 @@ impl Game {
                 .then_some(self.options.max_fps),
             vsync: self.options.vsync,
             clouds: match self.options.clouds {
-                mako_client_base::game_options::Clouds::Off => "off",
-                mako_client_base::game_options::Clouds::Fast => "fast",
-                mako_client_base::game_options::Clouds::Fancy => "fancy",
+                Clouds::Off => "off",
+                Clouds::Fast => "fast",
+                Clouds::Fancy => "fancy",
             },
             biome_blend: self.biome_blend,
             memory: self.debug.frames.memory(),
@@ -7787,7 +7802,7 @@ impl Game {
                 entity_id: self.local.entity_id(),
                 items: &self.assets.items,
                 blocks: &self.assets.registry,
-                chunks: self.world.len(),
+                world: &self.world,
             },
         );
         self.server_hud.tab_held = frame.tab;
@@ -7842,6 +7857,7 @@ impl Game {
             }
         }
         self.chat.hold_open(frame.chat, now);
+        self.chat.drop_request();
         if frame.vanilla_chat_types {
             self.chat.set_chat_formats(ChatFormat::vanilla_list());
         }
@@ -8814,6 +8830,8 @@ impl Game {
             gfx.renderer.set_vsync(self.options.vsync);
             gfx.renderer.set_low_latency(self.options.low_latency);
             gfx.renderer.set_brightness(self.options.gamma);
+            gfx.renderer
+                .set_cloud_settings(cloud_settings(&self.options));
         }
         self.limiter.reset();
         self.apply_render_distance();
@@ -10188,4 +10206,22 @@ fn the_previous_game_mode_comes_from_the_spawn_packets() {
     assert_eq!(spawn_modes(1, 3), (Some(1), Some(3)));
     assert_eq!(spawn_modes(0, 255), (Some(0), None));
     assert_eq!(spawn_modes(2, 9), (Some(2), None));
+}
+
+#[cfg(test)]
+mod cloud_option_tests {
+    use super::*;
+
+    #[test]
+    fn the_saved_clouds_option_reaches_the_renderer_settings() {
+        let of = |line: &str| {
+            let mut options = GameOptions::default();
+            options.apply_lines(line);
+            let settings = cloud_settings(&options);
+            (settings.enabled, settings.fancy)
+        };
+        assert!(!of("renderClouds:false").0);
+        assert_eq!(of("renderClouds:fast"), (true, false));
+        assert_eq!(of("renderClouds:true"), (true, true));
+    }
 }

@@ -18,6 +18,7 @@ struct VertexIn {
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) hurt: vec4<f32>,
 };
 
 struct VertexOut {
@@ -25,6 +26,7 @@ struct VertexOut {
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) rel: vec3<f32>,
+    @location(3) hurt: vec4<f32>,
 };
 
 const HURT_MIX: f32 = 0.3;
@@ -46,6 +48,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.clip = frame.view_proj * vec4<f32>(v.pos - frame.origin.xyz, 1.0);
     out.uv = v.uv;
     out.color = v.color;
+    out.hurt = v.hurt;
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
     return out;
 }
@@ -54,17 +57,18 @@ fn vs_main(v: VertexIn) -> VertexOut {
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
     // An alpha of 2 marks a solid layer (a cape): its clear texels are drawn too.
-    let solid = abs(v.color.a) > 1.5;
-    let alpha = select(abs(v.color.a), 1.0, solid);
+    let solid = v.color.a > 1.5;
+    let alpha = select(v.color.a, 1.0, solid);
     let coverage = select(texel.a, 1.0, solid);
     // Black vertices are a ground shadow, which may be fainter than the cutoff.
     let shadow = v.color.r + v.color.g + v.color.b == 0.0;
     if (coverage * alpha < 0.1 && !(shadow && coverage >= 0.5)) {
         discard;
     }
-    // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.
-    let flash = select(0.0, clamp(fog.hit.w * HURT_MIX, 0.0, 1.0), v.color.a < 0.0);
-    let shaded = mix(texel.rgb, fog.hit.rgb, flash) * v.color.rgb;
+    // A hurt entity's hit colour goes over the shaded texel: it is dimmed by the light, but a
+    // face turned from the light gets as much of it as any other (`1.21.11-shots-flash4`).
+    let flash = clamp(fog.hit.w * HURT_MIX, 0.0, 1.0) * v.hurt.a;
+    let shaded = mix(texel.rgb * v.color.rgb, fog.hit.rgb * v.hurt.rgb, flash);
     let f = fog_factor(length(v.rel));
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }

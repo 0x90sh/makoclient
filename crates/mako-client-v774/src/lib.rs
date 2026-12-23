@@ -23,6 +23,7 @@ pub mod v774_book;
 pub mod v774_captions;
 pub mod v774_chat;
 pub mod v774_chat_events;
+mod v774_command_line;
 pub mod v774_containers;
 pub mod v774_controls;
 pub mod v774_crafting;
