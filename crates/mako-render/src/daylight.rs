@@ -1443,7 +1443,8 @@ mod lighting_tests {
             night_vision: 0.0,
             ..seeing
         };
-        assert_eq!(unaided.light(15, 8), unaided.light(15, 0));
+        let lit = unaided.light(15, 8);
+        assert!(lit[0] == lit[1] && lit[1] == lit[2], "{lit:?}");
     }
 
     #[test]
