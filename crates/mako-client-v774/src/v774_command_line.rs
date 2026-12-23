@@ -381,7 +381,7 @@ fn argument_end(
                 );
             }
         }
-        // A number and a unit, days, seconds or ticks (Minecraft Wiki, Argument types).
+        // A number and a unit. Only a wrong unit is recorded; days, seconds and ticks are not checked.
         Some(43) => {
             let digits = taken
                 .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-')))
@@ -437,7 +437,7 @@ fn entity_end(node: &CommandNode, taken: &str, at: usize) -> Result<usize, Fault
             false => fault("argument.entity.options.unterminated", &[], end),
         };
     }
-    // The flags of the wiki's Command Data page: 1 for one target, 2 for players only.
+    // The flags as minecraft-data describes them: 1 for one target, 2 for players only.
     let CommandProperties::Entity(flags) = node.properties else {
         return Ok(end);
     };
