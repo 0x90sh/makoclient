@@ -141,6 +141,8 @@ pub struct EntityMeshV774 {
     indices: Vec<u32>,
     translucent_vertices: Vec<EntityVertex>,
     translucent_indices: Vec<u32>,
+    layer_vertices: Vec<EntityVertex>,
+    layer_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
     mask_vertices: Vec<EntityVertex>,
@@ -172,6 +174,8 @@ impl EntityMeshV774 {
         self.indices.clear();
         self.translucent_vertices.clear();
         self.translucent_indices.clear();
+        self.layer_vertices.clear();
+        self.layer_indices.clear();
         self.glint_vertices.clear();
         self.glint_indices.clear();
         self.mask_vertices.clear();
@@ -181,6 +185,7 @@ impl EntityMeshV774 {
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
             && self.translucent_indices.is_empty()
+            && self.layer_indices.is_empty()
             && self.glint_indices.is_empty()
             && self.mask_indices.is_empty()
     }
@@ -279,7 +284,7 @@ impl EntityMeshV774 {
     }
 
     pub fn quad_count(&self) -> usize {
-        (self.indices.len() + self.translucent_indices.len()) / 6
+        (self.indices.len() + self.translucent_indices.len() + self.layer_indices.len()) / 6
     }
 
     pub fn push(
@@ -352,25 +357,24 @@ impl EntityMeshV774 {
         }
     }
 
-    /// Quads blended in the given order over what is behind them, seen from both sides and without
-    /// hiding each other (the passing elder guardian).
+    /// Quads blended in the given order over what is behind them, seen from both sides. One that is
+    /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
         for quad in quads {
             if !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
             let color = vertex_color(quad.normal, 1.0, false, [1.0; 3], LAYER_ALPHA + alpha);
-            let base = self.translucent_vertices.len() as u32;
+            let base = self.layer_vertices.len() as u32;
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                self.translucent_vertices.push(EntityVertex {
+                self.layer_vertices.push(EntityVertex {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color,
                 });
             }
-            let sides = [[0, 3, 2, 0, 2, 1], [0, 2, 3, 0, 1, 2]];
-            self.translucent_indices
-                .extend(sides.as_flattened().iter().map(|corner| base + corner));
+            self.layer_indices
+                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
         }
     }
 
@@ -547,6 +551,7 @@ pub struct EntitiesV774 {
     fog: wgpu::Buffer,
     world: Batch,
     translucent: Batch,
+    layers: Batch,
     glint: Batch,
     hand_glint: Batch,
     hand: Batch,
@@ -756,6 +761,7 @@ impl EntitiesV774 {
             fog,
             world: Batch::EMPTY,
             translucent: Batch::EMPTY,
+            layers: Batch::EMPTY,
             hand: Batch::EMPTY,
             gui: Batch::EMPTY,
         }
@@ -818,6 +824,7 @@ impl EntitiesV774 {
     ) {
         self.world = Batch::EMPTY;
         self.translucent = Batch::EMPTY;
+        self.layers = Batch::EMPTY;
         self.glint = Batch::EMPTY;
         self.mask = Batch::EMPTY;
         if mesh.is_empty() {
@@ -831,6 +838,8 @@ impl EntitiesV774 {
         self.world.prepare(arena, &mesh.vertices, &mesh.indices);
         self.translucent
             .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
+        self.layers
+            .prepare(arena, &mesh.layer_vertices, &mesh.layer_indices);
         self.glint
             .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
         self.mask
@@ -896,6 +905,7 @@ impl EntitiesV774 {
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.world.index_count == 0
             && self.translucent.index_count == 0
+            && self.layers.index_count == 0
             && self.glint.index_count == 0
         {
             return;
@@ -912,6 +922,11 @@ impl EntitiesV774 {
         if self.glint.index_count > 0 {
             pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
+        }
+        // After the glints: they lie on the depth of their models, which these would cover.
+        if self.layers.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.opaque);
+            self.layers.draw(pass);
         }
     }
 

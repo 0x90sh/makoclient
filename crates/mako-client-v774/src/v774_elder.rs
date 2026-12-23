@@ -9,6 +9,13 @@
 //! before a black and before a white wall (`02_black`, `03_white`). It stands in the world: a
 //! wall half a block away hides it (`05_wall_near`), but the night does not darken it
 //! (`06_night`).
+//!
+//! The faces are blended from the farthest middle to the nearest, each hides what comes after it
+//! and lies behind it, and both of its sides are lit as if they faced the eye. Of every mix of
+//! draw order, depth, culling and shading this fits the real frames best: five of them drawn
+//! again from the model are off by 3 of 255 levels on average, the next best mix by 4 and faces
+//! lit by their own side by 11. The light stands still in the world: looking west (`09_west`,
+//! oracle run 51212615504) the same model is off by 4, with a light that turns along by 13.
 
 use glam::{DVec3, Mat3, Vec3};
 use mako_audio::{Category, PlayRequest};
@@ -81,8 +88,15 @@ impl Curse {
             .sort_unstable_by(|a, b| far(b).total_cmp(&far(a)));
         let whole = view * turn;
         for quad in &mut self.turned {
-            quad.corners = quad.corners.map(|corner| eye + whole * corner);
-            quad.normal = whole * quad.normal;
+            let corners = quad.corners.map(|corner| whole * corner);
+            let normal = whole * quad.normal;
+            quad.corners = corners.map(|corner| eye + corner);
+            // Both sides of a face are lit as if they faced the eye.
+            quad.normal = if normal.dot(corners[0]) > 0.0 {
+                -normal
+            } else {
+                normal
+            };
         }
         mesh.push_layers(
             &self.turned,

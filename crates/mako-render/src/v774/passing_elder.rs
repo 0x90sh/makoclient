@@ -48,7 +48,8 @@ pub fn quads() -> Vec<MobQuad> {
         for turn in [
             Mat4::from_rotation_z(around),
             Mat4::from_rotation_x(around),
-            Mat4::from_rotation_y(around) * Mat4::from_rotation_z(FRAC_PI_2),
+            // Turned this way the texture's sides are those of the frames.
+            Mat4::from_rotation_y(around) * Mat4::from_rotation_z(-FRAC_PI_2),
         ] {
             push_cube(&mut out, root * turn, &SPIKE, texel, "spike", false, true);
         }
