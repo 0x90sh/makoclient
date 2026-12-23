@@ -24,8 +24,9 @@ use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, FACE_POINTS,
     INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
     Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs, cape_rows,
-    corpse_root_matrix, display_matrix, entity_shade, entity_shades, hand_matrix, inventory_light,
-    inventory_matrix, old_held_matrix, render_feet, root_matrix, skin_boxes, sleep_root_matrix,
+    corpse_root_matrix, display_matrix, entity_lights, entity_shade, hand_matrix, inventory_light,
+    inventory_matrix, lit, old_held_matrix, render_feet, root_matrix, skin_boxes,
+    sleep_root_matrix,
 };
 use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
@@ -1414,19 +1415,13 @@ impl EntityMesh {
         let skin = held.skull_skin.map(slot_origin);
         let [du, dv] = held.uv_shift;
         for q in &held.model.quads {
-            let shade = entity_shade(normals * Vec3::from(q.normal));
+            let (light, _) = entity_lights(normals * Vec3::from(q.normal));
             let tint = if q.tint == TINT_NONE {
                 [1.0; 4]
             } else {
                 held.tints[usize::from(q.tint).min(held.tints.len() - 1)]
             };
-            let lamp = self.lamp;
-            let color = [
-                tint[0] * shade * lamp[0],
-                tint[1] * shade * lamp[1],
-                tint[2] * shade * lamp[2],
-                tint[3],
-            ];
+            let color = lit(tint, light, self.lamp);
             let corners = q.corners.map(|c| m.transform_point3(Vec3::from(c)));
             let uv = q.uv.map(|[u, v]| match skin {
                 Some(origin) => sheet_uv(
@@ -1489,13 +1484,8 @@ impl EntityMesh {
                 m = root * skeleton.joint(face.part).matrix();
             }
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
-            let shade = entity_shade(light * normal);
-            let color = [
-                base[0] * shade * self.lamp[0],
-                base[1] * shade * self.lamp[1],
-                base[2] * shade * self.lamp[2],
-                base[3],
-            ];
+            let (light, _) = entity_lights(light * normal);
+            let color = lit(base, light, self.lamp);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
             // The middle of the pixel, so filtering never reaches a neighbour.
             let (u, v) = (f32::from(face.texel[0]), f32::from(face.texel[1]));
@@ -1557,19 +1547,14 @@ impl EntityMesh {
         let whole = corners.iter().all(|c| c.is_finite());
         // Opposite faces share their normal up to the sign, so each axis is worked out once.
         let [(x, neg_x), (y, neg_y), (z, neg_z)] = [Vec3::X, Vec3::Y, Vec3::Z]
-            .map(|axis| entity_shades(light * m.transform_vector3(axis).normalize_or_zero()));
-        let shades = [neg_z, z, neg_x, x, neg_y, y];
+            .map(|axis| entity_lights(light * m.transform_vector3(axis).normalize_or_zero()));
+        let lights = [neg_z, z, neg_x, x, neg_y, y];
         let uvs = box_uvs(b);
         if whole {
             self.batches[layer as usize].vertices.reserve(24);
         }
-        for ((face, shade), rect) in FACE_POINTS.iter().zip(shades).zip(uvs) {
-            let color = [
-                base[0] * shade * self.lamp[0],
-                base[1] * shade * self.lamp[1],
-                base[2] * shade * self.lamp[2],
-                base[3],
-            ];
+        for ((face, light), rect) in FACE_POINTS.iter().zip(lights).zip(uvs) {
+            let color = lit(base, light, self.lamp);
             let [u0, v0, u1, v1] = rect.map(|c| c * scale);
             let [left, top] = sheet_uv(origin, u0, v0);
             let [right, bottom] = sheet_uv(origin, u1, v1);
@@ -1601,13 +1586,8 @@ impl EntityMesh {
     ) {
         for face in box_faces(b) {
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
-            let shade = entity_shade(light * normal);
-            let color = [
-                base[0] * shade * self.lamp[0],
-                base[1] * shade * self.lamp[1],
-                base[2] * shade * self.lamp[2],
-                base[3],
-            ];
+            let (light, _) = entity_lights(light * normal);
+            let color = lit(base, light, self.lamp);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
             let [u0, v0, u1, v1] = face.uv.map(|c| c * scale);
             let uv = [
