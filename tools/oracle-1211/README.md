@@ -158,7 +158,12 @@ A scenario with `"record_draws": true` records, per tick, `draws`: for every non
 last frame before the tick ended, its age, position, light and shadow radius, and every call its
 renderer made (model, model part, custom geometry, item, flame) with the render type, light, overlay,
 tint and pose matrix. It records no vertices or texture coordinates: sizes are measured from frames and
-texture files. Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown`.
+texture files. Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown` and the
+`1.21.11-shots-thrown-*` folders next to it.
+
+`"fov": 50` sets the field of view of a screenshot run (70 without it). A fake player's
+`"use": "main"|"off"` in an `update` makes it use the item in that hand once, for example to cast a
+fishing rod.
 
 ## Entity state
 

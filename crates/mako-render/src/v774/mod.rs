@@ -14,6 +14,7 @@ pub mod models;
 pub mod passive_models;
 mod passive_more;
 pub mod projectiles;
+pub mod shot_objects;
 mod swim_stroke;
 pub mod vehicles;
 
