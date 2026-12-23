@@ -262,7 +262,8 @@ public final class Capture {
 		p.put("tick", tickNow);
 		try {
 			String wire = wire(packet);
-			if (wire.length() / 2 > MAX_WIRE && !kind.endsWith("update_tags")) {
+			if (wire.length() / 2 > MAX_WIRE && !kind.endsWith("update_tags") && !kind.endsWith("update_advancements")
+					&& !kind.endsWith("recipe_book_add")) {
 				p.put("size", wire.length() / 2);
 			} else {
 				p.put("wire", wire);
@@ -400,6 +401,17 @@ public final class Capture {
 		section.put("entries", entries);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("minecraft:sound_event", section);
+		return out;
+	}
+
+	/** Every entity type's eye height and height, as the running client reports them. */
+	public static Map<String, Object> eyeHeights() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (net.minecraft.world.entity.EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+			var size = type.getDimensions();
+			out.put(String.valueOf(BuiltInRegistries.ENTITY_TYPE.getKey(type)),
+					List.of(size.eyeHeight(), size.height()));
+		}
 		return out;
 	}
 

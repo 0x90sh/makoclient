@@ -145,6 +145,7 @@ pub struct InventoryState {
     pub player_slots: Vec<Slot>,
     pub player_state_id: i32,
     pub cursor: Slot,
+    /// The integrated server's. The client's selected slot is its player's, and this stays 0 there.
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
     pub cooldowns: FxHashMap<String, i32>,
@@ -153,6 +154,12 @@ pub struct InventoryState {
     /// The trades of the open villager or trader screen and the one selected.
     pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
     pub selected_trade: Option<usize>,
+    /// The menu slot and index of the bundle stack the wheel picked.
+    pub bundle_selected: Option<(i16, usize)>,
+    /// The menu slot of the bundle the pointer is on.
+    pub bundle_hover: Option<i16>,
+    /// The player menu as the creative screen last told the server.
+    pub creative_sent: Vec<Slot>,
 }
 
 impl Default for InventoryState {
@@ -167,11 +174,38 @@ impl Default for InventoryState {
             furnace_inputs: Vec::new(),
             trades: Vec::new(),
             selected_trade: None,
+            bundle_selected: None,
+            bundle_hover: None,
+            creative_sent: vec![Slot::empty(); PLAYER_MENU_SLOTS],
         }
     }
 }
 
 impl InventoryState {
+    /// The player menu slots that differ from what the creative screen last
+    /// told the server, in slot order; after this they count as told.
+    pub fn creative_changes(&mut self) -> Vec<(i16, Slot)> {
+        let mut out = Vec::new();
+        for (menu, (now, sent)) in self
+            .player_slots
+            .iter()
+            .zip(self.creative_sent.iter_mut())
+            .enumerate()
+        {
+            if now != sent {
+                sent.clone_from(now);
+                out.push((menu as i16, now.clone()));
+            }
+        }
+        out
+    }
+
+    /// A new player entity (join, respawn): nothing on the cursor, nothing told.
+    pub fn new_player(&mut self) {
+        self.cursor = Slot::empty();
+        self.creative_sent.fill(Slot::empty());
+    }
+
     /// Keeps the item sets the menus' shift-click rules use from a recipe update.
     pub fn set_property_sets(&mut self, sets: &[mako_protocol::v774::containers::PropertySet]) {
         if let Some(set) = sets
@@ -221,6 +255,7 @@ impl InventoryState {
     }
 
     pub fn apply_content(&mut self, p: &ContainerSetContent) -> bool {
+        self.bundle_selected = None;
         if p.container_id == 0 {
             self.player_state_id = p.state_id;
             for (dst, src) in self.player_slots.iter_mut().zip(p.items.iter()) {
@@ -249,6 +284,9 @@ impl InventoryState {
     }
 
     pub fn apply_slot(&mut self, p: &ContainerSetSlot) -> bool {
+        if p.container_id >= 0 {
+            self.unpick(p.slot);
+        }
         if p.container_id == -1 {
             self.cursor = p.item.clone();
             return true;
@@ -312,6 +350,13 @@ impl InventoryState {
         }
     }
 
+    /// A stack the server sends anew has nothing picked in it.
+    fn unpick(&mut self, menu: i16) {
+        if self.bundle_selected.is_some_and(|(at, _)| at == menu) {
+            self.bundle_selected = None;
+        }
+    }
+
     pub fn apply_data(&mut self, p: &ContainerSetData) -> bool {
         if let Some(open) = &mut self.open_container
             && open.id == p.container_id
@@ -330,6 +375,9 @@ impl InventoryState {
         let Some(idx) = player_inventory_slot_to_menu_index(p.slot) else {
             return false;
         };
+        if let Ok(menu) = i16::try_from(idx) {
+            self.unpick(menu);
+        }
         self.player_slots[idx] = p.item.clone();
         true
     }
@@ -343,7 +391,11 @@ impl InventoryState {
     }
 
     pub fn held_item(&self) -> &Slot {
-        &self.player_slots[HOTBAR_START + usize::from(self.held_slot.min(8))]
+        self.hotbar_item(i16::from(self.held_slot))
+    }
+
+    pub fn hotbar_item(&self, slot: i16) -> &Slot {
+        &self.player_slots[HOTBAR_START + slot.clamp(0, 8) as usize]
     }
 
     pub fn held_item_name<'a>(&self, lookups: &'a RegistryLookups) -> Option<&'a str> {

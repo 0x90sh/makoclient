@@ -15,11 +15,6 @@ struct Screen {
 @group(0) @binding(9) var repeat_sampler: sampler;
 @group(0) @binding(10) var capes: texture_2d<f32>;
 
-const GLINT_TILE: f32 = 16.0;
-/// Picture widths per second the item glint slides (x, y); the pattern moves down at 8.75 GUI
-/// pixels a second in the oracle frames (`glint-fit` scenario gl01).
-const GLINT_ITEM_DRIFT: vec2<f32> = vec2<f32>(0.0059, -0.0684);
-
 struct VertexIn {
     @location(0) pos: vec2<f32>,
     @location(1) uv: vec2<f32>,
@@ -70,22 +65,18 @@ fn rotate(p: vec2<f32>, degrees: f32) -> vec2<f32> {
 
 fn glint_color(v: VertexOut) -> vec3<f32> {
     let t = screen.pad.x;
-    let p = v.local / GLINT_TILE;
-    let first = rotate(p, 30.0) + vec2<f32>(t / 3.0, 0.0);
-    let second = rotate(p, -60.0) + vec2<f32>(-t / 4.873, 0.0);
+    let first = rotate(v.local, -50.0) + vec2<f32>(t / 3.0, 0.0);
+    let second = rotate(v.local, 10.0) + vec2<f32>(-t / 4.873, 0.0);
     let a = textureSampleLevel(glint, repeat_sampler, first, 0.0).rgb * v.color.rgb;
     let b = textureSampleLevel(glint, repeat_sampler, second, 0.0).rgb * v.color.rgb;
     return a * a + b * b;
 }
 
-/// The glint over a 1.21.11 item icon: one layer of the glint picture, 1 texel of the 128 x 128
-/// picture per GUI pixel, not rotated (provisional: of 0 and -70 degrees on the 48-frame recording 0 scored a mean correlation of 0.575 against 0.528) and sliding down the item; the quad's colour is the
-/// glint strength (0.75), and the product with itself is added to the icon (measured on the
-/// oracle's hotbar: the added colour is 0.5 of the picture squared in every channel).
+/// The glint over a 1.21.11 item icon: v.local holds glint tiles (turned and moved on the CPU,
+/// the real client's texture matrix), the quad's colour is the Glint Strength, and the product of
+/// the texel with itself is added to the icon.
 fn glint_item_color(v: VertexOut) -> vec3<f32> {
-    let t = screen.pad.x;
-    let p = v.local / 128.0 + vec2<f32>(GLINT_ITEM_DRIFT.x, GLINT_ITEM_DRIFT.y) * t;
-    let g = textureSampleLevel(glint, repeat_sampler, p, 0.0).rgb * v.color.rgb;
+    let g = textureSampleLevel(glint, repeat_sampler, v.local, 0.0).rgb * v.color.rgb;
     return g * g;
 }
 
@@ -103,7 +94,11 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         return vec4<f32>(glint_item_color(v), 0.0);
     }
     if (v.shape.y > 5.5 && v.shape.y < 6.5) {
-        let mask = textureSampleLevel(gui, glyph_sampler, v.uv, 0.0).a;
+        // Either picture of a two-layer item.
+        let mask = max(
+            textureSampleLevel(gui, glyph_sampler, v.uv, 0.0).a,
+            textureSampleLevel(gui, glyph_sampler, v.half_size, 0.0).a,
+        );
         if (mask < 0.1) {
             discard;
         }

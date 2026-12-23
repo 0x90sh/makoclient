@@ -17,6 +17,8 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
@@ -60,6 +62,16 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleExplosion", at = @At("TAIL"))
 	private void makoOracleAfterExplosion(ClientboundExplodePacket packet, CallbackInfo ci) {
 		Oracle.get().afterMotion();
+	}
+
+	@Inject(method = "handleLevelChunkWithLight", at = @At("HEAD"))
+	private void makoOracleChunk(ClientboundLevelChunkWithLightPacket packet, CallbackInfo ci) {
+		Oracle.get().lightPacket("chunk", packet.getX(), packet.getZ(), packet);
+	}
+
+	@Inject(method = "handleLightUpdatePacket", at = @At("HEAD"))
+	private void makoOracleLightUpdate(ClientboundLightUpdatePacket packet, CallbackInfo ci) {
+		Oracle.get().lightPacket("light_update", packet.getX(), packet.getZ(), packet);
 	}
 
 	@Inject(method = "handleContainerContent", at = @At("HEAD"))
@@ -145,6 +157,11 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleSoundEntityEvent", at = @At("HEAD"), require = 0)
 	private void makoOracleSoundEntity(ClientboundSoundEntityPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedEntity("sound_entity", packet);
+	}
+
+	@Inject(method = "handleMoveVehicle", at = @At("HEAD"), require = 0)
+	private void makoOracleMoveVehicle(net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedEntity("move_vehicle", packet);
 	}
 
 	@Inject(method = "handleTeleportEntity", at = @At("HEAD"), require = 0)

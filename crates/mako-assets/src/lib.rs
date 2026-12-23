@@ -364,6 +364,26 @@ impl VersionJar {
         Ok(layers)
     }
 
+    /// The picture at `path` from the topmost pack whose copy can be used, or the game's own. A
+    /// copy that cannot be read, or that `fit` turns down, is skipped with a warning: one odd file
+    /// must not cost the player the whole pack.
+    pub(crate) fn usable_image(
+        &mut self,
+        path: &str,
+        fit: impl Fn(Image) -> Option<Image>,
+    ) -> Result<Image> {
+        let usable = |bytes: Result<Vec<u8>>| {
+            fit(decode_png(&bytes?)?).ok_or_else(|| Error::UnsupportedImage(path.to_string()))
+        };
+        for pack in self.packs.iter().rev().filter(|pack| pack.contains(path)) {
+            match usable(pack.read(path)) {
+                Ok(image) => return Ok(image),
+                Err(error) => log::warn!("resource pack {}: skipping {path}: {error}", pack.name),
+            }
+        }
+        usable(self.read_base(path))
+    }
+
     /// Sorted entry names that start with `prefix` and end with `suffix`.
     pub fn names_with(&mut self, prefix: &str, suffix: &str) -> Vec<String> {
         let mut names: Vec<String> = self
@@ -414,14 +434,22 @@ impl VersionJar {
             .find(|dir| names.iter().any(|n| texture_stem(n, dir).is_some()))
             .ok_or_else(|| Error::MissingFile(BLOCK_TEXTURE_DIRS[0].to_string()))?;
 
+        let count = names
+            .iter()
+            .filter(|name| texture_stem(name, dir).is_some())
+            .count();
         let files = names.iter().filter_map(|name| {
             let stem = texture_stem(name, dir)?;
-            Some(
-                self.read(name)
-                    .map(|bytes| (name.clone(), stem.to_string(), bytes)),
-            )
+            Some((name.clone(), stem.to_string(), self.read(name)))
         });
-        let tiles = decode_textures(files, TEXTURE_BUDGET, DECODE_BATCH_COST)?;
+        let fit = |image| atlas::cut_to_fit(image, count);
+        let (mut tiles, broken) = decode_textures(files, TEXTURE_BUDGET, DECODE_BATCH_COST, fit)?;
+        for (name, stem) in broken {
+            match self.usable_image(&name, |image| Some(fit(image))) {
+                Ok(image) => tiles.push((stem, image)),
+                Err(error) => log::warn!("skipping texture {name}: {error}"),
+            }
+        }
         Ok(DecodedBlocks { dir, tiles })
     }
 
@@ -457,7 +485,7 @@ impl VersionJar {
             }) else {
                 continue;
             };
-            match decode_png(&self.read(name)?) {
+            match self.usable_image(name, Some) {
                 Ok(image) => tiles.push((tile, square_entity_tile(image))),
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
@@ -696,12 +724,14 @@ pub const GUI_BEACON: GuiSheet = container_sheet(
     GUI_WINDOWS_TOP,
 );
 
+const BLOCK_TILE: u32 = 16;
+
 const fn tile_sheet(path: &'static str, x: u32, y: u32) -> GuiSheet {
     GuiSheet {
         path,
         x,
         y,
-        size: 16,
+        size: BLOCK_TILE,
     }
 }
 
@@ -782,8 +812,8 @@ fn colormap_center(jar: &mut VersionJar, path: &str, fallback: u32) -> u32 {
 
 impl VersionJar {
     pub fn biome_colormaps(&mut self) -> Result<(Image, Image)> {
-        let grass = decode_png(&self.read(GRASS_COLORMAP)?)?;
-        let foliage = decode_png(&self.read(FOLIAGE_COLORMAP)?)?;
+        let grass = self.usable_image(GRASS_COLORMAP, Some)?;
+        let foliage = self.usable_image(FOLIAGE_COLORMAP, Some)?;
         Ok((grass, foliage))
     }
 
@@ -826,33 +856,25 @@ impl VersionJar {
         let mut rgba = vec![0u8; size * GUI_ATLAS_HEIGHT as usize * 4];
         let mut raw = Vec::with_capacity(GUI_SHEETS.len());
         for sheet in GUI_SHEETS {
-            raw.push((sheet, self.read(sheet.path)?));
+            raw.push((sheet, self.read(sheet.path)));
         }
-        let decoded: Vec<(GuiSheet, Result<Image>)> = raw
+        let decoded: Vec<(GuiSheet, Option<Image>)> = raw
             .into_par_iter()
-            .map(|(sheet, bytes)| (sheet, decode_png(&bytes)))
+            .map(|(sheet, bytes)| {
+                let image = bytes.and_then(|bytes| decode_png(&bytes)).ok();
+                (sheet, image.and_then(|image| fit_sheet(image, sheet.size)))
+            })
             .collect();
         for (sheet, image) in decoded {
-            let image = image?;
-            let scale = image.width / sheet.size;
-            if scale == 0 || image.width != image.height || image.width % sheet.size != 0 {
-                return Err(Error::MissingFile(sheet.path.to_string()));
-            }
-            if scale == 1 {
-                let row_bytes = sheet.size as usize * 4;
-                for y in 0..sheet.size as usize {
-                    let src = y * row_bytes;
-                    let dst = (((sheet.y as usize + y) * size) + sheet.x as usize) * 4;
-                    rgba[dst..dst + row_bytes].copy_from_slice(&image.rgba[src..src + row_bytes]);
-                }
-            } else {
-                for y in 0..sheet.size {
-                    for x in 0..sheet.size {
-                        let src = (((y * scale) * image.width + x * scale) * 4) as usize;
-                        let dst = (((sheet.y + y) as usize) * size + (sheet.x + x) as usize) * 4;
-                        rgba[dst..dst + 4].copy_from_slice(&image.rgba[src..src + 4]);
-                    }
-                }
+            let image = match image {
+                Some(image) => image,
+                None => self.usable_image(sheet.path, |image| fit_sheet(image, sheet.size))?,
+            };
+            let row_bytes = sheet.size as usize * 4;
+            for y in 0..sheet.size as usize {
+                let src = y * row_bytes;
+                let dst = (((sheet.y as usize + y) * size) + sheet.x as usize) * 4;
+                rgba[dst..dst + row_bytes].copy_from_slice(&image.rgba[src..src + row_bytes]);
             }
         }
         Ok(Image {
@@ -866,6 +888,38 @@ impl VersionJar {
 pub const STEVE_SKIN: &str = "assets/minecraft/textures/entity/steve.png";
 pub const ALEX_SKIN: &str = "assets/minecraft/textures/entity/alex.png";
 pub const SKIN_SIZE: u32 = 64;
+
+/// `image` stretched to `width` x `height`, each pixel taken from the same place in the picture.
+fn resample(image: &Image, width: u32, height: u32) -> Image {
+    let at = |to: u32, from: u32, of: u32| (u64::from(to) * u64::from(from) / u64::from(of)) as u32;
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        let row = at(y, image.height, height) as usize * image.width as usize;
+        for x in 0..width {
+            let offset = (row + at(x, image.width, width) as usize) * 4;
+            rgba.extend_from_slice(&image.rgba[offset..offset + 4]);
+        }
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
+/// Packs come with GUI sheets of any size (128 for an 8x pack, 1024 for a 64x one) and with
+/// animated block textures: a sheet is stretched, of a strip the first frame is used.
+fn fit_sheet(image: Image, size: u32) -> Option<Image> {
+    let image = if size == BLOCK_TILE {
+        atlas::first_frame(image)?
+    } else {
+        image
+    };
+    if image.width == size && image.height == size {
+        return Some(image);
+    }
+    Some(resample(&image, size, size))
+}
 
 fn fit_texture(image: Image, width: u32, height: u32) -> Option<Image> {
     if width == image.width && height == image.height {
@@ -891,11 +945,8 @@ fn fit_texture(image: Image, width: u32, height: u32) -> Option<Image> {
 
 impl VersionJar {
     pub fn default_skins(&mut self) -> Result<(Image, Image)> {
-        let mut load = |path: &str| -> Result<Image> {
-            let image = decode_png(&self.read(path)?)?;
-            fit_texture(image, SKIN_SIZE, SKIN_SIZE)
-                .ok_or_else(|| Error::UnsupportedImage(path.to_string()))
-        };
+        let mut load =
+            |path| self.usable_image(path, |image| fit_texture(image, SKIN_SIZE, SKIN_SIZE));
         Ok((load(STEVE_SKIN)?, load(ALEX_SKIN)?))
     }
 }
@@ -908,23 +959,23 @@ pub const SHADOW_TEXTURE: &str = "assets/minecraft/textures/misc/shadow.png";
 
 impl VersionJar {
     pub fn sky_textures(&mut self) -> Result<(Image, Image)> {
-        let sun = decode_png(&self.read(SUN_TEXTURE)?)?;
-        let moon = decode_png(&self.read(MOON_PHASES_TEXTURE)?)?;
+        let sun = self.usable_image(SUN_TEXTURE, Some)?;
+        let moon = self.usable_image(MOON_PHASES_TEXTURE, Some)?;
         Ok((sun, moon))
     }
 
     pub fn weather_textures(&mut self) -> Result<(Image, Image)> {
-        let rain = decode_png(&self.read(RAIN_TEXTURE)?)?;
-        let snow = decode_png(&self.read(SNOW_TEXTURE)?)?;
+        let rain = self.usable_image(RAIN_TEXTURE, Some)?;
+        let snow = self.usable_image(SNOW_TEXTURE, Some)?;
         Ok((rain, snow))
     }
 
     pub fn particle_sheet(&mut self) -> Result<Image> {
-        decode_png(&self.read(PARTICLE_TEXTURE)?)
+        self.usable_image(PARTICLE_TEXTURE, Some)
     }
 
     pub fn footprint_texture(&mut self) -> Result<Image> {
-        decode_png(&self.read(FOOTPRINT_TEXTURE)?)
+        self.usable_image(FOOTPRINT_TEXTURE, Some)
     }
 
     /// Builds a 16 x 16 cell sheet from single particle textures
@@ -1018,11 +1069,11 @@ fn reorder_frames(image: &Image, order: &[usize]) -> Option<Image> {
 
 impl VersionJar {
     pub fn cloud_texture(&mut self) -> Result<Image> {
-        decode_png(&self.read(CLOUDS_TEXTURE)?)
+        self.usable_image(CLOUDS_TEXTURE, Some)
     }
 
     pub fn underwater_texture(&mut self) -> Result<Image> {
-        decode_png(&self.read(UNDERWATER_TEXTURE)?)
+        self.usable_image(UNDERWATER_TEXTURE, Some)
     }
 
     pub fn screen_overlay_textures(&mut self) -> [Option<Image>; 4] {
@@ -1066,7 +1117,7 @@ impl VersionJar {
     }
 
     pub fn shadow_texture(&mut self) -> Result<Image> {
-        decode_png(&self.read(SHADOW_TEXTURE)?)
+        self.usable_image(SHADOW_TEXTURE, Some)
     }
 
     pub fn panorama_textures(&mut self) -> Result<[Image; 6]> {
@@ -1208,7 +1259,9 @@ const TEXTURE_BUDGET: usize = 256 * 1024 * 1024;
 const DECODE_BATCH_COST: u64 = 128 * 1024 * 1024;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
-type TextureFile = (String, String, Vec<u8>);
+/// The path, the texture's name and the bytes of a block texture.
+type TextureFile = (String, String, Result<Vec<u8>>);
+type Tiles = Vec<(String, Image)>;
 
 fn png_decode_cost(bytes: &[u8]) -> u64 {
     let be = |at: usize| {
@@ -1228,54 +1281,54 @@ fn png_decode_cost(bytes: &[u8]) -> u64 {
     }
 }
 
+/// Decodes the textures and shapes each with `fit`. The second list names the files that cannot
+/// be read, as path and texture name.
 fn decode_textures(
-    files: impl Iterator<Item = Result<TextureFile>>,
+    files: impl Iterator<Item = TextureFile>,
     budget: usize,
     batch_limit: u64,
-) -> Result<Vec<(String, Image)>> {
+    fit: impl Fn(Image) -> Image + Sync,
+) -> Result<(Tiles, Vec<(String, String)>)> {
     let mut tiles = Vec::new();
+    let mut broken = Vec::new();
     let mut used = 0;
     let mut batch = Vec::new();
     let mut batch_cost: u64 = 0;
-    for file in files {
-        let file = file?;
-        let cost = png_decode_cost(&file.2).saturating_add(file.2.len() as u64);
+    let mut decode = |batch: Vec<(String, String, Vec<u8>)>, broken: &mut Vec<_>| {
+        let decoded: Vec<(String, String, Option<Image>)> = batch
+            .into_par_iter()
+            .map(|(name, stem, bytes)| (name, stem, decode_png(&bytes).ok().map(&fit)))
+            .collect();
+        for (name, stem, image) in decoded {
+            let Some(image) = image else {
+                broken.push((name, stem));
+                continue;
+            };
+            used += image.rgba.len();
+            if used > budget {
+                return Err(Error::InvalidResourcePack(
+                    "terrain texture budget exceeded",
+                ));
+            }
+            tiles.push((stem, image));
+        }
+        Ok(())
+    };
+    for (name, stem, bytes) in files {
+        let Ok(bytes) = bytes else {
+            broken.push((name, stem));
+            continue;
+        };
+        let cost = png_decode_cost(&bytes).saturating_add(bytes.len() as u64);
         if !batch.is_empty() && batch_cost.saturating_add(cost) > batch_limit {
-            decode_batch(std::mem::take(&mut batch), &mut tiles, &mut used, budget)?;
+            decode(std::mem::take(&mut batch), &mut broken)?;
             batch_cost = 0;
         }
         batch_cost = batch_cost.saturating_add(cost);
-        batch.push(file);
+        batch.push((name, stem, bytes));
     }
-    decode_batch(batch, &mut tiles, &mut used, budget)?;
-    Ok(tiles)
-}
-
-fn decode_batch(
-    batch: Vec<TextureFile>,
-    tiles: &mut Vec<(String, Image)>,
-    used: &mut usize,
-    budget: usize,
-) -> Result<()> {
-    let decoded: Vec<(String, String, Result<Image>)> = batch
-        .into_par_iter()
-        .map(|(name, stem, bytes)| (name, stem, decode_png(&bytes)))
-        .collect();
-    for (name, stem, result) in decoded {
-        match result {
-            Ok(image) => {
-                *used += image.rgba.len();
-                if *used > budget {
-                    return Err(Error::InvalidResourcePack(
-                        "terrain texture budget exceeded",
-                    ));
-                }
-                tiles.push((stem, image));
-            }
-            Err(e) => log::warn!("skipping texture {name}: {e}"),
-        }
-    }
-    Ok(())
+    decode(batch, &mut broken)?;
+    Ok((tiles, broken))
 }
 
 #[cfg(test)]
@@ -1493,8 +1546,16 @@ mod tests {
         )
     }
 
-    fn files(count: usize, edge: u32) -> impl Iterator<Item = Result<TextureFile>> {
-        (0..count).map(move |i| Ok((format!("t{i}.png"), format!("t{i}"), tile(edge))))
+    fn files(count: usize, edge: u32) -> impl Iterator<Item = TextureFile> {
+        (0..count).map(move |i| (format!("t{i}.png"), format!("t{i}"), Ok(tile(edge))))
+    }
+
+    fn decode_plain(
+        files: impl Iterator<Item = TextureFile>,
+        budget: usize,
+        batch_limit: u64,
+    ) -> Result<(Tiles, Vec<(String, String)>)> {
+        decode_textures(files, budget, batch_limit, |image| image)
     }
 
     fn stems(tiles: &[(String, Image)]) -> Vec<&str> {
@@ -1503,25 +1564,31 @@ mod tests {
 
     #[test]
     fn textures_decode_in_order_across_batches_and_skip_broken_files() {
-        let mut list: Vec<TextureFile> = files(5, 4).map(|file| file.unwrap()).collect();
-        list.insert(2, ("bad.png".into(), "bad".into(), b"not a png".to_vec()));
         for batch_limit in [1, 4 * 4 * 8 * 2, u64::MAX] {
-            let tiles =
-                decode_textures(list.iter().cloned().map(Ok), usize::MAX, batch_limit).unwrap();
+            let mut list: Vec<TextureFile> = files(5, 4).collect();
+            let missing = Err(Error::MissingFile("gone.png".into()));
+            list.insert(4, ("gone.png".into(), "gone".into(), missing));
+            list.insert(2, ("bad.png".into(), "bad".into(), Ok(b"not a png".into())));
+            let (tiles, mut broken) =
+                decode_plain(list.into_iter(), usize::MAX, batch_limit).unwrap();
             assert_eq!(stems(&tiles), ["t0", "t1", "t2", "t3", "t4"]);
+            broken.sort();
+            let broken: Vec<_> = broken.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(broken, ["bad.png", "gone.png"]);
         }
     }
 
     #[test]
     fn the_texture_budget_counts_decoded_bytes() {
         let each = 4 * 4 * 4;
-        assert_eq!(decode_textures(files(3, 4), each * 3, 1).unwrap().len(), 3);
+        let (tiles, _) = decode_plain(files(3, 4), each * 3, 1).unwrap();
+        assert_eq!(tiles.len(), 3);
         assert!(matches!(
-            decode_textures(files(3, 4), each * 3 - 1, 1),
+            decode_plain(files(3, 4), each * 3 - 1, 1),
             Err(Error::InvalidResourcePack(_))
         ));
         assert!(matches!(
-            decode_textures(files(3, 4), each * 3 - 1, u64::MAX),
+            decode_plain(files(3, 4), each * 3 - 1, u64::MAX),
             Err(Error::InvalidResourcePack(_))
         ));
     }
@@ -1530,21 +1597,25 @@ mod tests {
     fn decoding_stops_reading_once_the_budget_is_exceeded() {
         let read = std::cell::Cell::new(0);
         let counted = files(50, 4).inspect(|_| read.set(read.get() + 1));
-        let result = decode_textures(counted, 4 * 4 * 4 * 2, 1);
+        let result = decode_plain(counted, 4 * 4 * 4 * 2, 1);
         assert!(matches!(result, Err(Error::InvalidResourcePack(_))));
         assert_eq!(read.get(), 4);
     }
 
     #[test]
     fn broken_files_count_toward_the_batch_limit() {
-        let broken = (0..10).map(|i| -> Result<TextureFile> {
-            Ok((format!("bad{i}.png"), format!("bad{i}"), vec![0u8; 1 << 20]))
+        let broken = (0..10).map(|i| -> TextureFile {
+            (
+                format!("bad{i}.png"),
+                format!("bad{i}"),
+                Ok(vec![0u8; 1 << 20]),
+            )
         });
         let read = std::cell::Cell::new(0);
         let counted = files(3, 4)
             .chain(broken)
             .inspect(|_| read.set(read.get() + 1));
-        let result = decode_textures(counted, 4 * 4 * 4 * 2, 4 << 20);
+        let result = decode_plain(counted, 4 * 4 * 4 * 2, 4 << 20);
         assert!(matches!(result, Err(Error::InvalidResourcePack(_))));
         assert_eq!(read.get(), 7);
     }

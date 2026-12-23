@@ -15,7 +15,17 @@ pub enum Buy {
     Failed(&'static str),
 }
 
+/// Why no balance is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    SignedOut,
+    Loading,
+    Unreachable,
+}
+
 struct State {
+    signed_in: bool,
+    unreachable: bool,
     balance: Option<u64>,
     status: Option<CoinStatus>,
     buy: Buy,
@@ -23,6 +33,8 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
+    signed_in: false,
+    unreachable: false,
     balance: None,
     status: None,
     buy: Buy::Idle,
@@ -47,7 +59,27 @@ pub fn buy_state() -> Buy {
     state().buy.clone()
 }
 
+pub fn missing() -> Missing {
+    state().missing()
+}
+
+pub fn set_signed_in() {
+    state().signed_in = true;
+}
+
+pub fn set_unreachable() {
+    state().unreachable = true;
+}
+
 impl State {
+    fn missing(&self) -> Missing {
+        match (self.signed_in, self.unreachable) {
+            (false, _) => Missing::SignedOut,
+            (true, false) => Missing::Loading,
+            (true, true) => Missing::Unreachable,
+        }
+    }
+
     fn request(&mut self, item: &str) -> bool {
         if item.is_empty() || matches!(self.buy, Buy::Requested(_) | Buy::Sending(_)) {
             return false;
@@ -88,6 +120,8 @@ pub fn take_buy() -> Option<String> {
 
 pub fn reset() {
     let mut state = state();
+    state.signed_in = false;
+    state.unreachable = false;
     state.balance = None;
     state.status = None;
     state.buy = Buy::Idle;
@@ -160,8 +194,27 @@ mod tests {
     }
 
     #[test]
+    fn a_signed_in_player_is_never_told_to_sign_in() {
+        let mut state = State {
+            signed_in: false,
+            unreachable: false,
+            balance: None,
+            status: None,
+            buy: Buy::Idle,
+            toast: None,
+        };
+        assert_eq!(state.missing(), Missing::SignedOut);
+        state.signed_in = true;
+        assert_eq!(state.missing(), Missing::Loading);
+        state.unreachable = true;
+        assert_eq!(state.missing(), Missing::Unreachable);
+    }
+
+    #[test]
     fn a_buy_goes_through_requested_and_sending_once() {
         let mut state = State {
+            signed_in: false,
+            unreachable: false,
             balance: None,
             status: None,
             buy: Buy::Idle,

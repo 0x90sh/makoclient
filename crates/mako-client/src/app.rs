@@ -13,10 +13,10 @@ use mako_integrated_server::{
     ChunkStore, GameMode, GameRules, PlayerData, SavedTiles, Saves, Terrain, now_ms, random_seed,
     read_player, read_tiles,
 };
-use mako_inventory::{Key, creative::KeyPress, items::armor_points, text_edit::EditKey};
+use mako_inventory::{Key, creative::KeyPress, items::armor_points};
 use mako_physics::{
     Aabb, ClickAction, ClickEnv, ClickInput, Clicker, Pick, adventure_outline, eye_medium,
-    outline_box, pick,
+    outline_box, pick, trace_any_block_point,
 };
 use mako_protocol::client::ClientSettingsConfig;
 use mako_protocol::codec::Position;
@@ -35,11 +35,11 @@ use mako_render::shadows::{
     SHADOW_RADIUS, XP_ORB_SHADOW, distance_strength, mob_radius, object_shadow,
 };
 use mako_render::{
-    Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EntityMesh, FrameContent,
-    HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard, MapCardIcon,
-    MeshQueue, MobInstance, MobKind, MobLook, OriginFrustum, PlayerInstance, PlayerPose, Renderer,
-    Shadows, SkyState, StandInstance, TerrainSettings, WeatherState, checker_atlas,
-    mesh_sections_with, name_tag_anchor, rgb, rgba,
+    Boxes, Camera, Cape, CartTilt, CloudSettings, DayClock, Dimension, EarlyGpu, EntityMesh,
+    FrameContent, HandArm, HeadItem, INVENTORY_MODEL_SCALE, LabelStyle, Lighting, MapCard,
+    MapCardIcon, MeshQueue, MobBeam, MobCrowd, MobDraw, MobInstance, MobKind, MobLook,
+    OriginFrustum, PlayerInstance, PlayerPose, Renderer, Shadows, SkyState, StandInstance,
+    TerrainSettings, WeatherState, checker_atlas, mesh_sections_with, name_tag_anchor, rgb, rgba,
 };
 use mako_world::blocks::{RenderKind, block_def};
 use mako_world::entities::META_ALWAYS_NAME;
@@ -96,7 +96,7 @@ use crate::lod_source::WorldSurface;
 use crate::map_view::{ITEM_FILLED_MAP, MapSlots};
 use crate::menu::{DisconnectKind, Menu, MenuEvent, PackMode, Page, config_dir, singleplayer_dir};
 use crate::mobs::{self, Mobs};
-use crate::mod_menu::{ModMenu, Viewport};
+use crate::mod_menu::{Handled, Held, ModMenu, Viewport};
 use crate::mods::{Mods, Potions, mods_path};
 use crate::needles::{NeedleView, Needles};
 use crate::net::{EntityEvent, NetSession, PlayerUpdate, Target, drop_packets, parse_uuid};
@@ -133,7 +133,8 @@ use crate::text::{LabelLayout, colored_glyphs, span_lines, spans_width};
 use crate::text_field;
 use crate::tile_view::TileView;
 use crate::ui_style::ChatStyle;
-use crate::view::{Perspective, SelfModel, blocks_camera, render_camera};
+use crate::v774_mod_menu::MenuInput;
+use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
 use crate::waypoints::{MarkerStyle, WaypointAction, WaypointMenu};
@@ -335,6 +336,7 @@ pub struct App {
     click_actions: Vec<ClickAction>,
     pick_boxes: Vec<Aabb>,
     outline_boxes: Vec<Aabb>,
+    camera_scratch: Vec<Aabb>,
     cracks: Vec<Crack>,
     ambient: Ambient,
     ambient_sounds: Vec<AmbientSound>,
@@ -376,6 +378,7 @@ pub struct App {
     entity_buckets: EntityBuckets,
     custom_labels: CustomLabelCache,
     label_scratch: LabelLayout,
+    mob_crowd: MobCrowd,
     own_death: f32,
     animator: Animator,
     projectiles: Projectiles,
@@ -493,6 +496,7 @@ pub struct App {
     peakstone_job: Option<std::sync::mpsc::Receiver<crate::peakstone_mods::Done>>,
     held_codes: Vec<i32>,
     assets: Option<std::thread::JoinHandle<LoadedAssets>>,
+    early_gpu: Option<EarlyGpu>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -797,6 +801,7 @@ fn gui_assets(
 
 struct ClientAssets {
     atlas: BlockAtlas,
+    tile_sheet: Option<mako_assets::TileSheet>,
     gui: Vec<u8>,
     icons: ItemIcons,
     skins: (Image, Image),
@@ -912,9 +917,11 @@ impl ClientAssets {
                 log::warn!("cannot load 1.8.9 panorama textures, the theme wallpaper is used: {e}")
             })
             .ok();
+        let tile_sheet = crate::tile_view::load_sheet(&atlas);
         crate::startup::mark("assets: particles, animations and extra textures read");
         Ok(Self {
             atlas,
+            tile_sheet,
             gui,
             icons,
             skins,
@@ -1423,6 +1430,7 @@ struct LoadedAssets {
     local_packs: Vec<ResourcePack>,
     assets: mako_assets::Result<ClientAssets>,
     fallback: Option<BlockAtlas>,
+    hd_capes: crate::cosmetics::DecodedHd,
 }
 
 fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets {
@@ -1440,10 +1448,13 @@ fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets
         ClientAssets::load(Vec::new(), checker, code)
     });
     let fallback = assets.is_err().then(|| load_atlas(checker));
+    let hd_capes = crate::cosmetics::decode_hd();
+    crate::startup::mark("assets: capes decoded");
     LoadedAssets {
         local_packs,
         assets,
         fallback,
+        hd_capes,
     }
 }
 
@@ -1477,6 +1488,24 @@ impl App {
             benchmark.apply(&mut game_options);
         }
         crate::tooltip::set_advanced(game_options.advanced_item_tooltips);
+        let frame_stats = options
+            .benchmark
+            .as_ref()
+            .map(|b| {
+                crate::framestats::FrameStats::benchmark(
+                    b.warmup,
+                    b.seconds,
+                    Some(b.size),
+                    b.fullscreen,
+                )
+            })
+            .or_else(crate::framestats::FrameStats::from_env);
+        let perf_env = crate::perfrec::env_enabled();
+        mako_render::request_gpu_timing(
+            frame_stats.is_some() || game_options.perf_record || perf_env,
+        );
+        let early_gpu = options.backends.first().copied().and_then(EarlyGpu::start);
+        crate::model_cosmetics::set_hats_replace_helmets(game_options.hat_replaces_helmet);
         let assets = {
             let names = game_options.resource_packs.clone();
             let code = game_options.lang.clone();
@@ -1557,6 +1586,7 @@ impl App {
             click_actions: Vec::new(),
             pick_boxes: Vec::new(),
             outline_boxes: Vec::new(),
+            camera_scratch: Vec::new(),
             cracks: Vec::new(),
             ambient: Ambient::default(),
             ambient_sounds: Vec::new(),
@@ -1607,6 +1637,7 @@ impl App {
             entity_buckets: EntityBuckets::default(),
             custom_labels: CustomLabelCache::default(),
             label_scratch: LabelLayout::default(),
+            mob_crowd: MobCrowd::default(),
             own_death: 0.0,
             animator: Animator::default(),
             projectiles: Projectiles::default(),
@@ -1694,20 +1725,9 @@ impl App {
             background: false,
             loose_ahead: 0.0,
             turn_trace: crate::turn_trace::TurnTrace::from_env(),
-            frame_stats: options
-                .benchmark
-                .as_ref()
-                .map(|b| {
-                    crate::framestats::FrameStats::benchmark(
-                        b.warmup,
-                        b.seconds,
-                        Some(b.size),
-                        b.fullscreen,
-                    )
-                })
-                .or_else(crate::framestats::FrameStats::from_env),
+            frame_stats,
             perf: None,
-            perf_env: crate::perfrec::env_enabled(),
+            perf_env,
             perf_failed: false,
             world_start: None,
             difficulty: None,
@@ -1738,6 +1758,7 @@ impl App {
             peakstone_job: None,
             held_codes: Vec::new(),
             assets,
+            early_gpu,
         }
     }
 
@@ -1804,11 +1825,30 @@ impl App {
         let size = window.inner_size();
         let mut failure = None;
         let mut opened = None;
-        let candidates = self.options.backends.clone();
-        mako_render::request_gpu_timing(
-            self.frame_stats.is_some() || self.game_options.perf_record || self.perf_env,
-        );
+        let mut early_error = None;
+        if let Some(early) = self.early_gpu.take() {
+            match early.attach(
+                window.clone(),
+                (size.width, size.height),
+                self.options.vsync && self.game_options.vsync,
+                refresh_millihertz(&window),
+            ) {
+                Ok(gpu) => opened = Some(gpu),
+                Err(error) => {
+                    log::warn!("the early graphics device cannot be used: {error}");
+                    early_error = Some(error);
+                }
+            }
+        }
+        let candidates = if opened.is_some() {
+            Vec::new()
+        } else {
+            self.options.backends.clone()
+        };
         for (attempt, &backends) in candidates.iter().enumerate() {
+            if !EarlyGpu::worth_retrying(backends, early_error.as_ref()) {
+                continue;
+            }
             let instance = wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
                     backends,
@@ -1850,6 +1890,7 @@ impl App {
                 }
             }
         }
+        let failure = failure.or_else(|| early_error.map(anyhow::Error::new));
         let gpu = match (opened, failure) {
             (Some(gpu), _) => gpu,
             (None, Some(error)) => return Err(error),
@@ -1863,6 +1904,7 @@ impl App {
             local_packs,
             assets,
             fallback,
+            hd_capes,
         } = self.loaded_assets();
         crate::startup::mark("client assets ready");
         crate::telemetry::reached(crate::telemetry::Phase::Assets);
@@ -1880,7 +1922,7 @@ impl App {
         let mut renderer = Renderer::from_opened(gpu, atlas)?;
         crate::startup::mark("renderer ready");
         crate::telemetry::reached(crate::telemetry::Phase::Renderer);
-        crate::cosmetics::install_hd(&mut renderer);
+        crate::cosmetics::install_hd(&mut renderer, hd_capes);
         if self.frame_stats.is_some() {
             renderer.track_presents();
             renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
@@ -1907,15 +1949,16 @@ impl App {
             crate::crash::note_software_renderer();
             self.menu.show_notice(&crate::software_renderer::NOTICE);
         }
-        self.tile_view = TileView::load(atlas, &renderer);
         match assets {
-            Ok(assets) => {
+            Ok(mut assets) => {
+                self.tile_view = TileView::new(assets.tile_sheet.take(), &renderer);
                 self.apply_assets(assets, &mut renderer);
                 if !self.local_packs.is_empty() {
                     self.reload_pack_audio(self.local_packs.clone());
                 }
             }
             Err(_) => {
+                self.tile_view = TileView::load(atlas, &renderer);
                 if let Some((gui, icons)) = load_gui_atlas() {
                     renderer.set_gui_atlas(&gui);
                     self.font = BitmapFont::from_atlas(&gui)
@@ -2098,7 +2141,7 @@ impl App {
     }
 
     fn reload_packs(&mut self, packs: Vec<ResourcePack>) -> Result<()> {
-        let assets =
+        let mut assets =
             ClientAssets::load(packs.clone(), self.options.checker, &self.game_options.lang)?;
         let Some(mut gfx) = self.gfx.take() else {
             bail!("graphics are unavailable");
@@ -2107,7 +2150,7 @@ impl App {
         if upload.is_ok() {
             self.particles
                 .set_tiles(mako_render::BlockTiles::new(&assets.atlas));
-            self.tile_view = TileView::load(&assets.atlas, &gfx.renderer);
+            self.tile_view = TileView::new(assets.tile_sheet.take(), &gfx.renderer);
             self.apply_assets(assets, &mut gfx.renderer);
             self.reload_pack_audio(packs);
         }
@@ -4532,6 +4575,8 @@ impl App {
             portal,
             sleep,
             freeze: None,
+            spyglass: None,
+            nausea: None,
         }
     }
 
@@ -4886,6 +4931,7 @@ impl App {
                         &worker_hash,
                         cache.as_deref(),
                         &worker_cancelled,
+                        &|_, _| {},
                     );
                     let _ = sender.send(pack);
                 }) {
@@ -5638,8 +5684,17 @@ impl App {
             first.pitch = camera_pitch(pitch);
             return first;
         }
-        render_camera(&first, self.view_perspective(), |x, y, z| {
-            blocks_camera(self.world.block(x, y, z).id())
+        let perspective = self.view_perspective();
+        let world = &self.world;
+        let scratch = &mut self.camera_scratch;
+        render_camera(&first, perspective, |from, to| {
+            trace_any_block_point(
+                world,
+                from.as_dvec3().to_array(),
+                to.as_dvec3().to_array(),
+                scratch,
+            )
+            .map(|hit| DVec3::from_array(hit).as_vec3())
         })
     }
 
@@ -5882,74 +5937,30 @@ impl App {
                 };
                 self.mod_menu.peakstone_capture(button, pressed)
             }
-            WindowEvent::MouseInput { state, button, .. } if self.mod_menu.capturing() => {
-                let code = crate::keybinds::input_code(None, Some(*button));
-                self.mod_menu
-                    .capture(code, *state == ElementState::Pressed, &mut self.mods)
-            }
-            WindowEvent::KeyboardInput { event, .. } if self.mod_menu.capturing() => {
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return true;
+            _ => {
+                let Some(input) = MenuInput::of(event) else {
+                    return matches!(event, WindowEvent::KeyboardInput { .. });
                 };
-                if event.repeat {
-                    return true;
-                }
-                let code = crate::keybinds::input_code(Some(code), None);
-                self.mod_menu
-                    .capture(code, event.state == ElementState::Pressed, &mut self.mods)
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                let (x, y) = (position.x as f32, position.y as f32);
-                self.mod_menu.cursor(x, y, view, &mut self.mods, &frame);
-                self.apply_mod_menu_options();
-                return true;
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button,
-                ..
-            } => self.mod_menu.press(*button, view, &mut self.mods, &frame),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button,
-                ..
-            } => {
-                self.mod_menu.release(*button, &mut self.mods);
-                self.apply_mod_menu_options();
-                return true;
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                self.mod_menu
-                    .scroll(*delta, self.shift, view, &mut self.mods, &frame);
-                return true;
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return true;
+                let held = Held {
+                    shift: self.shift,
+                    ctrl: self.ctrl,
                 };
-                if event.state != ElementState::Pressed
-                    || (event.repeat && code == KeyCode::ShiftRight)
-                {
-                    return true;
+                match self.mod_menu.handle(
+                    input,
+                    view,
+                    &mut self.mods,
+                    &frame,
+                    held,
+                    &mut self.clipboard,
+                ) {
+                    Handled::Done => return true,
+                    Handled::Changed => {
+                        self.apply_mod_menu_options();
+                        return true;
+                    }
+                    Handled::Outcome(outcome) => outcome,
                 }
-                if self.ctrl && code == KeyCode::KeyZ && self.mod_menu.undo(&mut self.mods) {
-                    return true;
-                }
-                let edit = match code {
-                    KeyCode::Backspace => Some(EditKey::Backspace),
-                    _ => text_field::edit_key(code, self.ctrl),
-                };
-                if let Some(edit) = edit
-                    && self
-                        .mod_menu
-                        .edit_search(edit, self.ctrl, self.shift, &mut self.clipboard)
-                {
-                    return true;
-                }
-                self.mod_menu
-                    .key(code, event.text.as_deref(), self.shift, &mut self.mods)
             }
-            _ => return false,
         };
         if outcome.click {
             self.sounds.ui_click();
@@ -5986,6 +5997,7 @@ impl App {
             let toggled = record != self.game_options.record_packets;
             let packs_changed = options.resource_packs != self.game_options.resource_packs;
             self.game_options = options;
+            crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
             if packs_changed {
                 self.apply_selected_packs();
             }
@@ -6718,6 +6730,7 @@ impl App {
             .map(|blocks| blocks * blocks)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push_mobs(
         &self,
         mesh: &mut EntityMesh,
@@ -6726,6 +6739,7 @@ impl App {
         ids: &[i32],
         custom_labels: &mut CustomLabelCache,
         label_scratch: &mut LabelLayout,
+        crowd: &mut MobCrowd,
     ) {
         if !self.mobs_loaded {
             return;
@@ -6736,6 +6750,9 @@ impl App {
         let health = (self.mods.active(mako_mods::HEALTH_INDICATOR)
             && self.mods.config.flag(mako_mods::HEALTH_INDICATOR, "mobs"))
         .then(|| health_tag::Style::read(&self.mods.config));
+        // The bodies are built after the loop, on several threads in a large crowd; labels go into
+        // their own layers, so drawing them here keeps every layer in order.
+        let mut draws = crowd.list();
         for &id in ids {
             let Some(entity) = self.world.entities.get(id) else {
                 continue;
@@ -6814,43 +6831,31 @@ impl App {
             }
             instance.shake = sample.shake;
             instance.light = light;
-            if !entity.is_invisible() {
-                mesh.mob(&instance);
+            let mut draw = MobDraw::new(instance);
+            draw.body = !entity.is_invisible();
+            draw.held = entity.equipment[SLOT_HELD]
+                .as_ref()
+                .and_then(|worn| self.item_icons.held(worn));
+            if instance.rose > 0.0 {
+                draw.rose = self.item_icons.held(&Worn::plain(POPPY));
             }
-            if let Some(worn) = entity.equipment[SLOT_HELD].as_ref()
-                && let Some(held) = self.item_icons.held(worn)
-            {
-                mesh.mob_held(&instance, &held);
-            }
-            if instance.rose > 0.0
-                && let Some(held) = self.item_icons.held(&Worn::plain(POPPY))
-            {
-                mesh.mob_rose(&instance, &held);
-            }
-            if kind == MobKind::Mooshroom
-                && let Some(held) = self.item_icons.held(&Worn::plain(RED_MUSHROOM))
-            {
-                mesh.mob_mushrooms(&instance, &held);
+            if kind == MobKind::Mooshroom {
+                draw.mushrooms = self.item_icons.held(&Worn::plain(RED_MUSHROOM));
             }
             if holds_items(kind) {
                 let armour = gear::armour_from(&entity.equipment);
                 if armour.iter().any(Option::is_some) {
-                    mesh.mob_armour(&instance, &armour);
+                    draw.armour = Some(armour);
                 }
             }
             if wears_head_items(kind) {
-                let pumpkin;
-                let crown = if kind == MobKind::Snowman {
-                    pumpkin = Worn::plain(PUMPKIN);
+                draw.crown = if kind == MobKind::Snowman {
                     self.item_icons
-                        .held(&pumpkin)
+                        .held(&Worn::plain(PUMPKIN))
                         .map(|held| HeadItem { held, skull: false })
                 } else {
                     gear::head_item(&self.item_icons, &entity.equipment)
                 };
-                if let Some(crown) = crown {
-                    mesh.mob_crown(&instance, &crown);
-                }
             }
             self.push_mob_label(
                 mesh,
@@ -6866,22 +6871,22 @@ impl App {
                 && let Some(&ticks) = self.use_draw.get(&id)
                 && let Some((target, target_height)) = self.beam_target(entity, t)
             {
-                let eye = at + Vec3::Y * (height * 0.5);
-                mesh.guardian_beam(
-                    eye,
-                    view.rel(target) + Vec3::Y * target_height,
-                    ticks / GUARDIAN_BEAM_TICKS,
-                    sample.age,
-                );
+                draw.beam = Some(MobBeam {
+                    from: at + Vec3::Y * (height * 0.5),
+                    to: view.rel(target) + Vec3::Y * target_height,
+                    progress: ticks / GUARDIAN_BEAM_TICKS,
+                    time: sample.age,
+                });
             }
             if kind == MobKind::Enderman && instance.look.carried != 0 {
                 let mut worn = Worn::plain(instance.look.carried);
                 worn.damage = i16::from(instance.look.carried_meta);
-                if let Some(block) = self.item_icons.held(&worn) {
-                    mesh.mob_carried(&instance, &block);
-                }
+                draw.carried = self.item_icons.held(&worn);
             }
+            draws.push(draw);
         }
+        crowd.draw(mesh, &draws);
+        crowd.recycle(draws);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -7593,6 +7598,7 @@ impl App {
                     crate::model_cosmetics::wear(
                         mesh,
                         crate::model_cosmetics::hat_of(uuid).as_deref(),
+                        uuid,
                     );
                 }
                 mesh.set_ghost(entity.is_invisible());
@@ -7723,7 +7729,11 @@ impl App {
 
     fn wear_own_hat(&self, mesh: &mut EntityMesh) {
         if !self.mods.nick_hides_skin() && self.mods.cosmetics_allowed() {
-            crate::model_cosmetics::wear(mesh, crate::model_cosmetics::effective_hat().as_deref());
+            crate::model_cosmetics::wear(
+                mesh,
+                crate::model_cosmetics::effective_hat().as_deref(),
+                0,
+            );
         }
     }
 
@@ -7800,23 +7810,20 @@ impl App {
         ))
     }
 
+    /// The real client darkens shadows by the stored light alone: at night and in a storm they are
+    /// as dark as at noon.
     fn shadow_light(&self) -> ShadowLight {
-        use mako_render::daylight::{celestial_angle, skylight_subtracted};
         match self.dimension {
-            Dimension::Overworld => {
-                let look = crate::environment::Look::read(&self.mods);
-                let angle = celestial_angle(look.time(self.day.time()));
-                ShadowLight {
-                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view_combined())),
-                    ambient: 0.0,
-                }
-            }
+            Dimension::Overworld => ShadowLight {
+                sky: true,
+                ambient: 0.0,
+            },
             Dimension::Nether => ShadowLight {
-                sky_dim: 15,
+                sky: false,
                 ambient: 0.1,
             },
             Dimension::End => ShadowLight {
-                sky_dim: 15,
+                sky: false,
                 ambient: 0.0,
             },
         }
@@ -7891,10 +7898,10 @@ impl App {
             push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
-            let player = &self.sim.player;
-            let at = DVec3::new(player.x, player.y, player.z);
-            let fade = distance_strength(at.as_vec3().distance_squared(viewer));
-            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, fade);
+            let (x, y, z) = self.sim.player.interpolated_position(self.sim.alpha());
+            let at = DVec3::new(x, y, z);
+            // The real client does not fade the player's own shadow with the camera's distance.
+            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, 1.0);
         }
     }
 
@@ -9149,6 +9156,7 @@ impl App {
         let mut buckets = std::mem::take(&mut self.entity_buckets);
         let mut custom_labels = std::mem::take(&mut self.custom_labels);
         let mut label_scratch = std::mem::take(&mut self.label_scratch);
+        let mut mob_crowd = std::mem::take(&mut self.mob_crowd);
         let frame_maps = self.frame_maps(&mut buckets.frame_maps);
         self.push_players(&mut figures, view, lighting, &buckets);
         self.push_mobs(
@@ -9158,6 +9166,7 @@ impl App {
             &buckets.mobs,
             &mut custom_labels,
             &mut label_scratch,
+            &mut mob_crowd,
         );
         self.push_objects(
             &mut figures,
@@ -9175,6 +9184,7 @@ impl App {
         self.entity_buckets = buckets;
         self.custom_labels = custom_labels;
         self.label_scratch = label_scratch;
+        self.mob_crowd = mob_crowd;
         self.push_hand(&mut hand, lighting);
         self.push_shadows(&mut shadows, render_camera.position);
         let bobbing = self.view_bob_sample();
@@ -9575,7 +9585,7 @@ impl App {
             if let Some(preview) = self.mod_menu.locker_preview() {
                 let look = self.own_skin_look();
                 let cape = self.cosmetic_cape(preview.cape()).or(look.cape);
-                crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat());
+                crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat(), 0);
                 preview.draw(&mut gui_models, &look, cape, self.skins_loaded);
             }
             for floating in self.mod_menu.floating_hats() {
@@ -10608,7 +10618,7 @@ const SHADOW_MIN_LIGHT: u8 = 4;
 
 #[derive(Clone, Copy)]
 struct ShadowLight {
-    sky_dim: u8,
+    sky: bool,
     ambient: f32,
 }
 
@@ -10639,7 +10649,7 @@ fn push_shadow(
 }
 
 fn shadow_lighting((sky, block): (u8, u8), light: ShadowLight) -> Option<f32> {
-    let level = sky.saturating_sub(light.sky_dim).max(block);
+    let level = if light.sky { sky.max(block) } else { block };
     (level >= SHADOW_MIN_LIGHT)
         .then(|| mako_render::daylight::light_brightness(level, light.ambient))
 }
@@ -11612,28 +11622,22 @@ mod tests {
     }
 
     #[test]
-    fn shadows_scale_with_the_light_and_vanish_below_level_four() {
-        let day = ShadowLight {
-            sky_dim: 0,
+    fn shadows_scale_with_the_stored_light_and_vanish_below_level_four() {
+        let overworld = ShadowLight {
+            sky: true,
             ambient: 0.0,
         };
-        assert_eq!(shadow_lighting((15, 0), day), Some(1.0));
-        assert_eq!(shadow_lighting((3, 3), day), None);
-        let dim = shadow_lighting((8, 0), day).unwrap();
+        assert_eq!(shadow_lighting((15, 0), overworld), Some(1.0));
+        assert_eq!(shadow_lighting((3, 3), overworld), None);
+        let torch = shadow_lighting((0, 12), overworld).unwrap();
+        assert!((torch - 0.5).abs() < 1e-6, "{torch}");
+        let dim = shadow_lighting((8, 0), overworld).unwrap();
         assert!(dim > 0.0 && dim < 0.5, "{dim}");
-        let night = ShadowLight {
-            sky_dim: 11,
-            ambient: 0.0,
+        let nether = ShadowLight {
+            sky: false,
+            ambient: 0.1,
         };
-        assert_eq!(shadow_lighting((15, 0), night), Some(dim_at(4)));
-        assert_eq!(
-            shadow_lighting((15, 12), night).map(|v| v > dim_at(11)),
-            Some(true)
-        );
-    }
-
-    fn dim_at(level: u8) -> f32 {
-        mako_render::daylight::light_brightness(level, 0.0)
+        assert_eq!(shadow_lighting((15, 3), nether), None);
     }
 
     #[test]

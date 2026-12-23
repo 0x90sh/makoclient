@@ -1,16 +1,23 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use crate::v774_locator::{Locator, LocatorView};
 use mako_assets::{Image, VersionJar, decode_png};
 use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
 use crate::held_name::{self, HeldName};
+
+pub mod bundle_tooltip;
+pub mod item_bars;
+pub use item_bars::ItemBar;
+
 use crate::v774_chat::{FlatSpan, spans_width};
 use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
-use crate::v774_server_hud::draw_spans;
+use crate::v774_server_hud::{draw_spans, team_rgb};
+use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
 use crate::vitals::{Tick as VitalsTick, Vitals};
 
 const WHITE: u32 = 0xffffff;
@@ -33,6 +40,36 @@ const CROSSHAIR_SIZE: f32 = 15.0;
 const XP_WIDTH: f32 = 182.0;
 const XP_HEIGHT: f32 = 5.0;
 const XP_TOP_FROM_BOTTOM: f32 = 29.0;
+const XP_LEVEL_TOP_FROM_BOTTOM: f32 = 35.0;
+
+fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
+    if level <= 0 {
+        return;
+    }
+    let text = level.to_string();
+    let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
+    let [tx, ty] = level_origin(width, height, advance);
+    // A black outline one pixel to each side, no drop shadow.
+    for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+        ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+    }
+    ui.text(
+        tx,
+        ty,
+        &text,
+        COUNT_SIZE,
+        Weight::Regular,
+        rgb(XP_LEVEL_GREEN),
+    );
+}
+
+/// Top left of the level number's glyphs, on a whole GUI pixel.
+fn level_origin(width: f32, height: f32, advance: f32) -> [f32; 2] {
+    [
+        ((width - advance) / 2.0).floor(),
+        height - XP_LEVEL_TOP_FROM_BOTTOM,
+    ]
+}
 const XP_LEVEL_GREEN: u32 = 0x80ff20;
 const HEART_ROW_STEP: f32 = 10.0;
 const MIN_HEART_ROW_STEP: f32 = 3.0;
@@ -80,8 +117,8 @@ const INV_RESULT_X: f32 = 153.0;
 const INV_RESULT_Y: f32 = 27.0;
 const INV_ARROW_X: f32 = 135.0;
 const INV_ARROW_Y: f32 = 28.0;
-const INV_MAIN_Y: f32 = 84.0;
-const INV_HOTBAR_Y: f32 = 142.0;
+const INV_MAIN_Y: f32 = 83.0;
+const INV_HOTBAR_Y: f32 = 141.0;
 const COUNT_SIZE: f32 = 10.0;
 const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
@@ -89,9 +126,6 @@ const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
 pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
 pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
-/// The game's default glint strength option.
-pub const ITEM_GLINT_STRENGTH: f32 = 0.75;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -99,10 +133,30 @@ pub struct SlotIcon {
     pub slot: Option<u16>,
     /// The item shows the enchantment glint.
     pub glint: bool,
+    /// The durability or bundle fullness bar.
+    pub bar: Option<ItemBar>,
+    /// Rows of the icon, from the bottom, that the item's cooldown covers.
+    pub cooldown: u8,
 }
 
-/// Looks up the icon atlas slot of an item by its full name.
-pub type IconResolver<'a> = &'a mut dyn FnMut(&str) -> Option<u16>;
+/// Looks up what an item's icon needs from the client.
+pub trait IconSource {
+    /// The icon atlas slot of an item by its full name.
+    fn icon(&mut self, name: &str) -> Option<u16>;
+
+    /// How much of a cooldown group's cooldown is left, from 1 to 0.
+    fn cooldown(&self, _group: &str) -> f32 {
+        0.0
+    }
+}
+
+impl<F: FnMut(&str) -> Option<u16>> IconSource for F {
+    fn icon(&mut self, name: &str) -> Option<u16> {
+        self(name)
+    }
+}
+
+pub type IconResolver<'a> = &'a mut dyn IconSource;
 
 impl SlotIcon {
     pub const EMPTY: Self = Self {
@@ -110,6 +164,8 @@ impl SlotIcon {
         count: 0,
         slot: None,
         glint: false,
+        bar: None,
+        cooldown: 0,
     };
 
     pub fn is_empty(&self) -> bool {
@@ -137,7 +193,7 @@ pub fn item_icon(
         .item_name(item_id)
         .or_else(|| u16::try_from(item_id).ok().and_then(|id| items.name(id)));
     let (rgb, slot) = match name {
-        Some(name) => (color_of(name.as_bytes()), resolve(name)),
+        Some(name) => (color_of(name.as_bytes()), resolve.icon(name)),
         None => (color_of(&item_id.to_le_bytes()), None),
     };
     SlotIcon {
@@ -145,6 +201,8 @@ pub fn item_icon(
         count,
         slot,
         glint: false,
+        bar: None,
+        cooldown: 0,
     }
 }
 
@@ -162,6 +220,9 @@ pub fn slot_icon(
         .or_else(|| potion_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
+    icon.bar = item_bars::bar(slot, items);
+    icon.cooldown = item_bars::cooldown_group(slot, lookups, items)
+        .map_or(0, |group| item_bars::cooldown_rows(resolve.cooldown(group)));
     icon
 }
 
@@ -219,13 +280,15 @@ fn potion_slot_icon(
         key.clear();
         key.push_str(name);
         let _ = write!(key, "|tint:{color:06x}");
-        resolve(&key)
+        resolve.icon(&key)
     });
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
         count: slot.count,
         slot: found,
         glint: false,
+        bar: None,
+        cooldown: 0,
     })
 }
 
@@ -269,13 +332,15 @@ fn banner_slot_icon(
             let pattern = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
             let _ = write!(key, "{pattern}:{}", layer.color);
         }
-        Some(resolve(&key))
+        Some(resolve.icon(&key))
     })?;
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
         count: slot.count,
         slot: found,
         glint: false,
+        bar: None,
+        cooldown: 0,
     })
 }
 
@@ -301,13 +366,15 @@ fn lodestone_slot_icon(
         key.clear();
         key.push_str(name);
         let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
-        resolve(&key)
+        resolve.icon(&key)
     })?;
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
         count: slot.count,
         slot: Some(found),
         glint: true,
+        bar: None,
+        cooldown: 0,
     })
 }
 
@@ -404,26 +471,31 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
         Some(slot) => {
             ui.icon(x, y, INV_ICON, INV_ICON, slot, rgb(WHITE));
             if icon.glint {
-                ui.glint_icon(x, y, INV_ICON, INV_ICON, slot, ITEM_GLINT_STRENGTH);
+                ui.glint_icon(x, y, INV_ICON, INV_ICON, slot);
             }
         }
         None => ui.rect(x, y, INV_ICON, INV_ICON, rgb(icon.rgb), 0.0),
     }
+    item_bars::draw(ui, x, y, &icon);
     if icon.count > 1 {
-        let text = icon.count.to_string();
-        let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
-        let top = y + COUNT_CENTER_Y - ui.cap_middle(0.0, COUNT_SIZE, Weight::Regular);
-        let left = x + COUNT_RIGHT - advance;
-        for (offset, color) in [(1.0, COUNT_SHADOW), (0.0, WHITE)] {
-            ui.text(
-                left + offset,
-                top + offset,
-                &text,
-                COUNT_SIZE,
-                Weight::Regular,
-                rgb(color),
-            );
-        }
+        draw_count(ui, x, y, &icon.count.to_string(), 1.0);
+    }
+}
+
+/// The number at the bottom right of the slot icon at `x`, `y`.
+fn draw_count(ui: &mut Ui, x: f32, y: f32, text: &str, alpha: f32) {
+    let advance = ui.text_width(text, COUNT_SIZE, Weight::Regular);
+    let top = y + COUNT_CENTER_Y - ui.cap_middle(0.0, COUNT_SIZE, Weight::Regular);
+    let left = x + COUNT_RIGHT - advance;
+    for (offset, color) in [(1.0, COUNT_SHADOW), (0.0, WHITE)] {
+        ui.text(
+            left + offset,
+            top + offset,
+            text,
+            COUNT_SIZE,
+            Weight::Regular,
+            rgba(color, alpha),
+        );
     }
 }
 
@@ -545,7 +617,6 @@ pub fn draw_inventory(
     mouse: (f32, f32),
     backdrop: Backdrop,
 ) {
-    crate::v774_containers::draw_dim(ui);
     let height = ui.size().1;
     let width = backdrop.layout;
     let origin = inventory_origin(width, height);
@@ -921,7 +992,37 @@ const JUMP_BAR_COOLDOWN: Sprite = Sprite::new(
     5,
 );
 
+const fn spectator_sprite(path: &'static str, cell: u32) -> Sprite {
+    Sprite::new(path, 400 + cell * 18, 0, 16, 16)
+}
+
+const SPECTATOR_TELEPORT: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/teleport_to_player.png",
+    0,
+);
+const SPECTATOR_TEAM_TELEPORT: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/teleport_to_team.png",
+    1,
+);
+const SPECTATOR_CLOSE: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/close.png",
+    2,
+);
+const SPECTATOR_PREVIOUS: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/scroll_left.png",
+    3,
+);
+const SPECTATOR_NEXT: Sprite = spectator_sprite(
+    "assets/minecraft/textures/gui/sprites/spectator/scroll_right.png",
+    4,
+);
+
 const SPRITES: &[Sprite] = &[
+    SPECTATOR_TELEPORT,
+    SPECTATOR_TEAM_TELEPORT,
+    SPECTATOR_CLOSE,
+    SPECTATOR_PREVIOUS,
+    SPECTATOR_NEXT,
     HOTBAR,
     HOTBAR_SELECTION,
     HOTBAR_OFFHAND_LEFT,
@@ -970,6 +1071,10 @@ const SPRITES: &[Sprite] = &[
 
 const VARIANT_ROW: u32 = 80;
 const EFFECT_ICON_ROW: u32 = 130;
+const SPECTATOR_TITLE_LIFT: f32 = 35.0;
+/// A quarter of the sprite's brightness, as measured on the real client's frames.
+const SPECTATOR_DISABLED: u32 = 0x404040;
+const DIGITS: [&str; SLOTS] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const HUD_SPRITES: &str = "assets/minecraft/textures/gui/sprites/hud/";
 const EFFECT_TEXTURES: &str = "assets/minecraft/textures/mob_effect/";
 
@@ -1454,6 +1559,7 @@ pub struct HudInput {
     pub hardcore: bool,
     pub selected_slot: i16,
     pub grabbed: bool,
+    pub crosshair: bool,
     pub freecam: bool,
     pub hotbar: [SlotIcon; 9],
     /// The off hand's stack: it gets a slot beside the hotbar, on the side away from the main hand.
@@ -1468,6 +1574,8 @@ pub struct HudInput {
     pub mount_health: Option<(f32, f32)>,
     /// The jump bar fill and whether it rests: it replaces the experience bar.
     pub jump_bar: Option<(f32, bool)>,
+    /// Where the locator bar's angles are taken from.
+    pub view: LocatorView,
 }
 
 /// The `attackIndicator` option.
@@ -1530,6 +1638,7 @@ impl HudInput {
             hardcore: player.hardcore(),
             selected_slot: player.selected_slot(),
             grabbed,
+            crosshair: true,
             freecam,
             hotbar: [SlotIcon::EMPTY; 9],
             off_hand: SlotIcon::EMPTY,
@@ -1539,6 +1648,7 @@ impl HudInput {
             left_handed: false,
             mount_health: None,
             jump_bar: player.jump_bar(),
+            view: LocatorView::default(),
         }
     }
 
@@ -1591,6 +1701,86 @@ const HARDCORE_HEARTS: HeartSprites = HeartSprites {
     half_blinking: HEART_HARDCORE_HALF_BLINKING,
 };
 
+/// Draws a member's face at a point of the GUI with an alpha.
+type HeadDraw<'a> = dyn FnMut(&mut Ui, &Member, (f32, f32), f32) + 'a;
+
+/// The spectator menu in the hotbar's place: it sinks by its own height as it fades.
+pub fn draw_spectator_menu(
+    ui: &mut Ui,
+    menu: &Menu,
+    alpha: f32,
+    title: &[FlatSpan],
+    colors: &mako_mods::HudColors,
+    head: &mut HeadDraw,
+) {
+    let (width, height) = ui.size();
+    let x = hotbar_left(width);
+    let y = hotbar_top(height) + (HOTBAR_HEIGHT * (1.0 - alpha)).floor();
+    let tint = rgba(colors.hotbar_tint.unwrap_or(WHITE), alpha);
+    ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
+    if let Some(slot) = menu.selected() {
+        ui.sprite(
+            x - 1.0 + slot as f32 * SLOT_STEP,
+            y - 1.0,
+            SELECTION_WIDTH,
+            SELECTION_HEIGHT,
+            HOTBAR_SELECTION.src(),
+            rgba(colors.hotbar_selection.unwrap_or(WHITE), alpha),
+        );
+    }
+    for (slot, digit) in DIGITS.iter().enumerate() {
+        let (ix, iy) = (x + 3.0 + slot as f32 * SLOT_STEP, y + 3.0);
+        let entry = menu.entry(slot);
+        let shade = if entry.enabled() {
+            WHITE
+        } else {
+            SPECTATOR_DISABLED
+        };
+        let sprite = match entry {
+            Entry::Empty => continue,
+            Entry::Teleport { .. } => Some(SPECTATOR_TELEPORT),
+            Entry::TeamTeleport { .. } => Some(SPECTATOR_TEAM_TELEPORT),
+            Entry::Previous => Some(SPECTATOR_PREVIOUS),
+            Entry::Next { .. } => Some(SPECTATOR_NEXT),
+            Entry::Close => Some(SPECTATOR_CLOSE),
+            Entry::Player(member) => {
+                head(ui, member, (ix + 2.0, iy + 2.0), alpha);
+                None
+            }
+            Entry::Team(team) => {
+                if let Some(color) = team.color.and_then(team_rgb) {
+                    ui.rect(ix + 1.0, iy + 1.0, 14.0, 14.0, rgba(color, alpha), 0.0);
+                }
+                if let Some(member) = team.members.get(team.face) {
+                    head(ui, member, (ix + 2.0, iy + 2.0), alpha);
+                }
+                None
+            }
+        };
+        if let Some(sprite) = sprite {
+            ui.sprite(ix, iy, 16.0, 16.0, sprite.src(), rgba(shade, alpha));
+        }
+        if entry.enabled() {
+            draw_count(ui, ix, iy, digit, alpha);
+        }
+    }
+    let left = ((width - spans_width(ui, title)) / 2.0).floor();
+    draw_spans(
+        ui,
+        (left, height - SPECTATOR_TITLE_LIFT),
+        title,
+        alpha,
+        true,
+    );
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bar {
+    Experience,
+    Locator,
+    Jump,
+}
+
 #[derive(Default)]
 pub struct Hud {
     vitals: Vitals,
@@ -1599,9 +1789,14 @@ pub struct Hud {
     held_seen: Slot,
     /// The theme's crosshair and hotbar colours; empty draws the vanilla sprites untinted.
     colors: mako_mods::HudColors,
+    pub locator: Locator,
 }
 
 impl Hud {
+    pub fn colors(&self) -> mako_mods::HudColors {
+        self.colors
+    }
+
     pub fn set_colors(&mut self, colors: mako_mods::HudColors) {
         self.colors = colors;
     }
@@ -1627,6 +1822,7 @@ impl Hud {
 
     pub fn advance(&mut self, dt: f32, input: &HudInput) {
         self.held.advance(dt);
+        self.locator.advance(dt);
         if !bars_visible(input.game_mode) {
             return;
         }
@@ -1645,30 +1841,47 @@ impl Hud {
             return;
         }
         let (width, height) = ui.size();
-        if input.grabbed {
+        // The real client draws it whether or not the mouse is held, under open screens too.
+        if input.crosshair {
             let (x, y) = crosshair_pos(width, height);
+            // The real crosshair and the indicator under it invert what is behind them; a
+            // theme's own crosshair colour is drawn as it is.
+            let themed = self.colors.crosshair;
+            if themed.is_none() {
+                ui.begin_invert();
+            }
             ui.sprite(
                 x,
                 y,
                 CROSSHAIR_SIZE,
                 CROSSHAIR_SIZE,
                 CROSSHAIR.src(),
-                rgb(self.colors.crosshair.unwrap_or(WHITE)),
+                rgb(themed.unwrap_or(WHITE)),
             );
+            if themed.is_some() {
+                ui.begin_invert();
+            }
             if input.attack_indicator == AttackIndicator::Crosshair {
                 crosshair_attack_indicator(ui, width, height, input);
             }
+            ui.end_invert();
         }
         if !hotbar_visible(input.game_mode) {
+            // A spectator has no hotbar but still sees the others.
+            if self.locator.is_tracking() {
+                self.locator.draw(ui, width, height, &input.view);
+            }
             return;
         }
         self.hotbar(ui, width, height, input);
+        match self.contextual_bar(input) {
+            Some(Bar::Jump) => self.jump_bar(ui, width, height, input),
+            Some(Bar::Experience) => self.experience(ui, width, height, input),
+            Some(Bar::Locator) => self.locator.draw(ui, width, height, &input.view),
+            None => {}
+        }
         if bars_visible(input.game_mode) {
-            if input.jump_bar.is_some() {
-                self.jump_bar(ui, width, height, input);
-            } else {
-                self.experience(ui, width, height, input);
-            }
+            level_number(ui, width, height, input.xp_level);
             let hearts = health_hearts(input.max_health) + absorption_hearts(input.absorption);
             let rows = heart_rows(hearts);
             self.hearts(ui, width, height, input, rows);
@@ -1687,6 +1900,31 @@ impl Hud {
         }
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
+    }
+
+    /// The one bar above the hotbar. A jump being charged or rested comes first. While
+    /// waypoints are tracked it is the locator bar, or experience that just changed; otherwise
+    /// the mount's jump bar or the experience bar.
+    fn contextual_bar(&self, input: &HudInput) -> Option<Bar> {
+        let bars = bars_visible(input.game_mode);
+        if let Some((scale, resting)) = input.jump_bar.filter(|_| bars)
+            && (resting || scale > 0.0)
+        {
+            return Some(Bar::Jump);
+        }
+        if self.locator.is_tracking() {
+            Some(if bars && self.locator.shows_experience() {
+                Bar::Experience
+            } else {
+                Bar::Locator
+            })
+        } else if !bars {
+            None
+        } else if input.jump_bar.is_some() {
+            Some(Bar::Jump)
+        } else {
+            Some(Bar::Experience)
+        }
     }
 
     fn held_name(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
@@ -1709,28 +1947,6 @@ impl Hud {
             let mut src = XP_PROGRESS.src();
             src[2] = fill;
             ui.sprite(x, y, fill, XP_HEIGHT, src, rgb(WHITE));
-        }
-        if input.xp_level > 0 {
-            let text = input.xp_level.to_string();
-            let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
-            let tx = (width - advance) / 2.0;
-            let ty = y - COUNT_SIZE - 2.0;
-            ui.text(
-                tx + 1.0,
-                ty + 1.0,
-                &text,
-                COUNT_SIZE,
-                Weight::Regular,
-                rgb(0x3f3f3f),
-            );
-            ui.text(
-                tx,
-                ty,
-                &text,
-                COUNT_SIZE,
-                Weight::Regular,
-                rgb(XP_LEVEL_GREEN),
-            );
         }
     }
 
@@ -1994,6 +2210,12 @@ mod tests {
     }
 
     #[test]
+    fn the_level_number_sits_where_the_real_client_draws_it() {
+        // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
+        assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
+    }
+
+    #[test]
     fn the_held_name_is_built_only_when_the_stack_changes() {
         let mut hud = Hud::default();
         let mut builds = 0;
@@ -2044,6 +2266,7 @@ mod tests {
             hardcore: false,
             selected_slot: 0,
             grabbed: true,
+            crosshair: true,
             freecam: false,
             hotbar: [SlotIcon::EMPTY; 9],
             off_hand: SlotIcon::EMPTY,
@@ -2053,6 +2276,7 @@ mod tests {
             left_handed: false,
             mount_health: None,
             jump_bar: None,
+            view: LocatorView::default(),
         }
     }
 
@@ -2095,14 +2319,19 @@ mod tests {
             ..with_xp.clone()
         };
         let plain = quads(&input(), 427, 240, 1.0);
-        // The jump bar takes the experience bar's place: its fill is the only extra quad and
-        // there is no level number.
-        assert_eq!(quads(&jumping, 427, 240, 1.0), plain + 1);
+        // The jump bar takes the experience bar's place and the level number stays.
+        assert_eq!(
+            quads(&jumping, 427, 240, 1.0),
+            quads(&with_xp, 427, 240, 1.0)
+        );
         let empty = HudInput {
             jump_bar: Some((0.0, false)),
-            ..with_xp
+            ..with_xp.clone()
         };
-        assert_eq!(quads(&empty, 427, 240, 1.0), plain);
+        assert_eq!(
+            quads(&empty, 427, 240, 1.0),
+            quads(&with_xp, 427, 240, 1.0) - 1
+        );
         let resting = HudInput {
             jump_bar: Some((0.9, true)),
             ..input()
@@ -2195,15 +2424,15 @@ mod tests {
         let gained = quads(&with, WIDTH as u32, HEIGHT as u32, 1.0);
         assert_eq!(
             gained - base,
-            3,
-            "progress fill and the shadowed level digit"
+            6,
+            "progress fill, and the level digit with its four outline copies"
         );
         let mut empty_level = input();
         empty_level.xp_level = 7;
         assert_eq!(
             quads(&empty_level, WIDTH as u32, HEIGHT as u32, 1.0) - base,
-            2,
-            "the shadowed green level digits"
+            5,
+            "the green level digit and its four outline copies"
         );
         with.game_mode = 1;
         let mut creative_without = input();
@@ -2266,7 +2495,27 @@ mod tests {
         );
         let mut ungrabbed = input();
         ungrabbed.grabbed = false;
-        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count - 1);
+        assert_eq!(quads(&ungrabbed, 1280, 720, 3.0), count);
+        let mut third_person = input();
+        third_person.crosshair = false;
+        assert_eq!(quads(&third_person, 1280, 720, 3.0), count - 1);
+    }
+
+    #[test]
+    fn the_vanilla_crosshair_is_inverted_and_a_themed_one_is_not() {
+        let inverted = |colour: Option<u32>| {
+            let mut hud = Hud::default();
+            hud.set_colors(mako_mods::HudColors {
+                crosshair: colour,
+                ..Default::default()
+            });
+            let mut ui = Ui::new();
+            ui.begin(1280, 720, 3.0);
+            hud.draw(&mut ui, &input());
+            ui.inverted()
+        };
+        assert_eq!(inverted(None), 0..6);
+        assert!(inverted(Some(0xff0000)).is_empty());
     }
 
     #[test]
@@ -2367,7 +2616,6 @@ mod tests {
 
     #[test]
     fn hud_input_reads_the_tracked_player_state() {
-        use crate::v774_player::Outgoing;
         let mut player = LocalPlayer::new();
         player.join(5, 0, false);
         player.apply_health(&SetHealth {
@@ -2375,8 +2623,7 @@ mod tests {
             food: 13,
             saturation: 3.0,
         });
-        let mut out: Vec<Outgoing> = Vec::new();
-        player.select_slot(4, &mut out);
+        player.select_slot(4);
         let input = HudInput::from_player(&player, true, false);
         assert_eq!(input.health, 16.5);
         assert_eq!(input.food, 13);
@@ -2714,7 +2961,7 @@ mod tests {
             removed: Vec::new(),
         };
         let empty = RegistryLookups::empty();
-        let icons = menu_icons(&inventory, &empty, &items, &mut |_| None);
+        let icons = menu_icons(&inventory, &empty, &items, &mut |_: &str| None);
         assert_eq!(
             icons[MENU_HOTBAR_FIRST].rgb,
             color_of(b"minecraft:snowball"),
@@ -2731,11 +2978,11 @@ mod tests {
             &inventory.player_slots[MENU_HOTBAR_FIRST],
             &empty,
             &items,
-            &mut |_| None,
+            &mut |_: &str| None,
         );
         assert_eq!(slot, icons[MENU_HOTBAR_FIRST]);
         assert_eq!(
-            slot_icon(&Slot::empty(), &empty, &items, &mut |_| None),
+            slot_icon(&Slot::empty(), &empty, &items, &mut |_: &str| None),
             SlotIcon::EMPTY
         );
     }
@@ -2808,6 +3055,8 @@ mod tests {
             count: 1,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         assert_eq!(
             quads(&filled, 1280, 720, 3.0) - base,
@@ -2819,6 +3068,8 @@ mod tests {
             count: 37,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let delta = quads(&filled, 1280, 720, 3.0) - base;
         assert!(
@@ -2831,11 +3082,11 @@ mod tests {
     fn inventory_slot_rectangles_match_the_vanilla_layout() {
         let origin = inventory_origin(427.0, 240.0);
         assert_eq!(origin, (125.0, 37.0));
-        assert_eq!(inventory_slot_rect(origin, 9), Some((132.0, 121.0)));
-        assert_eq!(inventory_slot_rect(origin, 17), Some((276.0, 121.0)));
-        assert_eq!(inventory_slot_rect(origin, 35), Some((276.0, 157.0)));
-        assert_eq!(inventory_slot_rect(origin, 36), Some((132.0, 179.0)));
-        assert_eq!(inventory_slot_rect(origin, 44), Some((276.0, 179.0)));
+        assert_eq!(inventory_slot_rect(origin, 9), Some((132.0, 120.0)));
+        assert_eq!(inventory_slot_rect(origin, 17), Some((276.0, 120.0)));
+        assert_eq!(inventory_slot_rect(origin, 35), Some((276.0, 156.0)));
+        assert_eq!(inventory_slot_rect(origin, 36), Some((132.0, 178.0)));
+        assert_eq!(inventory_slot_rect(origin, 44), Some((276.0, 178.0)));
         assert_eq!(inventory_slot_rect(origin, 0), Some((278.0, 64.0)));
         assert_eq!(inventory_slot_rect(origin, 1), Some((222.0, 54.0)));
         assert_eq!(inventory_slot_rect(origin, 2), Some((240.0, 54.0)));
@@ -2920,18 +3171,24 @@ mod tests {
             count: 64,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         icons[MENU_MAIN_FIRST + 11] = SlotIcon {
             rgb: 0x4080c0,
             count: 1,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let cursor = SlotIcon {
             rgb: 0x909090,
             count: 3,
             slot: None,
             glint: false,
+            bar: None,
+            cooldown: 0,
         };
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
@@ -2950,7 +3207,7 @@ mod tests {
         let quads = ui.vertex_count() / 4;
         let cells = (MENU_GRID_END + MENU_HOTBAR_END - MENU_MAIN_FIRST + 5) * 2;
         let arrow = 4;
-        let panel = 2 + 1; // plus the dimmed world
+        let panel = 2;
         let hover = 1;
         let counted = 1 + 4;
         let single = 1;

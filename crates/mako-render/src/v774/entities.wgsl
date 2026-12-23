@@ -18,13 +18,15 @@ struct VertexIn {
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) hurt: vec4<f32>,
 };
 
 struct VertexOut {
-    @builtin(position) clip: vec4<f32>,
+    @invariant @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) rel: vec3<f32>,
+    @location(3) hurt: vec4<f32>,
 };
 
 const HURT_MIX: f32 = 0.3;
@@ -46,6 +48,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.clip = frame.view_proj * vec4<f32>(v.pos - frame.origin.xyz, 1.0);
     out.uv = v.uv;
     out.color = v.color;
+    out.hurt = v.hurt;
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
     return out;
 }
@@ -54,30 +57,37 @@ fn vs_main(v: VertexIn) -> VertexOut {
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
     // An alpha of 2 marks a solid layer (a cape): its clear texels are drawn too.
-    let solid = abs(v.color.a) > 1.5;
-    let alpha = select(abs(v.color.a), 1.0, solid);
+    let solid = v.color.a > 1.5;
+    let alpha = select(v.color.a, 1.0, solid);
     let coverage = select(texel.a, 1.0, solid);
-    if (coverage * alpha < 0.1) {
+    // Black vertices are a ground shadow, which may be fainter than the cutoff.
+    let shadow = v.color.r + v.color.g + v.color.b == 0.0;
+    if (coverage * alpha < 0.1 && !(shadow && coverage >= 0.5)) {
         discard;
     }
-    // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.
-    let flash = select(0.0, clamp(fog.hit.w * HURT_MIX, 0.0, 1.0), v.color.a < 0.0);
-    let shaded = mix(texel.rgb, fog.hit.rgb, flash) * v.color.rgb;
+    // A hurt entity's hit colour goes over the shaded texel: it is dimmed by the light, but a
+    // face turned from the light gets as much of it as any other (`1.21.11-shots-flash4`).
+    let flash = clamp(fog.hit.w * HURT_MIX, 0.0, 1.0) * v.hurt.a;
+    let shaded = mix(texel.rgb * v.color.rgb, fog.hit.rgb * v.hurt.rgb, flash);
     let f = fog_factor(length(v.rel));
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }
 
-// The enchantment glint: v.uv holds glint tiles (turned and scrolled on the CPU), v.color.xy the
-// sheet position of the glint texture. Two layers are added onto what is behind them.
+// The hull mask: depth only, so nothing is discarded and the colour is not written.
+@fragment
+fn fs_mask(v: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+
+// The enchantment glint: v.uv holds glint tiles (turned and moved on the CPU), v.color.xy the
+// sheet position of the glint texture and v.color.z the Glint Strength option. The product of the
+// texel with itself is added onto what is behind it.
 const GLINT_TILE: vec2<f32> = vec2<f32>(64.0 / 2048.0, 64.0 / 3072.0);
-// Fitted to the real 1.21.11 thrown trident frames (`projectile-shots`: the glint adds (21, 13, 48) to the
-// trident colours on average over four frames, ours with the 1.8.9 tint (0.5, 0.25, 0.8) added (22, 10, 111); fitted by rendering again, the masks make it not linear).
-const GLINT_TINT: vec3<f32> = vec3<f32>(0.48, 0.31, 0.45);
 
 @fragment
 fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSampleLevel(sheet, sheet_sampler, v.color.xy + fract(v.uv) * GLINT_TILE, 0.0);
-    let c = texel.rgb * GLINT_TINT;
+    let c = texel.rgb * v.color.z;
     let f = fog_factor(length(v.rel));
     return vec4<f32>(c * c * (1.0 - f), 1.0);
 }

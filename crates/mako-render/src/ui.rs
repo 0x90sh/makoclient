@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
+use crate::deferred::Deferred;
+use crate::entities::GLINT_TEXELS_PER_TILE;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::quad_indices::{QUAD_WINDING, QuadIndices};
@@ -127,15 +129,22 @@ pub struct Ui {
     width: f32,
     height: f32,
     clip: [f32; 4],
+    icon_nudge: f32,
     glint_time: f32,
     glint_tint: Color,
+    /// The 1.21.11 item glint's clock and Glint Strength.
+    item_glint: (crate::v774::GlintClock, f32),
     cells: HashMap<u64, u32>,
     cells_full: bool,
     cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
     blurs: bool,
     mc: Option<mc_text::McState>,
+    /// The game font while it is set aside, see `swap_mc_font`.
+    parked_mc: Option<mc_text::McState>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
+    /// Glyph atlas rectangles of `mask_icon` pictures, by picture address and pixel size.
+    masks: HashMap<(usize, u32), [f32; 4]>,
 }
 
 impl Ui {
@@ -163,14 +172,18 @@ impl Ui {
             width: 1.0,
             height: 1.0,
             clip: NO_CLIP,
+            icon_nudge: 0.0,
             glint_time: 0.0,
             glint_tint: VANILLA_GLINT_TINT,
+            item_glint: (crate::v774::GlintClock::new(0.0, 0.5), 0.75),
             cells: HashMap::new(),
             cells_full: false,
             cell_uploads: Vec::new(),
             blurs: false,
             mc: None,
+            parked_mc: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
+            masks: HashMap::new(),
         }
     }
 
@@ -180,6 +193,11 @@ impl Ui {
         } else {
             VANILLA_GLINT_TINT
         };
+    }
+
+    /// The moment and the Glint Strength of the 1.21.11 item glint ([`Self::glint_icon`]).
+    pub fn set_item_glint(&mut self, clock: crate::v774::GlintClock, strength: f32) {
+        self.item_glint = (clock, strength);
     }
 
     pub fn set_glint_time(&mut self, seconds: f32) {
@@ -193,6 +211,7 @@ impl Ui {
         self.blur_split = None;
         self.invert = 0..0;
         self.clip = NO_CLIP;
+        self.icon_nudge = 0.0;
         if self.cells_full {
             self.cells_full = false;
             self.cells.clear();
@@ -224,12 +243,36 @@ impl Ui {
         }
     }
 
+    /// Moves where `icon` samples by this many texels until the next `begin`. A 64 texel icon
+    /// drawn 32 pixels wide puts every pixel centre between two texels, and each column of slots
+    /// would round its own way.
+    pub fn set_icon_nudge(&mut self, texels: f32) {
+        self.icon_nudge = texels;
+    }
+
     pub fn set_clip(&mut self, rect: Option<(f32, f32, f32, f32)>) {
         let s = self.scale;
         self.clip = match rect {
             Some((x, y, w, h)) => [x * s, y * s, (x + w) * s, (y + h) * s],
             None => NO_CLIP,
         };
+    }
+
+    /// Clips to `rect` inside the clip already set, and gives that one back for `restore_clip`.
+    pub fn narrow_clip(&mut self, (x, y, w, h): (f32, f32, f32, f32)) -> [f32; 4] {
+        let old = self.clip;
+        let s = self.scale;
+        self.clip = [
+            old[0].max(x * s),
+            old[1].max(y * s),
+            old[2].min((x + w) * s),
+            old[3].min((y + h) * s),
+        ];
+        old
+    }
+
+    pub fn restore_clip(&mut self, clip: [f32; 4]) {
+        self.clip = clip;
     }
 
     pub fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
@@ -304,6 +347,15 @@ impl Ui {
         (self.quad_count() * 6) as u32
     }
 
+    /// Drops everything drawn so far this frame, for a screen that replaces what is under it.
+    pub fn discard(&mut self) {
+        self.vertices.clear();
+        self.blurs = false;
+        self.model_split = None;
+        self.blur_split = None;
+        self.invert = 0..0;
+    }
+
     pub fn begin_invert(&mut self) {
         let at = self.index_count();
         self.invert = at..at;
@@ -311,6 +363,11 @@ impl Ui {
 
     pub fn end_invert(&mut self) {
         self.invert.end = self.index_count();
+    }
+
+    /// The indices blended with what is behind them.
+    pub fn inverted(&self) -> std::ops::Range<u32> {
+        self.invert.clone()
     }
 
     pub fn split_for_models(&mut self) {
@@ -664,8 +721,8 @@ impl Ui {
         let slot = u32::from(slot);
         let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
         let (u0, v0) = (
-            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
-            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
+            ((slot % ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sw,
+            ((slot / ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sh,
         );
         let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
         for (px, py, u, v) in [
@@ -779,31 +836,36 @@ impl Ui {
         }
     }
 
-    pub fn glint_sprite(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4]) {
+    /// The 1.8.9 glint over a flat item: it shows where either of `masks` does and follows
+    /// `place`, all three in atlas texels.
+    pub fn glint_sprite(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        masks: [[f32; 4]; 2],
+        place: [f32; 4],
+    ) {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
         let s = self.scale;
-        let gw = GUI_WIDTH as f32;
-        let gh = GUI_HEIGHT as f32;
-        let (u0, v0, u1, v1) = (
-            src[0] / gw,
-            src[1] / gh,
-            (src[0] + src[2]) / gw,
-            (src[1] + src[3]) / gh,
-        );
-        for (lx, ly, u, v) in [
-            (0.0, 0.0, u0, v0),
-            (w, 0.0, u1, v0),
-            (w, h, u1, v1),
-            (0.0, h, u0, v1),
-        ] {
+        let [gw, gh] = [GUI_WIDTH as f32, GUI_HEIGHT as f32];
+        let corner = |[u, v, width, height]: [f32; 4], right: f32, down: f32| {
+            [u + right * width, v + down * height]
+        };
+        for (right, down) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+            let [first, second] = masks.map(|mask| {
+                let [u, v] = corner(mask, right, down);
+                [u / gw, v / gh]
+            });
             self.vertices.push(UiVertex {
-                pos: [(x + lx) * s, (y + ly) * s],
-                uv: [u, v],
+                pos: [(x + right * w) * s, (y + down * h) * s],
+                uv: first,
                 color: self.glint_tint,
-                local: [lx, ly],
-                half: [0.0, 0.0],
+                local: corner(place, right, down).map(|c| c / GLINT_TEXELS_PER_TILE),
+                half: second,
                 shape: [0.0, 6.0],
                 clip: self.clip,
             });
@@ -811,8 +873,9 @@ impl Ui {
     }
 
     /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and `strength` (the
-    /// game's glint strength option, 0.75 by default) scales the glint picture.
-    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, strength: f32) {
+    /// Glint Strength option scales the glint picture ([`Self::set_item_glint`]).
+    pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16) {
+        let (clock, strength) = self.item_glint;
         if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
             return;
         }
@@ -835,7 +898,8 @@ impl Ui {
                 pos: [(x + lx) * s, (y + ly) * s],
                 uv: [u, v],
                 color: tint,
-                local: [lx, ly],
+                // The icon is 16 texels of its item, whatever size it is drawn at.
+                local: clock.item_uv([lx / w * 16.0, ly / h * 16.0]),
                 half: [0.0, 0.0],
                 shape: [0.0, 6.3],
                 clip: self.clip,
@@ -848,12 +912,13 @@ impl Ui {
         let gw = GUI_WIDTH as f32;
         let gh = GUI_HEIGHT as f32;
         for (p, t) in pos.iter().zip(uv) {
+            let uv = [t[0] / gw, t[1] / gh];
             self.vertices.push(UiVertex {
                 pos: [(x + p[0]) * s, (y + p[1]) * s],
-                uv: [t[0] / gw, t[1] / gh],
+                uv,
                 color: self.glint_tint,
-                local: *p,
-                half: [0.0, 0.0],
+                local: t.map(|c| c / GLINT_TEXELS_PER_TILE),
+                half: uv,
                 shape: [0.0, 6.0],
                 clip: self.clip,
             });
@@ -924,6 +989,67 @@ impl Ui {
         let inset = 0.5 / ATLAS_SIZE as f32;
         let uv = [uv[0] + inset, uv[1] + inset, uv[2] - inset, uv[3] - inset];
         self.particles[shape as usize][large] = Some(uv);
+        Some(uv)
+    }
+
+    /// Draws the alpha of a square pixel-art PNG in `color`, centred on `center`. The picture is
+    /// resampled once to a whole multiple of its 16 art units and drawn one texel per pixel.
+    pub fn mask_icon(
+        &mut self,
+        png: &'static [u8],
+        center: (f32, f32),
+        size: f32,
+        color: Color,
+    ) -> bool {
+        let s = self.scale;
+        let wanted = size * s;
+        if color[3] <= 0.0 || !(wanted > 0.0 && wanted.is_finite()) {
+            return false;
+        }
+        let side = mask_side(wanted);
+        let Some([u0, v0, u1, v1]) = self.mask_uv(png, side) else {
+            return false;
+        };
+        let side = side as f32;
+        let x = (center.0 * s - side / 2.0).round();
+        let y = (center.1 * s - side / 2.0).round();
+        for (px, py, u, v) in [
+            (x, y, u0, v0),
+            (x + side, y, u1, v0),
+            (x + side, y + side, u1, v1),
+            (x, y + side, u0, v1),
+        ] {
+            self.vertices.push(UiVertex {
+                pos: [px, py],
+                uv: [u, v],
+                color,
+                local: [0.0, 0.0],
+                half: [0.0, 0.0],
+                shape: [0.0, 1.0],
+                clip: self.clip,
+            });
+        }
+        true
+    }
+
+    fn mask_uv(&mut self, png: &'static [u8], side: u32) -> Option<[f32; 4]> {
+        let key = (png.as_ptr() as usize, side);
+        if let Some(uv) = self.masks.get(&key) {
+            return Some(*uv);
+        }
+        let image = mako_assets::decode_png(png).ok()?;
+        if image.width != image.height || image.width == 0 {
+            return None;
+        }
+        let bitmap = resample_alpha(&image.rgba, image.width, side);
+        let uv = match self.pack_alpha(side, side, &bitmap) {
+            Some(uv) => uv,
+            None => {
+                self.reset_atlas();
+                self.pack_alpha(side, side, &bitmap)?
+            }
+        };
+        self.masks.insert(key, uv);
         Some(uv)
     }
 
@@ -1118,7 +1244,8 @@ impl Ui {
     fn reset_atlas(&mut self) {
         self.glyphs.clear();
         self.particles = [[None; 2]; PARTICLE_SHAPES];
-        if let Some(mc) = &mut self.mc {
+        self.masks.clear();
+        for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {
             mc.forget_glyphs();
         }
         self.atlas.fill(0);
@@ -1139,6 +1266,41 @@ impl Ui {
             None => Dirty { min_y, max_y },
         });
     }
+}
+
+const MASK_UNITS: u32 = 16;
+const MASK_MAX_STEPS: f32 = 16.0;
+
+fn mask_side(wanted: f32) -> u32 {
+    let steps = (wanted / MASK_UNITS as f32)
+        .round()
+        .clamp(1.0, MASK_MAX_STEPS);
+    steps as u32 * MASK_UNITS
+}
+
+/// Area average of the alpha of a `from` x `from` RGBA picture into `to` x `to` coverage.
+fn resample_alpha(rgba: &[u8], from: u32, to: u32) -> Vec<u8> {
+    let (from, to) = (u64::from(from), u64::from(to));
+    let span = |at: u64| {
+        let (start, end) = (at * from, (at + 1) * from);
+        (start / to..end.div_ceil(to))
+            .map(move |source| (source, end.min((source + 1) * to) - start.max(source * to)))
+    };
+    let area = from * from;
+    let mut out = Vec::with_capacity((to * to) as usize);
+    for y in 0..to {
+        for x in 0..to {
+            let mut sum = 0;
+            for (row, high) in span(y) {
+                for (column, wide) in span(x) {
+                    let alpha = rgba[((row * from + column) * 4 + 3) as usize];
+                    sum += u64::from(alpha) * high * wide;
+                }
+            }
+            out.push(((sum + area / 2) / area) as u8);
+        }
+    }
+    out
 }
 
 /// The soft shapes `Ui::particle` draws: our own simple generated shapes, no art from anywhere else.
@@ -1242,11 +1404,15 @@ struct ScreenUniform {
     pad: [f32; 2],
 }
 
+struct Pipelines {
+    normal: wgpu::RenderPipeline,
+    normal_in_depth_pass: wgpu::RenderPipeline,
+    invert: wgpu::RenderPipeline,
+    invert_in_depth_pass: wgpu::RenderPipeline,
+}
+
 pub struct UiRenderer {
-    pipeline: wgpu::RenderPipeline,
-    pipeline_in_depth_pass: wgpu::RenderPipeline,
-    invert_pipeline: wgpu::RenderPipeline,
-    invert_pipeline_in_depth_pass: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     screen: wgpu::Buffer,
@@ -1489,74 +1655,78 @@ impl UiRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
-        let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
-                             blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("ui"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<UiVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
-                            3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
-                            6 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
+                let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
+                                     blend: wgpu::BlendState| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("ui"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<UiVertex>() as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
+                                    3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
+                                    6 => Float32x4
+                                ],
+                            })],
+                        },
+                        primitive: Default::default(),
+                        depth_stencil,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some("fs_main"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+                let invert = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::OneMinusDst,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                };
+                let depth_state = || wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                };
+                Pipelines {
+                    normal: make_pipeline(None, premultiplied),
+                    normal_in_depth_pass: make_pipeline(Some(depth_state()), premultiplied),
+                    invert: make_pipeline(None, invert),
+                    invert_in_depth_pass: make_pipeline(Some(depth_state()), invert),
+                }
             })
         };
-        let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let invert = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::OneMinusDst,
-                dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let depth_state = || wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        };
-        let pipeline = make_pipeline(None, premultiplied);
-        let pipeline_in_depth_pass = make_pipeline(Some(depth_state()), premultiplied);
-        let invert_pipeline = make_pipeline(None, invert);
-        let invert_pipeline_in_depth_pass = make_pipeline(Some(depth_state()), invert);
         let quad_indices =
             QuadIndices::new(device, "ui quad indices", INITIAL_UI_QUADS, QUAD_WINDING);
         Self {
-            pipeline,
-            pipeline_in_depth_pass,
-            invert_pipeline,
-            invert_pipeline_in_depth_pass,
+            pipelines,
             layout,
             bind_group,
             screen,
@@ -2038,11 +2208,11 @@ impl UiRenderer {
     ) {
         let (normal, invert) = if in_depth_pass {
             (
-                &self.pipeline_in_depth_pass,
-                &self.invert_pipeline_in_depth_pass,
+                &self.pipelines.normal_in_depth_pass,
+                &self.pipelines.invert_in_depth_pass,
             )
         } else {
-            (&self.pipeline, &self.invert_pipeline)
+            (&self.pipelines.normal, &self.pipelines.invert)
         };
         let start = self.invert.start.clamp(range.start, range.end);
         let end = self.invert.end.clamp(start, range.end);
@@ -2096,6 +2266,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_nudged_icon_samples_clear_of_texel_edges_in_every_column() {
+        for scale in [1.0, 2.0, 3.0, 4.0] {
+            let texels: Vec<Vec<u32>> = (0..9u16)
+                .map(|column| {
+                    let mut ui = Ui::new();
+                    ui.begin(1708, 960, scale);
+                    ui.set_icon_nudge(0.125);
+                    let x = 48.0 + 18.0 * f32::from(column);
+                    ui.icon(x, 100.0, 16.0, 16.0, column, [1.0; 4]);
+                    let (left, right) = (&ui.vertices[0], &ui.vertices[1]);
+                    let cell = (u32::from(column) % ICON_COLS * ICON_CELL) as f32;
+                    let width = right.pos[0] - left.pos[0];
+                    (0..width as u32)
+                        .map(|pixel| {
+                            let along = (pixel as f32 + 0.5) / width;
+                            let u = left.uv[0] + along * (right.uv[0] - left.uv[0]);
+                            let at = u * ICON_SHEET.0 as f32 - cell;
+                            assert!(
+                                (0.1..=0.9).contains(&at.fract()),
+                                "scale {scale} column {column} pixel {pixel}: {at}"
+                            );
+                            at as u32
+                        })
+                        .collect()
+                })
+                .collect();
+            assert!(texels.iter().all(|column| *column == texels[0]), "{scale}");
+        }
+    }
+
+    #[test]
+    fn mask_icons_take_whole_art_steps() {
+        for (wanted, side) in [
+            (3.0, 16),
+            (37.3, 32),
+            (74.7, 80),
+            (149.3, 144),
+            (900.0, 256),
+        ] {
+            assert_eq!(mask_side(wanted), side, "{wanted}");
+        }
+    }
+
+    #[test]
+    fn resampled_masks_keep_hard_edges_on_whole_steps() {
+        let mut rgba = vec![0; 4 * 4 * 4];
+        for row in 0..4 {
+            for column in 0..2 {
+                rgba[(row * 4 + column) * 4 + 3] = 255;
+            }
+        }
+        assert_eq!(resample_alpha(&rgba, 4, 2), [255, 0, 255, 0]);
+        let grown = resample_alpha(&rgba, 4, 8);
+        assert_eq!(&grown[..8], [255, 255, 255, 255, 0, 0, 0, 0]);
+        assert_eq!(resample_alpha(&rgba, 4, 1), [128]);
+    }
+
+    #[test]
     fn high_resolution_item_icons_are_uploaded() {
         let first = mako_assets::GUI_ICONS_EXTRA_TOP;
         let last = first + mako_assets::GUI_ICONS_EXTRA_HEIGHT - 1;
@@ -2121,23 +2349,29 @@ mod tests {
     }
 
     #[test]
-    fn glint_quads_carry_the_item_local_position_and_the_glint_shape() {
+    fn glint_quads_carry_their_place_in_the_atlas_and_the_glint_shape() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 2.0);
-        ui.glint_sprite(3.0, 4.0, 16.0, 16.0, [0.0, 0.0, 16.0, 16.0]);
+        let mask = [0.0, 0.0, 16.0, 16.0];
+        ui.glint_sprite(3.0, 4.0, 16.0, 16.0, [mask; 2], [32.0, 64.0, 16.0, 16.0]);
         assert_eq!(ui.index_count(), 6);
         assert!(ui.vertices.iter().all(|v| v.shape == [0.0, 6.0]));
-        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
+        assert_eq!(ui.vertices[0].local, [0.5, 1.0]);
+        assert_eq!(ui.vertices[2].local, [0.75, 1.25]);
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
+        let shader = include_str!("ui.wgsl");
+        assert!(shader.contains("rotate(v.local, -50.0) + vec2<f32>(t / 3.0, 0.0)"));
+        assert!(shader.contains("rotate(v.local, 10.0) + vec2<f32>(-t / 4.873, 0.0)"));
     }
 
     #[test]
     fn an_icon_glint_is_one_quad_masked_by_the_icon_and_scaled_by_the_strength() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 2.0);
-        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5, 0.75);
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
         assert_eq!(ui.vertices.len(), 4);
-        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
+        let clock = crate::v774::GlintClock::new(0.0, 0.5);
+        assert_eq!(ui.vertices[2].local, clock.item_uv([16.0, 16.0]));
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
         assert!(
             ui.vertices
@@ -2145,9 +2379,11 @@ mod tests {
                 .all(|v| v.color == [0.75, 0.75, 0.75, 1.0])
         );
         ui.begin(100, 100, 2.0);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, 0.0);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5, f32::NAN);
-        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX, 0.75);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX);
+        ui.set_item_glint(clock, 0.0);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
+        ui.set_item_glint(clock, f32::NAN);
+        ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
         assert!(ui.vertices.is_empty());
     }
 
@@ -2155,11 +2391,11 @@ mod tests {
     fn glint_tint_colours_glint_quads_and_rejects_bad_values() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 1.0);
-        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [[0.0; 4]; 2], [0.0; 4]);
         assert!(ui.vertices.iter().all(|v| v.color == [0.5, 0.25, 0.8, 1.0]));
         ui.begin(100, 100, 1.0);
         ui.set_glint_tint([0.1, 0.9, 0.3]);
-        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [[0.0; 4]; 2], [0.0; 4]);
         assert!(ui.vertices.iter().all(|v| v.color == [0.1, 0.9, 0.3, 1.0]));
         ui.set_glint_tint([f32::INFINITY, 0.0, 0.0]);
         assert_eq!(ui.glint_tint, [0.5, 0.25, 0.8, 1.0]);
@@ -2169,9 +2405,9 @@ mod tests {
     fn scaling_moves_vertices_around_the_centre_only_after_the_mark() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 1.0);
-        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [[0.0; 4]; 2], [0.0; 4]);
         let mark = ui.vertex_count();
-        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [[0.0; 4]; 2], [0.0; 4]);
         ui.scale_since(mark, (5.0, 5.0), (0.5, 2.0));
         assert_eq!(ui.vertices[2].pos, [10.0, 10.0]);
         assert_eq!(ui.vertices[4].pos, [2.5, -5.0]);

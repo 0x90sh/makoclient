@@ -30,6 +30,24 @@ const MOVING_SQ: f64 = 0.0025;
 /// The pose entity data index and the swimming pose id.
 const POSE_INDEX: u8 = 6;
 const POSE_SWIMMING: i32 = 3;
+const POSE_FALL_FLYING: i32 = 1;
+/// The shared flags entry and its gliding bit.
+const FLAGS_INDEX: u8 = 0;
+const FLAG_GLIDING: u8 = 0x80;
+/// The living flags entry: bit 1 says the entity uses its item.
+const LIVING_FLAGS: u8 = 8;
+/// The part of the way the elytra wings move toward their spread in a tick.
+const WING_EASE: f32 = 0.3;
+
+/// The spread of a glider's wings for the step of one tick: full in level and rising flight,
+/// folding as it dives (`1.21.11-model-pose/own_glide.json`).
+fn wing_spread(step: [f64; 3]) -> f32 {
+    let length = step.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if length <= 1e-6 || step[1] >= 0.0 {
+        return 1.0;
+    }
+    (1.0 - (-step[1] / length).powf(1.5)) as f32
+}
 /// How far the swim lean moves each tick (toward 1 while swimming, toward 0 otherwise).
 pub const SWIM_LEAN_STEP: f32 = 0.09;
 
@@ -104,6 +122,16 @@ pub struct EntityPose {
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
+    /// Ticks since the shared flags began to say the entity glides, plus the partial tick;
+    /// `None` when they do not.
+    pub gliding: Option<f32>,
+    /// Ticks since the living flags began to say the entity uses its item, plus the partial
+    /// tick; `None` when they do not.
+    pub using: Option<f32>,
+    /// The step of the last tick, blocks.
+    pub velocity: [f32; 3],
+    /// How far the elytra wings are spread, 0 (folded) to 1.
+    pub wing_spread: f32,
     /// How far the entity is ahead of the point its cape hangs toward, in blocks.
     pub cape_lag: [f32; 3],
 }
@@ -855,6 +883,10 @@ pub struct Motion {
     age: u32,
     swim: f32,
     prev_swim: f32,
+    gliding: Option<u32>,
+    using: Option<u32>,
+    wing_spread: f32,
+    prev_wing_spread: f32,
     /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
     cape_chase: [f64; 3],
     prev_cape_lag: [f64; 3],
@@ -924,6 +956,10 @@ impl Motion {
             age: 0,
             swim: 0.0,
             prev_swim: 0.0,
+            gliding: None,
+            using: None,
+            wing_spread: 0.0,
+            prev_wing_spread: 0.0,
             cape_chase: entity.position,
             prev_cape_lag: [0.0; 3],
             cape_lag: [0.0; 3],
@@ -1089,11 +1125,23 @@ impl Motion {
         self.prev_limb_amount = self.limb_amount;
         self.prev_swing = self.swing;
         self.prev_swim = self.swim;
-        // The lean follows the pose in entity data (index 6) only, never the flags byte.
-        let swimming = matches!(
-            entity.metadata.get(&POSE_INDEX),
-            Some(EntityDataValue::Pose(POSE_SWIMMING))
+        let flying = matches!(
+            entity.metadata.get(&FLAGS_INDEX),
+            Some(EntityDataValue::Byte(flags)) if *flags as u8 & FLAG_GLIDING != 0
         );
+        self.gliding = flying.then(|| self.gliding.map_or(0, |ticks| ticks.saturating_add(1)));
+        let using = matches!(
+            entity.metadata.get(&LIVING_FLAGS),
+            Some(EntityDataValue::Byte(flags)) if flags & 1 != 0
+        );
+        self.using = using.then(|| self.using.map_or(0, |ticks| ticks.saturating_add(1)));
+        // The swim stroke follows the pose: swimming, or the gliding pose without the gliding
+        // flag (a mannequin posed by a command).
+        let swimming = match entity.metadata.get(&POSE_INDEX) {
+            Some(EntityDataValue::Pose(POSE_SWIMMING)) => true,
+            Some(EntityDataValue::Pose(POSE_FALL_FLYING)) => !flying,
+            _ => false,
+        };
         self.swim = if swimming {
             (self.swim + SWIM_LEAN_STEP).min(1.0)
         } else {
@@ -1167,6 +1215,14 @@ impl Motion {
         self.prev_pitch = nearest_turn(self.prev_pitch, self.pitch);
         self.prev_head_yaw = nearest_turn(self.prev_head_yaw, self.head_yaw);
         self.prev_body_yaw = nearest_turn(self.prev_body_yaw, self.body_yaw);
+
+        self.prev_wing_spread = self.wing_spread;
+        let spread = if self.gliding.is_some() {
+            wing_spread(std::array::from_fn(|i| self.pos[i] - self.prev_pos[i]))
+        } else {
+            0.0
+        };
+        self.wing_spread += (spread - self.wing_spread) * WING_EASE;
 
         let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
         self.limb_amount += (speed - self.limb_amount) * 0.4;
@@ -1323,6 +1379,10 @@ impl Motion {
             swing_off_hand: self.swing_off_hand,
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
+            gliding: self.gliding.map(|ticks| ticks as f32 + t),
+            using: self.using.map(|ticks| ticks as f32 + t),
+            velocity: std::array::from_fn(|i| (self.pos[i] - self.prev_pos[i]) as f32),
+            wing_spread: self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
             cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
@@ -1625,6 +1685,27 @@ mod tests {
     }
 
     #[test]
+    fn the_gliding_pose_swims_only_without_the_gliding_flag() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+        let data = &mut store.get_mut(7).unwrap().metadata;
+        data.insert(POSE_INDEX, EntityDataValue::Pose(POSE_FALL_FLYING));
+        let mut motions = Motions::default();
+        motions.track(&store);
+        advance_ticks(&mut motions, &store, 20);
+        let pose = motions.get(7).unwrap().sample(1.0);
+        assert_eq!((pose.gliding, pose.swim), (None, 1.0));
+        store
+            .get_mut(7)
+            .unwrap()
+            .metadata
+            .insert(FLAGS_INDEX, EntityDataValue::Byte(FLAG_GLIDING as i8));
+        advance_ticks(&mut motions, &store, 20);
+        let pose = motions.get(7).unwrap().sample(1.0);
+        assert_eq!((pose.gliding, pose.swim), (Some(20.0), 0.0));
+    }
+
+    #[test]
     fn a_teleported_player_keeps_its_body_behind_the_head_instead_of_walking() {
         // The real client (`27_flip_yaws` trace, a player teleported 6.5 blocks while turning to
         // 180 degrees): the body ends 50 degrees behind the head and is never turned toward the
@@ -1719,6 +1800,48 @@ mod tests {
         motions.advance(10.0, &store);
         assert!(motions.partial() < 1.0);
         assert_eq!(motions.sample(7).unwrap().age, 10.0 + motions.partial());
+    }
+
+    /// A real client's first nineteen ticks of a level glide out of a fall
+    /// (`1.21.11-model-pose/own_glide.json`, run 50957107551): the step of the tick before
+    /// (down, forward), the partial tick of the frame and the drawn wing's `z` rotation. A fit
+    /// over 186 ticks leaves 0.00004 radians at ease 0.3 and power 1.5; power 1.49 or 1.51
+    /// leaves thirty times as much.
+    #[test]
+    fn the_wings_follow_the_real_client_tick_by_tick() {
+        const TICKS: [(f64, f64, f32, f32); 19] = [
+            (-1.1951, 0.0, 0.14, -0.2614),
+            (-1.1198, 0.1131, 0.48, -0.263),
+            (-1.0053, 0.2135, 0.28, -0.2679),
+            (-0.9043, 0.3028, 0.58, -0.2914),
+            (-0.8152, 0.3821, 0.38, -0.3182),
+            (-0.7367, 0.4527, 0.08, -0.3491),
+            (-0.6674, 0.5156, 0.5, -0.4404),
+            (-0.6063, 0.5717, 0.14, -0.489),
+            (-0.5524, 0.6217, 0.38, -0.5959),
+            (-0.5048, 0.6665, 0.8, -0.725),
+            (-0.4629, 0.7066, 0.5, -0.7877),
+            (-0.4259, 0.7426, 0.14, -0.844),
+            (-0.3933, 0.7749, 0.26, -0.936),
+            (-0.3645, 0.804, 0.18, -1.0053),
+            (-0.3392, 0.8302, 0.44, -1.089),
+            (-0.3168, 0.8539, 0.1, -1.1287),
+            (-0.297, 0.8754, 0.18, -1.1854),
+            (-0.2796, 0.8948, 0.2, -1.2317),
+            (-0.2643, 0.9126, 0.02, -1.2645),
+        ];
+        let rest = std::f32::consts::PI / 12.0;
+        let drawn = |spread: f32| -(rest + spread * (std::f32::consts::FRAC_PI_2 - rest));
+        let mut spread = 0.0;
+        for (tick, (down, forward, partial, real)) in TICKS.into_iter().enumerate() {
+            let next = spread + (wing_spread([0.0, down, forward]) - spread) * WING_EASE;
+            let ours = drawn(spread + (next - spread) * partial);
+            spread = next;
+            assert!(
+                (ours - real).abs() < 1.0e-3,
+                "tick {tick}: {ours} against {real}"
+            );
+        }
     }
 
     #[test]

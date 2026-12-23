@@ -7,11 +7,13 @@ use glam::{IVec3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::player_model::entity_shade;
 use crate::queue_gate::GatedQueue;
 
+use super::end_crystal::BeamVertex;
 use super::mob_models::MobQuad;
 
 /// Sheet width in texels.
@@ -30,6 +32,8 @@ pub struct EntityVertex {
     pub pos: [f32; 3],
     pub uv: [f32; 2],
     pub color: [f32; 4],
+    /// The light on a hurt entity, which its hit colour is dimmed by, and 255; else all 0.
+    pub hurt: [u8; 4],
 }
 
 fn cell_origin(slot: u16) -> [u32; 2] {
@@ -46,12 +50,17 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
+fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
-    // A hurt entity is marked by a negative alpha; the shader mixes its texture with the hit
-    // colour before the shading, as the real client's overlay does.
-    let alpha = if hurt { -alpha } else { alpha };
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
+}
+
+/// The mark of a hurt entity in light of this brightness and colour. The hit colour is dimmed by
+/// the light but not by the shade of the face: 0.3 of it adds 75.6 to the red channel by day and
+/// 21.1 on a moonlit night (`1.21.11-shots-flash4`, Oracle run 51203204574).
+fn hurt_mark(brightness: f32, light: [f32; 3]) -> [u8; 4] {
+    let [r, g, b] = light.map(|c| ((c * brightness).clamp(0.0, 1.0) * 255.0).round() as u8);
+    [r, g, b, 255]
 }
 
 /// The vertex alpha of a solid layer: its texture's alpha is ignored.
@@ -61,21 +70,73 @@ pub const SOLID_ALPHA: f32 = 2.0;
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
 pub const HURT_MIX: f32 = 0.3;
 
-/// Glint tiles per block of model space, the same as the 1.8.9 pass (`entities.rs`).
-const GLINT_SCALE: f32 = 1.0;
-/// Seconds per tile of the two glint layers; the second runs the other way.
-const GLINT_LAYER_PERIODS: [f32; 2] = [3.0, -4.873];
-/// Angles of the two glint layers in degrees.
-const GLINT_LAYER_ANGLES: [f32; 2] = [30.0, -60.0];
-/// Side of the glint texture, which fills a sheet cell's corner.
+/// Side of a glint texture. The glint's sheet cell holds the item one at its left and the armour
+/// one at its right.
 pub const GLINT_TEX_SIZE: u32 = 64;
 
-/// The scroll of the two glint layers in tiles at `seconds`: first layer in `x, y`, second in
-/// `z, w`, wrapped to one tile.
-pub fn glint_scroll(seconds: f32) -> [f32; 4] {
-    let t = if seconds.is_finite() { seconds } else { 0.0 };
-    let [a, b] = GLINT_LAYER_PERIODS.map(|period| (t / period).rem_euclid(1.0));
-    [a, 0.0, b, 0.0]
+/// The real client's enchantment glint (`1.21.11-model-pose`, its texture matrix): the covered
+/// texture's coordinates, scaled by a factor for items, armour and entities, turned by 10 degrees
+/// and moved by the clock.
+const GLINT_ANGLE: f32 = 10.0;
+/// Milliseconds per tile along u and v of a clock that runs 8 times the Glint Speed option:
+/// the matrices recorded at speeds 0, 0.25, 0.5 and 1 (`1.21.11-model-pose`, `1.21.11-rederive`)
+/// are this clock at the recorded millisecond.
+const GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
+/// Tiles of the glint per texture of an armour layer and of an entity.
+const ARMOUR_GLINT_SCALE: f32 = 0.16;
+const ENTITY_GLINT_SCALE: f32 = 0.5;
+/// Tiles of the glint per texture of the item atlas, and that atlas's size in the unchanged game.
+const ITEM_GLINT_SCALE: f32 = 8.0;
+const ITEM_ATLAS: [f32; 2] = [1024.0, 512.0];
+
+/// How far the glint has moved: along -u and +v, in tiles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlintClock {
+    shift: [f32; 2],
+}
+
+impl GlintClock {
+    /// The clock at `seconds` of game time, at the Glint Speed option (0 to 1).
+    pub fn new(seconds: f64, speed: f32) -> Self {
+        let millis = seconds * 1000.0 * f64::from(speed) * 8.0;
+        let millis = if millis.is_finite() { millis } else { 0.0 };
+        Self {
+            shift: GLINT_PERIODS.map(|period| (millis.rem_euclid(period) / period) as f32),
+        }
+    }
+
+    /// Where the glint is sampled, in tiles, for texture coordinates already scaled to tiles.
+    pub fn uv(self, [u, v]: [f32; 2]) -> [f32; 2] {
+        let (sin, cos) = GLINT_ANGLE.to_radians().sin_cos();
+        [
+            cos * u - sin * v - self.shift[0],
+            sin * u + cos * v + self.shift[1],
+        ]
+    }
+
+    /// [`Self::uv`] for a texel of an item's texture, which lies in the item atlas.
+    pub fn item_uv(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        self.uv([
+            x * ITEM_GLINT_SCALE / ITEM_ATLAS[0],
+            y * ITEM_GLINT_SCALE / ITEM_ATLAS[1],
+        ])
+    }
+}
+
+/// The Glint Speed and Glint Strength a mesh's glint is drawn with.
+#[derive(Debug, Clone, Copy)]
+struct Glint {
+    clock: GlintClock,
+    strength: f32,
+}
+
+impl Default for Glint {
+    fn default() -> Self {
+        Self {
+            clock: GlintClock::new(0.0, 0.5),
+            strength: 0.75,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -86,6 +147,9 @@ pub struct EntityMeshV774 {
     translucent_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
+    mask_vertices: Vec<EntityVertex>,
+    mask_indices: Vec<u32>,
+    glint: Glint,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
 }
@@ -114,60 +178,110 @@ impl EntityMeshV774 {
         self.translucent_indices.clear();
         self.glint_vertices.clear();
         self.glint_indices.clear();
+        self.mask_vertices.clear();
+        self.mask_indices.clear();
     }
 
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
             && self.translucent_indices.is_empty()
             && self.glint_indices.is_empty()
+            && self.mask_indices.is_empty()
     }
 
-    /// Lays the enchantment glint over `quads` (already pushed): two layers of the glint texture
-    /// in sheet cell `slot` at 30 and -60 degrees, scrolled by `scroll` ([`glint_scroll`]), added
-    /// onto what is behind them. `local` turns a corner into model space, so the glint stays on
-    /// the model as it turns.
-    pub fn push_glint(
+    /// The moment and the options the next glint is drawn with; [`Self::clear`] keeps them.
+    pub fn set_glint(&mut self, clock: GlintClock, strength: f32) {
+        self.glint = Glint {
+            clock,
+            strength: if strength.is_finite() {
+                strength.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        };
+    }
+
+    /// Lays the item glint over `quads` (already pushed) of an item texture `tex_size` texels
+    /// wide and high, with the glint textures in sheet cell `slot`.
+    pub fn push_item_glint(&mut self, quads: &[MobQuad], tex_size: [u32; 2], slot: u16) {
+        let clock = self.glint.clock;
+        self.push_glint(quads, slot, 0, |uv| {
+            clock.item_uv([0, 1].map(|i| uv[i] * tex_size[i] as f32))
+        });
+    }
+
+    /// Lays the armour glint over armour `quads`.
+    pub fn push_armour_glint(&mut self, quads: &[MobQuad], slot: u16) {
+        let clock = self.glint.clock;
+        self.push_glint(quads, slot, GLINT_TEX_SIZE, |uv| {
+            clock.uv(uv.map(|c| c * ARMOUR_GLINT_SCALE))
+        });
+    }
+
+    /// Lays the entity glint (a thrown trident's) over `quads`.
+    pub fn push_entity_glint(&mut self, quads: &[MobQuad], slot: u16) {
+        let clock = self.glint.clock;
+        self.push_glint(quads, slot, 0, |uv| {
+            clock.uv(uv.map(|c| c * ENTITY_GLINT_SCALE))
+        });
+    }
+
+    /// One glint layer added onto `quads`, with the glint texture `left` texels into the cell.
+    fn push_glint(
         &mut self,
         quads: &[MobQuad],
-        local: impl Fn(Vec3) -> Vec3,
         slot: u16,
-        scroll: [f32; 4],
+        left: u32,
+        uv: impl Fn([f32; 2]) -> [f32; 2],
     ) {
+        if self.glint.strength <= 0.0 {
+            return;
+        }
         let [ox, oy] = cell_origin(slot);
         let origin = [
-            ox as f32 / SHEET_SIZE as f32,
+            (ox + left) as f32 / SHEET_SIZE as f32,
             oy as f32 / SHEET_HEIGHT as f32,
         ];
-        for layer in 0..2 {
-            let (sin, cos) = GLINT_LAYER_ANGLES[layer].to_radians().sin_cos();
-            let shift = [scroll[layer * 2], scroll[layer * 2 + 1]];
-            for quad in quads {
-                if quad.overlay || !quad.corners.iter().all(|c| c.is_finite()) {
-                    continue;
-                }
-                let base = self.glint_vertices.len() as u32;
-                for corner in quad.corners {
-                    let l = local(corner);
-                    // The same mapping as the 1.8.9 glint: a front face maps like the
-                    // inventory icon, z shears in so side faces never collapse to a line.
-                    let u = (l.x + l.z) * GLINT_SCALE;
-                    let v = (l.z * 0.5 - l.y) * GLINT_SCALE;
-                    self.glint_vertices.push(EntityVertex {
-                        pos: corner.to_array(),
-                        uv: [cos * u - sin * v + shift[0], sin * u + cos * v + shift[1]],
-                        color: [origin[0], origin[1], 0.0, 1.0],
-                    });
-                }
-                self.glint_indices.extend_from_slice(&[
-                    base,
-                    base + 3,
-                    base + 2,
-                    base,
-                    base + 2,
-                    base + 1,
-                ]);
+        for quad in quads {
+            if quad.overlay || !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
             }
+            let base = self.glint_vertices.len() as u32;
+            for (corner, texel) in quad.corners.iter().zip(quad.uvs) {
+                self.glint_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: uv(texel),
+                    color: [origin[0], origin[1], self.glint.strength, 1.0],
+                    hurt: [0; 4],
+                });
+            }
+            self.glint_indices.extend_from_slice(&[
+                base,
+                base + 3,
+                base + 2,
+                base,
+                base + 2,
+                base + 1,
+            ]);
         }
+    }
+
+    /// A face that is never seen but keeps the translucent world behind it from being drawn:
+    /// the water inside a boat's hull.
+    pub fn push_water_mask(&mut self, corners: [Vec3; 4]) {
+        if !corners.iter().all(|c| c.is_finite()) {
+            return;
+        }
+        let base = self.mask_vertices.len() as u32;
+        self.mask_vertices
+            .extend(corners.map(|corner| EntityVertex {
+                pos: corner.to_array(),
+                uv: [0.0; 2],
+                color: [0.0; 4],
+                hurt: [0; 4],
+            }));
+        self.mask_indices
+            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
     pub fn quad_count(&self) -> usize {
@@ -215,15 +329,18 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
-        let tint = match self.light_tint {
-            Some(light) => [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]],
-            None => tint,
+        let light = self.light_tint.unwrap_or([1.0; 3]);
+        let tint = [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]];
+        let hurt = if hurt {
+            hurt_mark(brightness, light)
+        } else {
+            [0; 4]
         };
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, hurt, tint, alpha);
+            let color = vertex_color(quad.normal, brightness, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -238,9 +355,57 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color,
+                    hurt,
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    /// Quads drawn in one colour without face shading (a beacon beam, a portal's surface); an
+    /// alpha under one is blended over what is behind them, back faces left out.
+    pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
+        let (vertices, indices) = if color[3] < 1.0 {
+            (
+                &mut self.translucent_vertices,
+                &mut self.translucent_indices,
+            )
+        } else {
+            (&mut self.vertices, &mut self.indices)
+        };
+        for quad in quads {
+            if !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color,
+                    hurt: [0; 4],
+                });
+            }
+            indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    /// An end crystal's beam: unshaded triangles, each corner with its own brightness.
+    pub fn push_beam(&mut self, triangles: &[[BeamVertex; 3]], slot: u16, tex_size: [u32; 2]) {
+        for triangle in triangles {
+            if !triangle.iter().all(|v| v.pos.is_finite()) {
+                continue;
+            }
+            let base = self.vertices.len() as u32;
+            for v in triangle {
+                self.vertices.push(EntityVertex {
+                    pos: v.pos.to_array(),
+                    uv: sheet_uv(slot, tex_size, v.uv),
+                    color: [v.shade, v.shade, v.shade, 1.0],
+                    hurt: [0; 4],
+                });
+            }
+            self.indices.extend_from_slice(&[base, base + 1, base + 2]);
         }
     }
 
@@ -259,6 +424,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color: [1.0; 4],
+                    hurt: [0; 4],
                 });
             }
             self.indices
@@ -282,6 +448,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color: [1.0, 1.0, 1.0, alpha.min(1.0)],
+                    hurt: [0; 4],
                 });
             }
             self.translucent_indices.extend_from_slice(&[
@@ -292,6 +459,16 @@ impl EntityMeshV774 {
                 base + 2,
                 base + 1,
             ]);
+        }
+    }
+
+    /// A ground shadow: black, and drawn however faint it is (the other draws drop pixels
+    /// under a tenth).
+    pub fn push_shadow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let first = self.translucent_vertices.len();
+        self.push_glow(quads, slot, tex_size, alpha);
+        for vertex in &mut self.translucent_vertices[first..] {
+            vertex.color[..3].fill(0.0);
         }
     }
 
@@ -344,10 +521,17 @@ impl Batch {
     }
 }
 
+struct Pipelines {
+    opaque: wgpu::RenderPipeline,
+    translucent: wgpu::RenderPipeline,
+    hand: wgpu::RenderPipeline,
+    glint: wgpu::RenderPipeline,
+    mask: wgpu::RenderPipeline,
+}
+
 pub struct EntitiesV774 {
-    pipeline: wgpu::RenderPipeline,
-    translucent_pipeline: wgpu::RenderPipeline,
-    hand_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
+    mask: Batch,
     sheet: wgpu::Texture,
     bind_group: wgpu::BindGroup,
     hand_bind_group: wgpu::BindGroup,
@@ -356,7 +540,7 @@ pub struct EntitiesV774 {
     world: Batch,
     translucent: Batch,
     glint: Batch,
-    glint_pipeline: wgpu::RenderPipeline,
+    hand_glint: Batch,
     hand: Batch,
     gui: Batch,
 }
@@ -472,77 +656,91 @@ impl EntitiesV774 {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let pipeline = |cull_mode: Option<wgpu::Face>,
-                        depth_write: bool,
-                        fragment: &'static str,
-                        blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("v774 entities"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(depth_write),
-                    // The glint lies only where its model left depth, not on clear texels.
-                    depth_compare: Some(if fragment == "fs_glint" {
-                        wgpu::CompareFunction::Equal
-                    } else {
-                        wgpu::CompareFunction::LessEqual
-                    }),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
+                let pipeline = |cull_mode: Option<wgpu::Face>,
+                                depth_write: bool,
+                                fragment: &'static str,
+                                blend: wgpu::BlendState,
+                                write_mask: wgpu::ColorWrites| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("v774 entities"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
+                                ],
+                            })],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(depth_write),
+                            // The glint lies only where its model left depth, not on clear texels.
+                            depth_compare: Some(if fragment == "fs_glint" {
+                                wgpu::CompareFunction::Equal
+                            } else {
+                                wgpu::CompareFunction::LessEqual
+                            }),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let alpha = wgpu::BlendState::ALPHA_BLENDING;
+                let all = wgpu::ColorWrites::ALL;
+                let add = wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                };
+                Pipelines {
+                    opaque: pipeline(None, true, "fs_main", alpha, all),
+                    translucent: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha, all),
+                    hand: pipeline(None, true, "fs_main", alpha, all),
+                    glint: pipeline(
+                        None,
+                        false,
+                        "fs_glint",
+                        wgpu::BlendState {
+                            color: add,
+                            alpha: add,
+                        },
+                        all,
+                    ),
+                    mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
+                }
             })
         };
-        let alpha = wgpu::BlendState::ALPHA_BLENDING;
-        let add = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        };
         Self {
-            pipeline: pipeline(None, true, "fs_main", alpha),
-            translucent_pipeline: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha),
-            hand_pipeline: pipeline(None, true, "fs_main", alpha),
-            glint_pipeline: pipeline(
-                None,
-                false,
-                "fs_glint",
-                wgpu::BlendState {
-                    color: add,
-                    alpha: add,
-                },
-            ),
+            pipelines,
+            mask: Batch::EMPTY,
             glint: Batch::EMPTY,
+            hand_glint: Batch::EMPTY,
             sheet,
             bind_group,
             hand_bind_group,
@@ -613,6 +811,7 @@ impl EntitiesV774 {
         self.world = Batch::EMPTY;
         self.translucent = Batch::EMPTY;
         self.glint = Batch::EMPTY;
+        self.mask = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
@@ -626,6 +825,8 @@ impl EntitiesV774 {
             .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
         self.glint
             .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
+        self.mask
+            .prepare(arena, &mesh.mask_vertices, &mesh.mask_indices);
     }
 
     /// Prepares the first-person hand. Its vertices are in view space, so
@@ -638,11 +839,14 @@ impl EntitiesV774 {
         mesh: &EntityMeshV774,
     ) {
         self.hand = Batch::EMPTY;
+        self.hand_glint = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
         uniforms.set_view(Slot::HandV774, projection, Vec3::ZERO);
         self.hand.prepare(arena, &mesh.vertices, &mesh.indices);
+        self.hand_glint
+            .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
     }
 
     /// Prepares a model drawn in the GUI (the inventory's player). Its vertices are in GUI
@@ -672,7 +876,7 @@ impl EntitiesV774 {
         if self.gui.index_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.gui_bind_group, &[]);
         self.gui.draw(pass);
     }
@@ -690,32 +894,65 @@ impl EntitiesV774 {
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
         if self.world.index_count > 0 {
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
         }
         if self.translucent.index_count > 0 {
-            pass.set_pipeline(&self.translucent_pipeline);
+            pass.set_pipeline(&self.pipelines.translucent);
             self.translucent.draw(pass);
         }
         if self.glint.index_count > 0 {
-            pass.set_pipeline(&self.glint_pipeline);
+            pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
         }
+    }
+
+    /// Lays the hull masks into the depth buffer. After everything opaque and before the
+    /// translucent world, so only that is held back.
+    pub fn draw_water_masks(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.mask.index_count == 0 {
+            return;
+        }
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_pipeline(&self.pipelines.mask);
+        self.mask.draw(pass);
     }
 
     pub fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.hand.index_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.hand_bind_group, &[]);
         self.hand.draw(pass);
+        if self.hand_glint.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.glint);
+            self.hand_glint.draw(pass);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The clock, the speed option and the translation of the real client's glint matrix.
+    #[test]
+    fn the_glint_clock_matches_the_recorded_matrices() {
+        let real: [(f64, f32, f32, f32); 6] = [
+            (25410.0, 0.0, 0.0, 0.0),
+            (27212.0, 0.0, 0.0, 0.0),
+            (29504.0, 0.25, -0.536436, 0.966933),
+            (31311.0, 0.25, -0.569291, 0.0874),
+            (33502.0, 1.0, -0.436509, 0.933867),
+            (35351.0, 1.0, -0.570982, 0.426933),
+        ];
+        for (millis, speed, u, v) in real {
+            let [x, y] = GlintClock::new(millis / 1000.0, speed).uv([0.0, 0.0]);
+            assert!((x - u).abs() < 1e-5, "u at {millis} and {speed}: {x} {u}");
+            assert!((y - v).abs() < 1e-5, "v at {millis} and {speed}: {y} {v}");
+        }
+    }
 
     fn quad(z: f32) -> MobQuad {
         MobQuad {
@@ -734,29 +971,62 @@ mod tests {
     }
 
     #[test]
-    fn glint_lays_two_layers_on_the_quads_and_skips_bad_corners() {
-        let mut mesh = EntityMeshV774::default();
-        let mut bad = quad(0.0);
-        bad.corners[2] = Vec3::NAN;
-        mesh.push_glint(&[quad(0.0), bad], |c| c, 7, glint_scroll(1.5));
-        // One good quad, two layers: eight vertices and twelve indices.
-        assert_eq!(mesh.glint_vertices.len(), 8);
-        assert_eq!(mesh.glint_indices.len(), 12);
-        assert!(!mesh.is_empty());
-        let [ox, oy] = cell_origin(7);
-        let v = mesh.glint_vertices[0];
-        assert_eq!(v.color[..2], [ox as f32 / 2048.0, oy as f32 / 3072.0]);
-        mesh.clear();
-        assert!(mesh.is_empty());
+    fn the_glint_uses_the_real_clients_texture_matrices() {
+        // Recorded at 20445 ms and speed 0.5: turned by 10 degrees, moved by (-0.743455,
+        // 0.726), and scaled by 0.5 for an entity, 0.16 for armour and 8 for an item.
+        let clock = GlintClock::new(20.445, 0.5);
+        for (scale, column) in [
+            (0.5, [0.492404, 0.086824]),
+            (0.16, [0.157569, 0.027784]),
+            (8.0, [7.878462, 1.389185]),
+        ] {
+            for uv in [[0.0f32, 0.0], [1.0, 0.0], [0.25, 0.75]] {
+                let [u, v] = clock.uv(uv.map(|c| c * scale));
+                let real = [
+                    column[0] * uv[0] - column[1] * uv[1] - 0.743455,
+                    column[1] * uv[0] + column[0] * uv[1] + 0.726,
+                ];
+                assert!((u - real[0]).abs() < 2e-5, "{u} {real:?}");
+                assert!((v - real[1]).abs() < 2e-5, "{v} {real:?}");
+            }
+        }
+        assert_eq!(GlintClock::new(5.0, 0.0).uv([0.0; 2]), [0.0; 2]);
+        assert_eq!(GlintClock::new(f64::NAN, 0.5).uv([0.0; 2]), [0.0; 2]);
     }
 
     #[test]
-    fn glint_scroll_wraps_and_survives_a_bad_clock() {
-        for seconds in [0.0, 1.5, 1e6, f32::NAN, f32::INFINITY, -3.0] {
-            let s = glint_scroll(seconds);
-            assert!(s.iter().all(|v| (0.0..1.0).contains(v)), "{seconds}: {s:?}");
-        }
-        assert_eq!(glint_scroll(0.0), [0.0; 4]);
+    fn a_glint_is_one_layer_and_none_at_strength_zero() {
+        let mut mesh = EntityMeshV774::default();
+        let mut bad = quad(0.0);
+        bad.corners[0].x = f32::NAN;
+        mesh.push_item_glint(&[quad(0.0), bad], [16, 16], 7);
+        assert_eq!(mesh.glint_vertices.len(), 4);
+        assert_eq!(mesh.glint_indices.len(), 6);
+        mesh.clear();
+        mesh.set_glint(GlintClock::new(1.0, 0.5), 0.0);
+        mesh.push_item_glint(&[quad(0.0)], [16, 16], 7);
+        assert!(mesh.is_empty());
+    }
+
+    /// Quad coordinates run 0 to 1 over their texture: a 16 texel item covers 16 atlas texels of
+    /// glint, and an armour layer 0.16 of a tile.
+    #[test]
+    fn glint_coordinates_cover_the_recorded_part_of_the_texture() {
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_glint(GlintClock::new(0.0, 0.5), 0.75);
+        let span = |mesh: &EntityMeshV774| {
+            let uv: Vec<[f32; 2]> = mesh.glint_vertices.iter().map(|v| v.uv).collect();
+            uv.iter()
+                .map(|a| (a[0] - uv[0][0]).hypot(a[1] - uv[0][1]))
+                .fold(0.0, f32::max)
+        };
+        let mut whole = quad(0.0);
+        whole.uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        mesh.push_item_glint(std::slice::from_ref(&whole), [16, 16], 7);
+        assert!((span(&mesh) - 0.125f32.hypot(0.25)).abs() < 1e-6);
+        mesh.clear();
+        mesh.push_armour_glint(&[whole], 7);
+        assert!((span(&mesh) - 0.16f32.hypot(0.16)).abs() < 1e-6);
     }
 
     fn noop_device() -> (wgpu::Device, wgpu::Queue) {
@@ -824,19 +1094,25 @@ mod tests {
     }
 
     #[test]
-    fn hurt_is_marked_by_a_negative_alpha() {
-        let normal = Vec3::Y;
-        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 0.5);
-        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 0.5);
-        assert_eq!(plain[3], 0.5);
-        assert_eq!(hurt[3], -0.5);
-        assert_eq!(hurt[..3], plain[..3]);
+    fn the_hit_colour_is_dimmed_by_the_light_but_not_by_the_face() {
+        let model = &crate::v774::mob_models::MOB_MODELS[0];
+        let quads = model.quads(&crate::v774::mob_models::MobPose::default());
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_light_tint(Some([0.5, 0.75, 1.0]));
+        mesh.push(&quads, false, 3, model.tex_size, 0.4, true);
+        assert!(mesh.vertices().iter().all(|v| v.hurt == [51, 77, 102, 255]));
+        let mut shades: Vec<_> = mesh.vertices().iter().map(|v| v.color[0]).collect();
+        shades.dedup();
+        assert!(shades.len() > 1);
+        mesh.clear();
+        mesh.push(&quads, false, 3, model.tex_size, 0.4, false);
+        assert!(mesh.vertices().iter().all(|v| v.hurt == [0; 4]));
     }
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3], 1.0);
-        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0], 1.0);
+        let plain = vertex_color(Vec3::Y, 1.0, [1.0; 3], 1.0);
+        let dyed = vertex_color(Vec3::Y, 1.0, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 
