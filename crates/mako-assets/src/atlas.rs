@@ -4,6 +4,9 @@ use crate::{BlockAtlas, Error, Image, Result, UvRect};
 
 pub const MAX_ATLAS_SIZE: u32 = 8192;
 
+/// The smallest size a pack's textures are cut down to so that the atlas fits.
+const SMALLEST_CUT: u32 = 16;
+
 pub fn pack_atlas(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
     pack_with_limit(tiles, MAX_ATLAS_SIZE)
 }
@@ -59,18 +62,18 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
     }
     frames.extend(opaque_leaves);
 
-    let tile_size = frames
+    let largest = frames
         .iter()
         .map(|(_, f)| f.width)
         .max()
         .ok_or_else(|| Error::UnsupportedImage("no usable block textures".to_string()))?;
 
-    let count = frames.len() as u64;
-    let mut cols = 1u64;
-    while cols * cols < count {
-        cols += 1;
+    let tile_size = fitting_tile_size(frames.len(), largest, max_size);
+    if tile_size < largest {
+        log::warn!("textures of {largest} pixels do not fit the atlas, {tile_size} are kept");
     }
-    let side = (cols * u64::from(tile_size)).next_power_of_two();
+    let cols = columns(frames.len());
+    let side = atlas_side(cols, tile_size);
     if side > u64::from(max_size) {
         return Err(Error::UnsupportedImage(format!(
             "atlas of {side}x{side} exceeds {max_size}"
@@ -109,7 +112,39 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
     })
 }
 
-fn first_frame(image: Image) -> Option<Image> {
+fn columns(count: usize) -> u64 {
+    let count = count as u64;
+    let floor = count.isqrt();
+    floor + u64::from(floor * floor < count)
+}
+
+fn atlas_side(cols: u64, tile_size: u32) -> u64 {
+    (cols * u64::from(tile_size)).next_power_of_two()
+}
+
+/// `wanted`, halved until `count` tiles of that size fit an atlas of `max_size`.
+fn fitting_tile_size(count: usize, wanted: u32, max_size: u32) -> u32 {
+    let cols = columns(count);
+    let mut size = wanted;
+    while size / 2 >= SMALLEST_CUT && atlas_side(cols, size) > u64::from(max_size) {
+        size /= 2;
+    }
+    size
+}
+
+/// A block texture (one frame or a strip of them) at the size that `count` of them can have in
+/// the atlas. Cutting it down before the atlas is built keeps a high-resolution pack within the
+/// texture budget.
+pub(crate) fn cut_to_fit(image: Image, count: usize) -> Image {
+    let size = fitting_tile_size(count, image.width, MAX_ATLAS_SIZE);
+    if size == image.width || !image.height.is_multiple_of(image.width) {
+        return image;
+    }
+    let height = image.height / image.width * size;
+    crate::resample(&image, size, height)
+}
+
+pub(crate) fn first_frame(image: Image) -> Option<Image> {
     let (w, h) = (image.width, image.height);
     if w == 0 || h < w || h % w != 0 {
         return None;
