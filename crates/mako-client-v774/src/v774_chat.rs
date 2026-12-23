@@ -32,7 +32,7 @@ use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
-use crate::v774_suggest::{CommandTree, SuggestList};
+use crate::v774_suggest::{CommandTree, Next, SuggestList};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -779,6 +779,8 @@ struct InputState {
     edit: TextEdit,
     opened_at: Instant,
     list: Option<SuggestList>,
+    /// The suggestions for a line out of the history. Only the first one's rest is shown.
+    recalled: Option<SuggestList>,
     pending: Option<(i32, String)>,
     /// What the command was last read for, with the cursor in characters and `offered`.
     command: Option<(String, usize, bool, CommandLine)>,
@@ -830,6 +832,16 @@ fn command_colours(command: &CommandLine, length: usize) -> Vec<(Range<usize>, u
     parts.push((at..wrong, COMMAND_WORD));
     parts.push((wrong..length, COMMAND_WRONG));
     parts
+}
+
+/// The list of the words that fit at the end of `before`, the line's text up to the cursor.
+fn word_choices(before: &str, text: String, next: Next) -> Option<SuggestList> {
+    if next.literals.is_empty() {
+        return None;
+    }
+    let start = units_of(&before[..next.start]);
+    let length = units_of(&before[next.start..]);
+    Some(SuggestList::new(text, start, length, next.literals)).filter(SuggestList::offers)
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -1417,6 +1429,7 @@ impl ChatOverlay {
             return;
         };
         input.list = None;
+        input.recalled = None;
         input.pending = None;
         input.offered = false;
         let before = input.edit.before_cursor();
@@ -1432,14 +1445,8 @@ impl ChatOverlay {
         let next = self.tree.as_ref().map(|tree| tree.next(&before));
         match next {
             Some(next) if !next.ask => {
-                if !next.literals.is_empty() {
-                    let start = units_of(&before[..next.start]);
-                    let length = units_of(&before[next.start..]);
-                    let text = input.edit.text();
-                    input.list = Some(SuggestList::new(text, start, length, next.literals))
-                        .filter(SuggestList::offers);
-                    input.offered = input.list.is_some();
-                }
+                input.list = word_choices(&before, input.edit.text(), next);
+                input.offered = input.list.is_some();
             }
             None if !tab => {}
             _ => {
@@ -1449,6 +1456,27 @@ impl ChatOverlay {
                 self.request = Some(Send::TabComplete { id, text: before });
             }
         }
+    }
+
+    /// A line out of the history opens no list, but the rest of its first suggestion stands after
+    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`). Only words
+    /// the client knows itself: whether the real one asks the server here was not recorded.
+    fn recall(&mut self) {
+        let Some(input) = &mut self.input else {
+            return;
+        };
+        input.pending = None;
+        let before = input.edit.before_cursor();
+        let next = match &self.tree {
+            Some(tree) if self.look.suggest && before.starts_with('/') => tree.next(&before),
+            _ => Next::default(),
+        };
+        input.recalled = if next.ask {
+            None
+        } else {
+            word_choices(&before, input.edit.text(), next)
+        };
+        input.offered = input.recalled.is_some();
     }
 
     /// Opens or closes the input from the dev shot harness; does nothing when it already is so.
@@ -1479,6 +1507,7 @@ impl ChatOverlay {
             edit,
             opened_at: now,
             list: None,
+            recalled: None,
             pending: None,
             command: None,
             offered: false,
@@ -1533,6 +1562,7 @@ impl ChatOverlay {
         let before = (input.edit.text(), input.edit.cursor());
         let mut recompute = true;
         let mut reopen = false;
+        let mut recalled = false;
         let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
@@ -1577,6 +1607,7 @@ impl ChatOverlay {
                     let older = older.to_string();
                     input.edit.set(&older);
                     input.edit.end(false);
+                    recalled = true;
                 }
             }
             KeyCode::ArrowDown if !repeat => {
@@ -1585,6 +1616,7 @@ impl ChatOverlay {
                     let newer = newer.to_string();
                     input.edit.set(&newer);
                     input.edit.end(false);
+                    recalled = true;
                 }
             }
             _ => {
@@ -1619,6 +1651,9 @@ impl ChatOverlay {
         }
         if reopen {
             self.suggest(true);
+        }
+        if recalled {
+            self.recall();
         }
         self.scroll_rows(paged);
         outcome
@@ -1953,26 +1988,22 @@ impl ChatOverlay {
         }
         let moved = std::mem::replace(&mut self.cursor, cursor) != cursor;
         self.list_rect = None;
-        if let Some(list) = &mut input.list {
-            let at_end = cursor_at == count;
-            if at_end {
-                let mut applied = list.original.clone();
-                applied = replace_units(
-                    &applied,
-                    list.start,
-                    list.length,
-                    &list.items[list.selected],
-                );
-                if let Some(rest) = applied.strip_prefix(input.edit.text().as_str()) {
-                    let pen = INPUT_LEFT
-                        + ui.text_width(
-                            &input.edit.slice(first, count),
-                            TEXT_SIZE,
-                            Weight::Regular,
-                        );
-                    shadowed_text(ui, pen, y, rest, GHOST);
-                }
+        if cursor_at == count
+            && let Some(list) = input.list.as_ref().or(input.recalled.as_ref())
+        {
+            let applied = replace_units(
+                &list.original,
+                list.start,
+                list.length,
+                &list.items[list.selected],
+            );
+            if let Some(rest) = applied.strip_prefix(input.edit.text().as_str()) {
+                let pen = INPUT_LEFT
+                    + ui.text_width(&input.edit.slice(first, count), TEXT_SIZE, Weight::Regular);
+                shadowed_text(ui, pen, y, rest, GHOST);
             }
+        }
+        if let Some(list) = &mut input.list {
             let widest = *list.width.get_or_insert_with(|| {
                 list.items
                     .iter()
@@ -2728,6 +2759,42 @@ mod tests {
         assert_eq!(overlay.input.as_ref().unwrap().edit.text(), "second");
         press(&mut overlay, KeyCode::ArrowDown);
         assert_eq!(overlay.input.as_ref().unwrap().edit.text(), "draft");
+    }
+
+    /// As in oracle run 51062826608, frames `history`, `history_partial` and
+    /// `history_partial_tab`.
+    #[test]
+    fn a_recalled_command_shows_its_first_suggestion_without_a_list() {
+        let mut overlay = open_overlay();
+        let nodes = crate::v774_command_line::nodes_from_json(&serde_json::json!([
+            {"name": "", "children": [1]},
+            {"name": "gamemode", "children": [2]},
+            {"name": "gamemode", "parser": 42, "run": true}
+        ]));
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        for line in ["/gamemode c", "/gamemode creative"] {
+            type_text(&mut overlay, line);
+            press(&mut overlay, KeyCode::Enter);
+            overlay.open("", Instant::now());
+        }
+        let mut ui = Ui::new();
+        press(&mut overlay, KeyCode::ArrowUp);
+        assert!(overlay.input.as_ref().unwrap().recalled.is_none());
+        press(&mut overlay, KeyCode::ArrowUp);
+        draw(&mut overlay, &mut ui, Instant::now());
+        let input = overlay.input.as_ref().unwrap();
+        assert_eq!(input.edit.text(), "/gamemode c");
+        assert!(input.list.is_none());
+        let first = input.recalled.as_ref().unwrap();
+        assert_eq!(first.items[first.selected], "creative");
+        let (_, _, _, command) = input.command.as_ref().unwrap();
+        assert!(matches!(command.hint, Some(Hint::Usage { at: 10, .. })));
+        press(&mut overlay, KeyCode::Tab);
+        let input = overlay.input.as_ref().unwrap();
+        assert!(input.recalled.is_none() && input.list.is_some());
+        press(&mut overlay, KeyCode::Escape);
+        assert!(overlay.input.as_ref().unwrap().recalled.is_none());
+        assert!(overlay.take_request().is_none());
     }
 
     fn completion_match(text: &str) -> CompletionMatch {
