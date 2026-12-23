@@ -57,6 +57,10 @@ struct Block {
     /// Ticks left at the last tick and at this one, for TNT.
     fuse: Option<[i32; 2]>,
     light: Option<SideLights>,
+    /// The cell it was first seen in, which shifts the blocks that don't stand in the middle
+    /// of their cell (dripstone).
+    start: [i32; 3],
+    shift: [f32; 3],
     hidden: bool,
 }
 
@@ -125,6 +129,7 @@ impl Block {
         let Ok(state) = u32::try_from(entity.data) else {
             return;
         };
+        self.shift = looks.models.offset(looks.registry, state, self.start);
         let [x, y, z] = self.motion.position();
         let cell = |y: f64| [x.floor() as i32, y.floor() as i32, z.floor() as i32];
         let [cx, cy, cz] = cell(y);
@@ -176,6 +181,8 @@ impl FallingBlocks {
                 motion: Falling::new(server_state(entity)),
                 fuse,
                 light: None,
+                start: entity.position.map(|v| v.floor() as i32),
+                shift: [0.0; 3],
                 hidden: false,
             };
             block.settle(entity, world, looks, &mut self.around);
@@ -237,9 +244,10 @@ impl FallingBlocks {
         Some((block.motion.sample(partial), look))
     }
 
-    /// The light on a falling block's sides.
-    pub fn light(&self, id: i32) -> Option<&SideLights> {
-        self.blocks.get(&id)?.light.as_ref()
+    /// The light on a falling block's sides, and how far it sits from the middle.
+    pub fn light(&self, id: i32) -> Option<(&SideLights, [f32; 3])> {
+        let block = self.blocks.get(&id)?;
+        Some((block.light.as_ref()?, block.shift))
     }
 
     /// The ticks left on a lit TNT cart.
@@ -297,7 +305,7 @@ pub fn corner_colors(
     };
     corners.map(|corner| {
         let light = sides.at(corner, face, flush);
-        light_between(lighting, light.sky, light.block).map(|c| c * light.open * shade)
+        light_between(lighting, light.sky, light.block).map(|c| c * shade)
     })
 }
 

@@ -318,11 +318,14 @@ impl DroppedItems {
         self.key = key;
     }
 
-    /// Draws a falling block, its cell's corner at `corner`, lit like the terrain.
+    /// Draws a falling block, its cell's corner at `corner`, lit like the terrain. Sides turned
+    /// away from `eye` are left out: a dripstone's two sides of one plane would flicker.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_falling(
         &mut self,
         state: i32,
         corner: Vec3,
+        eye: Vec3,
         sides: &mako_render::v774::SideLights,
         lighting: &mako_render::Lighting,
         mesh: &mut EntityMeshV774,
@@ -332,6 +335,9 @@ impl DroppedItems {
         if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
             push_quads(sprite, Mat4::IDENTITY, &mut self.quads);
             for quad in &mut self.quads {
+                if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
+                    continue;
+                }
                 let colors = super::falling::corner_colors(
                     quad.corners.map(|c| c.to_array()),
                     quad.normal,

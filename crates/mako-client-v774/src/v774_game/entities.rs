@@ -2337,10 +2337,11 @@ impl EntitiesV774Client {
                 );
             }
             falling::Look::Block { state } => {
-                if let Some(light) = self.falling.light(id) {
+                if let Some((light, shift)) = self.falling.light(id) {
                     self.dropped.draw_falling(
                         state,
-                        position - Vec3::new(0.5, 0.0, 0.5),
+                        position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
+                        camera.eye_offset(),
                         light,
                         &self.lighting.0,
                         mesh,

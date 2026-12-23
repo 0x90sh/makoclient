@@ -521,9 +521,12 @@ impl Cells<'_> {
     }
 }
 
-/// The light on a block that is drawn on its own (a falling block), as if it stood in a cell of
-/// the world: the same corner shading as in the chunk mesh.
+/// The light on a block that is drawn on its own (a falling block). It blends the light of the
+/// cells around it like the chunk mesh, but no block around it shades its corners: sand on a
+/// floor and under a ceiling had none (`1.21.11-shots-tnt-falling/f00_states` and
+/// `f03_light_cell_and_hidden`, oracle run 51201288844).
 pub struct LoneBlockLight {
+    /// Always air: the block sees none of its neighbours.
     padded: Box<[BlockState; PAD_VOLUME]>,
     sky: Box<[u8; PAD_VOLUME]>,
     block: Box<[u8; PAD_VOLUME]>,
@@ -540,8 +543,6 @@ pub struct CornerLight {
     /// Light levels, 0 to 15.
     pub sky: f32,
     pub block: f32,
-    /// What the blocks around leave of the light, 1 in the open.
-    pub open: f32,
 }
 
 impl Default for LoneBlockLight {
@@ -580,7 +581,6 @@ impl LoneBlockLight {
                         origin[2].wrapping_add(z),
                     ];
                     let i = y as usize * PAD_LAYER + z as usize * PAD + x as usize;
-                    self.padded[i] = world.block(wx, wy, wz).unwrap_or(AIR);
                     self.sky[i] = world.sky_light(wx, wy, wz).unwrap_or(15);
                     self.block[i] = world.block_light(wx, wy, wz).unwrap_or(0);
                 }
@@ -629,7 +629,6 @@ impl SideLights {
         CornerLight {
             sky: light.sky as f32 / 16.0,
             block: light.block as f32 / 16.0,
-            open: 1.0 - light.ao as f32 / 10.0,
         }
     }
 }
@@ -1689,7 +1688,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lone_block_is_shaded_like_the_same_block_in_the_chunk() {
+    fn a_lone_block_blends_the_light_but_has_no_corner_shading() {
         let report = br#"{
             "minecraft:air": {"states": [{"id": 0, "default": true}]},
             "minecraft:stone": {"states": [{"id": 1, "default": true}]}
@@ -1697,31 +1696,23 @@ mod tests {
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let assets = sample_assets();
         let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
-        let walls = [[4, -62, 5], [4, -62, 4]];
         let mut world = World::new(Dimension::OVERWORLD);
-        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
-        for [x, y, z] in walls {
-            assert!(world.set_block(x, y, z, 1));
+        world.load_chunk(&empty_chunk(0, 0, 12, 0)).unwrap();
+        for at in [[4, -62, 5], [4, -62, 4]] {
+            assert!(world.set_block(at[0], at[1], at[2], 1));
         }
         let mut light = LoneBlockLight::default();
-        let lit = light.look(&world, &reg, &models, 1, [5, -63, 5], 2);
-        for ((x, z), ao) in floor_corners(1, &walls) {
-            let corner = [f32::from(u8::from(x)), 1.0, f32::from(u8::from(z))];
-            let lit = lit.at(corner, 0, true);
-            assert!(
-                (lit.open - (1.0 - ao as f32 / 10.0)).abs() < 1e-6,
-                "{x} {z}"
-            );
-            assert_eq!((lit.sky, lit.block), (15.0, 0.0));
+        let walled = light.look(&world, &reg, &models, 1, [5, -63, 5], 2);
+        for x in [0.0, 0.5, 1.0] {
+            let lit = walled.at([x, 1.0, 1.0], 0, true);
+            assert_eq!((lit.sky, lit.block), (12.0, 0.0), "{x}");
         }
-        // Half way along the edge the shading is half way too.
-        let middle = lit.at([0.0, 1.0, 1.0], 0, true).open;
-        let end = lit.at([1.0, 1.0, 1.0], 0, true).open;
-        let between = lit.at([0.5, 1.0, 1.0], 0, true).open;
-        assert!((between - (middle + end) / 2.0).abs() < 0.051);
-        // Without smooth lighting there is none.
-        let flat = light.look(&world, &reg, &models, 1, [5, -63, 5], 0);
-        assert_eq!(flat.at([0.0, 1.0, 0.0], 0, true).open, 1.0);
+        // The section above the lit one is brighter: the light rises toward it.
+        let edge = light.look(&world, &reg, &models, 1, [5, -49, 5], 2);
+        let [low, middle, high] = [0.0, 0.5, 1.0].map(|y| edge.at([1.0, y, 0.5], 4, true).sky);
+        assert!(low < middle && middle < high, "{low} {middle} {high}");
+        let flat = light.look(&world, &reg, &models, 1, [5, -49, 5], 0);
+        assert_eq!(flat.at([1.0, 1.0, 0.5], 4, true).sky, 12.0);
     }
 
     #[test]
