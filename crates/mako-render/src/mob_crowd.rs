@@ -83,19 +83,13 @@ impl MobDraw<'_> {
 }
 
 /// The threads that build large crowds, started on first use.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct MobCrowd {
-    threads: usize,
+    /// `None` sizes the pool from the machine when it is started.
+    threads: Option<usize>,
     pool: OnceLock<Option<rayon::ThreadPool>>,
     /// Last frame's list, empty, kept for its memory.
     spare: Vec<MobDraw<'static>>,
-}
-
-impl Default for MobCrowd {
-    fn default() -> Self {
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        Self::with_threads((cores / 2).min(MAX_THREADS))
-    }
 }
 
 impl MobCrowd {
@@ -103,9 +97,8 @@ impl MobCrowd {
     /// calling thread.
     pub fn with_threads(threads: usize) -> Self {
         Self {
-            threads,
-            pool: OnceLock::new(),
-            spare: Vec::new(),
+            threads: Some(threads),
+            ..Self::default()
         }
     }
 
@@ -122,13 +115,19 @@ impl MobCrowd {
 
     /// Adds the mobs to `mesh`, in every layer in the order of `mobs`.
     pub fn draw(&mut self, mesh: &mut EntityMesh, mobs: &[MobDraw<'_>]) {
-        let threads = self.threads;
         // Its own pool: the global one also runs long jobs such as pipeline compiles.
-        let pool = (mobs.len() >= PARALLEL_FROM && threads >= 2)
-            .then(|| self.pool.get_or_init(|| start(threads)).as_ref())
+        let threads = self.threads;
+        let pool = (mobs.len() >= PARALLEL_FROM)
+            .then(|| {
+                self.pool
+                    .get_or_init(|| start(threads.unwrap_or_else(default_threads)))
+                    .as_ref()
+            })
             .flatten();
         if let Some(pool) = pool {
-            let size = mobs.len().div_ceil(threads * CHUNKS_PER_THREAD);
+            let size = mobs
+                .len()
+                .div_ceil(pool.current_num_threads() * CHUNKS_PER_THREAD);
             if let Some(mut parts) = mesh.insert_parts(mobs.len().div_ceil(size)) {
                 pool.install(|| {
                     parts
@@ -149,7 +148,16 @@ impl MobCrowd {
     }
 }
 
+/// Reads the affinity mask and, on Linux, cgroup files, so it is asked once and not per frame.
+fn default_threads() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    (cores / 2).min(MAX_THREADS)
+}
+
 fn start(threads: usize) -> Option<rayon::ThreadPool> {
+    if threads < 2 {
+        return None;
+    }
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|i| format!("mako-mobs-{i}"))
@@ -382,7 +390,7 @@ mod tests {
                 assert!(plain.quad_count() > 10_000);
                 assert!(plain.batches.iter().filter(|b| !b.is_empty()).count() >= 5);
             }
-            assert_eq!(builder.pool.get().is_some(), threads > 1);
+            assert_eq!(builder.pool.get().is_some_and(Option::is_some), threads > 1);
         }
     }
 
