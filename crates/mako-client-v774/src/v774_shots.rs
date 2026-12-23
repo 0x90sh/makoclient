@@ -551,6 +551,9 @@ enum ScreenEvent {
     /// `harness_chat_packets`: `[{"id": n, "wire": hex}]`, whole Play packets (system chat, player
     /// chat, disguised chat, delete chat) the real server sent, shown in order.
     ChatPackets(Vec<(i32, String)>),
+    /// `harness_commands`: the command tree the real server sent, as
+    /// `v774_command_line::nodes_from_json` reads it.
+    Commands(Vec<mako_protocol::v774::play::CommandNode>),
     /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
     PackOffer {
         forced: bool,
@@ -1272,6 +1275,11 @@ impl Shots {
                             ))
                         })
                         .collect(),
+                ));
+            }
+            if event["harness_commands"].is_array() {
+                screens.push(ScreenEvent::Commands(
+                    crate::v774_command_line::nodes_from_json(&event["harness_commands"]),
                 ));
             }
             if let Some(wire) = event["harness_player_chat"].as_str() {
@@ -2883,6 +2891,12 @@ impl Shots {
                     Some(PlayEvent::ContainerSetSlot(Box::new(packet)))
                 })
                 .collect(),
+            ScreenEvent::Commands(nodes) => {
+                vec![PlayEvent::Commands(Box::new(play_cb::Commands {
+                    nodes,
+                    root: 0,
+                }))]
+            }
             ScreenEvent::Dialog(dialog) => {
                 vec![PlayEvent::ShowDialog(Box::new(screens_cb::ShowDialog {
                     dialog: DialogRef::Inline(dialog),

@@ -3433,7 +3433,8 @@ impl Game {
             PlayEvent::ClearTitles(p) => self.titles.clear(&p),
             PlayEvent::ActionBar(bar) => self.chat.set_action_bar(&bar.text, Instant::now()),
             PlayEvent::Commands(commands) => {
-                self.chat.set_commands(commands.nodes, commands.root);
+                self.chat
+                    .set_commands(commands.nodes, commands.root, &self.world.registries);
             }
             PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
@@ -7853,6 +7854,7 @@ impl Game {
             }
         }
         self.chat.hold_open(frame.chat, now);
+        self.chat.drop_request();
         if frame.vanilla_chat_types {
             self.chat.set_chat_formats(ChatFormat::vanilla_list());
         }
