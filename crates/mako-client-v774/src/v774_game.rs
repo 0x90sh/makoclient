@@ -5215,16 +5215,13 @@ impl Game {
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
                 .advance_projectiles(dt, &self.world, &blocks, local);
-            self.entities.advance_falling(
-                dt,
-                &self.world,
-                &blocks,
-                entities::falling::BlockLooks {
-                    registry: &self.assets.registry,
-                    models: &self.assets.models,
-                    smooth: self.terrain.smooth_lighting,
-                },
-            );
+            let looks = entities::falling::BlockLooks {
+                registry: &self.assets.registry,
+                models: &self.assets.models,
+                smooth: self.terrain.smooth_lighting,
+            };
+            self.entities
+                .advance_falling(dt, &self.world, &blocks, looks);
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,
@@ -5346,6 +5343,7 @@ impl Game {
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
                 .set_scale_attribute(self.local.scale_attribute_id());
+            self.entities.light_falling(&scene, looks);
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)

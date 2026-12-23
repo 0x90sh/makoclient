@@ -1345,6 +1345,24 @@ pub struct EntityScene<'a> {
     pub water: Option<mako_physics_v774::WorldCollider<'a>>,
 }
 
+impl EntityScene<'_> {
+    /// What the camera sees, and how far entities are drawn.
+    fn view(&self) -> (Frustum, f32) {
+        let max_distance = self.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
+        let view_proj =
+            self.camera
+                .relative_view_proj_reaching(self.aspect, Mat4::IDENTITY, max_distance);
+        (Frustum::from_view_proj(&view_proj), max_distance)
+    }
+}
+
+/// Whether a primed TNT or a falling block with its feet at `at` can be seen.
+fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distance: f32) -> bool {
+    let position = (DVec3::from_array(at) - camera.render_origin().as_dvec3()).as_vec3();
+    position.distance_squared(camera.eye_offset()) <= max_distance * max_distance
+        && frustum.intersects_aabb(position - Vec3::ONE, position + Vec3::splat(2.0))
+}
+
 /// Whether water reaches the entity's feet: the block its feet are in holds water up to that
 /// height (a swimming player in the sea leans along the look direction, one crawling on land
 /// leans flat).
@@ -1448,6 +1466,17 @@ impl EntitiesV774Client {
         looks: falling::BlockLooks<'_>,
     ) {
         self.falling.advance(dt, world, blocks, looks);
+    }
+
+    /// Finds the light on the falling blocks this scene shows. Call it before [`Self::fill`].
+    pub fn light_falling(&mut self, scene: &EntityScene<'_>, looks: falling::BlockLooks<'_>) {
+        if self.falling.is_empty() {
+            return;
+        }
+        let (frustum, max_distance) = scene.view();
+        self.falling.light_in_view(scene.world, looks, |at| {
+            falling_in_view(at, scene.camera, &frustum, max_distance)
+        });
     }
 
     /// An entity event packet, for what it changes in the way the entity is drawn.
@@ -2081,10 +2110,7 @@ impl EntitiesV774Client {
             .get(scene.local_id)
             .and_then(|e| world.players.get(e.uuid))
             .is_some_and(|i| i.game_mode == 3);
-        let max_distance = scene.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
-        let view_proj =
-            camera.relative_view_proj_reaching(scene.aspect, Mat4::IDENTITY, max_distance);
-        let frustum = Frustum::from_view_proj(&view_proj);
+        let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
@@ -2319,9 +2345,7 @@ impl EntitiesV774Client {
         let camera = scene.camera;
         let absolute = DVec3::from_array(at);
         let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
-        if position.distance_squared(camera.eye_offset()) > max_distance * max_distance
-            || !frustum.intersects_aabb(position - Vec3::ONE, position + Vec3::splat(2.0))
-        {
+        if !falling_in_view(at, camera, frustum, max_distance) {
             return;
         }
         match look {
