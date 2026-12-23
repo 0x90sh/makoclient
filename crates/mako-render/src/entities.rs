@@ -208,9 +208,14 @@ pub(crate) enum Layer {
 
 const LAYERS: usize = 8;
 const INITIAL_ENTITY_QUADS: u32 = 16_384;
-/// Glint tiles per block of model space: an item model is one block wide, so
-/// it shows one tile like its 16 pixel inventory icon (`ui.wgsl` `GLINT_TILE`).
-const GLINT_SCALE: f32 = 1.0;
+/// Atlas texels per glint tile on 1.8.9 items: a 16 pixel icon shows a quarter of the picture.
+pub(crate) const GLINT_TEXELS_PER_TILE: f32 = 64.0;
+/// Marks worn armour for `fs_glint`, which draws it at other angles and a third of the scale.
+const WORN_GLINT: f32 = 0.5;
+/// The glint over armour is this much of the tint it has over items.
+const ARMOUR_GLINT_STRENGTH: f32 = 0.76;
+/// Armour textures per second the two layers over armour move down the texture.
+const ARMOUR_GLINT_SPEEDS: [f32; 2] = [0.4, 1.6];
 const GLINT_VANILLA_TINT: [f32; 3] = [0.5, 0.25, 0.8];
 /// Seconds per tile of the two glint layers, the same as `ui.wgsl`
 /// `glint_color`; the second layer runs the other way.
@@ -225,6 +230,15 @@ pub(crate) fn glint_offsets(seconds: f32) -> [f32; 4] {
     [a, 0.0, b, 0.0]
 }
 
+/// The same for armour: its layers move along the armour texture, turned by 30
+/// and -30 degrees and a third as large.
+fn worn_glint_offsets(seconds: f32) -> [f32; 4] {
+    let t = if seconds.is_finite() { seconds } else { 0.0 };
+    let [a, b] = ARMOUR_GLINT_SPEEDS.map(|speed| t * speed / 3.0);
+    let (sin, cos) = 30f32.to_radians().sin_cos();
+    [-sin * a, cos * a, sin * b, cos * b].map(|o| o.rem_euclid(1.0))
+}
+
 /// What the entity shader sees in its frame uniform: the shared view and the
 /// glint scroll, which the shader adds to the static glint coordinates.
 #[repr(C)]
@@ -232,6 +246,7 @@ pub(crate) fn glint_offsets(seconds: f32) -> [f32; 4] {
 struct EntityFrame {
     view: ViewUniform,
     glint: [f32; 4],
+    worn_glint: [f32; 4],
 }
 
 const ENTITY_FRAME_SIZE: u64 = std::mem::size_of::<EntityFrame>() as u64;
@@ -571,23 +586,44 @@ impl EntityMesh {
         };
     }
 
-    pub(crate) fn glint_quad(&mut self, corners: [Vec3; 4], local: [Vec3; 4], base: [[f32; 2]; 4]) {
+    /// `texels`: the quad's place in the item atlas, which the glint follows.
+    pub(crate) fn item_glint(
+        &mut self,
+        corners: [Vec3; 4],
+        texels: [[f32; 2]; 4],
+        base: [[f32; 2]; 4],
+    ) {
+        let uv = texels.map(|t| t.map(|c| c / GLINT_TEXELS_PER_TILE));
+        self.glint_quad(corners, uv, base, self.glint_tint, 1.0);
+    }
+
+    /// `texels`: the quad's place in the 64 x 32 armour texture.
+    fn armour_glint(&mut self, corners: [Vec3; 4], texels: [[f32; 2]; 4], base: [[f32; 2]; 4]) {
+        let uv = texels.map(|[u, v]| [u / ARMOUR_WIDTH as f32, v / ARMOUR_HEIGHT as f32]);
+        let tint = self.glint_tint.map(|c| c * ARMOUR_GLINT_STRENGTH);
+        self.glint_quad(corners, uv, base, tint, WORN_GLINT);
+    }
+
+    /// Static coordinates; `fs_glint` turns and scrolls them by the frame's glint clock.
+    fn glint_quad(
+        &mut self,
+        corners: [Vec3; 4],
+        uv: [[f32; 2]; 4],
+        base: [[f32; 2]; 4],
+        [r, g, b]: [f32; 3],
+        kind: f32,
+    ) {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
-        let [tr, tg, tb] = self.glint_tint;
+        // The client lights the glint like what it lies on, before the square.
+        let [lr, lg, lb] = self.lamp;
         let batch = &mut self.batches[Layer::Glint as usize];
-        for ((pos, l), base) in corners.iter().zip(local).zip(base) {
-            // Static coordinates; `fs_glint` turns and scrolls them by the
-            // frame's glint clock. A front face (x right, y up) maps like the
-            // inventory icon (x right, y down); z shears in so side and top
-            // faces of boxes never collapse to a line.
-            let u = (l.x + l.z) * GLINT_SCALE;
-            let v = (l.z * 0.5 - l.y) * GLINT_SCALE;
+        for ((pos, uv), base) in corners.iter().zip(uv).zip(base) {
             batch.vertices.push(EntityVertex {
                 pos: pos.to_array(),
-                uv: [u, v],
-                color: [tr, tg, tb, 1.0],
+                uv,
+                color: [r * lr, g * lg, b * lb, kind],
                 extra: base,
             });
         }
@@ -1402,7 +1438,7 @@ impl EntityMesh {
             });
             self.quad(Layer::Model, corners, uv, color, [1.0, hurt]);
             if held.enchanted {
-                self.glint_quad(corners, q.corners.map(Vec3::from), uv);
+                self.item_glint(corners, q.uv.map(|[u, v]| [u + du, v + dv]), uv);
             }
         }
     }
@@ -1582,8 +1618,8 @@ impl EntityMesh {
             ];
             self.quad(layer, corners, uv, color, extra);
             if self.glint_on {
-                let local = face.corners.map(|c| c * PIXEL);
-                self.glint_quad(corners, local, uv);
+                let [u0, v0, u1, v1] = face.uv;
+                self.armour_glint(corners, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], uv);
             }
         }
     }
@@ -2433,6 +2469,7 @@ impl Stream {
         let frame = EntityFrame {
             view: ViewUniform::new(view_proj, origin),
             glint: glint_offsets(glint_time),
+            worn_glint: worn_glint_offsets(glint_time),
         };
         uniforms.set(self.slot, bytemuck::bytes_of(&frame));
         self.geometry.upload(device, queue, arena, mesh)
@@ -3737,12 +3774,12 @@ mod tests {
     fn glint_quads_carry_the_tint_and_fall_back_to_vanilla() {
         let corners = [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y];
         let mut mesh = EntityMesh::default();
-        mesh.glint_quad(corners, corners, [[0.0; 2]; 4]);
+        mesh.item_glint(corners, [[0.0; 2]; 4], [[0.0; 2]; 4]);
         let vertices = &mesh.batches[Layer::Glint as usize].vertices;
         assert!(vertices.iter().all(|v| v.color == [0.5, 0.25, 0.8, 1.0]));
         mesh.clear();
         mesh.set_glint_tint([0.1, 0.9, 0.3]);
-        mesh.glint_quad(corners, corners, [[0.0; 2]; 4]);
+        mesh.item_glint(corners, [[0.0; 2]; 4], [[0.0; 2]; 4]);
         let vertices = &mesh.batches[Layer::Glint as usize].vertices;
         assert!(vertices.iter().all(|v| v.color == [0.1, 0.9, 0.3, 1.0]));
         mesh.set_glint_tint([f32::NAN, 0.0, 0.0]);
@@ -3769,21 +3806,49 @@ mod tests {
     #[test]
     fn glint_quads_are_static_and_the_shader_scrolls_them() {
         let corners = [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y];
+        let texels = [[0.0, 16.0], [16.0, 16.0], [16.0, 32.0], [0.0, 32.0]];
         let mut mesh = EntityMesh::default();
-        mesh.glint_quad(corners, corners, [[0.0; 2]; 4]);
-        let uv: Vec<_> = mesh.batches[Layer::Glint as usize]
-            .vertices
-            .iter()
-            .map(|v| v.uv)
-            .collect();
-        assert_eq!(uv, [[0.0, 0.0], [1.0, 0.0], [1.0, -1.0], [0.0, -1.0]]);
+        mesh.item_glint(corners, texels, [[0.0; 2]; 4]);
+        mesh.armour_glint(corners, texels, [[0.0; 2]; 4]);
+        let vertices = &mesh.batches[Layer::Glint as usize].vertices;
+        assert_eq!(vertices[2].uv, [0.25, 0.5]);
+        assert_eq!(vertices[6].uv, [0.25, 1.0]);
+        assert_eq!(vertices[2].color, [0.5, 0.25, 0.8, 1.0]);
+        assert_eq!(vertices[6].color, [0.38, 0.19, 0.608, WORN_GLINT]);
         assert_eq!(
             ENTITY_FRAME_SIZE,
-            crate::frame_uniforms::VIEW_UNIFORM_SIZE + 16
+            crate::frame_uniforms::VIEW_UNIFORM_SIZE + 32
         );
         let wgsl = include_str!("entities.wgsl");
         let glint = &wgsl[wgsl.find("fn fs_glint").unwrap()..];
-        assert!(glint.contains("frame.glint.xy") && glint.contains("frame.glint.zw"));
+        assert!(glint.contains("vec2<f32>(-50.0, 10.0), vec2<f32>(30.0, -30.0)"));
+        assert!(glint.contains("select(1.0, 1.0 / 3.0, worn)"));
+    }
+
+    #[test]
+    fn the_glint_is_lit_like_what_it_lies_on() {
+        let corners = [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y];
+        let mut mesh = EntityMesh::default();
+        mesh.set_lamp([0.5, 0.25, 0.5]);
+        mesh.item_glint(corners, [[0.0; 2]; 4], [[0.0; 2]; 4]);
+        let vertices = &mesh.batches[Layer::Glint as usize].vertices;
+        assert!(vertices.iter().all(|v| v.color == [0.25, 0.0625, 0.4, 1.0]));
+    }
+
+    #[test]
+    fn armour_glint_runs_down_the_armour_texture_at_the_measured_speeds() {
+        // Along the glint's first coordinate the layers move -0.4 / 6 and 1.6 / 6 tiles a second.
+        let [u0, v0, u1, v1] = worn_glint_offsets(1.0);
+        assert!((u0 - (1.0 - 0.4 / 6.0)).abs() < 1e-6);
+        assert!((u1 - 1.6 / 6.0).abs() < 1e-6);
+        assert!((v0 - 0.4 * 30f32.to_radians().cos() / 3.0).abs() < 1e-6);
+        assert!((v1 - 1.6 * 30f32.to_radians().cos() / 3.0).abs() < 1e-6);
+        assert!(
+            worn_glint_offsets(3599.0)
+                .iter()
+                .all(|o| (0.0..1.0).contains(o))
+        );
+        assert_eq!(worn_glint_offsets(f32::NAN), [0.0; 4]);
     }
 
     fn in_cell(vertices: &[EntityVertex], origin: (u32, u32), width: f32, height: f32) -> bool {
