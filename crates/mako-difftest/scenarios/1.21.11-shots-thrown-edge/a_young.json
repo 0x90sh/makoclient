@@ -1,0 +1,189 @@
+{
+ "name": "a_young",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:wind_charge -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:wind_charge 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:wind_charge 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:wind_charge 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:wind_charge 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:fireball -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:fireball -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:fireball 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:fireball 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:fireball 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:fireball 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:small_fireball -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:small_fireball -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:small_fireball 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:small_fireball 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:small_fireball 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:small_fireball 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:dragon_fireball -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:dragon_fireball -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:dragon_fireball 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:dragon_fireball 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:dragon_fireball 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:dragon_fireball 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:wither_skull -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:wither_skull 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:wither_skull 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:wither_skull 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:wither_skull 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:shulker_bullet -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:shulker_bullet -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:shulker_bullet 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:shulker_bullet 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:shulker_bullet 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:shulker_bullet 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:llama_spit -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:llama_spit -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:llama_spit 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:llama_spit 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:llama_spit 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:llama_spit 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:eye_of_ender -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:eye_of_ender -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:eye_of_ender 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:eye_of_ender 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:eye_of_ender 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:eye_of_ender 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:firework_rocket -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:firework_rocket -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:firework_rocket 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:firework_rocket 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:firework_rocket 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:firework_rocket 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:ominous_item_spawner -1.2207 5.62 2.9575 {NoGravity:1b,item:{id:\"minecraft:emerald\",count:1}}",
+    "summon minecraft:ominous_item_spawner -0.6826 5.62 3.5808 {NoGravity:1b,item:{id:\"minecraft:emerald\",count:1}}",
+    "summon minecraft:ominous_item_spawner 0.0796 5.62 3.9243 {NoGravity:1b,item:{id:\"minecraft:emerald\",count:1}}",
+    "summon minecraft:ominous_item_spawner 0.9326 5.62 4.0235 {NoGravity:1b,item:{id:\"minecraft:emerald\",count:1}}",
+    "summon minecraft:ominous_item_spawner 1.8260 5.62 3.9542 {NoGravity:1b,item:{id:\"minecraft:emerald\",count:1}}",
+    "summon minecraft:ominous_item_spawner 2.7943 5.62 3.7766 {NoGravity:1b,item:{id:\"minecraft:emerald\",count:1}}"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:snowball -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:snowball -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:snowball 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:snowball 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:snowball 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:snowball 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:arrow -1.2207 5.62 2.9575 {NoGravity:1b}",
+    "summon minecraft:arrow -0.6826 5.62 3.5808 {NoGravity:1b}",
+    "summon minecraft:arrow 0.0796 5.62 3.9243 {NoGravity:1b}",
+    "summon minecraft:arrow 0.9326 5.62 4.0235 {NoGravity:1b}",
+    "summon minecraft:arrow 1.8260 5.62 3.9542 {NoGravity:1b}",
+    "summon minecraft:arrow 2.7943 5.62 3.7766 {NoGravity:1b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 124,
+   "keys": ""
+  }
+ ]
+}

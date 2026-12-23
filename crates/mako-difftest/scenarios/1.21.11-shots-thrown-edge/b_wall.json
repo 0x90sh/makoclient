@@ -1,0 +1,149 @@
+{
+ "name": "b_wall",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    -2,
+    9,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05],dangerous:1b}"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:fireball 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:small_fireball 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:dragon_fireball 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:breeze_wind_charge 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:shulker_bullet 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:llama_spit 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:eye_of_ender 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05]}"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "fill -2 4 6 -2 9 14 minecraft:stone",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:firework_rocket 1.0 6.5 10.0 {Motion:[-0.35,0.02,0.05],ShotAtAngle:1b,LifeTime:80}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 246,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "loose": true
+}

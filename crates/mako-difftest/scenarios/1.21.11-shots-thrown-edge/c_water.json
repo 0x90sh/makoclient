@@ -1,0 +1,126 @@
+{
+ "name": "c_water",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    6
+   ],
+   "to": [
+    8,
+    9,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    14
+   ],
+   "to": [
+    8,
+    9,
+    14
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    7
+   ],
+   "to": [
+    -8,
+    9,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    8,
+    4,
+    7
+   ],
+   "to": [
+    8,
+    9,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    7
+   ],
+   "to": [
+    7,
+    8,
+    13
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:wither_skull 5.0 6.5 10.0 {Motion:[-0.35,0.06,0.05],dangerous:1b}"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:firework_rocket 5.0 6.5 10.0 {Motion:[-0.1,0.02,0.05],LifeTime:60}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 36,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "loose": true
+}
