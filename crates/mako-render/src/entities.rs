@@ -3174,6 +3174,52 @@ mod tests {
     use super::*;
     use mako_world::SKIN_PARTS_ALL;
 
+    /// The size and place compared with pictures of the real client wearing a hat from a resource pack.
+    #[test]
+    fn a_block_on_the_head_follows_the_head_display_of_its_model() {
+        let on_head = |head: mako_assets::ItemDisplay, skull| {
+            let model = HeldModel {
+                quads: Vec::new(),
+                block: true,
+                frame_turned: false,
+                third_person: Default::default(),
+                first_person: Default::default(),
+                head,
+            };
+            head_item_matrix(&HeadItem {
+                held: HeldItem {
+                    model: &model,
+                    enchanted: false,
+                    uv_shift: [0.0; 2],
+                    skull_skin: None,
+                    tints: [[1.0; 4]; 5],
+                },
+                skull,
+            })
+        };
+        let plain = mako_assets::ItemDisplay::default();
+        let grown = mako_assets::ItemDisplay {
+            scale: [1.6; 3],
+            ..plain
+        };
+        let moved = mako_assets::ItemDisplay {
+            translation: [3.0 / 16.0, 5.0 / 16.0, -4.0 / 16.0],
+            ..plain
+        };
+        let centre = |display| on_head(display, false).transform_point3(Vec3::splat(0.5));
+        let width = |display| on_head(display, false).transform_vector3(Vec3::X).length();
+        assert!((width(plain) - 0.625).abs() < 1e-5);
+        assert!((width(grown) - 1.0).abs() < 1e-5);
+        assert!((centre(plain) - Vec3::new(0.0, -0.25, 0.0)).length() < 1e-5);
+        assert!((centre(grown) - centre(plain)).length() < 1e-5);
+        let shift = centre(moved) - centre(plain);
+        assert!(
+            (shift - 1.25 * Vec3::new(-3.0, -5.0, -4.0) / 16.0).length() < 1e-5,
+            "{shift}"
+        );
+        assert_eq!(on_head(plain, true), on_head(moved, true));
+    }
+
     fn player(model: SkinModel, textured: bool) -> PlayerInstance {
         PlayerInstance {
             position: Vec3::new(0.5, 64.0, 0.5),
