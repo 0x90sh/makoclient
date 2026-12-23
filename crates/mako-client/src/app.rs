@@ -1427,6 +1427,54 @@ pub fn load_atlas(checker: bool) -> BlockAtlas {
     }
 }
 
+/// The pictures the title screen and the menus want behind them.
+struct MenuPictureWants<'a> {
+    look: crate::launcher_look::Want<'a>,
+    /// The built-in wallpaper, for when no theme brings a picture.
+    wallpaper: Option<crate::wallpaper::Wanted>,
+}
+
+impl<'a> MenuPictureWants<'a> {
+    fn read(
+        mods: &'a Mods,
+        theme_file_path: &'a mut Option<(String, Option<std::path::PathBuf>)>,
+        system_dark: &mut Option<bool>,
+        window: &Window,
+        size: (u32, u32),
+        blurred: bool,
+    ) -> Self {
+        // The applied theme file's path, worked out only when its name changes (no allocation a frame).
+        let name = mods.config.theme_file();
+        if theme_file_path.as_ref().map(|(known, _)| known.as_str()) != name {
+            *theme_file_path = name.map(|name| {
+                (
+                    name.to_owned(),
+                    crate::mod_menu::themes_dir(mods).map(|dir| dir.join(name)),
+                )
+            });
+        }
+        let file = theme_file_path
+            .as_ref()
+            .and_then(|(_, path)| path.as_deref());
+        let dark =
+            *system_dark.get_or_insert_with(|| window.theme() != Some(winit::window::Theme::Light));
+        Self {
+            look: crate::launcher_look::Want {
+                enabled: mods.config.launcher_theme || file.is_some(),
+                file,
+                size,
+                blurred,
+                dark,
+            },
+            wallpaper: mods
+                .config
+                .wallpaper
+                .picture(mods.config.menu_theme)
+                .map(|key| crate::wallpaper::Wanted { key, blurred }),
+        }
+    }
+}
+
 struct LoadedAssets {
     local_packs: Vec<ResourcePack>,
     assets: mako_assets::Result<ClientAssets>,
@@ -1798,6 +1846,25 @@ impl App {
         Ok(())
     }
 
+    /// Has the picture behind the title screen decoded on worker threads while the game starts, so the first
+    /// frame can already show it. The frame loop takes it over with `poll`.
+    fn ask_for_menu_picture(&mut self, window: &Window) {
+        let size = window.inner_size();
+        let wants = MenuPictureWants::read(
+            &self.mods,
+            &mut self.theme_file_path,
+            &mut self.system_dark,
+            window,
+            (size.width, size.height),
+            self.in_game,
+        );
+        let themed = wants.look.enabled
+            && (wants.look.file.is_some() || crate::launcher_look::chosen_file().is_some());
+        let wallpaper = wants.wallpaper.filter(|_| !themed);
+        self.launcher_look.ask(wants.look);
+        self.wallpaper.ask(wallpaper);
+    }
+
     fn create_gfx(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
         crate::startup::mark("graphics setup begins");
         let window = Arc::new(
@@ -1820,6 +1887,7 @@ impl App {
         );
         crate::startup::mark("window created");
         crate::telemetry::reached(crate::telemetry::Phase::Window);
+        self.ask_for_menu_picture(&window);
         let display = display_server(&window);
         if !display.is_empty() {
             crate::telemetry::set_display_server(display);
@@ -8935,53 +9003,31 @@ impl App {
                 gfx.renderer.set_pack_sky(&layers);
             }
             gfx.renderer.set_custom_sky(sky);
-            let blurred = self.in_game;
-            // The applied theme file's path, worked out only when its name changes (no allocation a frame).
-            let name = self.mods.config.theme_file();
-            if self
-                .theme_file_path
-                .as_ref()
-                .map(|(known, _)| known.as_str())
-                != name
-            {
-                self.theme_file_path = name.map(|name| {
-                    (
-                        name.to_owned(),
-                        crate::mod_menu::themes_dir(&self.mods).map(|dir| dir.join(name)),
-                    )
-                });
-            }
-            let file = self
-                .theme_file_path
-                .as_ref()
-                .and_then(|(_, path)| path.as_deref());
-            let dark = *self
-                .system_dark
-                .get_or_insert_with(|| gfx.window.theme() != Some(winit::window::Theme::Light));
-            let look_change = self.launcher_look.poll(crate::launcher_look::Want {
-                enabled: self.mods.config.launcher_theme || file.is_some(),
-                file,
-                size: gfx.renderer.size(),
-                blurred,
-                dark,
-            });
-            let themed = self.launcher_look.shown().is_some();
-            let wanted = self
-                .mods
-                .config
-                .wallpaper
-                .picture(self.mods.config.menu_theme)
-                .filter(|_| !themed)
-                .map(|key| crate::wallpaper::Wanted { key, blurred });
+            let wants = MenuPictureWants::read(
+                &self.mods,
+                &mut self.theme_file_path,
+                &mut self.system_dark,
+                &gfx.window,
+                gfx.renderer.size(),
+                self.in_game,
+            );
+            let shown_before = self.launcher_look.shown().cloned();
+            let look_change = self.launcher_look.poll(wants.look);
+            // While the first theme is decoded, the built-in wallpaper is not started just to be replaced.
+            let themed = self.launcher_look.shown().is_some()
+                || (self.launcher_look.waiting() && !self.wallpaper.asked());
+            let wanted = wants.wallpaper.filter(|_| !themed);
+            let first_frame = self.frames == 0;
             match self.wallpaper.poll(wanted) {
                 Some(crate::wallpaper::Change::Show(picture)) => {
                     let shown = gfx.renderer.set_theme_image(picture.size, &picture.rgba);
                     let aspect = picture.size.0 as f32 / picture.size.1 as f32;
-                    self.wallpaper.set_visible(shown.then_some(aspect), now);
+                    self.wallpaper
+                        .set_visible(shown.then_some(aspect), now, first_frame);
                 }
                 Some(crate::wallpaper::Change::Clear) if !themed => {
                     gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
-                    self.wallpaper.set_visible(None, now);
+                    self.wallpaper.set_visible(None, now, false);
                 }
                 _ => {}
             }
@@ -8989,12 +9035,17 @@ impl App {
                 Some(crate::launcher_look::Change::Show(picture)) => {
                     let shown = gfx.renderer.set_theme_image(picture.size, &picture.rgba);
                     // The fade of the built-in wallpaper is reused; its aspect is not, the parts carry their own.
-                    self.wallpaper.set_visible(shown.then_some(1.0), now);
+                    // The same theme read again, for example when the window gets the focus back, does not fade.
+                    let again = shown_before
+                        .zip(self.launcher_look.shown())
+                        .is_some_and(|(before, shown)| before.name == shown.name);
+                    self.wallpaper
+                        .set_visible(shown.then_some(1.0), now, first_frame || again);
                 }
                 Some(crate::launcher_look::Change::Clear) => {
                     // The built-in wallpaper loads again and shows when it is decoded.
                     gfx.renderer.set_theme_image((1, 1), &[0, 0, 0, 0]);
-                    self.wallpaper.set_visible(None, now);
+                    self.wallpaper.set_visible(None, now, false);
                 }
                 None => {}
             }
