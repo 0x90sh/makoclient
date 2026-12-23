@@ -166,7 +166,7 @@ pub enum Change {
 }
 
 /// The launcher theme's file, if the launcher shows one.
-fn chosen_file() -> Option<PathBuf> {
+pub fn chosen_file() -> Option<PathBuf> {
     let dir = active_theme::launcher_config_dir()?;
     Choice::read(&dir).path(&dir)
 }
@@ -291,9 +291,20 @@ impl Loader {
         self.asked = None;
     }
 
-    /// Starts a load when the wish changed (on or off, the soft picture, or a window larger than the decoded
-    /// one) and hands over a finished load. Call once a frame; it only compares a few numbers when nothing changed.
+    /// The first theme is still being decoded and nothing stands in for it.
+    pub fn waiting(&self) -> bool {
+        self.pending.is_some() && self.shown.is_none()
+    }
+
+    /// Starts a load when the wish changed and hands over a finished one. Call once a frame; it only compares a
+    /// few numbers when nothing changed.
     pub fn poll(&mut self, want: Want<'_>) -> Option<Change> {
+        self.ask(want).or_else(|| self.take())
+    }
+
+    /// Starts a load when the wish changed (on or off, the soft picture, or a window larger than the decoded
+    /// one). Only a theme that was switched off is an answer at once.
+    pub fn ask(&mut self, want: Want<'_>) -> Option<Change> {
         if want.enabled {
             if self
                 .watch
@@ -375,6 +386,10 @@ impl Loader {
                 .ok()?;
             self.pending = Some(receiver);
         }
+        None
+    }
+
+    fn take(&mut self) -> Option<Change> {
         let loaded = match self.pending.as_ref()?.try_recv() {
             Ok(loaded) => loaded,
             Err(TryRecvError::Empty) => return None,
