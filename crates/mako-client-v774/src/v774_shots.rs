@@ -4266,6 +4266,16 @@ impl Shots {
                         // components:{"minecraft:dyed_color":N} of this item
                         let item_text = line[from..].split("}}").next().unwrap_or("");
                         Self::glint_override(&mut slot, item_text);
+                        // "minecraft:charged_projectiles":[{id:"minecraft:arrow",...}]
+                        if let Some(shot) = item_text
+                            .split("charged_projectiles\":[{id:\"")
+                            .nth(1)
+                            .and_then(|rest| rest.split('"').next())
+                            .and_then(|name| Self::item_slot(items, name, 1))
+                        {
+                            slot.added
+                                .push(DataComponent::ChargedProjectiles(vec![shot]));
+                        }
                         if let Some(dye) = item_text.split("dyed_color\":").nth(1)
                             && let Ok(rgb) = dye
                                 .chars()
@@ -4567,6 +4577,12 @@ impl Shots {
                             value: EntityDataValue::Int((nbt_size + 1).max(1)),
                         });
                     }
+                }
+                if line.contains("LeftHanded:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 15,
+                        value: EntityDataValue::Byte(0x02),
+                    });
                 }
                 if raw_type == "minecraft:armor_stand" {
                     let mut flags = 0i8;
