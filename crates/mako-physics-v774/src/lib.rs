@@ -6,6 +6,7 @@ pub mod combat;
 pub mod command;
 pub mod dig;
 pub mod entity_use;
+pub mod falling;
 pub mod hurt;
 pub mod interact;
 pub mod item_use;
@@ -36,6 +37,7 @@ pub use combat::{
 pub use command::sprint_change;
 pub use dig::{DigBlock, DigState, destroy_progress};
 pub use entity_use::{EntityUse, EntityUseState, Viewer, held_item_key};
+pub use falling::{Falling, FallingState};
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};
 pub use item_use::{
     ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,
