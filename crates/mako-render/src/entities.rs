@@ -4830,6 +4830,55 @@ mod tests {
     }
 
     #[test]
+    fn a_worn_hat_stays_put_on_the_head_in_every_pose() {
+        let on_head = |pose: PlayerPose, position: Vec3, body_yaw: f32| {
+            let wearer = PlayerInstance {
+                pose,
+                position,
+                body_yaw,
+                ..player(SkinModel::Classic, true)
+            };
+            let mut bare = EntityMesh::default();
+            bare.player(&wearer);
+            let bare: Vec<Vec3> = bare.positions().collect();
+            let mut mesh = EntityMesh::default();
+            mesh.wear(hat(false, 0));
+            mesh.player(&wearer);
+            let head = root_matrix(position, body_yaw, pose.sneaking)
+                * pose
+                    .skeleton(SkinModel::Classic)
+                    .joint(PartKind::Head)
+                    .matrix();
+            let to_head = head.inverse();
+            mesh.positions()
+                .filter(|corner| !bare.contains(corner))
+                .map(|corner| to_head.transform_point3(corner))
+                .collect::<Vec<Vec3>>()
+        };
+        let rest = on_head(PlayerPose::default(), Vec3::ZERO, 0.0);
+        assert!(!rest.is_empty());
+        for step in 0..300 {
+            let t = step as f32;
+            let pose = PlayerPose {
+                head_yaw: (t * 0.7).sin() * 75.0,
+                head_pitch: (t * 0.31).cos() * 90.0,
+                limb_swing: t * 0.4,
+                limb_amount: (t % 11.0) / 10.0,
+                age: t,
+                swing: (t % 7.0) / 7.0,
+                sneaking: step % 3 == 0,
+                sitting: step % 5 == 0,
+                ..PlayerPose::default()
+            };
+            let moved = on_head(pose, Vec3::new(t * 0.1, 3.0, -t * 0.05), t * 17.0);
+            assert_eq!(moved.len(), rest.len(), "step {step}");
+            for (now, then) in moved.iter().zip(&rest) {
+                assert!((*now - *then).length() < 2e-4, "step {step}: {now} {then}");
+            }
+        }
+    }
+
+    #[test]
     fn a_preview_draws_the_model_at_the_given_matrix() {
         let model = CosmeticModel::parse(HAT.as_bytes(), Attach::Head, (32, 32)).unwrap();
         let mut mesh = EntityMesh::default();
