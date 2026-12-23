@@ -3314,7 +3314,7 @@ mod tests {
         );
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swing_mobs", "undead_arms", "left_undead"] {
+        for name in ["swing_mobs", "undead_arms", "left_undead", "melee_undead"] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -3510,23 +3510,25 @@ mod tests {
         assert!(compared > 100, "{compared}");
     }
 
-    /// Three left-handed piglins and one with Quick Charge: idle, walking, pulling, aiming,
-    /// admiring, throwing and striking.
+    /// Left- and right-handed piglins and a brute: idle, walking, pulling (one with Quick
+    /// Charge), aiming, admiring, throwing and striking.
     #[test]
-    fn left_handed_piglins_match_the_recording() {
-        let trace: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../mako-difftest/traces/1.21.11-model-pose/left_piglins.json"
-        ))
-        .unwrap();
+    fn piglins_of_either_hand_match_the_recordings() {
+        let traces = [
+            include_str!("../../../mako-difftest/traces/1.21.11-model-pose/left_piglins.json"),
+            include_str!("../../../mako-difftest/traces/1.21.11-model-pose/melee_piglins.json"),
+        ]
+        .map(|text| serde_json::from_str::<serde_json::Value>(text).unwrap());
         let model = mob_model("minecraft:piglin").unwrap();
         let mut compared = 0;
         let mut strikes = 0;
-        for record in trace["ticks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|tick| tick["models"].as_array().unwrap())
-        {
+        for (trace, record) in traces.iter().flat_map(|trace| {
+            let ticks = trace["ticks"].as_array().unwrap().iter();
+            ticks.flat_map(move |tick| {
+                let models = tick["models"].as_array().unwrap().iter();
+                models.map(move |record| (trace, record))
+            })
+        }) {
             let state = &record["state"];
             let number = |key: &str| state[key].as_f64().unwrap() as f32;
             let swing = number("attackTime");
@@ -3585,7 +3587,7 @@ mod tests {
                 }
             }
         }
-        assert!(compared > 5000 && strikes > 20, "{compared} {strikes}");
+        assert!(compared > 5000 && strikes > 100, "{compared} {strikes}");
     }
 
     #[test]

@@ -18,6 +18,7 @@ struct VertexIn {
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) hurt: vec4<f32>,
 };
 
 struct VertexOut {
@@ -25,10 +26,11 @@ struct VertexOut {
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) rel: vec3<f32>,
+    @location(3) hurt: vec4<f32>,
 };
 
 const HURT_MIX: f32 = 0.3;
-// How far a flashing TNT is mixed to white (`primed.rs`).
+// How far a flashing TNT is mixed toward white (`primed::FLASH_MIX`).
 const FLASH_MIX: f32 = 0.755;
 
 fn fog_factor(distance: f32) -> f32 {
@@ -48,6 +50,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.clip = frame.view_proj * vec4<f32>(v.pos - frame.origin.xyz, 1.0);
     out.uv = v.uv;
     out.color = v.color;
+    out.hurt = v.hurt;
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
     return out;
 }
@@ -56,24 +59,21 @@ fn vs_main(v: VertexIn) -> VertexOut {
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
     // An alpha of 2 marks a solid layer (a cape): its clear texels are drawn too.
-    let solid = abs(v.color.a) > 1.5 && abs(v.color.a) < 3.0;
-    // An alpha over 4 marks a white flash and holds the face shading.
-    let white = v.color.a > 3.0;
-    let alpha = select(abs(v.color.a), 1.0, solid || white);
+    let solid = v.color.a > 1.5;
+    let alpha = select(v.color.a, 1.0, solid);
     let coverage = select(texel.a, 1.0, solid);
     // Black vertices are a ground shadow, which may be fainter than the cutoff.
     let shadow = v.color.r + v.color.g + v.color.b == 0.0;
     if (coverage * alpha < 0.1 && !(shadow && coverage >= 0.5)) {
         discard;
     }
-    // A negative alpha marks a hurt entity. The hit colour goes over the shaded texel: a face
-    // turned from the light gets as much red as one facing it (`1.21.11-shots-flash4`).
-    let flash = select(0.0, clamp(fog.hit.w * HURT_MIX, 0.0, 1.0), v.color.a < 0.0);
-    var shaded = mix(texel.rgb * v.color.rgb, fog.hit.rgb, flash);
-    if white {
-        // The colour is face shading times light; the white gets the light only.
-        shaded = mix(shaded, v.color.rgb / (v.color.a - 4.0), FLASH_MIX);
-    }
+    // A hurt entity's hit colour goes over the shaded texel: it is dimmed by the light, but a
+    // face turned from the light gets as much of it as any other (`1.21.11-shots-flash4`).
+    // A mark of a half is the white flash of a primed TNT.
+    let white = v.hurt.a > 0.25 && v.hurt.a < 0.75;
+    let flash = select(clamp(fog.hit.w * HURT_MIX, 0.0, 1.0) * v.hurt.a, FLASH_MIX, white);
+    let hit = select(fog.hit.rgb, vec3<f32>(1.0), white);
+    let shaded = mix(texel.rgb * v.color.rgb, hit * v.hurt.rgb, flash);
     let f = fog_factor(length(v.rel));
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }
