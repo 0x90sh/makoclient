@@ -303,6 +303,13 @@ pub fn corner_colors(
 
 #[cfg(test)]
 mod tests {
+    use mako_physics_v774::WorldCollider;
+    use mako_protocol::v774::chunk::{ChunkData, LightData};
+    use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::{RemoveEntities, SpawnEntity};
+    use mako_world_v774::{Dimension, RegistryLookups};
+
     use super::*;
 
     #[test]
@@ -320,5 +327,96 @@ mod tests {
         let lighting = Lighting::FULL;
         let [dark, half, bright] = [4.0, 4.5, 5.0].map(|sky| light_between(&lighting, sky, 0.0)[0]);
         assert!((half - (dark + bright) / 2.0).abs() < 1e-6);
+    }
+
+    fn spawn(id: i32, kind: i32, y: f64, data: i32) -> SpawnEntity {
+        SpawnEntity {
+            entity_id: id,
+            uuid: id as u128,
+            kind,
+            position: [2.5, y, 2.5],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data,
+        }
+    }
+
+    #[test]
+    fn a_falling_block_hides_in_its_like_and_a_cart_counts_down_from_its_event() {
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:sand": {"states": [{"id": 2, "default": true}]}}"#;
+        let registry = BlockRegistry::from_blocks_report(report).unwrap();
+        let models = ModelSetV774::default();
+        let looks = BlockLooks {
+            registry: &registry,
+            models: &models,
+            smooth: 2,
+        };
+        let mut world = World::new(Dimension::OVERWORLD);
+        let empty = ChunkData {
+            x: 0,
+            z: 0,
+            heightmaps: Vec::new(),
+            // Six bytes for each section: no blocks, one block state and one biome.
+            data: vec![0; 6 * world.dimension.sections()],
+            block_entities: Vec::new(),
+            light: LightData::default(),
+        };
+        world.load_chunk(&empty).unwrap();
+        assert!(world.set_block(2, 3, 2, 1) && world.set_block(2, 4, 2, 1));
+        let entries = [FALLING_BLOCK, TNT, TNT_CART]
+            .map(|id| RegistryEntry {
+                id: id.into(),
+                data: None,
+            })
+            .into();
+        let types = Registry {
+            id: "minecraft:entity_type".into(),
+            entries,
+        };
+        world.registries = RegistryLookups::from_registries(&[types], &[]).unwrap();
+        // Stone in the stone, sand in the stone, a state no block has, TNT and a cart.
+        for (id, kind, data) in [(1, 0, 1), (2, 0, 2), (3, 0, -7), (4, 1, 0), (5, 2, 0)] {
+            world.entities.spawn(&spawn(id, kind, 4.0, data));
+        }
+        let mut falling = FallingBlocks::default();
+        let tick = |falling: &mut FallingBlocks, world: &World| {
+            let blocks = WorldCollider::new(world, &registry);
+            falling.advance(TICK_SECONDS as f32, world, &blocks, looks);
+        };
+        let look = |falling: &FallingBlocks, world: &World, id| {
+            falling
+                .sample(world.entities.get(id).unwrap())
+                .map(|(_, look)| look)
+        };
+        falling.event(&world, 5, 3);
+        assert_eq!(falling.cart_fuse(5), None, "another event lights nothing");
+        falling.event(&world, 5, CART_LIT);
+        falling.event(&world, 4, CART_LIT);
+        tick(&mut falling, &world);
+        assert!(matches!(look(&falling, &world, 1), Some(Look::Hidden)));
+        assert!(matches!(
+            look(&falling, &world, 2),
+            Some(Look::Block { state: 2 })
+        ));
+        assert!(falling.light(2).is_some() && falling.light(3).is_none());
+        assert!(matches!(
+            look(&falling, &world, 4),
+            Some(Look::Primed { block: None, .. })
+        ));
+        for _ in 0..3 {
+            tick(&mut falling, &world);
+        }
+        let left = falling.cart_fuse(5).unwrap();
+        assert!((76.0..78.0).contains(&left), "{left}");
+        assert_eq!(falling.cart_fuse(4), None, "only carts are lit by an event");
+        world.entities.remove(&RemoveEntities {
+            entity_ids: vec![1, 5],
+        });
+        tick(&mut falling, &world);
+        assert!(falling.light(1).is_none() && falling.cart_fuse(5).is_none());
     }
 }
