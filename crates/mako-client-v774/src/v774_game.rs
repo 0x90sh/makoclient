@@ -1909,6 +1909,22 @@ fn load_text_font(
     let mut read = |path: &str| -> Option<Vec<u8>> {
         let name = path.strip_prefix("assets/");
         let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if path.ends_with(".json") {
+            // Every pack's font file adds to the ones below it. Both lists end with the same
+            // packs; the asset index comes first when it has the file itself.
+            let assets = store
+                .as_ref()
+                .zip(name)
+                .and_then(|(store, name)| store.read_layers(name).ok())
+                .unwrap_or_default();
+            let own = jar.read_layers(path).unwrap_or_default();
+            let layers = if own.len() > assets.len() {
+                own
+            } else {
+                assets
+            };
+            return mako_render::mc_font::merge_layers(&layers);
+        }
         if font_file_comes_from_assets(path)
             && let Some(bytes) = from_store(name)
         {
@@ -6687,7 +6703,7 @@ impl Game {
                 }
             }
             if let Some(screen) = &self.pack_screen {
-                screen.draw(ui, cursor);
+                screen.draw(ui, cursor, Some(&self.assets.containers));
             }
             if let Some(consent) = &self.consent {
                 consent.draw(ui, cursor);
@@ -6758,6 +6774,7 @@ impl Game {
                     && (menu_look.is_some()
                         || screen_look.is_some()
                             && (self.pause.wants_blur()
+                                || self.pack_screen.is_some()
                                 || self.server_screens.wants_blur()
                                 || self.advancements.wants_blur())),
             );
@@ -7094,6 +7111,24 @@ impl Game {
     fn finish_reload(&mut self, ok: bool) {
         let effects = self.server_packs.reloaded(ok);
         self.pack_effects(effects);
+    }
+
+    /// The toast for a dropped pack the pack screen could not copy.
+    fn say_copy_failure(&mut self) {
+        let Some(folder) = self
+            .pack_screen
+            .as_mut()
+            .and_then(PackScreen::take_copy_failure)
+        else {
+            return;
+        };
+        let title = self
+            .assets
+            .language
+            .get("pack.copyFailure")
+            .map_or("Failed to copy packs", String::as_str)
+            .to_owned();
+        self.advancements.toasts.failure(title, folder);
     }
 
     fn show_download(&mut self, (note, over): (DownloadNote, bool)) {
@@ -7807,7 +7842,7 @@ impl Game {
         let Some(shots) = &mut self.shots else {
             return;
         };
-        let frame = shots.frame(
+        let mut frame = shots.frame(
             now,
             &crate::v774_shots::FrameContext {
                 entity_id: self.local.entity_id(),
@@ -7952,6 +7987,29 @@ impl Game {
         if frame.toggle_hud {
             self.hud_hidden = !self.hud_hidden;
         }
+        if self.pack_screen.is_some() {
+            let (size, cursor) = self.gui_geometry();
+            let mut done = false;
+            if let Some(screen) = &mut self.pack_screen {
+                for path in std::mem::take(&mut frame.dropped) {
+                    screen.dropped(path);
+                }
+                if let Some(notches) = frame.wheel {
+                    screen.scroll(cursor, size, notches);
+                }
+                for click in std::mem::take(&mut frame.clicks) {
+                    done |= screen.press(click, size) == PackAction::Done;
+                    screen.release();
+                }
+                for (code, text, mods) in std::mem::take(&mut frame.keys) {
+                    screen.key(code, text.as_deref(), mods);
+                }
+            }
+            if done {
+                self.close_pack_screen();
+            }
+        }
+        self.say_copy_failure();
         if self.worlds.is_some() {
             let scale = f32::from(crate::v774_shots::GUI_SCALE);
             for &(x, y) in &frame.clicks {
@@ -8759,7 +8817,7 @@ impl Game {
                 if menu == "packs_prog" {
                     // The search box with "prog" typed into it.
                     for c in ["p", "r", "o", "g"] {
-                        screen.key(KeyCode::KeyA, Some(c));
+                        screen.key(KeyCode::KeyA, Some(c), Mods::default());
                     }
                 }
                 self.pack_screen = Some(screen);
@@ -8771,12 +8829,13 @@ impl Game {
         self.open_pause();
         // The oracle's world is singleplayer; ours is hosted over a socket. The Server Links scenarios
         // were recorded on the fixture server (a multiplayer pause menu: Player Reporting and Disconnect).
-        // `options_online`: the Options page while joined to a server (real frame `options_online`).
-        let connected = menu == "options_online";
+        // `options_online`: the Options page while joined to a server (real frame `options_online`);
+        // `pause_online`: the pause menu there (real frame `words_pause`, run 50995324333).
+        let connected = matches!(menu, "options_online" | "pause_online");
         self.pause
             .set_singleplayer(!connected && !self.server_screens.has_links());
         self.pause
-            .open_page_for_shot(if connected { "options" } else { menu }, &self.options);
+            .open_page_for_shot(menu.trim_end_matches("_online"), &self.options);
         let (width, height) = crate::v774_shots::WINDOW;
         self.cursor = (width as f32 / 2.0, height as f32 / 2.0);
     }
@@ -9352,6 +9411,12 @@ impl ApplicationHandler for Game {
                     let (_, cursor) = self.gui_geometry();
                     self.server_screens.drag(cursor);
                 }
+                if self.pack_screen.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(screen) = &mut self.pack_screen {
+                        screen.drag(cursor, size);
+                    }
+                }
                 if self.advancements.is_open() {
                     let (_, cursor) = self.gui_geometry();
                     self.advancements.drag(cursor);
@@ -9454,7 +9519,12 @@ impl ApplicationHandler for Game {
                                 }
                                 PackAction::None => {}
                             }
+                            self.say_copy_failure();
                         }
+                    } else if button == MouseButton::Left
+                        && let Some(screen) = &mut self.pack_screen
+                    {
+                        screen.release();
                     }
                     return;
                 }
@@ -9618,12 +9688,16 @@ impl ApplicationHandler for Game {
                         && code != KeyCode::Escape
                         && let Some(screen) = &mut self.pack_screen
                     {
-                        screen.key(code, event.text.as_deref());
+                        let mods = Mods {
+                            ctrl: self.ctrl,
+                            shift: self.shift,
+                        };
+                        screen.key(code, event.text.as_deref(), mods);
                     }
                     if pressed && code == KeyCode::Escape {
                         if self.consent.is_some() {
                             self.consent_answer(false);
-                        } else {
+                        } else if !self.pack_screen.as_mut().is_some_and(PackScreen::escape) {
                             self.close_pack_screen();
                         }
                     }
@@ -9804,6 +9878,11 @@ impl ApplicationHandler for Game {
                     if !event.repeat {
                         self.action(action, pressed);
                     }
+                }
+            }
+            WindowEvent::DroppedFile(path) => {
+                if let Some(screen) = &mut self.pack_screen {
+                    screen.dropped(path);
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
