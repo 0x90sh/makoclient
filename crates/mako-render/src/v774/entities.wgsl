@@ -62,9 +62,10 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     if (coverage * alpha < 0.1 && !(shadow && coverage >= 0.5)) {
         discard;
     }
-    // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.
+    // A negative alpha marks a hurt entity. The hit colour goes over the shaded texel: a face
+    // turned from the light gets as much red as one facing it (`1.21.11-shots-flash4`).
     let flash = select(0.0, clamp(fog.hit.w * HURT_MIX, 0.0, 1.0), v.color.a < 0.0);
-    let shaded = mix(texel.rgb, fog.hit.rgb, flash) * v.color.rgb;
+    let shaded = mix(texel.rgb * v.color.rgb, fog.hit.rgb, flash);
     let f = fog_factor(length(v.rel));
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }

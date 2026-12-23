@@ -34,6 +34,8 @@ const POSE_FALL_FLYING: i32 = 1;
 /// The shared flags entry and its gliding bit.
 const FLAGS_INDEX: u8 = 0;
 const FLAG_GLIDING: u8 = 0x80;
+/// The living flags entry: bit 1 says the entity uses its item.
+const LIVING_FLAGS: u8 = 8;
 /// The part of the way the elytra wings move toward their spread in a tick.
 const WING_EASE: f32 = 0.3;
 
@@ -123,6 +125,9 @@ pub struct EntityPose {
     /// Ticks since the shared flags began to say the entity glides, plus the partial tick;
     /// `None` when they do not.
     pub gliding: Option<f32>,
+    /// Ticks since the living flags began to say the entity uses its item, plus the partial
+    /// tick; `None` when they do not.
+    pub using: Option<f32>,
     /// The step of the last tick, blocks.
     pub velocity: [f32; 3],
     /// How far the elytra wings are spread, 0 (folded) to 1.
@@ -879,6 +884,7 @@ pub struct Motion {
     swim: f32,
     prev_swim: f32,
     gliding: Option<u32>,
+    using: Option<u32>,
     wing_spread: f32,
     prev_wing_spread: f32,
     /// The point the cape trails toward: it closes on the entity by `CAPE_FOLLOW` a tick.
@@ -951,6 +957,7 @@ impl Motion {
             swim: 0.0,
             prev_swim: 0.0,
             gliding: None,
+            using: None,
             wing_spread: 0.0,
             prev_wing_spread: 0.0,
             cape_chase: entity.position,
@@ -1123,6 +1130,11 @@ impl Motion {
             Some(EntityDataValue::Byte(flags)) if *flags as u8 & FLAG_GLIDING != 0
         );
         self.gliding = flying.then(|| self.gliding.map_or(0, |ticks| ticks.saturating_add(1)));
+        let using = matches!(
+            entity.metadata.get(&LIVING_FLAGS),
+            Some(EntityDataValue::Byte(flags)) if flags & 1 != 0
+        );
+        self.using = using.then(|| self.using.map_or(0, |ticks| ticks.saturating_add(1)));
         // The swim stroke follows the pose: swimming, or the gliding pose without the gliding
         // flag (a mannequin posed by a command).
         let swimming = match entity.metadata.get(&POSE_INDEX) {
@@ -1368,6 +1380,7 @@ impl Motion {
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
+            using: self.using.map(|ticks| ticks as f32 + t),
             velocity: std::array::from_fn(|i| (self.pos[i] - self.prev_pos[i]) as f32),
             wing_spread: self.prev_wing_spread + (self.wing_spread - self.prev_wing_spread) * t,
             cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),

@@ -33,8 +33,8 @@ pub use mesher::{
 };
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, MAX_PARTS, MOB_MODELS,
-    MobModel, MobPart, MobPose, MobQuad, PartAnim, VILLAGER_TEX_SIZE, build_quads, mob_model,
-    villager_layer_quads,
+    MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms, VILLAGER_TEX_SIZE, build_quads,
+    mob_model, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};
