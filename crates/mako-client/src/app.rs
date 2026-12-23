@@ -7811,23 +7811,20 @@ impl App {
         ))
     }
 
+    /// The real client darkens shadows by the stored light alone: at night and in a storm they are
+    /// as dark as at noon.
     fn shadow_light(&self) -> ShadowLight {
-        use mako_render::daylight::{celestial_angle, skylight_subtracted};
         match self.dimension {
-            Dimension::Overworld => {
-                let look = crate::environment::Look::read(&self.mods);
-                let angle = celestial_angle(look.time(self.day.time()));
-                ShadowLight {
-                    sky_dim: skylight_subtracted(angle, look.weather(self.weather.view_combined())),
-                    ambient: 0.0,
-                }
-            }
+            Dimension::Overworld => ShadowLight {
+                sky: true,
+                ambient: 0.0,
+            },
             Dimension::Nether => ShadowLight {
-                sky_dim: 15,
+                sky: false,
                 ambient: 0.1,
             },
             Dimension::End => ShadowLight {
-                sky_dim: 15,
+                sky: false,
                 ambient: 0.0,
             },
         }
@@ -7902,10 +7899,10 @@ impl App {
             push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
-            let player = &self.sim.player;
-            let at = DVec3::new(player.x, player.y, player.z);
-            let fade = distance_strength(at.as_vec3().distance_squared(viewer));
-            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, fade);
+            let (x, y, z) = self.sim.player.interpolated_position(self.sim.alpha());
+            let at = DVec3::new(x, y, z);
+            // The real client does not fade the player's own shadow with the camera's distance.
+            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, 1.0);
         }
     }
 
@@ -10618,7 +10615,7 @@ const SHADOW_MIN_LIGHT: u8 = 4;
 
 #[derive(Clone, Copy)]
 struct ShadowLight {
-    sky_dim: u8,
+    sky: bool,
     ambient: f32,
 }
 
@@ -10649,7 +10646,7 @@ fn push_shadow(
 }
 
 fn shadow_lighting((sky, block): (u8, u8), light: ShadowLight) -> Option<f32> {
-    let level = sky.saturating_sub(light.sky_dim).max(block);
+    let level = if light.sky { sky.max(block) } else { block };
     (level >= SHADOW_MIN_LIGHT)
         .then(|| mako_render::daylight::light_brightness(level, light.ambient))
 }
@@ -11622,28 +11619,22 @@ mod tests {
     }
 
     #[test]
-    fn shadows_scale_with_the_light_and_vanish_below_level_four() {
-        let day = ShadowLight {
-            sky_dim: 0,
+    fn shadows_scale_with_the_stored_light_and_vanish_below_level_four() {
+        let overworld = ShadowLight {
+            sky: true,
             ambient: 0.0,
         };
-        assert_eq!(shadow_lighting((15, 0), day), Some(1.0));
-        assert_eq!(shadow_lighting((3, 3), day), None);
-        let dim = shadow_lighting((8, 0), day).unwrap();
+        assert_eq!(shadow_lighting((15, 0), overworld), Some(1.0));
+        assert_eq!(shadow_lighting((3, 3), overworld), None);
+        let torch = shadow_lighting((0, 12), overworld).unwrap();
+        assert!((torch - 0.5).abs() < 1e-6, "{torch}");
+        let dim = shadow_lighting((8, 0), overworld).unwrap();
         assert!(dim > 0.0 && dim < 0.5, "{dim}");
-        let night = ShadowLight {
-            sky_dim: 11,
-            ambient: 0.0,
+        let nether = ShadowLight {
+            sky: false,
+            ambient: 0.1,
         };
-        assert_eq!(shadow_lighting((15, 0), night), Some(dim_at(4)));
-        assert_eq!(
-            shadow_lighting((15, 12), night).map(|v| v > dim_at(11)),
-            Some(true)
-        );
-    }
-
-    fn dim_at(level: u8) -> f32 {
-        mako_render::daylight::light_brightness(level, 0.0)
+        assert_eq!(shadow_lighting((15, 3), nether), None);
     }
 
     #[test]
