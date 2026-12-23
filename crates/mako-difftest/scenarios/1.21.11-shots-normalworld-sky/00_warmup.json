@@ -45,5 +45,7 @@
   }
  ],
  "selected": 0,
- "loose": true
+ "loose": true,
+ "harness_normal_world": true,
+ "harness_view_distance": 16
 }

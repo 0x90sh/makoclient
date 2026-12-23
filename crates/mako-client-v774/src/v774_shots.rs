@@ -725,6 +725,8 @@ pub struct Shots {
     lid_openness: Option<f32>,
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
+    /// `harness_view_distance`: the real run's render distance in chunks.
+    view_distance: Option<i32>,
     player_name: String,
     /// `harness_death`: the death message and score the real server would send.
     death_message: Option<Nbt>,
@@ -1414,6 +1416,7 @@ impl Shots {
                 ))
             })
             .collect();
+        let view_distance = json["harness_view_distance"].as_i64().map(|n| n as i32);
         // Models are picked by position: pick them as at the oracle's height.
         mako_render::v774::models::PICK_Y_OFFSET
             .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
@@ -1428,6 +1431,7 @@ impl Shots {
             events,
             boxes,
             start,
+            view_distance,
             placed: false,
             begin_pending: false,
             spawned: Vec::new(),
@@ -1561,6 +1565,14 @@ impl Shots {
                 if json["harness_tick_clock"].as_bool().unwrap_or(false) {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                // The real run's world is not flat, so its sky has the horizon at y 63.
+                if json["harness_normal_world"].as_bool().unwrap_or(false) {
+                    crate::v774_game::entities::SHOT_SKY_LIFT
+                        .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
+                }
+                if let Some(chunks) = view_distance {
+                    text.push_str(&format!("renderDistance:{chunks}\n"));
                 }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
@@ -5605,6 +5617,7 @@ impl Shots {
 
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         self.generated_chunks(ctx, out);
+        out.extend(self.view_distance.map(PlayEvent::ViewDistance));
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {

@@ -26,6 +26,14 @@ const MOON_HALF: f32 = 20.0;
 const GLOW_SEGMENTS: usize = 16;
 const GLOW_RADIUS: f32 = 120.0;
 const GLOW_BULGE: f32 = 40.0;
+/// 1.21.11's dark plane under the horizon, fitted on real frames (`1.21.11-shots-normalworld-sky`):
+/// eight sides, its corners 128 times as far out as it lies below the eye, black under fog that
+/// grows in a straight line from the middle to the corners, as if the plane lay 16 blocks down, and
+/// is full at the render distance (measured at 8, 16 and 24 chunks).
+const DARK_SEGMENTS: usize = 8;
+const DARK_RADIUS: f32 = 512.0;
+const DARK_DROP: f32 = 4.0;
+const DARK_FOG_DROP: f32 = 16.0;
 const MOON_COLUMNS: u32 = 4;
 const MOON_ROWS: u32 = 2;
 
@@ -39,7 +47,9 @@ const GLOW_START: usize = MOON_START + 6;
 const GLOW_VERTICES: usize = GLOW_SEGMENTS * 3;
 const PREVIEW_GLOW_START: usize = GLOW_START + GLOW_VERTICES;
 const PREVIEW_MOON_START: usize = PREVIEW_GLOW_START + GLOW_VERTICES;
-const TOTAL_VERTICES: usize = PREVIEW_MOON_START + 6;
+const DARK_START: usize = PREVIEW_MOON_START + 6;
+const DARK_VERTICES: usize = DARK_SEGMENTS * 3;
+const TOTAL_VERTICES: usize = DARK_START + DARK_VERTICES;
 const LAYER_STRIDE: u64 = 256;
 const LAYER_SIZE: u64 = 80;
 const BUILTIN: usize = usize::MAX;
@@ -158,7 +168,7 @@ fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
         celestial: celestial_matrix(env).to_cols_array_2d(),
         sky: [env.sky[0], env.sky[1], env.sky[2], 1.0],
         fog: [env.fog[0], env.fog[1], env.fog[2], 1.0],
-        void_color: if env.void_plane {
+        void_color: if env.void_plane && !env.modern_sky {
             [
                 env.sky[0] * 0.2 + 0.04,
                 env.sky[1] * 0.2 + 0.04,
@@ -323,6 +333,25 @@ fn glow_vertices(color: [f32; 3], alpha: f32, east: bool) -> [SkyVertex; GLOW_VE
     out
 }
 
+fn dark_vertices() -> [SkyVertex; DARK_VERTICES] {
+    let vertex = |x: f32, z: f32| SkyVertex {
+        pos: [x, -DARK_DROP, z],
+        uv: [Vec3::new(x, DARK_FOG_DROP, z).length(), 0.0],
+        color: [0.0; 4],
+    };
+    let corner = |i: usize| {
+        let (sin, cos) = (TAU * (i % DARK_SEGMENTS) as f32 / DARK_SEGMENTS as f32).sin_cos();
+        vertex(cos * DARK_RADIUS, sin * DARK_RADIUS)
+    };
+    let mut out = [BLANK; DARK_VERTICES];
+    for i in 0..DARK_SEGMENTS {
+        out[i * 3] = vertex(0.0, 0.0);
+        out[i * 3 + 1] = corner(i);
+        out[i * 3 + 2] = corner(i + 1);
+    }
+    out
+}
+
 pub(crate) fn body_texture(
     device: &wgpu::Device,
     queue: &GatedQueue,
@@ -370,6 +399,7 @@ pub(crate) fn valid_image(image: &Image, columns: u32, rows: u32) -> bool {
 
 struct Pipelines {
     plane: wgpu::RenderPipeline,
+    dark: wgpu::RenderPipeline,
     glow: wgpu::RenderPipeline,
     stars: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
@@ -397,6 +427,7 @@ pub struct SkyRenderer {
     has_bodies: bool,
     moon_phase_uploaded: Option<u32>,
     active: bool,
+    has_dark: bool,
     has_glow: bool,
     has_stars: bool,
     linear: wgpu::Sampler,
@@ -446,6 +477,11 @@ impl SkyRenderer {
             &vertices,
             SUN_START as u64 * VERTEX_SIZE,
             bytemuck::cast_slice(&body_quad(BODY_DISTANCE, SUN_HALF, [0.0, 0.0, 1.0, 1.0])),
+        );
+        queue.write_buffer(
+            &vertices,
+            DARK_START as u64 * VERTEX_SIZE,
+            bytemuck::cast_slice(&dark_vertices()),
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("sky bodies"),
@@ -623,6 +659,14 @@ impl SkyRenderer {
                         None,
                         compare,
                     ),
+                    dark: make(
+                        &pipeline_layout,
+                        "sky dark plane",
+                        "vs_flat",
+                        "fs_dark",
+                        None,
+                        compare,
+                    ),
                     glow: make(
                         &pipeline_layout,
                         "sky glow",
@@ -680,6 +724,7 @@ impl SkyRenderer {
             has_bodies: false,
             moon_phase_uploaded: None,
             active: false,
+            has_dark: false,
             has_glow: false,
             has_stars: false,
             linear,
@@ -1118,6 +1163,7 @@ impl SkyRenderer {
         }
         let uniform = sky_uniform(sky_view_proj, env, env.stars);
         uniforms.set(Slot::Sky, bytemuck::bytes_of(&uniform));
+        self.has_dark = env.modern_sky && env.void_plane && !env.bodies_hidden;
         self.has_stars = env.stars > 0.0;
         let glow = horizon_glow(env.angle).map(|glow| Glow {
             alpha: glow.alpha * env.body_alpha(),
@@ -1168,6 +1214,12 @@ impl SkyRenderer {
             pass.set_pipeline(&pipelines.glow);
             pass.draw(Self::range(GLOW_START, GLOW_VERTICES), 0..1);
         }
+        // Custom skies draw over the dark plane; without one it hides the glow, stars, sun and moon.
+        let dark_first = self.draw_count > 0;
+        if self.has_dark && dark_first {
+            pass.set_pipeline(&pipelines.dark);
+            pass.draw(Self::range(DARK_START, DARK_VERTICES), 0..1);
+        }
         if self.draw_count > 0 {
             for (slot, &(index, blend)) in self.draws[..self.draw_count].iter().enumerate() {
                 let group = if index == BUILTIN {
@@ -1199,6 +1251,11 @@ impl SkyRenderer {
                 pass.draw(Self::range(MOON_START, 6), 0..1);
             }
         }
+        if self.has_dark && !dark_first {
+            pass.set_bind_group(0, &self.sun_group, &[]);
+            pass.set_pipeline(&pipelines.dark);
+            pass.draw(Self::range(DARK_START, DARK_VERTICES), 0..1);
+        }
     }
 }
 
@@ -1218,6 +1275,57 @@ mod tests {
         };
         assert_eq!(uniform(false).void_color, uniform(false).fog);
         assert_ne!(uniform(true).void_color, uniform(true).fog);
+    }
+
+    #[test]
+    fn the_modern_dark_plane_is_a_fan_of_its_own() {
+        let state = SkyState {
+            modern_sky: true,
+            ..SkyState::default()
+        };
+        let env = Environment::new(state, Some(16));
+        let uniform = sky_uniform(&Mat4::IDENTITY, &env, 0.0);
+        assert_eq!(uniform.void_color, uniform.fog);
+        assert_eq!(env.far, 256.0);
+    }
+
+    /// The blue of the real frame `03_y10-down60` and `-level` (fog blue 255, 16 chunks), at the
+    /// slope below the horizon of each pixel.
+    #[test]
+    fn the_modern_dark_plane_has_the_measured_shades() {
+        let fan = dark_vertices();
+        let shade = |pitch: f32, column: f32, row: f32| {
+            let focal = 240.0 / 35.0_f32.to_radians().tan();
+            let (x, y) = ((column + 0.5 - 427.0) / focal, (240.0 - row - 0.5) / focal);
+            let (sin, cos) = pitch.to_radians().sin_cos();
+            let (down, forward) = (sin - y * cos, cos + y * sin);
+            let hit = Vec3::new(x, 0.0, forward) * (DARK_DROP / down);
+            fan.chunks(3)
+                .find_map(|t| {
+                    let (b, c) = (Vec3::from(t[1].pos), Vec3::from(t[2].pos));
+                    let det = b.x * c.z - c.x * b.z;
+                    let u = (hit.x * c.z - c.x * hit.z) / det;
+                    let v = (b.x * hit.z - hit.x * b.z) / det;
+                    (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
+                        .then(|| t[0].uv[0] * (1.0 - u - v) + t[1].uv[0] * u + t[2].uv[0] * v)
+                })
+                .map(|distance| (distance / 256.0).min(1.0) * 255.0)
+        };
+        for (pitch, column, row, blue) in [
+            (60.0, 427.0, 4.0, 24.0),
+            (60.0, 427.0, 144.0, 20.0),
+            (60.0, 30.0, 452.0, 20.0),
+            (30.0, 250.0, 116.0, 42.0),
+            (30.0, 30.0, 88.0, 69.0),
+            (0.0, 30.0, 256.0, 142.0),
+            (0.0, 300.0, 256.0, 108.0),
+            (0.0, 300.0, 250.0, 161.0),
+        ] {
+            let ours = shade(pitch, column, row).unwrap();
+            assert!((ours - blue).abs() < 0.6, "{pitch} {column} {row}: {ours}");
+        }
+        assert_eq!(shade(0.0, 427.0, 242.0), None);
+        assert!(shade(0.0, 427.0, 243.0).is_some());
     }
 
     #[test]

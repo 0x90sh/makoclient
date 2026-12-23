@@ -72,5 +72,7 @@
  "loose": true,
  "options": {
   "renderDistance": 4
- }
+ },
+ "harness_normal_world": true,
+ "harness_view_distance": 4
 }
