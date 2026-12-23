@@ -1318,7 +1318,7 @@ pub struct MobPose {
     pub aggressive: bool,
     /// The item in the main hand is a bow.
     pub bow: bool,
-    /// The main hand is the left one: a skeleton's bow aim is mirrored.
+    /// A mob's main hand is the left one: a skeleton's bow aim and a piglin's arms are mirrored.
     pub left_handed: bool,
     /// What a piglin's arms are busy with.
     pub piglin_arms: PiglinArms,
@@ -1440,20 +1440,41 @@ const PIGLIN_WEAPON_ARM: f32 = -1.8;
 /// How far an admiring piglin bows its head.
 const ADMIRING_HEAD: f32 = 0.5;
 
-/// The pitch and yaw of a busy piglin's arm (`side` 0 is the right one), or `None` for an arm
-/// that moves as usual. Every number is read from the recorded models: the pulling arm moved by
-/// the share of the charge time, and the holding arms followed the head.
-fn piglin_arm(arms: PiglinArms, side: usize, head: [f32; 2]) -> Option<[f32; 2]> {
-    let [pitch, yaw] = head;
-    match (arms, side) {
-        (PiglinArms::Charging(_), 0) => Some([-0.9708, -0.8]),
-        (PiglinArms::Charging(pull), _) => Some([-0.9708 - 0.6 * pull, 0.4 + 0.45 * pull]),
-        (PiglinArms::Holding, 0) => Some([pitch - 1.4708, yaw - 0.3]),
-        (PiglinArms::Holding, _) => Some([pitch - 1.5, yaw + 0.6]),
-        (PiglinArms::Admiring, 1) => Some([-0.9, 0.5]),
+/// The pitch and yaw of a busy piglin's arm, or `None` for an arm that moves as usual. `side` 0 is
+/// the right arm; a left-handed piglin mirrors every pose. Every number is read from the recorded
+/// models: the pulling arm moved by the share of the charge time, and the holding arms followed
+/// the head.
+fn piglin_arm(pose: &MobPose, side: usize) -> Option<[f32; 2]> {
+    let [pitch, yaw] = [pose.head_pitch, pose.head_yaw].map(f32::to_radians);
+    let main = side == usize::from(pose.left_handed);
+    let mirror = if pose.left_handed { -1.0 } else { 1.0 };
+    match (pose.piglin_arms, main) {
+        (PiglinArms::Charging(_), true) => Some([-0.9708, mirror * -0.8]),
+        (PiglinArms::Charging(pull), false) => {
+            Some([-0.9708 - 0.6 * pull, mirror * (0.4 + 0.45 * pull)])
+        }
+        (PiglinArms::Holding, true) => Some([pitch - 1.4708, yaw - mirror * 0.3]),
+        (PiglinArms::Holding, false) => Some([pitch - 1.5, yaw + mirror * 0.6]),
+        (PiglinArms::Admiring, false) => Some([-0.9, mirror * 0.5]),
         _ => None,
     }
 }
+
+/// The pitch of a piglin's weapon arm and of its free arm while it strikes, without the idle sway:
+/// least-squares fits of 38 recorded models within 0.0005 rad (`1.21.11-model-pose/left_piglins`,
+/// Oracle run 51202684393).
+fn piglin_strike(age: f32, swing: f32, weapon: bool) -> f32 {
+    let rest = 1.0 - swing;
+    let arc = (swing * PI).sin();
+    let early = ((1.0 - rest * rest) * PI).sin() * 0.4;
+    if weapon {
+        -1.885 + (age * 0.09).cos() * 0.15 + arc * 2.2 - early
+    } else {
+        (age * 0.19).cos() * 0.5 + arc * 1.2 - early
+    }
+}
+/// Both arms turn in by this much while a piglin strikes.
+const PIGLIN_STRIKE_TURN: f32 = 0.1571;
 
 /// A player's legs are turned and rolled out by this much at all times (`1.21.11-model-pose`).
 const LEG_TURN: f32 = 0.005;
@@ -1556,7 +1577,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     "left_arm" => Some(1),
                     _ => None,
                 };
-                if let Some(side) = side.filter(|&side| pose.holding[side]) {
+                // A piglin's held item does not lift its arm.
+                if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
                     let raise = if player && pose.spear[side] {
                         SPEAR_ARM
                     } else {
@@ -1570,15 +1592,19 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     let mirror = if side == 0 { 1.0 } else { -1.0 };
                     a.x += mirror * bob;
                     a.z += mirror * sway;
-                    // A piglin that attacks lifts the arm with its weapon.
-                    if piglin && pose.aggressive && side == 0 && pose.holding[0] {
-                        a.x = PIGLIN_WEAPON_ARM;
-                    }
-                    if piglin {
-                        let head = [pose.head_pitch, pose.head_yaw].map(f32::to_radians);
-                        if let Some([x, y]) = piglin_arm(pose.piglin_arms, side, head) {
-                            (a.x, a.y, a.z) = (x, y, mirror * sway);
+                    let weapon = side == usize::from(pose.left_handed);
+                    if piglin && pose.piglin_fights() {
+                        if pose.swing > 0.0 {
+                            a.x = piglin_strike(pose.age, pose.swing.min(1.0), weapon)
+                                + mirror * bob * 2.0;
+                            a.y = mirror * PIGLIN_STRIKE_TURN;
+                            a.z = mirror * sway * 2.0;
+                        } else if weapon {
+                            a.x = PIGLIN_WEAPON_ARM;
                         }
+                    }
+                    if piglin && let Some([x, y]) = piglin_arm(pose, side) {
+                        (a.x, a.y, a.z) = (x, y, mirror * sway);
                     }
                 }
             }
@@ -1783,6 +1809,13 @@ fn swim_limbs(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     }
 }
 
+impl MobPose {
+    /// Whether a piglin in this state attacks with the weapon in its main hand.
+    fn piglin_fights(&self) -> bool {
+        self.aggressive && self.holding[usize::from(self.left_handed)]
+    }
+}
+
 /// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
 fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
     animate(joints, parts, walk);
@@ -1796,10 +1829,11 @@ fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &M
 /// by `Arm` or `RaisedArm` (a raised zombie arm keeps its own angles, the swing only twists
 /// the body and shifts the shoulders).
 fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
-    if pose.swing <= 0.0 {
+    let find = |name: &str| parts.iter().position(|p| p.name == name);
+    // A piglin that strikes with a weapon keeps its body still (`piglin_strike`).
+    if pose.swing <= 0.0 || (pose.piglin_fights() && find("left_ear").is_some()) {
         return;
     }
-    let find = |name: &str| parts.iter().position(|p| p.name == name);
     let (Some(body), Some(right), Some(left)) = (find("body"), find("right_arm"), find("left_arm"))
     else {
         return;
@@ -3474,6 +3508,84 @@ mod tests {
             }
         }
         assert!(compared > 100, "{compared}");
+    }
+
+    /// Three left-handed piglins and one with Quick Charge: idle, walking, pulling, aiming,
+    /// admiring, throwing and striking.
+    #[test]
+    fn left_handed_piglins_match_the_recording() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-pose/left_piglins.json"
+        ))
+        .unwrap();
+        let model = mob_model("minecraft:piglin").unwrap();
+        let mut compared = 0;
+        let mut strikes = 0;
+        for record in trace["ticks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|tick| tick["models"].as_array().unwrap())
+        {
+            let state = &record["state"];
+            let number = |key: &str| state[key].as_f64().unwrap() as f32;
+            let swing = number("attackTime");
+            let left_handed = state["mainArm"] == "LEFT";
+            let arm_pose = state["armPose"].as_str().unwrap();
+            let aggressive = arm_pose == "ATTACKING_WITH_MELEE_WEAPON";
+            let pull = number("ticksUsingItem") / number("maxCrossbowChargeDuration");
+            // Only the piglin that admires gold came with empty hands.
+            let armed = record["id"] != trace["unarmed"];
+            let pose = MobPose {
+                age: number("ageInTicks"),
+                limb_swing: number("walkAnimationPos"),
+                limb_amount: number("walkAnimationSpeed"),
+                head_pitch: number("xRot"),
+                head_yaw: number("yRot"),
+                swing,
+                swing_off_hand: state["attackArm"] == "LEFT" && swing > 0.0,
+                left_handed,
+                aggressive,
+                holding: [armed && !left_handed, armed && left_handed],
+                piglin_arms: match arm_pose {
+                    "CROSSBOW_CHARGE" => PiglinArms::Charging(pull.min(1.0)),
+                    "CROSSBOW_HOLD" => PiglinArms::Holding,
+                    "ADMIRING_ITEM" => PiglinArms::Admiring,
+                    _ => PiglinArms::Free,
+                },
+                ..MobPose::default()
+            };
+            strikes += u32::from(aggressive && swing > 0.0);
+            let mut joints = [Joint {
+                pivot: Vec3::ZERO,
+                angles: Vec3::ZERO,
+            }; MAX_PARTS];
+            for (joint, part) in joints.iter_mut().zip(model.parts) {
+                joint.pivot = Vec3::from(part.pivot);
+                joint.angles = Vec3::from(part.angles);
+            }
+            pose_joints(&mut joints, model.parts, &pose, &pose);
+            for name in [
+                "head",
+                "body",
+                "left_arm",
+                "right_arm",
+                "left_leg",
+                "right_leg",
+            ] {
+                let joint = joints[model.part_index(name).unwrap()];
+                let ours = [joint.pivot.to_array(), joint.angles.to_array()].concat();
+                for (axis, ours) in ours.into_iter().enumerate() {
+                    let real = record["parts"][name][axis].as_f64().unwrap() as f32;
+                    assert!(
+                        (ours - real).abs() < 2e-3,
+                        "{arm_pose} left {left_handed} swing {swing} {name} {axis}: {ours} {real}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 5000 && strikes > 20, "{compared} {strikes}");
     }
 
     #[test]

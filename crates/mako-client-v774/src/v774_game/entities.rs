@@ -2655,8 +2655,7 @@ impl EntitiesV774Client {
             _ => 0,
         };
         let left_handed = mob_flags & 0x02 != 0;
-        // A left-handed piglin's arms are not recorded, so it keeps the right-handed poses and hand.
-        let left_main = (left_handed && name != "minecraft:piglin")
+        let left_main = left_handed
             || humanoid
                 && matches!(
                     entity.metadata.get(&AVATAR_MAIN_HAND),
