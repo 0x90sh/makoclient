@@ -14,6 +14,7 @@ use crate::v774_edit::{Field, Mods};
 use crate::v774_options::{draw_button, draw_text_at, shadowed};
 use crate::v774_packs;
 use crate::v774_pause::Pause;
+use crate::v774_recipe_book::{HINT, HINT_SHADOW};
 use crate::widgets::Rect;
 use mako_client_base::game_options::GameOptions;
 
@@ -21,7 +22,7 @@ const SIZE: f32 = 8.0;
 const BUTTON_W: f32 = 150.0;
 const BUTTON_H: f32 = 20.0;
 const WHITE: u32 = 0xffffff;
-/// The most characters the search box takes.
+/// The most characters the search box takes (run 51204226391, `focus_long`).
 const SEARCH_MAX: usize = 32;
 const GRAY: u32 = 0xa0a0a0;
 const TEXT: u32 = 0xe0e0e0;
@@ -319,8 +320,8 @@ pub struct PackScreen {
     started_with: Vec<String>,
     /// The search box: only packs whose name or description contains its text are listed.
     search: Field,
-    /// Whether the search box has the keyboard. A press on a pack takes it away (run 51202287776,
-    /// `words_selected`: the frame is grey).
+    /// Whether the search box has the keyboard. A press on a pack takes it away (its frame turns
+    /// grey), a press on the gap or an empty part of a list does not (run 51204226391).
     typing: bool,
     default_icon: Option<Arc<Image>>,
     default_slot: Option<u16>,
@@ -896,7 +897,21 @@ impl PackScreen {
             0.0,
         );
         let inside = (field.x + 4.0, field.y + 3.0, field.w - 8.0, 11.0);
-        self.search.draw(ui, inside, TEXT, 0x000000, self.typing);
+        if self.search.text().is_empty() && !self.typing {
+            for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
+                ui.text_slanted(
+                    inside.0 + offset,
+                    inside.1 + offset,
+                    "Search...",
+                    SIZE,
+                    Weight::Regular,
+                    rgb(color),
+                    true,
+                );
+            }
+        } else {
+            self.search.draw(ui, inside, TEXT, 0x000000, self.typing);
+        }
         let bottom = Self::bottom(size);
         for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
             let x = Self::column_x(size, column);
@@ -913,7 +928,9 @@ impl PackScreen {
             ui.set_clip(Some((x, 49.0, COLUMN_W, bottom - 49.0)));
             let top = 53.0 - self.scroll[column];
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
-            let at = (Self::row_x(size, column) + COLUMN_W / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
+            // Beside a scroll bar the header is centred over the narrower rows.
+            let over = self.row_rect(size, column, 0);
+            let at = (over.x + over.w / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
             ui.rect(at, top + 9.0, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
             ui.text(
                 at + 1.0,
