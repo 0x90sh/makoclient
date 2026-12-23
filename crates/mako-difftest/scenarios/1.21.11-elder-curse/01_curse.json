@@ -60,7 +60,42 @@
  ],
  "steps": [
   {
-   "ticks": 1300,
+   "ticks": 1209,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c1"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c2"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c3"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c4"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c5"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c6"
+  },
+  {
+   "ticks": 60,
    "keys": ""
   }
  ],

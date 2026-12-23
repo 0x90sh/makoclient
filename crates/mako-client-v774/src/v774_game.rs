@@ -77,6 +77,7 @@ use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
 use crate::v774_effect_list::EffectList;
 use crate::v774_effects::{self, Effects};
+use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
@@ -129,8 +130,6 @@ use mako_physics_v774::pose::remote_dimensions;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
-/// Game event 10: an elder guardian cursed the player with mining fatigue.
-const GAME_EVENT_ELDER_GUARDIAN: u8 = 10;
 /// An eighth of a texel: enough to put every pixel of an item icon inside one texel.
 const ICON_NUDGE: f32 = 0.125;
 
@@ -957,7 +956,7 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
-    elder: crate::v774_elder::Curse,
+    elder: v774_elder::Curse,
     effect_list: EffectList,
     ambient: v774_ambient::Ambient,
     particles: BlockParticles,
@@ -3435,19 +3434,11 @@ impl Game {
                     self.loading.chunks_coming(Instant::now());
                 }
                 self.weather.on_game_event(event.reason, event.value);
-                if event.reason == GAME_EVENT_ELDER_GUARDIAN {
-                    self.ready_effects();
+                if v774_elder::is_curse(&event) {
                     self.effects.start_curse();
-                    if event.value == 1.0 {
-                        let at = self.local.eye();
-                        self.sounds.play_event(
-                            "minecraft:entity.elder_guardian.curse",
-                            Some([at.x, at.y, at.z].map(f64::from)),
-                            1.0,
-                            1.0,
-                            mako_audio::Category::Hostile,
-                        );
-                    }
+                }
+                if let Some(sound) = v774_elder::curse_sound(&event, self.local.feet()) {
+                    self.sounds.play(sound);
                 }
             }
             PlayEvent::SpawnEntity(spawn) => {
@@ -5221,11 +5212,6 @@ impl Game {
             } else {
                 gfx.renderer.hand_v774_mut().clear();
             }
-            // After the hand, which fills the mesh anew; the depth test keeps the hand in front.
-            let partial = f64::from(self.particle_clock / PARTICLE_TICK);
-            if let Some(age) = self.effects.curse_age(partial) {
-                self.elder.draw(age, gfx.renderer.hand_v774_mut());
-            }
             // The renderer keeps the size from the last resize event; asking
             // the window costs a windowing round trip (about 60 us on X11).
             let (view_width, view_height) = gfx.renderer.size();
@@ -5357,6 +5343,17 @@ impl Game {
             self.entities
                 .set_scale_attribute(self.local.scale_attribute_id());
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
+            let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
+                * glam::Mat3::from_rotation_x(self.view_cam.pitch);
+            for age in self.effects.curse_ages(partial) {
+                self.elder.draw(
+                    age,
+                    self.view_cam.eye(),
+                    view,
+                    gfx.renderer.entities_v774_mut(),
+                );
+            }
             let game_ticks = self.shot_game_time.unwrap_or_else(|| {
                 self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
             });

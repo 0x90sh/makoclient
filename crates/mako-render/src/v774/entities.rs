@@ -59,6 +59,9 @@ fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha
 /// The vertex alpha of a solid layer: its texture's alpha is ignored.
 pub const SOLID_ALPHA: f32 = 2.0;
 
+/// Added to the vertex alpha of a see-through layer, which is drawn however faint it is.
+const LAYER_ALPHA: f32 = 4.0;
+
 /// How far a hurt entity's texture is mixed toward the hit colour (measured on the real client:
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
 pub const HURT_MIX: f32 = 0.3;
@@ -346,6 +349,28 @@ impl EntityMeshV774 {
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    /// Quads blended in the given order over what is behind them, seen from both sides and without
+    /// hiding each other (the passing elder guardian).
+    pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        for quad in quads {
+            if !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let color = vertex_color(quad.normal, 1.0, false, [1.0; 3], LAYER_ALPHA + alpha);
+            let base = self.translucent_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.translucent_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color,
+                });
+            }
+            let sides = [[0, 3, 2, 0, 2, 1], [0, 2, 3, 0, 1, 2]];
+            self.translucent_indices
+                .extend(sides.as_flattened().iter().map(|corner| base + corner));
         }
     }
 

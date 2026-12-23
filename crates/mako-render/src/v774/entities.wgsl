@@ -54,12 +54,14 @@ fn vs_main(v: VertexIn) -> VertexOut {
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
     // An alpha of 2 marks a solid layer (a cape): its clear texels are drawn too.
-    let solid = abs(v.color.a) > 1.5;
-    let alpha = select(abs(v.color.a), 1.0, solid);
+    // An alpha past 3 is 4 more than that of a see-through layer, which is drawn however faint.
+    let layer = v.color.a > 3.0;
+    let solid = abs(v.color.a) > 1.5 && !layer;
+    let alpha = select(select(abs(v.color.a), 1.0, solid), v.color.a - 4.0, layer);
     let coverage = select(texel.a, 1.0, solid);
     // Black vertices are a ground shadow, which may be fainter than the cutoff.
     let shadow = v.color.r + v.color.g + v.color.b == 0.0;
-    if (coverage * alpha < 0.1 && !(shadow && coverage >= 0.5)) {
+    if (coverage * alpha < 0.1 && !((shadow || layer) && coverage >= 0.5)) {
         discard;
     }
     // A negative alpha marks a hurt entity: mix toward the hit colour before the shading.
