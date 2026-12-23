@@ -1532,6 +1532,14 @@ impl Shots {
                     } else if let Some(number) = value.as_f64() {
                         match key.as_str() {
                             "mainHand" if number == 0.0 => text.push_str("mainHand:left\n"),
+                            "cloudStatus" => {
+                                let saved = match number as u8 {
+                                    0 => "false",
+                                    1 => "fast",
+                                    _ => "true",
+                                };
+                                text.push_str(&format!("renderClouds:{saved}\n"));
+                            }
                             _ => text.push_str(&format!("{key}:{number}\n")),
                         }
                     }

@@ -174,11 +174,10 @@ pub enum Opt {
     FullscreenResolution,
     Gamma,
     SmoothLighting,
-    // Not on the Video Settings screen until the renderer draws clouds and entity shadows.
-    #[allow(dead_code)]
     Clouds,
     Particles,
     Mipmap,
+    // Not on the Video Settings screen until the renderer draws entity shadows.
     #[allow(dead_code)]
     EntityShadows,
     ViewBobbing,
@@ -300,11 +299,10 @@ const SOUNDS: &[Row] = &[
     pair(m(Setting::MusicFrequency), m(Setting::MusicToast)),
 ];
 
-/// Video settings that change something in this client. The vanilla entries Biome Blend, Chunk
-/// Builder, Simulation Distance, Clouds, Entity Shadows, Entity Distance, Cloud Distance,
-/// Texture Filtering, Anisotropic Filtering, Improved Transparency, Autosave Indicator and
-/// Chunk Fade Time are left out until the renderer has them; the saved values stay
-/// in options.txt.
+/// Video settings that change something in this client. The vanilla entries Chunk Builder,
+/// Simulation Distance, Entity Shadows, Entity Distance, Cloud Distance, Texture Filtering,
+/// Anisotropic Filtering, Improved Transparency, Autosave Indicator and Chunk Fade Time are
+/// left out until the renderer has them; the saved values stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -313,7 +311,8 @@ const VIDEO: &[Row] = &[
     pair(o(Opt::Fullscreen), o(Opt::Gamma)),
     Row::Header("options.video.quality.header", "Quality & Performance"),
     Row::Wide(m(Setting::GraphicsPreset)),
-    pair(o(Opt::RenderDistance), o(Opt::SmoothLighting)),
+    pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
+    pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
     Row::Header("options.video.preferences.header", "Preferences"),
@@ -2838,6 +2837,31 @@ mod tests {
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
     }
 
+    /// The presses and what they set are the real client's (oracle run 51202124657, `04_press`).
+    #[test]
+    fn clouds_and_biome_blend_change_from_the_video_list() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        assert_eq!(options.clouds, Clouds::Fancy);
+        for expected in [Clouds::Off, Clouds::Fast, Clouds::Fancy] {
+            click(&mut screen, o(Opt::Clouds), &mut options);
+            assert_eq!(options.clouds, expected);
+        }
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), 3);
+
+        screen.scroll = 60.0;
+        let rect = rect_of(&screen, m(Setting::BiomeBlend));
+        for (value, x) in [4.5, 25.5, 47.5, 65.5, 80.5, 100.5, 120.5, 146.5]
+            .into_iter()
+            .enumerate()
+        {
+            let at = (rect.x + x, rect.y + 7.0);
+            screen.press(MouseButton::Left, at, SIZE, &mut options);
+            screen.release();
+            assert_eq!(options.modern.int(Setting::BiomeBlend), value as i32, "{x}");
+        }
+    }
+
     #[test]
     fn sliders_follow_the_mouse() {
         let mut options = GameOptions::default();
@@ -2935,10 +2959,12 @@ mod tests {
             Item::Opt(Opt::Gamma),
             Item::Opt(Opt::RenderDistance),
             Item::Opt(Opt::SmoothLighting),
+            Item::Opt(Opt::Clouds),
             Item::Opt(Opt::Particles),
             Item::Opt(Opt::Mipmap),
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
+            m(Setting::BiomeBlend),
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
             m(Setting::AttackIndicator),

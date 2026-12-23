@@ -110,12 +110,12 @@ pub fn drift(ticks: f64) -> f64 {
     ticks * DRIFT_PER_TICK
 }
 
-pub fn cell_size(fancy: bool) -> f32 {
-    if fancy { CELL } else { FAST_CELL }
+pub fn cell_size(wide: bool) -> f32 {
+    if wide { CELL } else { FAST_CELL }
 }
 
-pub fn z_shift(fancy: bool) -> f64 {
-    if fancy {
+pub fn z_shift(wide: bool) -> f64 {
+    if wide {
         f64::from(CELL * Z_SHIFT_CELLS)
     } else {
         0.0
@@ -186,11 +186,11 @@ pub fn build_mesh(
     mask: &CloudMask,
     center: (i64, i64),
     radius: i32,
+    cell: f32,
     fancy: bool,
     out: &mut Vec<CloudVertex>,
 ) {
     out.clear();
-    let cell = cell_size(fancy);
     let filled = |i: i32, j: i32| mask.get(center.0 + i64::from(i), center.1 + i64::from(j));
     let top = if fancy { THICKNESS } else { 0.0 };
     let span = -radius..radius + 1;
@@ -267,6 +267,7 @@ struct CloudUniform {
 struct MeshKey {
     center: (i64, i64),
     radius: i32,
+    wide: bool,
     fancy: bool,
 }
 
@@ -445,22 +446,33 @@ impl CloudRenderer {
             self.active = false;
             return;
         };
-        let cell = cell_size(settings.fancy);
+        // On 1.21.11 the flat clouds lie in the same cells as the fancy ones (real client's
+        // frames of both, oracle run 51201437297); 1.8.9 has a finer grid for them.
+        let wide = settings.fancy || self.layer.is_some();
+        let cell = cell_size(wide);
         // The 1.21.11 layer reads its texture the other way round, as measured on the real
         // client's frames: `ticks * 0.03` east of the eye and 3.96 south of it.
         let way = if self.layer.is_some() { -1.0 } else { 1.0 };
         let drift = way * drift(ticks);
-        let shift = way * z_shift(settings.fancy);
+        let shift = way * z_shift(wide);
         let key = MeshKey {
             center: (
                 center_cell(f64::from(eye.x), drift, cell),
                 center_cell(f64::from(eye.z), shift, cell),
             ),
             radius: cell_radius(self.layer.map_or(env.far, |layer| layer.reach), cell),
+            wide,
             fancy: settings.fancy,
         };
         if self.built != Some(key) {
-            build_mesh(mask, key.center, key.radius, key.fancy, &mut self.scratch);
+            build_mesh(
+                mask,
+                key.center,
+                key.radius,
+                cell,
+                key.fancy,
+                &mut self.scratch,
+            );
             if self.scratch.len() > self.capacity {
                 self.capacity = self.scratch.len().next_power_of_two();
                 self.vertices = Self::buffer(&self.device, self.capacity);
@@ -542,7 +554,7 @@ mod tests {
 
     fn mesh(mask: &CloudMask, center: (i64, i64), radius: i32, fancy: bool) -> Vec<CloudVertex> {
         let mut out = Vec::new();
-        build_mesh(mask, center, radius, fancy, &mut out);
+        build_mesh(mask, center, radius, cell_size(fancy), fancy, &mut out);
         out
     }
 
