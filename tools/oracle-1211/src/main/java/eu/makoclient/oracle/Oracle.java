@@ -3670,6 +3670,26 @@ public final class Oracle {
 		}
 	}
 
+	/** Keys of the display's keyboard: the window system then reports them as held, unlike after keys(). */
+	private static void displayKeys(String action, List<String> names) {
+		if (names.isEmpty()) {
+			return;
+		}
+		List<String> command = new ArrayList<>(List.of("xdotool", action));
+		command.addAll(names);
+		try {
+			int exit = new ProcessBuilder(command).inheritIO().start().waitFor();
+			if (exit != 0) {
+				throw new IllegalStateException(command + " ended with " + exit);
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("cannot run xdotool", e);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("interrupted while pressing keys", e);
+		}
+	}
+
 	/** Keys through the real keyboard handler: take its GLFW key callback, call it, put it back. */
 	private void keys(Minecraft mc, List<Integer> press, List<Integer> lift) {
 		try {
@@ -3771,6 +3791,11 @@ public final class Oracle {
 		if (action.window != null) {
 			org.lwjgl.glfw.GLFW.glfwSetWindowSize(org.lwjgl.glfw.GLFW.glfwGetCurrentContext(), action.window[0],
 					action.window[1]);
+			return;
+		}
+		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty()) {
+			displayKeys("keydown", action.holdKeys);
+			displayKeys("keyup", action.releaseKeys);
 			return;
 		}
 		if ("inventory".equals(action.open)) {

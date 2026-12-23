@@ -162,6 +162,14 @@
   {
    "tick": 57,
    "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
     "mouse": "press",
     "centered": true,
     "x": -205.0,
@@ -170,77 +178,27 @@
    }
   },
   {
-   "tick": 67,
+   "tick": 61,
    "ui": {
-    "key": 263
-   }
-  },
-  {
-   "tick": 69,
-   "ui": {
-    "key": 263
+    "release_keys": [
+     "Shift_L"
+    ]
    }
   },
   {
    "tick": 71,
    "ui": {
-    "mouse": "move",
-    "centered": true,
-    "x": -205.0,
-    "y": 195.5
+    "key": 263
    }
   },
   {
    "tick": 73,
    "ui": {
-    "mouse": "press",
-    "centered": true,
-    "x": -205.0,
-    "y": 195.5,
-    "shift": true
-   }
-  },
-  {
-   "tick": 83,
-   "ui": {
-    "key": 65,
-    "ctrl": true
-   }
-  },
-  {
-   "tick": 85,
-   "ui": {
-    "key": 259
-   }
-  },
-  {
-   "tick": 87,
-   "ui": {
-    "text": "abcdef"
-   }
-  },
-  {
-   "tick": 89,
-   "ui": {
     "key": 263
    }
   },
   {
-   "tick": 91,
-   "ui": {
-    "key": 263,
-    "shift": true
-   }
-  },
-  {
-   "tick": 93,
-   "ui": {
-    "key": 263,
-    "shift": true
-   }
-  },
-  {
-   "tick": 95,
+   "tick": 75,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -249,7 +207,15 @@
    }
   },
   {
-   "tick": 97,
+   "tick": 77,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 79,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -259,26 +225,108 @@
    }
   },
   {
-   "tick": 107,
+   "tick": 81,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 91,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 109,
+   "tick": 93,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 111,
+   "tick": 95,
+   "ui": {
+    "text": "abcdef"
+   }
+  },
+  {
+   "tick": 97,
+   "ui": {
+    "key": 263
+   }
+  },
+  {
+   "tick": 99,
+   "ui": {
+    "key": 263,
+    "shift": true
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "key": 263,
+    "shift": true
+   }
+  },
+  {
+   "tick": 103,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -205.0,
+    "y": 195.5
+   }
+  },
+  {
+   "tick": 105,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 107,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -205.0,
+    "y": 195.5,
+    "shift": true
+   }
+  },
+  {
+   "tick": 109,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 119,
+   "ui": {
+    "key": 65,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 121,
+   "ui": {
+    "key": 259
+   }
+  },
+  {
+   "tick": 123,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 113,
+   "tick": 125,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -287,7 +335,15 @@
    }
   },
   {
-   "tick": 115,
+   "tick": 127,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 129,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -297,26 +353,34 @@
    }
   },
   {
-   "tick": 125,
+   "tick": 131,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 141,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 127,
+   "tick": 143,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 129,
+   "tick": 145,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 131,
+   "tick": 147,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -325,7 +389,7 @@
    }
   },
   {
-   "tick": 133,
+   "tick": 149,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -334,26 +398,26 @@
    }
   },
   {
-   "tick": 143,
+   "tick": 159,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 145,
+   "tick": 161,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 147,
+   "tick": 163,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 149,
+   "tick": 165,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -362,7 +426,15 @@
    }
   },
   {
-   "tick": 151,
+   "tick": 167,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 169,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -372,64 +444,88 @@
    }
   },
   {
-   "tick": 161,
+   "tick": 171,
    "ui": {
-    "key": 65,
-    "ctrl": true
-   }
-  },
-  {
-   "tick": 163,
-   "ui": {
-    "key": 259
-   }
-  },
-  {
-   "tick": 165,
-   "ui": {
-    "text": "ab"
-   }
-  },
-  {
-   "tick": 167,
-   "ui": {
-    "mouse": "move",
-    "centered": true,
-    "x": -165.5,
-    "y": 168.5
-   }
-  },
-  {
-   "tick": 169,
-   "ui": {
-    "mouse": "press",
-    "centered": true,
-    "x": -165.5,
-    "y": 168.5,
-    "shift": true
-   }
-  },
-  {
-   "tick": 179,
-   "ui": {
-    "key": 65,
-    "ctrl": true
+    "release_keys": [
+     "Shift_L"
+    ]
    }
   },
   {
    "tick": 181,
    "ui": {
-    "key": 259
+    "key": 65,
+    "ctrl": true
    }
   },
   {
    "tick": 183,
    "ui": {
-    "text": "ab"
+    "key": 259
    }
   },
   {
    "tick": 185,
+   "ui": {
+    "text": "ab"
+   }
+  },
+  {
+   "tick": 187,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -165.5,
+    "y": 168.5
+   }
+  },
+  {
+   "tick": 189,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 191,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -165.5,
+    "y": 168.5,
+    "shift": true
+   }
+  },
+  {
+   "tick": 193,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 203,
+   "ui": {
+    "key": 65,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 205,
+   "ui": {
+    "key": 259
+   }
+  },
+  {
+   "tick": 207,
+   "ui": {
+    "text": "ab"
+   }
+  },
+  {
+   "tick": 209,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -438,7 +534,15 @@
    }
   },
   {
-   "tick": 187,
+   "tick": 211,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 213,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -448,32 +552,40 @@
    }
   },
   {
-   "tick": 197,
+   "tick": 215,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 225,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 199,
+   "tick": 227,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 201,
+   "tick": 229,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 203,
+   "tick": 231,
    "ui": {
     "key": 263
    }
   },
   {
-   "tick": 205,
+   "tick": 233,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -482,7 +594,15 @@
    }
   },
   {
-   "tick": 207,
+   "tick": 235,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 237,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -492,26 +612,34 @@
    }
   },
   {
-   "tick": 217,
+   "tick": 239,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 249,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 219,
+   "tick": 251,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 221,
+   "tick": 253,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 223,
+   "tick": 255,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -520,7 +648,15 @@
    }
   },
   {
-   "tick": 225,
+   "tick": 257,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 259,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -530,26 +666,34 @@
    }
   },
   {
-   "tick": 235,
+   "tick": 261,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 271,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 237,
+   "tick": 273,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 239,
+   "tick": 275,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 241,
+   "tick": 277,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -558,7 +702,15 @@
    }
   },
   {
-   "tick": 243,
+   "tick": 279,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 281,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -568,20 +720,28 @@
    }
   },
   {
-   "tick": 253,
+   "tick": 283,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 293,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 255,
+   "tick": 295,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 257,
+   "tick": 297,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -590,7 +750,15 @@
    }
   },
   {
-   "tick": 259,
+   "tick": 299,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 301,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -600,32 +768,40 @@
    }
   },
   {
-   "tick": 269,
+   "tick": 303,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 313,
    "ui": {
     "text": "c"
    }
   },
   {
-   "tick": 279,
+   "tick": 323,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 281,
+   "tick": 325,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 283,
+   "tick": 327,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 285,
+   "tick": 329,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -634,7 +810,15 @@
    }
   },
   {
-   "tick": 287,
+   "tick": 331,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 333,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -644,26 +828,34 @@
    }
   },
   {
-   "tick": 297,
+   "tick": 335,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 345,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 299,
+   "tick": 347,
    "ui": {
     "key": 259
    }
   },
   {
-   "tick": 301,
+   "tick": 349,
    "ui": {
     "text": "ab"
    }
   },
   {
-   "tick": 303,
+   "tick": 351,
    "ui": {
     "mouse": "move",
     "centered": true,
@@ -672,7 +864,15 @@
    }
   },
   {
-   "tick": 305,
+   "tick": 353,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 355,
    "ui": {
     "mouse": "press",
     "centered": true,
@@ -683,14 +883,22 @@
    }
   },
   {
-   "tick": 315,
+   "tick": 357,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 367,
    "ui": {
     "key": 65,
     "ctrl": true
    }
   },
   {
-   "tick": 316,
+   "tick": 368,
    "ui": {
     "key": 259
    }
@@ -709,25 +917,25 @@
    "screenshot": "no_shift"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "end"
   },
   {
-   "ticks": 16,
+   "ticks": 20,
    "keys": "",
    "chat": true,
    "screenshot": "middle"
   },
   {
-   "ticks": 24,
+   "ticks": 28,
    "keys": "",
    "chat": true,
    "screenshot": "selection"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "both_shift"
@@ -739,43 +947,43 @@
    "screenshot": "both_plain"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "click_only_shift"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "child"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "own"
   },
   {
-   "ticks": 20,
+   "ticks": 24,
    "keys": "",
    "chat": true,
    "screenshot": "long"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "odd"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "empty_shift"
   },
   {
-   "ticks": 16,
+   "ticks": 20,
    "keys": "",
    "chat": true,
    "screenshot": "command"
@@ -787,13 +995,13 @@
    "screenshot": "command_typed"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "beside"
   },
   {
-   "ticks": 18,
+   "ticks": 22,
    "keys": "",
    "chat": true,
    "screenshot": "right_shift"
