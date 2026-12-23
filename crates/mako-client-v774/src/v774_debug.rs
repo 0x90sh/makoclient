@@ -315,10 +315,12 @@ pub enum DebugAction {
     FocusPause,
     VersionInfo,
     ReloadPacks,
+    Switcher,
 }
 
 /// Each action with the bind that starts it.
-const ACTIONS: [(ModernBind, DebugAction); 11] = [
+const ACTIONS: [(ModernBind, DebugAction); 12] = [
+    (ModernBind::DebugGameMode, DebugAction::Switcher),
     (ModernBind::DebugReloadChunk, DebugAction::ReloadChunks),
     (ModernBind::DebugShowHitboxes, DebugAction::Hitboxes),
     (ModernBind::DebugClearChat, DebugAction::ClearChat),
