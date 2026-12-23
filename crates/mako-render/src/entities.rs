@@ -1581,8 +1581,8 @@ impl EntityMesh {
                 self.quad(layer, at, uv, color, extra);
             }
             if self.glint_on {
-                let local = face.map(|i| points[i] * PIXEL);
-                self.glint_quad(at, local, uv);
+                let [u0, v0, u1, v1] = rect;
+                self.armour_glint(at, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], uv);
             }
         }
     }
