@@ -72,6 +72,7 @@ mod options_menu;
 mod os_info;
 mod pack_browser;
 mod pack_menu;
+mod pack_sky;
 mod packs;
 mod particles;
 mod peakstone_mods;
