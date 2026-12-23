@@ -1401,8 +1401,10 @@ impl ChatOverlay {
         self.request.take()
     }
 
-    /// Nobody answers the request, so nothing waits for it.
+    /// The shot harness's server does not answer the request, so nothing waits for it.
+    #[cfg(feature = "dev")]
     pub fn drop_request(&mut self) {
+        self.request = None;
         if let Some(input) = &mut self.input {
             input.pending = None;
         }

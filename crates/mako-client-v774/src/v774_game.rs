@@ -4628,14 +4628,11 @@ impl Game {
             let names = self.world.players.names().map(str::to_string).collect();
             self.chat.set_players(names);
         }
-        if let Some(send) = self.chat.take_request() {
-            if let Some(net) = &self.net {
-                if let Err(error) = send.deliver(&net.sender) {
-                    log::warn!("cannot send a chat packet: {error}");
-                }
-            } else {
-                self.chat.drop_request();
-            }
+        if let Some(send) = self.chat.take_request()
+            && let Some(net) = &self.net
+            && let Err(error) = send.deliver(&net.sender)
+        {
+            log::warn!("cannot send a chat packet: {error}");
         }
     }
 
@@ -7846,7 +7843,7 @@ impl Game {
             }
         }
         self.chat.hold_open(frame.chat, now);
-        self.serve_chat_suggestions();
+        self.chat.drop_request();
         if frame.vanilla_chat_types {
             self.chat.set_chat_formats(ChatFormat::vanilla_list());
         }
