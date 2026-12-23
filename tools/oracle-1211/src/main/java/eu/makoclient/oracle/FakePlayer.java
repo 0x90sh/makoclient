@@ -16,6 +16,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.server.network.CommonListenerCookie;
 
 /**
@@ -312,6 +313,10 @@ final class FakePlayer {
 		}
 		if (spec.sneak != null) {
 			player.setShiftKeyDown(spec.sneak);
+		}
+		if (spec.use != null) {
+			InteractionHand hand = "off".equals(spec.use) ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+			player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
 		}
 	}
 

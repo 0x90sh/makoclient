@@ -1,0 +1,179 @@
+{
+ "name": "c_fly",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05],dangerous:1b}"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:fireball 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:small_fireball 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:dragon_fireball 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:breeze_wind_charge 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:llama_spit 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:shulker_bullet 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:eye_of_ender 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:snowball 5.0 6.5 9.0 {Motion:[-0.35,0.12,0.05]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 11,
+   "keys": ""
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s00"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s02"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s03"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s04"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s05"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s06"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s07"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s08"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s09"
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "s10"
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true
+}
