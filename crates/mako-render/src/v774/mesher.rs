@@ -355,7 +355,7 @@ const fn pad_index(x: usize, y: usize, z: usize) -> usize {
     (y + 1) * PAD_LAYER + (z + 1) * PAD + (x + 1)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct VertexLight {
     sky: u32,
     block: u32,
@@ -527,9 +527,12 @@ pub struct LoneBlockLight {
     padded: Box<[BlockState; PAD_VOLUME]>,
     sky: Box<[u8; PAD_VOLUME]>,
     block: Box<[u8; PAD_VOLUME]>,
-    /// Each side twice: lit from the block's own cell, and from the cell in front of it.
-    sides: [[VertexLight; 4]; 12],
 }
+
+/// What [`LoneBlockLight`] found: the light on each side of a block, twice: from the block's own
+/// cell, and from the cell in front of it.
+#[derive(Debug, Clone, Copy)]
+pub struct SideLights([[VertexLight; 4]; 12]);
 
 /// The light at one corner of a lone block.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -547,7 +550,6 @@ impl Default for LoneBlockLight {
             padded: boxed(AIR),
             sky: boxed(15),
             block: boxed(0),
-            sides: [[VertexLight::flat(15, 0); 4]; 12],
         }
     }
 }
@@ -566,7 +568,7 @@ impl LoneBlockLight {
         state: BlockState,
         at: [i32; 3],
         smooth: u8,
-    ) {
+    ) -> SideLights {
         let origin = at.map(|v| v.wrapping_sub(Self::MIDDLE));
         let near = Self::MIDDLE - Self::REACH..=Self::MIDDLE + Self::REACH;
         for y in near.clone() {
@@ -601,27 +603,29 @@ impl LoneBlockLight {
         } else {
             0
         };
-        for (slot, side) in self.sides.iter_mut().enumerate() {
+        if models.emissive(state) {
+            return SideLights([[VertexLight::flat(15, 15); 4]; 12]);
+        }
+        SideLights(std::array::from_fn(|slot| {
             let (face, flush) = (slot / 2, slot % 2 == 1);
             let cell = if flush {
                 own.wrapping_add_signed(FACE_OFFSETS[face])
             } else {
                 own
             };
-            *side = cells.face_lights(cell, face, smooth);
-        }
-        if models.emissive(state) {
-            self.sides = [[VertexLight::flat(15, 15); 4]; 12];
-        }
+            cells.face_lights(cell, face, smooth)
+        }))
     }
+}
 
+impl SideLights {
     /// The light at `corner` (0 to 1 over the cell) of a quad that faces `face` (up, down, north,
     /// south, east, west). `flush`: the quad lies on the side of the cell.
     pub fn at(&self, corner: [f32; 3], face: usize, flush: bool) -> CornerLight {
         let face = face.min(5);
         let units = corner
             .map(|v| (v.clamp(0.0, 1.0) * MODEL_UNITS as f32).round() as u16 + MODEL_BIAS as u16);
-        let light = blend(&self.sides[face * 2 + usize::from(flush)], face, &units);
+        let light = blend(&self.0[face * 2 + usize::from(flush)], face, &units);
         CornerLight {
             sky: light.sky as f32 / 16.0,
             block: light.block as f32 / 16.0,
@@ -1700,10 +1704,10 @@ mod tests {
             assert!(world.set_block(x, y, z, 1));
         }
         let mut light = LoneBlockLight::default();
-        light.look(&world, &reg, &models, 1, [5, -63, 5], 2);
+        let lit = light.look(&world, &reg, &models, 1, [5, -63, 5], 2);
         for ((x, z), ao) in floor_corners(1, &walls) {
             let corner = [f32::from(u8::from(x)), 1.0, f32::from(u8::from(z))];
-            let lit = light.at(corner, 0, true);
+            let lit = lit.at(corner, 0, true);
             assert!(
                 (lit.open - (1.0 - ao as f32 / 10.0)).abs() < 1e-6,
                 "{x} {z}"
@@ -1711,13 +1715,13 @@ mod tests {
             assert_eq!((lit.sky, lit.block), (15.0, 0.0));
         }
         // Half way along the edge the shading is half way too.
-        let middle = light.at([0.0, 1.0, 1.0], 0, true).open;
-        let end = light.at([1.0, 1.0, 1.0], 0, true).open;
-        let between = light.at([0.5, 1.0, 1.0], 0, true).open;
+        let middle = lit.at([0.0, 1.0, 1.0], 0, true).open;
+        let end = lit.at([1.0, 1.0, 1.0], 0, true).open;
+        let between = lit.at([0.5, 1.0, 1.0], 0, true).open;
         assert!((between - (middle + end) / 2.0).abs() < 0.051);
         // Without smooth lighting there is none.
-        light.look(&world, &reg, &models, 1, [5, -63, 5], 0);
-        assert_eq!(light.at([0.0, 1.0, 0.0], 0, true).open, 1.0);
+        let flat = light.look(&world, &reg, &models, 1, [5, -63, 5], 0);
+        assert_eq!(flat.at([0.0, 1.0, 0.0], 0, true).open, 1.0);
     }
 
     #[test]

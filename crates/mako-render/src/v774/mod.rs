@@ -29,7 +29,7 @@ pub use entities::{
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use mesher::{
-    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, mesh_column, tint_rgb,
+    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
 };
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, MAX_PARTS, MOB_MODELS,

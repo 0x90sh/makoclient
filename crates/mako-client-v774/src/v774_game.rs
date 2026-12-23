@@ -3533,7 +3533,10 @@ impl Game {
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
                 self.totem_effect(p.entity_id);
             }
-            PlayEvent::EntityEvent(p) => self.entity_event(p.entity_id, p.status),
+            PlayEvent::EntityEvent(p) => {
+                self.entities.status(&self.world, p.entity_id, p.status);
+                self.entity_event(p.entity_id, p.status);
+            }
             PlayEvent::HurtAnimation(p) => {
                 self.entities.event(p.entity_id, MotionEvent::Hurt);
             }
@@ -5212,6 +5215,16 @@ impl Game {
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
                 .advance_projectiles(dt, &self.world, &blocks, local);
+            self.entities.advance_falling(
+                dt,
+                &self.world,
+                &blocks,
+                entities::falling::BlockLooks {
+                    registry: &self.assets.registry,
+                    models: &self.assets.models,
+                    smooth: self.terrain.smooth_lighting,
+                },
+            );
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,

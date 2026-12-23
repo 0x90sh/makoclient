@@ -5,6 +5,7 @@
 mod armour;
 mod dropped;
 mod end_crystal;
+pub(crate) mod falling;
 mod hanging;
 mod passive;
 pub(crate) mod projectiles;
@@ -1287,6 +1288,7 @@ pub struct EntitiesV774Client {
     own_profile: OwnProfile,
     dropped: DroppedItems,
     projectiles: Projectiles,
+    falling: falling::FallingBlocks,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
     trims: trims::Trims,
@@ -1420,6 +1422,7 @@ impl EntitiesV774Client {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
+        self.falling.clear();
         self.hanging.clear();
         self.known_maps.clear();
     }
@@ -1434,6 +1437,22 @@ impl EntitiesV774Client {
         local: (i32, [f64; 3]),
     ) {
         self.projectiles.advance(dt, world, blocks, local);
+    }
+
+    /// Lets primed TNT and falling blocks fall, `dt` seconds on.
+    pub fn advance_falling(
+        &mut self,
+        dt: f32,
+        world: &World,
+        blocks: &impl CollisionWorld,
+        looks: falling::BlockLooks<'_>,
+    ) {
+        self.falling.advance(dt, world, blocks, looks);
+    }
+
+    /// An entity event packet, for what it changes in the way the entity is drawn.
+    pub fn status(&mut self, world: &World, id: i32, status: i8) {
+        self.falling.event(world, id, status);
     }
 
     /// The places loyalty tridents started back since the last call, to play
@@ -2110,6 +2129,21 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
+            if let Some((at, look)) = self.falling.sample(entity) {
+                if !entity.is_invisible() {
+                    self.draw_falling(
+                        scene,
+                        entity.id,
+                        name,
+                        at,
+                        look,
+                        &frustum,
+                        max_distance,
+                        mesh,
+                    );
+                }
+                continue;
+            }
             if let Some(kind) = display::kind_of(name) {
                 // Text displays are drawn with the labels (`v774_displays`).
                 if kind != display::Kind::Text {
@@ -2264,6 +2298,69 @@ impl EntitiesV774Client {
             );
             mesh.set_light_tint(None);
         }
+    }
+
+    /// Draws a primed TNT or a falling block with its feet at `at`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_falling(
+        &mut self,
+        scene: &EntityScene<'_>,
+        id: i32,
+        name: &str,
+        at: [f64; 3],
+        look: falling::Look,
+        frustum: &Frustum,
+        max_distance: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        if matches!(look, falling::Look::Hidden) {
+            return;
+        }
+        let camera = scene.camera;
+        let absolute = DVec3::from_array(at);
+        let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
+        if position.distance_squared(camera.eye_offset()) > max_distance * max_distance
+            || !frustum.intersects_aabb(position - Vec3::ONE, position + Vec3::splat(2.0))
+        {
+            return;
+        }
+        match look {
+            falling::Look::Primed { left, block } => {
+                let (level, tint) =
+                    self.light_at(scene.world, absolute.as_vec3(), falling::TNT_EYE);
+                self.dropped.draw_primed(
+                    block,
+                    falling::primed_matrix(position, left),
+                    tint.map(|c| c * level),
+                    mako_render::v774::primed::flashes(left),
+                    mesh,
+                );
+            }
+            falling::Look::Block { state } => {
+                if let Some(light) = self.falling.light(id) {
+                    self.dropped.draw_falling(
+                        state,
+                        position - Vec3::new(0.5, 0.0, 0.5),
+                        light,
+                        &self.lighting.0,
+                        mesh,
+                    );
+                }
+            }
+            falling::Look::Hidden => {}
+        }
+        let shadow = Shadow {
+            feet: absolute,
+            radius: shadow_radius(name, false, 0),
+            strength: 1.0,
+        };
+        push_shadow(
+            shadow,
+            camera,
+            scene.water.as_ref(),
+            &mut self.shadow_boxes,
+            mesh,
+        );
     }
 
     /// Draws a block or item display: its model under the entity's position, billboard,
