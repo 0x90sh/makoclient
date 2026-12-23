@@ -7790,7 +7790,7 @@ impl Game {
                 entity_id: self.local.entity_id(),
                 items: &self.assets.items,
                 blocks: &self.assets.registry,
-                chunks: self.world.len(),
+                world: &self.world,
             },
         );
         self.server_hud.tab_held = frame.tab;

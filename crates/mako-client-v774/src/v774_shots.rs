@@ -43,7 +43,7 @@ use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
     Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
 };
-use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames};
+use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
 
 use crate::v774_edit::Mods;
@@ -296,8 +296,8 @@ pub struct FrameContext<'a> {
     pub entity_id: i32,
     pub items: &'a ItemRegistry,
     pub blocks: &'a BlockRegistry,
-    /// Chunk columns loaded so far.
-    pub chunks: usize,
+    /// The world as loaded so far.
+    pub world: &'a World,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -726,8 +726,10 @@ pub struct Shots {
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
     /// `harness_normal_world`: the real run's world is not flat, and its scene stands far out in
-    /// empty air where our hosted world has no chunks yet.
+    /// empty air. Our hosted world sends its chunks there only once the player is there, so the
+    /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
     normal_world: bool,
+    sent_ahead: bool,
     /// `harness_view_distance`: the real run's render distance in chunks.
     view_distance: Option<i32>,
     player_name: String,
@@ -1436,6 +1438,7 @@ impl Shots {
             boxes,
             start,
             normal_world,
+            sent_ahead: false,
             view_distance,
             placed: false,
             begin_pending: false,
@@ -1770,7 +1773,14 @@ impl Shots {
             return frame;
         };
         if !self.placed {
-            if ctx.chunks == 0 {
+            if ctx.world.is_empty() {
+                return frame;
+            }
+            if self.normal_world && !self.scene_loaded(ctx.world) {
+                if !self.sent_ahead {
+                    self.sent_ahead = true;
+                    frame.events.push(self.start_position());
+                }
                 return frame;
             }
             self.placed = true;
@@ -5619,25 +5629,35 @@ impl Shots {
         }
     }
 
-    fn empty_chunks(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
-        use mako_integrated_server::v774::{FlatWorld, light_opacity};
-        if !self.normal_world {
-            return;
-        }
-        let mut world = FlatWorld::new(Dimension::OVERWORLD, Vec::new());
-        world.set_light_opacity(light_opacity(ctx.blocks));
-        let [cx, cz] = [0, 2].map(|axis| (self.start.position[axis].floor() as i32) >> 4);
-        out.push(PlayEvent::ChunkCenter { x: cx, z: cz });
-        for x in cx - 2..=cx + 2 {
-            for z in cz - 2..=cz + 2 {
-                out.push(PlayEvent::Chunk(Box::new(world.chunk_packet(x, z))));
-            }
-        }
+    /// Whether the columns under the start and the scene's blocks are there.
+    fn scene_loaded(&self, world: &World) -> bool {
+        let [x, _, z] = self.start.position.map(|v| v.floor() as i32);
+        let start = ([x, 0, z], [x, 0, z]);
+        self.boxes
+            .iter()
+            .map(|(from, to, _)| (*from, *to))
+            .chain([start])
+            .all(|(from, to)| {
+                let columns =
+                    |axis: usize| from[axis].min(to[axis]) >> 4..=from[axis].max(to[axis]) >> 4;
+                columns(0).all(|x| columns(2).all(|z| world.column(x, z).is_some()))
+            })
+    }
+
+    fn start_position(&self) -> PlayEvent {
+        let [x, y, z] = self.start.position;
+        PlayEvent::Position(play_cb::SyncPosition {
+            teleport_id: TELEPORT_ID,
+            position: [x, y + f64::from(Y_SHIFT), z],
+            motion: [0.0; 3],
+            yaw: self.start.yaw,
+            pitch: self.start.pitch,
+            relative: 0,
+        })
     }
 
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         self.generated_chunks(ctx, out);
-        self.empty_chunks(ctx, out);
         out.extend(self.view_distance.map(PlayEvent::ViewDistance));
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
@@ -5671,15 +5691,7 @@ impl Shots {
             time_of_day: NOON,
             tick_day_time: false,
         }));
-        let [x, y, z] = self.start.position;
-        out.push(PlayEvent::Position(play_cb::SyncPosition {
-            teleport_id: TELEPORT_ID,
-            position: [x, y + f64::from(Y_SHIFT), z],
-            motion: [0.0; 3],
-            yaw: self.start.yaw,
-            pitch: self.start.pitch,
-            relative: 0,
-        }));
+        out.push(self.start_position());
     }
 }
 
