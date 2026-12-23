@@ -725,6 +725,9 @@ pub struct Shots {
     lid_openness: Option<f32>,
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
+    /// `harness_normal_world`: the real run's world is not flat, and its scene stands far out in
+    /// empty air where our hosted world has no chunks yet.
+    normal_world: bool,
     /// `harness_view_distance`: the real run's render distance in chunks.
     view_distance: Option<i32>,
     player_name: String,
@@ -1416,6 +1419,7 @@ impl Shots {
                 ))
             })
             .collect();
+        let normal_world = json["harness_normal_world"].as_bool().unwrap_or(false);
         let view_distance = json["harness_view_distance"].as_i64().map(|n| n as i32);
         // Models are picked by position: pick them as at the oracle's height.
         mako_render::v774::models::PICK_Y_OFFSET
@@ -1431,6 +1435,7 @@ impl Shots {
             events,
             boxes,
             start,
+            normal_world,
             view_distance,
             placed: false,
             begin_pending: false,
@@ -1566,8 +1571,7 @@ impl Shots {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
                 }
-                // The real run's world is not flat, so its sky has the horizon at y 63.
-                if json["harness_normal_world"].as_bool().unwrap_or(false) {
+                if normal_world {
                     crate::v774_game::entities::SHOT_SKY_LIFT
                         .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -5615,8 +5619,25 @@ impl Shots {
         }
     }
 
+    fn empty_chunks(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
+        use mako_integrated_server::v774::{FlatWorld, light_opacity};
+        if !self.normal_world {
+            return;
+        }
+        let mut world = FlatWorld::new(Dimension::OVERWORLD, Vec::new());
+        world.set_light_opacity(light_opacity(ctx.blocks));
+        let [cx, cz] = [0, 2].map(|axis| (self.start.position[axis].floor() as i32) >> 4);
+        out.push(PlayEvent::ChunkCenter { x: cx, z: cz });
+        for x in cx - 2..=cx + 2 {
+            for z in cz - 2..=cz + 2 {
+                out.push(PlayEvent::Chunk(Box::new(world.chunk_packet(x, z))));
+            }
+        }
+    }
+
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         self.generated_chunks(ctx, out);
+        self.empty_chunks(ctx, out);
         out.extend(self.view_distance.map(PlayEvent::ViewDistance));
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
