@@ -592,7 +592,7 @@ fn brightness(normal: Vec3) -> f32 {
         .iter()
         .map(|l| DIFFUSE * dot(normal, *l).max(0.0))
         .sum();
-    (AMBIENT + lit).min(1.0)
+    AMBIENT + lit
 }
 
 const FACES: [(&str, Vec3); 6] = [
@@ -1847,7 +1847,7 @@ mod tests {
             .map(|(q, _)| q)
             .max_by(|a, b| a.shade.total_cmp(&b.shade))
             .unwrap();
-        assert_eq!(top.shade, 1.0);
+        assert!((1.2..1.4).contains(&top.shade), "{}", top.shade);
         let mut shades: Vec<f32> = quads.iter().map(|(q, _)| q.shade).collect();
         shades.sort_by(f32::total_cmp);
         assert!(shades[0] < shades[1] && shades[1] < shades[2]);

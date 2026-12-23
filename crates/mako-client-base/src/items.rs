@@ -109,7 +109,8 @@ fn frames(atlas: &GuiAtlas, stem: &str) -> Vec<[f32; 3]> {
 
 fn shaded(color: u32, shade: f32) -> Color {
     let c = rgb(color);
-    [c[0] * shade, c[1] * shade, c[2] * shade, 1.0]
+    let channel = |c: f32| (c * shade).min(1.0);
+    [channel(c[0]), channel(c[1]), channel(c[2]), 1.0]
 }
 
 fn banner_color(damage: i16) -> u32 {
@@ -458,6 +459,14 @@ mod tests {
         assert!(icons.shiny(373));
         assert!(!icons.shiny(276));
         assert!(icons.clone().shiny(373));
+    }
+
+    #[test]
+    fn a_tinted_top_takes_more_than_full_light_before_it_is_cut() {
+        let green = shaded(0x64c832, 1.31);
+        assert!((green[0] - 100.0 / 255.0 * 1.31).abs() < 1e-6, "{green:?}");
+        assert_eq!(green[1], 1.0);
+        assert_eq!(shaded(WHITE, 1.31), [1.0; 4]);
     }
 
     #[test]

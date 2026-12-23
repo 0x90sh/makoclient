@@ -690,22 +690,34 @@ const LIGHT_AMBIENT: f32 = 0.4;
 const LIGHT_DIFFUSE: f32 = 0.6;
 
 pub fn entity_shade(normal: Vec3) -> f32 {
-    entity_shades(normal).0
+    entity_lights(normal).0.min(1.0)
 }
 
-/// `entity_shade` of a normal and of its opposite.
-pub(crate) fn entity_shades(normal: Vec3) -> (f32, f32) {
+/// The light on a face with this normal and on the opposite one. A face turned to both lamps gets
+/// more than 1, which counts for a colour multiplied with it (see `lit`).
+pub(crate) fn entity_lights(normal: Vec3) -> (f32, f32) {
     let lights = [
         Vec3::new(0.2, 1.0, -0.7).normalize(),
         Vec3::new(-0.2, 1.0, 0.7).normalize(),
     ];
     let n = normal.normalize_or_zero();
     let dots = lights.map(|l| n.dot(l));
-    let shade = |sign: f32| {
+    let light = |sign: f32| {
         let diffuse: f32 = dots.iter().map(|d| (sign * d).max(0.0)).sum();
-        (LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse).min(1.0)
+        LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse
     };
-    (shade(1.0), shade(-1.0))
+    (light(1.0), light(-1.0))
+}
+
+/// The vertex colour of a lit face, as the real client makes it: the colour times the whole light,
+/// each channel cut to 1 only then, and the lamp of the place after that.
+pub(crate) fn lit(color: [f32; 4], light: f32, lamp: [f32; 3]) -> [f32; 4] {
+    [
+        (color[0] * light).min(1.0) * lamp[0],
+        (color[1] * light).min(1.0) * lamp[1],
+        (color[2] * light).min(1.0) * lamp[2],
+        color[3],
+    ]
 }
 
 #[cfg(test)]
@@ -732,6 +744,20 @@ mod tests {
             held.transform_point3(Vec3::splat(0.5)),
             Vec3::new(0.0, 0.5, 0.25)
         ));
+    }
+
+    /// Ratio measured on the real client: a sheep's coloured back is 1.37 times as bright as a
+    /// colour times a light cut to 1.
+    #[test]
+    fn a_colour_takes_more_than_full_light_and_white_does_not() {
+        let (top, _) = entity_lights(Vec3::Y);
+        assert!((top - 1.37).abs() < 0.005, "{top}");
+        let lamp = [1.0, 0.5, 1.0];
+        let colour = lit([0.5, 0.6, 0.9, 0.5], top, lamp);
+        assert!((colour[0] - 0.5 * top).abs() < 1e-6, "{colour:?}");
+        assert!((colour[1] - 0.6 * top * 0.5).abs() < 1e-6, "{colour:?}");
+        assert_eq!(colour[2..], [1.0, 0.5]);
+        assert_eq!(lit([1.0; 4], top, lamp), [1.0, 0.5, 1.0, 1.0]);
     }
 
     #[test]
