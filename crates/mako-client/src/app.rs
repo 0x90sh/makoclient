@@ -1819,6 +1819,7 @@ impl App {
                 .context("cannot create window")?,
         );
         crate::startup::mark("window created");
+        crate::telemetry::reached(crate::telemetry::Phase::Window);
         let display = display_server(&window);
         if !display.is_empty() {
             crate::telemetry::set_display_server(display);
@@ -1898,6 +1899,8 @@ impl App {
             (None, None) => bail!("no graphics backend is available"),
         };
         crate::startup::mark("graphics device opened");
+        crate::telemetry::set_gpu(gpu.adapter_info());
+        crate::telemetry::reached(crate::telemetry::Phase::Device);
         crate::gpu_recovery::using(gpu.adapter_info().backend);
         let LoadedAssets {
             local_packs,
@@ -1906,6 +1909,7 @@ impl App {
             hd_capes,
         } = self.loaded_assets();
         crate::startup::mark("client assets ready");
+        crate::telemetry::reached(crate::telemetry::Phase::Assets);
         self.local_packs = local_packs;
         let atlas = match (&assets, &fallback) {
             (Ok(assets), _) => &assets.atlas,
@@ -1919,6 +1923,7 @@ impl App {
             .set_tiles(mako_render::BlockTiles::new(atlas));
         let mut renderer = Renderer::from_opened(gpu, atlas)?;
         crate::startup::mark("renderer ready");
+        crate::telemetry::reached(crate::telemetry::Phase::Renderer);
         crate::cosmetics::install_hd(&mut renderer, hd_capes);
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -1930,7 +1935,6 @@ impl App {
             renderer.track_presents();
         }
         let info = renderer.adapter_info();
-        crate::telemetry::set_gpu(info);
         log::info!(
             "graphics adapter: {} ({:?}, {:?}, driver {} {})",
             info.name,
@@ -9849,6 +9853,7 @@ impl App {
         self.frames += 1;
         if self.frames == 1 {
             crate::startup::mark("first frame drawn");
+            crate::telemetry::reached(crate::telemetry::Phase::FirstFrame);
         }
         self.fps_frames += 1;
         #[cfg(feature = "frame-log")]
