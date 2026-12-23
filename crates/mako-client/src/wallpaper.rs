@@ -212,9 +212,9 @@ impl Loader {
     /// The picture is on screen from `now` on and fades in; `at_once` skips the fade (the first frame of the game,
     /// where there is nothing to fade from).
     pub fn set_visible(&mut self, aspect: Option<f32>, now: Instant, at_once: bool) {
-        let since = Some(now)
-            .filter(|_| at_once)
-            .and_then(|now| now.checked_sub(FADE))
+        let since = at_once
+            .then(|| now.checked_sub(FADE))
+            .flatten()
             .unwrap_or(now);
         self.visible = aspect.map(|aspect| (aspect, since));
     }
