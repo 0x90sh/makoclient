@@ -1,0 +1,147 @@
+{
+ "name": "list",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "options"
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -80,
+    "y": 121
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "scroll": -5,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "scroll": -5,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "scroll": -5,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "scroll": -5,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "scroll": -5,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 122,
+   "ui": {
+    "scroll": -5,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "scroll": -5,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "top"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "scroll_1"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "scroll_2"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "scroll_3"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "scroll_4"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "scroll_5"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "scroll_6"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "scroll_7"
+  }
+ ]
+}

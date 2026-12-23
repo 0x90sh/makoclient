@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
+use crate::deferred::Deferred;
+use crate::entities::GLINT_TEXELS_PER_TILE;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::quad_indices::{QUAD_WINDING, QuadIndices};
@@ -834,31 +836,36 @@ impl Ui {
         }
     }
 
-    pub fn glint_sprite(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4]) {
+    /// The 1.8.9 glint over a flat item: it shows where either of `masks` does and follows
+    /// `place`, all three in atlas texels.
+    pub fn glint_sprite(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        masks: [[f32; 4]; 2],
+        place: [f32; 4],
+    ) {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
         let s = self.scale;
-        let gw = GUI_WIDTH as f32;
-        let gh = GUI_HEIGHT as f32;
-        let (u0, v0, u1, v1) = (
-            src[0] / gw,
-            src[1] / gh,
-            (src[0] + src[2]) / gw,
-            (src[1] + src[3]) / gh,
-        );
-        for (lx, ly, u, v) in [
-            (0.0, 0.0, u0, v0),
-            (w, 0.0, u1, v0),
-            (w, h, u1, v1),
-            (0.0, h, u0, v1),
-        ] {
+        let [gw, gh] = [GUI_WIDTH as f32, GUI_HEIGHT as f32];
+        let corner = |[u, v, width, height]: [f32; 4], right: f32, down: f32| {
+            [u + right * width, v + down * height]
+        };
+        for (right, down) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+            let [first, second] = masks.map(|mask| {
+                let [u, v] = corner(mask, right, down);
+                [u / gw, v / gh]
+            });
             self.vertices.push(UiVertex {
-                pos: [(x + lx) * s, (y + ly) * s],
-                uv: [u, v],
+                pos: [(x + right * w) * s, (y + down * h) * s],
+                uv: first,
                 color: self.glint_tint,
-                local: [lx, ly],
-                half: [0.0, 0.0],
+                local: corner(place, right, down).map(|c| c / GLINT_TEXELS_PER_TILE),
+                half: second,
                 shape: [0.0, 6.0],
                 clip: self.clip,
             });
@@ -905,12 +912,13 @@ impl Ui {
         let gw = GUI_WIDTH as f32;
         let gh = GUI_HEIGHT as f32;
         for (p, t) in pos.iter().zip(uv) {
+            let uv = [t[0] / gw, t[1] / gh];
             self.vertices.push(UiVertex {
                 pos: [(x + p[0]) * s, (y + p[1]) * s],
-                uv: [t[0] / gw, t[1] / gh],
+                uv,
                 color: self.glint_tint,
-                local: *p,
-                half: [0.0, 0.0],
+                local: t.map(|c| c / GLINT_TEXELS_PER_TILE),
+                half: uv,
                 shape: [0.0, 6.0],
                 clip: self.clip,
             });
@@ -1396,11 +1404,15 @@ struct ScreenUniform {
     pad: [f32; 2],
 }
 
+struct Pipelines {
+    normal: wgpu::RenderPipeline,
+    normal_in_depth_pass: wgpu::RenderPipeline,
+    invert: wgpu::RenderPipeline,
+    invert_in_depth_pass: wgpu::RenderPipeline,
+}
+
 pub struct UiRenderer {
-    pipeline: wgpu::RenderPipeline,
-    pipeline_in_depth_pass: wgpu::RenderPipeline,
-    invert_pipeline: wgpu::RenderPipeline,
-    invert_pipeline_in_depth_pass: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     screen: wgpu::Buffer,
@@ -1643,74 +1655,78 @@ impl UiRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
-        let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
-                             blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("ui"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<UiVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
-                            3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
-                            6 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
+                let make_pipeline = |depth_stencil: Option<wgpu::DepthStencilState>,
+                                     blend: wgpu::BlendState| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("ui"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<UiVertex>() as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
+                                    3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
+                                    6 => Float32x4
+                                ],
+                            })],
+                        },
+                        primitive: Default::default(),
+                        depth_stencil,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some("fs_main"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+                let invert = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::OneMinusDst,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                };
+                let depth_state = || wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                };
+                Pipelines {
+                    normal: make_pipeline(None, premultiplied),
+                    normal_in_depth_pass: make_pipeline(Some(depth_state()), premultiplied),
+                    invert: make_pipeline(None, invert),
+                    invert_in_depth_pass: make_pipeline(Some(depth_state()), invert),
+                }
             })
         };
-        let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let invert = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::OneMinusDst,
-                dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let depth_state = || wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        };
-        let pipeline = make_pipeline(None, premultiplied);
-        let pipeline_in_depth_pass = make_pipeline(Some(depth_state()), premultiplied);
-        let invert_pipeline = make_pipeline(None, invert);
-        let invert_pipeline_in_depth_pass = make_pipeline(Some(depth_state()), invert);
         let quad_indices =
             QuadIndices::new(device, "ui quad indices", INITIAL_UI_QUADS, QUAD_WINDING);
         Self {
-            pipeline,
-            pipeline_in_depth_pass,
-            invert_pipeline,
-            invert_pipeline_in_depth_pass,
+            pipelines,
             layout,
             bind_group,
             screen,
@@ -2192,11 +2208,11 @@ impl UiRenderer {
     ) {
         let (normal, invert) = if in_depth_pass {
             (
-                &self.pipeline_in_depth_pass,
-                &self.invert_pipeline_in_depth_pass,
+                &self.pipelines.normal_in_depth_pass,
+                &self.pipelines.invert_in_depth_pass,
             )
         } else {
-            (&self.pipeline, &self.invert_pipeline)
+            (&self.pipelines.normal, &self.pipelines.invert)
         };
         let start = self.invert.start.clamp(range.start, range.end);
         let end = self.invert.end.clamp(start, range.end);
@@ -2333,14 +2349,19 @@ mod tests {
     }
 
     #[test]
-    fn glint_quads_carry_the_item_local_position_and_the_glint_shape() {
+    fn glint_quads_carry_their_place_in_the_atlas_and_the_glint_shape() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 2.0);
-        ui.glint_sprite(3.0, 4.0, 16.0, 16.0, [0.0, 0.0, 16.0, 16.0]);
+        let mask = [0.0, 0.0, 16.0, 16.0];
+        ui.glint_sprite(3.0, 4.0, 16.0, 16.0, [mask; 2], [32.0, 64.0, 16.0, 16.0]);
         assert_eq!(ui.index_count(), 6);
         assert!(ui.vertices.iter().all(|v| v.shape == [0.0, 6.0]));
-        assert_eq!(ui.vertices[2].local, [16.0, 16.0]);
+        assert_eq!(ui.vertices[0].local, [0.5, 1.0]);
+        assert_eq!(ui.vertices[2].local, [0.75, 1.25]);
         assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
+        let shader = include_str!("ui.wgsl");
+        assert!(shader.contains("rotate(v.local, -50.0) + vec2<f32>(t / 3.0, 0.0)"));
+        assert!(shader.contains("rotate(v.local, 10.0) + vec2<f32>(-t / 4.873, 0.0)"));
     }
 
     #[test]
@@ -2370,11 +2391,11 @@ mod tests {
     fn glint_tint_colours_glint_quads_and_rejects_bad_values() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 1.0);
-        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [[0.0; 4]; 2], [0.0; 4]);
         assert!(ui.vertices.iter().all(|v| v.color == [0.5, 0.25, 0.8, 1.0]));
         ui.begin(100, 100, 1.0);
         ui.set_glint_tint([0.1, 0.9, 0.3]);
-        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [[0.0; 4]; 2], [0.0; 4]);
         assert!(ui.vertices.iter().all(|v| v.color == [0.1, 0.9, 0.3, 1.0]));
         ui.set_glint_tint([f32::INFINITY, 0.0, 0.0]);
         assert_eq!(ui.glint_tint, [0.5, 0.25, 0.8, 1.0]);
@@ -2384,9 +2405,9 @@ mod tests {
     fn scaling_moves_vertices_around_the_centre_only_after_the_mark() {
         let mut ui = Ui::new();
         ui.begin(100, 100, 1.0);
-        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [[0.0; 4]; 2], [0.0; 4]);
         let mark = ui.vertex_count();
-        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [0.0; 4]);
+        ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [[0.0; 4]; 2], [0.0; 4]);
         ui.scale_since(mark, (5.0, 5.0), (0.5, 2.0));
         assert_eq!(ui.vertices[2].pos, [10.0, 10.0]);
         assert_eq!(ui.vertices[4].pos, [2.5, -5.0]);

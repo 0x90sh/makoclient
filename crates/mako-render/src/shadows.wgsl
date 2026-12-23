@@ -31,5 +31,9 @@ fn vs_main(v: VertexIn) -> VertexOut {
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let a = textureSample(shadow, shadow_sampler, v.uv).a * v.alpha;
+    // The real client's alpha test: a faint shadow is not drawn at all.
+    if (a <= 0.1) {
+        discard;
+    }
     return vec4<f32>(0.0, 0.0, 0.0, a);
 }

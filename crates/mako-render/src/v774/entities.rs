@@ -7,6 +7,7 @@ use glam::{IVec3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::daylight::FogUniform;
+use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
 use crate::player_model::entity_shade;
@@ -31,6 +32,8 @@ pub struct EntityVertex {
     pub pos: [f32; 3],
     pub uv: [f32; 2],
     pub color: [f32; 4],
+    /// The light on a hurt entity, which its hit colour is dimmed by, and 255; else all 0.
+    pub hurt: [u8; 4],
 }
 
 fn cell_origin(slot: u16) -> [u32; 2] {
@@ -47,12 +50,17 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
+fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
-    // A hurt entity is marked by a negative alpha; the shader mixes its texture with the hit
-    // colour before the shading, as the real client's overlay does.
-    let alpha = if hurt { -alpha } else { alpha };
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
+}
+
+/// The mark of a hurt entity in light of this brightness and colour. The hit colour is dimmed by
+/// the light but not by the shade of the face: 0.3 of it adds 75.6 to the red channel by day and
+/// 21.1 on a moonlit night (`1.21.11-shots-flash4`, Oracle run 51203204574).
+fn hurt_mark(brightness: f32, light: [f32; 3]) -> [u8; 4] {
+    let [r, g, b] = light.map(|c| ((c * brightness).clamp(0.0, 1.0) * 255.0).round() as u8);
+    [r, g, b, 255]
 }
 
 /// The vertex alpha of a solid layer: its texture's alpha is ignored.
@@ -244,6 +252,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: uv(texel),
                     color: [origin[0], origin[1], self.glint.strength, 1.0],
+                    hurt: [0; 4],
                 });
             }
             self.glint_indices.extend_from_slice(&[
@@ -269,6 +278,7 @@ impl EntityMeshV774 {
                 pos: corner.to_array(),
                 uv: [0.0; 2],
                 color: [0.0; 4],
+                hurt: [0; 4],
             }));
         self.mask_indices
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -319,15 +329,18 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
-        let tint = match self.light_tint {
-            Some(light) => [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]],
-            None => tint,
+        let light = self.light_tint.unwrap_or([1.0; 3]);
+        let tint = [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]];
+        let hurt = if hurt {
+            hurt_mark(brightness, light)
+        } else {
+            [0; 4]
         };
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, hurt, tint, alpha);
+            let color = vertex_color(quad.normal, brightness, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -342,6 +355,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color,
+                    hurt,
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
@@ -369,6 +383,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color,
+                    hurt: [0; 4],
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
@@ -387,6 +402,7 @@ impl EntityMeshV774 {
                     pos: v.pos.to_array(),
                     uv: sheet_uv(slot, tex_size, v.uv),
                     color: [v.shade, v.shade, v.shade, 1.0],
+                    hurt: [0; 4],
                 });
             }
             self.indices.extend_from_slice(&[base, base + 1, base + 2]);
@@ -408,6 +424,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color: [1.0; 4],
+                    hurt: [0; 4],
                 });
             }
             self.indices
@@ -431,6 +448,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color: [1.0, 1.0, 1.0, alpha.min(1.0)],
+                    hurt: [0; 4],
                 });
             }
             self.translucent_indices.extend_from_slice(&[
@@ -503,11 +521,16 @@ impl Batch {
     }
 }
 
+struct Pipelines {
+    opaque: wgpu::RenderPipeline,
+    translucent: wgpu::RenderPipeline,
+    hand: wgpu::RenderPipeline,
+    glint: wgpu::RenderPipeline,
+    mask: wgpu::RenderPipeline,
+}
+
 pub struct EntitiesV774 {
-    pipeline: wgpu::RenderPipeline,
-    translucent_pipeline: wgpu::RenderPipeline,
-    hand_pipeline: wgpu::RenderPipeline,
-    mask_pipeline: wgpu::RenderPipeline,
+    pipelines: Deferred<Pipelines>,
     mask: Batch,
     sheet: wgpu::Texture,
     bind_group: wgpu::BindGroup,
@@ -518,7 +541,6 @@ pub struct EntitiesV774 {
     translucent: Batch,
     glint: Batch,
     hand_glint: Batch,
-    glint_pipeline: wgpu::RenderPipeline,
     hand: Batch,
     gui: Batch,
 }
@@ -634,80 +656,88 @@ impl EntitiesV774 {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
-        let pipeline = |cull_mode: Option<wgpu::Face>,
-                        depth_write: bool,
-                        fragment: &'static str,
-                        blend: wgpu::BlendState,
-                        write_mask: wgpu::ColorWrites| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("v774 entities"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(depth_write),
-                    // The glint lies only where its model left depth, not on clear texels.
-                    depth_compare: Some(if fragment == "fs_glint" {
-                        wgpu::CompareFunction::Equal
-                    } else {
-                        wgpu::CompareFunction::LessEqual
-                    }),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(blend),
-                        write_mask,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("entities.wgsl"));
+                let pipeline = |cull_mode: Option<wgpu::Face>,
+                                depth_write: bool,
+                                fragment: &'static str,
+                                blend: wgpu::BlendState,
+                                write_mask: wgpu::ColorWrites| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("v774 entities"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
+                                ],
+                            })],
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(depth_write),
+                            // The glint lies only where its model left depth, not on clear texels.
+                            depth_compare: Some(if fragment == "fs_glint" {
+                                wgpu::CompareFunction::Equal
+                            } else {
+                                wgpu::CompareFunction::LessEqual
+                            }),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let alpha = wgpu::BlendState::ALPHA_BLENDING;
+                let all = wgpu::ColorWrites::ALL;
+                let add = wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                };
+                Pipelines {
+                    opaque: pipeline(None, true, "fs_main", alpha, all),
+                    translucent: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha, all),
+                    hand: pipeline(None, true, "fs_main", alpha, all),
+                    glint: pipeline(
+                        None,
+                        false,
+                        "fs_glint",
+                        wgpu::BlendState {
+                            color: add,
+                            alpha: add,
+                        },
+                        all,
+                    ),
+                    mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
+                }
             })
         };
-        let alpha = wgpu::BlendState::ALPHA_BLENDING;
-        let all = wgpu::ColorWrites::ALL;
-        let add = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        };
         Self {
-            pipeline: pipeline(None, true, "fs_main", alpha, all),
-            translucent_pipeline: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha, all),
-            hand_pipeline: pipeline(None, true, "fs_main", alpha, all),
-            glint_pipeline: pipeline(
-                None,
-                false,
-                "fs_glint",
-                wgpu::BlendState {
-                    color: add,
-                    alpha: add,
-                },
-                all,
-            ),
-            mask_pipeline: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
+            pipelines,
             mask: Batch::EMPTY,
             glint: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
@@ -846,7 +876,7 @@ impl EntitiesV774 {
         if self.gui.index_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.gui_bind_group, &[]);
         self.gui.draw(pass);
     }
@@ -864,15 +894,15 @@ impl EntitiesV774 {
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
         if self.world.index_count > 0 {
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
         }
         if self.translucent.index_count > 0 {
-            pass.set_pipeline(&self.translucent_pipeline);
+            pass.set_pipeline(&self.pipelines.translucent);
             self.translucent.draw(pass);
         }
         if self.glint.index_count > 0 {
-            pass.set_pipeline(&self.glint_pipeline);
+            pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
         }
     }
@@ -884,7 +914,7 @@ impl EntitiesV774 {
             return;
         }
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_pipeline(&self.mask_pipeline);
+        pass.set_pipeline(&self.pipelines.mask);
         self.mask.draw(pass);
     }
 
@@ -892,11 +922,11 @@ impl EntitiesV774 {
         if self.hand.index_count == 0 {
             return;
         }
-        pass.set_pipeline(&self.hand_pipeline);
+        pass.set_pipeline(&self.pipelines.hand);
         pass.set_bind_group(0, &self.hand_bind_group, &[]);
         self.hand.draw(pass);
         if self.hand_glint.index_count > 0 {
-            pass.set_pipeline(&self.glint_pipeline);
+            pass.set_pipeline(&self.pipelines.glint);
             self.hand_glint.draw(pass);
         }
     }
@@ -1064,19 +1094,25 @@ mod tests {
     }
 
     #[test]
-    fn hurt_is_marked_by_a_negative_alpha() {
-        let normal = Vec3::Y;
-        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 0.5);
-        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 0.5);
-        assert_eq!(plain[3], 0.5);
-        assert_eq!(hurt[3], -0.5);
-        assert_eq!(hurt[..3], plain[..3]);
+    fn the_hit_colour_is_dimmed_by_the_light_but_not_by_the_face() {
+        let model = &crate::v774::mob_models::MOB_MODELS[0];
+        let quads = model.quads(&crate::v774::mob_models::MobPose::default());
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_light_tint(Some([0.5, 0.75, 1.0]));
+        mesh.push(&quads, false, 3, model.tex_size, 0.4, true);
+        assert!(mesh.vertices().iter().all(|v| v.hurt == [51, 77, 102, 255]));
+        let mut shades: Vec<_> = mesh.vertices().iter().map(|v| v.color[0]).collect();
+        shades.dedup();
+        assert!(shades.len() > 1);
+        mesh.clear();
+        mesh.push(&quads, false, 3, model.tex_size, 0.4, false);
+        assert!(mesh.vertices().iter().all(|v| v.hurt == [0; 4]));
     }
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3], 1.0);
-        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0], 1.0);
+        let plain = vertex_color(Vec3::Y, 1.0, [1.0; 3], 1.0);
+        let dyed = vertex_color(Vec3::Y, 1.0, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 

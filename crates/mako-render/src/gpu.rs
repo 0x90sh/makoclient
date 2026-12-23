@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use glam::{Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image};
 
-use crate::blur::{BackgroundBlur, BlurLook};
+use crate::blur::{BackgroundBlur, BlurLook, BlurPipelines};
 use crate::boxes::{BoxRenderer, Boxes};
 use crate::camera::{Camera, world_far};
 use crate::clouds::{CloudLayer, CloudRenderer, CloudSettings, Weather};
@@ -15,6 +15,7 @@ use crate::daylight::{
     Dimension, Environment, FogUniform, SkyState, VANILLA_HURT_FLASH, WeatherView, celestial_angle,
     weathered_sun_brightness,
 };
+use crate::deferred::Deferred;
 use crate::entities::{
     EntityMesh, EntityRenderer, HD_CAPE_FRONT, SKIN_SIZE, SKULL_SKIN_ROWS, skull_gui_origin,
 };
@@ -74,12 +75,12 @@ fn split_faces(grid: &Image) -> Vec<Vec<u8>> {
     (0..columns * rows)
         .map(|index| {
             let (cx, cy) = (index % columns * w, index / columns * h);
-            (0..h)
-                .flat_map(|y| {
-                    let at = ((cy + y) * width + cx) * 4;
-                    grid.rgba[at..at + w * 4].iter().copied()
-                })
-                .collect()
+            let mut face = Vec::with_capacity(w * h * 4);
+            for y in cy..cy + h {
+                let at = (y * width + cx) * 4;
+                face.extend_from_slice(&grid.rgba[at..at + w * 4]);
+            }
+            face
         })
         .collect()
 }
@@ -154,6 +155,7 @@ pub struct Renderer {
     blur_look: BlurLook,
     blur_regions: bool,
     background_blur: Option<BackgroundBlur>,
+    blur_pipelines: Deferred<BlurPipelines>,
     motion_weight: Option<f32>,
     motion_blur: Option<MotionBlur>,
     boxes: Boxes,
@@ -209,6 +211,7 @@ pub struct Renderer {
     scaled: Option<ScaledScene>,
     cull_readback: Option<Readback>,
     suspended: bool,
+    drew_frame: bool,
     adapter_info: wgpu::AdapterInfo,
     pacing: Option<Pacing>,
     offscreen: Option<Offscreen>,
@@ -237,6 +240,7 @@ pub struct Renderer {
 impl Drop for Renderer {
     fn drop(&mut self) {
         self.worker = None;
+        crate::deferred::renderer_closed();
     }
 }
 
@@ -698,6 +702,147 @@ fn joined<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> T {
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
+struct FoundGpu {
+    adapter: wgpu::Adapter,
+    gpu: Gpu,
+    adapter_time: Duration,
+    device_time: Duration,
+}
+
+async fn find_gpu(
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'static>>,
+) -> Result<FoundGpu, RenderError> {
+    let begun = Instant::now();
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: surface,
+            ..Default::default()
+        })
+        .await?;
+    let adapter_time = begun.elapsed();
+    let (device, queue) = open_device(&adapter).await?;
+    let gpu = Gpu {
+        device,
+        queue,
+        adapter_info: adapter.get_info(),
+        multi_draw: multi_draw_supported(&adapter),
+    };
+    Ok(FoundGpu {
+        adapter,
+        gpu,
+        adapter_time,
+        device_time: begun.elapsed() - adapter_time,
+    })
+}
+
+impl FoundGpu {
+    fn attach(
+        self,
+        surface: wgpu::Surface<'static>,
+        size: (u32, u32),
+        vsync: bool,
+        refresh_millihertz: Option<u32>,
+    ) -> Result<OpenedGpu, RenderError> {
+        let Self {
+            adapter,
+            gpu,
+            adapter_time,
+            device_time,
+        } = self;
+        let mut config = surface
+            .get_default_config(&adapter, size.0.max(1), size.1.max(1))
+            .ok_or(RenderError::UnsupportedSurface)?;
+        let capabilities = surface.get_capabilities(&adapter);
+        if let Some(format) = choose_surface_format(&capabilities.formats) {
+            config.format = format;
+        }
+        config.present_mode =
+            choose_present_mode(&capabilities.present_modes, vsync, gpu.adapter_info.backend);
+        log::info!(
+            "present mode {:?} (the surface offers {:?})",
+            config.present_mode,
+            capabilities.present_modes
+        );
+        if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
+        surface.configure(&gpu.device, &config);
+        let pacing = create_pacing(
+            &gpu.device,
+            &config,
+            vsync,
+            refresh_millihertz,
+            false,
+            false,
+        );
+        Ok(OpenedGpu {
+            surface,
+            gpu,
+            config,
+            pacing,
+            present_modes: capabilities.present_modes,
+            size,
+            vsync,
+            refresh_millihertz,
+            adapter_time,
+            device_time,
+        })
+    }
+}
+
+/// A graphics device that opens on its own thread while the window is created.
+pub struct EarlyGpu(thread::JoinHandle<Result<(wgpu::Instance, FoundGpu), RenderError>>);
+
+impl EarlyGpu {
+    /// Only DirectX 12 can start without a window: the other backends choose the adapter by surface.
+    pub fn start(backends: wgpu::Backends) -> Option<Self> {
+        if backends != wgpu::Backends::DX12 {
+            return None;
+        }
+        thread::Builder::new()
+            .name("mako-gpu-open".into())
+            .spawn(move || {
+                let instance = wgpu::Instance::new(
+                    wgpu::InstanceDescriptor {
+                        backends,
+                        flags: instance_flags(),
+                        ..wgpu::InstanceDescriptor::new_without_display_handle()
+                    }
+                    .with_env(),
+                );
+                let found = pollster::block_on(find_gpu(&instance, None))?;
+                Ok((instance, found))
+            })
+            .map_err(|error| log::warn!("cannot open the graphics device early: {error}"))
+            .ok()
+            .map(Self)
+    }
+
+    /// Whether `backends` can still open after the early attempt ended with `error`.
+    pub fn worth_retrying(backends: wgpu::Backends, error: Option<&RenderError>) -> bool {
+        backends != wgpu::Backends::DX12 || !matches!(error, Some(RenderError::Adapter(_)))
+    }
+
+    pub fn attach(
+        self,
+        window: impl Into<wgpu::SurfaceTarget<'static>>,
+        size: (u32, u32),
+        vsync: bool,
+        refresh_millihertz: Option<u32>,
+    ) -> Result<OpenedGpu, RenderError> {
+        let (instance, found) = self
+            .0
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+        let surface = instance
+            .create_surface(window)
+            .map_err(|_| RenderError::UnsupportedSurface)?;
+        found.attach(surface, size, vsync, refresh_millihertz)
+    }
+}
+
 pub struct OpenedGpu {
     surface: wgpu::Surface<'static>,
     gpu: Gpu,
@@ -738,56 +883,9 @@ impl Renderer {
         vsync: bool,
         refresh_millihertz: Option<u32>,
     ) -> Result<OpenedGpu, RenderError> {
-        let begun = Instant::now();
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            })
-            .await?;
-        let adapter_info = adapter.get_info();
-        let found = begun.elapsed();
-        let (device, queue) = open_device(&adapter).await?;
-        let opened = begun.elapsed();
-
-        let mut config = surface
-            .get_default_config(&adapter, size.0.max(1), size.1.max(1))
-            .ok_or(RenderError::UnsupportedSurface)?;
-        let capabilities = surface.get_capabilities(&adapter);
-        if let Some(format) = choose_surface_format(&capabilities.formats) {
-            config.format = format;
-        }
-        config.present_mode =
-            choose_present_mode(&capabilities.present_modes, vsync, adapter_info.backend);
-        log::info!(
-            "present mode {:?} (the surface offers {:?})",
-            config.present_mode,
-            capabilities.present_modes
-        );
-        if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
-            config.usage |= wgpu::TextureUsages::COPY_SRC;
-        }
-        surface.configure(&device, &config);
-        let pacing = create_pacing(&device, &config, vsync, refresh_millihertz, false, false);
-        let gpu = Gpu {
-            device,
-            queue,
-            adapter_info,
-            multi_draw: multi_draw_supported(&adapter),
-        };
-        Ok(OpenedGpu {
-            surface,
-            gpu,
-            config,
-            pacing,
-            present_modes: capabilities.present_modes,
-            size,
-            vsync,
-            refresh_millihertz,
-            adapter_time: found,
-            device_time: opened - found,
-        })
+        find_gpu(instance, Some(&surface))
+            .await?
+            .attach(surface, size, vsync, refresh_millihertz)
     }
 
     pub fn from_opened(opened: OpenedGpu, atlas: &BlockAtlas) -> Result<Self, RenderError> {
@@ -874,6 +972,7 @@ impl Renderer {
             adapter_info,
             multi_draw,
         } = gpu;
+        crate::deferred::renderer_opened(adapter_info.backend);
         let gpu_timer = GpuTimer::new(&device, queue.get_timestamp_period());
         let gate = Arc::new(Gate::default());
         let queue = GatedQueue::new(queue, gate.clone());
@@ -974,6 +1073,10 @@ impl Renderer {
         let mut screen_overlay = screen_overlay;
         screen_overlay.set_atlas(&device, world.atlas_view());
         particles.set_items(&device, &entity_renderer.sheet_view());
+        let blur_pipelines = {
+            let device = device.clone();
+            Deferred::after_first_frame(move || BlurPipelines::new(&device, format, false))
+        };
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
         let depth_view = create_depth_view(&device, config.width, config.height);
@@ -991,6 +1094,7 @@ impl Renderer {
             blur_look: BlurLook::default(),
             blur_regions: false,
             background_blur: None,
+            blur_pipelines,
             motion_weight: None,
             motion_blur: None,
             boxes: Boxes::default(),
@@ -1044,6 +1148,7 @@ impl Renderer {
             scaled: None,
             cull_readback: None,
             suspended: size.0 == 0 || size.1 == 0,
+            drew_frame: false,
             adapter_info,
             pacing,
             offscreen: None,
@@ -1933,6 +2038,9 @@ impl Renderer {
     ) -> (wgpu::CommandEncoder, Option<Readback>) {
         self.gpu_timer.begin_frame();
         let mut encoder = self.encode_frame(camera, view);
+        if !std::mem::replace(&mut self.drew_frame, true) {
+            crate::deferred::first_frame_drawn();
+        }
         let readback = self.gpu_timer.finish(&mut encoder);
         (encoder, Readback::join(self.cull_readback.take(), readback))
     }
@@ -1947,7 +2055,12 @@ impl Renderer {
                 .as_ref()
                 .is_none_or(|blur| blur.size() != size)
             {
-                let blur = BackgroundBlur::new(&self.device, self.config.format, size, false);
+                let blur = BackgroundBlur::new(
+                    &self.device,
+                    self.config.format,
+                    size,
+                    self.blur_pipelines.clone(),
+                );
                 self.ui_renderer.set_backdrop(&self.device, blur.blurred());
                 self.background_blur = Some(blur);
             }
@@ -2133,6 +2246,7 @@ impl Renderer {
         );
         self.entity_renderer.prepare(
             &self.device,
+            &self.queue,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &view_proj,
@@ -2185,6 +2299,7 @@ impl Renderer {
         );
         self.entity_renderer.prepare_gui(
             &self.device,
+            &self.queue,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &gui_projection,
@@ -2206,6 +2321,7 @@ impl Renderer {
         }
         self.entity_renderer.prepare_hand(
             &self.device,
+            &self.queue,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &(hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale)
@@ -3046,6 +3162,25 @@ mod tests {
             preferred_backends(Some(Backends::VULKAN), true),
             [Backends::VULKAN]
         );
+    }
+
+    #[test]
+    fn directx_12_is_not_tried_again_after_finding_no_adapter() {
+        use wgpu::Backends;
+
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: Backends::empty(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let missing = pollster::block_on(instance.request_adapter(&Default::default()))
+            .map(drop)
+            .map_err(RenderError::Adapter)
+            .expect_err("an instance without backends has no adapter");
+        assert!(!EarlyGpu::worth_retrying(Backends::DX12, Some(&missing)));
+        assert!(EarlyGpu::worth_retrying(Backends::all(), Some(&missing)));
+        let surface = RenderError::UnsupportedSurface;
+        assert!(EarlyGpu::worth_retrying(Backends::DX12, Some(&surface)));
+        assert!(EarlyGpu::worth_retrying(Backends::DX12, None));
     }
 
     #[test]

@@ -12,6 +12,7 @@ use crate::custom_sky::{
 use crate::daylight::{
     Dimension, Environment, Glow, SkyState, horizon_glow, moon_phase, star_brightness,
 };
+use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::queue_gate::GatedQueue;
 use crate::stars::STARS;
@@ -25,6 +26,16 @@ const MOON_HALF: f32 = 20.0;
 const GLOW_SEGMENTS: usize = 16;
 const GLOW_RADIUS: f32 = 120.0;
 const GLOW_BULGE: f32 = 40.0;
+/// 1.21.11's sky is two planes, fitted on real frames (`1.21.11-shots-normalworld-sky`): eight
+/// sides, the sky colour above and black below, its fog growing in a straight line from the middle
+/// to the corners and full at the render distance (measured at 4, 8, 16 and 24 chunks). The upper
+/// one's corners are 32 times as far out as it is high, the dark one's 128 times, though its fog is
+/// the upper one's.
+const FAN_SEGMENTS: usize = 8;
+const FAN_RADIUS: f32 = 512.0;
+const FAN_FOG_HEIGHT: f32 = 16.0;
+const UPPER_HEIGHT: f32 = 16.0;
+const DARK_HEIGHT: f32 = -4.0;
 const MOON_COLUMNS: u32 = 4;
 const MOON_ROWS: u32 = 2;
 
@@ -38,7 +49,10 @@ const GLOW_START: usize = MOON_START + 6;
 const GLOW_VERTICES: usize = GLOW_SEGMENTS * 3;
 const PREVIEW_GLOW_START: usize = GLOW_START + GLOW_VERTICES;
 const PREVIEW_MOON_START: usize = PREVIEW_GLOW_START + GLOW_VERTICES;
-const TOTAL_VERTICES: usize = PREVIEW_MOON_START + 6;
+const DARK_START: usize = PREVIEW_MOON_START + 6;
+const UPPER_START: usize = DARK_START + FAN_VERTICES;
+const FAN_VERTICES: usize = FAN_SEGMENTS * 3;
+const TOTAL_VERTICES: usize = UPPER_START + FAN_VERTICES;
 const LAYER_STRIDE: u64 = 256;
 const LAYER_SIZE: u64 = 80;
 const BUILTIN: usize = usize::MAX;
@@ -157,7 +171,7 @@ fn sky_uniform(view_proj: &Mat4, env: &Environment, stars: f32) -> SkyUniform {
         celestial: celestial_matrix(env).to_cols_array_2d(),
         sky: [env.sky[0], env.sky[1], env.sky[2], 1.0],
         fog: [env.fog[0], env.fog[1], env.fog[2], 1.0],
-        void_color: if env.void_plane {
+        void_color: if env.void_plane && !env.modern_sky {
             [
                 env.sky[0] * 0.2 + 0.04,
                 env.sky[1] * 0.2 + 0.04,
@@ -322,6 +336,25 @@ fn glow_vertices(color: [f32; 3], alpha: f32, east: bool) -> [SkyVertex; GLOW_VE
     out
 }
 
+fn fan_vertices(height: f32, shade: f32) -> [SkyVertex; FAN_VERTICES] {
+    let vertex = |x: f32, z: f32| SkyVertex {
+        pos: [x, height, z],
+        uv: [Vec3::new(x, FAN_FOG_HEIGHT, z).length(), 0.0],
+        color: [shade, shade, shade, 1.0],
+    };
+    let corner = |i: usize| {
+        let (sin, cos) = (TAU * (i % FAN_SEGMENTS) as f32 / FAN_SEGMENTS as f32).sin_cos();
+        vertex(cos * FAN_RADIUS, sin * FAN_RADIUS)
+    };
+    let mut out = [BLANK; FAN_VERTICES];
+    for i in 0..FAN_SEGMENTS {
+        out[i * 3] = vertex(0.0, 0.0);
+        out[i * 3 + 1] = corner(i);
+        out[i * 3 + 2] = corner(i + 1);
+    }
+    out
+}
+
 pub(crate) fn body_texture(
     device: &wgpu::Device,
     queue: &GatedQueue,
@@ -369,10 +402,16 @@ pub(crate) fn valid_image(image: &Image, columns: u32, rows: u32) -> bool {
 
 struct Pipelines {
     plane: wgpu::RenderPipeline,
+    fan: wgpu::RenderPipeline,
     glow: wgpu::RenderPipeline,
     stars: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
     layers: [wgpu::RenderPipeline; Blend::COUNT],
+}
+
+struct DepthPipelines {
+    always: Pipelines,
+    behind: Pipelines,
 }
 
 pub struct SkyRenderer {
@@ -387,11 +426,12 @@ pub struct SkyRenderer {
     preview_uniform: wgpu::Buffer,
     preview_sun_group: wgpu::BindGroup,
     preview_moon_group: wgpu::BindGroup,
-    always: Pipelines,
-    behind: Pipelines,
+    pipelines: Deferred<DepthPipelines>,
     has_bodies: bool,
     moon_phase_uploaded: Option<u32>,
     active: bool,
+    has_upper: bool,
+    has_dark: bool,
     has_glow: bool,
     has_stars: bool,
     linear: wgpu::Sampler,
@@ -441,6 +481,14 @@ impl SkyRenderer {
             &vertices,
             SUN_START as u64 * VERTEX_SIZE,
             bytemuck::cast_slice(&body_quad(BODY_DISTANCE, SUN_HALF, [0.0, 0.0, 1.0, 1.0])),
+        );
+        queue.write_buffer(
+            &vertices,
+            DARK_START as u64 * VERTEX_SIZE,
+            bytemuck::cast_slice(&[
+                fan_vertices(DARK_HEIGHT, 0.0),
+                fan_vertices(UPPER_HEIGHT, 1.0),
+            ]),
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("sky bodies"),
@@ -553,108 +601,124 @@ impl SkyRenderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sky.wgsl"));
-        let make = |layout: &wgpu::PipelineLayout,
-                    label: &str,
-                    vertex: &str,
-                    fragment: &str,
-                    blend: Option<wgpu::BlendState>,
-                    compare: wgpu::CompareFunction| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vertex),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_SIZE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(compare),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let pipelines = {
+            let device = device.clone();
+            Deferred::now(move || {
+                let shader = device.create_shader_module(wgpu::include_wgsl!("sky.wgsl"));
+                let make = |layout: &wgpu::PipelineLayout,
+                            label: &str,
+                            vertex: &str,
+                            fragment: &str,
+                            blend: Option<wgpu::BlendState>,
+                            compare: wgpu::CompareFunction| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some(vertex),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: VERTEX_SIZE,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4
+                                ],
+                            })],
+                        },
+                        primitive: Default::default(),
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(compare),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fragment),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                let additive = wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::SrcAlpha,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent::OVER,
+                };
+                let pipelines = |compare| Pipelines {
+                    plane: make(
+                        &pipeline_layout,
+                        "sky plane",
+                        "vs_plane",
+                        "fs_plane",
+                        None,
+                        compare,
+                    ),
+                    fan: make(
+                        &pipeline_layout,
+                        "sky fan",
+                        "vs_flat",
+                        "fs_fan",
+                        None,
+                        compare,
+                    ),
+                    glow: make(
+                        &pipeline_layout,
+                        "sky glow",
+                        "vs_flat",
+                        "fs_color",
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        compare,
+                    ),
+                    stars: make(
+                        &pipeline_layout,
+                        "stars",
+                        "vs_celestial",
+                        "fs_star",
+                        Some(additive),
+                        compare,
+                    ),
+                    body: make(
+                        &pipeline_layout,
+                        "sun and moon",
+                        "vs_celestial",
+                        "fs_body",
+                        Some(additive),
+                        compare,
+                    ),
+                    layers: Blend::ALL.map(|blend| {
+                        make(
+                            &layer_pipeline_layout,
+                            "custom sky layer",
+                            "vs_plane",
+                            "fs_layer",
+                            Some(blend.state()),
+                            compare,
+                        )
+                    }),
+                };
+                DepthPipelines {
+                    always: pipelines(wgpu::CompareFunction::Always),
+                    behind: pipelines(wgpu::CompareFunction::LessEqual),
+                }
             })
-        };
-        let additive = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::SrcAlpha,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent::OVER,
-        };
-        let pipelines = |compare| Pipelines {
-            plane: make(
-                &pipeline_layout,
-                "sky plane",
-                "vs_plane",
-                "fs_plane",
-                None,
-                compare,
-            ),
-            glow: make(
-                &pipeline_layout,
-                "sky glow",
-                "vs_flat",
-                "fs_color",
-                Some(wgpu::BlendState::ALPHA_BLENDING),
-                compare,
-            ),
-            stars: make(
-                &pipeline_layout,
-                "stars",
-                "vs_celestial",
-                "fs_star",
-                Some(additive),
-                compare,
-            ),
-            body: make(
-                &pipeline_layout,
-                "sun and moon",
-                "vs_celestial",
-                "fs_body",
-                Some(additive),
-                compare,
-            ),
-            layers: Blend::ALL.map(|blend| {
-                make(
-                    &layer_pipeline_layout,
-                    "custom sky layer",
-                    "vs_plane",
-                    "fs_layer",
-                    Some(blend.state()),
-                    compare,
-                )
-            }),
         };
         Self {
             device: device.clone(),
             queue: queue.clone(),
-            always: pipelines(wgpu::CompareFunction::Always),
-            behind: pipelines(wgpu::CompareFunction::LessEqual),
+            pipelines,
             layout,
             sampler,
             uniform,
@@ -667,6 +731,8 @@ impl SkyRenderer {
             has_bodies: false,
             moon_phase_uploaded: None,
             active: false,
+            has_upper: false,
+            has_dark: false,
             has_glow: false,
             has_stars: false,
             linear,
@@ -983,7 +1049,7 @@ impl SkyRenderer {
         let Some([x, y, w, h]) = clamp_rect(preview.rect, (width, height)) else {
             return;
         };
-        let pipelines = &self.always;
+        let pipelines = &self.pipelines.always;
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, w, h);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -1105,6 +1171,8 @@ impl SkyRenderer {
         }
         let uniform = sky_uniform(sky_view_proj, env, env.stars);
         uniforms.set(Slot::Sky, bytemuck::bytes_of(&uniform));
+        self.has_upper = env.modern_sky;
+        self.has_dark = env.modern_sky && env.void_plane && !env.bodies_hidden;
         self.has_stars = env.stars > 0.0;
         let glow = horizon_glow(env.angle).map(|glow| Glow {
             alpha: glow.alpha * env.body_alpha(),
@@ -1135,24 +1203,35 @@ impl SkyRenderer {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_with(&self.always, pass);
+        self.draw_with(|pipelines| &pipelines.always, pass);
     }
 
     pub fn draw_behind(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_with(&self.behind, pass);
+        self.draw_with(|pipelines| &pipelines.behind, pass);
     }
 
-    fn draw_with(&self, pipelines: &Pipelines, pass: &mut wgpu::RenderPass<'_>) {
+    fn draw_with(&self, pick: fn(&DepthPipelines) -> &Pipelines, pass: &mut wgpu::RenderPass<'_>) {
         if !self.active {
             return;
         }
+        let pipelines = pick(&self.pipelines);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_bind_group(0, &self.sun_group, &[]);
         pass.set_pipeline(&pipelines.plane);
         pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
+        if self.has_upper {
+            pass.set_pipeline(&pipelines.fan);
+            pass.draw(Self::range(UPPER_START, FAN_VERTICES), 0..1);
+        }
         if self.has_glow {
             pass.set_pipeline(&pipelines.glow);
             pass.draw(Self::range(GLOW_START, GLOW_VERTICES), 0..1);
+        }
+        // Custom skies draw over the dark plane; without one it hides the glow, stars, sun and moon.
+        let dark_first = self.draw_count > 0;
+        if self.has_dark && dark_first {
+            pass.set_pipeline(&pipelines.fan);
+            pass.draw(Self::range(DARK_START, FAN_VERTICES), 0..1);
         }
         if self.draw_count > 0 {
             for (slot, &(index, blend)) in self.draws[..self.draw_count].iter().enumerate() {
@@ -1185,6 +1264,11 @@ impl SkyRenderer {
                 pass.draw(Self::range(MOON_START, 6), 0..1);
             }
         }
+        if self.has_dark && !dark_first {
+            pass.set_bind_group(0, &self.sun_group, &[]);
+            pass.set_pipeline(&pipelines.fan);
+            pass.draw(Self::range(DARK_START, FAN_VERTICES), 0..1);
+        }
     }
 }
 
@@ -1204,6 +1288,77 @@ mod tests {
         };
         assert_eq!(uniform(false).void_color, uniform(false).fog);
         assert_ne!(uniform(true).void_color, uniform(true).fog);
+    }
+
+    #[test]
+    fn the_modern_dark_plane_is_a_fan_of_its_own() {
+        let state = SkyState {
+            modern_sky: true,
+            ..SkyState::default()
+        };
+        let env = Environment::new(state, Some(16));
+        let uniform = sky_uniform(&Mat4::IDENTITY, &env, 0.0);
+        assert_eq!(uniform.void_color, uniform.fog);
+        assert_eq!(env.far, 256.0);
+    }
+
+    /// The fan's fog at a pixel of an 854 x 480 frame at FOV 70 and 16 chunks, `None` beside it.
+    fn fan_fog(height: f32, pitch: f32, column: f32, row: f32) -> Option<f32> {
+        let focal = 240.0 / 35.0_f32.to_radians().tan();
+        let (x, y) = ((column + 0.5 - 427.0) / focal, (240.0 - row - 0.5) / focal);
+        let (sin, cos) = pitch.to_radians().sin_cos();
+        let (up, forward) = (y * cos - sin, cos + y * sin);
+        let hit = Vec3::new(x, 0.0, forward) * (height / up);
+        if height / up <= 0.0 {
+            return None;
+        }
+        fan_vertices(height, 1.0)
+            .chunks(3)
+            .find_map(|t| {
+                let (b, c) = (Vec3::from(t[1].pos), Vec3::from(t[2].pos));
+                let det = b.x * c.z - c.x * b.z;
+                let u = (hit.x * c.z - c.x * hit.z) / det;
+                let v = (b.x * hit.z - hit.x * b.z) / det;
+                (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
+                    .then(|| t[0].uv[0] * (1.0 - u - v) + t[1].uv[0] * u + t[2].uv[0] * v)
+            })
+            .map(|distance| (distance / 256.0).min(1.0))
+    }
+
+    /// The blue of real frames `03_y10-down60`, `-down30` and `-level`, whose fog blue is 255.
+    #[test]
+    fn the_modern_dark_plane_has_the_measured_shades() {
+        for (pitch, column, row, blue) in [
+            (60.0, 427.0, 4.0, 24.0),
+            (60.0, 427.0, 144.0, 20.0),
+            (60.0, 30.0, 452.0, 20.0),
+            (30.0, 250.0, 116.0, 42.0),
+            (30.0, 30.0, 88.0, 69.0),
+            (0.0, 30.0, 256.0, 142.0),
+            (0.0, 300.0, 256.0, 108.0),
+            (0.0, 300.0, 250.0, 161.0),
+        ] {
+            let ours = fan_fog(DARK_HEIGHT, pitch, column, row).unwrap() * 255.0;
+            assert!((ours - blue).abs() < 0.6, "{pitch} {column} {row}: {ours}");
+        }
+        assert_eq!(fan_fog(DARK_HEIGHT, 0.0, 427.0, 242.0), None);
+        assert!(fan_fog(DARK_HEIGHT, 0.0, 427.0, 243.0).is_some());
+    }
+
+    /// The red of real frames `03_y10-up20` and `-level`: sky red 120, fog red 184.
+    #[test]
+    fn the_modern_upper_sky_has_the_measured_shades() {
+        for (pitch, column, row, red) in [
+            (-20.0, 250.0, 4.0, 128.0),
+            (-20.0, 427.0, 60.0, 128.0),
+            (-20.0, 30.0, 312.0, 167.0),
+            (0.0, 30.0, 4.0, 133.0),
+            (0.0, 427.0, 200.0, 158.0),
+            (0.0, 30.0, 200.0, 177.0),
+        ] {
+            let ours = 120.0 + 64.0 * fan_fog(UPPER_HEIGHT, pitch, column, row).unwrap();
+            assert!((ours - red).abs() < 0.6, "{pitch} {column} {row}: {ours}");
+        }
     }
 
     #[test]

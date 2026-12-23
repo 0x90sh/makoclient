@@ -1030,6 +1030,10 @@ fn store_creators_catalog() {
             creator("neo", "M00nNeo", Some(picture)),
             creator("straw", "strawbariz", None),
         ],
+        models: crate::model_cosmetics::items()
+            .iter()
+            .map(|item| (**item).clone())
+            .collect(),
         collections: vec![Collection {
             id: "sample".into(),
             title: "Sample collection".into(),
@@ -1047,6 +1051,11 @@ fn store_creators_catalog() {
 /// A signed-in player with some coins, so the Store shows its real states without a server.
 fn store_wallet(scene: &str) {
     if scene == "store-signed-out" {
+        return;
+    }
+    if scene.starts_with("store-offline") {
+        crate::coins::set_signed_in();
+        crate::coins::set_unreachable();
         return;
     }
     let daily = mako_auth::EarnRule {
@@ -1126,11 +1135,12 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         | "inventory-hud-editor"
         | "hud-editor-sakura"
         | "hub-sakura" => Some(ModPage::HudEditor),
-        "store" | "store-coins" | "store-explore" | "store-signed-out" => {
+        "store" | "store-coins" | "store-explore" | "store-signed-out" | "store-offline" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
-        "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search" => {
+        "store-item" | "store-confirm" | "store-short" | "store-earn" | "store-search"
+        | "store-halo" | "store-nothing" | "store-offline-item" => {
             store_wallet(name);
             Some(ModPage::Store)
         }
@@ -1152,14 +1162,18 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             store_wallet(name);
             Some(ModPage::Store)
         }
-        "locker" | "locker-hats" => {
+        "locker" | "locker-hats" | "locker-halo" => {
             crate::cosmetics::set(
                 crate::cosmetics::CapeChoice::from_item("mako_beta").unwrap_or_default(),
             );
-            if name == "locker-hats" {
+            if name != "locker" {
                 use crate::cosmetics::{Owned, set_owned};
                 set_owned(Owned::from_items(["mako_beta", "hat_top_hat", "hat_halo"]));
-                crate::model_cosmetics::set_hat(Some("hat_top_hat"));
+                crate::model_cosmetics::set_hat(Some(if name == "locker-halo" {
+                    "hat_halo"
+                } else {
+                    "hat_top_hat"
+                }));
             }
             Some(ModPage::Locker)
         }
@@ -1291,9 +1305,9 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         let mut menu = ModMenu::new();
         if name == "themes-title" {
             menu.open_themes();
-        } else if name == "locker" || name == "locker-hats" {
+        } else if matches!(name, "locker" | "locker-hats" | "locker-halo") {
             menu.open_locker();
-            if name == "locker-hats" {
+            if name != "locker" {
                 menu.set_locker_tab(1);
             }
         } else {
@@ -2210,6 +2224,76 @@ const HATS_DIR: &str = "brand/cosmetics/hats";
 const HATS_PER_SHOT: usize = 3;
 const DIAMOND_MATERIAL: u8 = 3;
 const DIAMOND_HELMET_SLOT: usize = 3;
+const HALO_FRAMES: u16 = 144;
+const HALO_NIGHT_PHASE: f32 = 0.2;
+const HALO_NIGHT_LAMP: [f32; 3] = [0.22, 0.22, 0.32];
+const HALO_RAISE: f64 = 1.0;
+const HALO_PITCH: f32 = 20.0;
+
+#[derive(Clone, Copy)]
+struct HaloShot {
+    phase: f32,
+    night: bool,
+}
+
+fn halo_shot(name: Option<&str>) -> Option<HaloShot> {
+    let rest = name?.strip_prefix("hats-halo-")?;
+    if rest == "night" {
+        return Some(HaloShot {
+            phase: HALO_NIGHT_PHASE,
+            night: true,
+        });
+    }
+    let frame = rest.parse::<u16>().ok().filter(|at| *at < HALO_FRAMES)?;
+    Some(HaloShot {
+        phase: f32::from(frame) / f32::from(HALO_FRAMES),
+        night: false,
+    })
+}
+
+fn halo_scene(renderer: &mut Renderer, shot: HaloShot, textured: bool) -> Result<()> {
+    let folder = std::env::var_os("MAKO_HATS_DIR")
+        .map_or_else(
+            || std::path::PathBuf::from(HATS_DIR),
+            std::path::PathBuf::from,
+        )
+        .join("hat_halo");
+    let read = |name: &str| {
+        std::fs::read(folder.join(name))
+            .with_context(|| format!("cannot read {}/{name}", folder.display()))
+    };
+    let (model, image) = crate::model_cosmetics::read_art(
+        "hat_halo",
+        &read("geometry.json")?,
+        &read("texture.png")?,
+        mako_render::Attach::Head,
+    )?;
+    anyhow::ensure!(
+        renderer.set_cosmetic_texture(0, &image),
+        "cannot upload the halo texture"
+    );
+    let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
+    let mesh = renderer.entities_mut();
+    mesh.clear();
+    if shot.night {
+        mesh.set_lamp(HALO_NIGHT_LAMP);
+    }
+    mesh.wear(mako_render::WornModel {
+        model: Arc::new(model),
+        texture: 0,
+        over_armour: false,
+        replaces_helmet: true,
+        phase: shot.phase,
+    });
+    mesh.player(&snapshot_player(
+        Vec3::new(x, y, z + 1.7),
+        160.0,
+        SkinModel::Classic,
+        (None, None),
+        textured,
+    ));
+    Ok(())
+}
 
 struct HatShot {
     side: bool,
@@ -2240,6 +2324,7 @@ fn snapshot_hats() -> Result<()> {
             .and_then(mako_render::Attach::from_name)
             .context("item.json needs a valid attach")?;
         let (model, image) = crate::model_cosmetics::read_art(
+            meta["item"].as_str().unwrap_or_default(),
             &read("geometry.json")?,
             &read("texture.png")?,
             attach,
@@ -2248,6 +2333,7 @@ fn snapshot_hats() -> Result<()> {
         let source = match meta["source"].as_str() {
             Some("coins") => crate::cosmetics::Source::Coins,
             Some("free") => crate::cosmetics::Source::Free,
+            Some("private") => crate::cosmetics::Source::Private,
             _ => crate::cosmetics::Source::Code,
         };
         let id = text("item");
@@ -2324,6 +2410,7 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             .and_then(mako_render::Attach::from_name)
             .context("item.json needs a valid attach")?;
         let (model, image) = crate::model_cosmetics::read_art(
+            item["item"].as_str().unwrap_or_default(),
             &read("geometry.json")?,
             &read("texture.png")?,
             attach,
@@ -2339,6 +2426,7 @@ fn hats_scene(renderer: &mut Renderer, shot: &HatShot, textured: bool) -> Result
             texture,
             over_armour: item["over_armour"].as_bool().unwrap_or(false),
             replaces_helmet: true,
+            phase: 0.0,
         });
     }
     let (x, y, z) = (SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32);
@@ -3495,6 +3583,17 @@ fn mako_label_scene(renderer: &mut Renderer, font: &BitmapFont) {
 
 const LIQUID_FLOW_SPAWN: (f64, f64, f64, f32, f32) = (-16.5, 76.0, 0.5, 90.0, 28.0);
 
+const WATER_POND_SPAWN: (f64, f64, f64, f32, f32) = (-29.5, 66.0, 7.5, 180.0, 42.0);
+const WATER_POND: [&str; 7] = [
+    "..###....",
+    ".#####.#.",
+    "#######..",
+    ".######..",
+    "..#####.#",
+    ".#.###...",
+    "....#..#.",
+];
+
 const FAR_CHUNKS: (i32, i32) = (27084, 27093);
 const FAR_SPAWN: (f64, f64, f64, f32, f32) = (433357.383, 62.0, 433495.542, 90.0, 20.0);
 
@@ -3535,6 +3634,31 @@ fn liquid_flow_world() -> World {
     world.set_block(-41, 68, 0, BlockState::new(9, 0));
     for _ in 0..600 {
         ticks.tick(&mut world, [-30.0, 0.0], 0);
+    }
+    world
+}
+
+fn water_pond_world() -> World {
+    let mut world = models_world();
+    let water = |x: i32, z: i32| {
+        usize::try_from(z)
+            .ok()
+            .and_then(|z| WATER_POND.get(z))
+            .zip(usize::try_from(x).ok())
+            .is_some_and(|(row, x)| row.as_bytes().get(x) == Some(&b'#'))
+    };
+    for z in 0..WATER_POND.len() as i32 {
+        for x in 0..WATER_POND[0].len() as i32 {
+            if !water(x, z) {
+                continue;
+            }
+            world.set_block(x - 34, 60, z - 4, BlockState::new(9, 0));
+            for (dx, dz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
+                if !water(x + dx, z) && !water(x, z + dz) && !water(x + dx, z + dz) {
+                    world.set_block(x + dx - 34, 60, z + dz - 4, BlockState::AIR);
+                }
+            }
+        }
     }
     world
 }
@@ -3629,7 +3753,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
     let mut renderer = pollster::block_on(Renderer::offscreen(&instance, (width, height), &atlas))?;
-    crate::cosmetics::install_hd(&mut renderer);
+    crate::cosmetics::install_hd(&mut renderer, crate::cosmetics::decode_hd());
     // `MAKO_SNAPSHOT_GLINT_TIME=<seconds>` sets the glint clock for world glints, to compare two shots of one scene.
     if let Some(seconds) = std::env::var("MAKO_SNAPSHOT_GLINT_TIME")
         .ok()
@@ -3675,6 +3799,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         _ if breaking => (demo_world(), CRACK_SPAWN),
         _ if interaction => (interaction_world()?, INTERACTION_SPAWN),
         Some("liquid-flow") => (liquid_flow_world(), LIQUID_FLOW_SPAWN),
+        Some("water-pond") => (water_pond_world(), WATER_POND_SPAWN),
         Some("far-coords") => (far_world(), FAR_SPAWN),
         Some("terrain-trees") => trees_world(false),
         Some("terrain-trees-more") => trees_world(true),
@@ -3748,6 +3873,17 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         spawn = (4.5, 61.0, 2.1, 0.0, 9.0);
     } else if tiles_scene {
         spawn = (4.5, 61.0, 1.5, 0.0, 10.0);
+    }
+    if let Some(shot) = halo_shot(scene.name) {
+        spawn.1 += HALO_RAISE;
+        spawn.4 = HALO_PITCH;
+        if shot.night {
+            renderer.set_sky_state(SkyState {
+                time: 18000.0,
+                dimension: Dimension::Overworld,
+                ..SkyState::default()
+            });
+        }
     }
     sim.spawn(spawn.0, spawn.1, spawn.2, spawn.3, spawn.4);
     if matches!(
@@ -4158,6 +4294,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some(shot) = hat_shot(scene.name) {
         hats_scene(&mut renderer, &shot, textured)?;
     }
+    if let Some(shot) = halo_shot(scene.name) {
+        halo_scene(&mut renderer, shot, textured)?;
+    }
     if scene.name == Some("nametag-mod") {
         nametag_scene(&mut renderer, &font);
     }
@@ -4269,7 +4408,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     if let Some((_, Some(menu))) = &mut mod_scene {
         menu.pump_icons(&renderer);
     }
-    let scale = gui_scale(width, height);
+    let scale = std::env::var("MAKO_SNAPSHOT_GUI_SCALE")
+        .ok()
+        .and_then(|setting| setting.parse().ok())
+        .map_or_else(
+            || gui_scale(width, height),
+            |setting| crate::hud::scale_for(width, height, setting),
+        );
     let view = Viewport::new(width, height, scale);
     if let Some((mods, _)) = &mut mod_scene {
         mods.config.gui_height = mako_mods::GuiHeight((height as f32 / scale).ceil());
@@ -4415,8 +4560,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Some("store-creator") => menu.open_store_view(crate::mod_menu::StoreView::Creator(0)),
             Some("store-earn") => menu.open_store_view(crate::mod_menu::StoreView::Coins),
             Some("store-search") => menu.set_store_query("gold"),
+            Some("store-nothing") => menu.set_store_query("wings"),
             Some("store-item" | "store-short") => menu.open_store_hat("hat_shark_beanie", false),
+            Some("store-offline-item") => menu.open_store_hat("hat_shark_beanie", false),
             Some("store-confirm") => menu.open_store_hat("hat_shark_beanie", true),
+            Some("store-halo") => menu.open_store_hat("hat_halo", false),
             Some("store-collections") => {
                 menu.open_store_view(crate::mod_menu::StoreView::Collections);
             }
@@ -4782,7 +4930,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
     }
     if let Some(preview) = locker_preview {
-        crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref());
+        crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref(), 0);
         let worn = crate::cosmetics::hd_slot(preview.cape()).or_else(|| {
             let (_, png) = preview.cape().texture()?;
             let image = mako_assets::player_cape(&png).ok()?;

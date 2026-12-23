@@ -1,3 +1,4 @@
+use crate::deferred::Deferred;
 use crate::queue_gate::GatedQueue;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,62 +76,17 @@ impl BlurLook {
     }
 }
 
-pub(crate) struct BackgroundBlur {
-    pub scene: wgpu::TextureView,
-    size: (u32, u32),
-    horizontal_view: wgpu::TextureView,
-    blurred: wgpu::TextureView,
-    scene_input: wgpu::BindGroup,
-    vertical_input: wgpu::BindGroup,
-    blurred_input: wgpu::BindGroup,
+/// The part of the blur that does not depend on the window size.
+pub(crate) struct BlurPipelines {
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     horizontal: wgpu::RenderPipeline,
     vertical: wgpu::RenderPipeline,
     copy: wgpu::RenderPipeline,
-    look_buffer: wgpu::Buffer,
-    look: BlurLook,
 }
 
-impl BackgroundBlur {
-    pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        size: (u32, u32),
-        plain: bool,
-    ) -> Self {
-        let texture = |label, (width, height)| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
-        };
-        let scene = texture("menu background", size);
-        let blurred = texture("menu blur result", size);
-        let horizontal_view = texture(
-            "menu blur intermediate",
-            (size.0.div_ceil(2), size.1.div_ceil(2)),
-        );
-        let look = BlurLook::default();
-        let look_buffer = wgpu::util::DeviceExt::create_buffer_init(
-            device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("menu blur look"),
-                contents: bytemuck::cast_slice(&look.uniform()),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            },
-        );
+impl BlurPipelines {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, plain: bool) -> Self {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -167,26 +123,6 @@ impl BackgroundBlur {
                 },
             ],
         });
-        let input = |view: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("menu blur input"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: look_buffer.as_entire_binding(),
-                    },
-                ],
-            })
-        };
         let shader = device.create_shader_module(wgpu::include_wgsl!("blur.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("menu blur"),
@@ -217,6 +153,90 @@ impl BackgroundBlur {
             })
         };
         Self {
+            horizontal: pipeline("horizontal"),
+            vertical: pipeline(if plain { "vertical_plain" } else { "vertical" }),
+            copy: pipeline("copy"),
+            layout,
+            sampler,
+        }
+    }
+}
+
+pub(crate) struct BackgroundBlur {
+    pub scene: wgpu::TextureView,
+    size: (u32, u32),
+    horizontal_view: wgpu::TextureView,
+    blurred: wgpu::TextureView,
+    scene_input: wgpu::BindGroup,
+    vertical_input: wgpu::BindGroup,
+    blurred_input: wgpu::BindGroup,
+    pipelines: Deferred<BlurPipelines>,
+    look_buffer: wgpu::Buffer,
+    look: BlurLook,
+}
+
+impl BackgroundBlur {
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        size: (u32, u32),
+        pipelines: Deferred<BlurPipelines>,
+    ) -> Self {
+        let texture = |label, (width, height)| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        let scene = texture("menu background", size);
+        let blurred = texture("menu blur result", size);
+        let horizontal_view = texture(
+            "menu blur intermediate",
+            (size.0.div_ceil(2), size.1.div_ceil(2)),
+        );
+        let look = BlurLook::default();
+        let look_buffer = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("menu blur look"),
+                contents: bytemuck::cast_slice(&look.uniform()),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            },
+        );
+        let input = |view: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("menu blur input"),
+                layout: &pipelines.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&pipelines.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: look_buffer.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        Self {
             scene_input: input(&scene),
             vertical_input: input(&horizontal_view),
             blurred_input: input(&blurred),
@@ -224,9 +244,7 @@ impl BackgroundBlur {
             size,
             horizontal_view,
             blurred,
-            horizontal: pipeline("horizontal"),
-            vertical: pipeline(if plain { "vertical_plain" } else { "vertical" }),
-            copy: pipeline("copy"),
+            pipelines,
             look_buffer,
             look,
         }
@@ -273,18 +291,26 @@ impl BackgroundBlur {
             pass.set_bind_group(0, input, &[]);
             pass.draw(0..3, 0..1);
         };
-        run_pass(&self.horizontal_view, &self.horizontal, &self.scene_input);
+        run_pass(
+            &self.horizontal_view,
+            &self.pipelines.horizontal,
+            &self.scene_input,
+        );
         if full && !keep_backdrop {
-            run_pass(output, &self.vertical, &self.vertical_input);
+            run_pass(output, &self.pipelines.vertical, &self.vertical_input);
             return;
         }
-        run_pass(&self.blurred, &self.vertical, &self.vertical_input);
+        run_pass(
+            &self.blurred,
+            &self.pipelines.vertical,
+            &self.vertical_input,
+        );
         let shown = if full {
             &self.blurred_input
         } else {
             &self.scene_input
         };
-        run_pass(output, &self.copy, shown);
+        run_pass(output, &self.pipelines.copy, shown);
     }
 }
 

@@ -1087,7 +1087,7 @@ fn emit_face(
             y: origin[1] * FULL + c[1] * tops[c[0] as usize][c[2] as usize],
             z: (origin[2] + c[2]) * FULL,
             corner: corner as u32,
-            face: face_slot(face, tops) as u32,
+            face: face as u32,
             tile,
             overlay,
             tint,
@@ -1472,6 +1472,24 @@ mod tests {
     }
 
     #[test]
+    fn plant_bounds_follow_the_drawn_position() {
+        let mut w = world();
+        w.set_block(0, 0, 0, BlockState::new(32, 0));
+        w.set_block(15, 0, 15, BlockState::new(32, 0));
+        let m = mesh(&w, 0, 0, 0);
+        assert_eq!(m.counts, [0, 16, 0]);
+        assert_eq!(m.bounds, [[0, 0, 0], [16, 1, 16]]);
+
+        let mut w = world();
+        for x in 0..16 {
+            for z in 0..16 {
+                w.set_block(x, 0, z, POPPY);
+            }
+        }
+        assert_eq!(mesh(&w, 0, 0, 0).bounds, [[-1, 0, -1], [17, 1, 17]]);
+    }
+
+    #[test]
     fn two_solid_blocks_share_no_inner_faces() {
         let mut w = world();
         w.set_block(3, 3, 3, STONE);
@@ -1633,13 +1651,22 @@ mod tests {
         let m = mesh(&w, 0, 0, 0);
         let max_y = fields(&m).iter().map(|f| f.y).max().unwrap();
         assert_eq!(max_y, 2 * 16 + 14);
-        let flat_top: Vec<_> = fields(&m).into_iter().filter(|f| f.face == 0).collect();
-        assert_eq!(flat_top.len(), 4);
-        assert!(flat_top.iter().all(|f| f.y == 2 * 16 + 14));
+        let tops: Vec<_> = fields(&m).into_iter().filter(|f| f.face == 0).collect();
+        assert_eq!(tops.len(), 9 * 4);
+        let (flat, uneven): (Vec<_>, Vec<_>) = tops
+            .chunks(4)
+            .partition(|quad| quad.iter().all(|f| f.y == quad[0].y));
+        assert_eq!(flat.len(), 1);
+        assert!(flat[0].iter().all(|f| f.y == 2 * 16 + 14));
+        assert_eq!(uneven.len(), 8);
         assert!(
-            fields(&m)
+            uneven
                 .iter()
-                .any(|f| f.face == FACE_CROSS && f.y < 2 * 16 + 14)
+                .all(|quad| quad.iter().any(|f| f.y < 2 * 16 + 14))
+        );
+        assert_eq!(
+            m.face_counts[PASS_TRANSLUCENT][layout_position(PASS_TRANSLUCENT, FACE_CROSS as usize)],
+            8 * 4
         );
 
         let mut lone = world();
@@ -1663,6 +1690,42 @@ mod tests {
             .map(|v| v.unpack_model().y)
             .collect();
         assert!(heights.len() >= 2);
+    }
+
+    #[test]
+    fn an_uneven_still_water_top_is_drawn_in_its_own_block() {
+        let mut w = world();
+        for x in 1..=3 {
+            for z in 1..=3 {
+                w.set_block(x, 1, z, STONE);
+                w.set_block(x, 2, z, STONE);
+            }
+        }
+        w.set_block(2, 2, 2, WATER);
+        w.set_block(3, 2, 3, BlockState::AIR);
+        let m = mesh(&w, 0, 0, 0);
+        assert!(m.translucent().iter().all(|v| !v.is_model()));
+        let top: Vec<_> = m.translucent().iter().map(|v| v.unpack()).collect();
+        assert_eq!(top.len(), 4);
+        assert!(top.iter().any(|v| v.y != top[0].y));
+        assert_eq!(
+            m.face_counts[PASS_TRANSLUCENT][layout_position(PASS_TRANSLUCENT, FACE_CROSS as usize)],
+            4
+        );
+        let drawn: std::collections::BTreeSet<_> = top
+            .iter()
+            .map(|v| {
+                let bias = if v.face == FACE_CROSS { FULL } else { 0 };
+                (v.x - bias, v.z - bias)
+            })
+            .collect();
+        let cell = [2 * FULL, 3 * FULL];
+        assert_eq!(
+            drawn,
+            cell.iter()
+                .flat_map(|&x| cell.map(|z| (x, z)))
+                .collect::<std::collections::BTreeSet<_>>()
+        );
     }
 
     #[test]

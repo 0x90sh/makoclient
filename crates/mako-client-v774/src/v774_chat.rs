@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +20,7 @@ use mako_protocol::v774::hud::{
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::CommandNode;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
+use mako_world_v774::RegistryLookups;
 use winit::keyboard::KeyCode;
 
 use crate::chat::Span;
@@ -29,7 +31,8 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
-use crate::v774_suggest::{CommandTree, SuggestList};
+use crate::v774_command_line::{CommandLine, Hint, KnownNames};
+use crate::v774_suggest::{CommandTree, Next, SuggestList};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -54,6 +57,12 @@ const LIST_ALPHA: f32 = 208.0 / 255.0;
 const SELECTED: u32 = 0xffff00;
 const UNSELECTED: u32 = 0xaaaaaa;
 const GHOST: u32 = 0x808080;
+/// A command line's colours in the real frames of run 51077339595: words are grey, arguments take
+/// these five in turn, and what the command tree does not take is red.
+const COMMAND_WORD: u32 = 0xa8a8a8;
+const COMMAND_ARGUMENTS: [u32; 5] = [0x54fcfc, 0xfcfc54, 0x54fc54, 0xfc54fc, 0xfca800];
+const COMMAND_WRONG: u32 = 0xfc5454;
+const COMMAND_ERROR: u32 = 0xfcfcfc;
 const MAX_SERVER_SUGGESTIONS: usize = 4096;
 
 const CHAT_SHOW: Duration = Duration::from_secs(10);
@@ -770,9 +779,69 @@ struct InputState {
     edit: TextEdit,
     opened_at: Instant,
     list: Option<SuggestList>,
+    /// The suggestions for a line out of the history. Only the first one's rest is shown.
+    recalled: Option<SuggestList>,
     pending: Option<(i32, String)>,
+    /// What the command was last read for, with the cursor in characters and `offered`.
+    command: Option<(String, usize, bool, CommandLine)>,
+    /// There were suggestions for the line, also when Escape closed their list.
+    offered: bool,
     /// The first character shown when the line is wider than the box.
     scroll: usize,
+}
+
+impl InputState {
+    /// Reads the line again when it or the cursor changed.
+    fn read_command(
+        &mut self,
+        tree: &CommandTree,
+        known: &KnownNames,
+        lang: &HashMap<String, String>,
+    ) {
+        let (line, cursor) = (self.edit.text(), self.edit.cursor());
+        let offered = self.offered;
+        let same = |(text, at, was, _): &(String, usize, bool, CommandLine)| {
+            (text, *at, *was) == (&line, cursor, offered)
+        };
+        if !self.command.as_ref().is_some_and(same) {
+            let at = byte_at(&line, cursor);
+            let command = CommandLine::read(tree, known, &line, at, offered, lang);
+            self.command = Some((line, cursor, offered, command));
+        }
+    }
+}
+
+/// The byte offset of the character `at`, the end of the text for one past it.
+fn byte_at(text: &str, at: usize) -> usize {
+    text.char_indices()
+        .nth(at)
+        .map_or(text.len(), |(byte, _)| byte)
+}
+
+/// The parts of a command line of `length` bytes, in order, with their colours.
+fn command_colours(command: &CommandLine, length: usize) -> Vec<(Range<usize>, u32)> {
+    let mut parts = Vec::with_capacity(2 * command.arguments.len() + 2);
+    let mut at = 0;
+    for (range, number) in &command.arguments {
+        parts.push((at..range.start, COMMAND_WORD));
+        let color = COMMAND_ARGUMENTS[number % COMMAND_ARGUMENTS.len()];
+        parts.push((range.clone(), color));
+        at = range.end;
+    }
+    let wrong = command.wrong_from.unwrap_or(length);
+    parts.push((at..wrong, COMMAND_WORD));
+    parts.push((wrong..length, COMMAND_WRONG));
+    parts
+}
+
+/// The list of the words that fit at the end of `before`, the line's text up to the cursor.
+fn word_choices(before: &str, text: String, next: Next) -> Option<SuggestList> {
+    if next.literals.is_empty() {
+        return None;
+    }
+    let start = units_of(&before[..next.start]);
+    let length = units_of(&before[next.start..]);
+    Some(SuggestList::new(text, start, length, next.literals)).filter(SuggestList::offers)
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -945,6 +1014,7 @@ pub struct ChatOverlay {
     clipboard: SystemClipboard,
     next_completion_id: i32,
     tree: Option<CommandTree>,
+    known: KnownNames,
     players: Vec<String>,
     request: Option<Send>,
     /// The suggestion list's rows on screen, and where the cursor was last drawn.
@@ -982,6 +1052,7 @@ impl ChatOverlay {
             clipboard: SystemClipboard::new(),
             next_completion_id: 0,
             tree: None,
+            known: KnownNames::default(),
             players: Vec::new(),
             request: None,
             list_rect: None,
@@ -1321,10 +1392,15 @@ impl ChatOverlay {
         if !matches.is_empty() {
             input.list = Some(SuggestList::new(input.edit.text(), start, length, matches))
                 .filter(SuggestList::offers);
+            input.offered = input.list.is_some();
         }
     }
 
-    pub fn set_commands(&mut self, nodes: Vec<CommandNode>, root: i32) {
+    pub fn set_commands(&mut self, nodes: Vec<CommandNode>, root: i32, lookups: &RegistryLookups) {
+        self.known = KnownNames::new(&nodes, lookups);
+        if let Some(input) = &mut self.input {
+            input.command = None;
+        }
         self.tree = Some(CommandTree::new(nodes, root));
     }
 
@@ -1337,6 +1413,15 @@ impl ChatOverlay {
         self.request.take()
     }
 
+    /// The shot harness's server does not answer the request, so nothing waits for it.
+    #[cfg(feature = "dev")]
+    pub fn drop_request(&mut self) {
+        self.request = None;
+        if let Some(input) = &mut self.input {
+            input.pending = None;
+        }
+    }
+
     /// Builds the suggestions for what stands before the cursor. `tab` asks for them even when
     /// they do not open by themselves.
     fn suggest(&mut self, tab: bool) {
@@ -1344,7 +1429,9 @@ impl ChatOverlay {
             return;
         };
         input.list = None;
+        input.recalled = None;
         input.pending = None;
+        input.offered = false;
         let before = input.edit.before_cursor();
         if !before.starts_with('/') {
             if tab && !before.is_empty() {
@@ -1358,13 +1445,8 @@ impl ChatOverlay {
         let next = self.tree.as_ref().map(|tree| tree.next(&before));
         match next {
             Some(next) if !next.ask => {
-                if !next.literals.is_empty() {
-                    let start = units_of(&before[..next.start]);
-                    let length = units_of(&before[next.start..]);
-                    let text = input.edit.text();
-                    input.list = Some(SuggestList::new(text, start, length, next.literals))
-                        .filter(SuggestList::offers);
-                }
+                input.list = word_choices(&before, input.edit.text(), next);
+                input.offered = input.list.is_some();
             }
             None if !tab => {}
             _ => {
@@ -1374,6 +1456,27 @@ impl ChatOverlay {
                 self.request = Some(Send::TabComplete { id, text: before });
             }
         }
+    }
+
+    /// A line out of the history opens no list, but the rest of its first suggestion stands after
+    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`). Only words
+    /// the client knows itself: whether the real one asks the server here was not recorded.
+    fn recall(&mut self) {
+        let Some(input) = &mut self.input else {
+            return;
+        };
+        input.pending = None;
+        let before = input.edit.before_cursor();
+        let next = match &self.tree {
+            Some(tree) if self.look.suggest && before.starts_with('/') => tree.next(&before),
+            _ => Next::default(),
+        };
+        input.recalled = if next.ask {
+            None
+        } else {
+            word_choices(&before, input.edit.text(), next)
+        };
+        input.offered = input.recalled.is_some();
     }
 
     /// Opens or closes the input from the dev shot harness; does nothing when it already is so.
@@ -1404,7 +1507,10 @@ impl ChatOverlay {
             edit,
             opened_at: now,
             list: None,
+            recalled: None,
             pending: None,
+            command: None,
+            offered: false,
             scroll: 0,
         });
         self.suggest(false);
@@ -1456,6 +1562,7 @@ impl ChatOverlay {
         let before = (input.edit.text(), input.edit.cursor());
         let mut recompute = true;
         let mut reopen = false;
+        let mut recalled = false;
         let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
@@ -1500,6 +1607,7 @@ impl ChatOverlay {
                     let older = older.to_string();
                     input.edit.set(&older);
                     input.edit.end(false);
+                    recalled = true;
                 }
             }
             KeyCode::ArrowDown if !repeat => {
@@ -1508,6 +1616,7 @@ impl ChatOverlay {
                     let newer = newer.to_string();
                     input.edit.set(&newer);
                     input.edit.end(false);
+                    recalled = true;
                 }
             }
             _ => {
@@ -1542,6 +1651,9 @@ impl ChatOverlay {
         }
         if reopen {
             self.suggest(true);
+        }
+        if recalled {
+            self.recall();
         }
         self.scroll_rows(paged);
         outcome
@@ -1810,6 +1922,9 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
+        if let Some(tree) = &self.tree {
+            input.read_command(tree, &self.known, &self.lang);
+        }
         let strip_top = height - INPUT_STRIP_HEIGHT;
         ui.rect(2.0, strip_top, width - 4.0, 12.0, rgba(0x000000, 0.5), 0.0);
         let y = strip_top + 2.0;
@@ -1844,7 +1959,20 @@ impl ChatOverlay {
         }
         input.scroll = first;
         let shown = input.edit.slice(first, last);
-        shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT);
+        match &input.command {
+            Some((line, _, _, command)) if line.starts_with('/') => {
+                let from = byte_at(line, first);
+                let mut pen = INPUT_LEFT;
+                for (part, color) in command_colours(command, line.len()) {
+                    let part = part.start.max(from)..part.end.min(from + shown.len());
+                    if part.start < part.end {
+                        shadowed_text(ui, pen, y, &line[part.clone()], color);
+                        pen += ui.text_width(&line[part], TEXT_SIZE, Weight::Regular);
+                    }
+                }
+            }
+            _ => shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT),
+        }
         if text_field::blink(input.opened_at.elapsed().as_millis()) {
             let cursor_x = INPUT_LEFT
                 + ui.text_width(
@@ -1860,26 +1988,22 @@ impl ChatOverlay {
         }
         let moved = std::mem::replace(&mut self.cursor, cursor) != cursor;
         self.list_rect = None;
-        if let Some(list) = &mut input.list {
-            let at_end = cursor_at == count;
-            if at_end {
-                let mut applied = list.original.clone();
-                applied = replace_units(
-                    &applied,
-                    list.start,
-                    list.length,
-                    &list.items[list.selected],
-                );
-                if let Some(rest) = applied.strip_prefix(input.edit.text().as_str()) {
-                    let pen = INPUT_LEFT
-                        + ui.text_width(
-                            &input.edit.slice(first, count),
-                            TEXT_SIZE,
-                            Weight::Regular,
-                        );
-                    shadowed_text(ui, pen, y, rest, GHOST);
-                }
+        if cursor_at == count
+            && let Some(list) = input.list.as_ref().or(input.recalled.as_ref())
+        {
+            let applied = replace_units(
+                &list.original,
+                list.start,
+                list.length,
+                &list.items[list.selected],
+            );
+            if let Some(rest) = applied.strip_prefix(input.edit.text().as_str()) {
+                let pen = INPUT_LEFT
+                    + ui.text_width(&input.edit.slice(first, count), TEXT_SIZE, Weight::Regular);
+                shadowed_text(ui, pen, y, rest, GHOST);
             }
+        }
+        if let Some(list) = &mut input.list {
             let widest = *list.width.get_or_insert_with(|| {
                 list.items
                     .iter()
@@ -1926,6 +2050,35 @@ impl ChatOverlay {
                         for dot in (0..w as u32).step_by(2) {
                             ui.rect(x + dot as f32, at, 1.0, 1.0, rgb(0xffffff), 0.0);
                         }
+                    }
+                }
+            }
+        } else if input.pending.is_none()
+            && let Some((line, _, _, command)) = &input.command
+            && let Some(hint) = &command.hint
+        {
+            let fill = rgba(0x000000, LIST_ALPHA);
+            match hint {
+                Hint::Errors(lines) => {
+                    for (row, text) in lines.iter().enumerate() {
+                        let top = height - LIST_BOTTOM - (row + 1) as f32 * ROW;
+                        ui.rect(0.0, top, width, ROW, fill, 0.0);
+                        shadowed_text(ui, 0.0, top + 2.0, text, COMMAND_ERROR);
+                    }
+                }
+                Hint::Usage { at, lines } => {
+                    let widest = lines
+                        .iter()
+                        .map(|text| ui.text_width(text, TEXT_SIZE, Weight::Regular))
+                        .fold(0.0, f32::max);
+                    let before = &line[byte_at(line, first).min(*at)..*at];
+                    let word_x = INPUT_LEFT + ui.text_width(before, TEXT_SIZE, Weight::Regular);
+                    let w = widest.ceil() + 2.0;
+                    let x = (word_x.min(width - widest.ceil()) - 1.0).max(0.0);
+                    for (row, text) in lines.iter().enumerate() {
+                        let top = height - LIST_BOTTOM - (row + 1) as f32 * ROW;
+                        ui.rect(x, top, w, ROW, fill, 0.0);
+                        shadowed_text(ui, x + 1.0, top + 2.0, text, COMMAND_WORD);
                     }
                 }
             }
@@ -2608,6 +2761,42 @@ mod tests {
         assert_eq!(overlay.input.as_ref().unwrap().edit.text(), "draft");
     }
 
+    /// As in oracle run 51062826608, frames `history`, `history_partial` and
+    /// `history_partial_tab`.
+    #[test]
+    fn a_recalled_command_shows_its_first_suggestion_without_a_list() {
+        let mut overlay = open_overlay();
+        let nodes = crate::v774_command_line::nodes_from_json(&serde_json::json!([
+            {"name": "", "children": [1]},
+            {"name": "gamemode", "children": [2]},
+            {"name": "gamemode", "parser": 42, "run": true}
+        ]));
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        for line in ["/gamemode c", "/gamemode creative"] {
+            type_text(&mut overlay, line);
+            press(&mut overlay, KeyCode::Enter);
+            overlay.open("", Instant::now());
+        }
+        let mut ui = Ui::new();
+        press(&mut overlay, KeyCode::ArrowUp);
+        assert!(overlay.input.as_ref().unwrap().recalled.is_none());
+        press(&mut overlay, KeyCode::ArrowUp);
+        draw(&mut overlay, &mut ui, Instant::now());
+        let input = overlay.input.as_ref().unwrap();
+        assert_eq!(input.edit.text(), "/gamemode c");
+        assert!(input.list.is_none());
+        let first = input.recalled.as_ref().unwrap();
+        assert_eq!(first.items[first.selected], "creative");
+        let (_, _, _, command) = input.command.as_ref().unwrap();
+        assert!(matches!(command.hint, Some(Hint::Usage { at: 10, .. })));
+        press(&mut overlay, KeyCode::Tab);
+        let input = overlay.input.as_ref().unwrap();
+        assert!(input.recalled.is_none() && input.list.is_some());
+        press(&mut overlay, KeyCode::Escape);
+        assert!(overlay.input.as_ref().unwrap().recalled.is_none());
+        assert!(overlay.take_request().is_none());
+    }
+
     fn completion_match(text: &str) -> CompletionMatch {
         CompletionMatch {
             text: text.into(),
@@ -2671,7 +2860,7 @@ mod tests {
             word("say", vec![]),
             word("seed", vec![]),
         ];
-        overlay.set_commands(nodes, 0);
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
         type_text(&mut overlay, "/s");
         let items = |overlay: &ChatOverlay| {
             let list = overlay.input.as_ref().unwrap().list.as_ref();
@@ -2686,6 +2875,35 @@ mod tests {
         type_text(&mut overlay, "x");
         assert_eq!(items(&overlay), None);
         assert_eq!(overlay.take_request(), None);
+    }
+
+    /// Real frames (oracle run 51201583581, `gam` and `give`): the lines above the box wait for the
+    /// list to close.
+    #[test]
+    fn a_closed_list_makes_room_for_the_usage() {
+        let mut overlay = open_overlay();
+        let nodes = crate::v774_command_line::nodes_from_json(&serde_json::json!([
+            {"name": "", "children": [1, 3]},
+            {"name": "gamemode", "children": [2]},
+            {"name": "gamemode", "parser": 42, "run": true},
+            {"name": "gamerule"}
+        ]));
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        type_text(&mut overlay, "/gamemode ");
+        let mut ui = Ui::new();
+        let now = Instant::now();
+        draw(&mut overlay, &mut ui, now);
+        assert!(overlay.input.as_ref().unwrap().list.is_some());
+        press(&mut overlay, KeyCode::Escape);
+        draw(&mut overlay, &mut ui, now);
+        let input = overlay.input.as_ref().unwrap();
+        let (_, _, offered, command) = input.command.as_ref().unwrap();
+        assert!(input.list.is_none() && *offered);
+        let usage = Hint::Usage {
+            at: 10,
+            lines: vec!["<gamemode>".into()],
+        };
+        assert_eq!(command.hint, Some(usage));
     }
 
     #[test]

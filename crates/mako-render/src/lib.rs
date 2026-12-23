@@ -9,11 +9,13 @@ pub mod book_model;
 pub mod boxes;
 pub mod camera;
 pub mod clouds;
+pub mod cosmetic_animation;
 pub mod cosmetic_model;
 pub mod crack;
 mod cull;
 pub mod custom_sky;
 pub mod daylight;
+mod deferred;
 pub mod entities;
 pub mod first_person;
 pub mod frame_arena;
@@ -30,6 +32,7 @@ pub mod lod_voxel;
 pub mod mc_font;
 pub mod mesh_queue;
 pub mod mesher;
+mod mob_crowd;
 pub mod mob_model;
 pub mod mob_parts;
 mod motion_blur;
@@ -65,6 +68,7 @@ pub use book_model::{BookPose, ScreenBookFace, gui_book_faces};
 pub use boxes::Boxes;
 pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};
+pub use cosmetic_animation::Animation;
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
 pub use daylight::{DayClock, Dimension, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
@@ -76,8 +80,9 @@ pub use entities::{
 };
 pub use frustum::{Frustum, OriginFrustum};
 pub use gpu::{
-    OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot, backend_candidates,
-    backend_candidates_preferring, gpu_timing_requested, instance_flags, request_gpu_timing,
+    EarlyGpu, OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot,
+    backend_candidates, backend_candidates_preferring, gpu_timing_requested, instance_flags,
+    request_gpu_timing,
 };
 pub use gpu_timing::{GpuFrame, GpuTimings, PASSES, SECTIONS, SectionTiming, TimingMode};
 pub use lod::LodStats;
@@ -89,6 +94,7 @@ pub use mesh_queue::MeshQueue;
 pub use mesher::{
     Mesher, SectionMesh, TerrainSettings, mesh_sections, mesh_sections_with, sections_affected_by,
 };
+pub use mob_crowd::{MobBeam, MobCrowd, MobDraw};
 pub use mob_model::{MobInstance, MobKind, MobLook, mob_kind};
 pub use objects::{
     CartTilt, PAINTING_ART, StandInstance, arrow_direction, facing, painting_center,
