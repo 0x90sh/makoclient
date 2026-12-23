@@ -546,6 +546,7 @@ public final class Oracle {
 				}
 				if (scenario.recordModel) {
 					state.put("models", ModelRecorder.take());
+					state.put("submitted", ModelRecorder.takeSubmitted());
 					state.put("glint", ModelRecorder.glint(mc.options.glintSpeed().get()));
 				}
 				if (scenario.recordHand) {
