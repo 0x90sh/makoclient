@@ -74,6 +74,11 @@ enum Write {
         offset: wgpu::BufferAddress,
         data: Vec<u8>,
     },
+    Shared {
+        buffer: wgpu::Buffer,
+        offset: wgpu::BufferAddress,
+        data: SharedBytes,
+    },
     Texture {
         texture: wgpu::Texture,
         mip_level: u32,
@@ -84,6 +89,9 @@ enum Write {
         bytes: Range<usize>,
     },
 }
+
+/// Bytes the caller keeps alive and unchanged until they are written, so they are not copied first.
+pub type SharedBytes = Box<dyn AsRef<[u8]> + Send + Sync>;
 
 const MAX_OWNED_SPARES: usize = 4;
 /// Loading textures needs far more than a normal frame, so a larger buffer is freed after use.
@@ -135,6 +143,11 @@ impl Writes {
                     queue.write_buffer(&buffer, offset, &data);
                     recycle_owned(&mut self.owned_spares, data);
                 }
+                Write::Shared {
+                    buffer,
+                    offset,
+                    data,
+                } => queue.write_buffer(&buffer, offset, (*data).as_ref()),
                 Write::Texture {
                     texture,
                     mip_level,
@@ -221,6 +234,25 @@ impl GatedQueue {
         }
         self.gate.wait_idle();
         self.queue.write_buffer(buffer, offset, data);
+    }
+
+    pub fn write_buffer_shared(
+        &self,
+        buffer: &wgpu::Buffer,
+        offset: wgpu::BufferAddress,
+        data: SharedBytes,
+    ) {
+        if self.defer.load(Ordering::Acquire) {
+            let mut deferred = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
+            deferred.writes.push(Write::Shared {
+                buffer: buffer.clone(),
+                offset,
+                data,
+            });
+            return;
+        }
+        self.gate.wait_idle();
+        self.queue.write_buffer(buffer, offset, (*data).as_ref());
     }
 
     pub fn write_buffer_owned(
