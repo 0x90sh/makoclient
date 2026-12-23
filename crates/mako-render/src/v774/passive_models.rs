@@ -50,6 +50,14 @@ pub enum PAnim {
         amp: f32,
         phase: f32,
     },
+    /// The head's pitch tips the part, up to `limit` degrees either way.
+    Pitch {
+        limit: f32,
+    },
+    /// A half of a nautilus's mouth, opening to the side of `side`.
+    Mouth {
+        side: f32,
+    },
     /// Like `Sine`, scaled by the walk amount (`limb_amount`) and driven by the stride.
     Stride {
         axis: u8,
@@ -292,6 +300,8 @@ pub struct PModel {
     pub layers: fn(&Look, &mut Layers),
     /// The shadow radius on the ground (blocks); 0 draws none.
     pub shadow: f32,
+    /// A face seen from behind is lit as if it faced the viewer.
+    pub two_sided: bool,
 }
 
 impl std::fmt::Debug for PModel {
@@ -314,12 +324,18 @@ pub(super) const fn model(
         parts,
         layers,
         shadow,
+        two_sided: false,
     }
 }
 
 impl PModel {
     pub(super) const fn with_baby(mut self, baby: Baby) -> Self {
         self.baby = baby;
+        self
+    }
+
+    pub(super) const fn two_sided(mut self) -> Self {
+        self.two_sided = true;
         self
     }
 
@@ -435,6 +451,15 @@ impl PModel {
                     grown.inflate += grow;
                     push_cube(out, mats[i], &grown, inv, part.name, false, false);
                 }
+            }
+        }
+    }
+
+    /// Turns the normals of the quads seen from behind to `eye`, for a [`Self::two_sided`] model.
+    pub fn face_eye(quads: &mut [MobQuad], eye: Vec3) {
+        for quad in quads {
+            if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
+                quad.normal = -quad.normal;
             }
         }
     }
@@ -1222,12 +1247,33 @@ fn animate(joints: &mut [Joint], parts: &[PPart], pose: &MobPose, look: &Look) {
                 let v = (pose.age * speed + phase).sin() * amp;
                 add_axis(a, axis, v);
             }
+            PAnim::Pitch { limit } => {
+                a.x = pose.head_pitch.clamp(-limit, limit).to_radians();
+            }
+            PAnim::Mouth { side } => {
+                a.x = side * mouth_angle(pose.age, pose.limb_swing, amount);
+            }
             PAnim::Stride { axis, phase, gain } => {
                 let v = (stride + phase).sin() * gain * amount;
                 add_axis(a, axis, v);
             }
         }
     }
+}
+
+/// How far each half of a nautilus's mouth opens (radians): a cycle of 50 ticks, faster and
+/// wider while it swims (fitted to the parts recorded in `1.21.11-shots-newmobs/nautilus_*`, the
+/// largest error is 0.002).
+fn mouth_angle(age: f32, walked: f32, amount: f32) -> f32 {
+    const OPEN: f32 = std::f32::consts::PI / 10.0;
+    const WIDEST: f32 = 5.0 / 3.0;
+    let t = (age + 5.0 * walked).rem_euclid(50.0);
+    let cycle = if t < 25.0 {
+        t / 25.0
+    } else {
+        (1.0 - (t - 25.0) / 12.5).max(0.0)
+    };
+    cycle * OPEN * (5.0 * (amount + 0.2)).min(WIDEST)
 }
 
 fn add_axis(a: &mut Vec3, axis: u8, v: f32) {
