@@ -8,7 +8,21 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
- "blocks": [],
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
  "events": [
   {
    "tick": 4,
@@ -56,5 +70,6 @@
    "keys": "",
    "screenshot": "new_confirm"
   }
- ]
+ ],
+ "harness_tick_clock": true
 }

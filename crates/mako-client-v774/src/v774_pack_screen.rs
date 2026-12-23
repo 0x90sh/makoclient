@@ -10,8 +10,10 @@ use mako_client_base::server_packs::Offer;
 use mako_render::{Ui, Weight, rgb, rgba};
 
 use crate::v774_containers::{ContainerTextures, Sprite};
+use crate::v774_edit::{Field, Mods};
 use crate::v774_options::{draw_button, draw_text_at, shadowed};
 use crate::v774_packs;
+use crate::v774_pause::Pause;
 use crate::widgets::Rect;
 use mako_client_base::game_options::GameOptions;
 
@@ -19,6 +21,8 @@ const SIZE: f32 = 8.0;
 const BUTTON_W: f32 = 150.0;
 const BUTTON_H: f32 = 20.0;
 const WHITE: u32 = 0xffffff;
+/// The most characters the search box takes.
+const SEARCH_MAX: usize = 32;
 const GRAY: u32 = 0xa0a0a0;
 const TEXT: u32 = 0xe0e0e0;
 
@@ -313,8 +317,11 @@ pub struct PackScreen {
     /// A dropped pack could not be copied and nothing has said so yet.
     copy_failed: bool,
     started_with: Vec<String>,
-    /// What the search box holds: only packs whose name or description contains it are listed.
-    query: String,
+    /// The search box: only packs whose name or description contains its text are listed.
+    search: Field,
+    /// Whether the search box has the keyboard. A press on a pack takes it away (run 51202287776,
+    /// `words_selected`: the frame is grey).
+    typing: bool,
     default_icon: Option<Arc<Image>>,
     default_slot: Option<u16>,
     /// The jar's picture for a pack without a `pack.png`.
@@ -487,7 +494,8 @@ impl PackScreen {
             folder: dir.resource_pack_dir(),
             copy_failed: false,
             started_with,
-            query: String::new(),
+            search: Field::new(SEARCH_MAX),
+            typing: true,
             default_icon: read("pack.png"),
             default_slot: None,
             unknown_icon: read("assets/minecraft/textures/misc/unknown_pack.png"),
@@ -527,23 +535,15 @@ impl PackScreen {
             .and_then(|image| resolve("pack:vanilla", image));
     }
 
-    /// Typing into the search box: text is added, Backspace removes the last character.
-    pub fn key(&mut self, code: winit::keyboard::KeyCode, text: Option<&str>) {
-        if self.dialog.is_some() {
-            return;
+    /// Typing into the search box.
+    pub fn key(&mut self, code: winit::keyboard::KeyCode, text: Option<&str>, mods: Mods) {
+        if self.dialog.is_none() && self.typing && self.search.key(code, text, mods) {
+            self.scroll = [0.0, 0.0];
         }
-        if code == winit::keyboard::KeyCode::Backspace {
-            self.query.pop();
-        } else if let Some(text) = text {
-            for c in text.chars().filter(|c| !c.is_control()) {
-                if self.query.chars().count() < 32 {
-                    self.query.push(c);
-                }
-            }
-        } else {
-            return;
-        }
-        self.scroll = [0.0, 0.0];
+    }
+
+    fn search_box(size: (f32, f32)) -> Rect {
+        Rect::new((size.0 / 2.0 - 100.0).floor(), 30.0, 200.0, 15.0)
     }
 
     /// Escape on a question goes back to the lists. False when there is none.
@@ -603,10 +603,10 @@ impl PackScreen {
     }
 
     fn matches(&self, name: &str, description: &str) -> bool {
-        if self.query.is_empty() {
+        if self.search.text().is_empty() {
             return true;
         }
-        let query = self.query.to_lowercase();
+        let query = self.search.text().to_lowercase();
         name.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
     }
 
@@ -758,6 +758,10 @@ impl PackScreen {
             self.answer(cursor, size);
             return PackAction::None;
         }
+        if Self::search_box(size).contains(cursor) {
+            self.typing = true;
+            return PackAction::None;
+        }
         let [folder, done] = Self::footer(size);
         if done.contains(cursor) {
             return PackAction::Done;
@@ -787,6 +791,7 @@ impl PackScreen {
                 if !rect.contains(cursor) {
                     continue;
                 }
+                self.typing = false;
                 let Some(index) = self.shown(column, row).index else {
                     return PackAction::None;
                 };
@@ -867,6 +872,7 @@ impl PackScreen {
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32), textures: Option<&ContainerTextures>) {
         let (w, h) = ui.size();
         let size = (w, h);
+        Pause::draw_shade(ui);
         if let Some(dialog) = &self.dialog {
             self.lines.set(dialog.draw(ui, cursor));
             return;
@@ -878,18 +884,19 @@ impl PackScreen {
             "Drag and drop files into this window to add packs",
             GRAY,
         );
-        let box_x = (w / 2.0 - 100.0).floor();
-        ui.rect(box_x, 30.0, 200.0, 15.0, rgba(0xffffff, 1.0), 0.0);
-        ui.rect(box_x + 1.0, 31.0, 198.0, 13.0, rgba(0x000000, 1.0), 0.0);
-        let typed = format!("{}_", self.query);
-        ui.text(
-            box_x + 4.0,
-            34.0,
-            &typed,
-            SIZE,
-            Weight::Regular,
-            rgb(0xe0e0e0),
+        let field = Self::search_box(size);
+        let border = if self.typing { WHITE } else { GRAY };
+        ui.rect(field.x, field.y, field.w, field.h, rgb(border), 0.0);
+        ui.rect(
+            field.x + 1.0,
+            field.y + 1.0,
+            field.w - 2.0,
+            field.h - 2.0,
+            rgb(0x000000),
+            0.0,
         );
+        let inside = (field.x + 4.0, field.y + 3.0, field.w - 8.0, 11.0);
+        self.search.draw(ui, inside, TEXT, 0x000000, self.typing);
         let bottom = Self::bottom(size);
         for (column, title) in ["Available", "Selected"].into_iter().enumerate() {
             let x = Self::column_x(size, column);
@@ -1099,7 +1106,6 @@ impl Dialog {
 
     /// Draws the question and returns how many lines its message took.
     fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) -> usize {
-        dim(ui);
         let (w, h) = ui.size();
         let lines = wrap(ui, &self.message(), (w - 50.0).max(100.0), false);
         let layout = self.layout((w, h), lines.len().max(1));
@@ -1172,7 +1178,8 @@ mod tests {
             folder: PathBuf::new(),
             copy_failed: false,
             started_with: selected.iter().map(|name| (*name).to_string()).collect(),
-            query: String::new(),
+            search: Field::new(SEARCH_MAX),
+            typing: true,
             default_icon: None,
             default_slot: None,
             unknown_icon: None,
@@ -1229,17 +1236,25 @@ mod tests {
         use winit::keyboard::KeyCode;
         let mut screen = screen(&["Alpha.zip", "beta"], &[]);
         for c in "PROG".chars() {
-            screen.key(KeyCode::KeyA, Some(&c.to_string()));
+            screen.key(KeyCode::KeyA, Some(&c.to_string()), Mods::default());
         }
         assert_eq!(screen.display_len(0), 1);
         assert_eq!(screen.shown(0, 0).name, "Programmer Art");
         assert_eq!(screen.display_len(1), 0, "Default does not match");
         for _ in 0..4 {
-            screen.key(KeyCode::Backspace, None);
+            screen.key(KeyCode::Backspace, None, Mods::default());
         }
         assert_eq!(screen.display_len(0), 4);
-        screen.key(KeyCode::KeyA, Some("def"));
+        screen.key(KeyCode::KeyA, Some("def"), Mods::default());
         assert_eq!(screen.display_len(1), 1, "Default matches by name");
+        // A press on a pack takes the keyboard from the box, a press on the box gives it back.
+        let row = screen.row_rect(SIZE, 1, 0);
+        screen.press((row.x + 5.0, row.y + 5.0), SIZE);
+        screen.key(KeyCode::KeyA, Some("x"), Mods::default());
+        assert_eq!(screen.search.text(), "def");
+        screen.press((200.0, 37.0), SIZE);
+        screen.key(KeyCode::KeyA, Some("x"), Mods::default());
+        assert_eq!(screen.search.text(), "defx");
     }
 
     #[test]

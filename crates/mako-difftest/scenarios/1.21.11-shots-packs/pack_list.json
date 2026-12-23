@@ -8,7 +8,21 @@
   "yaw": 0.0,
   "pitch": 0.0
  },
- "blocks": [],
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    2,
+    3,
+    2
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
  "events": [
   {
    "tick": 4,
@@ -28,17 +42,53 @@
   {
    "tick": 18,
    "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": -113,
+    "y": 130
+   }
+  },
+  {
+   "tick": 19,
+   "ui": {
     "scroll": -20
    }
   },
   {
+   "tick": 20,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 207,
+    "y": 235
+   }
+  },
+  {
    "tick": 26,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": -113,
+    "y": 130
+   }
+  },
+  {
+   "tick": 27,
    "ui": {
     "scroll": 20
    }
   },
   {
    "tick": 28,
+   "ui": {
+    "centered": true,
+    "mouse": "move",
+    "x": 207,
+    "y": 235
+   }
+  },
+  {
+   "tick": 29,
    "ui": {
     "text": "long"
    }
@@ -87,5 +137,6 @@
    "keys": "",
    "screenshot": "old_confirm"
   }
- ]
+ ],
+ "harness_tick_clock": true
 }

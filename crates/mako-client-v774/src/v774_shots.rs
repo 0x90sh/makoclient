@@ -1851,8 +1851,10 @@ impl Shots {
                 frame.menu = Some(menu);
                 frame.worlds = std::mem::take(&mut self.events[self.next_event - 1].worlds);
             }
-            frame.wheel = self.events[self.next_event - 1].wheel;
-            frame.dropped = std::mem::take(&mut self.events[self.next_event - 1].dropped);
+            frame.wheel = self.events[self.next_event - 1].wheel.or(frame.wheel);
+            frame
+                .dropped
+                .append(&mut self.events[self.next_event - 1].dropped);
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;

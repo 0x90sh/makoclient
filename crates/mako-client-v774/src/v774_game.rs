@@ -1899,6 +1899,22 @@ fn load_text_font(
     let mut read = |path: &str| -> Option<Vec<u8>> {
         let name = path.strip_prefix("assets/");
         let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        if path.ends_with(".json") {
+            // Every pack's font file adds to the ones below it. Both lists end with the same
+            // packs; the asset index comes first when it has the file itself.
+            let assets = store
+                .as_ref()
+                .zip(name)
+                .and_then(|(store, name)| store.read_layers(name).ok())
+                .unwrap_or_default();
+            let own = jar.read_layers(path).unwrap_or_default();
+            let layers = if own.len() > assets.len() {
+                own
+            } else {
+                assets
+            };
+            return mako_render::mc_font::merge_layers(&layers);
+        }
         if font_file_comes_from_assets(path)
             && let Some(bytes) = from_store(name)
         {
@@ -6732,6 +6748,7 @@ impl Game {
                     && (menu_look.is_some()
                         || screen_look.is_some()
                             && (self.pause.wants_blur()
+                                || self.pack_screen.is_some()
                                 || self.server_screens.wants_blur()
                                 || self.advancements.wants_blur())),
             );
@@ -7955,8 +7972,8 @@ impl Game {
                     done |= screen.press(click, size) == PackAction::Done;
                     screen.release();
                 }
-                for (code, text, _) in std::mem::take(&mut frame.keys) {
-                    screen.key(code, text.as_deref());
+                for (code, text, mods) in std::mem::take(&mut frame.keys) {
+                    screen.key(code, text.as_deref(), mods);
                 }
             }
             if done {
@@ -8771,7 +8788,7 @@ impl Game {
                 if menu == "packs_prog" {
                     // The search box with "prog" typed into it.
                     for c in ["p", "r", "o", "g"] {
-                        screen.key(KeyCode::KeyA, Some(c));
+                        screen.key(KeyCode::KeyA, Some(c), Mods::default());
                     }
                 }
                 self.pack_screen = Some(screen);
@@ -9640,7 +9657,11 @@ impl ApplicationHandler for Game {
                         && code != KeyCode::Escape
                         && let Some(screen) = &mut self.pack_screen
                     {
-                        screen.key(code, event.text.as_deref());
+                        let mods = Mods {
+                            ctrl: self.ctrl,
+                            shift: self.shift,
+                        };
+                        screen.key(code, event.text.as_deref(), mods);
                     }
                     if pressed && code == KeyCode::Escape {
                         if self.consent.is_some() {
