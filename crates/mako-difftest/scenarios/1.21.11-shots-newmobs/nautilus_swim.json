@@ -1,0 +1,79 @@
+{
+ "name": "nautilus_swim",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    2
+   ],
+   "to": [
+    7,
+    8,
+    12
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    3
+   ],
+   "to": [
+    6,
+    7,
+    11
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -1
+   ],
+   "to": [
+    1,
+    4,
+    1
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:nautilus 2.5 5 6.5 {Silent:1b}",
+    "summon minecraft:nautilus -2.5 5 8.5 {Silent:1b}",
+    "summon minecraft:zombie_nautilus 0.5 5 9.5 {Silent:1b}",
+    "summon minecraft:nautilus -1.5 5 5.5 {Silent:1b,Age:-24000}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}

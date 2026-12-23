@@ -1,0 +1,50 @@
+{
+ "name": "happy_ghast_below",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 1.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": -90
+ },
+ "blocks": [
+  {
+   "from": [
+    -1,
+    0,
+    3
+   ],
+   "to": [
+    1,
+    0,
+    5
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:happy_ghast 0.5 6 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],Age:-24000}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}

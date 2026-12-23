@@ -1,0 +1,53 @@
+{
+ "name": "nautilus_below",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 1.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": -90
+ },
+ "blocks": [
+  {
+   "from": [
+    -1,
+    0,
+    3
+   ],
+   "to": [
+    1,
+    0,
+    5
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:nautilus 2.5 7 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f]}",
+    "summon minecraft:nautilus -1.5 7 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],Age:-24000}",
+    "summon minecraft:zombie_nautilus 0.5 7 6.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],variant:\"minecraft:warm\",equipment:{head:{id:\"minecraft:stone_button\"}}}",
+    "summon minecraft:nautilus 0.5 7 2.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\"},body:{id:\"minecraft:iron_nautilus_armor\"}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 7,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}

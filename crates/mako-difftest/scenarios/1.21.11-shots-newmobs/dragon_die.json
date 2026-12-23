@@ -50,7 +50,7 @@
   {
    "tick": 20,
    "commands": [
-    "kill @e[type=minecraft:ender_dragon]"
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {Health:0f}"
    ]
   }
  ],
