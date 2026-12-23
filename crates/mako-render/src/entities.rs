@@ -4844,7 +4844,8 @@ mod tests {
             let mut mesh = EntityMesh::default();
             mesh.wear(hat(false, 0));
             mesh.player(&wearer);
-            let head = root_matrix(position, body_yaw, pose.sneaking)
+            let feet = render_feet(position, pose.sneaking);
+            let head = root_matrix(feet, body_yaw, pose.sneaking)
                 * pose
                     .skeleton(SkinModel::Classic)
                     .joint(PartKind::Head)
