@@ -7899,10 +7899,10 @@ impl App {
             push_shadow(shadows, &self.world, light, exact, radius, strength * fade);
         }
         if self.view_perspective().is_third() && self.sim.is_active() {
-            let player = &self.sim.player;
-            let at = DVec3::new(player.x, player.y, player.z);
-            let fade = distance_strength(at.as_vec3().distance_squared(viewer));
-            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, fade);
+            let (x, y, z) = self.sim.player.interpolated_position(self.sim.alpha());
+            let at = DVec3::new(x, y, z);
+            // The real client does not fade the player's own shadow with the camera's distance.
+            push_shadow(shadows, &self.world, light, at, SHADOW_RADIUS, 1.0);
         }
     }
 
