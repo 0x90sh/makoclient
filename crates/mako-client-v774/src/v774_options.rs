@@ -2837,6 +2837,7 @@ mod tests {
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
     }
 
+    /// The presses and what they set are the real client's (oracle run 51202124657, `04_press`).
     #[test]
     fn clouds_and_biome_blend_change_from_the_video_list() {
         let mut options = GameOptions::default();
@@ -2850,11 +2851,15 @@ mod tests {
 
         screen.scroll = 60.0;
         let rect = rect_of(&screen, m(Setting::BiomeBlend));
-        let y = rect.y + 5.0;
-        screen.press(MouseButton::Left, (rect.x, y), SIZE, &mut options);
-        assert_eq!(options.modern.int(Setting::BiomeBlend), 0);
-        screen.drag((rect.x + rect.w, y), SIZE, &mut options);
-        assert_eq!(options.modern.int(Setting::BiomeBlend), 7);
+        for (value, x) in [4.5, 25.5, 47.5, 65.5, 80.5, 100.5, 120.5, 146.5]
+            .into_iter()
+            .enumerate()
+        {
+            let at = (rect.x + x, rect.y + 7.0);
+            screen.press(MouseButton::Left, at, SIZE, &mut options);
+            screen.release();
+            assert_eq!(options.modern.int(Setting::BiomeBlend), value as i32, "{x}");
+        }
     }
 
     #[test]
