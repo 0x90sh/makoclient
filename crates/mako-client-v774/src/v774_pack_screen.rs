@@ -71,8 +71,9 @@ fn wrap(ui: &mut Ui, text: &str, width: f32, bold_first: bool) -> Vec<String> {
             Weight::Regular
         };
         let mut line = String::new();
-        for word in paragraph.split(' ') {
-            let joined = if line.is_empty() {
+        for (at, word) in paragraph.split(' ').enumerate() {
+            // A space the paragraph starts with counts (run 51202287776, `drop_after`).
+            let joined = if at == 0 {
                 word.to_string()
             } else {
                 format!("{line} {word}")
@@ -1126,15 +1127,33 @@ impl Dialog {
         let (w, h) = ui.size();
         let lines = wrap(ui, &self.message(), (w - 50.0).max(100.0), false);
         let layout = self.layout((w, h), lines.len().max(1));
-        centered(ui, layout.title.0, layout.title.1, WHITE);
+        let mut widest = 0.0_f32;
         for (i, line) in lines.iter().enumerate() {
-            centered(ui, layout.message + LINE_H * i as f32, line, WHITE);
+            let width = ui.text_width(line, SIZE, Weight::Regular);
+            widest = widest.max(width);
+            let x = (w / 2.0).floor() - (width / 2.0).floor();
+            shadowed(ui, x, layout.message + LINE_H * i as f32, line, WHITE);
         }
+        let (y, title) = layout.title;
+        let width = ui.text_width(title, SIZE, Weight::Regular);
+        let x = if matches!(self, Self::Rejected(_)) {
+            (w / 2.0).floor() - (width / 2.0).floor()
+        } else {
+            question_title_x(w, width, widest)
+        };
+        shadowed(ui, x, y, title, WHITE);
         for (rect, label) in layout.buttons {
             draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
         }
         lines.len().max(1)
     }
+}
+
+/// A question's title is centred in the column its widest part makes, and the column on the
+/// screen, each rounded down (widgets of run 51202287776).
+fn question_title_x(screen: f32, title: f32, message: f32) -> f32 {
+    let column = title.max(message).max(2.0 * BUTTON_W + BUTTON_SPACING);
+    ((screen - column) / 2.0).floor() + ((column - title) / 2.0).floor()
 }
 
 /// Copies a zip pack, or a folder pack without following links.
@@ -1246,6 +1265,19 @@ mod tests {
         let row = screen.row_rect(SIZE, 1, 1);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["programmer_art"]);
+    }
+
+    #[test]
+    fn question_titles_are_where_the_real_ones_are() {
+        // Title and message widths and the title's x of the probes `old_confirm`, `new_confirm`
+        // and `drop_confirm`.
+        for (title, message, x) in [
+            (210.0, 370.0, 108.0),
+            (210.0, 361.0, 108.0),
+            (267.0, 166.0, 79.0),
+        ] {
+            assert_eq!(question_title_x(SIZE.0, title, message), x);
+        }
     }
 
     #[test]
