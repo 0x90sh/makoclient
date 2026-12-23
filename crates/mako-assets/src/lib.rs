@@ -1190,7 +1190,8 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image> {
     decode_png_limited(bytes, MAX_IMAGE_SIZE)
 }
 
-fn decode_png_limited(bytes: &[u8], max_edge: u32) -> Result<Image> {
+/// Like `decode_png`, for pictures up to `max_edge` wide and high.
+pub fn decode_png_limited(bytes: &[u8], max_edge: u32) -> Result<Image> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info()?;
@@ -1263,18 +1264,23 @@ const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 type TextureFile = (String, String, Result<Vec<u8>>);
 type Tiles = Vec<(String, Image)>;
 
-fn png_decode_cost(bytes: &[u8]) -> u64 {
+/// The width and height a PNG file says it has.
+pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let be = |at: usize| {
         bytes
             .get(at..at + 4)
             .and_then(|b| <[u8; 4]>::try_from(b).ok())
             .map(u32::from_be_bytes)
     };
-    if !bytes.starts_with(&PNG_SIGNATURE) {
-        return 0;
-    }
-    match (be(16), be(20)) {
-        (Some(w), Some(h)) if w <= MAX_IMAGE_SIZE && h <= MAX_IMAGE_SIZE => {
+    bytes
+        .starts_with(&PNG_SIGNATURE)
+        .then(|| be(16).zip(be(20)))
+        .flatten()
+}
+
+fn png_decode_cost(bytes: &[u8]) -> u64 {
+    match png_size(bytes) {
+        Some((w, h)) if w <= MAX_IMAGE_SIZE && h <= MAX_IMAGE_SIZE => {
             u64::from(w) * u64::from(h) * 8
         }
         _ => 0,
