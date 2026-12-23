@@ -26,14 +26,16 @@ const MOON_HALF: f32 = 20.0;
 const GLOW_SEGMENTS: usize = 16;
 const GLOW_RADIUS: f32 = 120.0;
 const GLOW_BULGE: f32 = 40.0;
-/// 1.21.11's dark plane under the horizon, fitted on real frames (`1.21.11-shots-normalworld-sky`):
-/// eight sides, its corners 128 times as far out as it lies below the eye, black under fog that
-/// grows in a straight line from the middle to the corners, as if the plane lay 16 blocks down, and
-/// is full at the render distance (measured at 8, 16 and 24 chunks).
-const DARK_SEGMENTS: usize = 8;
-const DARK_RADIUS: f32 = 512.0;
-const DARK_DROP: f32 = 4.0;
-const DARK_FOG_DROP: f32 = 16.0;
+/// 1.21.11's sky is two planes, fitted on real frames (`1.21.11-shots-normalworld-sky`): eight
+/// sides, the sky colour above and black below, its fog growing in a straight line from the middle
+/// to the corners and full at the render distance (measured at 4, 8, 16 and 24 chunks). The upper
+/// one's corners are 32 times as far out as it is high, the dark one's 128 times, though its fog is
+/// the upper one's.
+const FAN_SEGMENTS: usize = 8;
+const FAN_RADIUS: f32 = 512.0;
+const FAN_FOG_HEIGHT: f32 = 16.0;
+const UPPER_HEIGHT: f32 = 16.0;
+const DARK_HEIGHT: f32 = -4.0;
 const MOON_COLUMNS: u32 = 4;
 const MOON_ROWS: u32 = 2;
 
@@ -48,8 +50,9 @@ const GLOW_VERTICES: usize = GLOW_SEGMENTS * 3;
 const PREVIEW_GLOW_START: usize = GLOW_START + GLOW_VERTICES;
 const PREVIEW_MOON_START: usize = PREVIEW_GLOW_START + GLOW_VERTICES;
 const DARK_START: usize = PREVIEW_MOON_START + 6;
-const DARK_VERTICES: usize = DARK_SEGMENTS * 3;
-const TOTAL_VERTICES: usize = DARK_START + DARK_VERTICES;
+const UPPER_START: usize = DARK_START + FAN_VERTICES;
+const FAN_VERTICES: usize = FAN_SEGMENTS * 3;
+const TOTAL_VERTICES: usize = UPPER_START + FAN_VERTICES;
 const LAYER_STRIDE: u64 = 256;
 const LAYER_SIZE: u64 = 80;
 const BUILTIN: usize = usize::MAX;
@@ -333,18 +336,18 @@ fn glow_vertices(color: [f32; 3], alpha: f32, east: bool) -> [SkyVertex; GLOW_VE
     out
 }
 
-fn dark_vertices() -> [SkyVertex; DARK_VERTICES] {
+fn fan_vertices(height: f32, shade: f32) -> [SkyVertex; FAN_VERTICES] {
     let vertex = |x: f32, z: f32| SkyVertex {
-        pos: [x, -DARK_DROP, z],
-        uv: [Vec3::new(x, DARK_FOG_DROP, z).length(), 0.0],
-        color: [0.0; 4],
+        pos: [x, height, z],
+        uv: [Vec3::new(x, FAN_FOG_HEIGHT, z).length(), 0.0],
+        color: [shade, shade, shade, 1.0],
     };
     let corner = |i: usize| {
-        let (sin, cos) = (TAU * (i % DARK_SEGMENTS) as f32 / DARK_SEGMENTS as f32).sin_cos();
-        vertex(cos * DARK_RADIUS, sin * DARK_RADIUS)
+        let (sin, cos) = (TAU * (i % FAN_SEGMENTS) as f32 / FAN_SEGMENTS as f32).sin_cos();
+        vertex(cos * FAN_RADIUS, sin * FAN_RADIUS)
     };
-    let mut out = [BLANK; DARK_VERTICES];
-    for i in 0..DARK_SEGMENTS {
+    let mut out = [BLANK; FAN_VERTICES];
+    for i in 0..FAN_SEGMENTS {
         out[i * 3] = vertex(0.0, 0.0);
         out[i * 3 + 1] = corner(i);
         out[i * 3 + 2] = corner(i + 1);
@@ -399,7 +402,7 @@ pub(crate) fn valid_image(image: &Image, columns: u32, rows: u32) -> bool {
 
 struct Pipelines {
     plane: wgpu::RenderPipeline,
-    dark: wgpu::RenderPipeline,
+    fan: wgpu::RenderPipeline,
     glow: wgpu::RenderPipeline,
     stars: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
@@ -427,6 +430,7 @@ pub struct SkyRenderer {
     has_bodies: bool,
     moon_phase_uploaded: Option<u32>,
     active: bool,
+    has_upper: bool,
     has_dark: bool,
     has_glow: bool,
     has_stars: bool,
@@ -481,7 +485,10 @@ impl SkyRenderer {
         queue.write_buffer(
             &vertices,
             DARK_START as u64 * VERTEX_SIZE,
-            bytemuck::cast_slice(&dark_vertices()),
+            bytemuck::cast_slice(&[
+                fan_vertices(DARK_HEIGHT, 0.0),
+                fan_vertices(UPPER_HEIGHT, 1.0),
+            ]),
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("sky bodies"),
@@ -659,11 +666,11 @@ impl SkyRenderer {
                         None,
                         compare,
                     ),
-                    dark: make(
+                    fan: make(
                         &pipeline_layout,
-                        "sky dark plane",
+                        "sky fan",
                         "vs_flat",
-                        "fs_dark",
+                        "fs_fan",
                         None,
                         compare,
                     ),
@@ -724,6 +731,7 @@ impl SkyRenderer {
             has_bodies: false,
             moon_phase_uploaded: None,
             active: false,
+            has_upper: false,
             has_dark: false,
             has_glow: false,
             has_stars: false,
@@ -1163,6 +1171,7 @@ impl SkyRenderer {
         }
         let uniform = sky_uniform(sky_view_proj, env, env.stars);
         uniforms.set(Slot::Sky, bytemuck::bytes_of(&uniform));
+        self.has_upper = env.modern_sky;
         self.has_dark = env.modern_sky && env.void_plane && !env.bodies_hidden;
         self.has_stars = env.stars > 0.0;
         let glow = horizon_glow(env.angle).map(|glow| Glow {
@@ -1210,6 +1219,10 @@ impl SkyRenderer {
         pass.set_bind_group(0, &self.sun_group, &[]);
         pass.set_pipeline(&pipelines.plane);
         pass.draw(Self::range(PLANE_START, PLANE_VERTICES), 0..1);
+        if self.has_upper {
+            pass.set_pipeline(&pipelines.fan);
+            pass.draw(Self::range(UPPER_START, FAN_VERTICES), 0..1);
+        }
         if self.has_glow {
             pass.set_pipeline(&pipelines.glow);
             pass.draw(Self::range(GLOW_START, GLOW_VERTICES), 0..1);
@@ -1217,8 +1230,8 @@ impl SkyRenderer {
         // Custom skies draw over the dark plane; without one it hides the glow, stars, sun and moon.
         let dark_first = self.draw_count > 0;
         if self.has_dark && dark_first {
-            pass.set_pipeline(&pipelines.dark);
-            pass.draw(Self::range(DARK_START, DARK_VERTICES), 0..1);
+            pass.set_pipeline(&pipelines.fan);
+            pass.draw(Self::range(DARK_START, FAN_VERTICES), 0..1);
         }
         if self.draw_count > 0 {
             for (slot, &(index, blend)) in self.draws[..self.draw_count].iter().enumerate() {
@@ -1253,8 +1266,8 @@ impl SkyRenderer {
         }
         if self.has_dark && !dark_first {
             pass.set_bind_group(0, &self.sun_group, &[]);
-            pass.set_pipeline(&pipelines.dark);
-            pass.draw(Self::range(DARK_START, DARK_VERTICES), 0..1);
+            pass.set_pipeline(&pipelines.fan);
+            pass.draw(Self::range(DARK_START, FAN_VERTICES), 0..1);
         }
     }
 }
@@ -1289,28 +1302,32 @@ mod tests {
         assert_eq!(env.far, 256.0);
     }
 
-    /// The blue of the real frame `03_y10-down60` and `-level` (fog blue 255, 16 chunks), at the
-    /// slope below the horizon of each pixel.
+    /// The fan's fog at a pixel of an 854 x 480 frame at FOV 70 and 16 chunks, `None` beside it.
+    fn fan_fog(height: f32, pitch: f32, column: f32, row: f32) -> Option<f32> {
+        let focal = 240.0 / 35.0_f32.to_radians().tan();
+        let (x, y) = ((column + 0.5 - 427.0) / focal, (240.0 - row - 0.5) / focal);
+        let (sin, cos) = pitch.to_radians().sin_cos();
+        let (up, forward) = (y * cos - sin, cos + y * sin);
+        let hit = Vec3::new(x, 0.0, forward) * (height / up);
+        if height / up <= 0.0 {
+            return None;
+        }
+        fan_vertices(height, 1.0)
+            .chunks(3)
+            .find_map(|t| {
+                let (b, c) = (Vec3::from(t[1].pos), Vec3::from(t[2].pos));
+                let det = b.x * c.z - c.x * b.z;
+                let u = (hit.x * c.z - c.x * hit.z) / det;
+                let v = (b.x * hit.z - hit.x * b.z) / det;
+                (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
+                    .then(|| t[0].uv[0] * (1.0 - u - v) + t[1].uv[0] * u + t[2].uv[0] * v)
+            })
+            .map(|distance| (distance / 256.0).min(1.0))
+    }
+
+    /// The blue of real frames `03_y10-down60`, `-down30` and `-level`, whose fog blue is 255.
     #[test]
     fn the_modern_dark_plane_has_the_measured_shades() {
-        let fan = dark_vertices();
-        let shade = |pitch: f32, column: f32, row: f32| {
-            let focal = 240.0 / 35.0_f32.to_radians().tan();
-            let (x, y) = ((column + 0.5 - 427.0) / focal, (240.0 - row - 0.5) / focal);
-            let (sin, cos) = pitch.to_radians().sin_cos();
-            let (down, forward) = (sin - y * cos, cos + y * sin);
-            let hit = Vec3::new(x, 0.0, forward) * (DARK_DROP / down);
-            fan.chunks(3)
-                .find_map(|t| {
-                    let (b, c) = (Vec3::from(t[1].pos), Vec3::from(t[2].pos));
-                    let det = b.x * c.z - c.x * b.z;
-                    let u = (hit.x * c.z - c.x * hit.z) / det;
-                    let v = (b.x * hit.z - hit.x * b.z) / det;
-                    (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
-                        .then(|| t[0].uv[0] * (1.0 - u - v) + t[1].uv[0] * u + t[2].uv[0] * v)
-                })
-                .map(|distance| (distance / 256.0).min(1.0) * 255.0)
-        };
         for (pitch, column, row, blue) in [
             (60.0, 427.0, 4.0, 24.0),
             (60.0, 427.0, 144.0, 20.0),
@@ -1321,11 +1338,27 @@ mod tests {
             (0.0, 300.0, 256.0, 108.0),
             (0.0, 300.0, 250.0, 161.0),
         ] {
-            let ours = shade(pitch, column, row).unwrap();
+            let ours = fan_fog(DARK_HEIGHT, pitch, column, row).unwrap() * 255.0;
             assert!((ours - blue).abs() < 0.6, "{pitch} {column} {row}: {ours}");
         }
-        assert_eq!(shade(0.0, 427.0, 242.0), None);
-        assert!(shade(0.0, 427.0, 243.0).is_some());
+        assert_eq!(fan_fog(DARK_HEIGHT, 0.0, 427.0, 242.0), None);
+        assert!(fan_fog(DARK_HEIGHT, 0.0, 427.0, 243.0).is_some());
+    }
+
+    /// The red of real frames `03_y10-up20` and `-level`: sky red 120, fog red 184.
+    #[test]
+    fn the_modern_upper_sky_has_the_measured_shades() {
+        for (pitch, column, row, red) in [
+            (-20.0, 250.0, 4.0, 128.0),
+            (-20.0, 427.0, 60.0, 128.0),
+            (-20.0, 30.0, 312.0, 167.0),
+            (0.0, 30.0, 4.0, 133.0),
+            (0.0, 427.0, 200.0, 158.0),
+            (0.0, 30.0, 200.0, 177.0),
+        ] {
+            let ours = 120.0 + 64.0 * fan_fog(UPPER_HEIGHT, pitch, column, row).unwrap();
+            assert!((ours - red).abs() < 0.6, "{pitch} {column} {row}: {ours}");
+        }
     }
 
     #[test]
