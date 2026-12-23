@@ -103,6 +103,7 @@ use crate::net::{EntityEvent, NetSession, PlayerUpdate, Target, drop_packets, pa
 use crate::options_menu::OptionsMenu;
 use crate::pack_browser::{BrowserAction, PackBrowser};
 use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackAction, PackEntry, PackMenu, PackPrompt};
+use crate::pack_sky::{PackSky, shows_pack};
 use crate::packs;
 use crate::particles::{ParticleEvent, Particles};
 pub(crate) use crate::picking::{
@@ -379,6 +380,7 @@ pub struct App {
     custom_labels: CustomLabelCache,
     label_scratch: LabelLayout,
     mob_crowd: MobCrowd,
+    pack_sky: PackSky,
     own_death: f32,
     animator: Animator,
     projectiles: Projectiles,
@@ -567,7 +569,7 @@ fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]
     Some([x, y + f64::from(height), z])
 }
 
-fn version(packs: Vec<ResourcePack>) -> mako_assets::Result<VersionJar> {
+pub(crate) fn version(packs: Vec<ResourcePack>) -> mako_assets::Result<VersionJar> {
     Ok(MinecraftDir::locate()?.version("1.8.9")?.with_packs(packs))
 }
 
@@ -815,7 +817,7 @@ struct ClientAssets {
     overlays: [Option<Image>; 4],
     particles: Option<(Image, Vec<mako_assets::TileAnimation>)>,
     footprint: Option<Image>,
-    pack_sky: Vec<mako_render::custom_sky::PackLayer>,
+    packs: Vec<ResourcePack>,
     mobs: Vec<Option<Image>>,
     glint: Option<Image>,
     map_art: Option<[Image; 3]>,
@@ -826,7 +828,7 @@ struct ClientAssets {
 impl ClientAssets {
     fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
         let mut jar = version(packs.clone())?;
-        let unicode = crate::unicode_font::UnicodeFont::open(packs);
+        let unicode = crate::unicode_font::UnicodeFont::open(packs.clone());
         crate::startup::mark("assets: jar and fonts opened");
         let (decoded_blocks, atlas, colormaps) = if checker {
             (None, checker_atlas(), None)
@@ -860,7 +862,6 @@ impl ClientAssets {
         let skins = jar.default_skins()?;
         heads::paste(&mut gui, &skins.0, &skins.1);
         let sky = jar.sky_textures()?;
-        let pack_sky = mako_render::custom_sky::load_pack_layers(|path| jar.read(path).ok());
         let armour = jar.armour_textures();
         crate::startup::mark("assets: skins, sky and armour read");
         let lang = localized(&mut jar, code)?;
@@ -935,7 +936,7 @@ impl ClientAssets {
             overlays,
             particles,
             footprint,
-            pack_sky,
+            packs,
             mobs,
             glint,
             map_art,
@@ -959,7 +960,7 @@ impl ClientAssets {
         renderer.set_gui_atlas(&self.gui);
         let skins = renderer.set_player_skins(&self.skins.0, &self.skins.1);
         renderer.set_sky_textures(&self.sky.0, &self.sky.1);
-        renderer.set_pack_sky(&self.pack_sky);
+        renderer.set_pack_sky(&[]);
         renderer.set_armour_textures(&self.armour);
         if let Some((rain, snow)) = &self.weather {
             renderer.set_weather_textures(rain, snow);
@@ -1638,6 +1639,7 @@ impl App {
             custom_labels: CustomLabelCache::default(),
             label_scratch: LabelLayout::default(),
             mob_crowd: MobCrowd::default(),
+            pack_sky: PackSky::new(Vec::new()),
             own_death: 0.0,
             animator: Animator::default(),
             projectiles: Projectiles::default(),
@@ -1817,6 +1819,7 @@ impl App {
                 .context("cannot create window")?,
         );
         crate::startup::mark("window created");
+        crate::telemetry::reached(crate::telemetry::Phase::Window);
         let display = display_server(&window);
         if !display.is_empty() {
             crate::telemetry::set_display_server(display);
@@ -1896,6 +1899,8 @@ impl App {
             (None, None) => bail!("no graphics backend is available"),
         };
         crate::startup::mark("graphics device opened");
+        crate::telemetry::set_gpu(gpu.adapter_info());
+        crate::telemetry::reached(crate::telemetry::Phase::Device);
         crate::gpu_recovery::using(gpu.adapter_info().backend);
         let LoadedAssets {
             local_packs,
@@ -1904,6 +1909,7 @@ impl App {
             hd_capes,
         } = self.loaded_assets();
         crate::startup::mark("client assets ready");
+        crate::telemetry::reached(crate::telemetry::Phase::Assets);
         self.local_packs = local_packs;
         let atlas = match (&assets, &fallback) {
             (Ok(assets), _) => &assets.atlas,
@@ -1917,6 +1923,7 @@ impl App {
             .set_tiles(mako_render::BlockTiles::new(atlas));
         let mut renderer = Renderer::from_opened(gpu, atlas)?;
         crate::startup::mark("renderer ready");
+        crate::telemetry::reached(crate::telemetry::Phase::Renderer);
         crate::cosmetics::install_hd(&mut renderer, hd_capes);
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -1928,7 +1935,6 @@ impl App {
             renderer.track_presents();
         }
         let info = renderer.adapter_info();
-        crate::telemetry::set_gpu(info);
         log::info!(
             "graphics adapter: {} ({:?}, {:?}, driver {} {})",
             info.name,
@@ -2001,7 +2007,8 @@ impl App {
         }
     }
 
-    fn apply_assets(&mut self, assets: ClientAssets, renderer: &mut Renderer) {
+    fn apply_assets(&mut self, mut assets: ClientAssets, renderer: &mut Renderer) {
+        self.pack_sky = PackSky::new(std::mem::take(&mut assets.packs));
         (
             self.font,
             self.item_icons,
@@ -8919,7 +8926,15 @@ impl App {
             let mut clouds = cloud_settings(&self.game_options);
             clouds.enabled &= !crate::environment::Look::read(&self.mods).hide_clouds;
             gfx.renderer.set_cloud_settings(clouds);
-            gfx.renderer.set_custom_sky(self.mods.visual.custom_sky);
+            let sky = self.mods.visual.custom_sky;
+            let preview = self.mod_menu.sky_preview().map(|preview| preview.look);
+            if let Some(layers) = self
+                .pack_sky
+                .poll(shows_pack(sky.as_ref()) || shows_pack(preview.as_ref()))
+            {
+                gfx.renderer.set_pack_sky(&layers);
+            }
+            gfx.renderer.set_custom_sky(sky);
             let blurred = self.in_game;
             // The applied theme file's path, worked out only when its name changes (no allocation a frame).
             let name = self.mods.config.theme_file();
@@ -9838,6 +9853,7 @@ impl App {
         self.frames += 1;
         if self.frames == 1 {
             crate::startup::mark("first frame drawn");
+            crate::telemetry::reached(crate::telemetry::Phase::FirstFrame);
         }
         self.fps_frames += 1;
         #[cfg(feature = "frame-log")]

@@ -364,20 +364,23 @@ pub struct HeadItem<'a> {
     pub skull: bool,
 }
 
-pub(crate) fn head_item_matrix(skull: bool) -> Mat4 {
-    head_item_lifted(skull, HEAD_ITEM_LIFT)
+pub(crate) fn head_item_matrix(crown: &HeadItem<'_>) -> Mat4 {
+    head_item_lifted(crown, HEAD_ITEM_LIFT)
 }
 
-pub(crate) fn head_item_lifted(skull: bool, lift: f32) -> Mat4 {
-    let (scale, centre) = if skull {
-        (SKULL_ON_HEAD, Vec3::new(0.5, 1.0, 0.5))
+/// An item in the helmet slot, in the space of the head. A block follows the `head` display of its model, which
+/// resource packs use for hats; skulls have their own place.
+pub(crate) fn head_item_lifted(crown: &HeadItem<'_>, lift: f32) -> Mat4 {
+    let (scale, item) = if crown.skull {
+        let centre = Vec3::new(0.5, 1.0, 0.5);
+        (SKULL_ON_HEAD, Mat4::from_translation(-centre))
     } else {
-        (BLOCK_ON_HEAD, Vec3::splat(0.5))
+        (BLOCK_ON_HEAD, display_matrix(&crown.held.model.head))
     };
     Mat4::from_translation(Vec3::new(0.0, -lift, 0.0))
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::new(scale, -scale, -scale))
-        * Mat4::from_translation(-centre)
+        * item
 }
 
 fn hidden_by_gear(
@@ -1315,12 +1318,7 @@ impl EntityMesh {
         }
         if let Some(crown) = crown {
             let head = root * skeleton.joint(PartKind::Head).matrix();
-            self.held_item(
-                head * head_item_matrix(crown.skull),
-                &crown.held,
-                light,
-                hurt,
-            );
+            self.held_item(head * head_item_matrix(crown), &crown.held, light, hurt);
         }
     }
 
@@ -3156,6 +3154,52 @@ mod tests {
     use super::*;
     use mako_world::SKIN_PARTS_ALL;
 
+    /// The size and place compared with pictures of the real client wearing a hat from a resource pack.
+    #[test]
+    fn a_block_on_the_head_follows_the_head_display_of_its_model() {
+        let on_head = |head: mako_assets::ItemDisplay, skull| {
+            let model = HeldModel {
+                quads: Vec::new(),
+                block: true,
+                frame_turned: false,
+                third_person: Default::default(),
+                first_person: Default::default(),
+                head,
+            };
+            head_item_matrix(&HeadItem {
+                held: HeldItem {
+                    model: &model,
+                    enchanted: false,
+                    uv_shift: [0.0; 2],
+                    skull_skin: None,
+                    tints: [[1.0; 4]; 5],
+                },
+                skull,
+            })
+        };
+        let plain = mako_assets::ItemDisplay::default();
+        let grown = mako_assets::ItemDisplay {
+            scale: [1.6; 3],
+            ..plain
+        };
+        let moved = mako_assets::ItemDisplay {
+            translation: [3.0 / 16.0, 5.0 / 16.0, -4.0 / 16.0],
+            ..plain
+        };
+        let centre = |display| on_head(display, false).transform_point3(Vec3::splat(0.5));
+        let width = |display| on_head(display, false).transform_vector3(Vec3::X).length();
+        assert!((width(plain) - 0.625).abs() < 1e-5);
+        assert!((width(grown) - 1.0).abs() < 1e-5);
+        assert!((centre(plain) - Vec3::new(0.0, -0.25, 0.0)).length() < 1e-5);
+        assert!((centre(grown) - centre(plain)).length() < 1e-5);
+        let shift = centre(moved) - centre(plain);
+        assert!(
+            (shift - 1.25 * Vec3::new(-3.0, -5.0, -4.0) / 16.0).length() < 1e-5,
+            "{shift}"
+        );
+        assert_eq!(on_head(plain, true), on_head(moved, true));
+    }
+
     fn player(model: SkinModel, textured: bool) -> PlayerInstance {
         PlayerInstance {
             position: Vec3::new(0.5, 64.0, 0.5),
@@ -4763,6 +4807,56 @@ mod tests {
         mesh.player(&sneaking);
         let rise = top(&mesh) - top(&bare);
         assert!((0.05..0.16).contains(&rise), "{rise}");
+    }
+
+    #[test]
+    fn a_worn_hat_stays_put_on_the_head_in_every_pose() {
+        let on_head = |pose: PlayerPose, position: Vec3, body_yaw: f32| {
+            let wearer = PlayerInstance {
+                pose,
+                position,
+                body_yaw,
+                ..player(SkinModel::Classic, true)
+            };
+            let mut bare = EntityMesh::default();
+            bare.player(&wearer);
+            let bare: Vec<Vec3> = bare.positions().collect();
+            let mut mesh = EntityMesh::default();
+            mesh.wear(hat(false, 0));
+            mesh.player(&wearer);
+            let feet = render_feet(position, pose.sneaking);
+            let head = root_matrix(feet, body_yaw, pose.sneaking)
+                * pose
+                    .skeleton(SkinModel::Classic)
+                    .joint(PartKind::Head)
+                    .matrix();
+            let to_head = head.inverse();
+            mesh.positions()
+                .filter(|corner| !bare.contains(corner))
+                .map(|corner| to_head.transform_point3(corner))
+                .collect::<Vec<Vec3>>()
+        };
+        let rest = on_head(PlayerPose::default(), Vec3::ZERO, 0.0);
+        assert!(!rest.is_empty());
+        for step in 0..300 {
+            let t = step as f32;
+            let pose = PlayerPose {
+                head_yaw: (t * 0.7).sin() * 75.0,
+                head_pitch: (t * 0.31).cos() * 90.0,
+                limb_swing: t * 0.4,
+                limb_amount: (t % 11.0) / 10.0,
+                age: t,
+                swing: (t % 7.0) / 7.0,
+                sneaking: step % 3 == 0,
+                sitting: step % 5 == 0,
+                ..PlayerPose::default()
+            };
+            let moved = on_head(pose, Vec3::new(t * 0.1, 3.0, -t * 0.05), t * 17.0);
+            assert_eq!(moved.len(), rest.len(), "step {step}");
+            for (now, then) in moved.iter().zip(&rest) {
+                assert!((*now - *then).length() < 2e-4, "step {step}: {now} {then}");
+            }
+        }
     }
 
     #[test]

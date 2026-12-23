@@ -488,6 +488,7 @@ impl QuickSetup {
             if started.elapsed() > RUN_TIMEOUT {
                 let _ = child.kill();
                 let _ = child.wait();
+                note("timeout");
                 return Ok(Some(Outcome::Timeout));
             }
             std::thread::sleep(POLL);
