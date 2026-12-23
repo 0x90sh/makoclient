@@ -127,6 +127,10 @@ pub static SHOT_TICK_CLOCK: std::sync::atomic::AtomicBool =
 /// Seconds of harness ticks since the last entity pass, as `f32` bits.
 pub static SHOT_TICK_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Shot harness only: how far the harness world lies below a real world that is not flat, 0 for the
+/// flat ones. The sky counts its horizon from the real height.
+pub static SHOT_SKY_LIFT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 /// Shot harness switch (scenario key `harness_spot_force`): 0 or 1 draws only that pulsating
 /// spots layer at full strength, 255 leaves the timed pulse alone.
 pub static SPOT_FORCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);

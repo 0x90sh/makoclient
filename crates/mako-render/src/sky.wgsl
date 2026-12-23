@@ -86,6 +86,12 @@ fn fs_plane(v: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_fan(v: VertexOut) -> @location(0) vec4<f32> {
+    let fogged = min(v.uv.x / sky.params.y, 1.0);
+    return vec4<f32>(mix(sky.sky.rgb * v.color.rgb, sky.fog.rgb, fogged), 1.0);
+}
+
+@fragment
 fn fs_color(v: VertexOut) -> @location(0) vec4<f32> {
     return v.color;
 }

@@ -4925,11 +4925,14 @@ impl Game {
                 biome_fog
             };
             gfx.renderer.set_boss_darken(darken);
+            let sky_lift = entities::SHOT_SKY_LIFT.load(std::sync::atomic::Ordering::Relaxed);
+            let sky_eye_y = eye.y + f64::from(sky_lift);
+            let flat = self.flat_world && sky_lift == 0;
             gfx.renderer.set_sky_state(SkyState {
                 time: self.day.time(),
-                eye_y: (eye.y - f64::from(self.world.dimension.min_y)) as f32,
-                flat: self.flat_world,
-                void_plane: eye.y < horizon_height(self.flat_world, self.world.dimension.min_y),
+                eye_y: (sky_eye_y - f64::from(self.world.dimension.min_y)) as f32,
+                flat,
+                void_plane: sky_eye_y < horizon_height(flat, self.world.dimension.min_y),
                 dimension: if in_end {
                     mako_render::daylight::Dimension::End
                 } else {
@@ -7799,7 +7802,7 @@ impl Game {
                 entity_id: self.local.entity_id(),
                 items: &self.assets.items,
                 blocks: &self.assets.registry,
-                chunks: self.world.len(),
+                world: &self.world,
             },
         );
         self.server_hud.tab_held = frame.tab;
