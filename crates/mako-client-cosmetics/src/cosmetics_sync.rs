@@ -174,6 +174,7 @@ impl CosmeticsSync {
         let Some(session) = session else {
             return Self::disabled();
         };
+        coins::set_signed_in();
         let (jobs, inbox) = mpsc::channel();
         let (outbox, found) = mpsc::channel();
         let spawned = thread::Builder::new()
@@ -498,7 +499,10 @@ fn worker(
 fn refresh_status(auth: &Auth, session: &GameSession, token: &mut Option<(Secret, Instant)>) {
     match signed_in(auth, session, token, |secret| auth.backend_coins(secret)) {
         Ok(status) => coins::set_status(status),
-        Err(error) => log::info!("cannot read the coin status: {error}"),
+        Err(error) => {
+            log::info!("cannot read the coin status: {error}");
+            coins::set_unreachable();
+        }
     }
 }
 
