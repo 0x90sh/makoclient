@@ -7845,9 +7845,11 @@ impl Game {
         }
         self.lids.force_openness(frame.lid_openness);
         // The oracle's typed text and keys reach the open chat before the step that closes it.
-        for (code, text, _) in &frame.keys {
+        for (code, text, mods) in &frame.keys {
             if self.chat.is_open() {
-                let outcome = self.chat.key(*code, text.as_deref(), false, false, false);
+                let outcome = self
+                    .chat
+                    .key(*code, text.as_deref(), mods.ctrl, mods.shift, false);
                 if let Some(send) = outcome.send
                     && let Some(net) = &self.net
                     && let Err(error) = send.deliver(&net.sender)
@@ -8112,9 +8114,9 @@ impl Game {
                     .press(MouseButton::Left, cursor, size, &mut self.options);
                 self.pause_action(action, event_loop);
                 self.pause.release();
-            } else if self.chat.is_open() {
+            } else if self.chat.is_open() && !frame.click_right {
                 let (_, cursor) = self.gui_geometry();
-                let outcome = self.chat.press(cursor);
+                let outcome = self.chat.press(cursor, frame.click_shift);
                 self.chat_clicked(outcome);
             } else if self.death.screen_open() {
                 let (size, cursor) = self.gui_geometry();
@@ -9527,7 +9529,7 @@ impl ApplicationHandler for Game {
                 if self.chat.is_open() {
                     if pressed && button == MouseButton::Left {
                         let (_, cursor) = self.gui_geometry();
-                        let outcome = self.chat.press(cursor);
+                        let outcome = self.chat.press(cursor, self.shift);
                         self.chat_clicked(outcome);
                     }
                     return;
