@@ -349,7 +349,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     std::thread::spawn(move || {
         loop {
             controller.refresh();
-            std::thread::sleep(POLL);
+            super::awake::wait(POLL);
         }
     });
 }

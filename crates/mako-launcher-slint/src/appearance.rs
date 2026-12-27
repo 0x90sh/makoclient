@@ -845,7 +845,7 @@ impl Appearance {
             .spawn(move || {
                 let mut last = Watched::read(&dir);
                 loop {
-                    std::thread::sleep(WATCH_EVERY);
+                    crate::pages::awake::wait(WATCH_EVERY);
                     let Some(appearance) = appearance.upgrade() else {
                         return;
                     };
