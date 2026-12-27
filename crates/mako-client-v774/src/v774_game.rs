@@ -66,6 +66,7 @@ use crate::v774_ambient;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
+use crate::v774_chat_events::HoverItem;
 use crate::v774_configuration::{Answer, Ready, Requests, Waiting};
 use crate::v774_containers::{
     Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures,
@@ -3295,9 +3296,11 @@ impl Game {
                     self.outgoing.clear();
                     self.local.leave_world();
                     // The packs stay, like the answer to the question about them (`packs_transfer`
-                    // in `scenarios/1.21.11-network`); the lines of the chat go.
+                    // in `scenarios/1.21.11-network`); the lines of the chat and the links in the
+                    // pause menu go.
                     self.leave_for(Label::Transferring);
                     self.chat.clear_messages();
+                    self.server_screens.clear_links();
                 }
                 Ok(NetMessage::Transferred(sender, uuid)) => {
                     if let Some(net) = &mut self.net {
@@ -3705,6 +3708,10 @@ impl Game {
                     .containers
                     .open(&self.world.inventory, self.chat.lang());
                 if handled || table_open(&self.world.inventory) {
+                    // A window takes the place of whatever screen was there, a dialog that waits
+                    // for the server too (`1.21.11-screens-dialogs4`).
+                    self.server_screens.close();
+                    self.pause.close();
                     self.close_advancements();
                     self.close_mod_menu();
                     self.inventory_open = true;
@@ -6527,17 +6534,12 @@ impl Game {
             }
             {
                 let (lookups, items) = (&self.world.registries, &self.assets.items);
-                self.server_screens.draw_items_with(&mut |item| {
-                    crate::v774_tooltip::hover_stack(
-                        &item.id,
-                        item.count,
-                        item.components.as_ref(),
-                        lookups,
-                        items,
-                    )
-                    .map_or(SlotIcon::EMPTY, |stack| {
-                        slot_icon(&stack, lookups, items, &mut resolve)
-                    })
+                let stack = |item: &HoverItem| {
+                    let parts = item.components.as_ref();
+                    crate::v774_tooltip::hover_stack(&item.id, item.count, parts, lookups, items)
+                };
+                self.server_screens.draw_items_with(&stack, &mut |stack| {
+                    slot_icon(stack, lookups, items, &mut resolve)
                 });
             }
             let player = PlayerView {
@@ -7684,6 +7686,9 @@ impl Game {
         self.sounds.stop_all_records();
         self.titles = Default::default();
         self.elder = Default::default();
+        // The recipes and advancements go, the server's links in the pause menu stay
+        // (`leftovers_reconfigure` in `scenarios/1.21.11-network`).
+        self.recipe_book = RecipeBookUi::new();
         self.advancements = Default::default();
         self.op_level = 0;
         self.spawn = None;
@@ -8332,16 +8337,14 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
-        let before = self.game_ticks as i64;
         self.game_ticks += f64::from(ticks);
-        for tick in 1..=i64::from(ticks) {
+        for _ in 0..ticks {
             self.tick_rain();
             let eye = self.view_cam.eye().to_array();
             self.weather.tick_haze(&self.world, eye);
             self.tick_end_flash();
             self.tick_lids();
-            self.block_things
-                .tick(&self.world, &self.assets.registry, before + tick);
+            self.block_things.tick(&self.world, &self.assets.registry);
             self.tick_signs();
             self.sprint_particle();
             self.tick_effect_swirls();
@@ -9521,6 +9524,12 @@ impl Game {
     }
 
     fn screen_opened(&mut self) {
+        // Only a dialog leads back to the menu it covers.
+        self.pause.close();
+        self.make_room();
+    }
+
+    fn make_room(&mut self) {
         self.close_advancements();
         self.close_mod_menu();
         self.close_inventory();
@@ -10103,7 +10112,7 @@ impl Game {
     fn dialog_opened(&mut self) {
         self.server_screens
             .set_covers(self.pause.stepped_aside() || self.chat.is_open());
-        self.screen_opened();
+        self.make_room();
     }
 
     /// The registry's dialogs or its tags changed.
@@ -11009,6 +11018,7 @@ fn held_shape(
         },
         first_person_left: None,
         contexts: Box::default(),
+        stack_colour: 0xff_ffff,
     })
 }
 

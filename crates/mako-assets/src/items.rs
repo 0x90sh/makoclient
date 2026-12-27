@@ -52,6 +52,8 @@ pub enum ItemModel {
 }
 
 pub const TINT_NONE: u8 = 255;
+/// The tint of the faces of a [`HeldSprite`] that take the colour of the stack.
+pub const TINT_STACK: u8 = 254;
 const THICKNESS: f32 = 1.0 / 16.0;
 const SLAB_BACK: f32 = 0.5 - THICKNESS / 2.0;
 const SLAB_FRONT: f32 = 0.5 + THICKNESS / 2.0;
@@ -953,6 +955,8 @@ pub struct HeldSprite {
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
     pub contexts: Box<ContextDisplays>,
+    /// The colour of the faces with [`TINT_STACK`] when the stack has none of its own.
+    pub stack_colour: u32,
 }
 
 /// One texture (`minecraft:item/apple`) in the atlas of a [`HeldSprite`]: its first texel and how
@@ -1033,11 +1037,7 @@ fn safe_name(name: &str) -> bool {
 /// Bakes the first-person model of a 1.21 item through `read`, which returns
 /// the bytes of a jar file by path. Item textures come from the same jar.
 fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> Option<HeldSprite> {
-    // `potion|tint:RRGGBB` is the item in the colour its stack carries.
-    let (item, own) = match without_namespace(item).split_once("|tint:") {
-        Some((item, colour)) => (item, u32::from_str_radix(colour, 16).ok()),
-        None => (without_namespace(item), None),
-    };
+    let item = without_namespace(item);
     if !safe_name(item) {
         return None;
     }
@@ -1080,19 +1080,22 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     }
     let (node, model) = definition_model(&definition, 0)?;
     let mut sprite = bake_model_v774(read, without_namespace(model))?;
-    let tints = definition_tints(read, node, own);
-    tint_cells(&mut sprite, &tints);
+    let tints = definition_tints(read, node);
+    tint_faces(&mut sprite, &tints);
     Some(sprite)
 }
 
-/// The colours an item definition gives the tint indices of its model, white for a tint nobody
-/// can work out here. `own` is the colour the stack itself carries (a potion's, a dye's).
-fn definition_tints(
-    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    node: &Value,
-    own: Option<u32>,
-) -> Vec<u32> {
-    const WHITE: u32 = 0xff_ffff;
+const WHITE: u32 = 0xff_ffff;
+
+/// What an item definition gives a tint index of its model.
+enum Tint {
+    Fixed(u32),
+    /// The colour the stack itself carries (a potion's, a dye's), or this one.
+    Stack(u32),
+}
+
+/// The tints an item definition lists, white where nobody can work out the colour here.
+fn definition_tints(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, node: &Value) -> Vec<Tint> {
     let colour = |tint: &Value, key: &str| {
         let value = tint.get(key)?;
         match value.as_array() {
@@ -1108,16 +1111,17 @@ fn definition_tints(
         .flatten()
         .map(|tint| {
             let kind = tint.get("type").and_then(Value::as_str).unwrap_or_default();
+            let default = || colour(tint, "default").unwrap_or(WHITE);
             match without_namespace(kind) {
-                "constant" => colour(tint, "value"),
+                "constant" => Tint::Fixed(colour(tint, "value").unwrap_or(WHITE)),
                 "grass" => {
                     let climate = |key| tint.get(key).and_then(Value::as_f64).unwrap_or(0.5);
-                    grass_colour(read, climate("temperature"), climate("downfall"))
+                    let grass = grass_colour(read, climate("temperature"), climate("downfall"));
+                    Tint::Fixed(grass.unwrap_or(WHITE))
                 }
-                "potion" | "dye" | "firework" => own.or_else(|| colour(tint, "default")),
-                _ => colour(tint, "default"),
+                "potion" | "dye" | "firework" => Tint::Stack(default()),
+                _ => Tint::Fixed(default()),
             }
-            .unwrap_or(WHITE)
         })
         .collect()
 }
@@ -1141,12 +1145,20 @@ fn grass_colour(
     }
 }
 
-/// Colours the cells of the atlas that faces with a tint index take their texture from.
-fn tint_cells(sprite: &mut HeldSprite, tints: &[u32]) {
+/// Colours the cells of the atlas that faces with a fixed tint take their texture from, and marks
+/// the faces that take the colour of the stack.
+fn tint_faces(sprite: &mut HeldSprite, tints: &[Tint]) {
     let mut done = [false; (HELD_COLUMNS * HELD_COLUMNS) as usize];
-    for quad in &sprite.model.quads {
-        let Some(tint) = tints.get(usize::from(quad.tint)) else {
-            continue;
+    for quad in &mut sprite.model.quads {
+        let index = usize::from(std::mem::replace(&mut quad.tint, TINT_NONE));
+        let tint = match tints.get(index) {
+            Some(Tint::Fixed(tint)) => tint,
+            Some(Tint::Stack(default)) => {
+                quad.tint = TINT_STACK;
+                sprite.stack_colour = *default;
+                continue;
+            }
+            None => continue,
         };
         let [x, y] = quad.uv.iter().fold([f32::MAX; 2], |low, uv| {
             [low[0].min(uv[0]), low[1].min(uv[1])]
@@ -1197,6 +1209,7 @@ fn bake_held_trident(
         |key: &str| ItemDisplay::from_json(model.get("display").and_then(|table| table.get(key)));
     Some(HeldSprite {
         textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads: Vec::new(),
             block: false,
@@ -1270,6 +1283,7 @@ fn bake_special_head(
     };
     Some(HeldSprite {
         textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads: Vec::new(),
             block: true,
@@ -1435,6 +1449,7 @@ fn bake_model_v774(
     });
     Some(HeldSprite {
         textures: held_textures.into(),
+        stack_colour: WHITE,
         contexts,
         model: HeldModel {
             quads,
@@ -1530,6 +1545,7 @@ fn bake_state_v774(
     }
     Some(HeldSprite {
         textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads,
             block: true,
@@ -1619,6 +1635,7 @@ fn bake_shield(
     }
     Some(HeldSprite {
         textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads,
             block: true,
@@ -2103,7 +2120,7 @@ mod tests {
     }
 
     #[test]
-    fn a_potion_takes_its_own_colour_and_a_block_only_tints_the_faces_that_ask_for_it() {
+    fn a_potion_leaves_its_colour_to_the_stack_and_a_block_only_tints_the_faces_that_ask_for_it() {
         let mut map = files(&[
             (
                 "assets/minecraft/items/potion.json",
@@ -2142,11 +2159,11 @@ mod tests {
             sprite.atlas.rgba[at..at + 3].to_vec()
         };
         let plain = bake(&map, "potion").expect("a potion bakes");
-        assert_eq!(colour(&plain, 0), [0x38, 0x5d, 0xc6]);
-        let healing = bake(&map, "potion|tint:f82423").expect("a potion bakes");
-        assert_eq!(colour(&healing, 0), [0xf8, 0x24, 0x23]);
-        let last = healing.model.quads.len() - 1;
-        assert_eq!(colour(&healing, last), [255; 3], "the glass stays clear");
+        assert_eq!(colour(&plain, 0), [255; 3], "the picture stays as it is");
+        assert_eq!(plain.model.quads[0].tint, TINT_STACK);
+        assert_eq!(plain.stack_colour, 0x38_5dc6);
+        let last = plain.model.quads.len() - 1;
+        assert_eq!(plain.model.quads[last].tint, TINT_NONE, "the glass");
         let turf = bake(&map, "turf").expect("a block bakes");
         let tinted: Vec<_> = (0..2).map(|quad| colour(&turf, quad)).collect();
         assert!(tinted.contains(&vec![10, 200, 30]) && tinted.contains(&vec![255; 3]));

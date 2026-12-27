@@ -1464,6 +1464,13 @@ impl WorldRenderer {
             culling_now: _,
             translucent: _,
             translucent_at: _,
+            pipelines_v774: _,
+            color_format: _,
+            fade_seconds: _,
+            fade_clock: _,
+            fading: _,
+            fade_eye: _,
+            see_through: _,
         } = self;
         *tile_override = None;
         *eye_in_solid = false;

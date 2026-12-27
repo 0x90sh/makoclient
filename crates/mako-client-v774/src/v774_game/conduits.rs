@@ -8,8 +8,8 @@ use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
 
-/// A conduit looks at the blocks around it at every such game tick.
-const LOOK_EVERY: i64 = 40;
+/// A conduit looks at the blocks around it once in this many ticks.
+const LOOK_EVERY: u32 = 40;
 /// Blocks of its frame that wake a conduit, and those that open its eye (Minecraft Wiki, Conduit).
 const FRAME_ACTIVE: usize = 16;
 const FRAME_WHOLE: usize = 42;
@@ -41,6 +41,7 @@ struct Pictures {
 #[derive(Default)]
 pub struct Conduits {
     known: FxHashMap<[i32; 3], Conduit>,
+    ticks: u32,
     pictures: Option<Pictures>,
 }
 
@@ -53,8 +54,9 @@ pub struct View {
 }
 
 impl Conduits {
-    pub fn tick(&mut self, world: &World, registry: &BlockRegistry, game_tick: i64) {
-        let look = game_tick.rem_euclid(LOOK_EVERY) == 0;
+    pub fn tick(&mut self, world: &World, registry: &BlockRegistry) {
+        self.ticks = (self.ticks + 1) % LOOK_EVERY;
+        let look = self.ticks == 0;
         self.known.retain(|&at, conduit| {
             if name_at(world, registry, at) != Some("conduit") {
                 return false;
@@ -209,6 +211,7 @@ fn holds_water(world: &World, registry: &BlockRegistry, [x, y, z]: [i32; 3]) -> 
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -222,6 +225,60 @@ mod tests {
             })
             .count();
         assert_eq!(places, FRAME_WHOLE);
+    }
+
+    const REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:water": {"states": [{"id": 1, "default": true, "properties": {"level": "0"}}]},
+        "minecraft:prismarine": {"states": [{"id": 2, "default": true}]},
+        "minecraft:conduit": {"states": [
+            {"id": 3, "default": true, "properties": {"waterlogged": "true"}}
+        ]}
+    }"#;
+
+    #[test]
+    fn a_conduit_wakes_in_water_and_a_frame_and_sleeps_without() {
+        let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = World::new(dimension);
+        world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![mako_world_v774::Section::Uniform(1); dimension.sections()],
+                biomes: Vec::new(),
+                sky_light: Vec::new(),
+                block_light: Vec::new(),
+                block_entities: Default::default(),
+            },
+        );
+        let at = [8, 60, 8];
+        world.set_block(8, 60, 8, 3);
+        for a in -2..=2i32 {
+            for b in -2..=2i32 {
+                if a.abs().max(b.abs()) == 2 {
+                    world.set_block(8 + a, 60 + b, 8, 2);
+                    world.set_block(8 + a, 60, 8 + b, 2);
+                    world.set_block(8, 60 + a, 8 + b, 2);
+                }
+            }
+        }
+        let mut conduits = Conduits::default();
+        conduits.known.insert(at, Conduit::default());
+        for _ in 0..LOOK_EVERY {
+            assert!(!conduits.known[&at].active());
+            conduits.tick(&world, &registry);
+        }
+        assert_eq!(conduits.known[&at].frame, FRAME_WHOLE);
+        world.set_block(9, 60, 8, 0);
+        for _ in 0..LOOK_EVERY {
+            conduits.tick(&world, &registry);
+        }
+        assert!(!conduits.known[&at].active());
+        assert_eq!(conduits.known[&at].turning, LOOK_EVERY);
+        world.set_block(8, 60, 8, 1);
+        conduits.tick(&world, &registry);
+        assert!(conduits.known.is_empty());
     }
 
     #[test]
