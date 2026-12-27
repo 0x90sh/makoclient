@@ -162,6 +162,8 @@ pub struct MapEntry {
     pub icons: Vec<Icon>,
     colours: Box<[u8; MAP_PIXELS]>,
     pub revision: u32,
+    /// Like `revision`, but only for the colours: the markers change far more often.
+    picture: u32,
     stamp: u64,
 }
 
@@ -174,8 +176,11 @@ impl MapEntry {
     /// The picture as a 128 x 128 image (transparent where the map has no colour), for screens
     /// that draw a map from the GUI atlas.
     pub fn image(&self) -> Image {
-        let mut rgba = vec![0u8; MAP_PIXELS * 4];
-        self.write_rgba(&mut rgba);
+        let colours: [[u8; 4]; 256] = std::array::from_fn(|code| colour_rgba(code as u8));
+        let mut rgba = Vec::with_capacity(MAP_PIXELS * 4);
+        for &code in self.colours.iter() {
+            rgba.extend_from_slice(&colours[usize::from(code)]);
+        }
         Image {
             width: 128,
             height: 128,
@@ -194,13 +199,6 @@ impl MapEntry {
             stamp(&mut picture, sprite, icon);
         }
         picture
-    }
-
-    fn write_rgba(&self, out: &mut [u8]) {
-        let (pixels, _) = out.as_chunks_mut::<4>();
-        for (code, pixel) in self.colours.iter().zip(pixels) {
-            *pixel = colour_rgba(*code);
-        }
     }
 }
 
@@ -281,6 +279,7 @@ impl MapStore {
             icons: Vec::new(),
             colours: Box::new([0; MAP_PIXELS]),
             revision: 0,
+            picture: 0,
             stamp: 0,
         });
         map.stamp = self.clock;
@@ -311,6 +310,7 @@ impl MapStore {
                     map.colours[to..to + columns]
                         .copy_from_slice(&patch.colors[row * columns..(row + 1) * columns]);
                 }
+                map.picture = map.picture.wrapping_add(1);
             }
         }
         map.revision = map.revision.wrapping_add(1);
@@ -348,13 +348,12 @@ pub fn shown_in_frames(kind: u8) -> bool {
 
 #[derive(Debug, Default)]
 pub struct MapDraw {
-    /// The map id, its revision and the frame it was last used, per ring cell.
+    /// The map id, its `picture` and the frame it was last used, per ring cell.
     ring: [Option<(i32, u32, u64)>; RING_SLOTS],
     frame: u64,
     loaded: bool,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
-    pixels: Vec<u8>,
 }
 
 /// How a map is placed: the hand's paper map or a map in an item frame.
@@ -442,20 +441,12 @@ impl MapDraw {
                 .filter(|&i| self.ring[i].is_none_or(|(_, _, used)| used < frame))
                 .min_by_key(|&i| self.ring[i].map_or(0, |(_, _, used)| used))?,
         };
-        let stale = self.ring[index].is_none_or(|(held, rev, _)| held != id || rev != map.revision);
-        self.ring[index] = Some((id, map.revision, frame));
+        let stale =
+            self.ring[index].is_none_or(|(held, seen, _)| held != id || seen != map.picture);
+        self.ring[index] = Some((id, map.picture, frame));
         let slot = map_start() + index as u16;
         if stale {
-            self.pixels.resize(MAP_PIXELS * 4, 0);
-            map.write_rgba(&mut self.pixels);
-            self.uploads.push((
-                slot,
-                Image {
-                    width: MAP_SIZE as u32,
-                    height: MAP_SIZE as u32,
-                    rgba: self.pixels.clone(),
-                },
-            ));
+            self.uploads.push((slot, map.image()));
         }
         Some(slot)
     }
@@ -721,6 +712,11 @@ mod tests {
         draw.begin_frame();
         draw.draw(&store, 1, place(Mount::Held), &mut mesh, &mut |_| None);
         assert_eq!(draw.drain_uploads().count(), 1);
+        // New markers leave the picture alone.
+        store.apply(&packet(1, None, Some(Vec::new())));
+        draw.begin_frame();
+        draw.draw(&store, 1, place(Mount::Held), &mut mesh, &mut |_| None);
+        assert_eq!(draw.drain_uploads().count(), 0);
         // In a frame the player marker and the paper are not drawn.
         let mut framed = EntityMeshV774::default();
         draw.begin_frame();
