@@ -799,7 +799,7 @@ mod tests {
     use mako_protocol::Packet;
     use mako_protocol::codec::{write_i16, write_i32, write_i64, write_u8, write_var_int};
     use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES};
-    use mako_world_v774::Dimension;
+    use mako_world_v774::{BiomeSection, Column, Dimension, LightSection};
 
     use crate::mesher::{PASS_CUTOUT, PASS_TRANSLUCENT};
     use crate::visibility::layout_position;
@@ -1111,6 +1111,11 @@ mod tests {
     /// Occlusion, in tenths, at the four corners of the top of the floor block at local
     /// (5, 1, 5), keyed by which end of x and z each corner is on.
     fn floor_corners(floor: u32, walls: &[[i32; 3]]) -> HashMap<(bool, bool), u32> {
+        floor_corners_at(5, floor, walls)
+    }
+
+    /// Like [`floor_corners`] with the floor block and its walls moved along x, to `column`.
+    fn floor_corners_at(column: i32, floor: u32, walls: &[[i32; 3]]) -> HashMap<(bool, bool), u32> {
         let report = br#"{
             "minecraft:air": {"states": [{"id": 0, "default": true}]},
             "minecraft:stone": {"states": [{"id": 1, "default": true}]},
@@ -1124,10 +1129,12 @@ mod tests {
         );
         let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
         let mut world = World::new(Dimension::OVERWORLD);
-        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
-        assert!(world.set_block(5, -63, 5, floor));
+        for x in 0..2 {
+            world.load_chunk(&empty_chunk(x, 0, 15, 0)).unwrap();
+        }
+        assert!(world.set_block(column, -63, 5, floor));
         for &[x, y, z] in walls {
-            assert!(world.set_block(x, y, z, 1));
+            assert!(world.set_block(x + column - 5, y, z, 1));
         }
         let mut mesher = MesherV774::with_settings(TerrainSettings {
             smooth_lighting: 2,
@@ -1135,12 +1142,14 @@ mod tests {
             ..TerrainSettings::default()
         });
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
+        let west = edge(column as u32);
         mesh.vertices
             .iter()
             .map(|v| v.unpack_model())
             .filter(|v| v.shade == 0 && v.y == edge(2))
-            .filter(|v| [edge(5), edge(6)].contains(&v.x) && [edge(5), edge(6)].contains(&v.z))
-            .map(|v| ((v.x == edge(6), v.z == edge(6)), v.ao))
+            .filter(|v| [west, west + MODEL_UNITS].contains(&v.x))
+            .filter(|v| [edge(5), edge(6)].contains(&v.z))
+            .map(|v| ((v.x != west, v.z == edge(6)), v.ao))
             .collect()
     }
 
@@ -1167,6 +1176,46 @@ mod tests {
         // With the east wall as one of the two, the stand-in is that wall.
         let east = [[6, -62, 5], [5, -62, 4], [6, -61, 5], [5, -61, 4]];
         assert_eq!(floor_corners(1, &east)[&(true, false)], 6);
+    }
+
+    #[test]
+    fn corners_at_the_edge_of_a_section_are_shaded_like_any_other() {
+        let walls = [[6, -62, 5], [5, -62, 4], [6, -61, 5], [5, -61, 4]];
+        let middle = floor_corners(1, &walls);
+        assert_eq!(middle.len(), 4);
+        assert_eq!(floor_corners_at(15, 1, &walls), middle);
+    }
+
+    #[test]
+    fn rock_under_rock_has_no_mesh_until_a_hole_opens_beside_it() {
+        let reg = BlockRegistry::from_blocks_report(SAMPLE_REPORT).unwrap();
+        let assets = sample_assets();
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        let dimension = world.dimension;
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            world.insert_column(
+                x,
+                z,
+                Column {
+                    sections: vec![Section::Uniform(1); dimension.sections()],
+                    biomes: vec![BiomeSection::Uniform(0); dimension.sections()],
+                    sky_light: vec![LightSection::Uniform(0); dimension.light_sections()],
+                    block_light: vec![LightSection::Uniform(0); dimension.light_sections()],
+                    block_entities: Default::default(),
+                },
+            );
+        }
+        let mut mesher = MesherV774::new();
+        let pos = SectionPos { x: 0, y: 0, z: 0 };
+        let buried = mesher.mesh_section(&world, &reg, &models, pos);
+        assert!(buried.is_empty());
+        assert_eq!(buried.connectivity, Connectivity::CLOSED);
+
+        assert!(world.set_block(16, 5, 5, 0));
+        let beside = mesher.mesh_section(&world, &reg, &models, pos);
+        assert_eq!(beside.counts, [4, 0, 0]);
+        assert_eq!(beside.connectivity, Connectivity::CLOSED);
     }
 
     #[test]
