@@ -27,7 +27,7 @@ const WATER_START: f32 = -8.0;
 /// The share of the water's range that is clear on the first tick under water.
 const FIRST_SIGHT: f32 = 0.25;
 const LAVA_COLOR: [f32; 3] = [0.6, 0.1, 0.0];
-const POWDER_SNOW_COLOR: [f32; 3] = [0.623, 0.734, 0.802];
+const POWDER_SNOW_COLOR: [f32; 3] = [159.0 / 255.0, 187.0 / 255.0, 204.0 / 255.0];
 const LAVA_RANGE: [f32; 2] = [0.25, 1.0];
 const LAVA_FIRE_RESISTANCE_RANGE: [f32; 2] = [0.0, 5.0];
 const POWDER_SNOW_RANGE: [f32; 2] = [0.0, 2.0];
@@ -91,6 +91,21 @@ pub fn toward_sky(fog: [f32; 3], sky: [f32; 3], chunks: u32) -> [f32; 3] {
 /// it (9, 10, 19 becomes 121, 134, 255).
 fn whole(c: f32) -> f32 {
     (c * 255.0 + 1e-3).floor() / 255.0
+}
+
+/// The fog range of the overworld's air with this much rain in it ([`rain_haze`]). Fitted on black
+/// concrete up to 190 blocks away (runs 52117238316 and 52118425237, rms 0.3 of 255).
+pub fn rain_range(haze: f32) -> [f32; 2] {
+    let [start, end] = AIR_RANGE;
+    [start - 160.0 * haze, end - 256.0 * haze]
+}
+
+/// The haze a tick later: it follows the rain level by a fifth, less with a roof above the eye
+/// (its cell's sky light from 15 down to 8) and half as thick where the biome has no rain.
+pub fn rain_haze(haze: f32, rain: f32, sky_light: u8, biome_rains: bool) -> f32 {
+    let open = ((f32::from(sky_light) - 8.0) / 7.0).clamp(0.0, 1.0);
+    let target = rain * open * if biome_rains { 1.0 } else { 0.5 };
+    haze + (target - haze) * 0.2
 }
 
 /// What the fog depends on besides the sky.
@@ -206,7 +221,12 @@ impl Sight {
             FogMedium::PowderSnow => POWDER_SNOW_COLOR,
         };
         let clear = self.clear();
-        let dimmed = base.map(|c| whole(c * clear * clear));
+        let dimmed = base.map(|c| c * clear * clear);
+        let dimmed = if self.medium == FogMedium::Air && clear < 1.0 {
+            dimmed.map(whole)
+        } else {
+            dimmed
+        };
         let lift = if self.medium == FogMedium::Water {
             self.water_sight
         } else if self.clear() < 1.0 {
@@ -240,7 +260,8 @@ mod tests {
 
     const DAY: [f32; 3] = [184.0 / 255.0, 210.0 / 255.0, 1.0];
     const PLAINS_FOG: [f32; 3] = [192.0 / 255.0, 216.0 / 255.0, 1.0];
-    const PLAINS_SKY: [f32; 3] = [120.0 / 255.0, 167.0 / 255.0, 1.0];
+    /// The scenes stand in a patch of plains; the sky is that of the void around it.
+    const VOID_SKY: [f32; 3] = [123.0 / 255.0, 164.0 / 255.0, 1.0];
 
     /// Horizons of `r02` to `r16` (run 52119622106) and `m0_mix` (run 52118979221).
     #[test]
@@ -248,7 +269,7 @@ mod tests {
         let at = |time, chunks| {
             byte(toward_sky(
                 fog_at(time, PLAINS_FOG),
-                sky_at(time, PLAINS_SKY),
+                sky_at(time, VOID_SKY),
                 chunks,
             ))
         };
@@ -374,7 +395,7 @@ mod tests {
         near(
             &byte(sight(0.525).color(DAY, 0.0)),
             &[155.0, 166.0, 202.0],
-            0.6,
+            1.1,
         );
     }
 
@@ -388,7 +409,7 @@ mod tests {
             (38.0, 24.0, 99.0),
             (58.0, 34.0, 121.9),
             (98.0, 57.6, 170.8),
-            (398.0, 86.0, 230.0),
+            (398.0, 80.0, 222.0),
             (600.0, 96.0, 255.0),
         ] {
             let sight = Sight {
@@ -440,6 +461,31 @@ mod tests {
         };
         near(&byte(snow.color(DAY, 0.0)), &[159.0, 187.0, 204.0], 1.0);
         near(&byte(snow.color(DAY, 1.0)), &[199.0, 234.0, 255.0], 1.0);
+    }
+
+    #[test]
+    fn rain_hazes_the_air_like_the_real_one() {
+        for (haze, range) in [
+            (0.44, [-62.0, 926.0]),
+            (0.69, [-102.0, 861.0]),
+            (0.95, [-143.0, 794.0]),
+            (1.0, [-160.0, 768.0]),
+        ] {
+            near(&rain_range(haze), &range, 15.0);
+        }
+        let settled =
+            |light, rains| (0..100).fold(0.0, |haze, _| rain_haze(haze, 1.0, light, rains));
+        for (light, real) in [
+            (15, 1.0),
+            (13, 0.69),
+            (12, 0.57),
+            (11, 0.4),
+            (10, 0.28),
+            (8, 0.0),
+        ] {
+            near(&[settled(light, true)], &[real], 0.04);
+        }
+        near(&[settled(15, false)], &[0.5], 0.01);
     }
 
     /// `r04` to `r12` of run 52119622106: half of the edge is fog at these distances.

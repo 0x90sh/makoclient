@@ -3607,6 +3607,8 @@ impl Shots {
             // `tp @p x y z [yaw pitch]`: moves the camera player.
             ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                // Steps that turn the player also put them back in place: from now on that is here.
+                self.start.position = [number(2), number(3), number(4)];
                 out.push(PlayEvent::Position(play_cb::SyncPosition {
                     teleport_id: TELEPORT_ID + 200,
                     position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],

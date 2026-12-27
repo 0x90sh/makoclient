@@ -927,7 +927,7 @@ mod tests {
         assert!(env.far <= FLUID_SKY_RANGE);
         assert_eq!(env.body_alpha(), 0.0);
         let uniform = env.fog_uniform(Vec3::ZERO);
-        assert_eq!(bytemuck::bytes_of(&uniform).len(), 48);
+        assert_eq!(bytemuck::bytes_of(&uniform).len(), 64);
         assert_eq!(uniform.eye_start[3], -1.0);
         assert_eq!(uniform.color_end[3], 0.1);
     }

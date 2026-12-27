@@ -35,7 +35,7 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
-use mako_render::v774::fog::{AIR_RANGE, END_COLOR, FogMedium, NETHER_RANGE, Sight};
+use mako_render::v774::fog::{AIR_RANGE, END_COLOR, FogMedium, NETHER_RANGE, Sight, rain_range};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
@@ -4884,7 +4884,13 @@ impl Game {
             medium: self.view_medium,
             spectator: self.local.game_mode() == GAME_MODE_SPECTATOR,
             fire_resistance: self.local.has_effect("minecraft:fire_resistance"),
-            air_range: if in_nether { NETHER_RANGE } else { AIR_RANGE },
+            air_range: if in_nether {
+                NETHER_RANGE
+            } else if self.dimension_name == "minecraft:the_end" {
+                AIR_RANGE
+            } else {
+                rain_range(self.weather.haze())
+            },
             // The fog flag of a bar: the ender dragon's sends music and fog.
             dragon: self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0),
             water_color: around(|v| v.water_fog_rgb()).unwrap_or(plain.water_color),
@@ -7674,6 +7680,8 @@ impl Game {
         self.game_ticks += f64::from(ticks);
         for _ in 0..ticks {
             self.tick_rain();
+            let eye = self.view_cam.eye().to_array();
+            self.weather.tick_haze(&self.world, eye);
             self.tick_lids();
             self.block_things.tick();
             self.tick_signs();
