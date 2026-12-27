@@ -47,22 +47,21 @@ pub fn profile_textures(data: &Nbt) -> Option<&str> {
         .as_str()
 }
 
-/// The default skin a head without a skin of its own wears: the one its profile names by the
-/// texture, or the one its id gives. A head with neither wears Steve.
-fn default_skin(data: &Nbt) -> Option<usize> {
-    let profile = data.get("profile")?;
-    let named = || default_skin_index_of(profile.get("texture")?.as_str()?);
-    let by_id = || {
-        let Nbt::IntArray(words) = profile.get("id")? else {
-            return None;
-        };
-        let words = <[i32; 4]>::try_from(words.as_slice()).ok()?;
-        let id = words
-            .iter()
-            .fold(0, |id, word| id << 32 | u128::from(*word as u32));
-        Some(default_skin_index(id))
+/// The default skin a profile names by its texture.
+fn named_skin(data: &Nbt) -> Option<usize> {
+    default_skin_index_of(data.get("profile")?.get("texture")?.as_str()?)
+}
+
+/// The default skin of a profile's id, which a head wears that has no other.
+fn skin_of_id(data: &Nbt) -> Option<usize> {
+    let Nbt::IntArray(words) = data.get("profile")?.get("id")? else {
+        return None;
     };
-    named().or_else(by_id)
+    let words = <[i32; 4]>::try_from(words.as_slice()).ok()?;
+    let id = words
+        .iter()
+        .fold(0, |id, word| id << 32 | u128::from(*word as u32));
+    Some(default_skin_index(id))
 }
 
 impl Skulls {
@@ -117,13 +116,16 @@ impl Skulls {
             let slot = if dragon {
                 dragon_slot()
             } else {
-                entry
-                    .data
-                    .as_ref()
-                    .and_then(profile_textures)
-                    .and_then(|value| self.url(value))
-                    .and_then(|url| entities.head_skin_slot(url))
-                    .or_else(|| default_skin(entry.data.as_ref()?).map(default_skin_slot))
+                let data = entry.data.as_ref();
+                // The texture a profile names comes before the skin it carries (oracle run
+                // 52172422578, `heads_both`).
+                data.and_then(named_skin)
+                    .map(default_skin_slot)
+                    .or_else(|| {
+                        let url = self.url(profile_textures(data?)?)?;
+                        entities.head_skin_slot(url)
+                    })
+                    .or_else(|| data.and_then(skin_of_id).map(default_skin_slot))
                     .unwrap_or_else(steve_slot)
             };
             let corner = Vec3::new(
@@ -247,19 +249,20 @@ mod tests {
     #[test]
     fn a_head_without_a_skin_wears_the_default_one_of_its_id() {
         let head = |fields: Vec<(String, Nbt)>| {
-            default_skin(&Nbt::Compound(vec![(
-                "profile".into(),
-                Nbt::Compound(fields),
-            )]))
+            let data = Nbt::Compound(vec![("profile".into(), Nbt::Compound(fields))]);
+            (named_skin(&data), skin_of_id(&data))
         };
         let id = |last| ("id".to_string(), Nbt::IntArray(vec![0, 0, 0, last]));
-        assert_eq!(head(vec![id(1)]), Some(1));
-        assert_eq!(head(vec![id(5)]), Some(5));
+        assert_eq!(head(vec![id(1)]), (None, Some(1)));
+        assert_eq!(head(vec![id(5)]), (None, Some(5)));
         let alex = Nbt::String("minecraft:entity/player/slim/alex".into());
-        assert_eq!(head(vec![id(5), ("texture".into(), alex)]), Some(0));
-        assert_eq!(head(vec![("id".into(), Nbt::IntArray(vec![1, 2]))]), None);
-        assert_eq!(head(vec![]), None);
-        assert_eq!(default_skin(&Nbt::Compound(vec![])), None);
+        assert_eq!(
+            head(vec![id(5), ("texture".into(), alex)]),
+            (Some(0), Some(5))
+        );
+        let short = ("id".into(), Nbt::IntArray(vec![1, 2]));
+        assert_eq!(head(vec![short]), (None, None));
+        assert_eq!(head(vec![]), (None, None));
     }
 
     #[test]

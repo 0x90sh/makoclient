@@ -67,6 +67,10 @@ impl Reader<'_> {
             }
             Some(b'[') => {
                 self.at += 1;
+                if self.bytes[self.at..].starts_with(b"I;") {
+                    self.at += 2;
+                    return self.numbers();
+                }
                 let mut items = Vec::new();
                 while self.peek() != Some(b']') {
                     items.push(self.value(depth + 1)?);
@@ -84,6 +88,19 @@ impl Reader<'_> {
             }
             None => bail!("unexpected end"),
         }
+    }
+
+    /// The rest of `[I;1,2]`.
+    fn numbers(&mut self) -> Result<Nbt> {
+        let mut numbers = Vec::new();
+        while self.peek() != Some(b']') {
+            numbers.push(self.word()?.parse()?);
+            if self.peek() == Some(b',') {
+                self.at += 1;
+            }
+        }
+        self.at += 1;
+        Ok(Nbt::IntArray(numbers))
     }
 
     fn quoted(&mut self) -> Result<String> {
@@ -176,6 +193,13 @@ mod tests {
         assert_eq!(parse("2.5").unwrap(), Nbt::Double(2.5));
         assert_eq!(parse("7L").unwrap(), Nbt::Long(7));
         assert_eq!(parse("1.5f").unwrap(), Nbt::Float(1.5));
+    }
+
+    #[test]
+    fn reads_an_id() {
+        let id = parse("{id:[I;0, 0,0,-5]}").unwrap();
+        assert_eq!(id.get("id"), Some(&Nbt::IntArray(vec![0, 0, 0, -5])));
+        assert!(parse("{id:[I;1,x]}").is_err());
     }
 
     #[test]
