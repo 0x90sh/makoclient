@@ -7,6 +7,7 @@ mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
 mod hanging;
+pub mod head_icons;
 mod passive;
 pub(crate) mod projectiles;
 mod trims;

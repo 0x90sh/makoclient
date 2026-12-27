@@ -1101,6 +1101,7 @@ pub struct Game {
     displays: Displays,
     banners: banners::Banners,
     /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
+    head_icons: entities::head_icons::HeadIcons,
     icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
@@ -1418,6 +1419,7 @@ impl Game {
             sign_text: SignTexts::default(),
             displays: Displays::default(),
             banners: banners::Banners::default(),
+            head_icons: Default::default(),
             icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
@@ -5937,6 +5939,7 @@ impl Game {
             }
             let icon_cache = &mut self.assets.icons;
             let banner_cache = &mut self.icon_banners;
+            let head_icons = &mut self.head_icons;
             use crate::v774_dynamic_icons as dynamic;
             let dial_view = dial_view(
                 &self.dimension_name,
@@ -5968,6 +5971,26 @@ impl Game {
                         let (bag, item) = pair.split_once('|')?;
                         crate::v774_icons::build_open_bundle_icon(read, bag, item)
                     }),
+                    // The default head stands in while the skin loads.
+                    Some((item, layers)) if layers.starts_with("head:") => {
+                        match head_icons.skin(&layers["head:".len()..]) {
+                            Some((hash, skin)) => {
+                                let key = format!("{item}|skin:{hash}");
+                                icon_cache.slot_with(&key, &mut upload, |read| {
+                                    crate::v774_icons::build_head_icon(read, skin)
+                                })
+                            }
+                            None => icon_cache.slot(item, &mut upload),
+                        }
+                    }
+                    Some((_, layers)) if layers.starts_with("skin:") => {
+                        let index = layers["skin:".len()..].parse().unwrap_or(0);
+                        icon_cache.slot_with(name, &mut upload, |read| {
+                            let skin = read(&entities::default_skin_path(index))?;
+                            let skin = mako_assets::decode_png(&skin).ok()?;
+                            crate::v774_icons::build_head_icon(read, &skin)
+                        })
+                    }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         match layers.strip_prefix("tint:") {
                             Some(hex) => crate::v774_icons::build_icon_tinted(
@@ -6171,7 +6194,11 @@ impl Game {
                     let open = lookups
                         .item_name(stack.item_id)
                         .zip(lookups.item_name(picked.item_id))
-                        .and_then(|(bag, item)| resolve.icon(&format!("open|{bag}|{item}")));
+                        .and_then(|(bag, item)| {
+                            let tint = crate::v774_hud::potion_tint(picked, lookups)
+                                .map_or_else(String::new, |tint| format!("|tint:{tint:06x}"));
+                            resolve.icon(&format!("open|{bag}|{item}{tint}"))
+                        });
                     if let (Some(open), Ok(menu)) = (open, usize::try_from(menu)) {
                         if container {
                             self.containers.set_icon(menu, open);

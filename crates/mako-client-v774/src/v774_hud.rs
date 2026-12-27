@@ -216,6 +216,7 @@ pub fn slot_icon(
         return SlotIcon::EMPTY;
     }
     let mut icon = banner_slot_icon(slot, lookups, resolve)
+        .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| potion_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
@@ -252,14 +253,61 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     })
 }
 
-/// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
-/// the colour of its effects.
-fn potion_slot_icon(
+/// A player head with a profile is asked for as `minecraft:player_head|head:<textures>`, the value
+/// of the profile's `textures` property, or `|skin:<index>` for one of the default skins.
+fn head_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
     use std::fmt::Write;
+
+    use mako_protocol::v774::slot::ProfileKind;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:player_head" {
+        return None;
+    }
+    let profile = slot.added.iter().find_map(|c| match c {
+        DataComponent::Profile(profile) => Some(profile),
+        _ => None,
+    })?;
+    let (uuid, properties) = match &profile.profile {
+        ProfileKind::Partial {
+            uuid, properties, ..
+        } => (*uuid, properties),
+        ProfileKind::Complete {
+            uuid, properties, ..
+        } => (Some(*uuid), properties),
+    };
+    let textures = properties.iter().find(|p| p.name == "textures");
+    let default = || {
+        let body = profile.skin_patch.body.as_deref();
+        body.and_then(crate::v774_game::entities::default_skin_index_of)
+            .or_else(|| uuid.map(crate::v774_game::entities::default_skin_index))
+    };
+    let found = BANNER_KEY.with(|key| {
+        let mut key = key.borrow_mut();
+        key.clear();
+        key.push_str(name);
+        if let Some(textures) = textures {
+            let _ = write!(key, "|head:{}", textures.value);
+        } else if let Some(index) = default() {
+            let _ = write!(key, "|skin:{index}");
+        }
+        resolve.icon(&key)
+    });
+    Some(SlotIcon {
+        rgb: color_of(name.as_bytes()),
+        count: slot.count,
+        slot: found,
+        glint: false,
+        bar: None,
+        cooldown: 0,
+    })
+}
+
+/// The colour of a potion's or tipped arrow's liquid.
+pub fn potion_tint(slot: &Slot, lookups: &RegistryLookups) -> Option<u32> {
     let name = lookups.item_name(slot.item_id)?;
     if !matches!(
         name,
@@ -274,7 +322,19 @@ fn potion_slot_icon(
         DataComponent::PotionContents(contents) => Some(contents),
         _ => None,
     })?;
-    let color = crate::v774_tooltip::potion_color(contents, lookups);
+    Some(crate::v774_tooltip::potion_color(contents, lookups))
+}
+
+/// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
+/// the colour of its effects.
+fn potion_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use std::fmt::Write;
+    let name = lookups.item_name(slot.item_id)?;
+    let color = potion_tint(slot, lookups)?;
     let found = BANNER_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
