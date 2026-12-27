@@ -47,6 +47,18 @@
  },
  "steps": [
   {
+   "ticks": 8,
+   "keys": "W"
+  },
+  {
+   "ticks": 8,
+   "keys": "S"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
    "ticks": 10,
    "keys": "",
    "f5": 1

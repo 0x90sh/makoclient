@@ -1732,6 +1732,10 @@ impl EntitiesV774Client {
         range: f64,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
+        let shield = world.registries.id("minecraft:item", "minecraft:shield");
+        let shield = shield.map(|id| id as i32);
+        self.motions.set_shield(shield);
+        self.own.motions.set_shield(shield);
         self.dropped.prepare(world, center, range, bake);
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
