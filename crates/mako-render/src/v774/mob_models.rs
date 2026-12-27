@@ -1,8 +1,10 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
+use std::sync::LazyLock;
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
 
+use super::by_name::ByName;
 use super::swim_stroke;
 pub use crate::mob_parts::MAX_PARTS;
 use crate::mob_parts::{Cube, NO_PARENT, c};
@@ -1278,11 +1280,11 @@ fn armour_cubes(piece: ArmourPiece) -> &'static [(&'static str, Cube)] {
     }
 }
 
+static BY_NAME: LazyLock<ByName<MobModel>> =
+    LazyLock::new(|| ByName::new(MOB_MODELS.iter().map(|model| (model.name, model))));
+
 pub fn mob_model(name: &str) -> Option<&'static MobModel> {
-    let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    MOB_MODELS
-        .iter()
-        .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
+    BY_NAME.get(name)
 }
 
 /// Arm poses of a piglin, from the recorded models (`1.21.11-model-pose/piglin_arms`).
@@ -2970,6 +2972,15 @@ mod tests {
                 assert!(quad.overlay && !quad.translucent && quad.part == "part");
             }
         }
+    }
+
+    #[test]
+    fn every_mob_is_found_by_its_name() {
+        for model in &MOB_MODELS {
+            let found = mob_model(model.name).unwrap();
+            assert!(std::ptr::eq(found.parts, model.parts), "{}", model.name);
+        }
+        assert!(mob_model("minecraft:unknown").is_none());
     }
 
     fn pose() -> MobPose {
