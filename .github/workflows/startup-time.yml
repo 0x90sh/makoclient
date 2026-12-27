@@ -50,8 +50,11 @@ jobs:
       - name: Build
         run: |
           for b in main join terrain; do
-            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --release -p mako-client --features mako-client/dev && cp $RUNNER_TEMP/target/release/mako-client $RUNNER_TEMP/$b)
+            # the checkouts share the target folder: make this one's files newer than what is built
+            find $b/crates $b/Cargo.toml -type f -exec touch {} +
+            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --release -p mako-client --features mako-client/dev && cp $RUNNER_TEMP/target/release/mako-client $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
           done
+          find main/crates -type f -exec touch {} +
           (cd main && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --profile release-fast -p mako-client-v774 --example serve && cp $RUNNER_TEMP/target/release-fast/examples/serve $RUNNER_TEMP/serve)
       - name: Minecraft files (from Mojang, never committed)
         run: |
