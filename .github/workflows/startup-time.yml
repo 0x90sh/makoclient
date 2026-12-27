@@ -32,16 +32,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-main
+          ref: tmp/ci-run-terrain
+          path: hooks
+      - uses: actions/checkout@v7
+        with:
+          ref: tmp/ci-t-old
           path: main
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-join
-          path: join
+          ref: tmp/ci-t-asis
+          path: asis
       - uses: actions/checkout@v7
         with:
-          ref: tmp/ci-terrain
-          path: terrain
+          ref: tmp/ci-t-fixed
+          path: fixed
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
@@ -49,13 +53,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
         run: |
-          for b in main join terrain; do
+          for b in main asis fixed; do
             # the checkouts share the target folder: make this one's files newer than what is built
             find $b/crates $b/Cargo.toml -type f -exec touch {} +
             (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --release -p mako-client --features mako-client/dev && cp $RUNNER_TEMP/target/release/mako-client $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
           done
-          find main/crates -type f -exec touch {} +
-          (cd main && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --profile release-fast -p mako-client-v774 --example serve && cp $RUNNER_TEMP/target/release-fast/examples/serve $RUNNER_TEMP/serve)
+          find hooks/crates -type f -exec touch {} +
+          (cd hooks && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build --profile release-fast -p mako-client-v774 --example serve && cp $RUNNER_TEMP/target/release-fast/examples/serve $RUNNER_TEMP/serve)
       - name: Minecraft files (from Mojang, never committed)
         run: |
           set -euo pipefail
@@ -111,7 +115,10 @@ jobs:
           (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
           cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
       - name: Measure
+        env:
+          LEAVE: '90'
         run: |
           set -euo pipefail
-          xvfb-run -a -s "-screen 0 1280x720x24" python3 main/tools/join-time.py "${{ inputs.runs }}" $RUNNER_TEMP/serve main=$RUNNER_TEMP/main join=$RUNNER_TEMP/join terrain=$RUNNER_TEMP/terrain | tee out.txt
+          nproc; grep -m1 'model name' /proc/cpuinfo
+          xvfb-run -a -s "-screen 0 1280x720x24" python3 hooks/tools/join-time.py "${{ inputs.runs }}" $RUNNER_TEMP/serve main=$RUNNER_TEMP/main asis=$RUNNER_TEMP/asis fixed=$RUNNER_TEMP/fixed | tee out.txt
           grep '^@@' out.txt | cut -c4- >> "$GITHUB_STEP_SUMMARY"
