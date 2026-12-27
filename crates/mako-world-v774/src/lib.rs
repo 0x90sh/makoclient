@@ -26,8 +26,8 @@ pub mod ui_state;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
-    ChunkData, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, PalettedContainer, SECTION_BIOMES,
-    SECTION_BLOCKS,
+    BlockEntity, ChunkData, LIGHT_ARRAY_BYTES, LightData, MAX_SECTIONS, PalettedContainer,
+    SECTION_BIOMES, SECTION_BLOCKS,
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::{
@@ -218,6 +218,21 @@ pub struct DecodedChunk {
 
 impl DecodedChunk {
     pub fn decode(chunk: &ChunkData, dimension: Dimension) -> Result<Self, WorldError> {
+        Self::build(chunk, chunk.block_entities.iter().cloned(), dimension)
+    }
+
+    /// [`Self::decode`] for a packet nobody needs afterwards: the data of its block entities is
+    /// moved instead of copied.
+    pub fn decode_owned(mut chunk: ChunkData, dimension: Dimension) -> Result<Self, WorldError> {
+        let listed = std::mem::take(&mut chunk.block_entities);
+        Self::build(&chunk, listed.into_iter(), dimension)
+    }
+
+    fn build(
+        chunk: &ChunkData,
+        listed: impl Iterator<Item = BlockEntity>,
+        dimension: Dimension,
+    ) -> Result<Self, WorldError> {
         let (sections, biomes) = decode_sections(chunk, dimension.sections())?;
         let light_len = dimension.light_sections();
         let mut sky_light = vec![LightSection::Absent; light_len];
@@ -235,12 +250,12 @@ impl DecodedChunk {
             &chunk.light.block,
         )?;
         let mut block_entities = FxHashMap::default();
-        for entity in &chunk.block_entities {
+        for entity in listed {
             block_entities.insert(
                 (entity.x & 15, i32::from(entity.y), entity.z & 15),
                 BlockEntityEntry {
                     kind: entity.kind,
-                    data: entity.data.clone(),
+                    data: entity.data,
                 },
             );
         }
@@ -278,19 +293,27 @@ fn decode_sections(
     if let Some(decoded) = section_decode::read_sections(&chunk.data, count) {
         return Ok(decoded);
     }
-    let containers = chunk
-        .sections(count)
-        .map_err(|e| WorldError::Sections(e.to_string()))?;
-    let sections = containers
-        .iter()
-        .map(|section| section_from_container(&section.blocks))
-        .collect::<Option<Vec<_>>>()
-        .ok_or(WorldError::BadState)?;
-    let biomes = containers
-        .iter()
-        .map(|section| BiomeSection::from_container(&section.biomes))
-        .collect::<Option<Vec<_>>>()
-        .ok_or(WorldError::BadBiome)?;
+    // Only packets with something wrong in them come here. One that cannot be read to its end is
+    // reported as that, whatever its blocks are.
+    let unreadable = |error: mako_protocol::Error| WorldError::Sections(error.to_string());
+    let (mut sections, mut biomes) = (Vec::new(), Vec::new());
+    let (mut bad_state, mut bad_biome) = (false, false);
+    for section in &chunk.sections(count).map_err(unreadable)? {
+        match section_from_container(&section.blocks) {
+            Some(blocks) => sections.push(blocks),
+            None => bad_state = true,
+        }
+        match BiomeSection::from_container(&section.biomes) {
+            Some(ids) => biomes.push(ids),
+            None => bad_biome = true,
+        }
+    }
+    if bad_state {
+        return Err(WorldError::BadState);
+    }
+    if bad_biome {
+        return Err(WorldError::BadBiome);
+    }
     Ok((sections, biomes))
 }
 
@@ -1058,10 +1081,35 @@ mod tests {
         assert_eq!(other.column(3, -2), world.column(3, -2));
         // A whole layer of tracked blocks, and the block entity the packet lists.
         assert_eq!(other.column(3, -2).unwrap().block_entities.len(), 257);
+        assert_eq!(
+            DecodedChunk::decode_owned(packet, Dimension::OVERWORLD).as_ref(),
+            Ok(&decoded)
+        );
 
         let mut nether = World::new(Dimension::NETHER);
         assert!(!nether.insert_chunk(decoded));
         assert!(nether.is_empty());
+    }
+
+    #[test]
+    fn broken_section_data_is_named_before_bad_states_and_biomes() {
+        let sections = Dimension::OVERWORLD.sections();
+        let load = |blocks: i32, biome: i32, cut: usize| {
+            let mut chunk = flat_chunk(0, 0);
+            chunk.data.clear();
+            for _ in 0..sections {
+                chunk.data.extend([0, 0, 0]);
+                write_var_int(&mut chunk.data, blocks);
+                chunk.data.push(0);
+                write_var_int(&mut chunk.data, biome);
+            }
+            chunk.data.truncate(chunk.data.len() - cut);
+            World::new(Dimension::OVERWORLD).load_chunk(&chunk)
+        };
+        assert_eq!(load(1, 2, 0), Ok(()));
+        assert_eq!(load(-1, -1, 0), Err(WorldError::BadState));
+        assert_eq!(load(1, -1, 0), Err(WorldError::BadBiome));
+        assert!(matches!(load(-1, -1, 1), Err(WorldError::Sections(_))));
     }
 
     #[test]
