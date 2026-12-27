@@ -13,8 +13,8 @@ use super::play::BlockPos;
 use super::slot::Slot;
 use super::{read_count, write_count};
 use crate::codec::{
-    read_bool, read_f32, read_i32, read_i64, read_string, read_var_int, write_bool, write_f32,
-    write_i32, write_i64, write_string, write_var_int,
+    read_bool, read_byte_array, read_f32, read_i32, read_i64, read_string, read_var_int,
+    write_bool, write_byte_array, write_f32, write_i32, write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -31,6 +31,8 @@ pub const MAX_REQUIREMENT_GROUPS: usize = 256;
 pub const MAX_SERVER_LINKS: usize = 256;
 const MAX_ID_CHARS: usize = 512;
 pub const MAX_URL_CHARS: usize = 4096;
+const MAX_CLICK_PAYLOAD: usize = 1 << 20;
+const TAG_END: u8 = 0;
 
 /// Where a dialog comes from: a registry entry the server sent in
 /// configuration, or the dialog itself.
@@ -541,7 +543,8 @@ pub mod serverbound {
     }
 
     /// Custom Click Action: a dialog button with the `custom` action. The
-    /// same layout is sent in play (0x41) and in configuration (0x08).
+    /// same layout is sent in play (0x41) and in configuration (0x08). The payload has its
+    /// length in front; none is a single end tag (`click_*` in `scenarios/1.21.11-network`).
     #[derive(Debug, Clone, PartialEq)]
     pub struct CustomClickAction {
         pub id: String,
@@ -553,19 +556,20 @@ pub mod serverbound {
     impl CustomClickAction {
         pub fn write(&self, out: &mut Vec<u8>) -> Result<()> {
             write_string(out, &self.id, MAX_ID_CHARS)?;
-            write_bool(out, self.payload.is_some());
-            if let Some(tag) = &self.payload {
-                write_network_nbt(out, tag)?;
+            let mut payload = Vec::new();
+            match &self.payload {
+                Some(tag) => write_network_nbt(&mut payload, tag)?,
+                None => payload.push(TAG_END),
             }
-            Ok(())
+            write_byte_array(out, &payload, MAX_CLICK_PAYLOAD)
         }
 
         pub fn read(s: &mut &[u8]) -> Result<Self> {
             let id = read_id(s)?;
-            let payload = if read_bool(s)? {
-                Some(read_network_nbt(s)?)
-            } else {
-                None
+            let payload = read_byte_array(s, MAX_CLICK_PAYLOAD)?;
+            let payload = match payload.as_slice() {
+                [TAG_END] => None,
+                mut tag => Some(whole_body(&mut tag, |s| read_network_nbt(s))?),
             };
             Ok(Self { id, payload })
         }
@@ -706,13 +710,15 @@ mod tests {
             payload: Some(Nbt::Compound(vec![("k".into(), Nbt::Byte(1))])),
         };
         let wire = p.encode().unwrap();
-        assert_eq!(wire[..6], [0x41, 3, b'a', b':', b'b', 1]);
+        assert_eq!(wire[..7], [0x41, 3, b'a', b':', b'b', 7, 0x0a]);
         assert_eq!(CustomClickAction::decode(&wire).unwrap(), p);
         let none = CustomClickAction {
             id: "a:b".into(),
             payload: None,
         };
-        assert_eq!(none.encode().unwrap(), [0x41, 3, b'a', b':', b'b', 0]);
+        let wire = none.encode().unwrap();
+        assert_eq!(wire, [0x41, 3, b'a', b':', b'b', 1, 0]);
+        assert_eq!(CustomClickAction::decode(&wire).unwrap(), none);
     }
 
     #[test]
