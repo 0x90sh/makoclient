@@ -142,6 +142,8 @@ pub struct ModelSetV774 {
     flags: Vec<u8>,
     /// Still and flowing tiles of water and lava.
     fluid_tiles: [[u16; 2]; 2],
+    /// The tile of water's side behind glass and leaves.
+    water_overlay: u16,
 }
 
 impl Default for ModelSetV774 {
@@ -166,6 +168,7 @@ impl ModelSetV774 {
             fluids: Vec::new(),
             flags: Vec::new(),
             fluid_tiles: [[0; 2]; 2],
+            water_overlay: 0,
         }
     }
 
@@ -184,6 +187,7 @@ impl ModelSetV774 {
             fluids: vec![0; registry.state_count()],
             flags: vec![0; registry.state_count()],
             fluid_tiles: [[0; 2]; 2],
+            water_overlay: 0,
         };
         let mut builder = Builder {
             states: HashMap::new(),
@@ -206,6 +210,11 @@ impl ModelSetV774 {
             set.flags[state_id as usize] = light_flags(&entry.short_name, &info.properties)
                 | if classify_block(registry, state_id).is_solid_support() {
                     BLOCKS_MOTION
+                } else {
+                    0
+                }
+                | if stills_water(&entry.short_name) {
+                    STILLS_WATER
                 } else {
                     0
                 };
@@ -273,6 +282,7 @@ impl ModelSetV774 {
         {
             set.fluid_tiles[slot / 2][slot % 2] = builder.tile(&mut set, name).unwrap_or(0);
         }
+        set.water_overlay = builder.tile(&mut set, "water_overlay").unwrap_or(0);
         set
     }
 
@@ -292,6 +302,10 @@ impl ModelSetV774 {
     /// The still and the flowing tile of water or lava.
     pub fn fluid_tiles(&self, lava: bool) -> [u16; 2] {
         self.fluid_tiles[usize::from(lava)]
+    }
+
+    pub fn water_overlay(&self) -> u16 {
+        self.water_overlay
     }
 
     /// The water model drawn inside a waterlogged block or a water plant, if the state holds water.
@@ -321,6 +335,11 @@ impl ModelSetV774 {
     /// Whether water and lava stay as high beside the block as they are, instead of sloping down.
     pub fn blocks_motion(&self, state: BlockState) -> bool {
         self.flags(state) & BLOCKS_MOTION != 0
+    }
+
+    /// Whether the side of water behind the block shows the still overlay, from outside only.
+    pub fn stills_water(&self, state: BlockState) -> bool {
+        self.flags(state) & STILLS_WATER != 0
     }
 
     fn flags(&self, state: BlockState) -> u8 {
@@ -427,9 +446,14 @@ impl ModelSetV774 {
     }
 }
 
+fn stills_water(short_name: &str) -> bool {
+    short_name.ends_with("glass") || short_name.ends_with("_leaves")
+}
+
 const EMITS: u8 = 1;
 const EMISSIVE: u8 = 2;
 const BLOCKS_MOTION: u8 = 4;
+const STILLS_WATER: u8 = 8;
 
 /// Which blocks give off light (the Minecraft Wiki's light table) and which render emissive.
 fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {

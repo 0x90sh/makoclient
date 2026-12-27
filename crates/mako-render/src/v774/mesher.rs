@@ -1237,24 +1237,34 @@ fn emit_fluid(
             continue;
         }
         let along = if face < 4 { 0 } else { 2 };
-        let list = &mut lists[face];
-        for c in FACE_CORNERS[face] {
+        let quad = FACE_CORNERS[face].map(|c| {
             let h = if c[1] == 1 {
                 tops[c[0] as usize][c[2] as usize]
             } else {
                 0.0
             };
-            push(
-                list,
+            (
                 [c[0] * MODEL_UNITS, unit(h), c[2] * MODEL_UNITS],
                 [
                     c[along] as f32 * 8.0,
                     if c[1] == 1 { (1.0 - h) * 8.0 } else { 8.0 },
                 ],
-                flowing,
-                face as u32,
-                light,
-            );
+            )
+        });
+        let still = !fluid.lava && cells.models.stills_water(cells.padded[n]);
+        let tile = if still {
+            cells.models.water_overlay()
+        } else {
+            flowing
+        };
+        for (pos, uv) in quad {
+            push(&mut lists[face], pos, uv, tile, face as u32, light);
+        }
+        if !fluid.lava && !still {
+            let inside = &mut lists[FACE_CROSS as usize];
+            for (pos, uv) in quad.into_iter().rev() {
+                push(inside, pos, uv, tile, face as u32, light);
+            }
         }
     }
 }
