@@ -5,6 +5,7 @@
 #![allow(clippy::new_without_default, clippy::len_without_is_empty)]
 
 pub mod achievements;
+pub mod auto_quality;
 pub mod banner_tex;
 pub mod block_properties;
 pub mod book;
@@ -29,6 +30,7 @@ pub mod frame_graph;
 pub mod framestats;
 pub mod game_options;
 pub mod hand;
+pub mod hardware;
 pub mod heads;
 pub mod held_name;
 pub mod hitbox;
