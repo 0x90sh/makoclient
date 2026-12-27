@@ -5,6 +5,7 @@ pub mod dev_pose;
 pub mod dragon;
 pub mod end_crystal;
 pub mod entities;
+pub mod fishing;
 pub mod flames;
 mod ghast_nautilus;
 pub mod glide;

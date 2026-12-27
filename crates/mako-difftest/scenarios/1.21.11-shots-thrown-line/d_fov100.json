@@ -57,6 +57,30 @@
    "commands": [
     "kill @e[type=!minecraft:player]"
    ]
+  },
+  {
+   "tick": 60,
+   "harness_bobber": [
+    0.5,
+    3.91339,
+    5.76694
+   ]
+  },
+  {
+   "tick": 66,
+   "harness_bobber": [
+    0.5,
+    3.88981,
+    5.76728
+   ]
+  },
+  {
+   "tick": 72,
+   "harness_bobber": [
+    0.5,
+    3.86205,
+    5.76733
+   ]
   }
  ],
  "cleanup": [

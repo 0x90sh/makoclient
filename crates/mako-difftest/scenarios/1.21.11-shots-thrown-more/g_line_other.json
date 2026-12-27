@@ -80,6 +80,24 @@
    }
   },
   {
+   "tick": 23,
+   "harness_bobber": [
+    -1.74522,
+    4.84718,
+    3.56994
+   ],
+   "harness_angler": "Bot"
+  },
+  {
+   "tick": 73,
+   "harness_bobber": [
+    -0.69726,
+    3.92766,
+    6.44301
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 80,
    "server_fake_player": {
     "name": "Bot",
@@ -88,10 +106,28 @@
    }
   },
   {
+   "tick": 95,
+   "harness_bobber": [
+    -0.69702,
+    3.86246,
+    6.44312
+   ],
+   "harness_angler": "Bot"
+  },
+  {
    "tick": 100,
    "commands": [
     "tp Bot -2.5 4 1.5 60 20"
    ]
+  },
+  {
+   "tick": 115,
+   "harness_bobber": [
+    -0.69702,
+    3.92239,
+    6.44312
+   ],
+   "harness_angler": "Bot"
   },
   {
    "tick": 120,
