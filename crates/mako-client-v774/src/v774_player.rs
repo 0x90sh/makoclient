@@ -1064,9 +1064,6 @@ struct Mount<'a> {
     count: usize,
 }
 
-/// Half the width of the widest entity there can be: a slime of size 127.
-const WIDEST_HALF: f64 = 34.0;
-
 /// Whether the player list has this player in spectator mode.
 fn is_spectating(world: &World, entity: &mako_world_v774::Entity) -> bool {
     let info = world.players.get(entity.uuid);
@@ -3330,9 +3327,6 @@ impl LocalPlayer {
             }
             let place = self.place_of(entity);
             let away = (place[0] - eye[0]).abs().max((place[2] - eye[2]).abs()) - reach;
-            if away > WIDEST_HALF {
-                return None;
-            }
             let name = world.registries.entity_type_name(entity.kind)?;
             if away > 0.0 && away > PickTarget::half_width(name, entity, scale_attribute) {
                 return None;
