@@ -1878,6 +1878,22 @@ impl Renderer {
             .write_texture(&self.queue, slot, tex_size, rgba)
     }
 
+    /// Writes a picture anywhere on the sheet of the 1.21.11 entities.
+    pub fn write_entity_v774_region(&self, at: [u32; 2], image: &Image) -> bool {
+        self.entities_v774_renderer
+            .write_region(&self.queue, at, image)
+    }
+
+    /// Whether the crumbs of items take their texels from the 1.21.11 sheet, not from 1.8.9's.
+    pub fn set_modern_crumbs(&mut self, modern: bool) {
+        let sheet = if modern {
+            self.entities_v774_renderer.sheet_view()
+        } else {
+            self.entity_renderer.sheet_view()
+        };
+        self.particles.set_items(&self.device, &sheet);
+    }
+
     pub fn gui_entities_mut(&mut self) -> &mut EntityMesh {
         &mut self.gui_entities
     }

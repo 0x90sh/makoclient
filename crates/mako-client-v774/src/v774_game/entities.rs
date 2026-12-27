@@ -8,6 +8,7 @@ mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
 mod hanging;
+mod item_cells;
 mod leash;
 mod outline;
 mod passive;
@@ -55,6 +56,7 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
+pub use dropped::Bake;
 use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
 use hanging::{Hanging, Kind};
 
@@ -1853,14 +1855,19 @@ impl EntitiesV774Client {
         }
     }
 
-    /// Gives the dropped items near `center` a texture cell; `bake` loads an
-    /// item the first time it is seen.
+    /// The model of an item that `bake` had ordered.
+    pub fn item_arrived(&mut self, name: String, sprite: Option<HeldSprite>) {
+        self.dropped.arrived(name, sprite);
+    }
+
+    /// Gets the items near `center` ready to be drawn; `bake` loads or orders one the first time
+    /// it is seen.
     pub fn prepare_items(
         &mut self,
         world: &World,
         center: [f64; 3],
         range: f64,
-        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+        bake: &mut dyn FnMut(&str) -> Bake,
     ) {
         self.dropped.prepare(world, center, range, bake);
         // So may the inventory picture's: the hotbar (menu slots 36 to 44) and the off hand (45).
@@ -1888,13 +1895,14 @@ impl EntitiesV774Client {
         }
     }
 
-    /// Gives `name` a texture cell now and returns where its icon starts on the sheet.
+    /// Puts `name` on the sheet now and returns where its icon starts there.
     pub fn item_icon_origin(
         &mut self,
         name: &str,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) -> Option<(u32, u32)> {
-        self.dropped.ensure(name, bake);
+        self.dropped
+            .ensure(name, &mut |name| Bake::done(bake(name)));
         self.dropped.icon_origin(name)
     }
 
@@ -1946,7 +1954,7 @@ impl EntitiesV774Client {
         self.trims.drain_uploads()
     }
 
-    pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
         self.dropped.drain_uploads()
     }
 
@@ -3876,7 +3884,7 @@ mod tests {
     #[test]
     fn fixed_cell_blocks_do_not_overlap() {
         let blocks = [
-            (dropped::item_ring_start(), dropped::ITEM_RING_SLOTS as u16),
+            (dropped::item_ring_start(), item_cells::ITEM_CELLS as u16),
             (armour::armour_start(), armour::ARMOUR_CELLS),
             (projectile_start(), PROJECTILE_TEXTURES.len() as u16),
             (glint_slot(), 1),
@@ -4454,7 +4462,7 @@ mod tests {
         .expect("valid registry");
         world.entities.spawn(&spawn(7, 70, 1, 2.0, 64.0, 0.0));
         let mut sprite_for = |_: &str| {
-            Some(HeldSprite {
+            Bake::done(Some(HeldSprite {
                 textures: Default::default(),
                 model: HeldModel {
                     quads: vec![HeldQuad {
@@ -4483,7 +4491,7 @@ mod tests {
                     height: HELD_ATLAS,
                     rgba: vec![255; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
                 },
-            })
+            }))
         };
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
         fn scene<'a>(world: &'a World, camera: &'a Camera) -> EntityScene<'a> {

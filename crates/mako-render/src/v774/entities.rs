@@ -44,7 +44,8 @@ pub struct EntityVertex {
     pub hurt: [u8; 4],
 }
 
-fn cell_origin(slot: u16) -> [u32; 2] {
+/// The first texel of a cell of the sheet.
+pub fn cell_origin(slot: u16) -> [u32; 2] {
     let columns = SHEET_SIZE / CELL_SIZE;
     let slot = u32::from(slot) % u32::from(SHEET_SLOTS);
     [slot % columns * CELL_SIZE, slot / columns * CELL_SIZE]
@@ -1089,6 +1090,51 @@ impl EntitiesV774 {
             gui: Batch::EMPTY,
             glowing: Batch::EMPTY,
         }
+    }
+
+    /// Writes a picture anywhere on the sheet.
+    pub fn write_region(
+        &self,
+        queue: &GatedQueue,
+        at: [u32; 2],
+        image: &mako_assets::Image,
+    ) -> bool {
+        let size = [image.width, image.height];
+        let fits = |axis: usize, side: u32| size[axis] > 0 && at[axis] + size[axis] <= side;
+        if !fits(0, SHEET_SIZE)
+            || !fits(1, SHEET_HEIGHT)
+            || image.rgba.len() != size[0] as usize * size[1] as usize * 4
+        {
+            return false;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.sheet,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: at[0],
+                    y: at[1],
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &image.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size[0] * 4),
+                rows_per_image: Some(size[1]),
+            },
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+        true
+    }
+
+    pub(crate) fn sheet_view(&self) -> wgpu::TextureView {
+        self.sheet.create_view(&Default::default())
     }
 
     pub fn write_texture(

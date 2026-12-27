@@ -1,6 +1,6 @@
 //! Dropped items (`minecraft:item` entities): the item's flat sprite or small
 //! block, bobbing and spinning slowly. Each distinct item is baked once with
-//! the held-item baker and kept in one cell of a small ring of texture cells.
+//! the held-item baker; its textures share a few cells of the sheet with the others (`item_cells`).
 
 use std::sync::Arc;
 
@@ -10,11 +10,12 @@ use mako_physics_v774::ProjectileKind;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hand::{display_matrix, held_quads};
-use mako_render::v774::{EntityMeshV774, MobQuad, held_trident_quads};
+use mako_render::v774::{EntityMeshV774, MobQuad, cell_origin, held_trident_quads};
 use mako_world_v774::display;
 use mako_world_v774::{Entity, World};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::item_cells::{Item, Tiles};
 use super::projectiles::thrown_item;
 use super::{glint_slot, held_item_slot};
 use crate::v774_hand::{hand_model, push_item, split_colour};
@@ -22,13 +23,12 @@ use crate::v774_hand::{hand_model, push_item, split_colour};
 pub const ITEM_ENTITY: &str = "minecraft:item";
 /// The entity metadata index of an item entity's stack.
 pub const ITEM_DATA_INDEX: u8 = 8;
-/// Cells for dropped items and items held by other players and mobs.
-pub const ITEM_RING_SLOTS: usize = 14;
 /// Equipment slots of Set Equipment: the main hand and the off hand.
 pub const MAIN_HAND: u8 = 0;
 pub const OFF_HAND: u8 = 1;
 
-const MAX_BAKED: usize = 512;
+/// Models kept, more than there is room to show at once.
+const MAX_BAKED: usize = 1024;
 const FLAT_SCALE: f32 = 0.5;
 const BLOCK_SCALE: f32 = 0.25;
 const BOB_AMPLITUDE: f32 = 0.1;
@@ -36,7 +36,7 @@ const BOB_TICKS: f32 = 10.0;
 const SPIN_TICKS: f32 = 20.0;
 const COPY_SPREAD: f32 = 0.075;
 
-/// The first texture cell of the item ring: right after the held item.
+/// The first texture cell for items: right after the held item.
 pub fn item_ring_start() -> u16 {
     held_item_slot() + 1
 }
@@ -169,13 +169,45 @@ pub struct ItemLook {
     pub brightness: f32,
 }
 
+/// What becomes of an item's model.
+pub enum Bake {
+    Done(Option<Box<HeldSprite>>),
+    /// It comes with [`DroppedItems::arrived`].
+    Ordered,
+    /// Nobody can take the order now: ask again.
+    Later,
+}
+
+impl Bake {
+    pub fn done(sprite: Option<HeldSprite>) -> Self {
+        Self::Done(sprite.map(Box::new))
+    }
+}
+
+type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
+
+/// The model of an item whose textures are on the sheet.
+fn shown<'a>(items: &'a FxHashMap<String, Option<Item>>, name: &str) -> Option<&'a Item> {
+    let item = items.get(name)?.as_ref()?;
+    item.shown.then_some(item)
+}
+
+fn model<'a>(items: &'a FxHashMap<String, Option<Item>>, name: &str) -> Option<&'a HeldSprite> {
+    Some(&items.get(name)?.as_ref()?.sprite)
+}
+
 #[derive(Default)]
 pub struct DroppedItems {
-    baked: FxHashMap<String, Option<HeldSprite>>,
-    resident: FxHashMap<String, u16>,
-    ring: [Option<(String, u64)>; ITEM_RING_SLOTS],
+    /// Every item met, `None` when it has no model.
+    items: FxHashMap<String, Option<Item>>,
+    /// Those whose model is on its way.
+    ordered: FxHashSet<String>,
+    tiles: Tiles,
     frame: u64,
-    uploads: Vec<(u16, Image)>,
+    /// The last frame that found no room on the sheet, and the last with too many models.
+    full: Option<u64>,
+    crowded: Option<u64>,
+    uploads: Vec<([u32; 2], Image)>,
     quads: Vec<MobQuad>,
     /// Where the textures `quads` show lie in their atlas.
     textures: Arc<[HeldTexture]>,
@@ -186,13 +218,7 @@ pub struct DroppedItems {
 impl DroppedItems {
     /// Makes sure every item lying within `range` of `center` has a texture
     /// cell. `bake` loads an item the first time it is seen.
-    pub fn prepare(
-        &mut self,
-        world: &World,
-        center: [f64; 3],
-        range: f64,
-        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
-    ) {
+    pub fn prepare(&mut self, world: &World, center: [f64; 3], range: f64, bake: Baker<'_>) {
         self.frame += 1;
         for entity in world.entities.iter() {
             let distance: f64 = entity
@@ -318,8 +344,9 @@ impl DroppedItems {
             }
         };
         self.quads.clear();
-        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
-            push_quads(sprite, matrix, &mut self.quads);
+        if let Some(item) = shown(&self.items, &key) {
+            let slot = item_ring_start();
+            push_quads(item, matrix, &mut self.quads);
             mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
         }
         self.key = key;
@@ -339,8 +366,9 @@ impl DroppedItems {
     ) {
         let key = self.state_key(state);
         self.quads.clear();
-        if let (Some(&slot), Some(Some(sprite))) = (self.resident.get(&key), self.baked.get(&key)) {
-            push_quads(sprite, Mat4::IDENTITY, &mut self.quads);
+        if let Some(item) = shown(&self.items, &key) {
+            let slot = item_ring_start();
+            push_quads(item, Mat4::IDENTITY, &mut self.quads);
             for quad in &mut self.quads {
                 if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
                     continue;
@@ -371,60 +399,116 @@ impl DroppedItems {
     ) {
         // A glint drawn next must not cover the item before this one.
         self.quads.clear();
-        let Some(Some(sprite)) = self.baked.get(split_colour(name).0) else {
+        let Some(sprite) = model(&self.items, split_colour(name).0) else {
             return;
         };
         let matrix = pose * context_matrix(sprite, context);
         self.draw_sprite(name, matrix, brightness, mesh);
     }
 
-    /// Gives an item a texture cell. All colours of an item share one.
-    pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
+    /// Makes an item ready to be drawn in this frame. All colours of an item are one.
+    pub fn ensure(&mut self, name: &str, bake: Baker<'_>) {
         let (name, _) = split_colour(name);
-        if let Some(&slot) = self.resident.get(name) {
-            let index = usize::from(slot - item_ring_start());
-            if let Some((_, used)) = &mut self.ring[index] {
-                *used = self.frame;
+        match self.items.get_mut(name) {
+            Some(None) => {}
+            Some(Some(item)) => {
+                item.used = self.frame;
+                if !item.shown {
+                    self.show(name);
+                }
             }
-            return;
-        }
-        if !self.baked.contains_key(name) {
-            if self.baked.len() >= MAX_BAKED {
-                let resident = &self.resident;
-                self.baked.retain(|key, _| resident.contains_key(key));
+            None => {
+                if self.ordered.contains(name) || !self.has_room() {
+                    return;
+                }
+                match bake(name) {
+                    Bake::Done(sprite) => {
+                        self.arrived(name.to_string(), sprite.map(|sprite| *sprite))
+                    }
+                    Bake::Ordered => {
+                        self.ordered.insert(name.to_string());
+                    }
+                    Bake::Later => {}
+                }
             }
-            self.baked.insert(name.to_string(), bake(name));
         }
-        let Some(Some(sprite)) = self.baked.get(name) else {
-            return;
-        };
+    }
+
+    /// The model of an item is there.
+    pub fn arrived(&mut self, name: String, sprite: Option<HeldSprite>) {
+        self.ordered.remove(&name);
+        let mut item = sprite.map(Item::new);
+        if let Some(item) = &mut item {
+            item.used = self.frame;
+        }
+        self.items.insert(name.clone(), item);
+        self.show(&name);
+    }
+
+    /// Whether one more model may be kept. If need be the longest unused half of those out of view
+    /// goes; what is in view stays, so a server that shows too many kinds has no more of them baked.
+    fn has_room(&mut self) -> bool {
+        if self.items.len() + self.ordered.len() < MAX_BAKED {
+            return true;
+        }
+        if self.crowded == Some(self.frame) {
+            return false;
+        }
         let frame = self.frame;
-        let free =
-            |entry: &Option<(String, u64)>| entry.as_ref().is_none_or(|(_, used)| *used < frame);
-        let Some(index) = (0..ITEM_RING_SLOTS)
-            .filter(|&i| free(&self.ring[i]))
-            .min_by_key(|&i| self.ring[i].as_ref().map_or(0, |(_, used)| *used))
-        else {
-            return;
+        let used = |item: &Option<Item>| item.as_ref().map_or(0, |item| item.used);
+        let gone = |item: &Option<Item>| {
+            item.as_ref().is_none_or(|item| !item.shown) && used(item) + 1 < frame
         };
-        if let Some((old, _)) = self.ring[index].take() {
-            self.resident.remove(&old);
+        let mut ages: Vec<u64> = self.items.values().filter(|i| gone(i)).map(used).collect();
+        ages.sort_unstable();
+        if let Some(&until) = ages.get(ages.len() / 2) {
+            self.items
+                .retain(|_, item| !gone(item) || used(item) > until);
+            return true;
         }
-        let slot = item_ring_start() + index as u16;
-        self.ring[index] = Some((name.to_string(), frame));
-        self.resident.insert(name.to_string(), slot);
-        self.uploads.push((slot, sprite.atlas.clone()));
+        self.crowded = Some(frame);
+        false
     }
 
-    /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas
-    /// puts that texture one pixel in from the cell's corner).
+    /// Puts the textures of an item on the sheet, in place of what no longer is in view if they
+    /// find no room.
+    fn show(&mut self, name: &str) {
+        if self.full == Some(self.frame) {
+            return;
+        }
+        let start = item_ring_start();
+        loop {
+            let Some(Some(item)) = self.items.get_mut(name) else {
+                return;
+            };
+            if item.show(&mut self.tiles, start, &mut self.uploads) {
+                return;
+            }
+            let unused = self
+                .items
+                .values_mut()
+                .flatten()
+                .filter(|item| item.shown && item.used < self.frame)
+                .min_by_key(|item| item.used);
+            let Some(unused) = unused else {
+                self.full = Some(self.frame);
+                return;
+            };
+            unused.hide(&mut self.tiles);
+        }
+    }
+
+    /// The sheet pixel where the first 16 by 16 texture of an item starts, one pixel in from its
+    /// tile's corner.
     pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
-        let slot = *self.resident.get(name)?;
-        let (x, y) = mako_render::entities::slot_origin(slot);
-        Some((x + 1, y + 1))
+        let [x, y] = shown(&self.items, name)?.origin();
+        let [left, top] = cell_origin(item_ring_start());
+        // The first cell is not the leftmost of its row, so a later one can lie further left.
+        let along = |start: u32, shift: f32| (start as f32 + shift) as u32 + 1;
+        Some((along(left, x), along(top, y)))
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
         self.uploads.drain(..)
     }
 
@@ -441,13 +525,13 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some(item) = shown(&self.items, name) else {
             return;
         };
+        let (slot, sprite) = (item_ring_start(), &item.sprite);
         let matrix = held_matrix(sprite, arm, left);
         self.quads.clear();
-        push_quads(sprite, matrix, &mut self.quads);
+        push_quads(item, matrix, &mut self.quads);
         self.textures = Arc::clone(&sprite.textures);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
         if glint {
@@ -457,7 +541,7 @@ impl DroppedItems {
 
     /// The skull a baked item draws, if it is a skull: its kind and its sprite.
     pub fn skull(&self, name: &str) -> Option<(super::worn_head::HeadKind, &HeldSprite)> {
-        let sprite = self.baked.get(name)?.as_ref()?;
+        let sprite = model(&self.items, name)?;
         let kind = super::worn_head::HeadKind::of_special(&sprite.special.as_ref()?.kind)?;
         Some((kind, sprite))
     }
@@ -465,7 +549,7 @@ impl DroppedItems {
     /// Where a skull lying on the ground is, copy `copy` of a stack: the item's `ground` display
     /// under the bobbing and the turn.
     pub fn skull_ground(&self, name: &str, look: &ItemLook, copy: usize) -> Option<Mat4> {
-        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        let special = model(&self.items, name)?.special.as_ref()?;
         let n = copies(look.count);
         let shift = *copy_offsets(n).get(copy).filter(|_| copy < n)?;
         let phase = phase_of(look.uuid);
@@ -480,7 +564,7 @@ impl DroppedItems {
     /// Where a skull is in an item frame whose flat item matrix is `frame`: the `fixed` display
     /// in place of the flat default (a half turn about the vertical axis).
     pub fn skull_framed(&self, name: &str, frame: Mat4) -> Option<Mat4> {
-        let special = self.baked.get(name)?.as_ref()?.special.as_ref()?;
+        let special = model(&self.items, name)?.special.as_ref()?;
         Some(
             frame
                 * Mat4::from_translation(Vec3::splat(0.5))
@@ -491,14 +575,14 @@ impl DroppedItems {
 
     /// Where a skull is in a hand with arm matrix `arm`.
     pub fn skull_held(&self, name: &str, arm: Mat4, left: bool) -> Option<Mat4> {
-        let sprite = self.baked.get(name)?.as_ref()?;
+        let sprite = model(&self.items, name)?;
         sprite.special.as_ref()?;
         Some(held_matrix(sprite, arm, left))
     }
 
     /// Where a skull is in an item display under `pose` for the display `context`.
     pub fn skull_displayed(&self, name: &str, context: u8, pose: Mat4) -> Option<Mat4> {
-        let sprite = self.baked.get(name)?.as_ref()?;
+        let sprite = model(&self.items, name)?;
         let special = sprite.special.as_ref()?;
         let display = match context {
             1 | 2 => &sprite.model.third_person,
@@ -529,10 +613,10 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some(item) = shown(&self.items, name) else {
             return;
         };
+        let (slot, sprite) = (item_ring_start(), &item.sprite);
         let matrix = head
             * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
             * Mat4::from_rotation_y(std::f32::consts::PI)
@@ -560,11 +644,11 @@ impl DroppedItems {
     ) {
         self.quads.clear();
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some(item) = shown(&self.items, name) else {
             return;
         };
-        push_quads(sprite, matrix, &mut self.quads);
+        let (slot, sprite) = (item_ring_start(), &item.sprite);
+        push_quads(item, matrix, &mut self.quads);
         self.textures = Arc::clone(&sprite.textures);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
@@ -586,10 +670,10 @@ impl DroppedItems {
         } = *look;
         self.quads.clear();
         let (name, colour) = split_colour(name);
-        let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
-        else {
+        let Some(item) = shown(&self.items, name) else {
             return;
         };
+        let (slot, sprite) = (item_ring_start(), &item.sprite);
         let phase = phase_of(uuid);
         let n = copies(count);
         let shifts = copy_offsets(n);
@@ -609,9 +693,15 @@ impl DroppedItems {
 }
 
 /// An item's quads under `matrix`: its baked ones, or the trident's own model.
-fn push_quads(sprite: &HeldSprite, matrix: Mat4, out: &mut Vec<MobQuad>) {
+fn push_quads(item: &Item, matrix: Mat4, out: &mut Vec<MobQuad>) {
+    let sprite = &item.sprite;
     if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
+        let first = out.len();
         held_trident_quads(matrix, Mat3::IDENTITY, HELD_ATLAS as f32, out);
+        let [x, y] = item.origin().map(|c| c / HELD_ATLAS as f32);
+        for quad in &mut out[first..] {
+            quad.uvs = quad.uvs.map(|[u, v]| [u + x, v + y]);
+        }
     } else {
         held_quads(
             matrix,
@@ -732,7 +822,7 @@ mod tests {
             .part_index(if left { "left_arm" } else { "right_arm" })
             .unwrap();
         let mut items = DroppedItems::default();
-        items.ensure("minecraft:stick", &mut |_| Some(sprite(false)));
+        items.ensure("minecraft:stick", &mut |_| Bake::done(Some(sprite(false))));
         let mut mesh = EntityMeshV774::default();
         items.draw_held("minecraft:stick", mats[arm], left, 1.0, false, &mut mesh);
         assert!(!items.quads.is_empty());
@@ -748,7 +838,7 @@ mod tests {
             .map(|n| format!("minecraft:potion|tint:{n:06x}"))
             .collect();
         for look in &looks {
-            items.ensure(look, &mut |_| Some(sprite(false)));
+            items.ensure(look, &mut |_| Bake::done(Some(sprite(false))));
         }
         for look in &looks {
             items.draw_sprite(look, Mat4::IDENTITY, 1.0, &mut mesh);
@@ -863,31 +953,101 @@ mod tests {
         assert!((corner(before) - corner(after)).length() > 0.05, "it spins");
     }
 
+    /// A wall of item frames over a storage room: every kind is there, each with its own texture.
     #[test]
-    fn the_ring_keeps_items_resident_and_never_evicts_one_used_this_frame() {
+    fn hundreds_of_kinds_are_shown_at_once_each_with_its_own_texels() {
         let mut items = DroppedItems::default();
-        let mut bake = |_: &str| Some(sprite(false));
+        let mut bake = |_: &str| Bake::done(Some(sprite(false)));
         items.frame = 1;
-        for n in 0..ITEM_RING_SLOTS {
-            items.ensure(&format!("minecraft:item_{n}"), &mut bake);
+        let names: Vec<_> = (0..500).map(|n| format!("minecraft:item_{n}")).collect();
+        for name in &names {
+            items.ensure(name, &mut bake);
         }
-        assert_eq!(items.resident.len(), ITEM_RING_SLOTS);
-        items.ensure("minecraft:extra", &mut bake);
-        assert!(
-            !items.resident.contains_key("minecraft:extra"),
-            "every cell was used this frame"
-        );
-        assert_eq!(items.drain_uploads().count(), ITEM_RING_SLOTS);
+        let places: std::collections::HashSet<_> = names
+            .iter()
+            .filter_map(|name| items.icon_origin(name))
+            .collect();
+        assert_eq!(places.len(), names.len());
+        assert_eq!(items.drain_uploads().count(), names.len());
         items.frame = 2;
-        items.ensure("minecraft:item_3", &mut bake);
-        items.ensure("minecraft:extra", &mut bake);
-        assert!(items.resident.contains_key("minecraft:extra"));
-        assert!(items.resident.contains_key("minecraft:item_3"));
-        assert_eq!(items.resident.len(), ITEM_RING_SLOTS);
-        assert_eq!(items.drain_uploads().count(), 1);
-        let slots: std::collections::HashSet<u16> = items.resident.values().copied().collect();
-        assert_eq!(slots.len(), ITEM_RING_SLOTS, "one cell per item");
-        assert!(slots.iter().all(|s| *s >= item_ring_start()));
+        for name in &names {
+            items.ensure(name, &mut bake);
+        }
+        assert_eq!(
+            items.drain_uploads().count(),
+            0,
+            "nothing moves in the next frame"
+        );
+    }
+
+    /// A server that shows ever new things neither fills the memory nor makes anything flicker.
+    #[test]
+    fn what_is_in_view_stays_and_the_longest_unused_makes_room() {
+        let mut items = DroppedItems::default();
+        let mut bake = |_: &str| Bake::done(Some(sprite(false)));
+        items.frame = 1;
+        let kept: Vec<_> = (0..600).map(|n| format!("minecraft:kept_{n}")).collect();
+        for name in &kept {
+            items.ensure(name, &mut bake);
+        }
+        let places: Vec<_> = kept.iter().map(|name| items.icon_origin(name)).collect();
+        for frame in 2..60 {
+            items.frame = frame;
+            for name in &kept {
+                items.ensure(name, &mut bake);
+            }
+            for n in 0..200 {
+                items.ensure(&format!("minecraft:new_{frame}_{n}"), &mut bake);
+            }
+            assert!(items.items.len() <= MAX_BAKED);
+        }
+        let after: Vec<_> = kept.iter().map(|name| items.icon_origin(name)).collect();
+        assert!(places == after && places.iter().all(Option::is_some));
+        let newest = (0..200).filter(|n| {
+            items
+                .icon_origin(&format!("minecraft:new_59_{n}"))
+                .is_some()
+        });
+        assert_eq!(
+            newest.count(),
+            686 - 600,
+            "the rest of the room goes to the newest"
+        );
+    }
+
+    #[test]
+    fn more_kinds_in_view_than_are_kept_are_not_baked_again_and_again() {
+        let mut items = DroppedItems::default();
+        let mut baked = 0;
+        for frame in 1..20 {
+            items.frame = frame;
+            for n in 0..3000 {
+                items.ensure(&format!("minecraft:item_{n}"), &mut |_| {
+                    baked += 1;
+                    Bake::done(Some(sprite(false)))
+                });
+            }
+        }
+        assert_eq!(baked, MAX_BAKED);
+        assert_eq!(items.items.len(), MAX_BAKED);
+    }
+
+    #[test]
+    fn an_ordered_model_is_asked_for_once_and_shown_when_it_comes() {
+        let mut items = DroppedItems::default();
+        let mut orders = 0;
+        for _ in 0..3 {
+            items.ensure("minecraft:apple", &mut |_| {
+                orders += 1;
+                Bake::Ordered
+            });
+        }
+        assert_eq!(orders, 1);
+        assert_eq!(items.icon_origin("minecraft:apple"), None);
+        items.arrived("minecraft:apple".into(), Some(sprite(false)));
+        assert!(items.icon_origin("minecraft:apple").is_some());
+        items.arrived("minecraft:nothing".into(), None);
+        items.ensure("minecraft:nothing", &mut |_| panic!("it has no model"));
     }
 
     #[test]
@@ -905,7 +1065,7 @@ mod tests {
         items.draw("minecraft:stone", &look(1), &mut mesh);
         assert!(mesh.is_empty(), "not baked yet");
         items.frame = 1;
-        items.ensure("minecraft:stone", &mut |_| Some(sprite(true)));
+        items.ensure("minecraft:stone", &mut |_| Bake::done(Some(sprite(true))));
         items.draw("minecraft:stone", &look(1), &mut mesh);
         assert_eq!(mesh.quad_count(), 1);
         items.draw("minecraft:stone", &look(40), &mut mesh);
@@ -917,7 +1077,7 @@ mod tests {
         let mut items = DroppedItems::default();
         let mut mesh = EntityMeshV774::default();
         items.frame = 1;
-        items.ensure("minecraft:stone", &mut |_| Some(sprite(true)));
+        items.ensure("minecraft:stone", &mut |_| Bake::done(Some(sprite(true))));
         items.draw_display_item("minecraft:stone", 7, Mat4::IDENTITY, 1.0, &mut mesh);
         items.draw_display_item("minecraft:apple", 7, Mat4::IDENTITY, 1.0, &mut mesh);
         let before = mesh.quad_count();
