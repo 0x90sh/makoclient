@@ -241,9 +241,7 @@ impl ShotObjects {
 
     fn get(&self, id: i32) -> Option<(Object, f32)> {
         let tracked = self.tracked.get(&id)?;
-        // The first tick already moves an object and leaves its age at 0.
-        let age = tracked.ticks.saturating_sub(1) as f32 + self.partial();
-        Some((tracked.object, age))
+        Some((tracked.object, tracked.ticks as f32 + self.partial()))
     }
 
     /// Puts the quads' texture places into `place` and returns the cell.
@@ -327,8 +325,7 @@ impl EntitiesV774Client {
         match object {
             Object::Fangs { bite } => {
                 if let Some(ticks) = bite.filter(|ticks| *ticks > 0) {
-                    let time = (ticks - 1) as f32 + partial;
-                    models::fangs_quads(position, yaw, time, &mut own.quads);
+                    models::fangs_quads(position, yaw, ticks as f32 + partial, &mut own.quads);
                     models::face_all(&mut own.quads, eye);
                     own.push(FANGS, brightness, 1.0, mesh);
                 }

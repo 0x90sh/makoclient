@@ -119,7 +119,7 @@ pub struct ShotPose {
     pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
-    /// Ticks since its first one, which moved it too.
+    /// Ticks it has lived.
     pub age: f32,
 }
 
@@ -337,7 +337,7 @@ impl Shot {
             position: [0, 1, 2].map(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * far),
             yaw,
             pitch,
-            age: self.age.saturating_sub(1) as f32 + t,
+            age: self.age as f32 + t,
         }
     }
 }

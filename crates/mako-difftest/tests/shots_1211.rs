@@ -188,6 +188,34 @@ fn receive(
     Ok(())
 }
 
+/// The frames of a tick are drawn before it runs, after its packets: a frame without packets must show
+/// each object where ours is at that age. Returns what does not fit.
+fn misdrawn(tick: &Value, shots: &HashMap<i64, Shot>) -> Result<Vec<String>> {
+    let mut wrong = Vec::new();
+    if !tick["packets"].as_array().is_none_or(Vec::is_empty) {
+        return Ok(wrong);
+    }
+    for drawn in tick["draws"].as_array().into_iter().flatten() {
+        let Some(shot) = drawn["id"].as_i64().and_then(|id| shots.get(&id)) else {
+            continue;
+        };
+        let age = drawn["age"].as_f64().ok_or("age")?;
+        // Ages are written with two decimals, so 14.997 is 15.
+        let part = age - f64::from(shot.sample(0.0).age);
+        let pose = shot.sample(part as f32);
+        let off = (0..3)
+            .map(|i| (pose.position[i] - drawn["position"][i].as_f64().unwrap_or(f64::NAN)).abs())
+            .fold(0.0, f64::max);
+        if !(0.0..=1.0).contains(&part) || off.is_nan() || off > 0.02 {
+            wrong.push(format!(
+                "{} {}: drawn at age {age}, ours {}, {off} blocks off",
+                tick["tick"], drawn["type"], pose.age
+            ));
+        }
+    }
+    Ok(wrong)
+}
+
 /// Replays a scene and returns how many ticks of each kind were compared.
 fn replay(dir: &str, name: &str) -> Result<HashMap<String, usize>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -202,6 +230,7 @@ fn replay(dir: &str, name: &str) -> Result<HashMap<String, usize>> {
     let mut compared = HashMap::new();
     let mut wrong = Vec::new();
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        wrong.append(&mut misdrawn(tick, &shots)?);
         for packet in tick["packets"].as_array().into_iter().flatten() {
             receive(&mut store, packet, &powers)?;
         }

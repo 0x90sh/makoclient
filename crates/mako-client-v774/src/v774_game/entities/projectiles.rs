@@ -331,10 +331,10 @@ impl Projectiles {
         ))
     }
 
-    /// Ticks since a tracked projectile's first one.
+    /// Ticks a tracked projectile has lived.
     pub fn age(&self, id: i32) -> f32 {
         let ticks = self.flights.get(&id).map_or(0, |flight| flight.ticks);
-        ticks.saturating_sub(1) as f32 + self.partial()
+        ticks as f32 + self.partial()
     }
 
     /// Draws an arrow or trident at `position` (relative to the render
