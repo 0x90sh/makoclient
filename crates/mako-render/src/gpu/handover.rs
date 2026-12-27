@@ -55,6 +55,7 @@ impl Renderer {
             surface: _,
             starfield: _,
             end_flash: _,
+            glow_outline: _,
             device: _,
             queue: _,
             config: _,
