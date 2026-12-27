@@ -1203,7 +1203,7 @@ pub fn log_in(
 
     let handshake = Handshake {
         protocol_version: PROTOCOL,
-        server_address: host.to_owned(),
+        server_address: options.announced.as_deref().unwrap_or(host).to_owned(),
         server_port: port,
         next_state: NextState::Login,
     };
@@ -1212,16 +1212,6 @@ pub fn log_in(
     } else {
         status::send(&mut writer, &codec, &handshake)?;
     }
-    status::send(
-        &mut writer,
-        &codec,
-        &Handshake {
-            protocol_version: PROTOCOL,
-            server_address: options.announced.as_deref().unwrap_or(host).to_owned(),
-            server_port: port,
-            next_state: NextState::Login,
-        },
-    )?;
     status::send(
         &mut writer,
         &codec,

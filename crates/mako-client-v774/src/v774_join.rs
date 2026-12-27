@@ -172,16 +172,13 @@ pub fn failed_configuration(target: &Target) -> String {
 
 /// Logs in. The configuration runs with the session's first event.
 pub fn log_in(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
-    let endpoint =
-        mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
-    let session = match &target.session {
     let address = address::find(&target.host, target.explicit_port.then_some(target.port));
     let endpoint = address.endpoint;
     let options = &ConnectOptions {
         announced: Some(address.announced),
         ..options.clone()
     };
-    let configured = match &target.session {
+    let session = match &target.session {
         Some(session) => {
             let auth = Auth::new(Endpoints::default())?;
             let join = |server_hash: &str| {

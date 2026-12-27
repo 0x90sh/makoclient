@@ -2511,16 +2511,11 @@ impl LocalPlayer {
     pub fn apply_event(&mut self, event: &PlayEvent, out: &mut Vec<Outgoing>) -> bool {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
-            PlayEvent::Ping(id) => {
-                if matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)) {
-                    self.chunk_ack = ChunkAck::Idle;
-                }
-                out.push(Outgoing::Pong(Pong { id: *id }));
-            }
             // The acknowledgement is the last packet; the player is gone until the next join.
             PlayEvent::StartConfiguration => {
                 out.push(Outgoing::AcknowledgeConfiguration);
                 self.positioned = false;
+                self.in_world = false;
                 self.riding = None;
                 return false;
             }
