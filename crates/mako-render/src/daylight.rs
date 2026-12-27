@@ -760,12 +760,10 @@ mod tests {
             };
             for at in (0..lines.len()).filter(|&at| field(at, "color_end")) {
                 readers += 1;
+                assert!(text.contains("edge.y"), "{path}: draws one fog only");
                 for (after, name) in ["eye_start", "hit", "edge"].into_iter().enumerate() {
                     assert!(field(at + 1 + after, name), "{path}: no {name}");
                 }
-            }
-            if text.contains("eye_start.w < 0.0") {
-                assert!(text.contains("edge.z < 0.5"), "{path}: one fog only");
             }
         }
         assert!(readers >= 8, "{readers} shaders read the fog");
