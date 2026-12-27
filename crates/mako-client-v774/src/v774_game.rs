@@ -165,6 +165,7 @@ pub(crate) mod entities;
 mod handover;
 mod lids;
 pub(crate) mod maps;
+mod sheet;
 mod signs;
 mod skulls;
 use dirty::DirtyQueue;

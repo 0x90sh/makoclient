@@ -1,4 +1,4 @@
-//! v774 entity pass: mob and player models drawn from a 2048x3072 sheet of
+//! v774 entity pass: mob and player models drawn from a 2048x3584 sheet of
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
@@ -27,7 +27,7 @@ use crate::daylight::Lighting;
 pub const SHEET_SIZE: u32 = 2048;
 /// Sheet height in texels: 24 rows of cells, grown from 16 when the zombie villager layers,
 /// the extra default skins and the passive mob region no longer fitted.
-pub const SHEET_HEIGHT: u32 = 3072;
+pub const SHEET_HEIGHT: u32 = 3584;
 pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
@@ -1315,6 +1315,12 @@ mod tests {
     use super::*;
 
     /// The clock, the speed option and the translation of the real client's glint matrix.
+    #[test]
+    fn the_shader_knows_the_size_of_the_sheet() {
+        let tile = format!("vec2<f32>(64.0 / {SHEET_SIZE}.0, 64.0 / {SHEET_HEIGHT}.0)");
+        assert!(include_str!("entities.wgsl").contains(&tile), "{tile}");
+    }
+
     #[test]
     fn the_nether_lights_tops_and_undersides_alike() {
         for (normal, overworld, nether) in [
