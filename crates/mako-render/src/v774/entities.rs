@@ -13,7 +13,7 @@ use wgpu::util::DeviceExt;
 use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
 use crate::frame_arena::{ArenaSlice, FrameArena};
-use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE};
+use crate::frame_uniforms::{FrameUniforms, Slot, VIEW_UNIFORM_SIZE, slot_binding};
 use crate::player_model::entity_shade;
 use crate::queue_gate::GatedQueue;
 
@@ -847,14 +847,79 @@ struct Pipelines {
     mask: wgpu::RenderPipeline,
 }
 
+/// What the sheet is bound with.
+struct Sheet {
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    uniforms: wgpu::Buffer,
+    fog: wgpu::Buffer,
+    hand_fog: wgpu::Buffer,
+}
+
+struct SheetTextures {
+    texture: wgpu::Texture,
+    world: wgpu::BindGroup,
+    hand: wgpu::BindGroup,
+    gui: wgpu::BindGroup,
+}
+
+impl Sheet {
+    fn create(&self, device: &wgpu::Device, [width, height]: [u32; 2]) -> SheetTextures {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("v774 entity sheet"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let bind = |slot: Slot, fog: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("v774 entities"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: slot_binding(&self.uniforms, slot, VIEW_UNIFORM_SIZE),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: fog.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        SheetTextures {
+            world: bind(Slot::EntitiesV774, &self.fog),
+            hand: bind(Slot::HandV774, &self.hand_fog),
+            gui: bind(Slot::GuiV774, &self.hand_fog),
+            texture,
+        }
+    }
+}
+
 pub struct EntitiesV774 {
     pipelines: Deferred<Pipelines>,
     mask: Batch,
-    sheet: wgpu::Texture,
+    sheet: Sheet,
+    /// A single texel until a 1.21.11 game starts: 1.8.9 has a sheet of its own.
+    textures: SheetTextures,
     layout: wgpu::BindGroupLayout,
-    bind_group: wgpu::BindGroup,
-    hand_bind_group: wgpu::BindGroup,
-    gui_bind_group: wgpu::BindGroup,
     fog: wgpu::Buffer,
     world: Batch,
     see_through: Batch,
@@ -876,21 +941,6 @@ impl EntitiesV774 {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
-        let sheet = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("v774 entity sheet"),
-            size: wgpu::Extent3d {
-                width: SHEET_SIZE,
-                height: SHEET_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = sheet.create_view(&Default::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("v774 entity sheet"),
             mag_filter: wgpu::FilterMode::Nearest,
@@ -948,33 +998,14 @@ impl EntitiesV774 {
             contents: bytemuck::bytes_of(&FogUniform::disabled()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let bind = |slot: Slot, fog: &wgpu::Buffer| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("v774 entities"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniforms.binding(slot, VIEW_UNIFORM_SIZE),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: fog.as_entire_binding(),
-                    },
-                ],
-            })
+        let sheet = Sheet {
+            layout: layout.clone(),
+            sampler,
+            uniforms: uniforms.buffer().clone(),
+            fog: fog.clone(),
+            hand_fog,
         };
-        let bind_group = bind(Slot::EntitiesV774, &fog);
-        let hand_bind_group = bind(Slot::HandV774, &hand_fog);
-        let gui_bind_group = bind(Slot::GuiV774, &hand_fog);
+        let textures = sheet.create(device, [1; 2]);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("v774 entities"),
             bind_group_layouts: &[Some(&layout)],
@@ -1064,10 +1095,8 @@ impl EntitiesV774 {
             charge: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
             sheet,
+            textures,
             layout,
-            bind_group,
-            hand_bind_group,
-            gui_bind_group,
             fog,
             world: Batch::EMPTY,
             see_through: Batch::EMPTY,
@@ -1080,6 +1109,22 @@ impl EntitiesV774 {
         }
     }
 
+    /// Creates the sheet for a 1.21.11 game, empty, or drops it.
+    pub fn use_sheet(&mut self, device: &wgpu::Device, used: bool) {
+        if used != self.has_sheet() {
+            let size = if used {
+                [SHEET_SIZE, SHEET_HEIGHT]
+            } else {
+                [1; 2]
+            };
+            self.textures = self.sheet.create(device, size);
+        }
+    }
+
+    pub fn has_sheet(&self) -> bool {
+        self.textures.texture.width() == SHEET_SIZE
+    }
+
     /// Writes a picture anywhere on the sheet.
     pub fn write_region(
         &self,
@@ -1089,7 +1134,8 @@ impl EntitiesV774 {
     ) -> bool {
         let size = [image.width, image.height];
         let fits = |axis: usize, side: u32| size[axis] > 0 && at[axis] + size[axis] <= side;
-        if !fits(0, SHEET_SIZE)
+        if !self.has_sheet()
+            || !fits(0, SHEET_SIZE)
             || !fits(1, SHEET_HEIGHT)
             || image.rgba.len() != size[0] as usize * size[1] as usize * 4
         {
@@ -1097,7 +1143,7 @@ impl EntitiesV774 {
         }
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.sheet,
+                texture: &self.textures.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: at[0],
@@ -1122,7 +1168,7 @@ impl EntitiesV774 {
     }
 
     pub(crate) fn sheet_view(&self) -> wgpu::TextureView {
-        self.sheet.create_view(&Default::default())
+        self.textures.texture.create_view(&Default::default())
     }
 
     pub fn write_texture(
@@ -1136,7 +1182,8 @@ impl EntitiesV774 {
         let columns = (SHEET_SIZE / CELL_SIZE) as u16;
         let rows = (SHEET_HEIGHT / CELL_SIZE) as u16;
         let wide = tex_size[0] > CELL_SIZE || tex_size[1] > CELL_SIZE;
-        if slot >= SHEET_SLOTS
+        if !self.has_sheet()
+            || slot >= SHEET_SLOTS
             || tex_size[0] > 2 * CELL_SIZE
             || tex_size[1] > 2 * CELL_SIZE
             || (wide && (slot % columns + 1 >= columns || slot / columns + 1 >= rows))
@@ -1149,7 +1196,7 @@ impl EntitiesV774 {
         let [ox, oy] = cell_origin(slot);
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.sheet,
+                texture: &self.textures.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d { x: ox, y: oy, z: 0 },
                 aspect: wgpu::TextureAspect::All,
@@ -1263,7 +1310,7 @@ impl EntitiesV774 {
             return;
         }
         pass.set_pipeline(&self.pipelines.hand);
-        pass.set_bind_group(0, &self.gui_bind_group, &[]);
+        pass.set_bind_group(0, &self.textures.gui, &[]);
         self.gui.draw(pass);
     }
 
@@ -1282,7 +1329,7 @@ impl EntitiesV774 {
         {
             return;
         }
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &self.textures.world, &[]);
         if self.world.index_count > 0 {
             pass.set_pipeline(&self.pipelines.opaque);
             self.world.draw(pass);
@@ -1320,7 +1367,7 @@ impl EntitiesV774 {
         if self.mask.index_count == 0 {
             return;
         }
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &self.textures.world, &[]);
         pass.set_pipeline(&self.pipelines.mask);
         self.mask.draw(pass);
     }
@@ -1330,7 +1377,7 @@ impl EntitiesV774 {
             return;
         }
         pass.set_pipeline(&self.pipelines.hand);
-        pass.set_bind_group(0, &self.hand_bind_group, &[]);
+        pass.set_bind_group(0, &self.textures.hand, &[]);
         self.hand.draw(pass);
         if self.hand_glint.index_count > 0 {
             pass.set_pipeline(&self.pipelines.glint);
@@ -1537,12 +1584,13 @@ mod tests {
         let gate = std::sync::Arc::new(crate::queue_gate::Gate::default());
         let queue = GatedQueue::new(queue, gate);
         let uniforms = FrameUniforms::new(&device);
-        let pass = EntitiesV774::new(
+        let mut pass = EntitiesV774::new(
             &device,
             &uniforms,
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureFormat::Depth32Float,
         );
+        pass.use_sheet(&device, true);
         let rgba = vec![255u8; 64 * 64 * 4];
         assert!(pass.write_texture(&queue, 0, [64, 64], &rgba));
         assert!(pass.write_texture(&queue, SHEET_SLOTS - 1, [64, 64], &rgba));

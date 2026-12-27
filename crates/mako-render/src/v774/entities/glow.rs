@@ -461,7 +461,7 @@ impl EntitiesV774 {
     }
 
     fn draw_glowing(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &self.textures.world, &[]);
         pass.set_pipeline(pipeline);
         self.glowing.draw(pass);
     }

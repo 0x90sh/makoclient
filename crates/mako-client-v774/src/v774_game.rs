@@ -2654,7 +2654,7 @@ impl Game {
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
-        renderer.set_modern_crumbs(true);
+        renderer.use_modern_sheet(true);
         renderer.set_cloud_settings(cloud_settings(&self.options));
         renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
         if self.frame_stats.is_some() {

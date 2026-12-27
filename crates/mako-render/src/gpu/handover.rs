@@ -163,7 +163,7 @@ impl Renderer {
         self.set_camera_overlay_texture(None);
         self.set_rain_columns(&[], 0);
         self.set_bolts(&[]);
-        self.set_modern_crumbs(false);
+        self.use_modern_sheet(false);
         self.set_weather(WeatherView::default());
         self.set_sky_state(SkyState::default());
     }
@@ -272,6 +272,22 @@ mod tests {
                 format!("{} {}", r.crack_list.len(), r.face_crack_list.len()),
             ),
         ]
+    }
+
+    /// 1.8.9 never draws from it, and it takes 28 MB.
+    #[test]
+    fn the_sheet_of_the_modern_entities_is_there_only_during_its_game() {
+        let mut r = renderer();
+        let write = |r: &Renderer| r.write_entity_v774_texture(3, [16; 2], &[255; 16 * 16 * 4]);
+        assert!(!write(&r) && !r.entities_v774_renderer.has_sheet());
+        for _ in 0..2 {
+            r.use_modern_sheet(true);
+            assert!(write(&r));
+            r.use_modern_sheet(true);
+            assert!(write(&r));
+            r.leave_game();
+            assert!(!write(&r) && !r.entities_v774_renderer.has_sheet());
+        }
     }
 
     /// Everything the 1.21.11 game sets while it runs, and what the mods of 1.8.9 set, each to
