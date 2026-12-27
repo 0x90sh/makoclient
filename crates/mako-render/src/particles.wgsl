@@ -6,6 +6,7 @@ struct Frame {
     fog_color_end: vec4<f32>,
     fog_eye_start: vec4<f32>,
     fog_hit: vec4<f32>,
+    fog_edge: vec4<f32>,
     extra: vec4<f32>,
     origin: vec4<f32>,
 };
@@ -84,6 +85,29 @@ fn vs_main(
     return out;
 }
 
+fn fog_factor(distance: f32) -> f32 {
+    if frame.fog_eye_start.w < 0.0 {
+        return 1.0 - exp(-frame.fog_color_end.w * distance);
+    }
+    return clamp(
+        (distance - frame.fog_eye_start.w) / (frame.fog_color_end.w - frame.fog_eye_start.w),
+        0.0,
+        1.0,
+    );
+}
+
+// 1.21.11 has two fogs, the air's (or water's) by distance and the one that hides the edge of the
+// loaded world, and draws the thicker. `fog_edge` holds the second one; 1.8.9 leaves it at zero.
+fn fog_at(rel: vec3<f32>) -> f32 {
+    if frame.fog_edge.z < 0.5 {
+        return fog_factor(length(rel));
+    }
+    let air = (length(rel) - frame.fog_eye_start.w) / (frame.fog_color_end.w - frame.fog_eye_start.w);
+    let across = max(length(rel.xz), abs(rel.y));
+    let far = (across - frame.fog_edge.x) / (frame.fog_edge.y - frame.fog_edge.x);
+    return clamp(max(air, far), 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, in.uv);
@@ -91,15 +115,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if c.a <= 0.004 {
         discard;
     }
-    var f: f32;
-    if frame.fog_eye_start.w < 0.0 {
-        f = 1.0 - exp(-frame.fog_color_end.w * length(in.rel));
-    } else {
-        f = clamp(
-            (length(in.rel) - frame.fog_eye_start.w) / (frame.fog_color_end.w - frame.fog_eye_start.w),
-            0.0,
-            1.0,
-        );
-    }
-    return vec4<f32>(mix(c.rgb, frame.fog_color_end.rgb, f), c.a);
+    return vec4<f32>(mix(c.rgb, frame.fog_color_end.rgb, fog_at(in.rel)), c.a);
 }

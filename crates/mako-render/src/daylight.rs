@@ -4,6 +4,8 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use mako_world::Medium;
 
+use crate::v774::fog::{FogMedium, Sight, edge_range, fog_at, sky_at, toward_sky};
+
 pub const DAY_TICKS: f64 = 24000.0;
 pub const TICKS_PER_SECOND: f64 = 20.0;
 pub const NOON: i64 = 6000;
@@ -56,8 +58,8 @@ pub struct SkyState {
     pub void_plane: bool,
     pub flat: bool,
     pub fog_start: f32,
-    /// The 1.21 water fog: the biome's water fog colour and a denser fog than 1.8.9's.
-    pub modern_water_fog: bool,
+    /// 1.21.11's fog; `medium`, `respiration`, `water_breathing` and `blindness` are 1.8.9's.
+    pub sight: Option<Sight>,
     /// 1.21.11's stars and sun rather than 1.8.9's: the brightness track of its timeline, and no
     /// eye height under the sky.
     pub modern_sky: bool,
@@ -86,7 +88,7 @@ impl Default for SkyState {
             void_plane: true,
             flat: false,
             fog_start: FOG_START_FRACTION,
-            modern_water_fog: false,
+            sight: None,
             modern_sky: false,
             biome_sky: None,
             biome_fog: None,
@@ -99,9 +101,6 @@ const RESPIRATION_DENSITY_STEP: f32 = 0.03;
 const WATER_BREATHING_DENSITY: f32 = 0.01;
 const LAVA_FOG_DENSITY: f32 = 2.0;
 const WATER_FOG_BASE: [f32; 3] = [0.02, 0.02, 0.2];
-/// 1.21 water fog, tuned against real frames (far colour about RGB 22, 35, 130).
-const MODERN_WATER_FOG: [f32; 3] = [0.08, 0.13, 0.5];
-const MODERN_WATER_FOG_DENSITY: f32 = 0.17;
 const WATER_FOG_RESPIRATION: f32 = 0.2;
 const LAVA_FOG: [f32; 3] = [0.6, 0.1, 0.0];
 const BLINDNESS_FOG_END: f32 = 5.0;
@@ -230,7 +229,15 @@ pub fn blindness_fog_scale(ticks: i32) -> f32 {
 pub enum FogShape {
     Distance,
     Exponential(f32),
-    Linear { start: f32, end: f32 },
+    Linear {
+        start: f32,
+        end: f32,
+    },
+    /// 1.21.11: the fog of what the eye is in, besides the one at the edge of the loaded world.
+    Modern {
+        start: f32,
+        end: f32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -484,10 +491,16 @@ pub struct Environment {
     pub angle: f32,
     pub sky: [f32; 3],
     pub fog: [f32; 3],
+    /// What is behind everything.
+    pub backdrop: [f32; 3],
     pub far: f32,
     pub weather: WeatherView,
     pub shape: FogShape,
     pub bodies_hidden: bool,
+    /// Where the fog of the sky is thickest.
+    pub sky_far: f32,
+    /// 1.21.11 shows no clouds from under water and none with blindness or darkness.
+    pub clouds: bool,
     pub fog_start: f32,
     /// How far the dark void plane lies below the eye: the eye height above the horizon (63, 0 in a
     /// superflat world), or 0 at and below it (the plane then stays 16 blocks down).
@@ -508,33 +521,47 @@ impl Environment {
         let angle = celestial_angle(state.time);
         let (mut sky, mut fog) = match state.dimension {
             Dimension::Overworld => {
-                let lit = state.biome_sky.map_or_else(
-                    || sky_color(angle, state.temperature),
-                    |biome| biome.map(|c| c * brightness(angle)),
-                );
+                let modern = state.sight.is_some();
+                let lit = match state.biome_sky {
+                    Some(biome) if modern => sky_at(state.time, biome),
+                    Some(biome) => biome.map(|c| c * brightness(angle)),
+                    None => sky_color(angle, state.temperature),
+                };
                 let sky = weathered_sky_color(lit, weather);
-                let mut fog =
-                    fog_color_from(state.biome_fog.unwrap_or(FOG_BASE), angle, sky, chunks);
+                let base = state.biome_fog.unwrap_or(FOG_BASE);
+                let mut fog = if modern {
+                    toward_sky(fog_at(state.time, base), sky, chunks)
+                } else {
+                    fog_color_from(base, angle, sky, chunks)
+                };
                 if chunks >= SUNRISE_FOG_MIN_CHUNKS {
                     fog = sunrise_fog(fog, angle, state.look);
                 }
                 (sky, weathered_fog_color(fog, weather))
             }
-            Dimension::Nether => (NETHER_FOG, NETHER_FOG),
-            Dimension::End => {
-                let fog = state.biome_fog.unwrap_or(END_FOG);
+            Dimension::Nether => {
+                let fog = state
+                    .biome_fog
+                    .map_or(NETHER_FOG, |fog| toward_sky(fog, [0.0; 3], chunks));
                 (fog, fog)
+            }
+            Dimension::End => {
+                let fog = match state.biome_fog {
+                    Some(fog) if state.sight.is_some() => toward_sky(fog, [0.0; 3], chunks),
+                    Some(fog) => fog,
+                    None => END_FOG,
+                };
+                (state.biome_sky.unwrap_or(fog), fog)
             }
         };
         let mut shape = FogShape::Distance;
         let mut hidden = false;
+        let mut sky_far = None;
+        let mut clouds = true;
         let density = fluid_fog_density(state.medium, state.respiration, state.water_breathing);
         if let Some(density) = density {
-            let modern_water = state.modern_water_fog && state.medium == Medium::Water;
             fog = if state.medium == Medium::Lava {
                 LAVA_FOG
-            } else if modern_water {
-                MODERN_WATER_FOG
             } else {
                 let mut boost = f32::from(state.respiration) * WATER_FOG_RESPIRATION;
                 if state.water_breathing {
@@ -542,11 +569,7 @@ impl Environment {
                 }
                 WATER_FOG_BASE.map(|c| c + boost)
             };
-            shape = FogShape::Exponential(if modern_water {
-                MODERN_WATER_FOG_DENSITY
-            } else {
-                density
-            });
+            shape = FogShape::Exponential(density);
             far = far.min(FLUID_SKY_RANGE);
             hidden = true;
         }
@@ -583,7 +606,21 @@ impl Environment {
                 sky = sky.map(|c| c * k);
             }
         }
-        if state.night_vision > 0.0 {
+        if let Some(sight) = state.sight {
+            let view = chunks as f32 * 16.0;
+            let [start, end] = sight.range(view);
+            shape = FogShape::Modern { start, end };
+            fog = sight.color(fog, state.night_vision);
+            let water = sight.medium == FogMedium::Water;
+            hidden = !(water || sight.medium == FogMedium::Air) || sight.hides_sky();
+            clouds = !hidden && !water;
+            if hidden {
+                sky = fog;
+            } else if water {
+                // Looking up through the water, the sky's fog ends where the water's does.
+                sky_far = Some(end.min(view));
+            }
+        } else if state.night_vision > 0.0 {
             fog = night_vision_scale(fog, state.night_vision);
         }
         if density.is_some() {
@@ -594,6 +631,11 @@ impl Environment {
             angle,
             sky,
             fog,
+            backdrop: if state.sight.is_some() && state.dimension == Dimension::End {
+                sky
+            } else {
+                fog
+            },
             far,
             weather: if state.dimension == Dimension::Overworld {
                 weather
@@ -602,9 +644,14 @@ impl Environment {
             },
             shape,
             bodies_hidden: hidden,
+            sky_far: sky_far.unwrap_or(far),
+            clouds,
             fog_start: state.fog_start.clamp(FOG_START_FRACTION, 0.99),
             void_drop: (state.camera_y - if state.flat { 0.0 } else { VANILLA_HORIZON }).max(0.0),
-            void_plane: state.void_plane,
+            void_plane: state.void_plane
+                && state
+                    .sight
+                    .is_none_or(|sight| sight.medium == FogMedium::Air),
             modern_sky: state.modern_sky,
             stars: if state.modern_sky {
                 timeline_star_brightness(state.time)
@@ -631,6 +678,9 @@ impl Environment {
             FogShape::Distance => FogUniform::new(self.fog, eye, far * self.fog_start, far),
             FogShape::Exponential(density) => FogUniform::exponential(self.fog, eye, density),
             FogShape::Linear { start, end } => FogUniform::new(self.fog, eye, start, end),
+            FogShape::Modern { start, end } => {
+                FogUniform::new(self.fog, eye, start, end).with_edge(edge_range(far))
+            }
         }
     }
 }
@@ -641,6 +691,8 @@ pub struct FogUniform {
     color_end: [f32; 4],
     eye_start: [f32; 4],
     hit: [f32; 4],
+    /// Start and end of 1.21.11's second fog, and 1 when there is one.
+    edge: [f32; 4],
 }
 
 pub const VANILLA_HURT_FLASH: f32 = 0.3;
@@ -651,7 +703,13 @@ impl FogUniform {
             color_end: [color[0], color[1], color[2], end],
             eye_start: [eye.x, eye.y, eye.z, start],
             hit: [1.0, 0.0, 0.0, 1.0],
+            edge: [0.0; 4],
         }
+    }
+
+    pub fn with_edge(mut self, [start, end]: [f32; 2]) -> Self {
+        self.edge = [start, end, 1.0, 0.0];
+        self
     }
 
     pub fn with_hit(mut self, rgb: [f32; 3], strength: f32) -> Self {
@@ -882,7 +940,7 @@ mod tests {
         assert!(env.far <= FLUID_SKY_RANGE);
         assert_eq!(env.body_alpha(), 0.0);
         let uniform = env.fog_uniform(Vec3::ZERO);
-        assert_eq!(bytemuck::bytes_of(&uniform).len(), 48);
+        assert_eq!(bytemuck::bytes_of(&uniform).len(), 64);
         assert_eq!(uniform.eye_start[3], -1.0);
         assert_eq!(uniform.color_end[3], 0.1);
     }

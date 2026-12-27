@@ -35,6 +35,7 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
+use mako_render::v774::fog::{AIR_RANGE, END_COLOR, FogMedium, NETHER_RANGE, Sight, rain_range};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
@@ -114,6 +115,7 @@ use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks
 use crate::v774_settings::{self, ModernBind, Setting};
 #[cfg(feature = "dev")]
 use crate::v774_shots::GameInput;
+use crate::v774_sight::medium_at;
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
@@ -908,7 +910,7 @@ pub struct Game {
     view_cam: Camera,
     /// Whether the camera the picture is taken from is in water (it is not the player's eye in
     /// the F5 views).
-    view_in_water: bool,
+    view_medium: FogMedium,
     perspective: Perspective,
     view_boxes: Vec<mako_physics_v774::Aabb>,
     empty_slot: Slot,
@@ -1245,7 +1247,7 @@ impl Game {
             dirty: DirtyQueue::default(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_cam: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
-            view_in_water: false,
+            view_medium: FogMedium::Air,
             perspective: Perspective::First,
             view_boxes: Vec::new(),
             empty_slot: Slot::empty(),
@@ -4819,7 +4821,15 @@ impl Game {
     /// view for the F5 views. The player's camera, movement and packets do not change.
     fn update_view(&mut self) {
         self.view_cam = self.camera;
-        self.view_in_water = self.local.eyes_in_water();
+        let collider = WorldCollider::new(&self.world, &self.assets.registry);
+        self.view_medium = if self.local.eyes_in_water() {
+            FogMedium::Water
+        } else {
+            match medium_at(&collider, self.camera.eye().to_array()) {
+                FogMedium::Water => FogMedium::Air,
+                medium => medium,
+            }
+        };
         let sleeping = if self.local.physics().pose == mako_physics_v774::pose::Pose::Sleeping {
             let feet = self.local.position();
             crate::v774_view::bed_facing_yaw(
@@ -4855,11 +4865,44 @@ impl Game {
             &mut self.view_boxes,
         );
         self.view_cam.set_eye(DVec3::from_array(view.eye));
-        self.view_in_water = crate::v774_view::point_in_water(&collider.0, view.eye);
+        self.view_medium = medium_at(&collider.0, view.eye);
         self.view_cam.yaw = (180.0 - view.yaw).to_radians();
         self.view_cam.pitch = (-view.pitch)
             .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
             .to_radians();
+    }
+
+    /// What the fog around a camera at `eye` depends on.
+    fn sight(&self, eye: [f64; 3], in_nether: bool) -> Sight {
+        if !self.world_on_screen() {
+            return Sight::default();
+        }
+        let water = biome_tint::installed().filter(|_| self.view_medium == FogMedium::Water);
+        let around = |value: fn(&biome_tint::BiomeVisual) -> [f32; 3]| {
+            water.map(|tints| biome_tint::blend_around(&self.world, tints, eye, value))
+        };
+        let plain = Sight::default();
+        let state = self.local.sight();
+        Sight {
+            medium: self.view_medium,
+            spectator: self.local.game_mode() == GAME_MODE_SPECTATOR,
+            fire_resistance: self.local.has_effect("minecraft:fire_resistance"),
+            air_range: if in_nether {
+                NETHER_RANGE
+            } else if self.dimension_name == "minecraft:the_end" {
+                AIR_RANGE
+            } else {
+                rain_range(self.weather.haze())
+            },
+            // The fog flag of a bar: the ender dragon's sends music and fog.
+            dragon: self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0),
+            water_color: around(|v| v.water_fog_rgb()).unwrap_or(plain.water_color),
+            water_end: around(|v| [v.water_fog_end; 3]).map_or(plain.water_end, |[end, ..]| end),
+            water_sight: state.water(),
+            blindness: state.blindness(),
+            darkness: state.darkness(self.local.tick_fraction()),
+            wither: 0.0,
+        }
     }
 
     /// The time the toasts and the spectator menu run on: the harness tick in a tick clocked shot, else `now`.
@@ -4934,7 +4977,7 @@ impl Game {
             && !scoping;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
         let vignette_shown = self.in_world_view() && !self.hud_hidden;
-        let eyes_in_water = self.in_world_view() && self.view_in_water;
+        let eyes_in_water = self.in_world_view() && self.view_medium == FogMedium::Water;
         let water_view = eyes_in_water.then(|| {
             let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
             let brightness = self.world.sky_light(x, y, z).map_or(1.0, |sky| {
@@ -4959,7 +5002,7 @@ impl Game {
             .map(|(pos, progress)| ([pos.x, pos.y, pos.z], progress));
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
         let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
-            Some(tints) if self.in_world_view() => {
+            Some(tints) if self.world_on_screen() => {
                 let at = eye.to_array();
                 (
                     Some(biome_tint::blend_around(&self.world, tints, at, |v| {
@@ -4972,7 +5015,9 @@ impl Game {
             }
             _ => (None, None),
         };
-        let in_end = self.in_world_view() && self.dimension_name == "minecraft:the_end";
+        let in_end = self.world_on_screen() && self.dimension_name == "minecraft:the_end";
+        let in_nether = self.world_on_screen() && self.dimension_name == "minecraft:the_nether";
+        let sight = self.sight(eye.to_array(), in_nether);
         let button_sprites = self.button_sprites();
         self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
@@ -4993,27 +5038,14 @@ impl Game {
             };
             self.boss_darken = boss_darkening(self.boss_darken, darkening, boss_dt);
             let darken = self.boss_darken;
-            // Sky and fog colours at full darkening, fitted on the same frames.
-            let scaled = |color: Option<[f32; 3]>, factor: [f32; 3]| {
-                color.map(|c| [0, 1, 2].map(|i| c[i] * (1.0 + (factor[i] - 1.0) * darken)))
-            };
-            let biome_sky = scaled(biome_sky, [0.945, 0.93, 0.95]);
-            let biome_fog = scaled(biome_fog, [0.69, 0.585, 0.57]);
-            // The fog flag (the ender dragon's bar sends music and fog, flags 6) tints the fog:
-            // the real End frame with the bar against the same view after the dragon died went from
-            // (18.2, 13.7, 24.5) to (21, 16, 21) at the sky.
-            let fogging = self.world.ui.boss_bars.iter().any(|bar| bar.flags & 4 != 0);
-            // The End's sky and fog are one colour, (18.2, 13.6, 24.4) on screen without a bar.
+            // The End's sky is (18.2, 13.6, 24.4) on average.
             let (biome_sky, biome_fog) = if in_end {
-                let end = Some([18.2 / 255.0, 13.6 / 255.0, 24.4 / 255.0]);
-                (end, end)
+                (
+                    Some([18.2 / 255.0, 13.6 / 255.0, 24.4 / 255.0]),
+                    Some(END_COLOR.map(|c| f32::from(c) / 255.0)),
+                )
             } else {
                 (biome_sky, biome_fog)
-            };
-            let biome_fog = if fogging {
-                biome_fog.map(|c| [c[0] * 1.15, c[1] * 1.17, c[2] * 0.86])
-            } else {
-                biome_fog
             };
             gfx.renderer.set_boss_darken(darken);
             let sky_lift = entities::SHOT_SKY_LIFT.load(std::sync::atomic::Ordering::Relaxed);
@@ -5026,15 +5058,15 @@ impl Game {
                 void_plane: sky_eye_y < horizon_height(flat, self.world.dimension.min_y),
                 dimension: if in_end {
                     mako_render::daylight::Dimension::End
+                } else if in_nether {
+                    mako_render::daylight::Dimension::Nether
                 } else {
                     mako_render::daylight::Dimension::Overworld
                 },
-                medium: if eyes_in_water {
-                    mako_world::Medium::Water
-                } else {
-                    mako_world::Medium::Air
-                },
-                modern_water_fog: true,
+                sight: Some(Sight {
+                    wither: darken,
+                    ..sight
+                }),
                 modern_sky: true,
                 biome_sky,
                 biome_fog,
@@ -6845,7 +6877,7 @@ impl Game {
             if zoom.is_held() && !zoom_playing {
                 zoom.cancel();
             }
-            let water = if self.view_in_water {
+            let water = if matches!(self.view_medium, FogMedium::Water | FogMedium::Lava) {
                 self.local.water_fov_scale()
             } else {
                 1.0
@@ -7654,6 +7686,8 @@ impl Game {
         self.game_ticks += f64::from(ticks);
         for _ in 0..ticks {
             self.tick_rain();
+            let eye = self.view_cam.eye().to_array();
+            self.weather.tick_haze(&self.world, eye);
             self.tick_lids();
             self.block_things.tick();
             self.tick_signs();

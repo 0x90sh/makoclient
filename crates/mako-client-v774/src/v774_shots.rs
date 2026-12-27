@@ -742,6 +742,9 @@ pub struct Shots {
     lid_openness: Option<f32>,
     partial_tick: Option<f32>,
     camera_pos: Option<[f64; 3]>,
+    /// `harness_own_camera`: our scene stands elsewhere than the real one (the harness has no land
+    /// far from its middle), so the camera is not put where the real one was.
+    own_camera: bool,
     /// `harness_normal_world`: the real run's world is not flat, and its scene stands far out in
     /// empty air. Our hosted world sends its chunks there only once the player is there, so the
     /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
@@ -1709,6 +1712,7 @@ impl Shots {
             lid_openness: None,
             partial_tick: None,
             camera_pos: None,
+            own_camera: json["harness_own_camera"].as_bool().unwrap_or(false),
             player_name: String::new(),
             death_message: json["harness_death"].get("message").map(json_nbt),
             death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
@@ -2795,7 +2799,8 @@ impl Shots {
             .map(|time| time - 9.0 * f64::from(Y_SHIFT));
         self.lid_openness = state["mako_lid"].as_f64().map(|v| v as f32);
         self.partial_tick = state["partial_tick"].as_f64().map(|v| v as f32);
-        self.camera_pos = state["camera_pos"].as_array().and_then(|at| {
+        let camera = state["camera_pos"].as_array().filter(|_| !self.own_camera);
+        self.camera_pos = camera.and_then(|at| {
             let axis = |i: usize| at.get(i).and_then(Value::as_f64);
             Some([axis(0)?, axis(1)? + f64::from(Y_SHIFT), axis(2)?])
         });
@@ -3403,7 +3408,10 @@ impl Shots {
                 }
             }
             ("effect", "give") => {
-                let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
+                let ticks = match word(4) {
+                    "infinite" => -1,
+                    seconds => seconds.parse().unwrap_or(30) * 20,
+                };
                 let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
                 let hide = word(6) == "true";
                 // The server sends /effect with the blend flag: the recorded nausea eases in.
@@ -3417,7 +3425,7 @@ impl Shots {
                         }],
                     }));
                 }
-                out.extend(self.effect_event(entity_id, word(3), amplifier, seconds * 20, flags));
+                out.extend(self.effect_event(entity_id, word(3), amplifier, ticks, flags));
             }
             // `xp set @p <n> levels` empties the bar, `... points` fills it.
             ("xp", "set") => {
@@ -3442,7 +3450,10 @@ impl Shots {
                 }));
             }
             ("effect", "clear") => {
-                let ids: Vec<i32> = self.names.effects.values().copied().collect();
+                let ids: Vec<i32> = match self.names.effects.get(word(3)) {
+                    Some(&id) => vec![id],
+                    None => self.names.effects.values().copied().collect(),
+                };
                 out.extend(ids.into_iter().map(|effect_id| {
                     PlayEvent::RemoveMobEffect(entity_cb::RemoveMobEffect {
                         entity_id,
@@ -3601,6 +3612,8 @@ impl Shots {
             // `tp @p x y z [yaw pitch]`: moves the camera player.
             ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                // Steps that turn the player also put them back in place: from now on that is here.
+                self.start.position = [number(2), number(3), number(4)];
                 out.push(PlayEvent::Position(play_cb::SyncPosition {
                     teleport_id: TELEPORT_ID + 200,
                     position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],

@@ -1462,13 +1462,13 @@ impl Renderer {
         self.sky_state = state;
         self.world.set_end_light(state.dimension == Dimension::End);
         self.world
-            .set_nether_faces(state.modern_water_fog && state.dimension == Dimension::Nether);
+            .set_nether_faces(state.sight.is_some() && state.dimension == Dimension::Nether);
         self.world.set_night_vision(state.night_vision);
         Self::apply_sun(
             &mut self.world,
             celestial_angle(state.time),
             self.weather,
-            state.modern_water_fog,
+            state.sight.is_some(),
         );
     }
 
@@ -2141,7 +2141,7 @@ impl Renderer {
             &mut self.world,
             environment.angle,
             environment.weather,
-            self.sky_state.modern_water_fog,
+            self.sky_state.sight.is_some(),
         );
         // The fog eye is relative to the render origin, like every world
         // position the shaders compare it with.
@@ -2202,6 +2202,7 @@ impl Renderer {
             (camera.eye_offset(), origin.as_vec3()),
             environment.weather,
             sun,
+            &fog,
             self.sky_state.dimension == Dimension::Overworld,
         );
         if self.entity_shadows {
@@ -2354,9 +2355,9 @@ impl Renderer {
         let timer = &self.gpu_timer;
         timer.start(&mut encoder);
         let clear = wgpu::Color {
-            r: f64::from(environment.fog[0]),
-            g: f64::from(environment.fog[1]),
-            b: f64::from(environment.fog[2]),
+            r: f64::from(environment.backdrop[0]),
+            g: f64::from(environment.backdrop[1]),
+            b: f64::from(environment.backdrop[2]),
             a: 1.0,
         };
         let gpu_culled = self.world.culls_on_gpu();
