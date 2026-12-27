@@ -7133,6 +7133,7 @@ mod tests {
             }
         }
         menu.settings_search.clear();
+        assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(!menu.is_open());
     }
