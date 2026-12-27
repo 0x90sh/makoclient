@@ -3333,6 +3333,12 @@ impl Game {
                     self.refresh_dialogs();
                     fill_entity_types(&mut self.world.registries);
                     fill_static_registries(&mut self.world.registries);
+                    let registries = &mut self.world.registries;
+                    if self.hosted.is_some() && registries.item_tag("planks").is_none() {
+                        for (tag, ids) in crate::v774_host::item_tags(&self.assets.items) {
+                            registries.set_tag("minecraft:item", &tag, &ids);
+                        }
+                    }
                     #[cfg(feature = "dev")]
                     if let Some(shots) = &self.shots {
                         self.world
