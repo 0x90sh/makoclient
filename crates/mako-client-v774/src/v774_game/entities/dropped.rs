@@ -407,6 +407,11 @@ impl DroppedItems {
         self.uploads.push((slot, sprite.atlas.clone()));
     }
 
+    /// Whether an item has a texture cell.
+    pub fn has(&self, name: &str) -> bool {
+        self.resident.contains_key(name)
+    }
+
     /// The sheet pixel where the first 16 by 16 texture of a resident item starts (its atlas
     /// puts that texture one pixel in from the cell's corner).
     pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {

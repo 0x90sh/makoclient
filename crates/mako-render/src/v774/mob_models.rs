@@ -4,6 +4,7 @@ use glam::{Mat4, Vec3};
 use mako_assets::{Image, VersionJar};
 
 use super::swim_stroke;
+use super::use_arms::{ArmUse, used_arm};
 pub use crate::mob_parts::MAX_PARTS;
 use crate::mob_parts::{Cube, NO_PARENT, c};
 use crate::player_model::{Joint, PIXEL, PartKind, SkinBox, box_faces};
@@ -1311,6 +1312,8 @@ pub struct MobPose {
     pub holding: [bool; 2],
     /// The item in the right or left hand is a spear: a player holds that arm further out.
     pub spear: [bool; 2],
+    /// What a player uses the items in the right and the left arm for.
+    pub uses: [ArmUse; 2],
     /// A player's arm that holds a spyglass to the eye: right, left.
     pub spyglass: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
@@ -1376,6 +1379,7 @@ impl Default for MobPose {
             on_ground: false,
             holding: [false; 2],
             spear: [false; 2],
+            uses: [ArmUse::None; 2],
             spyglass: [false; 2],
             sneaking: false,
             riding: false,
@@ -1578,7 +1582,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     _ => None,
                 };
                 // A piglin's held item does not lift its arm.
-                if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
+                let look = [pose.head_pitch, pose.head_yaw].map(f32::to_radians);
+                let busy = side
+                    .filter(|_| player)
+                    .and_then(|side| used_arm(pose.uses, side, a.x, look));
+                if let Some([pitch, yaw]) = busy {
+                    (a.x, a.y) = (pitch, yaw);
+                } else if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
                     let raise = if player && pose.spear[side] {
                         SPEAR_ARM
                     } else {

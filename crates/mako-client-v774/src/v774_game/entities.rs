@@ -10,6 +10,7 @@ mod hanging;
 mod passive;
 pub(crate) mod projectiles;
 mod trims;
+mod using;
 pub(super) mod vehicles;
 mod worn_head;
 
@@ -31,6 +32,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
+use mako_render::v774::use_arms::ArmUse;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
@@ -1731,6 +1733,20 @@ impl EntitiesV774Client {
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) {
         self.dropped.prepare(world, center, range, bake);
+        // The model an item shows while it is used has a texture of its own.
+        for entity in world.entities.iter() {
+            let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
+            let ready =
+                using::active_hand(entity).is_some() || using::holds_crossbow(world, entity);
+            if ready && near(0) && near(1) && near(2) {
+                let using = self.motions.sample(entity.id).and_then(|pose| pose.using);
+                for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
+                    if let Some((_, model)) = using::hand_use(world, entity, hand, using) {
+                        self.dropped.ensure(model, bake);
+                    }
+                }
+            }
+        }
         // So may the inventory picture's: the hotbar (menu slots 36 to 44) and the off hand (45).
         for stack in world.inventory.player_slots.iter().skip(36).take(10) {
             if !stack.is_empty()
@@ -1743,7 +1759,15 @@ impl EntitiesV774Client {
         if self.own.active
             && let Some(entity) = self.own.store.iter().next()
         {
+            let using = self
+                .own
+                .motions
+                .sample(self.own.id)
+                .and_then(|pose| pose.using);
             for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
+                if let Some((_, model)) = using::hand_use(world, entity, hand, using) {
+                    self.dropped.ensure(model, bake);
+                }
                 if let Some(name) = entity
                     .equipment
                     .get(&hand)
@@ -2822,8 +2846,19 @@ impl EntitiesV774Client {
                 .and_then(|stack| world.item_name(stack.item_id))
                 .map(hand_model)
         };
-        let hands = [held(MAIN_HAND), held(OFF_HAND)];
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
+        let mut hands = [held(MAIN_HAND), held(OFF_HAND)];
+        let mut uses = [ArmUse::None; 2];
+        // The models of a used item, `None` where it is the one it always has.
+        let mut used = [None; 2];
+        if humanoid {
+            for (i, hand) in [MAIN_HAND, OFF_HAND].into_iter().enumerate() {
+                if let Some((arm, model)) = using::hand_use(world, entity, hand, pose.using) {
+                    uses[i] = arm;
+                    used[i] = Some(model).filter(|model| Some(*model) != hands[i]);
+                }
+            }
+        }
         let model = match mob_model("minecraft:player_slim") {
             Some(slim_model) if slim && humanoid => slim_model,
             _ => model,
@@ -2980,6 +3015,7 @@ impl EntitiesV774Client {
                 let [main, off] = hands.map(|item| item.is_some_and(is_spear));
                 if left_main { [off, main] } else { [main, off] }
             },
+            uses: if left_main { [uses[1], uses[0]] } else { uses },
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
@@ -3261,6 +3297,15 @@ impl EntitiesV774Client {
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
         }
+        for (item, used) in hands.iter_mut().zip(used) {
+            // Its texture may still be on the way.
+            if let Some(used) = used.filter(|used| self.dropped.has(used)) {
+                *item = Some(used);
+            }
+        }
+        // On a slim arm an item sits half a pixel further in (`1.21.11-mob-items/15_players`, oracle
+        // run 52146212719).
+        let inward = if slim && humanoid { 0.5 / 16.0 } else { 0.0 };
         for (item, hand, left) in [
             (hands[0], MAIN_HAND, left_main),
             (hands[1], OFF_HAND, !left_main),
@@ -3284,6 +3329,7 @@ impl EntitiesV774Client {
                     let inward = if left { -1.0 } else { 1.0 };
                     matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
                 }
+                matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
                 if let Some((kind, _)) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);

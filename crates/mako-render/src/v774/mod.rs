@@ -17,6 +17,7 @@ mod passive_more;
 pub mod primed;
 pub mod projectiles;
 mod swim_stroke;
+pub mod use_arms;
 pub mod vehicles;
 
 pub use end_crystal::{
