@@ -49,20 +49,23 @@ final class BlockPlaceProbe {
 	}
 
 	/** Where the block under test goes and what stands around it. */
-	private record Setup(String name, int cell, Direction face, float yaw, float pitch, String... around) {
+	private record Setup(String name, int cell, Direction face, float yaw, float pitch, boolean sneak, String... around) {
 	}
 
 	private static final Setup[] SETUPS = {
-			new Setup("below", 1, Direction.UP, 0.0F, 60.0F),
-			new Setup("above", 2, Direction.DOWN, 0.0F, -60.0F),
-			new Setup("north", 3, Direction.SOUTH, 180.0F, 10.0F),
-			new Setup("north_floor", 3, Direction.UP, 180.0F, 60.0F, "d", "stone"),
-			new Setup("above_grass", 2, Direction.UP, 0.0F, 60.0F, "d", "grass_block"),
-			new Setup("north_sand", 3, Direction.UP, 0.0F, 60.0F, "d", "sand"),
-			new Setup("beside_sand", 7, Direction.UP, 0.0F, 60.0F, "d", "sand"),
-			new Setup("below_in_water", 1, Direction.UP, 0.0F, 60.0F, "t", "water"),
-			new Setup("inside_up", 0, Direction.UP, 0.0F, 60.0F, "d", "stone"),
-			new Setup("inside_south", 0, Direction.SOUTH, 180.0F, 10.0F, "d", "stone"),
+			new Setup("below", 1, Direction.UP, 0.0F, 60.0F, false),
+			new Setup("above", 2, Direction.DOWN, 0.0F, -60.0F, false),
+			new Setup("north", 3, Direction.SOUTH, 180.0F, 10.0F, false),
+			new Setup("north_floor", 3, Direction.UP, 180.0F, 60.0F, false, "d", "stone"),
+			new Setup("above_grass", 2, Direction.UP, 0.0F, 60.0F, false, "d", "grass_block"),
+			new Setup("north_sand", 3, Direction.UP, 0.0F, 60.0F, false, "d", "sand"),
+			new Setup("beside_sand", 7, Direction.UP, 0.0F, 60.0F, false, "d", "sand"),
+			new Setup("below_in_water", 1, Direction.UP, 0.0F, 60.0F, false, "t", "water"),
+			new Setup("above_sand", 2, Direction.UP, 0.0F, 60.0F, false, "d", "sand"),
+			new Setup("above_sneak", 2, Direction.DOWN, 0.0F, -60.0F, true),
+			new Setup("north_sneak", 3, Direction.SOUTH, 180.0F, 10.0F, true),
+			new Setup("inside_up", 0, Direction.UP, 0.0F, 60.0F, false, "d", "stone"),
+			new Setup("inside_south", 0, Direction.SOUTH, 180.0F, 10.0F, false, "d", "stone"),
 	};
 
 	static Map<String, Object> run(Minecraft mc) {
@@ -102,18 +105,26 @@ final class BlockPlaceProbe {
 		out.put("states", states);
 
 		Map<String, List<Item>> groups = new LinkedHashMap<>();
+		Map<String, List<Item>> families = new LinkedHashMap<>();
 		for (Item item : items) {
 			StringBuilder lines = new StringBuilder();
+			StringBuilder family = new StringBuilder();
 			for (Setup setup : SETUPS) {
-				lines.append(setup.name).append('|').append(beside(item, setup, defaults)).append('\n');
+				String line = beside(item, setup, defaults);
+				lines.append(setup.name).append('|').append(line).append('\n');
+				if (setup.cell != 0) {
+					family.append(line).append('\n');
+				}
 			}
 			groups.computeIfAbsent(lines.toString(), k -> new ArrayList<>()).add(item);
+			families.computeIfAbsent(family.toString(), k -> new ArrayList<>()).add(item);
 		}
 		out.put("blocks", grouped(groups));
 		log("blocks", groups.size());
+		log("families", families.size());
 
 		Map<String, Object> full = new LinkedHashMap<>();
-		for (List<Item> group : groups.values()) {
+		for (List<Item> group : families.values()) {
 			if (full.size() >= LIMIT) {
 				break;
 			}
@@ -162,9 +173,9 @@ final class BlockPlaceProbe {
 	private String beside(Item item, Setup setup, List<BlockState> others) {
 		surroundings(setup.around);
 		look(setup.yaw, setup.pitch);
+		sneak(setup.sneak);
 		ItemStack stack = new ItemStack(item);
 		Block own = Block.byItem(item);
-		boolean random = randomAge(own);
 		int[] answers = new int[others.size()];
 		BlockPos extra = T.below().north();
 		for (int i = 0; i < answers.length; i++) {
@@ -174,13 +185,14 @@ final class BlockPlaceProbe {
 			} else {
 				mc.level.setBlock(extra, other, 18);
 			}
-			answers[i] = random ? code(click(stack, own, setup.face, 0.5, 0.5, 0.5).replaceAll("age=\\d+", "age=?"))
-					: code(click(stack, own, setup.face, 0.5, 0.5, 0.5));
+			answers[i] = code(click(stack, own, setup.face, 0.5, 0.5, 0.5));
 		}
 		mc.level.setBlock(extra, air, 18);
+		sneak(false);
 		return packed(answers);
 	}
 
+	/** These blocks start at a random age. */
 	private static boolean randomAge(Block block) {
 		String name = name(block);
 		return name.equals("kelp") || name.endsWith("_vines");
@@ -191,7 +203,6 @@ final class BlockPlaceProbe {
 		Map<String, List<Item>> groups = new LinkedHashMap<>();
 		for (Item item : items) {
 			Block own = Block.byItem(item);
-			boolean random = randomAge(own);
 			surroundings("d", "stone");
 			look(30.0F, 20.0F);
 			ItemStack stack = new ItemStack(item);
@@ -203,8 +214,7 @@ final class BlockPlaceProbe {
 					sneak(sneak == 1);
 					for (Direction face : Direction.values()) {
 						for (double y : new double[] {0.25, 0.75}) {
-							String answer = click(stack, own, face, 0.3, y, 0.3);
-							lines.append(' ').append(code(random ? answer.replaceAll("age=\\d+", "age=?") : answer));
+							lines.append(' ').append(code(click(stack, own, face, 0.3, y, 0.3)));
 						}
 					}
 				}
@@ -294,7 +304,6 @@ final class BlockPlaceProbe {
 	private String views(Item item, Direction face, float[] yaws, float[] pitches, double[] cursor) {
 		ItemStack stack = new ItemStack(item);
 		Block own = Block.byItem(item);
-		boolean random = randomAge(own);
 		int[] answers = new int[yaws.length * pitches.length * cursor.length * cursor.length];
 		int at = 0;
 		for (float yaw : yaws) {
@@ -305,8 +314,7 @@ final class BlockPlaceProbe {
 						double x = face.getStepX() != 0 ? (face.getStepX() + 1) * 0.5 : a;
 						double y = face.getStepY() != 0 ? (face.getStepY() + 1) * 0.5 : face.getStepX() != 0 ? a : b;
 						double z = face.getStepZ() != 0 ? (face.getStepZ() + 1) * 0.5 : b;
-						String answer = click(stack, own, face, x, y, z);
-						answers[at++] = code(random ? answer.replaceAll("age=\\d+", "age=?") : answer);
+						answers[at++] = code(click(stack, own, face, x, y, z));
 					}
 				}
 			}
@@ -428,7 +436,8 @@ final class BlockPlaceProbe {
 				String text = text(now);
 				int bracket = text.indexOf('[');
 				if (bracket >= 0) {
-					out.append(text, bracket, text.length());
+					String properties = text.substring(bracket);
+					out.append(randomAge(now.getBlock()) ? properties.replaceAll("age=\\d+", "age=?") : properties);
 				}
 			}
 			live[i] = now;
