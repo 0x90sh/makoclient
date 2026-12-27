@@ -8579,7 +8579,11 @@ impl Game {
         }
         for notches in frame.scrolls {
             if self.inventory_open {
-                self.bundle_wheel(notches);
+                if !self.bundle_wheel(notches)
+                    && let Some(creative) = &mut self.creative
+                {
+                    creative.scroll(notches as f32);
+                }
             } else if self.server_screens.takes_wheel() {
                 let (size, _) = self.gui_geometry();
                 self.server_screens.scroll(notches, size);
@@ -9917,7 +9921,7 @@ impl ApplicationHandler for Game {
                     }
                 } else if self.inventory_open && !self.bundle_wheel(notches) {
                     if let Some(creative) = &mut self.creative {
-                        creative.scroll(notches);
+                        creative.scroll(amount);
                     }
                     self.containers.scroll(notches);
                 } else if self.playing()
@@ -10232,10 +10236,8 @@ impl ApplicationHandler for Game {
                     if self.local.sleeping() {
                         self.leave_bed(2);
                     } else if self.inventory_open {
-                        if !self.creative.as_mut().is_some_and(Creative::stop_typing) {
-                            self.close_inventory();
-                            self.set_grab(true);
-                        }
+                        self.close_inventory();
+                        self.set_grab(true);
                     } else {
                         self.open_pause();
                     }
@@ -10252,6 +10254,12 @@ impl ApplicationHandler for Game {
                         ctrl: self.ctrl,
                         shift: self.shift,
                     };
+                    if pressed
+                        && self.options.keys.get(Action::Chat) == Bind::Key(code)
+                        && self.creative.as_mut().is_some_and(Creative::open_search)
+                    {
+                        return;
+                    }
                     if pressed && self.creative_key(code) {
                         return;
                     }
