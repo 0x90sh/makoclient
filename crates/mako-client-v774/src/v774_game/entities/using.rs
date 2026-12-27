@@ -9,7 +9,7 @@ use mako_world_v774::{Entity, World};
 
 use super::LIVING_FLAGS;
 use super::dropped::{MAIN_HAND, OFF_HAND};
-use crate::v774_hand::{hand_model, use_model};
+use crate::v774_hand::use_model;
 use crate::v774_item_use::{crossbow_charge_ticks, loaded_crossbow_model};
 
 /// How long the use of a brush lasts, in ticks.
@@ -33,30 +33,28 @@ pub fn holds_crossbow(world: &World, entity: &Entity) -> bool {
     })
 }
 
-/// The arm and the model of the item in `hand`. `using` is how long the active hand is in use.
+/// The arm of `hand` and the model its item shows instead of its own while it is used. `using` is
+/// how long the active hand is in use.
 pub fn hand_use<'a>(
     world: &'a World,
     entity: &Entity,
     hand: u8,
     using: Option<f32>,
-) -> Option<(ArmUse, &'a str)> {
+) -> Option<(ArmUse, Option<&'a str>)> {
     let stack = entity
         .equipment
         .get(&hand)
         .filter(|stack| !stack.is_empty())?;
     let name = world.item_name(stack.item_id)?;
     if let Some(loaded) = loaded_crossbow_model(name, stack, |id| world.item_name(id)) {
-        return Some((ArmUse::Loaded, loaded));
+        return Some((ArmUse::Loaded, Some(loaded)));
     }
     let ticks = using.filter(|_| active_hand(entity) == Some(hand));
     let (arm, using) = match ticks {
         Some(ticks) => of_item(world, stack, name, ticks),
         None => (ArmUse::None, HandUse::None),
     };
-    Some((
-        arm,
-        use_model(name, using).unwrap_or_else(|| hand_model(name)),
-    ))
+    Some((arm, use_model(name, using)))
 }
 
 fn of_item(world: &World, stack: &Slot, name: &str, ticks: f32) -> (ArmUse, HandUse) {

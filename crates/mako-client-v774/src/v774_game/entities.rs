@@ -1749,7 +1749,7 @@ impl EntitiesV774Client {
             if ready && near(0) && near(1) && near(2) {
                 let using = self.motions.sample(entity.id).and_then(|pose| pose.using);
                 for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
-                    if let Some((_, model)) = using::hand_use(world, entity, hand, using) {
+                    if let Some((_, Some(model))) = using::hand_use(world, entity, hand, using) {
                         self.dropped.ensure(model, bake);
                     }
                 }
@@ -1773,7 +1773,7 @@ impl EntitiesV774Client {
                 .sample(self.own.id)
                 .and_then(|pose| pose.using);
             for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
-                if let Some((_, model)) = using::hand_use(world, entity, hand, using) {
+                if let Some((_, Some(model))) = using::hand_use(world, entity, hand, using) {
                     self.dropped.ensure(model, bake);
                 }
                 if let Some(name) = entity
@@ -2863,7 +2863,7 @@ impl EntitiesV774Client {
             for (i, hand) in [MAIN_HAND, OFF_HAND].into_iter().enumerate() {
                 if let Some((arm, model)) = using::hand_use(world, entity, hand, pose.using) {
                     uses[i] = arm;
-                    used[i] = Some(model).filter(|model| Some(*model) != hands[i]);
+                    used[i] = model;
                 }
             }
         }
