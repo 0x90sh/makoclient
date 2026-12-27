@@ -1,0 +1,129 @@
+{
+ "name": "02_turned",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 1.2,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    6
+   ],
+   "to": [
+    8,
+    9,
+    6
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    0
+   ],
+   "to": [
+    2,
+    4,
+    2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:item_frame 3 7 5 {Tags:[\"v\"],Facing:2b,ItemRotation:0b,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item_frame 2 7 5 {Tags:[\"v\"],Facing:2b,ItemRotation:1b,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item_frame 1 7 5 {Tags:[\"v\"],Facing:2b,ItemRotation:2b,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item_frame 0 7 5 {Tags:[\"v\"],Facing:2b,ItemRotation:3b,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item_frame -1 7 5 {Tags:[\"v\"],Facing:2b,ItemRotation:4b,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item_frame -2 7 5 {Tags:[\"v\"],Facing:2b,ItemRotation:5b,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item_frame -3 7 5 {Tags:[\"v\"],Facing:2b,ItemRotation:6b,Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item_frame 3 6 5 {Tags:[\"v\"],Facing:2b,ItemRotation:0b,Item:{id:\"minecraft:oak_stairs\",count:1}}",
+    "summon minecraft:item_frame 2 6 5 {Tags:[\"v\"],Facing:2b,ItemRotation:1b,Item:{id:\"minecraft:oak_stairs\",count:1}}",
+    "summon minecraft:item_frame 1 6 5 {Tags:[\"v\"],Facing:2b,ItemRotation:2b,Item:{id:\"minecraft:oak_stairs\",count:1}}",
+    "summon minecraft:item_frame 0 6 5 {Tags:[\"v\"],Facing:2b,ItemRotation:3b,Item:{id:\"minecraft:oak_stairs\",count:1}}",
+    "summon minecraft:item_frame -1 6 5 {Tags:[\"v\"],Facing:2b,ItemRotation:4b,Item:{id:\"minecraft:oak_stairs\",count:1}}",
+    "summon minecraft:item_frame -2 6 5 {Tags:[\"v\"],Facing:2b,ItemRotation:5b,Item:{id:\"minecraft:oak_stairs\",count:1}}",
+    "summon minecraft:item_frame -3 6 5 {Tags:[\"v\"],Facing:2b,ItemRotation:6b,Item:{id:\"minecraft:oak_stairs\",count:1}}",
+    "summon minecraft:item_frame 3 5 5 {Tags:[\"v\"],Facing:2b,ItemRotation:0b,Item:{id:\"minecraft:iron_ingot\",count:1}}",
+    "summon minecraft:item_frame 2 5 5 {Tags:[\"v\"],Facing:2b,ItemRotation:1b,Item:{id:\"minecraft:iron_ingot\",count:1}}",
+    "summon minecraft:item_frame 1 5 5 {Tags:[\"v\"],Facing:2b,ItemRotation:2b,Item:{id:\"minecraft:iron_ingot\",count:1}}",
+    "summon minecraft:item_frame 0 5 5 {Tags:[\"v\"],Facing:2b,ItemRotation:3b,Item:{id:\"minecraft:iron_ingot\",count:1}}",
+    "summon minecraft:item_frame -1 5 5 {Tags:[\"v\"],Facing:2b,ItemRotation:4b,Item:{id:\"minecraft:iron_ingot\",count:1}}",
+    "summon minecraft:item_frame -2 5 5 {Tags:[\"v\"],Facing:2b,ItemRotation:5b,Item:{id:\"minecraft:iron_ingot\",count:1}}",
+    "summon minecraft:item_frame -3 5 5 {Tags:[\"v\"],Facing:2b,ItemRotation:6b,Item:{id:\"minecraft:iron_ingot\",count:1}}"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
