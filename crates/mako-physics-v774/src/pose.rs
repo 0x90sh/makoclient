@@ -119,7 +119,7 @@ pub fn remote_dimensions(entity: &Entity, scale: f32) -> Dimensions {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -141,7 +141,7 @@ mod tests {
         }
     }
 
-    fn entity() -> Entity {
+    pub(crate) fn entity() -> Entity {
         Entity {
             id: 1,
             uuid: 1,

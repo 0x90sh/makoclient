@@ -2930,7 +2930,7 @@ impl LocalPlayer {
             return true;
         }
         let block = self.crosshair_hit(collider);
-        let targets = pick_targets(world, self.scale_attribute_id());
+        let targets = self.targets_in_reach(world);
         match self.crosshair_entity(block.as_ref(), targets) {
             Some(entity) => world
                 .entities
@@ -2969,6 +2969,16 @@ impl LocalPlayer {
             block_distance,
             targets.into_iter().filter(|target| target.id != own),
         )
+    }
+
+    /// The entities the crosshair can meet from where the player looks now: `pick_targets`
+    /// without those out of reach, which a crowd in view mostly is.
+    pub fn targets_in_reach<'a>(
+        &self,
+        world: &'a World,
+    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+        let reach = self.player.attributes.entity_interaction_range.abs();
+        targets_near(world, self.scale_attribute_id(), self.eye_array(), reach)
     }
 
     /// Network id of the `minecraft:scale` attribute in the built-in attribute table.
@@ -3216,7 +3226,9 @@ impl LocalPlayer {
         let fits = boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
                 && !boxes.iter().any(|block| {
-                    pick_targets(view.world, self.scale_attribute_id()).any(|target| {
+                    // The boxes of a block stay within 2 blocks of its middle.
+                    let middle = [x, y, z].map(|v| f64::from(v) + 0.5);
+                    targets_near(view.world, self.scale_attribute_id(), middle, 2.0).any(|target| {
                         target.id != self.entity_id && target.bounds.intersects(block)
                     })
                 }));
@@ -3413,8 +3425,7 @@ impl LocalPlayer {
         block: Option<&BlockHit>,
     ) -> Option<(i32, [f32; 3])> {
         let view = world.dig_world()?;
-        let hit =
-            self.crosshair_entity(block, pick_targets(view.world, self.scale_attribute_id()))?;
+        let hit = self.crosshair_entity(block, self.targets_in_reach(view.world))?;
         let entity = view.world.entities.get(hit.id)?;
         let [x, y, z] = entity.position;
         let eye = self.eye_array();
@@ -4161,10 +4172,29 @@ pub fn pick_targets(
     world: &mako_world_v774::World,
     scale_attribute: Option<i32>,
 ) -> impl Iterator<Item = PickTarget> + '_ {
-    world.entities.iter().filter_map(move |entity| {
-        let name = world.registries.entity_type_name(entity.kind)?;
-        PickTarget::from_entity(name, entity, scale_attribute)
-    })
+    world
+        .entities
+        .iter()
+        .filter_map(move |entity| pick_target(world, entity, scale_attribute))
+}
+
+/// `pick_targets` without those whose box cannot come within `reach` of `at`.
+fn targets_near(
+    world: &World,
+    scale_attribute: Option<i32>,
+    at: [f64; 3],
+    reach: f64,
+) -> impl Iterator<Item = PickTarget> + '_ {
+    world
+        .entities
+        .iter()
+        .filter(move |entity| PickTarget::may_reach(entity, scale_attribute, at, reach))
+        .filter_map(move |entity| pick_target(world, entity, scale_attribute))
+}
+
+fn pick_target(world: &World, entity: &Entity, scale_attribute: Option<i32>) -> Option<PickTarget> {
+    let name = world.registries.entity_type_name(entity.kind)?;
+    PickTarget::from_entity(name, entity, scale_attribute)
 }
 
 /// The cells of the placements the owner of the world has not committed yet.
