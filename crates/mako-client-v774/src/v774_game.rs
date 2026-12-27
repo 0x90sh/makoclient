@@ -5727,7 +5727,7 @@ impl Game {
                 [eye.x, eye.y, eye.z],
                 &readers,
                 (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
-                game_ticks,
+                self.shot_world_time.unwrap_or(game_ticks),
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| {
@@ -6407,7 +6407,7 @@ impl Game {
                     in_world || panorama.is_some(),
                 );
                 gfx.renderer.set_plain_panorama(panorama);
-                gfx.renderer.set_starfield_backdrop(None);
+                gfx.renderer.set_starfield_backdrop(false);
                 gfx.renderer.set_background_blur(in_world);
                 gfx.renderer
                     .set_background_look(mako_render::BlurLook::MENU);
@@ -7139,11 +7139,11 @@ impl Game {
                 );
             }
             gfx.renderer.set_plain_panorama(panorama);
-            gfx.renderer.set_starfield_backdrop(starfield.then(|| {
-                self.shot_world_time.unwrap_or_else(|| {
+            gfx.renderer.set_starfield_backdrop(starfield);
+            gfx.renderer
+                .set_starfield_ticks(self.shot_world_time.unwrap_or_else(|| {
                     self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-                })
-            }));
+                }));
             // The panorama blurs itself; the scene blur would draw the world over it.
             let screen_look =
                 mako_render::BlurLook::menu(self.options.modern.int(Setting::MenuBlur));

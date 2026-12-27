@@ -15,6 +15,7 @@ use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
 use super::mob_models::MobQuad;
+use super::starfield::{SurfaceVertex, surface};
 
 /// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
@@ -158,6 +159,7 @@ pub struct EntityMeshV774 {
     glint_indices: Vec<u32>,
     mask_vertices: Vec<EntityVertex>,
     mask_indices: Vec<u32>,
+    starfield: Vec<SurfaceVertex>,
     glint: Glint,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
@@ -191,6 +193,7 @@ impl EntityMeshV774 {
         self.glint_indices.clear();
         self.mask_vertices.clear();
         self.mask_indices.clear();
+        self.starfield.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -294,6 +297,17 @@ impl EntityMeshV774 {
             }));
         self.mask_indices
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    /// A face of an End portal or a gateway, which shows the starfield.
+    pub fn push_starfield(&mut self, corners: [Vec3; 4], gateway: bool) {
+        if corners.iter().all(|c| c.is_finite()) {
+            self.starfield.extend(surface(corners, gateway));
+        }
+    }
+
+    pub fn starfield(&self) -> &[SurfaceVertex] {
+        &self.starfield
     }
 
     pub fn quad_count(&self) -> usize {
@@ -455,7 +469,7 @@ impl EntityMeshV774 {
             .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
     }
 
-    /// Quads drawn in one colour without face shading (a beacon beam, a portal's surface); an
+    /// Quads drawn in one colour without face shading (a beacon beam); an
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
         let (vertices, indices) = if color[3] < 1.0 {

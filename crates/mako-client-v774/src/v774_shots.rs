@@ -3564,11 +3564,29 @@ impl Shots {
                     [number(1)?, number(2)? + Y_SHIFT, number(3)?],
                     [number(4)?, number(5)? + Y_SHIFT, number(6)?],
                 );
-                let state = Self::state_id(blocks, word(7)).context("fill needs a known block")?;
+                let block = rest(line, 7);
+                let (block, data) = match block.find('{') {
+                    Some(at) => (
+                        &block[..at],
+                        Some(crate::v774_shots_snbt::parse(&block[at..])?),
+                    ),
+                    None => (word(7), None),
+                };
+                let state = Self::state_id(blocks, block).context("fill needs a known block")?;
+                let mut entities = Vec::new();
                 let mut sections = std::collections::BTreeMap::<[i32; 3], Vec<_>>::new();
                 for x in from[0].min(to[0])..=from[0].max(to[0]) {
                     for y in from[1].min(to[1])..=from[1].max(to[1]) {
                         for z in from[2].min(to[2])..=from[2].max(to[2]) {
+                            if let Some(data) = &data {
+                                entities.push(PlayEvent::BlockEntity(Box::new(
+                                    play_cb::BlockEntityData {
+                                        location: BlockPos { x, y, z },
+                                        kind: 0,
+                                        data: Some(data.clone()),
+                                    },
+                                )));
+                            }
                             sections.entry([x >> 4, y >> 4, z >> 4]).or_default().push(
                                 mako_protocol::v774::play::SectionBlockChange {
                                     x: (x & 15) as u8,
@@ -3586,6 +3604,7 @@ impl Shots {
                         records,
                     })
                 }));
+                out.append(&mut entities);
             }
             // `tp @p x y z [yaw pitch]`: moves the camera player.
             ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
