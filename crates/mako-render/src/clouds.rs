@@ -275,6 +275,17 @@ pub fn build_mesh(
     }
 }
 
+/// The walls of the cell the eye is in, as a tile of their own: only what is in a tile is drawn.
+fn add_walls(out: &mut Vec<CloudVertex>, tiles: &mut Vec<CloudTile>, cell: f32) {
+    let first = (out.len() / 4) as u32;
+    crate::v774::clouds::push_walls(out, cell);
+    tiles.push(CloudTile {
+        min: [0.0; 2],
+        max: [cell; 2],
+        quads: first..(out.len() / 4) as u32,
+    });
+}
+
 /// The index ranges of the tiles the eye can see, neighbours joined into one draw. `origin` is
 /// the mesh origin relative to the eye. A fading layer (`reach`) reaches past the far plane and
 /// is invisible from `reach` on.
@@ -570,7 +581,7 @@ impl CloudRenderer {
                 &mut self.tiles,
             );
             if key.walls {
-                crate::v774::clouds::push_walls(&mut self.scratch, cell);
+                add_walls(&mut self.scratch, &mut self.tiles, cell);
             }
             if self.scratch.len() > self.capacity {
                 self.capacity = self.scratch.len().next_power_of_two();
@@ -732,6 +743,26 @@ mod tests {
         assert_eq!(cell_radius(192.0, CELL), 17);
         assert!(cell_radius(512.0, CELL) as f32 * CELL >= 512.0);
         assert!(cell_radius(512.0, FAST_CELL) as f32 * FAST_CELL >= 512.0);
+    }
+
+    #[test]
+    fn the_walls_around_the_eye_are_drawn_where_it_looks() {
+        let mask = mask_from(&[(0, 0), (1, 0), (0, 1)]);
+        let (mut out, mut tiles, mut seen) = (Vec::new(), Vec::new(), Vec::new());
+        let cell = cell_size(true);
+        build_mesh(&mask, (0, 0), 20, cell, true, &mut out, &mut tiles);
+        let before = (out.len() / 4) as u32;
+        add_walls(&mut out, &mut tiles, cell);
+        let after = (out.len() / 4) as u32;
+        assert_eq!(after, before + 4);
+        let eye = Vec3::new(3.0, 2.0, 5.0);
+        for way in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            let view = Mat4::perspective_rh(1.2, 1.6, 0.05, 1000.0)
+                * Mat4::look_to_rh(Vec3::ZERO, way, Vec3::Y);
+            visible_ranges(&tiles, &view, -eye, THICKNESS, Some(1024.0), &mut seen);
+            let drawn = |quad: u32| seen.iter().any(|range| range.contains(&(quad * 6)));
+            assert!((before..after).all(drawn), "{way}");
+        }
     }
 
     #[test]
