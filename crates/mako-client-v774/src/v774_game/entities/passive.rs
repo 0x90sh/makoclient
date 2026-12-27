@@ -10,12 +10,18 @@
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
-use mako_render::v774::{EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS};
+use mako_render::v774::{
+    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DragonPose,
+    EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS, drop_lower_lip, is_dragon,
+    keep_dragon_eyes, pose_dragon, state_model,
+};
 use mako_world_v774::Entity;
 use mako_world_v774::World;
+use mako_world_v774::flight::dragon_sits;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{EntitiesV774Client, EntityScene, entity_in_water};
+use super::visibility::Body;
+use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water};
 use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
 
 /// Cells with four 64 x 64 quarters each.
@@ -56,10 +62,33 @@ fn pool_slot(index: usize) -> u16 {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Placement {
     slot: u16,
-    /// Where the texture starts inside its cell, in texels.
-    shift: [u32; 2],
+    /// Where the texture starts inside its cell, in texels; before it for the dragon's eyes, of
+    /// which only a part is loaded.
+    shift: [i32; 2],
     size: [u32; 2],
 }
+
+/// The dragon's texture has cells of its own, which dragon heads use too.
+fn fixed_placement(path: &str) -> Option<Placement> {
+    (path == DRAGON_TEXTURE).then(|| Placement {
+        slot: dragon_slot(),
+        shift: [0, 0],
+        size: DRAGON_TEX_SIZE,
+    })
+}
+
+/// The dragon's texture and the one whose alpha says when each of its texels goes.
+struct Dissolving {
+    skin: Image,
+    order: Image,
+}
+
+/// Stands for the dragon's texture with holes, in the sniffer's cells.
+const DISSOLVED: &str = "dissolved dragon";
+/// How long a dragon dies, in ticks: a texel is gone once its alpha in `dragon_exploding.png` is
+/// under the share of this that has passed. Drawn over two real frames with every other limit, 62
+/// and 126 of 255 fit best at 48.8 and 98.7 ticks (`1.21.11-shots-newmobs/dragon_die`).
+const DYING_TICKS: f32 = 200.0;
 
 #[derive(Default)]
 struct Textures {
@@ -68,6 +97,9 @@ struct Textures {
     small_pixels: Vec<Vec<u8>>,
     big: Vec<Option<(&'static str, u64)>>,
     sniffer: Option<(&'static str, u64)>,
+    dissolving: Option<Dissolving>,
+    /// How much of the dragon in the sniffer's cells is gone, of 255.
+    dissolved: u8,
     failed: FxHashSet<&'static str>,
     uploads: Vec<(u16, Image)>,
     frame: u64,
@@ -103,8 +135,69 @@ impl Textures {
         }
     }
 
+    /// Puts the dragon's texture without the texels that are gone into the sniffer's cells, unless a
+    /// sniffer is in view.
+    fn dissolve(&mut self, share: f32, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
+        let frame = self.frame;
+        let gone = (share.clamp(0.0, 1.0) * 255.0) as u8;
+        let held = self.sniffer.is_some_and(|(path, _)| path == DISSOLVED);
+        if held && self.dissolved == gone {
+            self.sniffer = Some((DISSOLVED, frame));
+            return;
+        }
+        if self.failed.contains(DISSOLVED)
+            || !held && self.sniffer.is_some_and(|(_, used)| used >= frame)
+        {
+            return;
+        }
+        if self.dissolving.is_none() {
+            let mut load = |path| {
+                read(path)
+                    .and_then(|bytes| decode_png(&bytes).ok())
+                    .filter(|image| [image.width, image.height] == DRAGON_TEX_SIZE)
+            };
+            let (Some(skin), Some(order)) = (load(DRAGON_TEXTURE), load(DRAGON_DISSOLVE)) else {
+                self.failed.insert(DISSOLVED);
+                return;
+            };
+            self.dissolving = Some(Dissolving { skin, order });
+        }
+        let Some(Dissolving { skin, order }) = &self.dissolving else {
+            return;
+        };
+        let mut left = skin.clone();
+        let (texels, _) = left.rgba.as_chunks_mut::<4>();
+        let (orders, _) = order.rgba.as_chunks::<4>();
+        for (texel, order) in texels.iter_mut().zip(orders) {
+            if order[3] < gone {
+                texel[3] = 0;
+            }
+        }
+        let start = region_start();
+        for (slot, x, y) in [
+            (start, 0, 0),
+            (start + 1, CELL, 0),
+            (start + COLUMNS, 0, CELL),
+            (start + COLUMNS + 1, CELL, CELL),
+        ] {
+            self.uploads.push((slot, crop(&left, x, y, CELL, CELL)));
+        }
+        if let Some((old, _)) = self.sniffer.replace((DISSOLVED, frame)) {
+            self.resident.remove(old);
+        }
+        self.dissolved = gone;
+        self.resident.insert(
+            DISSOLVED,
+            Placement {
+                slot: start,
+                shift: [0, 0],
+                size: DRAGON_TEX_SIZE,
+            },
+        );
+    }
+
     fn get(&self, path: &'static str) -> Option<Placement> {
-        self.resident.get(path).copied()
+        fixed_placement(path).or_else(|| self.resident.get(path).copied())
     }
 
     /// Makes `path` resident, loading it with `read` when it is not.
@@ -113,6 +206,9 @@ impl Textures {
         path: &'static str,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Placement> {
+        if let Some(placement) = fixed_placement(path) {
+            return Some(placement);
+        }
         if let Some(placement) = self.resident.get(path).copied() {
             self.touch(path, placement);
             return Some(placement);
@@ -121,10 +217,19 @@ impl Textures {
             return None;
         }
         let image = read(path).and_then(|bytes| decode_png(&bytes).ok());
-        let Some(image) = image else {
+        let Some(mut image) = image else {
             self.failed.insert(path);
             return None;
         };
+        let eyes = path == DRAGON_EYES;
+        if eyes {
+            if [image.width, image.height] != DRAGON_TEX_SIZE {
+                self.failed.insert(path);
+                return None;
+            }
+            let [x, y] = DRAGON_EYES_AT;
+            image = crop(&image, x, y, CELL, CELL);
+        }
         let size = [image.width, image.height];
         let frame = self.frame;
         if size == [192, 192] {
@@ -193,7 +298,11 @@ impl Textures {
                 },
             ));
             self.small[index] = Some((path, frame));
-            Placement { slot, shift, size }
+            Placement {
+                slot,
+                shift: shift.map(|v| v as i32),
+                size,
+            }
         } else {
             let index = (0..self.big.len())
                 .filter(|&i| self.big[i].is_none_or(|(_, used)| used < frame))
@@ -204,10 +313,18 @@ impl Textures {
             let slot = pool_slot(SMALL_CELLS + index);
             self.uploads.push((slot, image));
             self.big[index] = Some((path, frame));
-            Placement {
-                slot,
-                shift: [0, 0],
-                size,
+            if eyes {
+                Placement {
+                    slot,
+                    shift: DRAGON_EYES_AT.map(|v| -(v as i32)),
+                    size: DRAGON_TEX_SIZE,
+                }
+            } else {
+                Placement {
+                    slot,
+                    shift: [0, 0],
+                    size,
+                }
             }
         };
         self.resident.insert(path, placement);
@@ -225,37 +342,6 @@ fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
         width: w,
         height: h,
         rgba,
-    }
-}
-
-/// Where a rider sits on a mount, as the real client puts it (oracle run 50499818792, scenarios
-/// `1.21.11-shots-passive2/p2_rider*`, positions of rider and mount from the recorded entities):
-/// the seat height above the mount's feet for a rider with no vehicle offset (a villager) and
-/// how far it sits forward of the mount's centre (negative: behind).
-pub fn seat(vehicle: &str) -> Option<(f64, f64)> {
-    let short = vehicle.strip_prefix("minecraft:").unwrap_or(vehicle);
-    Some(match short {
-        "horse" => (1.44375, 0.0),
-        "donkey" => (1.1125, 0.0),
-        "mule" => (1.2125, 0.0),
-        "skeleton_horse" | "zombie_horse" => (1.31875, 0.0),
-        "camel" | "camel_husk" => (2.0, 0.5),
-        "llama" | "trader_llama" => (1.37, -0.3),
-        "pig" => (0.86875, 0.0),
-        "strider" => (1.7, 0.0),
-        _ => return None,
-    })
-}
-
-/// How far below the seat the feet of a rider hang: 0.7 for the undead humanoids and piglins
-/// (measured with zombie, skeleton and zombified piglin), nothing for a villager.
-pub fn rider_drop(rider: &str) -> f64 {
-    let short = rider.strip_prefix("minecraft:").unwrap_or(rider);
-    match short {
-        "zombie" | "husk" | "drowned" | "skeleton" | "stray" | "bogged" | "wither_skeleton"
-        | "zombified_piglin" | "piglin" | "piglin_brute" | "zombie_villager" | "parched" => 0.7,
-        "player" | "mannequin" => 0.6,
-        _ => 0.0,
     }
 }
 
@@ -343,9 +429,17 @@ impl Passive {
     }
 }
 
-/// The `body_item` of a worn body item: horse armour 1 (leather) to 6 (copper), or a llama carpet
-/// 8 plus the dye index.
-fn body_item_of(item: &str) -> u8 {
+/// The `body_item` of a body item worn by the mob `short`: horse armour 1 (leather) to 6 (copper),
+/// nautilus armour 1 (iron) to 5 (copper), or a llama's carpet or happy ghast's harness 8 plus the
+/// dye index.
+fn body_item_of(short: &str, item: &str) -> u8 {
+    const NAUTILUS_ARMOUR: [&str; 5] = [
+        "iron_nautilus_armor",
+        "golden_nautilus_armor",
+        "diamond_nautilus_armor",
+        "netherite_nautilus_armor",
+        "copper_nautilus_armor",
+    ];
     const ARMOUR: [&str; 6] = [
         "leather_horse_armor",
         "iron_horse_armor",
@@ -372,10 +466,19 @@ fn body_item_of(item: &str) -> u8 {
         "red",
         "black",
     ];
-    if let Some(i) = ARMOUR.iter().position(|a| *a == item) {
+    let armour: &[&str] = match short {
+        "nautilus" | "zombie_nautilus" => &NAUTILUS_ARMOUR,
+        _ => &ARMOUR,
+    };
+    if let Some(i) = armour.iter().position(|a| *a == item) {
         return i as u8 + 1;
     }
-    item.strip_suffix("_carpet")
+    let dyed = if short == "happy_ghast" {
+        "_harness"
+    } else {
+        "_carpet"
+    };
+    item.strip_suffix(dyed)
         .and_then(|dye| DYES.iter().position(|d| *d == dye))
         .map_or(0, |i| i as u8 + 8)
 }
@@ -398,7 +501,11 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let registry_name = |registry: &str, index: u8| -> Option<&str> {
         let id = match meta(index) {
             Some(
-                V::CatVariant(id) | V::WolfVariant(id) | V::FrogVariant(id) | V::PigVariant(id),
+                V::CatVariant(id)
+                | V::WolfVariant(id)
+                | V::FrogVariant(id)
+                | V::PigVariant(id)
+                | V::ZombieNautilusVariant(id),
             ) => *id,
             _ => return None,
         };
@@ -421,7 +528,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     look.ridden = !entity.passengers.is_empty();
     if let Some((item, stack)) = worn(6) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        look.body_item = body_item_of(item);
+        look.body_item = body_item_of(short, item);
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
             mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
                 Some(*rgb as u32 & 0xff_ffff)
@@ -443,7 +550,6 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             let flags = byte(17);
             look.sitting = flags & 1 != 0;
             look.tame = flags & 4 != 0;
-            look.lying = flag(20);
             if look.tame {
                 look.collar = int(22).unwrap_or(14).clamp(0, 15) as i8;
             }
@@ -459,11 +565,15 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.variant = u8::from(int(17) == Some(1));
             look.sleeping = byte(18) & 0x20 != 0;
             look.sitting = byte(18) & 0x01 != 0;
+            look.creeps = byte(18) & 0x04 != 0;
+            look.dives = byte(18) & 0x10 != 0;
+            look.stuck = byte(18) & 0x40 != 0;
         }
         "bee" => {
             let flags = byte(17);
             look.angry = flags & 0x02 != 0;
             look.flag = flags & 0x08 != 0;
+            look.stung = flags & 0x04 != 0;
         }
         "horse" => {
             let v = int(18).unwrap_or(0);
@@ -516,7 +626,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 },
             };
         }
-        "axolotl" => look.variant = int(17).unwrap_or(1).clamp(0, 4) as u8,
+        "axolotl" => look.variant = int(17).unwrap_or(0).clamp(0, 4) as u8,
         "pufferfish" => look.puff = int(17).unwrap_or(0).clamp(0, 2) as u8,
         "tropical_fish" => {
             let v = int(17).unwrap_or(0);
@@ -549,6 +659,13 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 },
             };
         }
+        "zombie_nautilus" => {
+            // Measured: 1 is `warm`, the one with corals.
+            look.variant = match registry_name("minecraft:zombie_nautilus_variant", 20) {
+                Some(n) => u8::from(n.ends_with("warm")),
+                None => u8::from(matches!(meta(20), Some(V::ZombieNautilusVariant(1)))),
+            };
+        }
         "copper_golem" => {
             look.variant = match meta(16) {
                 Some(V::WeatheringCopperGolemState(v)) => (*v).clamp(0, 3) as u8,
@@ -566,6 +683,17 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         _ => {}
     }
     look
+}
+
+fn is_baby(name: &str, entity: &Entity) -> bool {
+    mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|index| {
+        matches!(
+            entity.metadata.get(&index),
+            Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                true
+            ))
+        )
+    })
 }
 
 impl EntitiesV774Client {
@@ -597,7 +725,13 @@ impl EntitiesV774Client {
             if distance > range * range {
                 continue;
             }
+            if is_dragon(model)
+                && let Some(age) = self.motions.dying(entity.id)
+            {
+                self.passive.textures.dissolve(age / DYING_TICKS, read);
+            }
             let look = look_of(name, world, entity);
+            let model = state_model(model, &look, is_baby(name, entity));
             for layer in model.layers_of(&look).as_slice() {
                 let _ = self.passive.textures.ensure(layer.path, read);
             }
@@ -619,6 +753,7 @@ impl EntitiesV774Client {
         motion: &mako_world_v774::EntityPose,
         position: Vec3,
         brightness: f32,
+        body: Body,
         mesh: &mut EntityMeshV774,
     ) {
         if !region_fits() {
@@ -630,15 +765,13 @@ impl EntitiesV774Client {
             .water
             .as_ref()
             .is_some_and(|blocks| entity_in_water(blocks, motion.position));
-        look.flop = look.flop && !swimming_water;
-        let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
-            matches!(
-                entity.metadata.get(&idx),
-                Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
-                    true
-                ))
-            )
-        });
+        let mood = self.motions.mood(entity.id);
+        (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
+        look.flap = mood.flap;
+        look.paddle = self.pictures as f32 * 0.937;
+        (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
+        let baby = is_baby(name, entity);
+        let model = state_model(model, &look, baby);
         let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
@@ -665,7 +798,9 @@ impl EntitiesV774Client {
             swing: motion.swing,
             swing_off_hand: motion.swing_off_hand,
             on_ground: entity.on_ground,
+            swim_in_water: swimming_water,
             baby,
+            scale: self.attribute_scale(entity),
             ..MobPose::default()
         };
         let vehicle = mako_render::v774::is_vehicle(model).then(|| {
@@ -710,27 +845,66 @@ impl EntitiesV774Client {
             .passive
             .mats
             .get_or_insert_with(|| Box::new([Mat4::IDENTITY; MAX_PARTS]));
-        match &vehicle {
-            Some(vehicle) => mako_render::v774::pose_vehicle(model, vehicle, mats),
-            None => model.pose_parts(&pose, &look, mats),
+        let flight = self.motions.flight(entity.id).filter(|_| is_dragon(model));
+        match (&vehicle, flight) {
+            (Some(vehicle), _) => mako_render::v774::pose_vehicle(model, vehicle, mats),
+            (None, Some(flight)) => {
+                let flight = flight.sample(self.motions.partial());
+                let pose = DragonPose {
+                    position,
+                    flap: flight.flap,
+                    sitting: dragon_sits(entity),
+                    trail: flight.trail,
+                };
+                pose_dragon(&pose, mats);
+            }
+            (None, None) => model.pose_parts(&pose, &look, mats),
         }
         if vehicle.is_some()
             && let Some(opening) = mako_render::v774::hull_opening(model, mats)
         {
             mesh.push_water_mask(opening);
         }
+        // A dying dragon does not turn red (`1.21.11-shots-newmobs/dragon_die`).
+        let hurt = if is_dragon(model) {
+            self.motions
+                .get(entity.id)
+                .is_some_and(|m| m.hurt_time() > 0)
+        } else {
+            motion.hurt
+        };
+        let dying = is_dragon(model) && self.motions.dying(entity.id).is_some();
         let layers = model.layers_of(&look);
-        for layer in layers.as_slice() {
-            let Some(placement) = self.passive.textures.get(layer.path) else {
+        for (index, layer) in layers.as_slice().iter().enumerate() {
+            // A dying dragon's eyes no longer glow (`1.21.11-shots-dragon2/die_front`).
+            if dying && layer.emissive {
+                continue;
+            }
+            let see_through = body == Body::SeeThrough && index == 0;
+            // Not drawn, but part of the outline: a mooshroom's mushrooms, a snow golem's pumpkin.
+            let bare = body != Body::Shown && !layer.is_worn();
+            if bare && !see_through && !mesh.has_outline() {
+                continue;
+            }
+            let textures = &self.passive.textures;
+            let dissolved = if dying { textures.get(DISSOLVED) } else { None };
+            let Some(placement) = dissolved.or_else(|| textures.get(layer.path)) else {
                 continue;
             };
             model.emit(
                 mats,
                 layer.mask,
                 layer.grow,
-                placement.size,
+                layer.tex_size,
                 &mut self.passive.quads,
             );
+            let eye = scene.camera.eye_offset();
+            if model.two_sided {
+                drop_lower_lip(&mut self.passive.quads, eye);
+            }
+            // A thin part (a fin, a wing, a bristle) is lit as the side that is seen
+            // (`1.21.11-model-moves/a_fish_*`, oracle run 52124889723).
+            PModel::face_eye(&mut self.passive.quads, eye);
             let shift = [
                 placement.shift[0] as f32 / placement.size[0] as f32,
                 placement.shift[1] as f32 / placement.size[1] as f32,
@@ -743,18 +917,33 @@ impl EntitiesV774Client {
                     }
                 }
             }
-            if layer.emissive {
+            if see_through {
+                let light = if layer.emissive { 1.0 } else { brightness };
+                mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
+            }
+            if bare {
+                mesh.push_outline_only(&self.passive.quads, false, placement.slot, placement.size);
+            } else if layer.emissive {
+                if is_dragon(model) {
+                    keep_dragon_eyes(&mut self.passive.quads);
+                }
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
                 mesh.push_tinted(
                     &self.passive.quads,
                     false,
                     placement.slot,
                     placement.size,
                     brightness,
-                    motion.hurt,
+                    hurt && !layer.is_worn(),
                     layer.tint,
                 );
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
             }
         }
         let _ = BASE;
@@ -775,15 +964,17 @@ impl EntitiesV774Client {
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
-        if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
-            let radius = if baby {
-                model.shadow * 0.5
-            } else {
-                model.shadow
+        if !entity.is_invisible() && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
+            let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            let radius = match super::shadow_size::recorded(short, baby) {
+                Some(radius) => radius,
+                None if short == "pufferfish" => super::shadow_size::pufferfish(look.puff),
+                None if baby => model.shadow * 0.5,
+                None => model.shadow,
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
-                radius,
+                radius: radius * pose.scale,
                 strength: 1.0,
             };
             super::push_shadow(

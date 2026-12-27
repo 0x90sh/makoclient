@@ -1,0 +1,234 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "config_settle": 1.5,
+  "script": [],
+  "presses": [
+   0
+  ],
+  "end": 6000,
+  "end_ticks": 180
+ },
+ {
+  "name": "active_then_two_one_bad",
+  "stage": "play",
+  "config": [],
+  "config_settle": 1.5,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 5000,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?",
+    "hash": "bad"
+   },
+   {
+    "at": 5000,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "active_then_bad",
+  "stage": "play",
+  "config": [],
+  "config_settle": 1.5,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 5000,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?",
+    "hash": "bad"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "one_without_an_address",
+  "stage": "play",
+  "config": [],
+  "config_settle": 1.5,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?",
+    "url": "bad"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "required_one_bad",
+  "stage": "play",
+  "config": [],
+  "config_settle": 1.5,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?",
+    "hash": "bad",
+    "forced": true
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "required_other_bad",
+  "stage": "play",
+  "config": [],
+  "config_settle": 1.5,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?",
+    "forced": true
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?",
+    "hash": "bad"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "configuration_one_bad",
+  "stage": "play",
+  "config": [
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?",
+    "hash": "bad"
+   },
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "config_settle": 8,
+  "script": [],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "bad_then_good_later",
+  "stage": "play",
+  "config": [],
+  "config_settle": 1.5,
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?",
+    "hash": "bad"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 5000,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ }
+]

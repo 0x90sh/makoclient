@@ -7,11 +7,24 @@ pub const MAX_ATLAS_SIZE: u32 = 8192;
 /// The smallest size a pack's textures are cut down to so that the atlas fits.
 const SMALLEST_CUT: u32 = 16;
 
+/// The room of the smallest texture in an atlas packed by size.
+const SMALLEST_CELL: u64 = 16;
+
 pub fn pack_atlas(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
-    pack_with_limit(tiles, MAX_ATLAS_SIZE)
+    pack_with_limit(tiles, MAX_ATLAS_SIZE, true)
 }
 
-fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<BlockAtlas> {
+/// Like [`pack_atlas`], but every texture keeps its own size, so that its smaller copies start
+/// from its own pixels, and takes only the room it needs.
+pub(crate) fn pack_atlas_unscaled(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
+    pack_with_limit(tiles, MAX_ATLAS_SIZE, false)
+}
+
+fn pack_with_limit(
+    mut tiles: Vec<(String, Image)>,
+    max_size: u32,
+    fill_cells: bool,
+) -> Result<BlockAtlas> {
     tiles.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut frames = Vec::with_capacity(tiles.len());
@@ -47,15 +60,7 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
             continue;
         }
         let mut image = frame.clone();
-        // The 1.21 jar's leaf textures are black where they are clear. The real client's fast
-        // leaves show those pixels as a dark leaf colour, about 0.41 of the texture's mean
-        // (pale oak and oak frames of the oracle), not as black holes. 1.8.9 (`leaves_*`) keeps
-        // its colour data as it is.
-        let fill = name.ends_with("_leaves").then(|| clear_fill(&image));
         for pixel in image.rgba.as_chunks_mut::<4>().0 {
-            if let (0, Some(fill)) = (pixel[3], fill) {
-                pixel[..3].copy_from_slice(&fill);
-            }
             pixel[3] = 255;
         }
         opaque_leaves.push((opaque_name, image));
@@ -68,36 +73,35 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
         .max()
         .ok_or_else(|| Error::UnsupportedImage("no usable block textures".to_string()))?;
 
-    let tile_size = fitting_tile_size(frames.len(), largest, max_size);
+    let widths: Vec<u32> = frames.iter().map(|(_, f)| f.width).collect();
+    let (side, tile_size, places) = if fill_cells {
+        place_in_cells(&widths, largest, max_size)
+    } else {
+        place_by_size(&widths, largest, max_size)
+    };
     if tile_size < largest {
         log::warn!("textures of {largest} pixels do not fit the atlas, {tile_size} are kept");
     }
-    let cols = columns(frames.len());
-    let side = atlas_side(cols, tile_size);
     if side > u64::from(max_size) {
         return Err(Error::UnsupportedImage(format!(
             "atlas of {side}x{side} exceeds {max_size}"
         )));
     }
     let side = side as u32;
-    let cols = cols as u32;
 
     let mut rgba = vec![0u8; side as usize * side as usize * 4];
     let mut uvs = HashMap::with_capacity(frames.len());
     let atlas_size = side as f32;
 
-    for (index, (name, frame)) in frames.iter().enumerate() {
-        let index = index as u32;
-        let x0 = (index % cols) * tile_size;
-        let y0 = (index / cols) * tile_size;
-        blit_scaled(&mut rgba, side, frame, tile_size, x0, y0);
+    for ((name, frame), [x0, y0, size]) in frames.iter().zip(places) {
+        blit_scaled(&mut rgba, side, frame, size, x0, y0);
         uvs.insert(
             name.clone(),
             UvRect {
                 u0: (x0 as f32 + 0.5) / atlas_size,
                 v0: (y0 as f32 + 0.5) / atlas_size,
-                u1: ((x0 + tile_size) as f32 - 0.5) / atlas_size,
-                v1: ((y0 + tile_size) as f32 - 0.5) / atlas_size,
+                u1: ((x0 + size) as f32 - 0.5) / atlas_size,
+                v1: ((y0 + size) as f32 - 0.5) / atlas_size,
             },
         );
     }
@@ -109,7 +113,56 @@ fn pack_with_limit(mut tiles: Vec<(String, Image)>, max_size: u32) -> Result<Blo
             rgba,
         },
         tiles: uvs,
+        mips: None,
     })
+}
+
+/// Every texture scaled to one size, row by row. Returns the atlas side, that size and the
+/// corner and size of each texture.
+fn place_in_cells(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec<[u32; 3]>) {
+    let size = fitting_tile_size(widths.len(), largest, max_size);
+    let cols = columns(widths.len());
+    let place = |index: u32| [index % cols as u32 * size, index / cols as u32 * size, size];
+    let places = (0..widths.len() as u32).map(place).collect();
+    (atlas_side(cols, size), size, places)
+}
+
+/// Every texture at its own size, the largest first. Corners are multiples of the texture's size
+/// and of 16, so they stay whole in the smaller copies.
+fn place_by_size(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec<[u32; 3]>) {
+    let mut order: Vec<usize> = (0..widths.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(widths[i]));
+    let mut limit = largest;
+    loop {
+        let cell = |i: usize| {
+            u64::from(widths[i].min(limit))
+                .next_power_of_two()
+                .max(SMALLEST_CELL)
+        };
+        let mut side = u64::from(limit).next_power_of_two().max(SMALLEST_CELL);
+        let mut places = vec![[0; 3]; widths.len()];
+        let used = loop {
+            let (mut x, mut y, mut row) = (0, 0, 0);
+            for &i in &order {
+                let cell = cell(i);
+                if x + cell > side {
+                    (x, y) = (0, y + row);
+                    row = 0;
+                }
+                row = row.max(cell);
+                places[i] = [x as u32, y as u32, widths[i].min(limit)];
+                x += cell;
+            }
+            if y + row <= side {
+                break side;
+            }
+            side *= 2;
+        };
+        if used <= u64::from(max_size) || limit / 2 < SMALLEST_CUT {
+            return (used, limit, places);
+        }
+        limit /= 2;
+    }
 }
 
 fn columns(count: usize) -> u64 {
@@ -184,28 +237,6 @@ fn blit_scaled(dst: &mut [u8], dst_width: u32, src: &Image, tile_size: u32, x0: 
             dst[d..d + 4].copy_from_slice(&src.rgba[s..s + 4]);
         }
     }
-}
-
-/// How much of the mean opaque colour fast leaves show in place of the clear pixels (measured
-/// against the real 1.21.11 client's fast graphics).
-const CLEAR_FILL: f32 = 0.41;
-
-/// The colour that replaces the clear pixels of a leaf texture in its opaque variant.
-fn clear_fill(image: &Image) -> [u8; 3] {
-    let mut sum = [0u64; 3];
-    let mut count = 0u64;
-    for pixel in image.rgba.as_chunks::<4>().0 {
-        if pixel[3] > 0 {
-            for (total, channel) in sum.iter_mut().zip(pixel) {
-                *total += u64::from(*channel);
-            }
-            count += 1;
-        }
-    }
-    if count == 0 {
-        return [0; 3];
-    }
-    sum.map(|total| (total as f32 / count as f32 * CLEAR_FILL).round() as u8)
 }
 
 #[cfg(test)]
@@ -319,12 +350,42 @@ mod tests {
     }
 
     #[test]
+    fn unscaled_tiles_keep_their_size_and_do_not_overlap() {
+        let mut tiles: Vec<(String, Image)> = (0..70u8)
+            .map(|i| (format!("t{i:02}"), solid(16, 16, [i, 0, 0, 255])))
+            .collect();
+        tiles.push(("big".to_string(), solid(64, 64, [200, 0, 0, 255])));
+        tiles.push(("mid".to_string(), solid(32, 32, [201, 0, 0, 255])));
+        tiles.push(("tiny".to_string(), solid(8, 8, [202, 0, 0, 255])));
+        let atlas = pack_atlas_unscaled(tiles.clone()).unwrap();
+        assert_eq!(atlas.image.width, 256);
+        for (name, image) in &tiles {
+            let (x, y, size) = crate::animation::tile_origin(&atlas, name).unwrap();
+            assert_eq!(size, image.width, "{name}");
+            assert!(x.is_multiple_of(16) && y.is_multiple_of(16), "{name}");
+            for (dx, dy) in [(0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)] {
+                assert_eq!(pixel(&atlas, x + dx, y + dy)[0], image.rgba[0], "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn unscaled_tiles_are_cut_down_to_fit() {
+        let tiles = (0..5)
+            .map(|i| (format!("t{i}"), solid(64, 64, [1, 0, 0, 255])))
+            .collect();
+        let atlas = pack_with_limit(tiles, 128, false).unwrap();
+        assert_eq!(atlas.image.width, 128);
+        assert_eq!(crate::animation::tile_origin(&atlas, "t4").unwrap().2, 32);
+    }
+
+    #[test]
     fn rejects_empty_and_oversized() {
         assert!(pack_atlas(Vec::new()).is_err());
         let tiles = (0..5)
             .map(|i| (format!("t{i}"), solid(4, 4, [0, 0, 0, 255])))
             .collect();
-        assert!(pack_with_limit(tiles, 8).is_err());
+        assert!(pack_with_limit(tiles, 8, true).is_err());
     }
 
     fn tile_pixel(atlas: &BlockAtlas, name: &str, dx: u32, dy: u32) -> [u8; 4] {
@@ -380,26 +441,5 @@ mod tests {
         assert!(atlas.tiles.contains_key("oak_leaves_opaque"));
         assert_eq!(tile_pixel(&atlas, "oak_leaves", 0, 0)[3], 0);
         assert_eq!(tile_pixel(&atlas, "oak_leaves_opaque", 0, 0)[3], 255);
-    }
-
-    #[test]
-    fn modern_fast_leaves_fill_clear_pixels_with_a_dark_leaf_colour() {
-        let mut leaf = solid(4, 4, [100, 200, 50, 255]);
-        for i in 0..4 {
-            leaf.rgba[i * 4..i * 4 + 4].copy_from_slice(&[0, 0, 0, 0]);
-        }
-        let atlas = pack_atlas(vec![("oak_leaves".to_string(), leaf.clone())]).unwrap();
-        assert_eq!(tile_pixel(&atlas, "oak_leaves", 0, 0)[3], 0);
-        assert_eq!(
-            tile_pixel(&atlas, "oak_leaves_opaque", 0, 0),
-            [41, 82, 21, 255]
-        );
-        assert_eq!(
-            tile_pixel(&atlas, "oak_leaves_opaque", 0, 1),
-            [100, 200, 50, 255]
-        );
-        // 1.8.9 names keep the texture's own colour in the clear pixels.
-        let old = pack_atlas(vec![("leaves_oak".to_string(), leaf)]).unwrap();
-        assert_eq!(tile_pixel(&old, "leaves_oak_opaque", 0, 0), [0, 0, 0, 255]);
     }
 }

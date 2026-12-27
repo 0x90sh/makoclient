@@ -4592,6 +4592,7 @@ dependencies = [
  "mako-physics",
  "mako-physics-v774",
  "mako-protocol",
+ "mako-rawinput",
  "mako-render",
  "mako-sysmem",
  "mako-world",
@@ -4700,10 +4701,13 @@ dependencies = [
  "mako-particles",
  "mako-physics-v774",
  "mako-protocol",
+ "mako-rawinput",
  "mako-render",
+ "mako-sysmem",
  "mako-world",
  "mako-world-v774",
  "pollster",
+ "rayon",
  "rustc-hash 2.1.3",
  "serde_json",
  "tempfile",
@@ -4940,6 +4944,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mako-rawinput"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+ "winit",
+]
+
+[[package]]
 name = "mako-render"
 version = "0.1.0"
 dependencies = [
@@ -4957,6 +4969,7 @@ dependencies = [
  "pollster",
  "profiling",
  "rayon",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -1,0 +1,62 @@
+{
+ "name": "02_more",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:bee -6.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:rabbit -3.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:parrot 0.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:frog 3.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:turtle 6.5 4.0 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:camel -6.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:polar_bear -3.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:strider 0.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:panda 3.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}",
+    "summon minecraft:iron_golem 6.5 4.0 10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-60f,0f],attributes:[{id:\"minecraft:scale\",base:0.5d}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

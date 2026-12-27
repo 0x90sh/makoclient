@@ -1,0 +1,308 @@
+//! The parts of animals against the real 1.21.11 client (`traces/1.21.11-model-animals`, scenarios
+//! of the same name): for every recorded frame our model gets the pose the real client had, and
+//! each part must sit where the real one sat.
+
+use std::error::Error;
+use std::f32::consts::{FRAC_PI_6, PI};
+use std::fs;
+use std::path::Path;
+
+use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
+use mako_render::v774::{GuardianPose, Look, MAX_PARTS, MobPose, mob_model, passive_model};
+use serde_json::Value;
+
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+
+/// Our parts the real model draws in another way (blocks, equipment) or as part of another part.
+const OURS_ONLY: [&str; 15] = [
+    "none",
+    "saddle",
+    "saddle_top",
+    "blanket",
+    "bridle",
+    "head_saddle",
+    "left_rein",
+    "right_rein",
+    "pumpkin",
+    "m1",
+    "m2",
+    "m3",
+    "egg_belly",
+    "wind_",
+    "shell",
+];
+
+fn number(value: &Value) -> Result<f32> {
+    Ok(value.as_f64().ok_or("number")? as f32)
+}
+
+fn joint(at: &[Value], scale: Vec3) -> Result<Mat4> {
+    let n = |i: usize| at.get(i).ok_or("part")?.as_f64().ok_or("part".into());
+    let v = |i: usize| -> Result<f32> { n(i).map(|v: f64| v as f32) };
+    Ok(Mat4::from_scale_rotation_translation(
+        scale,
+        Quat::from_euler(EulerRot::ZYX, v(5)?, v(4)?, v(3)?),
+        Vec3::new(v(0)?, v(1)?, v(2)?),
+    ))
+}
+
+/// Where the real client put the part at `path`, in pixels below the model's origin.
+fn real(frame: &Value, path: &str) -> Result<Mat4> {
+    let root = frame["root"].as_array().ok_or("root")?;
+    let size = |v: &[Value]| -> Result<Vec3> {
+        Ok(Vec3::new(number(&v[0])?, number(&v[1])?, number(&v[2])?))
+    };
+    let mut matrix = joint(root, size(&root[6..])?)?;
+    let mut at = 0;
+    while at < path.len() {
+        at = path[at + 1..].find('/').map_or(path.len(), |i| at + 1 + i);
+        let name = &path[..at];
+        let scale = match frame["scales"][name].as_array() {
+            Some(scale) => size(scale)?,
+            None => Vec3::ONE,
+        };
+        matrix *= joint(frame["parts"][name].as_array().ok_or("part")?, scale)?;
+    }
+    Ok(matrix)
+}
+
+fn check(file: &str) -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces/1.21.11-model-animals")
+        .join(file);
+    let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+    let mut worst: Vec<(f32, String)> = Vec::new();
+    let mut frames = 0;
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for frame in tick["models"].as_array().into_iter().flatten() {
+            let kind = frame["type"].as_str().ok_or("type")?;
+            let (passive, mob) = (passive_model(kind), mob_model(kind));
+            if passive.is_none() && mob.is_none() {
+                continue;
+            }
+            let state = &frame["state"];
+            let flag = |name: &str| state[name].as_bool().unwrap_or(false);
+            let number_of = |name: &str| state[name].as_f64().unwrap_or(0.0) as f32;
+            // A camel's walk and the sway of its head, ears and tail are not in here.
+            let camel = kind.contains("camel");
+            if camel && number(&state["walkAnimationSpeed"])? > 0.0 {
+                continue;
+            }
+            frames += 1;
+            let pose = MobPose {
+                body_yaw: 180.0,
+                head_yaw: number(&state["yRot"])?,
+                head_pitch: number(&state["xRot"])?,
+                limb_swing: number(&state["walkAnimationPos"])?,
+                limb_amount: number(&state["walkAnimationSpeed"])?,
+                age: number(&state["ageInTicks"])?,
+                baby: flag("isBaby"),
+                on_ground: flag("isOnLand")
+                    || flag("isOnGround")
+                    || kind == "minecraft:parrot" && !flies(frame)?,
+                guardian: GuardianPose {
+                    tail: number_of("tailAnimation"),
+                    spikes: number_of("spikesAnimation"),
+                    ..GuardianPose::default()
+                },
+                swim_in_water: flag("isInWater"),
+                ..MobPose::default()
+            };
+            let look = Look {
+                sitting: flag("isSitting") || camel && lies(frame)?,
+                sleeping: flag("isSleeping"),
+                angry: flag("isAngry"),
+                tame: state["collarColor"].is_string(),
+                ..Look::default()
+            };
+            let look = Look {
+                sitting: look.sitting || kind == "minecraft:parrot" && perched(frame)?,
+                creeps: flag("isCrouching"),
+                dives: flag("isPouncing"),
+                stuck: flag("isFaceplanted"),
+                hanging: flag("isResting"),
+                creep: number_of("crouchAmount"),
+                ask: number_of("headRollAngle") / (0.11 * PI),
+                hop: number_of("jumpCompletion"),
+                ram: number_of("rammingXHeadRot") / FRAC_PI_6,
+                flap: number_of("flapAngle"),
+                lie: number_of("lieDownAmount"),
+                lie_tail: number_of("lieDownAmountTail"),
+                relax: number_of("relaxStateOneAmount"),
+                ..look
+            };
+            let mut ours: Vec<&str> = Vec::new();
+            if let Some(model) = passive {
+                model.pose_parts(&pose, &look, &mut mats);
+                ours.extend(model.parts.iter().map(|part| part.name));
+            } else if let Some(model) = mob {
+                model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
+                ours.extend(model.parts.iter().map(|part| part.name));
+            }
+            let lean = lean(tick, frame)?;
+            // Our matrices are in blocks and turned over; the recorded ones in pixels.
+            let over = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0) / 16.0)
+                * Mat4::from_translation(Vec3::new(0.0, -24.016, 0.0));
+            let names = frame["parts"].as_object().ok_or("parts")?;
+            for (part, ours) in ours.into_iter().zip(&mats) {
+                let known = OURS_ONLY.iter().any(|name| part.starts_with(name));
+                let Some(part) = shape_part(kind, part, |name| names.contains_key(name)) else {
+                    continue;
+                };
+                let path = names
+                    .keys()
+                    .find(|path| path.rsplit('/').next() == Some(part));
+                let Some(path) = path else {
+                    if known || kind == "minecraft:panda" || kind == "minecraft:llama" {
+                        continue;
+                    }
+                    return Err(format!("{kind} has no part {part}").into());
+                };
+                // A sleeping fox tucks its legs in: the real client does not draw them.
+                if names[path].as_array().is_some_and(|at| at.len() > 6) {
+                    continue;
+                }
+                // A stuck fox paddles by pictures, not by ticks, and a guardian's pupil follows us.
+                if look.stuck && part.ends_with("leg") || part == "eye" {
+                    continue;
+                }
+                if camel && (part.ends_with("ear") || matches!(part, "tail" | "head")) {
+                    continue;
+                }
+                let theirs = lean * over * real(frame, path)?;
+                let ours = *ours * Mat4::from_scale(Vec3::splat(1.0 / 16.0));
+                let off = [Vec3::ZERO, Vec3::X * 8.0, Vec3::Y * 8.0, Vec3::Z * 8.0]
+                    .map(|p| {
+                        theirs
+                            .transform_point3(p)
+                            .distance(ours.transform_point3(p))
+                            * 16.0
+                    })
+                    .into_iter()
+                    .fold(0.0, f32::max);
+                let place = format!("{kind} {part} tick {}", tick["tick"]);
+                match worst.iter_mut().find(|(_, at)| {
+                    at.rsplit_once(" tick").map(|(at, _)| at)
+                        == place.rsplit_once(" tick").map(|(at, _)| at)
+                }) {
+                    Some(seen) if seen.0 < off => *seen = (off, place),
+                    Some(_) => {}
+                    None => worst.push((off, place)),
+                }
+            }
+        }
+    }
+    assert!(frames > 50, "{file}: {frames} frames");
+    worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // The walks that are lines between fitted points are off by a little more.
+    let allowed = |place: &str| match place.split(' ').next() {
+        Some("minecraft:creaking") => 0.2,
+        Some("minecraft:frog" | "minecraft:bat") => 0.1,
+        _ => 0.02,
+    };
+    worst.retain(|(off, place)| *off > allowed(place));
+    assert!(worst.is_empty(), "{file}: pixels off: {worst:#?}");
+    Ok(())
+}
+
+/// Our tropical fish and pufferfish hold every shape in one model, the real client has a model for
+/// each. The real name of our part, or `None` if it belongs to a shape that this fish does not have.
+fn shape_part<'a>(kind: &str, part: &'a str, has: impl Fn(&str) -> bool) -> Option<&'a str> {
+    match kind {
+        "minecraft:tropical_fish" => match (part.strip_prefix("b_"), has("bottom_fin")) {
+            (Some(name), true) => Some(name),
+            (None, false) => Some(part),
+            _ => None,
+        },
+        "minecraft:pufferfish" => {
+            let shape = if has("left_eye") {
+                "small"
+            } else if has("top_middle_fin") {
+                "big"
+            } else {
+                "mid"
+            };
+            let (of, name) = match part {
+                "small" | "mid" | "big" => (part, "body"),
+                _ => ["small", "mid"]
+                    .into_iter()
+                    .find_map(|of| Some((of, part.strip_prefix(of)?.strip_prefix('_')?)))
+                    .unwrap_or(("big", part)),
+            };
+            (of == shape).then_some(name)
+        }
+        _ => Some(part),
+    }
+}
+
+/// What the real client adds to the whole model before its parts: a dry fish lies on its side, a cat
+/// rolls over.
+fn lean(tick: &Value, frame: &Value) -> Result<Mat4> {
+    let mut cells = [0.0; 16];
+    for (cell, value) in cells
+        .iter_mut()
+        .zip(frame["matrix"].as_array().ok_or("matrix")?)
+    {
+        *cell = value.as_f64().ok_or("cell")?;
+    }
+    // The player's own numbers are recorded as the bits of a double or a float.
+    let of = |value: &Value| -> Result<f64> {
+        Ok(match value.as_str() {
+            Some(bits) if bits.len() == 8 => f32::from_bits(u32::from_str_radix(bits, 16)?).into(),
+            Some(bits) => f64::from_bits(u64::from_str_radix(bits, 16)?),
+            None => value.as_f64().ok_or("number")?,
+        })
+    };
+    let state = &frame["state"];
+    let from_eye = DVec3::new(
+        of(&state["x"])? - of(&tick["x"])?,
+        of(&state["y"])? - of(&tick["y"])? - of(&tick["eye_height"])?,
+        of(&state["z"])? - of(&tick["z"])?,
+    );
+    let feet = DMat4::from_translation(from_eye)
+        * DMat4::from_rotation_y((180.0 - of(&state["bodyRot"])?).to_radians());
+    let turned = DMat4::from_scale(DVec3::new(-1.0, -1.0, 1.0))
+        * DMat4::from_translation(DVec3::new(0.0, -1.501, 0.0));
+    let scale = DMat4::from_scale(DVec3::splat(of(&state["scale"])?));
+    Ok((feet.inverse() * DMat4::from_cols_array(&cells) * (scale * turned).inverse()).as_mat4())
+}
+
+/// The recorded state does not say that a camel lies; its body is on the ground then.
+fn lies(frame: &Value) -> Result<bool> {
+    Ok(number(&frame["parts"]["body"][1])? > 20.0)
+}
+
+/// Nor does it say that a parrot flies; its legs hang back then.
+fn flies(frame: &Value) -> Result<bool> {
+    Ok(number(&frame["parts"]["left_leg"][3])? > 0.6)
+}
+
+fn perched(frame: &Value) -> Result<bool> {
+    Ok(number(&frame["parts"]["body"][1])? > 18.0)
+}
+
+#[test]
+fn grown_animals_stand_and_walk_like_the_real_ones() -> Result {
+    check("01_walk.json")
+}
+
+#[test]
+fn animals_sit_and_sleep_like_the_real_ones() -> Result {
+    check("02_sit.json")
+}
+
+#[test]
+fn babies_have_the_real_sizes() -> Result {
+    check("03_babies.json")
+}
+
+#[test]
+fn mobs_move_like_the_real_ones() -> Result {
+    check("04_moves.json")
+}
+
+#[test]
+fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
+    check("05_moods.json")
+}

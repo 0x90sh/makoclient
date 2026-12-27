@@ -1,0 +1,618 @@
+{
+ "name": "wq_snow_light",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -14 -14 -14 14 20 14 minecraft:plains"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -13,
+    3,
+    -13
+   ],
+   "to": [
+    13,
+    20,
+    -13
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -13,
+    3,
+    13
+   ],
+   "to": [
+    13,
+    20,
+    13
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -13,
+    3,
+    -13
+   ],
+   "to": [
+    -13,
+    20,
+    13
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    13,
+    3,
+    -13
+   ],
+   "to": [
+    13,
+    20,
+    13
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    5,
+    -12,
+    -3
+   ],
+   "to": [
+    8,
+    3,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    4,
+    -12,
+    -4
+   ],
+   "to": [
+    9,
+    -12,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    4,
+    -12,
+    -4
+   ],
+   "to": [
+    4,
+    2,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    -12,
+    -4
+   ],
+   "to": [
+    9,
+    2,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    4,
+    -12,
+    -4
+   ],
+   "to": [
+    9,
+    2,
+    -4
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    4,
+    -12,
+    4
+   ],
+   "to": [
+    9,
+    2,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -12,
+    17,
+    -12
+   ],
+   "to": [
+    12,
+    17,
+    12
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    11,
+    4,
+    -3
+   ],
+   "to": [
+    11,
+    4,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -6,
+    17,
+    5
+   ],
+   "to": [
+    -6,
+    17,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    17,
+    5
+   ],
+   "to": [
+    -4,
+    17,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    17,
+    5
+   ],
+   "to": [
+    -2,
+    17,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    17,
+    5
+   ],
+   "to": [
+    0,
+    17,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    17,
+    5
+   ],
+   "to": [
+    2,
+    17,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    4,
+    17,
+    5
+   ],
+   "to": [
+    4,
+    17,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    17,
+    5
+   ],
+   "to": [
+    6,
+    17,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    -8
+   ],
+   "to": [
+    -9,
+    17,
+    -8
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    -6
+   ],
+   "to": [
+    -9,
+    17,
+    -6
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    -4
+   ],
+   "to": [
+    -9,
+    17,
+    -4
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    -2
+   ],
+   "to": [
+    -9,
+    17,
+    -2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    0
+   ],
+   "to": [
+    -9,
+    17,
+    0
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    2
+   ],
+   "to": [
+    -9,
+    17,
+    2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    4
+   ],
+   "to": [
+    -9,
+    17,
+    4
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    6
+   ],
+   "to": [
+    -9,
+    17,
+    6
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    17,
+    8
+   ],
+   "to": [
+    -9,
+    17,
+    8
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    17,
+    -2
+   ],
+   "to": [
+    -2,
+    17,
+    -2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    17,
+    -2
+   ],
+   "to": [
+    0,
+    17,
+    -2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    17,
+    -3
+   ],
+   "to": [
+    2,
+    17,
+    -3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    5,
+    17,
+    -2
+   ],
+   "to": [
+    5,
+    17,
+    -2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    17,
+    0
+   ],
+   "to": [
+    6,
+    17,
+    0
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    7,
+    17,
+    2
+   ],
+   "to": [
+    7,
+    17,
+    2
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    5
+   ],
+   "to": [
+    -4,
+    16,
+    5
+   ],
+   "state": "minecraft:light[level=2]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    -2,
+    16,
+    5
+   ],
+   "state": "minecraft:light[level=5]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    5
+   ],
+   "to": [
+    0,
+    16,
+    5
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    16,
+    5
+   ],
+   "state": "minecraft:light[level=11]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    5
+   ],
+   "to": [
+    4,
+    16,
+    5
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    5
+   ],
+   "to": [
+    6,
+    16,
+    5
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -14 -14 -14 14 20 14 minecraft:snowy_plains",
+    "time set 18000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "weather rain 100000"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "f1": true,
+   "screenshot": "n0",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "n1",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "n2",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "d0",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "d1",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

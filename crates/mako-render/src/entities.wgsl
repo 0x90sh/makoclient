@@ -10,6 +10,7 @@ struct Fog {
     color_end: vec4<f32>,
     eye_start: vec4<f32>,
     hit: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -41,6 +42,18 @@ fn fog_factor(distance: f32) -> f32 {
         0.0,
         1.0,
     );
+}
+
+// 1.21.11 has two fogs, the air's (or water's) by distance and the one that hides the edge of the
+// loaded world, and draws the thicker. `fog.edge` holds the second one; 1.8.9 leaves it at zero.
+fn fog_at(rel: vec3<f32>) -> f32 {
+    if fog.edge.z < 0.5 {
+        return fog_factor(length(rel));
+    }
+    let air = (length(rel) - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w);
+    let across = max(length(rel.xz), abs(rel.y));
+    let far = (across - fog.edge.x) / (fog.edge.y - fog.edge.x);
+    return clamp(max(air, far), 0.0, 1.0);
 }
 
 fn placed(pos: vec3<f32>, uv: vec2<f32>, color: vec4<f32>, extra: vec2<f32>) -> VertexOut {
@@ -75,7 +88,7 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         let saturation = max(base.r, max(base.g, base.b)) - neutral;
         shaded = vec3<f32>(neutral) + saturation * v.color.rgb;
     }
-    let f = fog_factor(length(v.rel));
+    let f = fog_at(v.rel);
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), base.a * v.color.a);
 }
 
@@ -125,7 +138,7 @@ fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
     if (base.a < 0.1) {
         discard;
     }
-    let f = fog_factor(length(v.rel));
+    let f = fog_at(v.rel);
     return vec4<f32>((a + b) * (1.0 - f), 1.0);
 }
 
@@ -138,11 +151,14 @@ fn fs_emissive(v: VertexOut) -> @location(0) vec4<f32> {
     if (texel.a < 0.1) {
         discard;
     }
-    let f = clamp(
+    var f = clamp(
         (length(v.rel) - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w),
         0.0,
         1.0,
     );
+    if fog.edge.z > 0.5 {
+        f = fog_at(v.rel);
+    }
     return vec4<f32>(texel.rgb * v.color.rgb * (1.0 - f), 1.0);
 }
 

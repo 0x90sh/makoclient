@@ -16,6 +16,7 @@ mako-assets.workspace = true
 mako-audio.workspace = true
 mako-auth.workspace = true
 mako-client-base.workspace = true
+mako-rawinput.workspace = true
 mako-client-survival.workspace = true
 mako-integrated-server.workspace = true
 mako-inventory.workspace = true
@@ -24,13 +25,16 @@ mako-particles.workspace = true
 mako-physics-v774.workspace = true
 mako-protocol.workspace = true
 mako-render.workspace = true
+mako-sysmem.workspace = true
 mako-world.workspace = true
 mako-world-v774.workspace = true
 pollster.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+zip.workspace = true
 
 [features]
 dev = ["mako-client-base/dev", "mako-render/dev"]
@@ -41,5 +45,4 @@ workspace = true
 [dev-dependencies]
 tempfile = "3"
 wat = "1"
-zip.workspace = true
 wgpu = { workspace = true, features = ["noop"] }

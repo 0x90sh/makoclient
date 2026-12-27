@@ -18,7 +18,7 @@ use winit::keyboard::KeyCode;
 
 use crate::chat::{self, Span, Translations};
 use crate::chat_view::{draw_tooltip, draw_tooltip_above};
-use crate::coin_pill;
+use crate::coin_toast;
 use crate::coins;
 use crate::favicon;
 use crate::font::{BitmapFont, LINE};
@@ -544,10 +544,28 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
         Ok(t) => t,
         Err(_) => return Ping::Failed("Can't resolve hostname".into()),
     };
-    let endpoint =
-        mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
-    match mako_protocol::status::ping_version(&endpoint.host, endpoint.port, PING_TIMEOUT, version)
-    {
+    let port = target.explicit_port.then_some(target.port);
+    let answer = match version {
+        ProtocolVersion::V1_8_9 => {
+            let endpoint = mako_protocol::resolve::resolve(&target.host, port);
+            mako_protocol::status::ping_version(
+                &endpoint.host,
+                endpoint.port,
+                PING_TIMEOUT,
+                version,
+            )
+        }
+        ProtocolVersion::V1_21_11 => {
+            let address = mako_protocol::v774::address::find(&target.host, port);
+            mako_protocol::v774::server_list::ping(
+                &address.endpoint,
+                &target.host,
+                target.port,
+                PING_TIMEOUT,
+            )
+        }
+    };
+    match answer {
         Ok(status) => {
             let json = serde_json::to_string(&status.description).unwrap_or_default();
             Ping::Online {
@@ -566,6 +584,7 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
 
 impl Menu {
     pub fn new(username: &str) -> Self {
+        mako_protocol::v774::server_list::start_clock();
         let path = config_dir().map(|d| d.join("servers.json"));
         let servers = load_servers(path.as_deref());
         let (sender, results) = channel();
@@ -2192,24 +2211,13 @@ impl Menu {
         match &self.page {
             Page::Title => {
                 let layout = self.title_layout(size);
-                if let Some(balance) = coins::balance() {
-                    let text = coins::label(balance);
-                    let right = if self.accounts_available {
-                        profile_chip::rect(w, self.profile_top(), &self.username).x - coin_pill::GAP
-                    } else {
-                        w - coin_pill::GAP
-                    };
-                    let top = self.profile_top();
-                    let pill = coin_pill::rect(right, top, font.width(&text));
-                    coin_pill::draw(ui, font, pill, &text);
-                    if let Some((toast, _)) = &self.coin_toast {
-                        let rect = coin_pill::toast_rect(
-                            pill.x + pill.w,
-                            top + coin_pill::HEIGHT + 4.0,
-                            font.width(toast),
-                        );
-                        coin_pill::draw_toast(ui, font, rect, toast);
-                    }
+                if let Some((toast, _)) = &self.coin_toast {
+                    let rect = coin_toast::rect(
+                        w - coin_toast::MARGIN,
+                        self.profile_top() + profile_chip::HEIGHT + 4.0,
+                        font.width(toast),
+                    );
+                    coin_toast::draw(ui, font, rect, toast);
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
                 if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {

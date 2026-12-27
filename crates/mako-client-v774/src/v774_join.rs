@@ -4,10 +4,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use mako_auth::{Auth, AuthError, Endpoints, GameSession, PlayerCertificates};
-use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession};
+use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession, address};
 
 use crate::connect_error::ConnectionEnded;
 use crate::net_types::{Target, parse_uuid, recording_file};
+use crate::v774_known_data::known_data;
 
 const RETRY_AFTER_FAILURE_MS: i64 = 5 * 60 * 1000;
 const MIN_REFRESH_GAP_MS: i64 = 60 * 1000;
@@ -111,7 +112,10 @@ impl ChatSigning {
 }
 
 pub fn connect_options(target: &Target) -> (ConnectOptions, Option<ChatSigning>) {
-    connect_options_with(target, Arc::new(fetch_certificates), now_ms())
+    let (mut options, signing) =
+        connect_options_with(target, Arc::new(fetch_certificates), now_ms());
+    options.known_data = known_data();
+    (options, signing)
 }
 
 fn connect_options_with(
@@ -155,10 +159,27 @@ pub fn apply_refresh(play: &mut PlaySession, signing: Option<&mut ChatSigning>) 
     }
 }
 
+/// Joins and waits until the server has configured the client.
 pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
-    let endpoint =
-        mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
-    let configured = match &target.session {
+    let mut play = log_in(target, options)?;
+    play.next_event(options)
+        .with_context(|| failed_configuration(target))?;
+    Ok(play)
+}
+
+pub fn failed_configuration(target: &Target) -> ConnectionEnded {
+    ConnectionEnded(format!("cannot configure {}:{}", target.host, target.port))
+}
+
+/// Logs in. The configuration runs with the session's first event.
+pub fn log_in(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
+    let address = address::find(&target.host, target.explicit_port.then_some(target.port));
+    let endpoint = address.endpoint;
+    let options = &ConnectOptions {
+        announced: Some(address.announced),
+        ..options.clone()
+    };
+    let session = match &target.session {
         Some(session) => {
             let auth = Auth::new(Endpoints::default())?;
             let join = |server_hash: &str| {
@@ -166,7 +187,7 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
                     .map_err(|error| error.to_string())
             };
             let uuid = parse_uuid(&session.uuid).context("the session has an invalid UUID")?;
-            v774::connect(
+            v774::log_in(
                 &endpoint.host,
                 endpoint.port,
                 &session.name,
@@ -175,20 +196,18 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
                 options,
             )
         }
-        None => v774::connect(
+        None => v774::log_in(
             &endpoint.host,
             endpoint.port,
             &target.name,
-            0,
+            address::offline_uuid(&target.name),
             None,
             options,
         ),
     }
-    .with_context(|| {
-        ConnectionEnded(format!("cannot configure {}:{}", target.host, target.port))
-    })?;
-    let mut play = configured
-        .play()
+    .with_context(|| failed_configuration(target))?;
+    let mut play = session
+        .play_from_login()
         .context(ConnectionEnded("cannot enter the play state".into()))?;
     if target.record_packets {
         start_recording(&mut play, target);
