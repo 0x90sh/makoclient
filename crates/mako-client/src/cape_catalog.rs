@@ -173,7 +173,10 @@ pub fn start() {
     let dir = crate::menu::config_dir().map(|dir| dir.join("cosmetics"));
     let spawned = std::thread::Builder::new()
         .name("mako-capes".into())
-        .spawn(move || run(dir));
+        .spawn(move || {
+            crate::startup::wait_for_first_frame();
+            run(dir);
+        });
     if let Err(error) = spawned {
         log::warn!("cannot start the cape catalog thread: {error}");
     }

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image, MinecraftDir, ResourcePack, VersionJar};
 use mako_audio::{MusicContext, Volumes};
@@ -66,6 +66,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::ambient::{Ambient, AmbientSound};
 use crate::animation::{Animator, Sample};
+use crate::beside::Beside;
 use crate::block_ticks::{self, BlockTicks};
 use crate::book::{Book, BookAction};
 use crate::border_view;
@@ -107,6 +108,7 @@ use crate::needles::{NeedleView, Needles};
 use crate::net::{EntityEvent, NetSession, PlayerUpdate, Target, drop_packets, parse_uuid};
 use crate::options_menu::OptionsMenu;
 use crate::pack_browser::{BrowserAction, PackBrowser};
+use crate::pack_change::{PackChange, PackChanges, ServerPack};
 use crate::pack_menu::{PACK_ICON_X, PACK_ICON_Y, PackAction, PackEntry, PackMenu, PackPrompt};
 use crate::pack_sky::{PackSky, shows_pack};
 use crate::packs;
@@ -143,7 +145,7 @@ use crate::v774_mod_menu::MenuInput;
 use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
-use crate::waypoints::{MarkerStyle, WaypointAction, WaypointMenu};
+use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu};
 use crate::weather::{RainCache, rain_radius};
 pub(crate) use crate::wheel::{options_path, wheel_notches};
 use crate::widgets::Field;
@@ -312,6 +314,8 @@ pub struct App {
     world: World,
     net: Option<NetSession>,
     sandbox: Option<Practice>,
+    /// The far terrain of the open world while its saved chunks are read.
+    far_surface: Option<Receiver<Arc<WorldSurface>>>,
     survival: Option<Survival>,
     mobs: Mobs,
     block_ticks: Option<BlockTicks>,
@@ -467,6 +471,7 @@ pub struct App {
     waypoint_menu: Option<WaypointMenu>,
     waypoints: mako_mods::WaypointStore,
     waypoints_file: Option<std::path::PathBuf>,
+    waypoint_place: Place,
     world_folder: Option<String>,
     pack_inventory: Vec<ResourcePack>,
     pack_icons_dirty: bool,
@@ -476,6 +481,7 @@ pub struct App {
     pack_prompt: Option<(ResourcePackSend, PackPrompt)>,
     pack_download: Option<PackDownload>,
     pack_requests: VecDeque<ResourcePackSend>,
+    pack_changes: PackChanges<Result<LoadedPacks>>,
     game_options: GameOptions,
     limiter: FrameLimiter,
     logic_limiter: FrameLimiter,
@@ -822,10 +828,22 @@ fn gui_assets(
 }
 
 struct ClientAssets {
+    packs: Vec<ResourcePack>,
+    blocks: BlockAssets,
+    pictures: Pictures,
+}
+
+/// The block textures and what is made from them.
+struct BlockAssets {
     atlas: BlockAtlas,
+    animations: Vec<mako_assets::TileAnimation>,
     tile_sheet: Option<mako_assets::TileSheet>,
     gui: Vec<u8>,
     icons: ItemIcons,
+}
+
+/// The translations and the pictures that need nothing but the jar.
+struct Pictures {
     skins: (Image, Image),
     sky: (Image, Image),
     armour: Vec<Option<Image>>,
@@ -835,9 +853,8 @@ struct ClientAssets {
     cloud: Option<Image>,
     underwater: Option<Image>,
     overlays: [Option<Image>; 4],
-    particles: Option<(Image, Vec<mako_assets::TileAnimation>)>,
+    particles: Option<Image>,
     footprint: Option<Image>,
-    packs: Vec<ResourcePack>,
     mobs: Vec<Option<Image>>,
     glint: Option<Image>,
     map_art: Option<[Image; 3]>,
@@ -845,47 +862,93 @@ struct ClientAssets {
     panorama: Option<[Image; 6]>,
 }
 
-impl ClientAssets {
-    fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
-        let mut jar = version(packs.clone())?;
-        let unicode = crate::unicode_font::UnicodeFont::open(packs.clone());
-        crate::startup::mark("assets: jar and fonts opened");
-        let (decoded_blocks, atlas, colormaps) = if checker {
+/// Installs the block models and the biome colours, and returns the maps of those colours.
+fn load_block_looks(packs: &[ResourcePack]) -> mako_assets::Result<Option<(Image, Image)>> {
+    let mut jar = version(packs.to_vec())?;
+    mako_render::block_models::install_from_jar(&mut jar);
+    crate::startup::mark("assets: block models read");
+    Ok(match jar.biome_colormaps() {
+        Ok((grass, foliage)) => {
+            mako_render::biome_colors::install_from_images(&grass, &foliage);
+            Some((grass, foliage))
+        }
+        Err(error) => {
+            log::warn!("cannot load the biome colour maps, plains colours are used: {error}");
+            None
+        }
+    })
+}
+
+/// The moving block textures and the tile entity textures.
+fn load_block_extras(
+    packs: &[ResourcePack],
+    atlas: &BlockAtlas,
+    decoded: Option<&mako_assets::DecodedBlocks>,
+    checker: bool,
+) -> mako_assets::Result<(
+    Vec<mako_assets::TileAnimation>,
+    Option<mako_assets::TileSheet>,
+)> {
+    let animations = if checker {
+        Vec::new()
+    } else {
+        version(packs.to_vec())?.block_animations_from(atlas, decoded)
+    };
+    Ok((animations, crate::tile_view::load_sheet(atlas)))
+}
+
+impl BlockAssets {
+    fn load(packs: &[ResourcePack], checker: bool, split: bool) -> mako_assets::Result<Self> {
+        let mut jar = version(packs.to_vec())?;
+        let (decoded, atlas, colormaps) = if checker {
             (None, checker_atlas(), None)
         } else {
-            mako_render::block_models::install_from_jar(&mut jar);
-            let colormaps = match jar.biome_colormaps() {
-                Ok((grass, foliage)) => {
-                    mako_render::biome_colors::install_from_images(&grass, &foliage);
-                    Some((grass, foliage))
-                }
-                Err(error) => {
-                    log::warn!(
-                        "cannot load the biome colour maps, plains colours are used: {error}"
-                    );
-                    None
-                }
-            };
-            crate::startup::mark("assets: block models read");
-            let decoded = jar.decode_block_textures()?;
-            let atlas = jar.block_atlas_from(&decoded)?;
-            (Some(decoded), atlas, colormaps)
+            let (textures, looks) = std::thread::scope(|scope| {
+                let looks = Beside::start(scope, split, || load_block_looks(packs));
+                let textures = jar.decode_block_textures().and_then(|decoded| {
+                    let atlas = jar.block_atlas_from(&decoded)?;
+                    Ok((decoded, atlas))
+                });
+                (textures, looks.finish())
+            });
+            let (decoded, atlas) = textures?;
+            (Some(decoded), atlas, looks?)
         };
         crate::startup::mark("assets: block atlas packed");
         let (grass_map, foliage_map) = match &colormaps {
             Some((grass, foliage)) => (Some(grass), Some(foliage)),
             None => (None, None),
         };
-        let (mut gui, icons) =
-            gui_assets(&mut jar, decoded_blocks.as_ref(), grass_map, foliage_map)?;
-        crate::startup::mark("assets: gui atlas and item models built");
+        let (gui, extras) = std::thread::scope(|scope| {
+            let extras = Beside::start(scope, split, || {
+                load_block_extras(packs, &atlas, decoded.as_ref(), checker)
+            });
+            let gui = gui_assets(&mut jar, decoded.as_ref(), grass_map, foliage_map);
+            crate::startup::mark("assets: gui atlas and item models built");
+            (gui, extras.finish())
+        });
+        let (gui, icons) = gui?;
+        let (animations, tile_sheet) = extras?;
+        Ok(Self {
+            atlas,
+            animations,
+            tile_sheet,
+            gui,
+            icons,
+        })
+    }
+}
+
+impl Pictures {
+    fn load(packs: &[ResourcePack], checker: bool, code: &str) -> mako_assets::Result<Self> {
+        let mut jar = version(packs.to_vec())?;
         let skins = jar.default_skins()?;
-        heads::paste(&mut gui, &skins.0, &skins.1);
         let sky = jar.sky_textures()?;
         let armour = jar.armour_textures();
         crate::startup::mark("assets: skins, sky and armour read");
         let lang = localized(&mut jar, code)?;
-        crate::startup::mark("assets: translations read");
+        let unicode = crate::unicode_font::UnicodeFont::open(packs.to_vec());
+        crate::startup::mark("assets: translations and fonts read");
         let weather = jar
             .weather_textures()
             .map_err(|e| {
@@ -907,12 +970,6 @@ impl ClientAssets {
             None
         } else {
             jar.particle_sheet()
-                .map(|sheet| {
-                    (
-                        sheet,
-                        jar.block_animations_from(&atlas, decoded_blocks.as_ref()),
-                    )
-                })
                 .map_err(|e| log::warn!("cannot load 1.8.9 particle and animation data: {e}"))
                 .ok()
         };
@@ -938,13 +995,8 @@ impl ClientAssets {
                 log::warn!("cannot load 1.8.9 panorama textures, the theme wallpaper is used: {e}")
             })
             .ok();
-        let tile_sheet = crate::tile_view::load_sheet(&atlas);
-        crate::startup::mark("assets: particles, animations and extra textures read");
+        crate::startup::mark("assets: particles and extra textures read");
         Ok(Self {
-            atlas,
-            tile_sheet,
-            gui,
-            icons,
             skins,
             sky,
             armour,
@@ -956,12 +1008,33 @@ impl ClientAssets {
             overlays,
             particles,
             footprint,
-            packs,
             mobs,
             glint,
             map_art,
             shadow,
             panorama,
+        })
+    }
+}
+
+impl ClientAssets {
+    fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
+        // Side by side the parts need more memory at once, so a small machine loads them in turn.
+        let split = std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 2)
+            && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
+        let (blocks, pictures) = std::thread::scope(|scope| {
+            let pictures = Beside::start(scope, split, || Pictures::load(&packs, checker, code));
+            let blocks = BlockAssets::load(&packs, checker, split);
+            (blocks, pictures.finish())
+        });
+        // When both fail, the blocks are the ones to name.
+        let mut blocks = blocks?;
+        let pictures = pictures?;
+        heads::paste(&mut blocks.gui, &pictures.skins.0, &pictures.skins.1);
+        Ok(Self {
+            packs,
+            blocks,
+            pictures,
         })
     }
 
@@ -977,52 +1050,55 @@ impl ClientAssets {
         bool,
         bool,
     ) {
-        renderer.set_gui_atlas(&self.gui);
-        let skins = renderer.set_player_skins(&self.skins.0, &self.skins.1);
-        renderer.set_sky_textures(&self.sky.0, &self.sky.1);
+        let Self {
+            blocks, pictures, ..
+        } = self;
+        renderer.set_gui_atlas(&blocks.gui);
+        let skins = renderer.set_player_skins(&pictures.skins.0, &pictures.skins.1);
+        renderer.set_sky_textures(&pictures.sky.0, &pictures.sky.1);
         renderer.set_pack_sky(&[]);
-        renderer.set_armour_textures(&self.armour);
-        if let Some((rain, snow)) = &self.weather {
+        renderer.set_armour_textures(&pictures.armour);
+        if let Some((rain, snow)) = &pictures.weather {
             renderer.set_weather_textures(rain, snow);
         }
-        if let Some(underwater) = &self.underwater
+        if let Some(underwater) = &pictures.underwater
             && !renderer.set_water_overlay_texture(underwater)
         {
             log::warn!("the 1.8.9 underwater overlay texture is empty, it is not drawn");
         }
-        renderer.set_screen_overlay_textures(&self.overlays);
-        if let Some(cloud) = &self.cloud
+        renderer.set_screen_overlay_textures(&pictures.overlays);
+        if let Some(cloud) = &pictures.cloud
             && !renderer.set_cloud_texture(cloud)
         {
             log::warn!("the 1.8.9 cloud texture is not 256x256, clouds are not drawn");
         }
-        if let Some((sheet, animations)) = self.particles {
-            if !renderer.set_particle_sheet(&sheet) {
+        if let Some(sheet) = &pictures.particles {
+            if !renderer.set_particle_sheet(sheet) {
                 log::warn!("the particle sheet has an invalid size, particles are hidden");
             }
-            log::info!("{} animated block textures", animations.len());
-            renderer.set_block_animations(mako_assets::Animator::new(animations));
+            log::info!("{} animated block textures", blocks.animations.len());
+            renderer.set_block_animations(mako_assets::Animator::new(blocks.animations));
         }
-        set_footprint(renderer, self.footprint.as_ref());
-        if let Some(glint) = &self.glint {
+        set_footprint(renderer, pictures.footprint.as_ref());
+        if let Some(glint) = &pictures.glint {
             renderer.set_glint_texture(glint);
         }
-        if let Some(art) = &self.map_art {
+        if let Some(art) = &pictures.map_art {
             renderer.set_map_art(art);
         }
-        renderer.set_mob_textures(&self.mobs);
-        let mobs_loaded = self.mobs.iter().any(Option::is_some);
-        if let Some(shadow) = &self.shadow {
+        renderer.set_mob_textures(&pictures.mobs);
+        let mobs_loaded = pictures.mobs.iter().any(Option::is_some);
+        if let Some(shadow) = &pictures.shadow {
             renderer.set_shadow_texture(shadow);
         }
-        let panorama_loaded = self
+        let panorama_loaded = pictures
             .panorama
             .as_ref()
             .is_some_and(|faces| renderer.set_panorama_textures(faces));
         (
-            BitmapFont::from_atlas(&self.gui).with_unicode(self.unicode),
-            Arc::new(self.icons.with_skins(skin_cache)),
-            Arc::new(self.lang),
+            BitmapFont::from_atlas(&blocks.gui).with_unicode(pictures.unicode),
+            Arc::new(blocks.icons.with_skins(skin_cache)),
+            Arc::new(pictures.lang),
             skins,
             mobs_loaded,
             panorama_loaded,
@@ -1086,6 +1162,12 @@ fn load_waypoints_from(
         None => mako_mods::WaypointStore::default(),
     };
     (store, path)
+}
+
+/// What the waypoints of the open singleplayer world are kept under: its id, or its folder when it has none.
+fn own_world_name<'a>(save: Option<&'a WorldSave>, folder: Option<&'a str>) -> Option<&'a str> {
+    let id = save?.meta().id.as_str();
+    (!id.is_empty()).then_some(id).or(folder)
 }
 
 fn dimension_id(dimension: Dimension) -> i32 {
@@ -1517,6 +1599,55 @@ struct LoadedAssets {
     hd_capes: crate::cosmetics::DecodedHd,
 }
 
+/// What a change of the resource packs puts to use.
+struct LoadedPacks {
+    local: Vec<ResourcePack>,
+    server: Option<ResourcePack>,
+    code: String,
+    assets: ClientAssets,
+}
+
+impl LoadedPacks {
+    fn load(
+        local: Vec<ResourcePack>,
+        server: Option<ResourcePack>,
+        checker: bool,
+        code: String,
+    ) -> Result<Self> {
+        let assets = ClientAssets::load(pack_stack(&local, server.as_ref()), checker, &code)?;
+        Ok(Self {
+            local,
+            server,
+            code,
+            assets,
+        })
+    }
+
+    /// Loads what `change` asks for on top of the packs in use now.
+    fn for_change(
+        change: PackChange,
+        local: Vec<ResourcePack>,
+        server: Option<ResourcePack>,
+        checker: bool,
+        code: String,
+    ) -> Result<Self> {
+        let (local, server) = match change {
+            PackChange::Selected(names) => (selected_packs(&pack_inventory(), &names), server),
+            PackChange::Menu { packs, .. } => (packs, server),
+            PackChange::Server { pack, .. } => {
+                let pack = match pack {
+                    ServerPack::Downloaded(pack) => pack,
+                    ServerPack::Level(path) => packs::load_level(&path)?,
+                };
+                (local, Some(pack))
+            }
+            PackChange::LeaveServer => (local, server),
+            PackChange::Defaults => (Vec::new(), None),
+        };
+        Self::load(local, server, checker, code)
+    }
+}
+
 fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets {
     let mut local_packs = if names.is_empty() {
         Vec::new()
@@ -1551,7 +1682,8 @@ impl App {
         let publish_endpoint = crate::screenshot_upload::endpoint(settings.screenshot_publish);
         let cosmetics_sync = if options.benchmark.is_none() && !options.smoke {
             crate::cape_catalog::start();
-            crate::cosmetics_sync::CosmeticsSync::start(
+            crate::cosmetics_sync::CosmeticsSync::start_after(
+                crate::startup::wait_for_first_frame,
                 mako_auth::Endpoints::default(),
                 options.session.clone(),
             )
@@ -1638,6 +1770,7 @@ impl App {
             world: World::new(),
             net: None,
             sandbox: None,
+            far_surface: None,
             survival: None,
             mobs: Mobs::default(),
             block_ticks: None,
@@ -1800,6 +1933,7 @@ impl App {
             waypoint_menu: None,
             waypoints,
             waypoints_file,
+            waypoint_place: Place::default(),
             world_folder: None,
             pack_inventory: Vec::new(),
             pack_icons_dirty: false,
@@ -1809,6 +1943,7 @@ impl App {
             pack_prompt: None,
             pack_download: None,
             pack_requests: VecDeque::new(),
+            pack_changes: PackChanges::default(),
             game_options,
             limiter: FrameLimiter::default(),
             logic_limiter: FrameLimiter::default(),
@@ -2029,7 +2164,7 @@ impl App {
         crate::telemetry::reached(crate::telemetry::Phase::Assets);
         self.local_packs = local_packs;
         let atlas = match (&assets, &fallback) {
-            (Ok(assets), _) => &assets.atlas,
+            (Ok(assets), _) => &assets.blocks.atlas,
             (Err(error), Some(fallback)) => {
                 log::warn!("cannot load 1.8.9 resources: {error}");
                 fallback
@@ -2075,7 +2210,7 @@ impl App {
         }
         match assets {
             Ok(mut assets) => {
-                self.tile_view = TileView::new(assets.tile_sheet.take(), &renderer);
+                self.tile_view = TileView::new(assets.blocks.tile_sheet.take(), &renderer);
                 self.apply_assets(assets, &mut renderer);
                 if !self.local_packs.is_empty() {
                     self.reload_pack_audio(self.local_packs.clone());
@@ -2154,6 +2289,10 @@ impl App {
 
     /// Hands the window to a 1.21.11 game once its assets and join are ready.
     fn poll_modern(&mut self) {
+        // A pack that is still loading needs the renderer, which the other game takes along.
+        if self.pack_changes.busy() {
+            return;
+        }
         let Some(polled) = self
             .modern
             .as_mut()
@@ -2232,7 +2371,14 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
-            if let Err(error) = self.reload_packs(self.local_packs.clone()) {
+            // The renderer has the textures of the other game, so there is nothing to show until these are there.
+            let loaded = LoadedPacks::load(
+                self.local_packs.clone(),
+                None,
+                self.options.checker,
+                self.game_options.lang.clone(),
+            );
+            if let Err(error) = loaded.and_then(|loaded| self.use_packs(loaded)) {
                 log::warn!("cannot restore the title screen textures: {error:#}");
             }
             self.apply_options();
@@ -2276,23 +2422,97 @@ impl App {
         }
     }
 
-    fn reload_packs(&mut self, packs: Vec<ResourcePack>) -> Result<()> {
-        let mut assets =
-            ClientAssets::load(packs.clone(), self.options.checker, &self.game_options.lang)?;
+    fn change_packs(&mut self, change: PackChange) {
+        self.pack_changes.push(change);
+        self.start_pack_change();
+    }
+
+    fn start_pack_change(&mut self) {
+        self.pack_changes.start(|change| {
+            let change = change.clone();
+            let (local, server) = (self.local_packs.clone(), self.server_pack.clone());
+            let (checker, code) = (self.options.checker, self.game_options.lang.clone());
+            move || LoadedPacks::for_change(change, local, server, checker, code)
+        });
+    }
+
+    /// Puts the packs that have finished loading to use, and starts the next change.
+    fn poll_pack_change(&mut self) {
+        if let Some((change, loaded)) = self.pack_changes.poll() {
+            let result = loaded
+                .unwrap_or_else(|| Err(anyhow!("the resource pack loader broke off")))
+                .and_then(|loaded| self.use_packs(loaded));
+            self.finish_pack_change(change, result);
+        }
+        self.start_pack_change();
+    }
+
+    fn finish_pack_change(&mut self, change: PackChange, result: Result<Option<ResourcePack>>) {
+        match (change, result) {
+            (PackChange::Menu { names, .. }, Ok(_)) => self.close_pack_menu(names),
+            (PackChange::Menu { .. }, Err(error)) => {
+                log::warn!("cannot apply resource packs: {error:#}");
+                if let Some(menu) = &mut self.pack_menu {
+                    menu.set_error("Could not load the selected resource packs.".into());
+                }
+            }
+            (PackChange::Server { hash, pack }, result) => {
+                let downloaded = matches!(pack, ServerPack::Downloaded(_));
+                let status = match result {
+                    Ok(server) => {
+                        self.server_pack = server;
+                        ResourcePackResult::SuccessfullyLoaded
+                    }
+                    Err(error) => {
+                        let from = if downloaded { "server" } else { "world" };
+                        log::warn!("{from} resource pack failed: {error:#}");
+                        ResourcePackResult::FailedDownload
+                    }
+                };
+                self.send_pack_status(hash, status);
+                self.next_pack_request(downloaded);
+            }
+            (_, Ok(_)) => {}
+            (PackChange::Selected(_), Err(error)) => {
+                log::warn!("cannot apply resource packs: {error:#}");
+            }
+            (PackChange::LeaveServer, Err(error)) => {
+                log::warn!("cannot restore local resource packs: {error:#}");
+                self.pack_changes.push_first(PackChange::Defaults);
+            }
+            (PackChange::Defaults, Err(error)) => {
+                log::warn!("cannot restore default resources: {error:#}");
+            }
+        }
+    }
+
+    /// Hands loaded packs to the renderer and the sounds, and returns the server's one of them.
+    fn use_packs(&mut self, loaded: LoadedPacks) -> Result<Option<ResourcePack>> {
+        let LoadedPacks {
+            local,
+            server,
+            code,
+            mut assets,
+        } = loaded;
         let Some(mut gfx) = self.gfx.take() else {
             bail!("graphics are unavailable");
         };
-        let upload = gfx.renderer.set_block_atlas(&assets.atlas);
+        let upload = gfx.renderer.set_block_atlas(&assets.blocks.atlas);
         if upload.is_ok() {
             self.particles
-                .set_tiles(mako_render::BlockTiles::new(&assets.atlas));
-            self.tile_view = TileView::new(assets.tile_sheet.take(), &gfx.renderer);
+                .set_tiles(mako_render::BlockTiles::new(&assets.blocks.atlas));
+            self.tile_view = TileView::new(assets.blocks.tile_sheet.take(), &gfx.renderer);
             self.apply_assets(assets, &mut gfx.renderer);
-            self.reload_pack_audio(packs);
+            self.reload_pack_audio(pack_stack(&local, server.as_ref()));
         }
         self.gfx = Some(gfx);
         upload?;
-        Ok(())
+        // The language can have changed while the packs were loading.
+        if code != self.game_options.lang {
+            self.reload_language(pack_stack(&local, server.as_ref()));
+        }
+        self.local_packs = local;
+        Ok(server)
     }
 
     fn apply_options_to(&self, gfx: &mut Gfx) {
@@ -2628,13 +2848,17 @@ impl App {
         };
         let resume = meta.player.filter(|_| !player_data.dead);
         let terrain = meta.terrain();
-        let surface = Arc::new(WorldSurface::new(terrain, &store));
         let view = self.options.benchmark.as_ref().and_then(|b| b.view);
         let start = match view {
             Some(view) => Some(benchmark_start(&terrain, view)),
             None => resume.map(|player| [player.x, player.y, player.z]),
         };
-        let (session, world, spawn) = sandbox::open(terrain, store, start);
+        let (mut session, world, spawn) = sandbox::open(terrain, store, start);
+        let surface = self
+            .game_options
+            .far_chunks()
+            .and_then(|_| session.take_opened())
+            .map(|(terrain, saved)| Arc::new(WorldSurface::new(terrain, &saved)));
         self.reset_world();
         self.difficulty = Some(meta.difficulty.id());
         self.flat_world = meta.world_type == mako_integrated_server::WorldType::Flat;
@@ -2644,7 +2868,9 @@ impl App {
                 self.mobs.set_spawning(false);
             }
         }
-        if let Some(gfx) = &mut self.gfx {
+        if let Some(surface) = surface
+            && let Some(gfx) = &mut self.gfx
+        {
             gfx.renderer.set_lod_source(Some(surface));
         }
         self.server = None;
@@ -2869,6 +3095,7 @@ impl App {
             teardown::drop_later(sandbox);
         }
         self.world_start = None;
+        self.far_surface = None;
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.set_lod_source(None);
         }
@@ -2886,15 +3113,9 @@ impl App {
         self.waypoint_menu = None;
         self.pack_inventory.clear();
         self.options_menu = OptionsMenu::new();
-        if self.server_pack.take().is_some()
-            && let Err(error) = self.reload_packs(self.local_packs.clone())
-        {
-            log::warn!("cannot restore local resource packs: {error:#}");
-            if let Err(error) = self.reload_packs(Vec::new()) {
-                log::warn!("cannot restore default resources: {error:#}");
-            } else {
-                self.local_packs.clear();
-            }
+        self.pack_changes.forget_server();
+        if self.server_pack.take().is_some() {
+            self.change_packs(PackChange::LeaveServer);
         }
         self.waiting_for_spawn = None;
         self.difficulty = None;
@@ -3101,7 +3322,6 @@ impl App {
         {
             return;
         }
-        let options = self.game_options.to_text();
         let Some(importer) = self.mod_menu.importer_mut() else {
             return;
         };
@@ -3109,6 +3329,7 @@ impl App {
             return;
         }
         self.import_offered = true;
+        let options = self.game_options.to_text();
         let Some(source) = importer.offer(&options, &self.mods.config) else {
             return;
         };
@@ -3406,7 +3627,7 @@ impl App {
                 packs::Source::Invalid => {
                     self.send_pack_status(request.hash, ResourcePackResult::FailedDownload);
                 }
-                packs::Source::Level(path) => self.load_level_pack(request.hash, &path),
+                packs::Source::Level(path) => self.load_level_pack(request.hash, path),
                 packs::Source::Remote if self.pack_requests.len() < packs::MAX_PENDING => {
                     self.pack_requests.push_back(request);
                 }
@@ -3865,11 +4086,16 @@ impl App {
             && !self.mod_menu.is_open()
             && !self.options_menu.is_open()
             && self.pack_prompt.is_none()
-            && self.pack_download.is_none()
+            && !self.fetching_pack()
             && self.pack_menu.is_none()
             && self.pack_browser.is_none()
             && self.waypoint_menu.is_none()
             && !self.containers.is_open()
+    }
+
+    /// `true` from accepting a server's pack until it is in use or has failed.
+    fn fetching_pack(&self) -> bool {
+        self.pack_download.is_some() || self.pack_changes.downloaded_pack()
     }
 
     fn run_physics(&mut self, dt: f32) -> Result<()> {
@@ -4534,7 +4760,41 @@ impl App {
         });
     }
 
+    /// Reads the saved chunks for far terrain that is turned on while a world is open, on a thread of its own.
+    /// It shows them as they were when the world was opened, like far terrain that was on from the start.
+    fn prepare_far_surface(&mut self) {
+        if let Some(reading) = &self.far_surface {
+            match reading.try_recv() {
+                Ok(surface) => {
+                    self.far_surface = None;
+                    if let Some(gfx) = &mut self.gfx {
+                        gfx.renderer.set_lod_source(Some(surface));
+                    }
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.far_surface = None,
+            }
+        }
+        if self.game_options.far_chunks().is_none() {
+            return;
+        }
+        let Some((terrain, saved)) = self.sandbox.as_mut().and_then(Practice::take_opened) else {
+            return;
+        };
+        let (sender, receiver) = channel();
+        let reader = std::thread::Builder::new()
+            .name("mako-far-surface".into())
+            .spawn(move || {
+                let _ = sender.send(Arc::new(WorldSurface::beside_the_game(terrain, &saved)));
+            });
+        match reader {
+            Ok(_) => self.far_surface = Some(receiver),
+            Err(error) => log::warn!("cannot read the saved chunks for far terrain: {error}"),
+        }
+    }
+
     fn sync_far_distance(&mut self) {
+        self.prepare_far_surface();
         let quality = self.drawn_quality();
         let view = u32::from(quality.render_distance);
         let Some(gfx) = &mut self.gfx else {
@@ -5056,7 +5316,7 @@ impl App {
             );
         }
         if outcome.language {
-            self.reload_language();
+            self.reload_language(pack_stack(&self.local_packs, self.server_pack.as_ref()));
         }
         if outcome.save {
             self.save_options();
@@ -5094,27 +5354,22 @@ impl App {
         self.pack_browser = Some(PackBrowser::new(mako_assets::GAME_VERSION, dir));
     }
 
-    fn apply_selected_packs(&mut self) {
-        let local = selected_packs(&pack_inventory(), &self.game_options.resource_packs);
-        match self.reload_packs(pack_stack(&local, self.server_pack.as_ref())) {
-            Ok(()) => self.local_packs = local,
-            Err(error) => log::warn!("cannot apply resource packs: {error:#}"),
-        }
-    }
-
+    /// "Done": the menu stays open until the packs are in use, and shows when they cannot be loaded.
     fn finish_pack_menu(&mut self) {
         let Some(menu) = &self.pack_menu else { return };
         let names = menu.selected();
-        if !names.is_empty() || names != self.game_options.resource_packs {
-            let local = selected_packs(&self.pack_inventory, &names);
-            if let Err(error) = self.reload_packs(pack_stack(&local, self.server_pack.as_ref())) {
-                log::warn!("cannot apply resource packs: {error:#}");
-                if let Some(menu) = &mut self.pack_menu {
-                    menu.set_error("Could not load the selected resource packs.".into());
-                }
-                return;
-            }
-            self.local_packs = local;
+        if names.is_empty() && self.game_options.resource_packs.is_empty() {
+            self.pack_menu = None;
+            self.pack_inventory.clear();
+            return;
+        }
+        let packs = selected_packs(&self.pack_inventory, &names);
+        self.change_packs(PackChange::Menu { names, packs });
+    }
+
+    /// Keeps the choice of the pack menu, whose packs are in use now.
+    fn close_pack_menu(&mut self, names: Vec<String>) {
+        if !self.pack_changes.choice_waits() {
             self.game_options.resource_packs = names;
             if let Err(error) = self
                 .game_options
@@ -5125,6 +5380,9 @@ impl App {
         }
         self.pack_menu = None;
         self.pack_inventory.clear();
+        if self.in_game && self.game_focused() {
+            self.set_grab(true);
+        }
     }
 
     fn send_pack_status(&mut self, hash: String, status: ResourcePackResult) -> bool {
@@ -5153,26 +5411,17 @@ impl App {
         }
     }
 
-    fn load_level_pack(&mut self, hash: String, path: &std::path::Path) {
+    fn load_level_pack(&mut self, hash: String, path: std::path::PathBuf) {
         if !path.is_file() {
             self.send_pack_status(hash, ResourcePackResult::FailedDownload);
-            return;
+        } else if self.pack_changes.server_packs() >= packs::MAX_PENDING {
+            self.send_pack_status(hash, ResourcePackResult::Declined);
+        } else if self.send_pack_status(hash.clone(), ResourcePackResult::Accepted) {
+            self.change_packs(PackChange::Server {
+                hash,
+                pack: ServerPack::Level(path),
+            });
         }
-        if !self.send_pack_status(hash.clone(), ResourcePackResult::Accepted) {
-            return;
-        }
-        let status = match packs::load_level(path).and_then(|pack| {
-            self.reload_packs(pack_stack(&self.local_packs, Some(&pack)))?;
-            self.server_pack = Some(pack);
-            Ok(())
-        }) {
-            Ok(()) => ResourcePackResult::SuccessfullyLoaded,
-            Err(error) => {
-                log::warn!("world resource pack failed: {error:#}");
-                ResourcePackResult::FailedDownload
-            }
-        };
-        self.send_pack_status(hash, status);
     }
 
     fn begin_pack(&mut self, request: ResourcePackSend, accept: bool) {
@@ -5212,7 +5461,7 @@ impl App {
     }
 
     fn poll_resource_packs(&mut self) {
-        let finished = self.pack_download.is_some();
+        let mut finished = false;
         if let Some(download) = &self.pack_download {
             let pack = match download.receiver.try_recv() {
                 Ok(pack) => pack,
@@ -5221,27 +5470,34 @@ impl App {
             };
             let hash = download.hash.clone();
             self.pack_download = None;
-            let status = match pack.and_then(|pack| {
-                self.reload_packs(pack_stack(&self.local_packs, Some(&pack)))?;
-                self.server_pack = Some(pack);
-                Ok(())
-            }) {
-                Ok(()) => ResourcePackResult::SuccessfullyLoaded,
+            match pack {
+                Ok(pack) => self.change_packs(PackChange::Server {
+                    hash,
+                    pack: ServerPack::Downloaded(pack),
+                }),
                 Err(error) => {
                     log::warn!("server resource pack failed: {error:#}");
-                    ResourcePackResult::FailedDownload
+                    self.send_pack_status(hash, ResourcePackResult::FailedDownload);
+                    finished = true;
                 }
-            };
-            self.send_pack_status(hash, status);
+            }
         }
+        self.next_pack_request(finished);
+    }
+
+    /// Takes the next pack a server asked for, once the ones before it are in use. `finished` when a download has
+    /// just ended.
+    fn next_pack_request(&mut self, finished: bool) {
         let mode = self.menu.pack_mode();
-        if self.pack_prompt.is_none()
-            && mode != PackMode::Prompt
+        let free = self.pack_prompt.is_none()
             && self.pack_download.is_none()
+            && self.pack_changes.server_packs() == 0;
+        if free
+            && mode != PackMode::Prompt
             && let Some(request) = self.pack_requests.pop_front()
         {
             self.begin_pack(request, mode == PackMode::Enabled);
-        } else if self.pack_prompt.is_none()
+        } else if free
             && mode == PackMode::Prompt
             && let Some(request) = self.pack_requests.pop_front()
         {
@@ -5290,7 +5546,7 @@ impl App {
             }
             return input;
         }
-        if self.pack_download.is_some() {
+        if self.fetching_pack() {
             return input;
         }
         if let Some(browser) = &mut self.pack_browser {
@@ -5345,6 +5601,9 @@ impl App {
         let Some(menu) = &mut self.pack_menu else {
             return false;
         };
+        if self.pack_changes.from_menu() && !matches!(event, WindowEvent::CursorMoved { .. }) {
+            return input;
+        }
         if escape {
             if !menu.cancel_confirmation() {
                 self.pack_menu = None;
@@ -5393,8 +5652,7 @@ impl App {
         input
     }
 
-    fn reload_language(&mut self) {
-        let packs = pack_stack(&self.local_packs, self.server_pack.as_ref());
+    fn reload_language(&mut self, packs: Vec<ResourcePack>) {
         let code = &self.game_options.lang;
         let lang = version(packs)
             .and_then(|mut jar| localized(&mut jar, code))
@@ -5881,10 +6139,10 @@ impl App {
         if info.biome_name != biome_name {
             info.biome_name = biome_name.to_owned();
         }
-        let scope = self.waypoint_scope();
-        let saved = scope.as_ref().map_or(&[][..], |(server, world)| {
-            self.waypoints.list(server, world)
-        });
+        let saved = self
+            .waypoint_place
+            .scope()
+            .map_or(&[][..], |scope| self.waypoints.list_in(scope));
         let saved = &saved[..saved.len().min(MAX_SHARED_WAYPOINTS)];
         let color = |w: &mako_mods::Waypoint| (w.color << 8) | 0xff;
         let same = shared.waypoints.len() == saved.len()
@@ -6294,7 +6552,9 @@ impl App {
             self.game_options = options;
             crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
             if packs_changed {
-                self.apply_selected_packs();
+                self.change_packs(PackChange::Selected(
+                    self.game_options.resource_packs.clone(),
+                ));
             }
             if toggled
                 && let Some(note) = self.net.as_mut().and_then(|net| net.set_recording(record))
@@ -6372,16 +6632,22 @@ impl App {
         render_camera.relative_view_proj_with(aspect, eye)
     }
 
+    /// Works out for this frame whose waypoints to show.
+    fn update_waypoint_place(&mut self) {
+        let world = own_world_name(self.world_save.as_ref(), self.world_folder.as_deref());
+        let dimension = mako_mods::waypoint_world_key(dimension_id(self.dimension));
+        self.waypoint_place.update(
+            self.server.as_deref(),
+            world,
+            self.in_game.then_some(dimension),
+        );
+    }
+
     fn waypoint_scope(&self) -> Option<(String, &'static str)> {
         if !self.in_game {
             return None;
         }
-        let world = self.world_save.as_ref().and_then(|save| {
-            let id = save.meta().id.as_str();
-            (!id.is_empty())
-                .then_some(id)
-                .or(self.world_folder.as_deref())
-        });
+        let world = own_world_name(self.world_save.as_ref(), self.world_folder.as_deref());
         let server = mako_mods::waypoint_server_key(self.server.as_deref(), world)?;
         Some((
             server,
@@ -9082,6 +9348,7 @@ impl App {
             self.poll_connect();
             self.reap_saves();
         }
+        self.poll_pack_change();
         if self.mod_menu.poll_import(&mut self.mods) {
             self.menu.reload_servers();
         }
@@ -9399,6 +9666,7 @@ impl App {
             self.hud
                 .set_chat_settings(ChatSettings::new(&self.game_options, self.chat_style));
         }
+        self.update_waypoint_place();
         if self.in_game {
             let raw = self.input.physics();
             let axis = |plus: bool, minus: bool| f32::from(i8::from(plus) - i8::from(minus));
@@ -9563,7 +9831,7 @@ impl App {
         let marker_style = (!self.hud.hidden)
             .then(|| self.marker_style())
             .flatten()
-            .and_then(|style| self.waypoint_scope().map(|scope| (style, scope)));
+            .filter(|_| self.waypoint_place.scope().is_some());
         let waypoint_view = marker_style
             .as_ref()
             .map(|_| (self.marker_view(&render_camera), origin));
@@ -9572,6 +9840,7 @@ impl App {
         let physics_active = self.physics_active();
         let third_person = self.view_perspective() != Perspective::First;
         let peakstone_typing = !self.game_focused();
+        let fetching_pack = self.fetching_pack();
         let player_look = self.own_skin_look();
         self.mod_menu
             .set_player(&self.player_name, player_look.skin, player_look.model);
@@ -9767,15 +10036,15 @@ impl App {
                 };
                 self.hud.editing_layout = self.mod_menu.is_open();
                 self.hud.tick_alpha = self.sim.alpha() as f32;
-                if let (Some((style, (server, world))), Some(waypoint_view)) =
-                    (&marker_style, waypoint_view)
+                if let (Some(style), Some(scope), Some(waypoint_view)) =
+                    (&marker_style, self.waypoint_place.scope(), waypoint_view)
                 {
                     crate::waypoints::draw_markers(
                         ui,
                         &self.font,
                         waypoint_view,
                         self.camera.eye(),
-                        self.waypoints.list(server, world),
+                        self.waypoints.list_in(scope),
                         style,
                     );
                 }
@@ -9881,7 +10150,7 @@ impl App {
         }
         if let Some((_, prompt)) = &self.pack_prompt {
             prompt.draw(ui, &self.font, &self.lang);
-        } else if self.pack_download.is_some() {
+        } else if fetching_pack {
             PackPrompt::draw_downloading(ui, &self.font, &self.lang);
         }
         let legacy_menu = self.mod_menu.is_open()
@@ -9919,14 +10188,17 @@ impl App {
         }
         let glass = self.in_game
             && self.waiting_for_spawn.is_none()
-            && hud_mods::hud_ids()
-                .any(|id| self.mods.active(id) && self.mods.config.flag(id, "blur"));
+            && self
+                .mods
+                .config
+                .hud_with("blur")
+                .any(|id| self.mods.policy.allows(id));
         gfx.renderer.set_region_blur(glass);
         let mut gui_models = std::mem::take(gfx.renderer.gui_entities_mut());
         let overlaid = self.pack_browser.is_some()
             || self.pack_menu.is_some()
             || self.pack_prompt.is_some()
-            || self.pack_download.is_some()
+            || fetching_pack
             || self.waypoint_menu.is_some();
         let dolls = self.menu_dolls(hud_sampled && !overlaid);
         if let Some(preview) = health_preview {
