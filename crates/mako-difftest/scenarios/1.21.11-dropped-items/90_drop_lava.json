@@ -1,8 +1,8 @@
 {
- "name": "drop_lava",
+ "name": "zz_drop_lava",
  "start": {
   "x": 0.5,
-  "y": 4.0,
+  "y": 6.0,
   "z": 0.5,
   "yaw": 0.0,
   "pitch": 0.0
@@ -35,14 +35,40 @@
   },
   {
    "from": [
-    -3,
+    -2,
+    4,
+    -2
+   ],
+   "to": [
     2,
+    5,
     1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    2
+   ],
+   "to": [
+    4,
+    5,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
    ],
    "to": [
     3,
-    3,
-    6
+    5,
+    7
    ],
    "state": "minecraft:lava[level=0]"
   }
