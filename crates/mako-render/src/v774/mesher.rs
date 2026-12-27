@@ -1542,6 +1542,50 @@ mod tests {
         assert_eq!(columns[0].0, bottom);
     }
 
+    /// How many faces a pair of blocks of these states shows, beside or on top of each other.
+    fn pair_faces(first: u32, second: u32, on_top: bool) -> u32 {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 1, "default": true}]},
+            "minecraft:copper_grate": {"states": [
+                {"id": 2, "default": true, "properties": {"waterlogged": "false"}},
+                {"id": 3, "properties": {"waterlogged": "true"}}
+            ]},
+            "minecraft:mangrove_roots": {"states": [{"id": 4, "default": true}]},
+            "minecraft:oak_leaves": {"states": [{"id": 5, "default": true}]},
+            "minecraft:water": {"states": [{"id": 6, "default": true, "properties": {"level": "0"}}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let mut assets = sample_assets();
+        for name in ["glass", "copper_grate", "mangrove_roots"] {
+            assets.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                br#"{"variants": {"": {"model": "minecraft:block/oak_leaves"}}}"#.to_vec(),
+            );
+        }
+        let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+        assert!(world.set_block(5, -62, 5, first));
+        let [x, y] = if on_top { [5, -61] } else { [6, -62] };
+        assert!(world.set_block(x, y, 5, second));
+        let mut mesher = MesherV774::with_settings(TerrainSettings::default());
+        let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
+        mesh.counts[PASS_CUTOUT] / 4
+    }
+
+    #[test]
+    fn some_see_through_blocks_leave_out_the_faces_between_them() {
+        for on_top in [false, true] {
+            assert_eq!(pair_faces(1, 1, on_top), 10);
+            assert_eq!(pair_faces(2, 3, on_top), 10);
+            assert_eq!(pair_faces(5, 5, on_top), 12);
+            assert_eq!(pair_faces(1, 5, on_top), 12);
+        }
+        assert_eq!(pair_faces(4, 4, true), 10);
+        assert_eq!(pair_faces(4, 4, false), 12);
+    }
+
     const FLUID_REPORT: &[u8] = br#"{
         "minecraft:air": {"states": [{"id": 0, "default": true}]},
         "minecraft:stone": {"states": [{"id": 1, "default": true}]},
