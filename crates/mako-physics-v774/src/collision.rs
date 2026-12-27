@@ -1,3 +1,4 @@
+use mako_world_v774::registry::holds_water;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockStateInfo, World};
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
@@ -578,6 +579,7 @@ struct BlockStatePhysics {
     physics: BlockPhysics,
     outline: Option<Outline>,
     fluid: FluidState,
+    suffocates: bool,
 }
 
 /// The water in `state`.
@@ -595,6 +597,12 @@ pub fn classify_fluid(registry: &BlockRegistry, state: BlockState) -> FluidState
             FluidState::from_level(level)
         }
         "bubble_column" => FluidState::SOURCE,
+        name if registry
+            .state(state)
+            .is_some_and(|info| holds_water(name, &info.properties)) =>
+        {
+            FluidState::SOURCE
+        }
         _ => FluidState::NONE,
     }
 }
@@ -613,6 +621,7 @@ impl BlockPhysicsTable {
                     physics: classify_block(registry, state),
                     outline: outline::of_state(registry, state),
                     fluid: classify_fluid(registry, state),
+                    suffocates: outline::suffocates(registry, state),
                 }
             })
             .collect();
@@ -633,6 +642,13 @@ impl BlockPhysicsTable {
         match self.states.get(state as usize) {
             Some(&cached) => cached.fluid,
             None => classify_fluid(registry, state),
+        }
+    }
+
+    pub fn suffocates(&self, registry: &BlockRegistry, state: BlockState) -> bool {
+        match self.states.get(state as usize) {
+            Some(&cached) => cached.suffocates,
+            None => outline::suffocates(registry, state),
         }
     }
 
@@ -803,6 +819,22 @@ pub trait CollisionWorld {
         self.block_boxes(x, y, z, out);
     }
 
+    /// Whether a body stuck in this block is pushed out of it. Worlds that know the block
+    /// override this.
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        matches!(
+            self.block_physics(x, y, z).kind,
+            BlockKind::Solid
+                | BlockKind::Slime
+                | BlockKind::Ice
+                | BlockKind::PackedIce
+                | BlockKind::BlueIce
+                | BlockKind::SoulSand
+                | BlockKind::SoulSoil
+                | BlockKind::Farmland
+        )
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
     /// The water in the block. Worlds that know the `level` of flowing water override this;
@@ -814,6 +846,12 @@ pub trait CollisionWorld {
             }
             _ => FluidState::NONE,
         }
+    }
+
+    /// Whether the block has water in it: water itself, a bubble column, a water plant or a
+    /// waterlogged block.
+    fn has_water(&self, x: i32, y: i32, z: i32) -> bool {
+        !self.fluid_state(x, y, z).is_empty()
     }
 
     /// The lava in the block: like the water, a `level` 1 to 7 holds `8 - level` and lower than a
@@ -888,6 +926,15 @@ impl CollisionWorld for WorldCollider<'_> {
         outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
     }
 
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.world
+            .block(x, y, z)
+            .is_some_and(|state| match self.table {
+                Some(table) => table.suffocates(self.registry, state),
+                None => outline::suffocates(self.registry, state),
+            })
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.column(chunk_x, chunk_z).is_some()
     }
@@ -955,6 +1002,10 @@ impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
         self.world.pick_boxes(x, y, z, out);
     }
 
+    fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
+        self.world.suffocates(x, y, z)
+    }
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.world.is_loaded(chunk_x, chunk_z)
     }
@@ -985,6 +1036,9 @@ pub struct CollisionResult {
 
 fn collect_boxes(query: &Aabb, world: &impl CollisionWorld, out: &mut Vec<Aabb>) {
     out.clear();
+    if !query.is_searchable() {
+        return;
+    }
     let min_x = floor_double(query.min_x - COLLISION_EPSILON) - 1;
     let max_x = floor_double(query.max_x + COLLISION_EPSILON) + 1;
     let min_y = floor_double(query.min_y - COLLISION_EPSILON) - 1;
@@ -1050,7 +1104,11 @@ pub(crate) fn collide_with(
     scratch: &mut Vec<Aabb>,
 ) -> [f64; 3] {
     let [dx, dy, dz] = step;
-    collect_boxes(&aabb.expand_towards(dx, dy, dz), world, scratch);
+    let swept = aabb.expand_towards(dx, dy, dz);
+    if !swept.is_searchable() || (dx + dy + dz).is_nan() {
+        return [0.0; 3];
+    }
+    collect_boxes(&swept, world, scratch);
     collide_axes(aabb, dx, dy, dz, scratch).into()
 }
 
@@ -1064,8 +1122,22 @@ pub fn collide_swept(
     world: &impl CollisionWorld,
 ) -> CollisionResult {
     let expanded = aabb.expand_towards(dx, dy, dz);
+    if !expanded.is_searchable() || (dx + dy + dz).is_nan() {
+        return CollisionResult {
+            dx: 0.0,
+            dy: 0.0,
+            dz: 0.0,
+            collided_x: true,
+            collided_y: true,
+            collided_z: true,
+            horizontal_collision: true,
+        };
+    }
     let mut boxes = Vec::new();
     collect_boxes(&expanded, world, &mut boxes);
+    // A block the move does not reach must not swallow a step below the epsilon
+    // (`seagrass_soul_sand`: 3.7e-8 sideways while rising off the floor).
+    boxes.retain(|b| expanded.intersects(b));
 
     let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, &boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;

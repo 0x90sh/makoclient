@@ -45,7 +45,7 @@ use winit::dpi::PhysicalSize;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
@@ -104,7 +104,7 @@ use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
-use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
+use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 #[cfg(feature = "dev")]
@@ -112,6 +112,7 @@ use crate::v774_shots::GameInput;
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
+use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
@@ -122,7 +123,6 @@ use mako_integrated_server::GameMode;
 #[cfg(feature = "dev")]
 use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
-use mako_physics_v774::pose::remote_dimensions;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
@@ -249,16 +249,10 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
         let Some(name) = world.registries.entity_type_name(entity.kind) else {
             continue;
         };
-        // A player's eyes go with the pose; other entities take the usual 85 % of their height.
-        let eye_height = if name == "minecraft:player" {
-            f64::from(remote_dimensions(entity, 1.0).eye_height)
-        } else {
-            entity_height(name, entity) * 0.85
-        };
         let feet = motions
             .sample(entity.id)
             .map_or(entity.position, |pose| pose.position);
-        locator.follow(entity.uuid, feet, eye_height);
+        locator.follow(entity.uuid, feet, eye_height(name, entity));
     }
 }
 
@@ -933,6 +927,8 @@ pub struct Game {
     hotbar_wheel: crate::v774_controls::HotbarWheel,
     /// The player list generation the chat has the names of.
     chat_players: u64,
+    /// The entity a spectator looks through.
+    watched: Option<Watched>,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1056,6 +1052,7 @@ pub struct Game {
     limiter: FrameLimiter,
     /// Focus, occlusion and minimized state for "Reduce FPS when".
     window_activity: WindowActivity,
+    motion: mako_rawinput::Motion,
     /// The last key, click, scroll or mouse movement: AFK starts from here.
     last_input: Instant,
     /// The locale the menus and chat translations were loaded for.
@@ -1108,7 +1105,8 @@ pub fn set_activity_hook(hook: fn(u8)) {
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
     let mut game = Game::new(start, freecam, load_assets()?)?;
-    let event_loop = EventLoop::new()?;
+    let (event_loop, motion) = mako_rawinput::event_loop()?;
+    game.motion = motion;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
     match game.failure {
@@ -1259,6 +1257,7 @@ impl Game {
             switcher: Switcher::default(),
             hotbar_wheel: Default::default(),
             chat_players: 0,
+            watched: None,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -1357,6 +1356,7 @@ impl Game {
             terrain,
             limiter: FrameLimiter::default(),
             window_activity: WindowActivity::default(),
+            motion: mako_rawinput::Motion::default(),
             last_input: Instant::now(),
             loaded_locale: locale,
             server_packs: PlayPacks::new(pack_flow),
@@ -1432,6 +1432,10 @@ fn cloud_settings(options: &GameOptions) -> CloudSettings {
         enabled: options.clouds != Clouds::Off,
         fancy: options.clouds == Clouds::Fancy,
     }
+}
+
+fn connection_ended(reason: &str) -> anyhow::Error {
+    crate::connect_error::ConnectionEnded(format!("the 1.21.11 connection ended: {reason}")).into()
 }
 
 /// Joins with the saved options; used off the main thread by the title screen.
@@ -2261,6 +2265,7 @@ impl Game {
                 .create_window(
                     Window::default_attributes()
                         .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
+                        .with_window_icon(mako_client_base::window_icon::mako_icon())
                         .with_inner_size(PhysicalSize::new(width, height)),
                 )
                 .context("cannot create window")?,
@@ -2458,6 +2463,20 @@ impl Game {
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
     }
 
+    pub fn mouse_moved(&mut self, delta: (f64, f64)) {
+        if !self.grabbed {
+            return;
+        }
+        self.last_input = Instant::now();
+        if !self.cursor_look {
+            self.turn_view(delta.0, delta.1);
+        }
+    }
+
+    fn take_motion(&mut self) {
+        self.motion.clone().drain(|delta| self.mouse_moved(delta));
+    }
+
     fn turn_view(&mut self, dx: f64, dy: f64) {
         if self.pause.is_open() {
             return;
@@ -2480,7 +2499,7 @@ impl Game {
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
-            self.controls.resume(&held, Instant::now());
+            self.controls.resume(&held);
         }
         if !grab {
             self.local.release_use();
@@ -3086,7 +3105,7 @@ impl Game {
                     if self.shell {
                         self.exit = Some(Exit::Menu(Some(reason.to_string())));
                     } else {
-                        self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                        self.failure = Some(connection_ended(&reason.to_string()));
                         event_loop.exit();
                     }
                     return;
@@ -3108,6 +3127,7 @@ impl Game {
         self.cracks.clear();
         self.world.reset(dimension);
         self.entities.clear();
+        self.watched = None;
         self.banners.clear();
         self.maps.clear();
         self.map_draw.clear();
@@ -3334,6 +3354,8 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
+                // Also into the same dimension (`respawn_*`, oracle run 52137609721).
+                self.watched = None;
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
@@ -3504,6 +3526,9 @@ impl Game {
                 self.world.entities.spawn(&spawn);
             }
             PlayEvent::RemoveEntities(remove) => {
+                if let Some(watched) = &mut self.watched {
+                    watched.removed(&remove.entity_ids);
+                }
                 self.local.entities_removed(&remove.entity_ids);
                 self.world.entities.remove(&remove);
             }
@@ -3593,6 +3618,10 @@ impl Game {
                             && self.op_level >= OPERATOR_LEVEL,
                     );
                 }
+            }
+            PlayEvent::Camera(id) => {
+                let own = self.local.entity_id();
+                self.watched = Watched::after(self.watched.take(), id, own, &self.world);
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
                 self.totem_effect(p.entity_id);
@@ -4539,6 +4568,7 @@ impl Game {
             input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
+        self.local.set_watched(self.watched.clone());
         let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
         // Our own menu takes the keys like a screen the player opened.
         let mods = self.mod_menu_open();
@@ -4706,12 +4736,23 @@ impl Game {
         }
         let effects = self.options.modern.get(Setting::FovEffectScale);
         self.local.set_fov_effects(effects);
+        let window = self.options.modern.int(Setting::SprintWindow);
+        self.local.set_sprint_window(window.clamp(0, 10) as u8);
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
             self.camera.pitch = (-self.local.pitch())
                 .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
                 .to_radians();
+        }
+        self.entities.watched = self.watched.as_ref().and_then(Watched::entity);
+        if let Some(watched) = &mut self.watched {
+            watched.follow(&self.world, &self.entities.motions);
+            let [x, y, z] = watched.feet;
+            let height = f64::from(self.local.camera_height());
+            self.camera.set_eye(DVec3::new(x, y + height, z));
+            self.camera.yaw = (180.0 - watched.yaw).to_radians();
+            self.camera.pitch = (-watched.pitch).to_radians();
         }
     }
 
@@ -7303,7 +7344,7 @@ impl Game {
             if self.shell {
                 self.exit = Some(Exit::Menu(Some(reason)));
             } else {
-                self.failure = Some(anyhow!("the 1.21.11 connection ended: {reason}"));
+                self.failure = Some(connection_ended(&reason));
                 event_loop.exit();
             }
         }
@@ -9413,6 +9454,7 @@ impl ApplicationHandler for Game {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        self.take_motion();
         self.window_activity.event(&event);
         if matches!(
             event,
@@ -9699,10 +9741,7 @@ impl ApplicationHandler for Game {
                 if pressed {
                     self.spectator_bind(bind);
                 }
-                for action in self
-                    .controls
-                    .bind_changed(bind, pressed, false, Instant::now())
-                {
+                for action in self.controls.bind_changed(bind, pressed, false) {
                     self.action(action, pressed);
                 }
             }
@@ -9928,10 +9967,9 @@ impl ApplicationHandler for Game {
                         self.local.press(Key::SwapHands);
                     }
                 }
-                let now = Instant::now();
-                for action in
-                    self.controls
-                        .bind_changed(Bind::Key(code), pressed, event.repeat, now)
+                for action in self
+                    .controls
+                    .bind_changed(Bind::Key(code), pressed, event.repeat)
                 {
                     if !event.repeat {
                         self.action(action, pressed);
@@ -9954,18 +9992,13 @@ impl ApplicationHandler for Game {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
-        if matches!(event, DeviceEvent::MouseMotion { .. }) && self.grabbed {
-            self.last_input = Instant::now();
-        }
-        if let DeviceEvent::MouseMotion { delta } = event
-            && self.grabbed
-            && !self.cursor_look
-        {
-            self.turn_view(delta.0, delta.1);
+        if let DeviceEvent::MouseMotion { delta } = event {
+            self.mouse_moved(delta);
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.take_motion();
         let Some(gfx) = &self.gfx else {
             return;
         };

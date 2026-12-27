@@ -124,6 +124,19 @@ impl Entity {
     }
 }
 
+/// An angle the server sent as a float. The smoothing unwinds angles one turn at a time, so an
+/// angle of more turns than any server means keeps only its direction.
+fn angle(degrees: f32) -> f32 {
+    const MOST: f32 = 1.0e6;
+    if degrees.abs() <= MOST {
+        degrees
+    } else if degrees.is_finite() {
+        degrees % 360.0
+    } else {
+        0.0
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
@@ -219,8 +232,8 @@ impl EntityStore {
             return false;
         };
         e.position = p.position;
-        e.yaw = p.yaw;
-        e.pitch = p.pitch;
+        e.yaw = angle(p.yaw);
+        e.pitch = angle(p.pitch);
         e.on_ground = p.on_ground;
         e.count_move();
         true
@@ -247,16 +260,16 @@ impl EntityStore {
             apply(REL_DY, e.velocity[1], p.motion[1]),
             apply(REL_DZ, e.velocity[2], p.motion[2]),
         ];
-        e.yaw = if p.relative & REL_YAW != 0 {
+        e.yaw = angle(if p.relative & REL_YAW != 0 {
             e.yaw + p.yaw
         } else {
             p.yaw
-        };
-        e.pitch = if p.relative & REL_PITCH != 0 {
+        });
+        e.pitch = angle(if p.relative & REL_PITCH != 0 {
             e.pitch + p.pitch
         } else {
             p.pitch
-        };
+        });
         e.on_ground = p.on_ground;
         e.teleports = e.teleports.wrapping_add(1);
         e.count_move();
@@ -281,8 +294,8 @@ impl EntityStore {
             f64::from(step.velocity[1]),
             f64::from(step.velocity[2]),
         ];
-        e.yaw = step.yaw;
-        e.pitch = step.pitch;
+        e.yaw = angle(step.yaw);
+        e.pitch = angle(step.pitch);
         e.count_move();
         e.motions = e.motions.wrapping_add(1);
         true
@@ -604,6 +617,24 @@ mod tests {
         assert_eq!(ent.yaw, 105.0);
         assert_eq!(ent.pitch, -10.0);
         assert_eq!(ent.velocity, [0.1, 0.0, 0.0]);
+
+        for (sent, kept) in [
+            (100_000.5, 100_000.5),
+            (f32::INFINITY, 0.0),
+            (f32::NAN, 0.0),
+            (1.0e30, 1.0e30 % 360.0),
+        ] {
+            assert!(store.sync_position(&SyncEntityPosition {
+                entity_id: 10,
+                position: [3.5, 100.0, 0.5],
+                motion: [0.0; 3],
+                yaw: sent,
+                pitch: sent,
+                on_ground: false,
+            }));
+            assert_eq!(store.get(10).unwrap().yaw, kept);
+            assert_eq!(store.get(10).unwrap().pitch, kept);
+        }
 
         assert!(store.set_velocity(&SetEntityMotion {
             entity_id: 10,

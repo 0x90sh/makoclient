@@ -4522,6 +4522,7 @@ dependencies = [
  "lewton",
  "log",
  "mako-assets",
+ "ogg",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4591,6 +4592,7 @@ dependencies = [
  "mako-physics",
  "mako-physics-v774",
  "mako-protocol",
+ "mako-rawinput",
  "mako-render",
  "mako-sysmem",
  "mako-world",
@@ -4606,6 +4608,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "socket2",
+ "tauri-winres",
  "tempfile",
  "wat",
  "wgpu",
@@ -4698,6 +4701,7 @@ dependencies = [
  "mako-particles",
  "mako-physics-v774",
  "mako-protocol",
+ "mako-rawinput",
  "mako-render",
  "mako-world",
  "mako-world-v774",
@@ -4935,6 +4939,14 @@ dependencies = [
  "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "mako-rawinput"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]
