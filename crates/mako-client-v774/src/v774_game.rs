@@ -7644,12 +7644,7 @@ impl Game {
         for _ in 0..ticks {
             self.particles.tick(&collider, light);
             let (own, entities) = (&self.local, &self.world.entities);
-            self.effects.aim_signals(|entity| {
-                if entity == own.entity_id() {
-                    return Some(own.position());
-                }
-                entities.get(entity).map(|entity| entity.position)
-            });
+            self.effects.aim_signals(|entity| own.feet_of(entity, entities));
             self.effects.tick(light);
             self.level_events.tick(&self.sounds);
             if let Some(hit) = digging {
