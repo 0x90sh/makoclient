@@ -43,19 +43,30 @@ impl Tiles {
     fn take(&mut self, size: [u32; 2]) -> Option<Block> {
         let columns = ACROSS.checked_sub(size[0])?;
         let rows = ACROSS.checked_sub(size[1])?;
+        let corner = Block {
+            cell: 0,
+            at: [0; 2],
+            size,
+        };
+        let corner = corner.mask();
         for (cell, taken) in self.0.iter_mut().enumerate() {
             for y in 0..=rows {
                 for x in 0..=columns {
-                    let at = [x, y];
-                    let block = Block { cell, at, size };
-                    if *taken & block.mask() == 0 {
-                        *taken |= block.mask();
-                        return Some(block);
+                    let mask = corner << (y * ACROSS + x);
+                    if *taken & mask == 0 {
+                        *taken |= mask;
+                        let at = [x, y];
+                        return Some(Block { cell, at, size });
                     }
                 }
             }
         }
         None
+    }
+
+    pub fn are_full(&self) -> bool {
+        const FULL: u64 = (1 << (ACROSS * ACROSS)) - 1;
+        self.0.iter().all(|taken| *taken == FULL)
     }
 
     fn give(&mut self, block: Block) {
@@ -246,5 +257,6 @@ mod tests {
         assert_eq!(tiles.take([ACROSS + 1, 1]), None);
         let singles = (0..).take_while(|_| tiles.take([1, 1]).is_some()).count();
         assert_eq!(singles, ITEM_CELLS * (ACROSS * ACROSS) as usize);
+        assert!(tiles.are_full());
     }
 }
