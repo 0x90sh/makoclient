@@ -2913,7 +2913,8 @@ impl LocalPlayer {
     /// A click of the attack key.
     fn attack(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
         // A spectator attacks an entity (the server then puts the camera in it) without a
-        // swing, and nothing else: no dig, no swing at a block or at air (measured).
+        // swing, and nothing else: no dig, no swing at a block or at air (measured). A click at
+        // air still restarts the charge (`spectator_air`).
         if self.game_mode == GAME_MODE_SPECTATOR {
             if let Some(entity) = aim.entity {
                 out.push(Outgoing::Interact(InteractionPacket::Attack(Interact {
@@ -2921,6 +2922,8 @@ impl LocalPlayer {
                     kind: InteractKind::Attack,
                     sneaking: self.player.crouching,
                 })));
+            } else if aim.block.is_none() {
+                self.interactor.reset_attack();
             }
             return;
         }
@@ -2937,7 +2940,7 @@ impl LocalPlayer {
             self.dig_speed(world, block.as_ref())
         };
         let strength = self.interactor.attack_strength(0.5);
-        if entity.is_none() && aim.block.is_none() && !self.player.abilities.instabuild {
+        if entity.is_none() && block.is_none() && !self.player.abilities.instabuild {
             self.miss_delay = MISS_DELAY_TICKS;
         }
         let breaks = entity.is_none()
@@ -2982,7 +2985,10 @@ impl LocalPlayer {
     /// (`spectator_dig`, `spectator_turn`, `spectator_away`, `spectator_mob`).
     fn spectator_digs(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
         let Some(hit) = aim.block.filter(|_| aim.entity.is_none()) else {
-            out.extend(self.interactor.interrupt().map(Outgoing::Interact));
+            if let Some(packet) = self.interactor.interrupt() {
+                self.interactor.reset_attack();
+                out.push(Outgoing::Interact(packet));
+            }
             return false;
         };
         self.interactor.is_target(&hit)
@@ -3002,7 +3008,11 @@ impl LocalPlayer {
         }
         // A click that breaks its target does not continue through the now-broken block on the
         // same tick (`creative_stone_chain` and `held_instant_slime_chain` oracle traces).
-        if stopped || self.miss_delay > 0 || self.item_user.is_using() {
+        if stopped {
+            self.miss_delay = 0;
+            return;
+        }
+        if self.miss_delay > 0 || self.item_user.is_using() {
             return;
         }
         if self.game_mode == GAME_MODE_SPECTATOR && !self.spectator_digs(aim, out) {
@@ -3824,6 +3834,10 @@ impl LocalPlayer {
             matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
                 if action.status == 0 || action.status == 2)
         }) {
+            return;
+        }
+        // The dig of a spectator ends, but its block stays (`spectator_finish`).
+        if self.game_mode == GAME_MODE_SPECTATOR {
             return;
         }
         let digging = self.dig_progress().is_some();
