@@ -3,7 +3,7 @@ use std::net::{IpAddr, Ipv6Addr};
 use std::time::Duration;
 
 use hickory_resolver::TokioResolver;
-use hickory_resolver::proto::rr::RData;
+use hickory_resolver::proto::rr::{Name, RData};
 
 pub const DEFAULT_PORT: u16 = 25565;
 
@@ -29,31 +29,79 @@ pub struct SystemDns;
 
 impl SrvLookup for SystemDns {
     fn lookup(&self, name: &str) -> Option<Endpoint> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .ok()?;
-        runtime.block_on(async {
-            let mut builder = TokioResolver::builder_tokio().ok()?;
-            let options = builder.options_mut();
-            options.timeout = LOOKUP_TIMEOUT;
-            options.attempts = 1;
-            let resolver = builder.build().ok()?;
-            let answer = resolver.srv_lookup(format!("{name}.")).await.ok()?;
-            answer
-                .answers()
-                .iter()
-                .filter_map(|record| match &record.data {
-                    RData::SRV(srv) => Some(srv),
-                    _ => None,
-                })
-                .min_by_key(|srv| (srv.priority, Reverse(srv.weight)))
-                .map(|srv| Endpoint {
-                    host: srv.target.to_ascii(),
-                    port: srv.port,
-                })
-        })
+        srv_records(name)
+            .into_iter()
+            .min_by_key(|(priority, weight, _)| (*priority, Reverse(*weight)))
+            .map(|(_, _, endpoint)| endpoint)
     }
+}
+
+/// The first record of the answer, whatever its priority: the one the 1.21.11 client takes.
+pub struct FirstRecord;
+
+impl SrvLookup for FirstRecord {
+    fn lookup(&self, name: &str) -> Option<Endpoint> {
+        srv_records(name)
+            .into_iter()
+            .next()
+            .map(|(_, _, endpoint)| endpoint)
+    }
+}
+
+fn ask<T>(lookup: impl AsyncFnOnce(TokioResolver) -> Option<T>) -> Option<T> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    runtime.block_on(async {
+        let mut builder = TokioResolver::builder_tokio().ok()?;
+        let options = builder.options_mut();
+        options.timeout = LOOKUP_TIMEOUT;
+        options.attempts = 1;
+        lookup(builder.build().ok()?).await
+    })
+}
+
+/// Priority, weight and target of each SRV record, in the order of the answer.
+fn srv_records(name: &str) -> Vec<(u16, u16, Endpoint)> {
+    ask(async |resolver| {
+        let answer = resolver.srv_lookup(format!("{name}.")).await.ok()?;
+        let records = answer
+            .answers()
+            .iter()
+            .filter_map(|record| match &record.data {
+                RData::SRV(srv) => Some((
+                    srv.priority,
+                    srv.weight,
+                    Endpoint {
+                        host: srv.target.to_ascii(),
+                        port: srv.port,
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
+        Some(records)
+    })
+    .unwrap_or_default()
+}
+
+/// The name of an address, if that name leads back to the address.
+pub fn name_of(address: IpAddr) -> Option<String> {
+    ask(async |resolver| {
+        let answer = resolver.reverse_lookup(Name::from(address)).await.ok()?;
+        let name = answer
+            .answers()
+            .iter()
+            .find_map(|record| match &record.data {
+                RData::PTR(ptr) => Some(ptr.0.to_ascii()),
+                _ => None,
+            })?;
+        let back = resolver.lookup_ip(name.as_str()).await.ok()?;
+        back.iter()
+            .any(|found| found == address)
+            .then(|| name.trim_end_matches('.').to_owned())
+    })
 }
 
 pub fn split_address(address: &str) -> Option<(String, Option<u16>)> {

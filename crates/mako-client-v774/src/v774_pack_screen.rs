@@ -1071,7 +1071,7 @@ impl PackScreen {
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
             // Beside a scroll bar the header is centred over the narrower rows.
             let over = self.row_rect(size, column, 0);
-            let at = (over.x + over.w / 2.0 - 1.0 - width / 2.0).floor() + 1.0;
+            let at = (over.x + over.w / 2.0 - 1.0).floor() - (width / 2.0).floor();
             ui.rect(at, top + 9.0, width + 1.0, 1.0, rgb(0x3f3f3f), 0.0);
             ui.text(
                 at + 1.0,

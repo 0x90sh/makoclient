@@ -1,0 +1,41 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 170
+ },
+ {
+  "name": "to_title",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 0,
+    "kind": "raw",
+    "id": 102,
+    "hex": "000000001440a00000"
+   }
+  ],
+  "answers": [
+   {
+    "screen": "DeathScreen",
+    "press": "Title Screen",
+    "after": 40,
+    "shot": "dead"
+   },
+   {
+    "screen": "Confirm",
+    "press": "Title Screen",
+    "after": 40,
+    "shot": "asked"
+   }
+  ],
+  "steps": [],
+  "end": 20000,
+  "end_ticks": 200
+ }
+]
