@@ -4898,7 +4898,7 @@ impl Game {
 
     /// What the fog around a camera at `eye` depends on.
     fn sight(&self, eye: [f64; 3], in_nether: bool) -> Sight {
-        if !self.in_world_view() {
+        if !self.world_on_screen() {
             return Sight::default();
         }
         let water = biome_tint::installed().filter(|_| self.view_medium == FogMedium::Water);
@@ -5026,7 +5026,7 @@ impl Game {
             .map(|(pos, progress)| ([pos.x, pos.y, pos.z], progress));
         let debug_snapshot = self.debug.shown().then(|| self.debug_snapshot(target));
         let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
-            Some(tints) if self.in_world_view() => {
+            Some(tints) if self.world_on_screen() => {
                 let at = eye.to_array();
                 (
                     Some(biome_tint::blend_around(&self.world, tints, at, |v| {
@@ -5039,8 +5039,8 @@ impl Game {
             }
             _ => (None, None),
         };
-        let in_end = self.in_world_view() && self.dimension_name == "minecraft:the_end";
-        let in_nether = self.in_world_view() && self.dimension_name == "minecraft:the_nether";
+        let in_end = self.world_on_screen() && self.dimension_name == "minecraft:the_end";
+        let in_nether = self.world_on_screen() && self.dimension_name == "minecraft:the_nether";
         let sight = self.sight(eye.to_array(), in_nether);
         let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
         let darkness = self.local.sight().dimming(pulsing);
