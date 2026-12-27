@@ -3,6 +3,10 @@ struct Weather {
     eye: vec4<f32>,
     params: vec4<f32>,
     origin: vec4<f32>,
+    fog_color_end: vec4<f32>,
+    fog_eye_start: vec4<f32>,
+    fog_hit: vec4<f32>,
+    fog_edge: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> weather: Weather;
@@ -22,7 +26,27 @@ struct StreakOut {
     @location(1) @interpolate(flat) flags: u32,
     @location(2) alpha: f32,
     @location(3) @interpolate(flat) light: vec3<f32>,
+    @location(4) reach: vec2<f32>,
 };
+
+// The 1.21.11 fog, as `fog_at` in shader.wgsl; 1.8.9's rain has none.
+fn fog_share(reach: vec2<f32>) -> f32 {
+    if weather.fog_edge.z < 0.5 {
+        return 0.0;
+    }
+    let start = weather.fog_eye_start.w;
+    let air = (reach.x - start) / (weather.fog_color_end.w - start);
+    let far = (reach.y - weather.fog_edge.x) / (weather.fog_edge.y - weather.fog_edge.x);
+    return clamp(max(air, far), 0.0, 1.0);
+}
+
+fn fogged(rgb: vec3<f32>, reach: vec2<f32>) -> vec3<f32> {
+    return mix(rgb, weather.fog_color_end.rgb, fog_share(reach));
+}
+
+fn fog_reach(rel: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(length(rel), max(length(rel.xz), abs(rel.y)));
+}
 
 fn corner(index: u32) -> vec2<f32> {
     var corners = array<vec2<f32>, 6>(
@@ -113,6 +137,7 @@ fn vs_streak(v: StreakIn) -> StreakOut {
     out.uv = uv;
     out.flags = v.flags;
     out.alpha = clamp(falloff, 0.0, 1.0) * weather.params.x;
+    out.reach = fog_reach(vec3<f32>(xz.x, y_rel, xz.y) - weather.eye.xyz);
     return out;
 }
 
@@ -132,14 +157,14 @@ fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
         } else {
             near = textureLoad(rain_texture, texel_at(v.uv, textureDimensions(rain_texture)), 0);
         }
-        return vec4<f32>(near.rgb * v.light, near.a * v.alpha);
+        return vec4<f32>(fogged(near.rgb * v.light, v.reach), near.a * v.alpha);
     }
     let texel = select(rain, snow, (v.flags & 1u) == 1u);
     let sky = f32((v.flags >> 8u) & 255u) / 15.0;
     let block = f32((v.flags >> 16u) & 255u) / 15.0;
     let light = max(sky * weather.params.z, block);
     let shade = 0.15 + 0.85 * clamp(light, 0.0, 1.0);
-    return vec4<f32>(texel.rgb * shade, texel.a * v.alpha);
+    return vec4<f32>(fogged(texel.rgb * shade, v.reach), texel.a * v.alpha);
 }
 
 struct BoltIn {
@@ -150,7 +175,7 @@ struct BoltIn {
 struct BoltOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) alpha: f32,
-    @location(1) rel: vec3<f32>,
+    @location(1) reach: vec2<f32>,
 };
 
 @vertex
@@ -158,19 +183,19 @@ fn vs_bolt(v: BoltIn) -> BoltOut {
     var out: BoltOut;
     out.clip = weather.view_proj * vec4<f32>(v.pos - weather.origin.xyz, 1.0);
     out.alpha = v.alpha * weather.params.w;
-    out.rel = v.pos - weather.origin.xyz - weather.eye.xyz;
+    out.reach = fog_reach(v.pos - weather.origin.xyz - weather.eye.xyz);
     return out;
 }
 
 @fragment
 fn fs_bolt(v: BoltOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.45, 0.45, 0.5, v.alpha);
+    return vec4<f32>(fogged(vec3<f32>(0.45, 0.45, 0.5), v.reach), v.alpha);
 }
 
-/// The 1.21.11 fog (1024 blocks) takes its share of the colour and of the strength: a layer adds
-/// 33 of 255 at 13 blocks and 31 at 44.
+/// The 1.21.11 fog takes its share of the colour and of the strength: a layer adds 33 of 255 at 13
+/// blocks and 31 at 44.
 @fragment
 fn fs_modern_bolt(v: BoltOut) -> @location(0) vec4<f32> {
-    let fade = clamp(1.0 - length(v.rel) / 1024.0, 0.0, 1.0);
+    let fade = 1.0 - fog_share(v.reach);
     return vec4<f32>(vec3<f32>(0.45, 0.45, 0.5) * fade, v.alpha * fade);
 }

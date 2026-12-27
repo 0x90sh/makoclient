@@ -3438,7 +3438,10 @@ impl Shots {
                 }
             }
             ("effect", "give") => {
-                let seconds: i32 = words.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
+                let ticks = match word(4) {
+                    "infinite" => -1,
+                    seconds => seconds.parse().unwrap_or(30) * 20,
+                };
                 let amplifier: i32 = words.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
                 let hide = word(6) == "true";
                 // The server sends /effect with the blend flag: the recorded nausea eases in.
@@ -3452,7 +3455,7 @@ impl Shots {
                         }],
                     }));
                 }
-                out.extend(self.effect_event(entity_id, word(3), amplifier, seconds * 20, flags));
+                out.extend(self.effect_event(entity_id, word(3), amplifier, ticks, flags));
             }
             // `xp set @p <n> levels` empties the bar, `... points` fills it.
             ("xp", "set") => {
@@ -3477,7 +3480,10 @@ impl Shots {
                 }));
             }
             ("effect", "clear") => {
-                let ids: Vec<i32> = self.names.effects.values().copied().collect();
+                let ids: Vec<i32> = match self.names.effects.get(word(3)) {
+                    Some(&id) => vec![id],
+                    None => self.names.effects.values().copied().collect(),
+                };
                 out.extend(ids.into_iter().map(|effect_id| {
                     PlayEvent::RemoveMobEffect(entity_cb::RemoveMobEffect {
                         entity_id,
@@ -3636,6 +3642,8 @@ impl Shots {
             // `tp @p x y z [yaw pitch]`: moves the camera player.
             ("tp", "@p") if word(2).parse::<f64>().is_ok() => {
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
+                // Steps that turn the player also put them back in place: from now on that is here.
+                self.start.position = [number(2), number(3), number(4)];
                 out.push(PlayEvent::Position(play_cb::SyncPosition {
                     teleport_id: TELEPORT_ID + 200,
                     position: [number(2), number(3) + f64::from(Y_SHIFT), number(4)],

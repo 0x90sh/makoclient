@@ -8,6 +8,7 @@
 //! gets rain, snow or nothing comes from the name of its biome.
 
 use mako_physics_v774::{BlockKind, BlockPhysicsTable};
+use mako_render::v774::fog::rain_haze;
 use mako_render::{RainColumn, WeatherState, WeatherView};
 use mako_world_v774::{BlockRegistry, Section, World};
 
@@ -202,6 +203,8 @@ pub struct Weather {
     /// Climate by biome registry id, filled as ids turn up.
     climates: Vec<Option<Climate>>,
     rain_counter: i32,
+    /// How much of the rain is in the air's fog.
+    haze: f32,
     rng: u64,
 }
 
@@ -217,6 +220,7 @@ impl Default for Weather {
             wet: false,
             climates: Vec::new(),
             rain_counter: 0,
+            haze: 0.0,
             rng: 0x2545_F491_4F6C_DD1D,
         }
     }
@@ -299,6 +303,20 @@ impl Weather {
             .biome(x, y, z)
             .and_then(|id| world.registries.name(REGISTRY_BIOME, id as i32))
             .is_none_or(overworld_biome)
+    }
+
+    /// One game tick of the rain's haze around the eye.
+    pub fn tick_haze(&mut self, world: &World, eye: [f64; 3]) {
+        let [x, y, z] = eye.map(|v| v.floor() as i32);
+        let rains = world
+            .biome(x, y, z)
+            .is_none_or(|biome| self.climate(world, biome).precipitation);
+        let light = world.sky_light(x, y, z).unwrap_or(15);
+        self.haze = rain_haze(self.haze, self.state.view().rain, light, rains);
+    }
+
+    pub fn haze(&self) -> f32 {
+        self.haze
     }
 
     fn climate(&mut self, world: &World, id: u32) -> Climate {
