@@ -1843,13 +1843,7 @@ impl ChatOverlay {
             }
             Some(ClickEvent::RunCommand(command)) => {
                 let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                // Without a command tree every command is an unknown one (`no_tree_*` in
-                // `scenarios/1.21.11-network/camera_more.json`).
-                let doubt = match &self.tree {
-                    Some(tree) => tree.doubt(&self.known, &command),
-                    None => Some(Doubt::Unknown),
-                };
-                match doubt {
+                match self.doubt(&command) {
                     Some(doubt) => outcome.ask_command = Some((doubt, command)),
                     None => outcome.send = Some(Send::Command(command)),
                 }
@@ -1876,6 +1870,16 @@ impl ChatOverlay {
             Some(ClickEvent::ChangePage(_)) | None => {}
         }
         outcome
+    }
+
+    /// What the real client asks before it runs this command for a click, if anything.
+    pub fn doubt(&self, command: &str) -> Option<Doubt> {
+        // Without a command tree every command is an unknown one (`no_tree_*` in
+        // `scenarios/1.21.11-network/camera_more.json`).
+        match &self.tree {
+            Some(tree) => tree.doubt(&self.known, command),
+            None => Some(Doubt::Unknown),
+        }
     }
 
     fn wrap(&mut self, ui: &mut Ui, now: Instant) {

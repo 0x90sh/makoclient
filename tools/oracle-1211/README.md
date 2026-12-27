@@ -267,3 +267,5 @@ does not draw titles yet.
 ## Data packs in the world
 
 A folder `datapack/<name>` next to the scenario files is copied into the world's `datapacks` folder after the world opens, found with `/reload` and turned on with `/datapack enable "file/<name>"` (the run waits about 10 s for both). Used by `1.21.11-shots-ui3` to give the real server its own advancement trees (the pack replaces the vanilla roots with display-less ones). The server lays the tree out itself and orders siblings by hash, so use chains.
+
+A folder `worldpack/<name>` is there before the world is created, so it can hold what `/reload` does not read again, such as dialogs.

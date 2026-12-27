@@ -39,6 +39,9 @@ final class Scenario {
 	 * Sliders take the number; whole-number and on/off options take it rounded or as 0 and 1.
 	 */
 	Map<String, Double> options = new LinkedHashMap<>();
+	/** Leaves a chat screen open that something else than a step opened. */
+	@SerializedName("keep_chat")
+	boolean keepChat;
 	/** The window's width and height in a screenshot run, 854x480 without it (large GUI scales need more). */
 	int[] window;
 	/** Skin parts switched off for this scenario, by their options name (hat, jacket, left_sleeve, ...). */

@@ -14,6 +14,7 @@
 //! font the screen draws with, not a width table.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 use mako_inventory::text_edit::{Clipboard, TextEdit};
@@ -30,15 +31,17 @@ use winit::keyboard::KeyCode;
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
-use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
-use crate::v774_chat_events::ClickEvent;
+use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, shadowed_text, wrap_spans};
+use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
 use crate::v774_dialog::{
-    self as dialog, Action, AfterAction, Body, Button, Dialog, Input, Kind, Value,
+    self as dialog, Action, AfterAction, Body, Button, Dialog, Dialogs, Input, Kind, Value,
 };
-use crate::v774_options::{draw_button, shadowed};
+use crate::v774_hud::SlotIcon;
+use crate::v774_options::{compose, draw_button, shadowed};
 use crate::v774_server_hud::draw_spans;
+use crate::v774_text_area::TextArea;
 use crate::widgets::Rect;
 
 type Lang = HashMap<String, String>;
@@ -48,8 +51,6 @@ const LINE: f32 = 9.0;
 const WHITE: u32 = 0xffffff;
 const GAP: f32 = 4.0;
 const BUTTON_H: f32 = 20.0;
-/// What a dialog may stack: a button that opens a dialog that opens a dialog...
-const MAX_STACK: usize = dialog::MAX_NESTING;
 
 pub const MAX_SIGN_LINE_WIDTH: f32 = 90.0;
 /// The line limit of a hanging sign (measured: 10 W of 6 pixels fit, 11 do not).
@@ -101,7 +102,9 @@ pub struct Outcome {
     /// The screen closed: the game takes the mouse back.
     pub closed: bool,
     /// Open the chat with this text typed in.
-    pub suggest: Option<String>,
+    pub chat: Option<String>,
+    /// A command to look up: the game answers with [`ServerScreens::run_command`].
+    pub command: Option<String>,
 }
 
 /// The advance of one character of the default font in GUI pixels, from the
@@ -255,6 +258,11 @@ enum InputState {
         rect: Rect,
         label: Vec<Vec<FlatSpan>>,
     },
+    Area {
+        area: TextArea,
+        rect: Rect,
+        label: Vec<Vec<FlatSpan>>,
+    },
     Bool {
         value: bool,
         rect: Rect,
@@ -263,31 +271,89 @@ enum InputState {
     Choice {
         index: usize,
         rect: Rect,
-        label: String,
+        /// What the button says for each option.
         shown: Vec<String>,
     },
     Range {
         value: f64,
         rect: Rect,
         label: String,
+        /// The language file's pattern for the label and the value.
+        pattern: String,
     },
+}
+
+impl InputState {
+    fn rect_mut(&mut self) -> &mut Rect {
+        match self {
+            Self::Text { rect, .. }
+            | Self::Area { rect, .. }
+            | Self::Bool { rect, .. }
+            | Self::Choice { rect, .. }
+            | Self::Range { rect, .. } => rect,
+        }
+    }
+
+    fn rect(&self) -> Rect {
+        match self {
+            Self::Text { rect, .. }
+            | Self::Area { rect, .. }
+            | Self::Bool { rect, .. }
+            | Self::Choice { rect, .. }
+            | Self::Range { rect, .. } => *rect,
+        }
+    }
+}
+
+struct ItemView {
+    item: HoverItem,
+    decorations: bool,
+    tooltip: bool,
+    icon: SlotIcon,
+    rect: Rect,
+}
+
+/// One paragraph of a dialog: a text, an item, or an item with a text beside it.
+struct BodyView {
+    item: Option<ItemView>,
+    lines: Vec<Vec<FlatSpan>>,
+    text_w: f32,
+    /// The text's box, 4 around the lines.
+    text: Rect,
+}
+
+/// What the keyboard can be on, in the order Tab walks (`1.21.11-screens-dialogs2`, `33_focus`
+/// and `30_items`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Icon,
+    Item(usize),
+    Text(usize),
+    Input(usize),
+    Button(usize),
+    Exit,
 }
 
 struct DialogScreen {
     dialog: Dialog,
     title: Vec<Vec<FlatSpan>>,
-    body: Vec<(Vec<Vec<FlatSpan>>, f32)>,
+    body: Vec<BodyView>,
     inputs: Vec<InputState>,
     buttons: Vec<ButtonView>,
     exit: Option<ButtonView>,
     /// Laid out for this window size.
     laid_out: Option<(f32, f32)>,
     title_y: f32,
-    body_y: Vec<f32>,
-    focus: Option<usize>,
+    focus: Option<Spot>,
+    /// The focused slider moves with the arrow keys; otherwise they leave it.
+    sliding: bool,
     dragging: Option<usize>,
-    waiting: bool,
+    /// Since when the dialog waits for the server's answer.
+    waiting: Option<Instant>,
+    back: Rect,
     opened: Instant,
+    /// Where the last frame drew texts with events.
+    events: Vec<(Rect, Arc<SpanEvents>)>,
     /// Server Links list: pixels scrolled, the warning button beside the title and the title's x.
     scroll: f32,
     icon: Rect,
@@ -303,8 +369,8 @@ struct DialogScreen {
 
 struct UrlPrompt {
     url: String,
-    /// Close the dialog under it once the link opened.
-    then_close: bool,
+    /// The dialog under it does what it does after an action once the link opened.
+    then_after: bool,
     /// The pause menu's own links (Give Feedback, Report Bugs): "Open in Browser" instead of Yes
     /// and no warning line, and it ends back in the pause menu.
     trusted: bool,
@@ -316,11 +382,23 @@ struct UrlPrompt {
     wrapped: (f32, Vec<String>),
 }
 
+/// Where a clicked command came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Chat,
+    Book,
+    Dialog,
+}
+
 /// Asks before a clicked command runs.
 struct Question {
     doubt: Doubt,
     command: String,
+    from: Origin,
+    /// Nothing is left open after it, so a command that cannot run from here goes into the chat.
+    to_chat: bool,
     buttons: [Rect; 2],
+    focus: Option<usize>,
 }
 
 struct LinkEntry {
@@ -331,11 +409,18 @@ struct LinkEntry {
 enum Screen {
     Sign(Box<SignEditor>),
     Book(Box<BookScreen>),
-    Dialog(Vec<DialogScreen>),
+    Dialog(Box<DialogScreen>),
 }
 
 pub struct ServerScreens {
     screen: Option<Screen>,
+    /// The book a dialog was opened from: it comes back when the dialog closes.
+    book_under: Option<Box<BookScreen>>,
+    /// The chat or a menu is still there under these screens.
+    covers: bool,
+    dialogs: Dialogs,
+    /// Where the command came from that the game looks up.
+    asked_from: Origin,
     prompt: Option<UrlPrompt>,
     question: Option<Question>,
     /// A link prompt that came from the pause menu ended: the pause menu is shown again.
@@ -419,7 +504,21 @@ fn button_view(button: &Button, lang: &Lang) -> ButtonView {
 }
 
 impl DialogScreen {
-    fn new(dialog: Dialog, links: &[LinkEntry], lang: &Lang, now: Instant) -> Self {
+    fn event_at(&self, cursor: (f32, f32)) -> Option<&Arc<SpanEvents>> {
+        if !content_visible(self, cursor) {
+            return None;
+        }
+        let found = self.events.iter().find(|(rect, _)| rect.contains(cursor));
+        found.map(|(_, events)| events)
+    }
+
+    fn new(
+        dialog: Dialog,
+        links: &[LinkEntry],
+        dialogs: &Dialogs,
+        lang: &Lang,
+        now: Instant,
+    ) -> Self {
         let title = lines_of(&dialog.title, lang);
         let mut buttons = Vec::new();
         let mut exit = None;
@@ -444,13 +543,13 @@ impl DialogScreen {
                 exit = e.as_ref().map(|b| button_view(b, lang));
             }
             Kind::DialogList {
-                dialogs,
+                dialogs: listed,
                 button_width,
                 exit: e,
                 ..
             } => {
-                for d in dialogs {
-                    let label = dialog::parse(d)
+                for d in listed {
+                    let label = dialog::parse(d, dialogs)
                         .map(|p| p.external_title.unwrap_or(p.title))
                         .map(|t| plain_text(&flatten(&t, lang)))
                         .unwrap_or_default();
@@ -470,28 +569,49 @@ impl DialogScreen {
             .iter()
             .map(|input| input_state(input, lang))
             .collect();
-        let body: Vec<_> = dialog
+        let zero = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let body = dialog
             .body
             .iter()
             .map(|b| match b {
-                Body::Plain { contents, width } => (lines_of(contents, lang), *width as f32),
+                Body::Plain { contents, width } => BodyView {
+                    item: None,
+                    lines: lines_of(contents, lang),
+                    text_w: *width as f32,
+                    text: zero,
+                },
                 Body::Item {
-                    description,
-                    width,
                     id,
-                    ..
-                } => (
-                    description
+                    count,
+                    components,
+                    description,
+                    decorations,
+                    tooltip,
+                    width,
+                    height,
+                } => BodyView {
+                    item: Some(ItemView {
+                        item: HoverItem {
+                            id: id.clone(),
+                            count: *count,
+                            components: components.clone(),
+                        },
+                        decorations: *decorations,
+                        tooltip: *tooltip,
+                        icon: SlotIcon::EMPTY,
+                        rect: Rect::new(0.0, 0.0, *width as f32, *height as f32),
+                    }),
+                    lines: description
                         .as_ref()
-                        .map(|d| lines_of(d, lang))
-                        .unwrap_or_else(|| vec![vec![plain_span(id)]]),
-                    (*width as f32).max(DEFAULT_ITEM_TEXT),
-                ),
+                        .map(|(text, _)| lines_of(text, lang))
+                        .unwrap_or_default(),
+                    text_w: description.as_ref().map_or(0.0, |(_, width)| *width as f32),
+                    text: zero,
+                },
             })
             .collect();
         Self {
             title,
-            body_y: vec![0.0; body.len()],
             body,
             inputs,
             buttons,
@@ -500,9 +620,12 @@ impl DialogScreen {
             laid_out: None,
             title_y: 0.0,
             focus: None,
+            sliding: false,
             dragging: None,
-            waiting: false,
+            waiting: None,
+            back: zero,
             opened: now,
+            events: Vec::new(),
             scroll: 0.0,
             icon: Rect::new(0.0, 0.0, 0.0, 0.0),
             title_x: 0.0,
@@ -515,9 +638,118 @@ impl DialogScreen {
             bar_drag: None,
         }
     }
+
+    /// Everything the keyboard can be on, in Tab's order, with its place.
+    fn spots(&self) -> Vec<(Spot, Rect)> {
+        let mut out = vec![(Spot::Icon, self.icon)];
+        for (i, body) in self.body.iter().enumerate() {
+            out.extend(body.item.iter().map(|item| (Spot::Item(i), item.rect)));
+            if !body.lines.is_empty() {
+                out.push((Spot::Text(i), body.text));
+            }
+        }
+        let inputs = self.inputs.iter().enumerate();
+        out.extend(inputs.map(|(i, input)| (Spot::Input(i), input.rect())));
+        let buttons = self.buttons.iter().enumerate();
+        out.extend(buttons.map(|(i, button)| (Spot::Button(i), button.rect)));
+        out.extend(self.exit.iter().map(|exit| (Spot::Exit, exit.rect)));
+        out
+    }
+
+    fn focus_on(&mut self, spot: Spot, rect: Rect, by_tab: bool) {
+        self.focus = Some(spot);
+        self.sliding = by_tab;
+        let label = match self.inputs.get(match spot {
+            Spot::Input(i) => i,
+            _ => usize::MAX,
+        }) {
+            Some(InputState::Text { label, .. } | InputState::Area { label, .. }) => {
+                4.0 + label.len() as f32 * LINE
+            }
+            _ => 0.0,
+        };
+        let fixed = matches!(spot, Spot::Icon | Spot::Exit)
+            || matches!(spot, Spot::Button(_)) && footer_kind(self);
+        if !fixed {
+            reveal(self, rect.y - label, rect.y + rect.h);
+        }
+    }
+
+    fn tab(&mut self, back: bool) {
+        let spots = self.spots();
+        let at = spots.iter().position(|(spot, _)| Some(*spot) == self.focus);
+        let next = match (at, back) {
+            (None, false) => 0,
+            (None, true) => spots.len() - 1,
+            (Some(at), false) => (at + 1) % spots.len(),
+            (Some(at), true) => (at + spots.len() - 1) % spots.len(),
+        };
+        self.focus_on(spots[next].0, spots[next].1, true);
+    }
+
+    /// The arrow keys go to the nearest widget on that side; sideways only within the row.
+    fn arrow(&mut self, code: KeyCode) {
+        let spots = self.spots();
+        let Some(&(_, from)) = spots.iter().find(|(spot, _)| Some(*spot) == self.focus) else {
+            self.tab(matches!(code, KeyCode::ArrowUp | KeyCode::ArrowLeft));
+            return;
+        };
+        let centre = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let (x, y) = centre(from);
+        let best = spots
+            .iter()
+            .filter_map(|&(spot, rect)| {
+                let (cx, cy) = centre(rect);
+                let level = rect.y < from.y + from.h && from.y < rect.y + rect.h;
+                let (gap, aside) = match code {
+                    KeyCode::ArrowDown => (rect.y - (from.y + from.h), (cx - x).abs()),
+                    KeyCode::ArrowUp => (from.y - (rect.y + rect.h), (cx - x).abs()),
+                    KeyCode::ArrowRight if level => (rect.x - (from.x + from.w), (cy - y).abs()),
+                    KeyCode::ArrowLeft if level => (from.x - (rect.x + rect.w), (cy - y).abs()),
+                    _ => return None,
+                };
+                (gap >= 0.0).then_some((gap, aside, spot, rect))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        if let Some((_, _, spot, rect)) = best {
+            self.focus_on(spot, rect, false);
+        }
+    }
+
+    /// Enter or Space on the focused widget: the action of a button, if it is one.
+    fn activate(&mut self) -> Activated {
+        match self.focus {
+            Some(Spot::Icon) => Activated::Info,
+            Some(Spot::Button(i)) => self
+                .buttons
+                .get(i)
+                .map_or(Activated::Nothing, |b| Activated::Button(b.action.clone())),
+            Some(Spot::Exit) => self
+                .exit
+                .as_ref()
+                .map_or(Activated::Nothing, |b| Activated::Button(b.action.clone())),
+            Some(Spot::Input(i)) => {
+                match self.inputs.get_mut(i) {
+                    Some(InputState::Bool { value, .. }) => *value = !*value,
+                    Some(InputState::Choice { index, shown, .. }) => {
+                        *index = (*index + 1) % shown.len().max(1);
+                    }
+                    Some(InputState::Range { .. }) => self.sliding = !self.sliding,
+                    _ => {}
+                }
+                Activated::Nothing
+            }
+            _ => Activated::Nothing,
+        }
+    }
 }
 
-const DEFAULT_ITEM_TEXT: f32 = 200.0;
+enum Activated {
+    Nothing,
+    /// The note about custom screens.
+    Info,
+    Button(Option<Action>),
+}
 
 fn plain_span(text: &str) -> FlatSpan {
     FlatSpan {
@@ -541,24 +773,35 @@ fn link_button(link: &LinkEntry, width: i32) -> ButtonView {
 
 fn input_state(input: &Input, lang: &Lang) -> InputState {
     let zero = Rect::new(0.0, 0.0, 0.0, 0.0);
+    let generic = translate(lang, "options.generic_value", "%s: %s");
     match input {
         Input::Text {
             label,
             initial,
             max_length,
             label_visible,
+            width,
+            multiline,
             ..
         } => {
+            let label = if *label_visible {
+                lines_of(label, lang)
+            } else {
+                Vec::new()
+            };
+            if let Some(shape) = multiline {
+                return InputState::Area {
+                    area: TextArea::new(initial, *max_length, *width as f32, *shape),
+                    rect: zero,
+                    label,
+                };
+            }
             let mut edit = TextEdit::new(*max_length);
             edit.set(initial);
             InputState::Text {
                 edit,
                 rect: zero,
-                label: if *label_visible {
-                    lines_of(label, lang)
-                } else {
-                    Vec::new()
-                },
+                label,
             }
         }
         Input::Boolean { label, initial, .. } => InputState::Bool {
@@ -570,32 +813,44 @@ fn input_state(input: &Input, lang: &Lang) -> InputState {
             label,
             options,
             initial,
+            label_visible,
             ..
-        } => InputState::Choice {
-            index: *initial,
-            rect: zero,
-            label: plain_text(&flatten(label, lang)),
-            shown: options
-                .iter()
-                .map(|o| match &o.display {
-                    Some(d) => plain_text(&flatten(d, lang)),
-                    None => o.id.clone(),
-                })
-                .collect(),
-        },
+        } => {
+            let label = plain_text(&flatten(label, lang));
+            InputState::Choice {
+                index: *initial,
+                rect: zero,
+                shown: options
+                    .iter()
+                    .map(|o| {
+                        let value = match &o.display {
+                            Some(d) => plain_text(&flatten(d, lang)),
+                            None => o.id.clone(),
+                        };
+                        if !label_visible {
+                            return value;
+                        }
+                        let mut text = String::new();
+                        compose(&mut text, generic, &[&label, &value]);
+                        text
+                    })
+                    .collect(),
+            }
+        }
         Input::NumberRange {
             label,
             initial,
             label_format,
             ..
-        } => {
-            let _ = label_format;
-            InputState::Range {
-                value: *initial,
-                rect: zero,
-                label: plain_text(&flatten(label, lang)),
-            }
-        }
+        } => InputState::Range {
+            value: *initial,
+            rect: zero,
+            label: plain_text(&flatten(label, lang)),
+            pattern: lang
+                .get(label_format)
+                .map_or(generic, String::as_str)
+                .to_owned(),
+        },
     }
 }
 
@@ -603,6 +858,10 @@ impl ServerScreens {
     pub fn new() -> Self {
         Self {
             screen: None,
+            book_under: None,
+            covers: false,
+            dialogs: Dialogs::default(),
+            asked_from: Origin::Chat,
             prompt: None,
             question: None,
             reopen_pause: false,
@@ -637,7 +896,7 @@ impl ServerScreens {
         self.screen = None;
         self.prompt = Some(UrlPrompt {
             url: url.to_owned(),
-            then_close: false,
+            then_after: false,
             trusted: true,
             copy_to_pause: false,
             buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
@@ -650,7 +909,7 @@ impl ServerScreens {
     pub fn ask_url(&mut self, url: String) {
         self.prompt = Some(UrlPrompt {
             url,
-            then_close: false,
+            then_after: false,
             trusted: false,
             copy_to_pause: false,
             buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
@@ -660,11 +919,126 @@ impl ServerScreens {
 
     /// A command in the chat was clicked that the real client does not simply run.
     pub fn ask_command(&mut self, doubt: Doubt, command: String) {
+        self.ask(doubt, command, Origin::Chat, false);
+    }
+
+    fn ask(&mut self, doubt: Doubt, command: String, from: Origin, to_chat: bool) {
         self.question = Some(Question {
             doubt,
             command,
+            from,
+            to_chat,
             buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 2],
+            focus: None,
         });
+    }
+
+    /// The command of [`Outcome::command`], with what the real client would ask before it.
+    pub fn run_command(&mut self, command: String, doubt: Option<Doubt>) -> Outcome {
+        let mut out = Outcome::default();
+        let from = self.asked_from;
+        match doubt {
+            None => {
+                out.send.push(ScreenSend::Command(command));
+                self.command_done(from, &mut out);
+            }
+            Some(doubt) => {
+                let closes = match (from, &self.screen) {
+                    (Origin::Book, _) => true,
+                    (Origin::Dialog, Some(Screen::Dialog(top))) => {
+                        top.dialog.after_action == AfterAction::Close && self.book_under.is_none()
+                    }
+                    _ => false,
+                };
+                self.ask(doubt, command, from, closes && !self.covers);
+            }
+        }
+        out
+    }
+
+    /// A command from a book closes it; a dialog does what it says it does.
+    fn command_done(&mut self, from: Origin, out: &mut Outcome) {
+        match from {
+            Origin::Chat => {}
+            Origin::Book => {
+                self.screen = None;
+                out.closed = true;
+            }
+            Origin::Dialog => self.after(out),
+        }
+    }
+
+    fn answer_question(&mut self, run: bool, out: &mut Outcome) {
+        let Some(question) = self.question.take().filter(|_| run) else {
+            return;
+        };
+        if question.doubt == Doubt::Signed {
+            let line = format!("/{}", question.command);
+            if question.to_chat {
+                self.screen = None;
+                out.closed = true;
+                out.chat = Some(line);
+                return;
+            }
+            self.clipboard().set(&line);
+        } else {
+            out.send.push(ScreenSend::Command(question.command));
+        }
+        self.command_done(question.from, out);
+    }
+
+    pub fn set_dialogs(&mut self, dialogs: Dialogs) {
+        self.dialogs = dialogs;
+    }
+
+    pub fn dialogs(&self) -> &Dialogs {
+        &self.dialogs
+    }
+
+    /// Whether the chat or a menu stays open under what opens next.
+    pub fn set_covers(&mut self, covers: bool) {
+        self.covers = covers;
+    }
+
+    /// The items of the open dialog that need a picture for this frame.
+    pub fn draw_items_with(&mut self, icon: &mut dyn FnMut(&HoverItem) -> SlotIcon) {
+        if let Some(Screen::Dialog(top)) = &mut self.screen {
+            for view in top.body.iter_mut().filter_map(|body| body.item.as_mut()) {
+                view.icon = icon(&view.item);
+                if !view.decorations {
+                    view.icon.count = view.icon.count.min(1);
+                    view.icon.bar = None;
+                    view.icon.cooldown = 0;
+                }
+            }
+        }
+    }
+
+    /// The item whose tooltip belongs at the cursor: the one under it, or the one the keyboard is
+    /// on (its tooltip follows the mouse too, `1.21.11-screens-dialogs2/30_items`).
+    pub fn hovered_item(&self, cursor: (f32, f32)) -> Option<&HoverItem> {
+        let Some(Screen::Dialog(top)) = &self.screen else {
+            return None;
+        };
+        if self.asking() || top.waiting.is_some() {
+            return None;
+        }
+        if let Some(events) = top.event_at(cursor) {
+            return events.hover.as_ref()?.item.as_ref();
+        }
+        let views = top.body.iter().enumerate();
+        views
+            .filter_map(|(i, body)| Some((i, body.item.as_ref()?)))
+            .find(|(i, view)| {
+                view.tooltip
+                    && (top.focus == Some(Spot::Item(*i))
+                        || content_visible(top, cursor) && view.rect.contains(cursor))
+            })
+            .map(|(_, view)| &view.item)
+    }
+
+    fn asking(&self) -> bool {
+        self.prompt.is_some() || self.info.is_some() || self.question.is_some()
     }
 
     pub fn has_links(&self) -> bool {
@@ -689,17 +1063,14 @@ impl ServerScreens {
 
     /// Mouse wheel over a dialog: 10 px a notch, the Server Links list too.
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
-        if self.prompt.is_some() || self.info.is_some() {
+        if self.asking() {
             return;
         }
-        if let Some(Screen::Dialog(stack)) = &mut self.screen
-            && let Some(top) = stack.last_mut()
-        {
+        if let Some(Screen::Dialog(top)) = &mut self.screen {
+            top.scroll -= notches as f32 * WHEEL_STEP;
             if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
-                top.scroll -= notches as f32 * WHEEL_STEP;
                 place_links(top, size);
             } else {
-                top.scroll -= notches as f32 * WHEEL_STEP;
                 place_scroll(top);
             }
         }
@@ -779,18 +1150,10 @@ impl ServerScreens {
             }
             BookAction::Click(click) => match click {
                 ClickEvent::RunCommand(command) => {
-                    let command = command.trim_start_matches('/').to_owned();
-                    if !command.is_empty() && !command.chars().any(char::is_control) {
-                        out.send.push(ScreenSend::Command(command));
-                    }
-                    self.screen = None;
-                    out.closed = true;
+                    self.look_up(&command, Origin::Book, out);
                 }
-                ClickEvent::SuggestCommand(text) => {
-                    out.suggest = Some(text);
-                    self.screen = None;
-                    out.closed = true;
-                }
+                // The real client ignores it in a book (`1.21.11-screens-dialogs2`, `42_book`).
+                ClickEvent::SuggestCommand(_) => {}
                 ClickEvent::CopyToClipboard(text) => self.clipboard().set(&text),
                 ClickEvent::OpenUrl(url) => {
                     self.run_action(Action::OpenUrl(url), lang, now, out, false);
@@ -808,19 +1171,28 @@ impl ServerScreens {
 
     /// Show Dialog with the dialog's NBT. A dialog we cannot read is dropped.
     pub fn show_dialog(&mut self, tag: &Nbt, lang: &Lang, now: Instant) -> bool {
-        let Some(parsed) = dialog::parse(tag) else {
+        let Some(parsed) = dialog::parse(tag, &self.dialogs) else {
+            if tag.as_str() == Some(dialog::SERVER_LINKS) {
+                self.open_links(lang, now);
+                return true;
+            }
             log::warn!("a server sent a dialog this client cannot show");
             return false;
         };
-        self.screen = Some(Screen::Dialog(vec![DialogScreen::new(
-            parsed,
-            &self.links,
-            lang,
-            now,
-        )]));
+        self.place_dialog(parsed, lang, now);
+        true
+    }
+
+    /// Shows a dialog in the place of any other; what was there before the first one comes back
+    /// when the last one closes (`1.21.11-screens-dialogs3/30_nested`).
+    fn place_dialog(&mut self, parsed: Dialog, lang: &Lang, now: Instant) {
+        let screen = DialogScreen::new(parsed, &self.links, &self.dialogs, lang, now);
+        if let Some(Screen::Book(book)) = self.screen.replace(Screen::Dialog(Box::new(screen))) {
+            self.book_under = Some(book);
+        }
         self.prompt = None;
         self.question = None;
-        true
+        self.info = None;
     }
 
     /// The pause menu's Server Links button.
@@ -847,18 +1219,15 @@ impl ServerScreens {
             after_action: AfterAction::Close,
             kind,
         };
-        self.screen = Some(Screen::Dialog(vec![DialogScreen::new(
-            screen,
-            &self.links,
-            lang,
-            now,
-        )]));
+        self.place_dialog(screen, lang, now);
     }
 
     /// Clear Dialog, or the connection ended.
     pub fn close(&mut self) -> bool {
         self.prompt = None;
         self.question = None;
+        self.info = None;
+        self.book_under = None;
         self.screen.take().is_some()
     }
 
@@ -884,18 +1253,23 @@ impl ServerScreens {
         lang: &Lang,
         now: Instant,
     ) -> Outcome {
-        let _ = now;
         if self.info.is_some() {
             if code == KeyCode::Escape {
                 self.info = None;
             }
             return Outcome::default();
         }
-        if self.question.is_some() {
-            if code == KeyCode::Escape {
-                self.question = None;
+        if let Some(question) = &mut self.question {
+            let mut out = Outcome::default();
+            match (code, question.focus) {
+                (KeyCode::Escape, _) => self.answer_question(false, &mut out),
+                (KeyCode::Tab, focus) => question.focus = Some(focus.map_or(0, |at| 1 - at)),
+                (KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space, Some(at)) => {
+                    self.answer_question(at == 0, &mut out);
+                }
+                _ => {}
             }
-            return Outcome::default();
+            return out;
         }
         if let Some(prompt) = &self.prompt {
             if code == KeyCode::Escape {
@@ -945,47 +1319,83 @@ impl ServerScreens {
                 let action = book.key(code, text, ctrl);
                 self.book_action(action, lang, now, &mut out);
             }
-            Some(Screen::Dialog(stack)) => {
-                let Some(top) = stack.last_mut() else {
+            Some(Screen::Dialog(top)) => {
+                if let Some(waiting) = top.waiting {
+                    if code == KeyCode::Escape && wait_over(waiting, now) {
+                        self.leave_dialog(&mut out);
+                    }
                     return out;
+                }
+                match code {
+                    KeyCode::Escape => {
+                        if top.dialog.can_close_with_escape {
+                            let action = escape_action(top);
+                            self.run_escape(action, lang, now, &mut out);
+                        }
+                        return out;
+                    }
+                    KeyCode::Tab => {
+                        top.tab(shift);
+                        return out;
+                    }
+                    _ => {}
+                }
+                let input = match top.focus {
+                    Some(Spot::Input(index)) => Some(index),
+                    _ => None,
                 };
-                if let Some(index) = top.focus
-                    && code != KeyCode::Escape
-                    && code != KeyCode::Tab
-                    && let Some(InputState::Text { edit, .. }) = top.inputs.get_mut(index)
-                {
-                    let mut clip = self.clipboard.take().unwrap_or_else(SystemClipboard::new);
-                    if code == KeyCode::Backspace {
-                        edit.backspace(ctrl);
-                    } else if let Some(key) = edit_key(code, ctrl) {
-                        edit.apply(key, ctrl, shift, &mut clip);
-                    } else if !ctrl && let Some(t) = text {
-                        edit.insert(t);
+                let up_down = matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown);
+                match input.and_then(|index| top.inputs.get_mut(index)) {
+                    Some(InputState::Area { area, .. }) => {
+                        let mut clip = self.clipboard.take().unwrap_or_else(SystemClipboard::new);
+                        area.key(code, text, ctrl, shift, &mut clip);
+                        self.clipboard = Some(clip);
+                        return out;
                     }
-                    self.clipboard = Some(clip);
-                    return out;
-                }
-                if code == KeyCode::Tab && !top.inputs.is_empty() {
-                    let texts: Vec<usize> = top
-                        .inputs
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, i)| matches!(i, InputState::Text { .. }))
-                        .map(|(n, _)| n)
-                        .collect();
-                    top.focus = texts
-                        .iter()
-                        .position(|n| Some(*n) == top.focus)
-                        .map(|p| texts[(p + 1) % texts.len()])
-                        .or_else(|| texts.first().copied());
-                    if let Some(index) = top.focus {
-                        reveal_input(top, index);
+                    Some(InputState::Text { edit, .. }) if !up_down => {
+                        let mut clip = self.clipboard.take().unwrap_or_else(SystemClipboard::new);
+                        if code == KeyCode::Backspace {
+                            edit.backspace(ctrl);
+                        } else if let Some(key) = edit_key(code, ctrl) {
+                            edit.apply(key, ctrl, shift, &mut clip);
+                        } else if !ctrl && let Some(t) = text {
+                            edit.insert(t);
+                        }
+                        self.clipboard = Some(clip);
+                        return out;
                     }
-                    return out;
+                    Some(InputState::Range { rect, value, .. })
+                        if top.sliding
+                            && matches!(code, KeyCode::ArrowLeft | KeyCode::ArrowRight) =>
+                    {
+                        let step = if code == KeyCode::ArrowLeft {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let (rect, value) = (*rect, *value);
+                        nudge_range(top, input.unwrap_or(0), rect, value, step);
+                        return out;
+                    }
+                    _ => {}
                 }
-                if code == KeyCode::Escape && top.dialog.can_close_with_escape {
-                    let action = escape_action(top);
-                    self.run_escape(action, lang, now, &mut out);
+                match code {
+                    KeyCode::ArrowUp
+                    | KeyCode::ArrowDown
+                    | KeyCode::ArrowLeft
+                    | KeyCode::ArrowRight => top.arrow(code),
+                    KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
+                        match top.activate() {
+                            Activated::Nothing => {}
+                            Activated::Info => {
+                                self.info = Some([Rect::new(0.0, 0.0, 0.0, 0.0); 2]);
+                            }
+                            Activated::Button(action) => {
+                                self.button_pressed(action, lang, now, &mut out);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -993,20 +1403,38 @@ impl ServerScreens {
     }
 
     fn run_escape(&mut self, action: Option<Action>, lang: &Lang, now: Instant, out: &mut Outcome) {
-        if let Some(action) = action {
-            self.run_action(action, lang, now, out, false);
+        match action {
+            Some(action) => self.run_action(action, lang, now, out, true),
+            None => self.leave_dialog(out),
         }
-        self.pop(out);
     }
 
-    /// Drops the top dialog; the game gets `closed` when none is left.
-    fn pop(&mut self, out: &mut Outcome) {
-        if let Some(Screen::Dialog(stack)) = &mut self.screen {
-            stack.pop();
-            if stack.is_empty() {
-                self.screen = None;
-                out.closed = true;
-            }
+    /// Closes the dialog: the book it came from is back, or the game gets `closed`.
+    fn leave_dialog(&mut self, out: &mut Outcome) {
+        if matches!(self.screen, Some(Screen::Dialog(_))) {
+            self.screen = self.book_under.take().map(Screen::Book);
+            out.closed = self.screen.is_none();
+        }
+    }
+
+    fn button_pressed(
+        &mut self,
+        action: Option<Action>,
+        lang: &Lang,
+        now: Instant,
+        out: &mut Outcome,
+    ) {
+        match action {
+            Some(action) => self.run_action(action, lang, now, out, true),
+            None => self.after(out),
+        }
+    }
+
+    fn look_up(&mut self, command: &str, from: Origin, out: &mut Outcome) {
+        let command = command.strip_prefix('/').unwrap_or(command);
+        if !command.chars().any(char::is_control) {
+            self.asked_from = from;
+            out.command = Some(command.to_owned());
         }
     }
 
@@ -1030,11 +1458,10 @@ impl ServerScreens {
             }
             return out;
         }
-        if let Some(Screen::Dialog(stack)) = &self.screen
+        if let Some(Screen::Dialog(top)) = &self.screen
             && button == MouseButton::Left
-            && self.prompt.is_none()
-            && let Some(top) = stack.last()
-            && matches!(top.dialog.kind, Kind::ServerLinks { .. })
+            && !self.asking()
+            && top.waiting.is_none()
             && top.icon.contains(cursor)
         {
             self.info = Some([Rect::new(0.0, 0.0, 0.0, 0.0); 2]);
@@ -1044,15 +1471,7 @@ impl ServerScreens {
             let hit = |index: usize| question.buttons[index].contains(cursor);
             if button == MouseButton::Left && (hit(0) || hit(1)) {
                 let run = hit(0);
-                if let Some(question) = self.question.take().filter(|_| run) {
-                    match question.doubt {
-                        Doubt::Signed => {
-                            let line = format!("/{}", question.command);
-                            self.clipboard().set(&line);
-                        }
-                        _ => out.send.push(ScreenSend::Command(question.command)),
-                    }
-                }
+                self.answer_question(run, &mut out);
             }
             return out;
         }
@@ -1062,7 +1481,7 @@ impl ServerScreens {
             }
             let hit = prompt.buttons.iter().position(|r| r.contains(cursor));
             let url = prompt.url.clone();
-            let then_close = prompt.then_close;
+            let then_after = prompt.then_after;
             let trusted = prompt.trusted;
             let copy_to_pause = prompt.copy_to_pause;
             match hit {
@@ -1072,8 +1491,8 @@ impl ServerScreens {
                     }
                     self.prompt = None;
                     self.reopen_pause = trusted;
-                    if then_close {
-                        self.pop(&mut out);
+                    if then_after {
+                        self.after(&mut out);
                     }
                 }
                 Some(1) => {
@@ -1101,13 +1520,13 @@ impl ServerScreens {
             }
             return out;
         }
-        let Some(Screen::Dialog(stack)) = &mut self.screen else {
+        let Some(Screen::Dialog(top)) = &mut self.screen else {
             return out;
         };
-        let Some(top) = stack.last_mut() else {
-            return out;
-        };
-        if top.waiting {
+        if let Some(waiting) = top.waiting {
+            if button == MouseButton::Left && top.back.contains(cursor) && wait_over(waiting, now) {
+                self.leave_dialog(&mut out);
+            }
             return out;
         }
         top.focus = None;
@@ -1130,17 +1549,20 @@ impl ServerScreens {
             return out;
         }
         let visible = content_visible(top, cursor);
-        let mut action = None;
-        let mut close_after = false;
         for (index, input) in top.inputs.iter_mut().enumerate() {
             if !visible {
                 break;
             }
             match input {
                 InputState::Text { rect, .. } if rect.contains(cursor) => {
-                    top.focus = Some(index);
+                    top.focus = Some(Spot::Input(index));
+                }
+                InputState::Area { rect, area, .. } if rect.contains(cursor) => {
+                    top.focus = Some(Spot::Input(index));
+                    area.press((rect.x, rect.y), cursor, false);
                 }
                 InputState::Bool { value, rect, .. } if rect.contains(cursor) => {
+                    top.focus = Some(Spot::Input(index));
                     *value = !*value;
                 }
                 InputState::Choice {
@@ -1149,6 +1571,7 @@ impl ServerScreens {
                     shown,
                     ..
                 } if rect.contains(cursor) && !shown.is_empty() => {
+                    top.focus = Some(Spot::Input(index));
                     *chosen = if button == MouseButton::Right {
                         (*chosen + shown.len() - 1) % shown.len()
                     } else {
@@ -1156,6 +1579,8 @@ impl ServerScreens {
                     };
                 }
                 InputState::Range { rect, .. } if rect.contains(cursor) => {
+                    top.focus = Some(Spot::Input(index));
+                    top.sliding = false;
                     top.dragging = Some(index);
                 }
                 _ => {}
@@ -1164,44 +1589,52 @@ impl ServerScreens {
         if let Some(index) = top.dragging {
             set_range(top, index, cursor.0);
         }
-        if let Some(index) = top.focus {
-            reveal_input(top, index);
+        if let Some(spot @ Spot::Input(index)) = top.focus
+            && top.dragging.is_none()
+        {
+            let rect = top.inputs[index].rect();
+            top.focus_on(spot, rect, false);
         }
         let in_list = if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
             links_area(size).contains(cursor)
         } else {
             visible || footer_kind(top)
         };
-        if button == MouseButton::Left {
-            let hit = top
-                .buttons
-                .iter()
-                .position(|b| in_list && b.rect.contains(cursor))
-                .map(|i| top.buttons[i].action.clone())
-                .or_else(|| {
-                    top.exit
-                        .as_ref()
-                        .filter(|b| b.rect.contains(cursor))
-                        .map(|b| b.action.clone())
-                });
-            if let Some(found) = hit {
-                action = found;
-                close_after = true;
-            }
+        if button != MouseButton::Left {
+            return out;
         }
-        if close_after {
-            match action {
-                Some(action) => self.run_action(action, lang, now, &mut out, true),
-                None => self.after(&mut out, false),
+        let texts = top
+            .body
+            .iter()
+            .position(|body| visible && !body.lines.is_empty() && body.text.contains(cursor));
+        if let Some(index) = texts {
+            top.focus = Some(Spot::Text(index));
+            let clicked = top.event_at(cursor).and_then(|events| events.click.clone());
+            if let Some(action) = clicked.and_then(click_action) {
+                self.run_action(action, lang, now, &mut out, true);
             }
+            return out;
+        }
+        let hit = top
+            .buttons
+            .iter()
+            .position(|b| in_list && b.rect.contains(cursor))
+            .map(|i| (Spot::Button(i), top.buttons[i].action.clone()))
+            .or_else(|| {
+                top.exit
+                    .as_ref()
+                    .filter(|b| b.rect.contains(cursor))
+                    .map(|b| (Spot::Exit, b.action.clone()))
+            });
+        if let Some((spot, action)) = hit {
+            top.focus = Some(spot);
+            self.button_pressed(action, lang, now, &mut out);
         }
         out
     }
 
     pub fn drag(&mut self, cursor: (f32, f32)) {
-        if let Some(Screen::Dialog(stack)) = &mut self.screen
-            && let Some(top) = stack.last_mut()
-        {
+        if let Some(Screen::Dialog(top)) = &mut self.screen {
             if top.bar_drag.is_some() {
                 drag_bar(top, cursor.1);
             } else if let Some(index) = top.dragging {
@@ -1211,40 +1644,26 @@ impl ServerScreens {
     }
 
     pub fn release(&mut self) {
-        if let Some(Screen::Dialog(stack)) = &mut self.screen
-            && let Some(top) = stack.last_mut()
-        {
+        if let Some(Screen::Dialog(top)) = &mut self.screen {
             top.dragging = None;
             top.bar_drag = None;
         }
     }
 
     /// What `after_action` asks for once a button ran its action.
-    fn after(&mut self, out: &mut Outcome, replaced: bool) {
-        if replaced {
-            return;
-        }
-        let Some(Screen::Dialog(stack)) = &mut self.screen else {
-            return;
-        };
-        let Some(top) = stack.last_mut() else {
+    fn after(&mut self, out: &mut Outcome) {
+        let Some(Screen::Dialog(top)) = &mut self.screen else {
             return;
         };
         match top.dialog.after_action {
-            AfterAction::Close => {
-                // A dialog opened from another returns to it; the last one closes the screen.
-                self.pop(out);
-            }
+            AfterAction::Close => self.leave_dialog(out),
             AfterAction::None => {}
-            AfterAction::WaitForResponse => top.waiting = true,
+            AfterAction::WaitForResponse => top.waiting = Some(Instant::now()),
         }
     }
 
     fn input_values(&self) -> Vec<(String, Value)> {
-        let Some(Screen::Dialog(stack)) = &self.screen else {
-            return Vec::new();
-        };
-        let Some(top) = stack.last() else {
+        let Some(Screen::Dialog(top)) = &self.screen else {
             return Vec::new();
         };
         top.dialog
@@ -1254,6 +1673,7 @@ impl ServerScreens {
             .map(|(input, state)| {
                 let value = match state {
                     InputState::Text { edit, .. } => Value::Text(edit.text()),
+                    InputState::Area { area, .. } => Value::Text(area.text()),
                     InputState::Bool { value, .. } => Value::Bool(*value),
                     InputState::Choice { index, .. } => Value::Option(*index),
                     InputState::Range { value, .. } => Value::Number(*value),
@@ -1271,25 +1691,23 @@ impl ServerScreens {
         out: &mut Outcome,
         apply_after: bool,
     ) {
-        let mut replaced = false;
         match action {
             Action::RunCommand(command) => {
-                let command = command.trim_start_matches('/').to_owned();
-                if !command.is_empty() && !command.chars().any(char::is_control) {
-                    out.send.push(ScreenSend::Command(command));
-                }
+                self.look_up(&command, Origin::Dialog, out);
+                return;
             }
-            Action::SuggestCommand(text) => out.suggest = Some(text),
+            // A dialog cannot put text into the chat; the real client only closes it.
+            Action::SuggestCommand(_) => {}
             Action::CopyToClipboard(text) => self.clipboard().set(&text),
             Action::OpenUrl(url) => {
                 if crate::links::is_allowed(&url) {
-                    let from_links = matches!(&self.screen, Some(Screen::Dialog(stack))
-                        if stack.last().is_some_and(|d| matches!(d.dialog.kind, Kind::ServerLinks { .. })));
+                    let from_links = matches!(&self.screen, Some(Screen::Dialog(top))
+                        if matches!(top.dialog.kind, Kind::ServerLinks { .. }));
                     self.prompt = Some(UrlPrompt {
                         url,
                         trusted: false,
                         copy_to_pause: from_links,
-                        then_close: apply_after,
+                        then_after: apply_after,
                         buttons: [Rect::new(0.0, 0.0, 0.0, 0.0); 3],
                         wrapped: (0.0, Vec::new()),
                     });
@@ -1305,10 +1723,8 @@ impl ServerScreens {
                 let values = self.input_values();
                 let lookup = |key: &str| value_for(&self.screen_inputs(), &values, key);
                 if let Some(command) = dialog::substitute(&template, &lookup) {
-                    let command = command.trim_start_matches('/').to_owned();
-                    if !command.is_empty() {
-                        out.send.push(ScreenSend::Command(command));
-                    }
+                    self.look_up(&command, Origin::Dialog, out);
+                    return;
                 }
             }
             Action::DynamicCustom { id, additions } => {
@@ -1327,27 +1743,20 @@ impl ServerScreens {
                 }));
             }
             Action::ShowDialog(tag) => {
-                if let Some(parsed) = dialog::parse(&tag)
-                    && let Some(Screen::Dialog(stack)) = &mut self.screen
-                    && stack.len() < MAX_STACK
-                {
-                    stack.push(DialogScreen::new(parsed, &self.links, lang, now));
-                    replaced = true;
+                if self.show_dialog(&tag, lang, now) {
+                    return;
                 }
             }
             Action::ChangePage(_) => {}
         }
         if apply_after {
-            self.after(out, replaced);
+            self.after(out);
         }
     }
 
     fn screen_inputs(&self) -> Vec<Input> {
         match &self.screen {
-            Some(Screen::Dialog(stack)) => stack
-                .last()
-                .map(|d| d.dialog.inputs.clone())
-                .unwrap_or_default(),
+            Some(Screen::Dialog(top)) => top.dialog.inputs.clone(),
             _ => Vec::new(),
         }
     }
@@ -1356,7 +1765,7 @@ impl ServerScreens {
 
     /// Whether a sign or a book is open: the screens here that darken the world under a window.
     pub fn dims_world(&self) -> bool {
-        matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_)))
+        matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_))) && !self.asking()
     }
 
     pub fn draw(
@@ -1368,19 +1777,17 @@ impl ServerScreens {
         textures: &ContainerTextures,
     ) {
         let size = ui.size();
-        let asking = self.prompt.is_some() || self.info.is_some();
+        // The real questions replace what they came from instead of covering it.
+        let asking = self.asking();
         match &mut self.screen {
+            _ if asking => {}
             None => {}
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
             Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now, textures),
-            Some(Screen::Dialog(stack)) => {
-                // The real confirm screen replaces the links list instead of covering it.
-                if let Some(top) = stack.last_mut()
-                    && !(asking && matches!(top.dialog.kind, Kind::ServerLinks { .. }))
-                {
-                    draw_dialog(ui, top, size, cursor, now);
-                }
-            }
+            Some(Screen::Dialog(top)) => match top.waiting {
+                Some(since) => draw_waiting(ui, top, since, (size, cursor), lang, now),
+                None => draw_dialog(ui, top, size, cursor, now),
+            },
         }
         if let Some(question) = &mut self.question {
             draw_question(ui, question, size, cursor, lang);
@@ -1388,10 +1795,9 @@ impl ServerScreens {
             draw_prompt(ui, prompt, size, cursor, lang);
         } else if let Some(buttons) = &mut self.info {
             draw_info(ui, buttons, size, cursor, lang);
-        } else if let Some(Screen::Dialog(stack)) = &self.screen
-            && let Some(top) = stack.last()
-            && matches!(top.dialog.kind, Kind::ServerLinks { .. })
-            && top.icon.contains(cursor)
+        } else if let Some(Screen::Dialog(top)) = &self.screen
+            && top.waiting.is_none()
+            && (top.icon.contains(cursor) || top.focus == Some(Spot::Icon))
         {
             // The warning button's tooltip (measured on the real client, oracle run 50527630411).
             let text = translate(
@@ -1399,9 +1805,80 @@ impl ServerScreens {
                 "menu.custom_screen_info.tooltip",
                 "This is a custom screen. Click here to learn more.",
             );
-            draw_tooltip(ui, &[vec![plain_span(text)]], cursor);
+            // On the keyboard's button it hangs under it (`33_focus`).
+            let at = if top.icon.contains(cursor) {
+                cursor
+            } else {
+                (top.icon.x - 9.0, top.icon.y + 36.0)
+            };
+            let mut lines = wrap_spans(ui, &[plain_span(text)], TOOLTIP_W);
+            for last in lines.iter_mut().filter_map(|line| line.last_mut()) {
+                last.text.truncate(last.text.trim_end().len());
+            }
+            draw_tooltip(ui, &lines, at);
+        } else if let Some(Screen::Dialog(top)) = &self.screen
+            && top.waiting.is_none()
+            && let Some(events) = top.event_at(cursor)
+            && let Some(hover) = events.hover.as_ref().filter(|hover| hover.item.is_none())
+        {
+            draw_tooltip(ui, &hover.lines, cursor);
         }
     }
+}
+
+/// Real tooltips keep a 170 wide line (runs 50960239749, 50995912492).
+const TOOLTIP_W: f32 = 170.0;
+
+/// The action of a click event in a dialog's text; the others do nothing there.
+fn click_action(click: ClickEvent) -> Option<Action> {
+    Some(match click {
+        ClickEvent::OpenUrl(url) => Action::OpenUrl(url),
+        ClickEvent::RunCommand(command) => Action::RunCommand(command),
+        ClickEvent::SuggestCommand(text) => Action::SuggestCommand(text),
+        ClickEvent::CopyToClipboard(text) => Action::CopyToClipboard(text),
+        ClickEvent::Custom { id, payload } => Action::Custom { id, payload },
+        ClickEvent::ShowDialog(dialog) => Action::ShowDialog(dialog),
+        ClickEvent::OpenFile(_) | ClickEvent::ChangePage(_) => return None,
+    })
+}
+
+/// The screen a dialog leaves while the server has not answered: its Back button shows up after
+/// a second and works after five (`1.21.11-screens-dialogs3/20_wait`).
+const WAIT_SHOWN: f32 = 1.0;
+const WAIT_OVER: f32 = 5.0;
+
+fn wait_over(since: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(since).as_secs_f32() >= WAIT_OVER
+}
+
+fn draw_waiting(
+    ui: &mut Ui,
+    top: &mut DialogScreen,
+    since: Instant,
+    ((w, _), cursor): ((f32, f32), (f32, f32)),
+    lang: &Lang,
+    now: Instant,
+) {
+    crate::v774_pause::Pause::draw_shade(ui);
+    let cx = (w / 2.0).floor();
+    let title = translate(lang, "gui.waitingForResponse.title", "Waiting for Server");
+    let title_w = ui.text_width(title, TEXT_SIZE, Weight::Regular);
+    shadowed(ui, cx - (title_w / 2.0).floor(), 13.0, title, WHITE);
+    top.back = Rect::new(cx - 100.0, FIT_TOP, 200.0, BUTTON_H);
+    let waited = now.saturating_duration_since(since).as_secs_f32();
+    if waited < WAIT_SHOWN {
+        return;
+    }
+    if waited >= WAIT_OVER {
+        let label = translate(lang, "gui.back", "Back");
+        draw_button(ui, top.back, label, true, top.back.contains(cursor), WHITE);
+        return;
+    }
+    let pattern = translate(lang, "gui.waitingForResponse.button.inactive", "Back (%ss)");
+    let left = format!("{}", (WAIT_OVER - waited.floor()) as i32);
+    let mut label = String::new();
+    compose(&mut label, pattern, &[&left]);
+    draw_button(ui, top.back, &label, false, false, WHITE);
 }
 
 fn escape_action(top: &DialogScreen) -> Option<Action> {
@@ -1445,6 +1922,22 @@ fn set_range(top: &mut DialogScreen, index: usize, x: f32) {
     };
     let fraction = f64::from(((x - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0));
     *value = dialog::snap(start + (end - start) * fraction, *start, *end, *step);
+}
+
+/// An arrow key moves a slider by one pixel, so a slider with wide steps stays where it is
+/// (`34_focus_use`, run 52132981749).
+fn nudge_range(top: &mut DialogScreen, index: usize, rect: Rect, value: f64, direction: f64) {
+    let Some(Input::NumberRange {
+        start, end, step, ..
+    }) = top.dialog.inputs.get(index)
+    else {
+        return;
+    };
+    let pixel = (end - start) / f64::from((rect.w - 8.0).max(1.0));
+    let moved = dialog::snap(value + pixel * direction, *start, *end, *step);
+    if let Some(InputState::Range { value, .. }) = top.inputs.get_mut(index) {
+        *value = moved;
+    }
 }
 
 /// The four lines a sign's block entity data holds for one side.
@@ -1649,22 +2142,61 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     );
     let top = 63.0f32;
     let mut y = top;
-    for (i, (lines, width)) in d.body.iter_mut().enumerate() {
-        *lines = wrap(ui, lines, *width - 8.0);
+    for body in &mut d.body {
+        body.lines = wrap(ui, &body.lines, body.text_w - 8.0);
         // The space a line breaks at takes no part in centring it.
-        for span in lines.iter_mut().filter_map(|line| line.last_mut()) {
+        for span in body.lines.iter_mut().filter_map(|line| line.last_mut()) {
             span.text.truncate(span.text.trim_end().len());
         }
-        d.body_y[i] = y + 4.0;
-        y += lines.len() as f32 * LINE + 4.0 + 14.0;
+        let text_h = if body.lines.is_empty() {
+            0.0
+        } else {
+            body.lines.len() as f32 * LINE + 8.0
+        };
+        let (item_w, item_h) = body
+            .item
+            .as_ref()
+            .map_or((0.0, 0.0), |i| (i.rect.w, i.rect.h));
+        let gap = if item_w > 0.0 && text_h > 0.0 {
+            2.0
+        } else {
+            0.0
+        };
+        let text_w = if text_h > 0.0 { body.text_w } else { 0.0 };
+        let height = text_h.max(item_h);
+        let left = ((w - item_w - gap - text_w) / 2.0).floor();
+        if let Some(item) = &mut body.item {
+            item.rect.x = left;
+            item.rect.y = y + ((height - item_h) / 2.0).ceil();
+        }
+        let text_y = y + ((height - text_h) / 2.0).ceil();
+        body.text = Rect::new(left + item_w + gap, text_y, text_w, text_h);
+        y += height + 10.0;
     }
-    for input in &mut d.inputs {
-        match input {
+    for (input, state) in d.dialog.inputs.iter().zip(&mut d.inputs) {
+        let width = match input {
+            Input::Text { width, .. }
+            | Input::SingleOption { width, .. }
+            | Input::NumberRange { width, .. } => *width as f32,
+            Input::Boolean { .. } => 0.0,
+        };
+        let left = ((w - width) / 2.0).floor();
+        match state {
             InputState::Text { rect, label, .. } => {
                 *label = wrap(ui, label, 300.0);
-                y += label.len() as f32 * LINE + 4.0;
-                *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
+                if !label.is_empty() {
+                    y += label.len() as f32 * LINE + 4.0;
+                }
+                *rect = Rect::new(left, y, width, BUTTON_H);
                 y += BUTTON_H + 10.0;
+            }
+            InputState::Area { area, rect, label } => {
+                *label = wrap(ui, label, 300.0);
+                if !label.is_empty() {
+                    y += label.len() as f32 * LINE + 4.0;
+                }
+                *rect = Rect::new(left, y, width, area.height);
+                y += area.height + 10.0;
             }
             InputState::Bool { rect, label, .. } => {
                 // The box and its label are one widget, centred like the others.
@@ -1673,7 +2205,7 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
                 y += 17.0 + 10.0;
             }
             InputState::Choice { rect, .. } | InputState::Range { rect, .. } => {
-                *rect = Rect::new(cx - 100.0, y, 200.0, BUTTON_H);
+                *rect = Rect::new(left, y, width, BUTTON_H);
                 y += BUTTON_H + 10.0;
             }
         }
@@ -1718,11 +2250,13 @@ fn layout(ui: &mut Ui, d: &mut DialogScreen, (w, h): (f32, f32)) {
     let mut right = d
         .body
         .iter()
-        .map(|(_, width)| cx + width / 2.0)
+        .map(|body| body.text.x + body.text.w)
         .fold(cx, f32::max);
-    if !d.inputs.is_empty() {
-        right = right.max(cx + 100.0);
-    }
+    right = d
+        .inputs
+        .iter()
+        .map(|input| input.rect().x + input.rect().w)
+        .fold(right, f32::max);
     if !in_footer {
         right = d
             .buttons
@@ -1786,16 +2320,14 @@ fn place_scroll(d: &mut DialogScreen) {
     if dy == 0.0 {
         return;
     }
-    for y in &mut d.body_y {
-        *y += dy;
+    for body in &mut d.body {
+        body.text.y += dy;
+        if let Some(item) = &mut body.item {
+            item.rect.y += dy;
+        }
     }
     for input in &mut d.inputs {
-        match input {
-            InputState::Text { rect, .. }
-            | InputState::Bool { rect, .. }
-            | InputState::Choice { rect, .. }
-            | InputState::Range { rect, .. } => rect.y += dy,
-        }
+        input.rect_mut().y += dy;
     }
     if !footer_kind(d) {
         for b in &mut d.buttons {
@@ -1851,15 +2383,6 @@ fn reveal(d: &mut DialogScreen, top: f32, bottom: f32) {
         d.scroll += bottom - (area.y + area.h);
     }
     place_scroll(d);
-}
-
-fn reveal_input(d: &mut DialogScreen, index: usize) {
-    let Some(InputState::Text { rect, label, .. }) = d.inputs.get(index) else {
-        return;
-    };
-    let top = rect.y - 4.0 - label.len() as f32 * LINE;
-    let bottom = rect.y + rect.h;
-    reveal(d, top, bottom);
 }
 
 fn content_visible(d: &DialogScreen, cursor: (f32, f32)) -> bool {
@@ -1936,7 +2459,8 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
     let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
     crate::v774_options::shadowed(ui, d.title_x, d.title_y, &title, WHITE);
     // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
-    if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
+    let lit = d.icon.contains(cursor) || d.focus == Some(Spot::Icon);
+    if let Some(src) = crate::v774_options::warning_button_sprite(lit) {
         ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     } else {
         draw_button(ui, d.icon, "", true, d.icon.contains(cursor), WHITE);
@@ -1957,10 +2481,11 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
     }
     let area = links_area(size);
     ui.set_clip(Some((area.x, area.y, area.w, area.h)));
-    for b in &d.buttons {
+    for (i, b) in d.buttons.iter().enumerate() {
         if b.rect.y + b.rect.h > area.y && b.rect.y < area.y + area.h {
-            let hover = b.rect.contains(cursor) && area.contains(cursor);
-            draw_button(ui, b.rect, &b.label, !d.waiting, hover, WHITE);
+            let hover = b.rect.contains(cursor) && area.contains(cursor)
+                || d.focus == Some(Spot::Button(i));
+            draw_button(ui, b.rect, &b.label, true, hover, WHITE);
         }
     }
     ui.set_clip(None);
@@ -1985,8 +2510,8 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
             ui,
             exit.rect,
             &exit.label,
-            !d.waiting,
-            exit.rect.contains(cursor),
+            true,
+            exit.rect.contains(cursor) || d.focus == Some(Spot::Exit),
             WHITE,
         );
     }
@@ -2006,55 +2531,71 @@ fn draw_dialog(
         draw_links(ui, d, size, cursor);
         return;
     }
-    let (w, _h) = size;
     crate::v774_pause::Pause::draw_shade(ui);
-    let cx = (w / 2.0).floor();
     if let Some(line) = d.title.first() {
         draw_spans(ui, (d.title_x, d.title_y), line, 1.0, true);
     }
-    if let Some(src) = crate::v774_options::warning_button_sprite(d.icon.contains(cursor)) {
+    let lit = d.icon.contains(cursor) || d.focus == Some(Spot::Icon);
+    if let Some(src) = crate::v774_options::warning_button_sprite(lit) {
         ui.sprite(d.icon.x, d.icon.y, d.icon.w, d.icon.h, src, rgb(WHITE));
     }
     let area = d
         .laid_out
         .filter(|_| d.scrolls)
         .map(|size| dialog_area(d, size));
+    let view = d.laid_out.map(|size| dialog_area(d, size));
     ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
-    for (i, (lines, _)) in d.body.iter().enumerate() {
-        for (row, line) in lines.iter().enumerate() {
+    d.events.clear();
+    for (i, body) in d.body.iter().enumerate() {
+        if let Some(item) = &body.item {
+            let Rect { x, y, .. } = item.rect;
+            crate::v774_containers::draw_item(ui, x, y, item.icon);
+            if d.focus == Some(Spot::Item(i)) {
+                outline(ui, item.rect);
+            }
+        }
+        let middle = body.text.x + (body.text.w / 2.0).floor();
+        for (row, line) in body.lines.iter().enumerate() {
             let lw = crate::v774_chat::spans_width(ui, line);
-            draw_spans(
-                ui,
-                (cx - (lw / 2.0).floor(), d.body_y[i] + row as f32 * LINE),
-                line,
-                1.0,
-                true,
-            );
+            let y = body.text.y + 4.0 + row as f32 * LINE;
+            let mut x = middle - (lw / 2.0).floor();
+            draw_spans(ui, (x, y), line, 1.0, true);
+            for span in line {
+                let width = crate::v774_chat::spans_width(ui, std::slice::from_ref(span));
+                if let Some(events) = &span.events {
+                    let place = Rect::new(x, y, width, LINE);
+                    d.events.push((place, events.clone()));
+                }
+                x += width;
+            }
+        }
+        if d.focus == Some(Spot::Text(i)) {
+            outline(ui, body.text);
         }
     }
     let caret = blink(now.saturating_duration_since(d.opened).as_millis());
-    for (i, (input, state)) in d.dialog.inputs.iter().zip(&d.inputs).enumerate() {
+    let label_over = |ui: &mut Ui, rect: Rect, label: &[Vec<FlatSpan>]| {
+        for (row, line) in label.iter().enumerate() {
+            let y = rect.y - 4.0 - (label.len() - row) as f32 * LINE;
+            draw_spans(ui, (rect.x, y), line, 1.0, true);
+        }
+    };
+    for (i, (input, state)) in d.dialog.inputs.iter().zip(&mut d.inputs).enumerate() {
+        let focused = d.focus == Some(Spot::Input(i));
         match (input, state) {
             (_, InputState::Text { edit, rect, label }) => {
-                for (row, line) in label.iter().enumerate() {
-                    draw_spans(
-                        ui,
-                        (rect.x, rect.y - 4.0 - (label.len() - row) as f32 * LINE),
-                        line,
-                        1.0,
-                        true,
-                    );
-                }
-                let focused = d.focus == Some(i);
+                label_over(ui, *rect, label);
+                let frame = rgb(if focused { 0xffffff } else { 0xa0a0a0 });
+                ui.rect(rect.x, rect.y, rect.w, rect.h, frame, 0.0);
+                let (inner_w, inner_h) = (rect.w - 2.0, rect.h - 2.0);
                 ui.rect(
-                    rect.x - 1.0,
-                    rect.y - 1.0,
-                    rect.w + 2.0,
-                    rect.h + 2.0,
-                    rgb(if focused { 0xffffff } else { 0xa0a0a0 }),
+                    rect.x + 1.0,
+                    rect.y + 1.0,
+                    inner_w,
+                    inner_h,
+                    rgb(0x000000),
                     0.0,
                 );
-                ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x000000), 0.0);
                 let text = edit.text();
                 let field = Rect::new(rect.x + 2.0, rect.y, rect.w - 4.0, rect.h);
                 let field = area.map_or(field, |a| {
@@ -2063,31 +2604,30 @@ fn draw_dialog(
                     Rect::new(field.x, top, field.w, (bottom - top).max(0.0))
                 });
                 ui.set_clip(Some((field.x, field.y, field.w, field.h)));
-                ui.text(
-                    rect.x + 4.0,
-                    rect.y + 6.0,
-                    &text,
-                    TEXT_SIZE,
-                    Weight::Regular,
-                    rgb(0xe0e0e0),
-                );
+                shadowed_text(ui, rect.x + 4.0, rect.y + 6.0, &text, 0xe0e0e0);
                 if focused && caret {
                     let cx2 = rect.x
                         + 4.0
                         + ui.text_width(&edit.before_cursor(), TEXT_SIZE, Weight::Regular);
-                    ui.text(
-                        cx2,
-                        rect.y + 6.0,
-                        "_",
-                        TEXT_SIZE,
-                        Weight::Regular,
-                        rgb(0xe0e0e0),
-                    );
+                    shadowed_text(ui, cx2, rect.y + 6.0, "_", 0xe0e0e0);
                 }
                 ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
             }
+            (
+                _,
+                InputState::Area {
+                    area: text,
+                    rect,
+                    label,
+                },
+            ) => {
+                label_over(ui, *rect, label);
+                // The counter under a box at the end of the list is cut off even without a bar.
+                text.draw(ui, (rect.x, rect.y), focused, caret, view);
+                ui.set_clip(area.map(|a| (a.x, a.y, a.w, a.h)));
+            }
             (_, InputState::Bool { value, rect, label }) => {
-                let hover = rect.contains(cursor);
+                let hover = rect.contains(cursor) || focused;
                 if let Some(src) = crate::v774_options::checkbox_sprite(*value, hover) {
                     ui.sprite(rect.x, rect.y, 17.0, 17.0, src, rgb(WHITE));
                 } else {
@@ -2096,11 +2636,7 @@ fn draw_dialog(
                         rect.y,
                         17.0,
                         17.0,
-                        rgb(if rect.contains(cursor) {
-                            0xffffff
-                        } else {
-                            0x000000
-                        }),
+                        rgb(if hover { 0xffffff } else { 0x000000 }),
                         0.0,
                     );
                     ui.rect(rect.x + 1.0, rect.y + 1.0, 15.0, 15.0, rgb(0x2b2b2b), 0.0);
@@ -2124,23 +2660,28 @@ fn draw_dialog(
                     rgb(WHITE),
                 );
             }
+            (_, InputState::Choice { index, rect, shown }) => {
+                let text = shown.get(*index).map_or("", String::as_str);
+                let hover = rect.contains(cursor) || focused;
+                draw_button(ui, *rect, text, true, hover, WHITE);
+            }
             (
-                _,
-                InputState::Choice {
-                    index,
+                Input::NumberRange { start, end, .. },
+                InputState::Range {
+                    value,
                     rect,
                     label,
-                    shown,
+                    pattern,
                 },
             ) => {
-                let text = format!("{label}: {}", shown.get(*index).map_or("", String::as_str));
-                draw_button(ui, *rect, &text, true, rect.contains(cursor), WHITE);
-            }
-            (Input::NumberRange { start, end, .. }, InputState::Range { value, rect, label }) => {
-                let text = format!("{label}: {}", dialog::number_text(*value));
-                let t = ((*value - start) / (end - start).max(f64::EPSILON)) as f32;
-                let hover = rect.contains(cursor);
+                let mut text = String::new();
+                compose(&mut text, pattern, &[label, &dialog::number_text(*value)]);
+                let t = ((*value - *start) / (end - start).max(f64::EPSILON)) as f32;
+                let hover = rect.contains(cursor) || focused && d.sliding;
                 crate::v774_options::draw_slider(ui, *rect, t, hover, &text);
+                if focused && !d.sliding {
+                    outline(ui, *rect);
+                }
             }
             _ => {}
         }
@@ -2148,17 +2689,19 @@ fn draw_dialog(
     let mut tip: Option<&Vec<Vec<FlatSpan>>> = None;
     let fixed = footer_kind(d);
     let reach = area.is_none_or(|a| a.contains(cursor));
-    for (b, fixed) in d
+    for (b, spot, fixed) in d
         .buttons
         .iter()
-        .map(|b| (b, fixed))
-        .chain(d.exit.iter().map(|b| (b, true)))
+        .enumerate()
+        .map(|(i, b)| (b, Spot::Button(i), fixed))
+        .chain(d.exit.iter().map(|b| (b, Spot::Exit, true)))
     {
         if fixed {
             ui.set_clip(None);
         }
         let hover = b.rect.contains(cursor) && (fixed || reach);
-        draw_button(ui, b.rect, &b.label, !d.waiting, hover, WHITE);
+        let lit = hover || d.focus == Some(spot);
+        draw_button(ui, b.rect, &b.label, true, lit, WHITE);
         if hover && !b.tooltip.is_empty() {
             tip = Some(&b.tooltip);
         }
@@ -2180,6 +2723,18 @@ fn draw_dialog(
     }
     if let Some(lines) = tip {
         draw_tooltip(ui, lines, cursor);
+    }
+}
+
+/// The white frame, one pixel inside, around what the keyboard is on.
+fn outline(ui: &mut Ui, r: Rect) {
+    for (x, y, w, h) in [
+        (r.x, r.y, r.w, 1.0),
+        (r.x, r.y + r.h - 1.0, r.w, 1.0),
+        (r.x, r.y + 1.0, 1.0, r.h - 2.0),
+        (r.x + r.w - 1.0, r.y + 1.0, 1.0, r.h - 2.0),
+    ] {
+        ui.rect(x, y, w, h, rgb(WHITE), 0.0);
     }
 }
 
@@ -2208,7 +2763,14 @@ fn draw_info(
         translate(lang, "gui.back", "Back"),
     ];
     let contents = [plain_span(contents)];
-    draw_note(ui, (title, &contents, labels), buttons, (w, h), cursor);
+    draw_note(
+        ui,
+        (title, &contents, labels),
+        buttons,
+        (w, h),
+        cursor,
+        None,
+    );
 }
 
 /// Whether to run a clicked command (real frames `commands_op` and `clicks`, oracle runs
@@ -2243,7 +2805,14 @@ fn draw_question(
                 "multiplayer.confirm_command.signature_required",
                 "You are trying to execute a command that will send chat messages using your name.\nIt can only be run from the chat screen\nCommand: %s",
             ),
-            ("chat.copy", "Copy to Clipboard"),
+            if question.to_chat {
+                (
+                    "multiplayer.confirm_command.suggest_command",
+                    "Copy to Chat Screen",
+                )
+            } else {
+                ("chat.copy", "Copy to Clipboard")
+            },
         ),
     };
     let (before, after) = text.split_once("%s").unwrap_or((text, ""));
@@ -2267,6 +2836,7 @@ fn draw_question(
         &mut question.buttons,
         size,
         cursor,
+        question.focus,
     );
 }
 
@@ -2281,6 +2851,7 @@ fn draw_note(
     buttons: &mut [Rect; 2],
     (w, h): (f32, f32),
     cursor: (f32, f32),
+    focus: Option<usize>,
 ) {
     crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
@@ -2303,8 +2874,9 @@ fn draw_note(
     }
     buttons[0] = Rect::new(cx - 152.0, y + 24.0, 150.0, BUTTON_H);
     buttons[1] = Rect::new(cx + 2.0, y + 24.0, 150.0, BUTTON_H);
-    for (rect, label) in buttons.iter().zip(labels) {
-        draw_button(ui, *rect, label, true, rect.contains(cursor), WHITE);
+    for (i, (rect, label)) in buttons.iter().zip(labels).enumerate() {
+        let lit = rect.contains(cursor) || focus == Some(i);
+        draw_button(ui, *rect, label, true, lit, WHITE);
     }
 }
 
@@ -2463,10 +3035,10 @@ mod tests {
     }
 
     fn click_first(screens: &mut ServerScreens) -> Outcome {
-        let Some(Screen::Dialog(stack)) = &screens.screen else {
+        let Some(Screen::Dialog(top)) = &screens.screen else {
             panic!("no dialog")
         };
-        let r = stack.last().unwrap().buttons[0].rect;
+        let r = top.buttons[0].rect;
         screens.press(
             MouseButton::Left,
             (r.x + 2.0, r.y + 2.0),
@@ -2698,6 +3270,9 @@ mod tests {
         let action = c(vec![("type", s("run_command")), ("command", s("/say bye"))]);
         open(&mut screens, &notice(Some(action.clone())));
         let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
+        assert_eq!(out.command.as_deref(), Some("say bye"));
+        assert!(!out.closed);
+        let out = screens.run_command("say bye".into(), None);
         assert_eq!(out.send, vec![ScreenSend::Command("say bye".into())]);
         assert!(out.closed);
 
@@ -2727,10 +3302,9 @@ mod tests {
         screens.set_links(&ServerLinks { links }, &Lang::new());
         assert_eq!(screens.link_labels()[0], "Report Server Bug");
         screens.open_links(&Lang::new(), Instant::now());
-        let Some(Screen::Dialog(stack)) = &mut screens.screen else {
+        let Some(Screen::Dialog(top)) = &mut screens.screen else {
             panic!("no dialog");
         };
-        let top = stack.last_mut().unwrap();
         let size = (427.0, 240.0);
         place_links(top, size);
         let rects: Vec<_> = top.buttons.iter().map(|b| b.rect).collect();
@@ -2781,7 +3355,7 @@ mod tests {
         let mut screens = ServerScreens::new();
         open(&mut screens, &tag);
         let out = click_first(&mut screens);
-        assert_eq!(out.send, vec![ScreenSend::Command("msg Steve hi".into())]);
+        assert_eq!(out.command.as_deref(), Some("msg Steve hi"));
     }
 
     #[test]
@@ -2797,6 +3371,7 @@ mod tests {
         let mut screens = ServerScreens::new();
         open(&mut screens, &tag);
         let out = click_first(&mut screens);
+        let out = screens.run_command(out.command.unwrap(), None);
         assert_eq!(out.send.len(), 1);
         assert!(!out.closed);
         assert!(screens.is_open());
@@ -2864,10 +3439,10 @@ mod tests {
         };
         draw(&mut screens, (0.0, 0.0));
         let icon = {
-            let Some(Screen::Dialog(stack)) = &screens.screen else {
+            let Some(Screen::Dialog(top)) = &screens.screen else {
                 panic!("no links screen")
             };
-            stack.last().unwrap().icon
+            top.icon
         };
         let at = (icon.x + 3.0, icon.y + 3.0);
         draw(&mut screens, at);
@@ -3058,10 +3633,10 @@ mod tests {
     }
 
     fn top_of(screens: &mut ServerScreens) -> &mut DialogScreen {
-        let Some(Screen::Dialog(stack)) = &mut screens.screen else {
+        let Some(Screen::Dialog(top)) = &mut screens.screen else {
             panic!("no dialog")
         };
-        stack.last_mut().unwrap()
+        top
     }
 
     #[test]
@@ -3094,21 +3669,21 @@ mod tests {
     fn a_dialog_a_little_too_tall_starts_higher_without_scrolling() {
         let mut screens = ServerScreens::new();
         open(&mut screens, &notice_with_bodies(5));
-        assert_eq!(top_of(&mut screens).body_y[0], 67.0);
+        assert_eq!(top_of(&mut screens).body[0].text.y + 4.0, 67.0);
         let mut screens = ServerScreens::new();
         open(&mut screens, &notice_with_bodies(6));
         let top = top_of(&mut screens);
         assert!(!top.scrolls);
-        assert_eq!(top.body_y[0], 59.0);
+        assert_eq!(top.body[0].text.y + 4.0, 59.0);
         let mut screens = ServerScreens::new();
         open(&mut screens, &notice_with_bodies(6));
         screens.scroll(-5, SIZE);
-        assert_eq!(top_of(&mut screens).body_y[0], 59.0);
+        assert_eq!(top_of(&mut screens).body[0].text.y + 4.0, 59.0);
         let mut screens = ServerScreens::new();
         open(&mut screens, &notice_with_bodies(7));
         let top = top_of(&mut screens);
         assert!(top.scrolls);
-        assert_eq!(top.body_y[0], 37.0);
+        assert_eq!(top.body[0].text.y + 4.0, 37.0);
     }
 
     #[test]
@@ -3126,7 +3701,7 @@ mod tests {
             let track = bar_track(top).unwrap();
             assert_eq!((track.y, track.h), (33.0, size.1 - 66.0));
             assert!(track.x + track.w <= size.0);
-            assert_eq!(top.body_y[0], 37.0);
+            assert_eq!(top.body[0].text.y + 4.0, 37.0);
         }
     }
 
@@ -3144,7 +3719,7 @@ mod tests {
         assert!(max > 0.0);
         assert_eq!(top.scroll, max);
         assert_eq!(top.content_h - dialog_area(top, SIZE).h, max);
-        assert!(top.body_y[19] + LINE <= 207.0);
+        assert!(top.body[19].text.y + 4.0 + LINE <= 207.0);
         screens.scroll(1000, SIZE);
         assert_eq!(top_of(&mut screens).scroll, 0.0);
     }
@@ -3238,7 +3813,7 @@ mod tests {
         let top = top_of(&mut screens);
         assert!(!top.scrolls);
         assert_eq!(top.scroll, 0.0);
-        assert_eq!(top.body_y[0], 67.0);
+        assert_eq!(top.body[0].text.y + 4.0, 67.0);
     }
 
     #[test]
@@ -3270,20 +3845,23 @@ mod tests {
         let mut screens = ServerScreens::new();
         open(&mut screens, &tag);
         assert!(top_of(&mut screens).scrolls);
-        for _ in 0..8 {
+        // The warning button comes first.
+        for _ in 0..9 {
             screens.key(KeyCode::Tab, None, false, false, &lang(), now());
         }
         let top = top_of(&mut screens);
-        assert_eq!(top.focus, Some(7));
+        assert_eq!(top.focus, Some(Spot::Input(7)));
         let InputState::Text { rect, .. } = &top.inputs[7] else {
             panic!("not a text input")
         };
         let area = dialog_area(top, SIZE);
         assert!(rect.y >= area.y && rect.y + rect.h <= area.y + area.h);
         assert!(top.scroll > 0.0);
-        screens.key(KeyCode::Tab, None, false, false, &lang(), now());
+        for _ in 0..3 {
+            screens.key(KeyCode::Tab, None, false, false, &lang(), now());
+        }
         let top = top_of(&mut screens);
-        assert_eq!(top.focus, Some(0));
+        assert_eq!(top.focus, Some(Spot::Input(0)));
         assert_eq!(top.scroll, 0.0);
     }
 
@@ -3327,5 +3905,239 @@ mod tests {
             top.inputs[0],
             InputState::Bool { value: false, .. }
         ));
+    }
+
+    fn press_key(screens: &mut ServerScreens, code: KeyCode) -> Outcome {
+        screens.key(code, None, false, false, &lang(), now())
+    }
+
+    /// `1.21.11-screens-dialogs2/33_focus`: Tab walks everything and starts again, the arrow keys
+    /// go to what is nearest on their side.
+    #[test]
+    fn the_keyboard_walks_a_dialog_like_the_real_client() {
+        let input = |kind: &str, key: &str, more: Vec<(&str, Nbt)>| {
+            let mut entries = vec![("type", s(kind)), ("key", s(key)), ("label", s(key))];
+            entries.extend(more);
+            c(entries)
+        };
+        let button = |label: &str| c(vec![("label", s(label))]);
+        let tag = c(vec![
+            ("type", s("multi_action")),
+            ("title", s("Focus")),
+            (
+                "inputs",
+                Nbt::List(vec![
+                    input("text", "t", vec![]),
+                    input("boolean", "b", vec![]),
+                    input(
+                        "single_option",
+                        "o",
+                        vec![("options", Nbt::List(vec![s("one"), s("two")]))],
+                    ),
+                    input(
+                        "number_range",
+                        "n",
+                        vec![
+                            ("start", Nbt::Int(0)),
+                            ("end", Nbt::Int(10)),
+                            ("step", Nbt::Int(1)),
+                        ],
+                    ),
+                ]),
+            ),
+            (
+                "actions",
+                Nbt::List(vec![button("A"), button("B"), button("C")]),
+            ),
+            ("columns", Nbt::Int(2)),
+            ("exit_action", button("Leave")),
+            ("after_action", s("none")),
+        ]);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tag);
+        let mut walked = Vec::new();
+        for _ in 0..11 {
+            press_key(&mut screens, KeyCode::Tab);
+            walked.push(top_of(&mut screens).focus.unwrap());
+        }
+        let all = [
+            Spot::Icon,
+            Spot::Input(0),
+            Spot::Input(1),
+            Spot::Input(2),
+            Spot::Input(3),
+            Spot::Button(0),
+            Spot::Button(1),
+            Spot::Button(2),
+            Spot::Exit,
+            Spot::Icon,
+            Spot::Input(0),
+        ];
+        assert_eq!(walked, all);
+        use KeyCode::{ArrowDown as D, ArrowLeft as L, ArrowRight as R, ArrowUp as U};
+        for (key, spot) in [
+            (D, Spot::Input(1)),
+            (D, Spot::Input(2)),
+            (D, Spot::Input(3)),
+            (D, Spot::Button(0)),
+            (R, Spot::Button(1)),
+            (D, Spot::Button(2)),
+            (U, Spot::Button(0)),
+            (U, Spot::Input(3)),
+            (U, Spot::Input(2)),
+            (L, Spot::Input(2)),
+            (U, Spot::Input(1)),
+            (U, Spot::Input(0)),
+            (U, Spot::Icon),
+            (U, Spot::Icon),
+        ] {
+            press_key(&mut screens, key);
+            assert_eq!(top_of(&mut screens).focus, Some(spot), "{key:?}");
+        }
+        // A pixel on this slider is a twentieth of a step, so an arrow key leaves it where it is
+        // (`34_focus_use`).
+        for _ in 0..4 {
+            press_key(&mut screens, KeyCode::Tab);
+        }
+        assert_eq!(top_of(&mut screens).focus, Some(Spot::Input(3)));
+        for _ in 0..3 {
+            press_key(&mut screens, KeyCode::ArrowRight);
+        }
+        assert_eq!(top_of(&mut screens).focus, Some(Spot::Input(3)));
+        assert!(matches!(
+            top_of(&mut screens).inputs[3],
+            InputState::Range { value, .. } if value == 5.0
+        ));
+        for _ in 0..4 {
+            screens.key(KeyCode::Tab, None, false, true, &lang(), now());
+        }
+        press_key(&mut screens, KeyCode::Enter);
+        assert!(screens.info.is_some());
+    }
+
+    fn run_dialog(after: &str) -> Nbt {
+        let mut tag = notice(Some(c(vec![
+            ("type", s("run_command")),
+            ("command", s("/say hi")),
+        ])));
+        if let Nbt::Compound(entries) = &mut tag {
+            entries.push(("after_action".into(), s(after)));
+        }
+        tag
+    }
+
+    /// `1.21.11-screens-dialogs2/41_run_yes` and `-dialogs3/10_chat`.
+    #[test]
+    fn a_command_that_needs_a_question_waits_for_the_answer() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &run_dialog("close"));
+        let command = click_first(&mut screens).command.unwrap();
+        assert_eq!(command, "say hi");
+        let out = screens.run_command(command.clone(), Some(Doubt::Unknown));
+        assert!(out.send.is_empty() && !out.closed);
+        // Back leaves the dialog as it was, with the keyboard on the button.
+        press_key(&mut screens, KeyCode::Escape);
+        assert!(screens.question.is_none());
+        assert_eq!(top_of(&mut screens).focus, Some(Spot::Button(0)));
+        // Tab and Enter run it, and the dialog closes.
+        screens.run_command(command.clone(), Some(Doubt::Elevated));
+        press_key(&mut screens, KeyCode::Tab);
+        let out = press_key(&mut screens, KeyCode::Enter);
+        assert_eq!(out.send, vec![ScreenSend::Command("say hi".into())]);
+        assert!(out.closed && !screens.is_open());
+        // One that needs a signature goes into the chat when the dialog closes ...
+        open(&mut screens, &run_dialog("close"));
+        screens.run_command(command.clone(), Some(Doubt::Signed));
+        press_key(&mut screens, KeyCode::Tab);
+        let out = press_key(&mut screens, KeyCode::Enter);
+        assert_eq!(out.chat.as_deref(), Some("/say hi"));
+        assert!(out.closed && out.send.is_empty());
+        // ... and not when it stays.
+        open(&mut screens, &run_dialog("none"));
+        screens.run_command(command, Some(Doubt::Signed));
+        assert!(!screens.question.as_ref().unwrap().to_chat);
+    }
+
+    /// `1.21.11-screens-dialogs3/20_wait`.
+    #[test]
+    fn waiting_for_the_server_can_be_left_after_five_seconds() {
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &run_dialog("wait_for_response"));
+        let command = click_first(&mut screens).command.unwrap();
+        screens.run_command(command, None);
+        draw_after(&mut screens);
+        assert!(!press_key(&mut screens, KeyCode::Escape).closed);
+        let later = now() + std::time::Duration::from_secs(6);
+        let out = screens.key(KeyCode::Escape, None, false, false, &lang(), later);
+        assert!(out.closed && !screens.is_open());
+    }
+
+    /// `1.21.11-screens-dialogs3/30_nested` and `40_book`: a dialog leads back to what was there
+    /// before the first dialog, also to a book.
+    #[test]
+    fn a_dialog_goes_back_to_what_was_there_before_it() {
+        let mut screens = ServerScreens::new();
+        let inner = c(vec![
+            ("type", s("show_dialog")),
+            ("dialog", s("mako:rules")),
+        ]);
+        let mut dialogs = Dialogs::default();
+        dialogs.add("mako:rules", notice(None));
+        screens.set_dialogs(dialogs);
+        open(&mut screens, &notice(Some(inner)));
+        click_first(&mut screens);
+        draw_after(&mut screens);
+        assert!(press_key(&mut screens, KeyCode::Escape).closed);
+        assert!(!screens.is_open());
+        screens.open_book(&[s("page")], &lang(), now());
+        assert!(screens.show_dialog(&s("mako:rules"), &lang(), now()));
+        let out = press_key(&mut screens, KeyCode::Escape);
+        assert!(!out.closed);
+        assert!(matches!(screens.screen, Some(Screen::Book(_))));
+    }
+
+    /// `1.21.11-screens-dialogs2/30_items`: where the real client put its items and texts.
+    #[test]
+    fn items_stand_beside_their_texts() {
+        let item = |more: Vec<(&str, Nbt)>| {
+            let stack = c(vec![("id", s("minecraft:stone"))]);
+            let mut entries = vec![("type", s("item")), ("item", stack)];
+            entries.extend(more);
+            c(entries)
+        };
+        let words = "A pickaxe with a text next to it that is long enough to wrap";
+        let text = c(vec![("contents", s(words)), ("width", Nbt::Int(120))]);
+        let tag = c(vec![
+            ("type", s("notice")),
+            ("title", s("Items")),
+            (
+                "body",
+                Nbt::List(vec![
+                    item(vec![]),
+                    item(vec![("description", text)]),
+                    item(vec![("description", s("No count"))]),
+                    item(vec![("width", Nbt::Int(40)), ("height", Nbt::Int(40))]),
+                    c(vec![
+                        ("type", s("plain_message")),
+                        ("contents", s("Under the items")),
+                    ]),
+                ]),
+            ),
+        ]);
+        let mut screens = ServerScreens::new();
+        open(&mut screens, &tag);
+        let top = top_of(&mut screens);
+        let place = |r: Rect| (r.x, r.y, r.w, r.h);
+        let items: Vec<_> = top.body[..4]
+            .iter()
+            .map(|body| place(body.item.as_ref().unwrap().rect))
+            .collect();
+        assert_eq!(items[0], (205.0, 42.0, 16.0, 16.0));
+        assert_eq!(items[1], (144.0, 78.0, 16.0, 16.0));
+        assert_eq!(items[2], (104.0, 114.0, 16.0, 16.0));
+        assert_eq!(items[3], (193.0, 140.0, 40.0, 40.0));
+        assert_eq!(place(top.body[1].text), (162.0, 68.0, 120.0, 35.0));
+        assert_eq!(place(top.body[2].text), (122.0, 113.0, 200.0, 17.0));
+        assert_eq!(place(top.body[4].text), (113.0, 190.0, 200.0, 17.0));
     }
 }
