@@ -2549,8 +2549,8 @@ impl LocalPlayer {
             PlayEvent::GameEvent(event) if event.reason == GAME_EVENT_CHANGE_GAME_MODE => {
                 let mode = event.value as i8;
                 if mode == GAME_MODE_SPECTATOR && self.game_mode != mode {
-                    // Standing still is a fall of one tick, which a spectator does not start with
-                    // (`spectator_dig`, `spectator_late`).
+                    // Whoever falls or jumps stops in the air, and goes on sideways
+                    // (`1.21.11-spectator-switch`).
                     self.player.velocity[1] = 0.0;
                 }
                 self.game_mode = mode;
