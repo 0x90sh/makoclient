@@ -666,7 +666,7 @@ fn vanilla_key(name: &str) -> Option<KeyCode> {
         K::Numpad8,
         K::Numpad9,
     ];
-    const F: [KeyCode; 15] = [
+    const F: [KeyCode; 19] = [
         K::F1,
         K::F2,
         K::F3,
@@ -682,6 +682,10 @@ fn vanilla_key(name: &str) -> Option<KeyCode> {
         K::F13,
         K::F14,
         K::F15,
+        K::F16,
+        K::F17,
+        K::F18,
+        K::F19,
     ];
     let bytes = name.as_bytes();
     if bytes.len() == 1 {
@@ -888,6 +892,11 @@ mod tests {
             parse_bind("key.keyboard.f11"),
             Some(Bind::Key(KeyCode::F11))
         );
+        assert_eq!(
+            parse_bind("key.keyboard.f19"),
+            Some(Bind::Key(KeyCode::F19))
+        );
+        assert_eq!(parse_bind("key.keyboard.f20"), None);
         assert_eq!(parse_bind("key.keyboard.unknown"), Some(Bind::None));
         assert_eq!(parse_bind("key.mouse.left"), Some(Bind::Mouse(0)));
         assert_eq!(parse_bind("key.mouse.4"), Some(Bind::Mouse(3)));
