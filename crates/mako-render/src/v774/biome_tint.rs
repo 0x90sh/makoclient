@@ -417,6 +417,43 @@ mod tests {
         assert_eq!(t.colour(plains, Source::Foliage, 0, 0), [50, 173, 7]);
     }
 
+    /// The server's own word counts, also for a biome the game has under the same name. Where the
+    /// biome has no sky the dimension type decides (`strange` in `tools/server-stream`).
+    #[test]
+    fn a_biome_looks_as_the_server_describes_it() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::nbt::Nbt;
+        use mako_world_v774::{Dimension, RegistryLookups};
+
+        let water = vec![("water_color".into(), Nbt::String("#e0a010".into()))];
+        let described = Nbt::Compound(vec![
+            ("temperature".into(), Nbt::Float(0.5)),
+            ("downfall".into(), Nbt::Float(0.5)),
+            ("effects".into(), Nbt::Compound(water)),
+        ]);
+        let entry = |data: Option<Nbt>| RegistryEntry {
+            id: "minecraft:swamp".into(),
+            data,
+        };
+        let biomes = Registry {
+            id: BIOME_REGISTRY_NAME.into(),
+            entries: vec![entry(Some(described)), entry(None)],
+        };
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.registries = RegistryLookups::from_registries(&[biomes], &[]).unwrap();
+        let tints = tints();
+        let own = tints.biome(&world, 0);
+        assert_eq!(own.water, [0xE0, 0xA0, 0x10]);
+        assert_eq!(own.modifier, GrassModifier::None);
+        assert_eq!(tints.biome(&world, 1), *tints.visual("minecraft:swamp"));
+        assert_eq!(tints.biome(&world, 2), BiomeVisual::plains());
+        let green = [0x30, 0xC0, 0x60];
+        let lit = |c: [u8; 3]| c.map(|c| f32::from(c) / 255.0);
+        assert_eq!(own.sky_rgb(Some(green)), lit(green));
+        let plains = BiomeVisual::plains();
+        assert_eq!(plains.sky_rgb(Some(green)), lit([0x78, 0xA7, 0xFF]));
+    }
+
     #[test]
     fn unknown_names_get_plains() {
         let t = tints();

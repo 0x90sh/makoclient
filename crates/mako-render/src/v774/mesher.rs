@@ -151,12 +151,7 @@ impl Tinter {
         self.intern(rgb)
     }
 
-    fn visual(
-        &mut self,
-        world: &World,
-        tints: &'static BiomeTints,
-        id: u32,
-    ) -> BiomeVisual {
+    fn visual(&mut self, world: &World, tints: &'static BiomeTints, id: u32) -> BiomeVisual {
         if let Some((_, visual)) = self.visuals.iter().find(|(known, _)| *known == id) {
             return *visual;
         }

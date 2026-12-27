@@ -108,7 +108,9 @@ impl DimensionAir {
 fn rgb(tag: &Nbt) -> Option<[u8; 3]> {
     let value = match tag.as_str() {
         Some(text) => {
-            let digits = text.strip_prefix('#').filter(|d| matches!(d.len(), 6 | 8))?;
+            let digits = text
+                .strip_prefix('#')
+                .filter(|d| matches!(d.len(), 6 | 8))?;
             u32::from_str_radix(digits, 16).ok()?
         }
         None => tag.as_f64()? as i64 as u32,
@@ -217,6 +219,37 @@ mod tests {
         assert_eq!((void.skybox, void.fog_range), (Skybox::End, [0.0, 1024.0]));
         assert_eq!(air_of("server:deep", 99), DimensionAir::default());
         assert_eq!(air_of("server:deep", -1), DimensionAir::default());
+    }
+
+    /// `mako:strange` of `tools/server-stream`.
+    #[test]
+    fn a_type_of_the_servers_own_brings_its_colours() {
+        let text = |text: &str| Nbt::String(text.into());
+        let attributes = Nbt::Compound(vec![
+            ("minecraft:visual/sky_color".into(), text("#30c060")),
+            ("minecraft:visual/fog_color".into(), Nbt::Int(0xE0_7820)),
+            ("minecraft:visual/cloud_color".into(), text("#ccff80ff")),
+            ("minecraft:visual/cloud_height".into(), Nbt::Float(40.0)),
+        ]);
+        let entry = |attributes: Nbt| RegistryEntry {
+            id: "mako:strange".into(),
+            data: Some(Nbt::Compound(vec![("attributes".into(), attributes)])),
+        };
+        let air = DimensionAir::of_type(&entry(attributes));
+        assert_eq!(air.sky, Some([0x30, 0xC0, 0x60]));
+        assert_eq!(air.fog, Some([0xE0, 0x78, 0x20]));
+        assert_eq!(air.cloud_color, Some([0xFF, 0x80, 0xFF]));
+        assert_eq!(air.cloud_height, Some(40.0));
+        assert!(air.is_clear());
+        let odd = Nbt::Compound(vec![
+            (
+                "minecraft:visual/sky_color".into(),
+                text("#\u{e9}\u{e9}\u{e9}"),
+            ),
+            ("minecraft:visual/cloud_height".into(), Nbt::Float(f32::NAN)),
+        ]);
+        let air = DimensionAir::of_type(&entry(odd));
+        assert_eq!((air.sky, air.cloud_height), (None, None));
     }
 
     #[test]
