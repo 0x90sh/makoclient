@@ -162,7 +162,15 @@ impl Glide {
             *p += delta * (t - *p);
         }
         if let Some(to) = self.yaw {
-            *yaw += wrap_degrees_f32(to - *yaw) / self.steps as f32;
+            let from = f64::from(*yaw);
+            let mut turn = (f64::from(to) - from) % 360.0;
+            if turn >= 180.0 {
+                turn -= 360.0;
+            }
+            if turn < -180.0 {
+                turn += 360.0;
+            }
+            *yaw = (from + delta * turn) as f32;
         }
         self.steps -= 1;
         self.stepped = Some(*position);
