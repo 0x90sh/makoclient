@@ -7584,15 +7584,6 @@ impl Game {
         self.pack_effects(effects);
     }
 
-    fn show_dialog(&mut self, tag: &Nbt) {
-        if self
-            .server_screens
-            .show_dialog(tag, self.chat.lang(), Instant::now())
-        {
-            self.screen_opened();
-        }
-    }
-
     /// The server takes the player out of the world, to configure the client again or to send it
     /// to another server.
     fn leave_for(&mut self, label: Label) {

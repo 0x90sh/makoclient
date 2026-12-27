@@ -14,10 +14,10 @@ use mako_render::v774::block_entities::{
     DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, skull_of, worn_dragon_quads,
     worn_skull_quads,
 };
-use mako_render::v774::{GlintSprites, SpritePlace};
 use mako_render::v774::block_things::{
     POT_FACING, POT_OPPOSITE, POT_TILE, pot_base_quads, pot_wall_quad,
 };
+use mako_render::v774::{GlintSprites, SpritePlace};
 use serde_json::Value;
 
 const SIZE: usize = ICON_SIZE as usize;

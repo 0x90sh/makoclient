@@ -1562,7 +1562,6 @@ mod tests {
         assert!(!runs_the_day(&Nbt::Int(3)));
     }
 
-
     const UUID: u128 = 0x1111_1111_2222_3333_4444_5555_5555_5555;
 
     struct ServerSide {
