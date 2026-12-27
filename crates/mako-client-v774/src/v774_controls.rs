@@ -242,7 +242,7 @@ impl Controls {
 }
 
 /// How far one wheel event of `lines` turns a list or a page. Discrete Scrolling counts any
-/// event as one step; Scroll Sensitivity multiplies it (Minecraft Wiki, Options).
+/// event as one step; Scroll Sensitivity multiplies it (`1.21.11-screens-wheel`).
 pub fn scroll_amount(lines: f32, sensitivity: f32, discrete: bool) -> f32 {
     let lines = if discrete && lines != 0.0 {
         lines.signum()

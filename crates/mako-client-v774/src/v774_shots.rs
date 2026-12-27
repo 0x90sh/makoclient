@@ -1619,6 +1619,12 @@ impl Shots {
                             "entityShadows" => {
                                 text.push_str(&format!("entityShadows:{}\n", number != 0.0));
                             }
+                            "discreteMouseScroll" => {
+                                text.push_str(&format!(
+                                    "discrete_mouse_scroll:{}\n",
+                                    number != 0.0
+                                ));
+                            }
                             "cloudStatus" => {
                                 let saved = match number as u8 {
                                     0 => "false",
