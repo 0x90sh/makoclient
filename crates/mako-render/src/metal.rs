@@ -166,7 +166,7 @@ mod tests {
     }
 
     /// All shaders but the two of GPU culling, which needs the draw counts Metal does not have.
-    const SHADERS: [(&str, &str); 21] = [
+    const SHADERS: [(&str, &str); 20] = [
         ("blur", include_str!("blur.wgsl")),
         ("boxes", include_str!("boxes.wgsl")),
         ("clouds", include_str!("clouds.wgsl")),
@@ -176,7 +176,7 @@ mod tests {
             "entities",
             concat!(
                 include_str!("entities.wgsl"),
-                include_str!("entity_boxes.wgsl")
+                include_str!("entity_records.wgsl")
             ),
         ),
         ("lod", include_str!("lod.wgsl")),
@@ -191,7 +191,6 @@ mod tests {
         ("sky", include_str!("sky.wgsl")),
         ("tiles", include_str!("tiles.wgsl")),
         ("ui", include_str!("ui.wgsl")),
-        ("v774/entities", include_str!("v774/entities.wgsl")),
         ("water_overlay", include_str!("water_overlay.wgsl")),
         ("weather", include_str!("weather.wgsl")),
     ];
@@ -213,7 +212,11 @@ mod tests {
             },
             ..Default::default()
         };
-        for (name, source) in SHADERS {
+        let v774_entities = crate::v774::entity_shader_source();
+        let sources = SHADERS
+            .into_iter()
+            .chain([("v774/entities", v774_entities.as_str())]);
+        for (name, source) in sources {
             let module = naga::front::wgsl::parse_str(source)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let info = Validator::new(ValidationFlags::all(), msl::supported_capabilities())

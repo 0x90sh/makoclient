@@ -52,3 +52,8 @@ pub use still_blocks::StillBlock;
 pub use vehicles::{
     VEHICLE_MODELS, VehiclePose, hull_opening, is_vehicle, pose_vehicle, vehicle_model,
 };
+
+#[cfg(test)]
+pub(crate) fn entity_shader_source() -> String {
+    entity_boxes::shader_source()
+}
