@@ -91,6 +91,14 @@ pub struct Facts<'a> {
     /// The colour of the stack's dye and of its potion.
     pub dye: Option<u32>,
     pub potion: Option<u32>,
+    /// `none`, `arrow` or `rocket`: what a crossbow is loaded with.
+    pub charge: &'a str,
+    /// Whether the item is on its last point; `None` when nobody knows how many it has.
+    pub broken: Option<bool>,
+    /// The material of an armour trim.
+    pub trim: Option<&'a str>,
+    /// The components the stack has beyond its item's own.
+    pub components: &'a [&'a str],
 }
 
 impl Facts<'_> {
@@ -104,7 +112,21 @@ impl Facts<'_> {
             colors: &[],
             dye: None,
             potion: None,
+            charge: "none",
+            broken: None,
+            trim: None,
+            components: &[],
         }
+    }
+
+    /// Whether the stack has a component; `None` where its item may have it without the server
+    /// saying so.
+    fn has(&self, component: &str, ignore_default: bool) -> Option<bool> {
+        if self.components.contains(&component) {
+            return Some(true);
+        }
+        let by_default = !ignore_default && DEFAULT_COMPONENTS.contains(&plain(component));
+        (!by_default).then_some(false)
     }
 }
 
@@ -125,7 +147,81 @@ enum Tint {
 enum Choice {
     Data(usize),
     Place,
+    Charge,
+    Trim,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+enum Question {
+    Data(usize),
+    Has {
+        component: String,
+        ignore_default: bool,
+    },
+    Broken,
+}
+
+/// The components some item of the game has from the start (its items report).
+const DEFAULT_COMPONENTS: [&str; 58] = [
+    "attack_range",
+    "attribute_modifiers",
+    "banner_patterns",
+    "bees",
+    "block_state",
+    "blocks_attacks",
+    "break_sound",
+    "bucket_entity_data",
+    "bundle_contents",
+    "charged_projectiles",
+    "chicken/variant",
+    "consumable",
+    "container",
+    "damage",
+    "damage_resistant",
+    "damage_type",
+    "death_protection",
+    "debug_stick_state",
+    "enchantable",
+    "enchantment_glint_override",
+    "enchantments",
+    "entity_data",
+    "equippable",
+    "fireworks",
+    "food",
+    "glider",
+    "instrument",
+    "item_model",
+    "item_name",
+    "jukebox_playable",
+    "kinetic_weapon",
+    "lore",
+    "map_color",
+    "map_decorations",
+    "max_damage",
+    "max_stack_size",
+    "minimum_attack_charge",
+    "ominous_bottle_amplifier",
+    "piercing_weapon",
+    "pot_decorations",
+    "potion_contents",
+    "potion_duration_scale",
+    "provides_banner_patterns",
+    "provides_trim_material",
+    "rarity",
+    "recipes",
+    "repair_cost",
+    "repairable",
+    "stored_enchantments",
+    "suspicious_stew_effects",
+    "swing_animation",
+    "tool",
+    "tooltip_display",
+    "use_cooldown",
+    "use_effects",
+    "use_remainder",
+    "weapon",
+    "writable_book_content",
+];
 
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
@@ -135,8 +231,8 @@ enum Node {
     },
     All(Vec<Node>),
     Flag {
-        /// The entry of `flags`, or `None` for a property this client does not know: it is false.
-        index: Option<usize>,
+        /// `None` for a property this client does not know.
+        by: Option<Question>,
         yes: Box<Node>,
         no: Box<Node>,
     },
@@ -356,18 +452,25 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
                 .map(inner)
                 .collect::<Option<_>>()?,
         ),
-        "condition" => {
-            property?;
-            Node::Flag {
-                index: if on_data { Some(index(value)?) } else { None },
-                yes: Box::new(inner(value.get("on_true")?)?),
-                no: Box::new(inner(value.get("on_false")?)?),
-            }
-        }
+        "condition" => Node::Flag {
+            by: match property? {
+                "custom_model_data" => Some(Question::Data(index(value)?)),
+                "broken" => Some(Question::Broken),
+                "has_component" => Some(Question::Has {
+                    component: full_id(value.get("component")?.as_str()?)?,
+                    ignore_default: value.get("ignore_default") == Some(&Value::Bool(true)),
+                }),
+                _ => None,
+            },
+            yes: Box::new(inner(value.get("on_true")?)?),
+            no: Box::new(inner(value.get("on_false")?)?),
+        },
         "select" => {
             let by = match property? {
                 "custom_model_data" => Some(Choice::Data(index(value)?)),
                 "display_context" => Some(Choice::Place),
+                "charge_type" => Some(Choice::Charge),
+                "trim_material" => Some(Choice::Trim),
                 _ => None,
             };
             let mut cases = HashMap::new();
@@ -457,14 +560,21 @@ impl Node {
                     model.find(facts, chosen, found);
                 }
             }
-            Self::Flag { index, yes, no } => {
-                let set = index.is_some_and(|index| facts.flags.get(index) == Some(&true));
-                if set {
-                    yes.find(facts, true, found);
-                } else if index.is_none() && !chosen {
-                    found.unknown = true;
-                } else {
-                    no.find(facts, chosen, found);
+            Self::Flag { by, yes, no } => {
+                let answer = match by {
+                    Some(Question::Data(index)) => Some(facts.flags.get(*index) == Some(&true)),
+                    Some(Question::Broken) => facts.broken,
+                    Some(Question::Has {
+                        component,
+                        ignore_default,
+                    }) => facts.has(component, *ignore_default),
+                    None => None,
+                };
+                let by_data = matches!(by, Some(Question::Data(_)));
+                match answer {
+                    Some(true) => yes.find(facts, chosen || by_data, found),
+                    None if !chosen => found.unknown = true,
+                    _ => no.find(facts, chosen, found),
                 }
             }
             Self::Select {
@@ -476,6 +586,8 @@ impl Node {
                 let value = match by {
                     Some(Choice::Data(index)) => facts.strings.get(*index).map(String::as_str),
                     Some(Choice::Place) => Some(facts.place.name()),
+                    Some(Choice::Charge) => Some(facts.charge),
+                    Some(Choice::Trim) => facts.trim,
                     None if !chosen => {
                         found.unknown = true;
                         return;
@@ -541,6 +653,15 @@ pub struct ItemDefinitions {
 impl ItemDefinitions {
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
+    }
+
+    /// Definitions by name from the bytes of their files.
+    pub fn from_files<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Self {
+        let by_name = files
+            .into_iter()
+            .map(|(name, bytes)| (name.to_string(), ItemDefinition::parse(bytes)))
+            .collect();
+        Self { by_name }
     }
 
     /// The look of the definition `name`, or `None` when no pack has one.
@@ -758,6 +879,63 @@ mod tests {
             ..at
         };
         assert_eq!(models(&with_data, &floats), "look:shop:rest");
+    }
+
+    #[test]
+    fn a_stack_answers_for_its_charge_its_trim_and_its_components() {
+        let ask = |question: &str| {
+            definition(&format!(
+                r#"{{"type":"condition",{question},"on_true":{},"on_false":{}}}"#,
+                model("yes"),
+                model("no"),
+            ))
+        };
+        let at = Facts::at(Place::Gui);
+        let has = |name: &str| {
+            ask(&format!(
+                r#""property":"has_component","component":"{name}""#
+            ))
+        };
+        let dyed = Facts {
+            components: &["minecraft:dyed_color"],
+            ..at
+        };
+        assert_eq!(models(&has("dyed_color"), &dyed), "look:shop:yes");
+        assert_eq!(models(&has("minecraft:dyed_color"), &at), "look:shop:no");
+        // An apple has `food` although no server says so.
+        assert_eq!(has("food").look(&at), Look::Unknown);
+        let beyond = r#""property":"has_component","component":"food","ignore_default":true"#;
+        assert_eq!(models(&ask(beyond), &at), "look:shop:no");
+        let broken = ask(r#""property":"broken""#);
+        assert_eq!(broken.look(&at), Look::Unknown);
+        for (state, name) in [(true, "yes"), (false, "no")] {
+            let facts = Facts {
+                broken: Some(state),
+                ..at
+            };
+            assert_eq!(models(&broken, &facts), format!("look:shop:{name}"));
+        }
+        let select = |property: &str, when: &str| {
+            definition(&format!(
+                r#"{{"type":"select","property":"{property}","cases":[{{"when":"{when}","model":{}}}],"fallback":{}}}"#,
+                model("yes"),
+                model("no"),
+            ))
+        };
+        let charged = select("minecraft:charge_type", "rocket");
+        for (charge, name) in [("none", "no"), ("arrow", "no"), ("rocket", "yes")] {
+            let facts = Facts { charge, ..at };
+            assert_eq!(models(&charged, &facts), format!("look:shop:{name}"));
+        }
+        let trimmed = select("trim_material", "minecraft:quartz");
+        for (trim, name) in [
+            (None, "no"),
+            (Some("minecraft:gold"), "no"),
+            (Some("minecraft:quartz"), "yes"),
+        ] {
+            let facts = Facts { trim, ..at };
+            assert_eq!(models(&trimmed, &facts), format!("look:shop:{name}"));
+        }
     }
 
     #[test]

@@ -11,7 +11,12 @@ use mako_assets::{Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::RegistryLookups;
 
-use crate::v774_hand::stack_colour;
+use crate::v774_hand::{ELYTRA_DAMAGE, StackLook, coloured};
+use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
+
+const CROSSBOW: &str = "minecraft:crossbow";
+const ELYTRA: &str = "minecraft:elytra";
+const COMPONENT_REGISTRY: &str = "minecraft:data_component_type";
 
 /// The definitions of the resource packs in use.
 static DEFINITIONS: RwLock<Option<Arc<ItemDefinitions>>> = RwLock::new(None);
@@ -59,6 +64,20 @@ fn look_in(
     if let Some(definitions) = definitions {
         let mut facts = Facts::at(place);
         facts.named = asked.is_some_and(|_| own != Some(&*name));
+        let item_name = |id: i32| lookups.item_name(id);
+        facts.charge = match loaded_crossbow_model(CROSSBOW, stack, item_name) {
+            None => "none",
+            Some("minecraft:crossbow_firework") => "rocket",
+            Some(_) => "arrow",
+        };
+        facts.broken = is_broken(own, stack);
+        facts.trim = StackLook::of("", stack, lookups).trim;
+        let components: Vec<&str> = stack
+            .added
+            .iter()
+            .filter_map(|component| lookups.name(COMPONENT_REGISTRY, component.id()))
+            .collect();
+        facts.components = &components;
         for component in &stack.added {
             match component {
                 DataComponent::CustomModelData(data) => {
@@ -86,10 +105,19 @@ fn look_in(
     if lookups.item_id(&name).is_none() {
         return missing();
     }
-    Some(match stack_colour(&name, stack, lookups) {
-        Some(colour) => format!("{name}|tint:{colour:06x}"),
-        None => name.into_owned(),
-    })
+    Some(coloured(&name, stack, lookups).into_owned())
+}
+
+/// Whether the item is on its last point. How many a damaged item has is only known for wings and
+/// where the server says it.
+fn is_broken(item: Option<&str>, stack: &Slot) -> Option<bool> {
+    let damaged = |component: &DataComponent| matches!(component, DataComponent::Damage(1..));
+    let limited = |component: &DataComponent| matches!(component, DataComponent::MaxDamage(_));
+    let points = (item == Some(ELYTRA)).then_some(ELYTRA_DAMAGE);
+    if stack.added.iter().any(damaged) && points.is_none() && !stack.added.iter().any(limited) {
+        return None;
+    }
+    Some(on_last_point(stack, points))
 }
 
 #[cfg(test)]
@@ -111,6 +139,84 @@ mod tests {
         for name in ["shop:sword", "Shop:Sword", "../x", ""] {
             let asked = stack(vec![DataComponent::ItemModel(name.into())]);
             assert_eq!(look(&asked).as_deref(), Some(missing.as_str()), "{name}");
+        }
+    }
+
+    /// The pictures of loaded crossbows and trimmed boots do not change when a pack holds copies of
+    /// the game's own definitions.
+    #[test]
+    fn a_copy_of_the_games_definitions_changes_no_picture() {
+        let model =
+            |name: &str| format!(r#"{{"type":"minecraft:model","model":"minecraft:item/{name}"}}"#);
+        let crossbow = format!(
+            r#"{{"model":{{"type":"minecraft:condition","property":"minecraft:using_item",
+                "on_false":{{"type":"minecraft:select","property":"minecraft:charge_type","cases":[
+                    {{"when":"arrow","model":{}}},{{"when":"rocket","model":{}}}],"fallback":{}}},
+                "on_true":{}}}}}"#,
+            model("crossbow_arrow"),
+            model("crossbow_firework"),
+            model("crossbow"),
+            model("crossbow_pulling_0"),
+        );
+        let boots = format!(
+            r#"{{"model":{{"type":"minecraft:select","property":"minecraft:trim_material","cases":[
+                {{"when":"minecraft:quartz","model":{}}}],"fallback":{}}}}}"#,
+            model("iron_boots_quartz_trim"),
+            model("iron_boots"),
+        );
+        let definitions = ItemDefinitions::from_files([
+            ("minecraft:crossbow", crossbow.as_bytes()),
+            ("minecraft:iron_boots", boots.as_bytes()),
+        ]);
+        let mut lookups = RegistryLookups::empty();
+        let names = ["air", "crossbow", "arrow", "firework_rocket", "iron_boots"];
+        let names: Vec<String> = names.map(|name| format!("minecraft:{name}")).into();
+        lookups.set_names("minecraft:item", &names);
+        lookups.set_names("minecraft:trim_material", &["minecraft:quartz".into()]);
+        let stack = |item_id: i32, added: Vec<DataComponent>| Slot {
+            count: 1,
+            item_id,
+            added,
+            ..Slot::empty()
+        };
+        let loaded = |with: i32| {
+            vec![DataComponent::ChargedProjectiles(vec![stack(
+                with,
+                Vec::new(),
+            )])]
+        };
+        let trim = || {
+            vec![DataComponent::Trim(Box::new(
+                mako_protocol::v774::slot::ArmorTrim {
+                    material: mako_protocol::v774::slot::RegistryHolder::Registry(0),
+                    pattern: mako_protocol::v774::slot::RegistryHolder::Registry(0),
+                },
+            ))]
+        };
+        for place in [Place::Gui, Place::FirstPersonRight] {
+            for (item, added, alone, copied) in [
+                (1, Vec::new(), "minecraft:crossbow", None),
+                (1, loaded(2), "minecraft:crossbow_arrow", None),
+                (1, loaded(3), "minecraft:crossbow_firework", None),
+                (
+                    4,
+                    Vec::new(),
+                    "minecraft:iron_boots",
+                    Some("look:minecraft:item/iron_boots"),
+                ),
+                (
+                    4,
+                    trim(),
+                    "minecraft:iron_boots|trim:minecraft:quartz",
+                    Some("look:minecraft:item/iron_boots_quartz_trim"),
+                ),
+            ] {
+                let stack = stack(item, added);
+                let name = lookups.item_name(item).unwrap();
+                assert_eq!(coloured(name, &stack, &lookups), alone);
+                let look = look_in(Some(&definitions), &stack, &lookups, place);
+                assert_eq!(look.as_deref(), copied, "{alone} {place:?}");
+            }
         }
     }
 }
