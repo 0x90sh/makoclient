@@ -680,6 +680,9 @@ pub fn horse(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
         j.pivot.y += amount * size;
         j.pivot.z += amount * 2.0 * size;
         j.angles.x += amount * 0.75;
+        if look.wags {
+            j.angles.y = (pose.age * 0.7).cos();
+        }
     });
     if rears > 0.0 {
         rig.with("body", |j| j.angles.x -= FRAC_PI_4 * rears);

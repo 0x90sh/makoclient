@@ -138,6 +138,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 relax: number_of("relaxStateOneAmount"),
                 rears: number_of("standAnimation"),
                 grazes: number_of("eatAnimation"),
+                wags: flag("animateTail"),
                 holds: if kind == "minecraft:copper_golem" {
                     f32::from(u8::from(holds_out(frame)))
                 } else {

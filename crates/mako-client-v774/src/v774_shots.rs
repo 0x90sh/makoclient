@@ -3557,14 +3557,23 @@ impl Shots {
                     (0 | 8 | 15 | 16, value) => EntityDataValue::Byte(value.parse()?),
                     (_, value) => EntityDataValue::Int(value.parse()?),
                 };
-                for (id, .., tags) in &self.summoned {
+                for (id, _, kind, tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
+                        let value = match &value {
+                            // A horse's own flags.
+                            EntityDataValue::Int(flags)
+                                if index == 17
+                                    && ["horse", "donkey", "mule"]
+                                        .iter()
+                                        .any(|name| kind.ends_with(name)) =>
+                            {
+                                EntityDataValue::Byte(*flags as i8)
+                            }
+                            other => other.clone(),
+                        };
                         out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                             entity_id: *id,
-                            entries: vec![EntityDataEntry {
-                                index,
-                                value: value.clone(),
-                            }],
+                            entries: vec![EntityDataEntry { index, value }],
                         }));
                     }
                 }

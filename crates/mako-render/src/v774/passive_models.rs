@@ -203,6 +203,8 @@ pub struct Look {
     /// How far a horse has reared up and how far its head is down in the grass, 0 to 1.
     pub rears: f32,
     pub grazes: f32,
+    /// A horse wags its tail.
+    pub wags: bool,
     /// How far an allay holds its item out, 0 to 1; 1 for a copper golem with an item.
     pub holds: f32,
     /// The mob has a mushroom / charged / sheared style flag of its own.
@@ -245,6 +247,7 @@ impl Default for Look {
             relax: 0.0,
             rears: 0.0,
             grazes: 0.0,
+            wags: false,
             holds: 0.0,
             flag: false,
             horns: 3,
