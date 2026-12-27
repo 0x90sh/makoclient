@@ -1668,6 +1668,38 @@ mod tests {
         }
     }
 
+    /// `1.21.11-shots-water-edge-settled`: the surface goes on across a waterlogged block.
+    #[test]
+    fn water_flows_on_into_a_waterlogged_block() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:water": {"states": [
+                {"id": 1, "default": true, "properties": {"level": "0"}},
+                {"id": 2, "properties": {"level": "3"}}
+            ]},
+            "minecraft:oak_fence": {"states": [
+                {"id": 3, "default": true, "properties": {"waterlogged": "true"}}
+            ]}
+        }"#;
+        let surface = |logged: u32| {
+            let (_, vertices) =
+                fluid_vertices_in(report, &[([5, -62, 5], 2), ([6, -62, 5], logged)]);
+            let mut tops: Vec<_> = vertices
+                .iter()
+                .filter(|v| v.shade == 0)
+                .map(|v| [v.x, v.y, v.z, v.tile])
+                .collect();
+            tops.sort();
+            let between = vertices
+                .iter()
+                .filter(|v| v.shade >= 4 && v.x == edge(6))
+                .count();
+            (tops, between)
+        };
+        assert_eq!(surface(3), surface(1));
+        assert_eq!(surface(3).1, 0);
+    }
+
     #[test]
     fn falling_water_under_more_water_fills_its_cell() {
         let (_, vertices) = fluid_vertices(&[([5, -62, 5], 4), ([5, -61, 5], 2)]);
