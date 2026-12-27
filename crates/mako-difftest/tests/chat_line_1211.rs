@@ -212,7 +212,18 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
         });
         chat.set_teams(vec!["reds".into()]);
         chat.set_levels(vec!["minecraft:overworld".into()]);
-        chat.open("", Instant::now());
+        // The scene before it had sent two commands and left a line in the box, whose name Tab
+        // had completed (`13_keys`).
+        let mut draft = "";
+        if name == "14_keys_off" {
+            for sent in ["/recipe give @s nothing", "/gamemode survival"] {
+                chat.open(sent, Instant::now());
+                chat.key(KeyCode::Enter, None, false, false, false);
+            }
+            draft = "/tp @s MakoOracle";
+        }
+        chat.open(draft, Instant::now());
+        while chat.take_request().is_some() {}
         let questions = questions(&trace)?;
         let mut shown: HashMap<i64, Value> = HashMap::new();
         let mut last = Value::Null;
@@ -229,7 +240,7 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
             .filter(|event| event["ui"].is_object())
             .filter_map(|event| Some((event["tick"].as_i64()?, &event["ui"])))
             .collect();
-        let mut line = String::new();
+        let mut line = draft.to_owned();
         let mut tabbed = false;
         for (index, &(tick, ui)) in events.iter().enumerate() {
             while let Some((_, mut answer)) = answers.next_if(|(at, _)| *at < tick) {
@@ -249,9 +260,10 @@ fn the_chat_offers_and_asks_what_the_real_client_does() -> Result {
                 let ctrl = ui["ctrl"] == true;
                 // The pointer of the recording lay on the second row of a long list, which chose it
                 // (oracle run 52126861617: short lists start with the first row).
-                let long = chat
-                    .offered()
-                    .is_some_and(|(_, _, items)| items.len() > LONG_LIST);
+                let long = scenario["options"]["autoSuggestions"] != 0
+                    && chat
+                        .offered()
+                        .is_some_and(|(_, _, items)| items.len() > LONG_LIST);
                 if code == KeyCode::Tab && !tabbed && long {
                     chat.key(KeyCode::ArrowDown, None, false, false, false);
                 }
