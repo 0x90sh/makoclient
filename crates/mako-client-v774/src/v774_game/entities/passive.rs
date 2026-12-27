@@ -459,6 +459,9 @@ impl Passive {
     }
 }
 
+/// The equipment slot of body armour, carpets and harnesses.
+const BODY_SLOT: u8 = 6;
+
 /// The `body_item` of a body item worn by the mob `short`: horse armour 1 (leather) to 6 (copper),
 /// nautilus armour 1 (iron) to 5 (copper), or a llama's carpet or happy ghast's harness 8 plus the
 /// dye index.
@@ -500,6 +503,9 @@ fn body_item_of(short: &str, item: &str) -> u8 {
         "nautilus" | "zombie_nautilus" => &NAUTILUS_ARMOUR,
         _ => &ARMOUR,
     };
+    if short == "wolf" {
+        return u8::from(item == "wolf_armor");
+    }
     if let Some(i) = armour.iter().position(|a| *a == item) {
         return i as u8 + 1;
     }
@@ -556,7 +562,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     };
     look.saddled = worn(7).is_some();
     look.ridden = !entity.passengers.is_empty();
-    if let Some((item, stack)) = worn(6) {
+    let mut dyed = false;
+    if let Some((item, stack)) = worn(BODY_SLOT) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
         look.body_item = body_item_of(short, item);
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
@@ -566,6 +573,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             _ => None,
         }) {
             look.body_rgb = rgb;
+            dyed = true;
         }
     }
     look.chested = matches!(short, "llama" | "trader_llama" | "donkey" | "mule") && flag(18);
@@ -639,6 +647,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.tame = byte(17) & 4 != 0;
             look.sitting = byte(17) & 1 != 0;
             look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
+            look.flag = dyed;
             if look.tame {
                 look.collar = int(20).unwrap_or(14).clamp(0, 15) as i8;
             }
@@ -904,6 +913,11 @@ impl EntitiesV774Client {
         };
         let dying = is_dragon(model) && self.motions.dying(entity.id).is_some();
         let layers = model.layers_of(&look);
+        // Only recorded on a wolf (`1.21.11-shots-wolf-armour`).
+        let glints = name == "minecraft:wolf"
+            && entity.equipment.get(&BODY_SLOT).is_some_and(|stack| {
+                !stack.is_empty() && crate::v774_hud::glints(stack, &world.registries)
+            });
         for layer in layers.as_slice() {
             // A dying dragon's eyes no longer glow (`1.21.11-shots-dragon2/die_front`).
             if dying && layer.emissive {
@@ -928,6 +942,9 @@ impl EntitiesV774Client {
             // A thin part (a fin, a wing, a bristle) is lit as the side that is seen
             // (`1.21.11-model-moves/a_fish_*`, oracle run 52124889723).
             PModel::face_eye(&mut self.passive.quads, eye);
+            if glints && layer.is_worn() {
+                mesh.push_armour_glint(&self.passive.quads, super::glint_slot());
+            }
             let shift = [
                 placement.shift[0] as f32 / placement.size[0] as f32,
                 placement.shift[1] as f32 / placement.size[1] as f32,
