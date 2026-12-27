@@ -931,9 +931,14 @@ fn lodestone_mark(components: &str) -> Option<String> {
     Some(format!("{LODESTONE_MARK}{dimension}|{at}"))
 }
 
-/// A command's `minecraft:profile` of a player head: its id, `textures` value and body texture.
+/// The `minecraft:profile` of a player head in a command: its id, `textures` value and body texture.
+/// `hash:"<hex>"` (this harness only) names a skin of the cache folder.
 fn profile_component(components: &str) -> Option<DataComponent> {
-    let rest = &components[components.find("minecraft:profile={")?..];
+    use base64::Engine as _;
+    let at = ["minecraft:profile={", "minecraft:profile\":{"]
+        .iter()
+        .find_map(|key| components.find(key))?;
+    let rest = &components[at..];
     let words: Vec<u128> = after(rest, "id:[I;", ']')
         .into_iter()
         .flat_map(|id| id.split(','))
@@ -941,10 +946,17 @@ fn profile_component(components: &str) -> Option<DataComponent> {
         .map(|word| u128::from(word as u32))
         .collect();
     let uuid = (words.len() == 4).then(|| words.iter().fold(0, |id, word| id << 32 | word));
+    let cached = after(rest, "hash:\"", '"').map(|hash| {
+        base64::engine::general_purpose::STANDARD.encode(format!(
+            r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
+        ))
+    });
     let properties = after(rest, "value:\"", '"')
+        .map(str::to_string)
+        .or(cached)
         .map(|value| mako_protocol::v774::login::ProfileProperty {
             name: "textures".into(),
-            value: value.into(),
+            value,
             signature: None,
         })
         .into_iter()
@@ -4957,41 +4969,7 @@ impl Shots {
                         // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
                         // default skin; {hash:"<hex>"} (this harness only) names a skin of the
                         // cache folder, `skins/<hex>.png`, which is read without any network.
-                        if let Some(profile) = item_text.split("minecraft:profile\":{").nth(1) {
-                            let field = |key: &str| {
-                                profile
-                                    .split(&format!("{key}:\""))
-                                    .nth(1)
-                                    .and_then(|rest| rest.split('"').next())
-                                    .map(str::to_string)
-                            };
-                            use base64::Engine as _;
-                            let properties = field("hash")
-                                .map(|hash| {
-                                    let json = format!(
-                                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
-                                    );
-                                    vec![mako_protocol::v774::login::ProfileProperty {
-                                        name: "textures".to_string(),
-                                        value: base64::engine::general_purpose::STANDARD.encode(json),
-                                        signature: None,
-                                    }]
-                                })
-                                .unwrap_or_default();
-                            slot.added.push(DataComponent::Profile(Box::new(
-                                mako_protocol::v774::slot::ResolvableProfile {
-                                    profile: mako_protocol::v774::slot::ProfileKind::Partial {
-                                        name: None,
-                                        uuid: None,
-                                        properties,
-                                    },
-                                    skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
-                                        body: field("texture"),
-                                        ..Default::default()
-                                    },
-                                },
-                            )));
-                        }
+                        slot.added.extend(profile_component(item_text));
                         slots.push((slot_id, slot));
                     }
                 }
@@ -5094,6 +5072,7 @@ impl Shots {
                         Self::glint_override(&mut slot, line);
                         slot.added
                             .extend(colour_components(line, &self.names.potions));
+                        slot.added.extend(profile_component(line));
                         meta.push(EntityDataEntry {
                             index: 8,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -5155,6 +5134,7 @@ impl Shots {
                     let name = line[from..].split('"').next().unwrap_or("");
                     if let Some(mut slot) = Self::item_slot(items, name, 1) {
                         Self::glint_override(&mut slot, line);
+                        slot.added.extend(profile_component(line));
                         if let Some(at) = line.find("\"minecraft:map_id\":") {
                             let id: i32 = line[at + 19..]
                                 .chars()
@@ -5455,6 +5435,7 @@ impl Shots {
                         let name = line[at + 10..].split('"').next().unwrap_or("");
                         if let Some(mut slot) = Self::item_slot(items, name, 1) {
                             Self::glint_override(&mut slot, line);
+                            slot.added.extend(profile_component(line));
                             meta.push(EntityDataEntry {
                                 index: mako_world_v774::display::META_ITEM,
                                 value: EntityDataValue::ItemStack(Box::new(slot)),
