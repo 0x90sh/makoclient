@@ -2304,7 +2304,7 @@ impl Renderer {
         let place = (self.outline_block - self.frame_uniforms.render_origin()).as_vec3();
         self.outline.set_segments(
             &self.queue,
-            place,
+            (place, camera.eye_offset()),
             self.outline_shape.lines(),
             self.outline_contrast,
         );

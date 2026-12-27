@@ -5,7 +5,7 @@ use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::queue_gate::GatedQueue;
 
-pub const OUTLINE_GROW: f32 = 0.002;
+const OUTLINE_GROW: f32 = 0.002;
 const LINE_WIDTH: f32 = 2.0;
 const COLOR: [f32; 4] = [0.0, 0.0, 0.0, 0.4];
 const EDGE_VERTICES: u32 = 12 * 6;
@@ -35,6 +35,12 @@ struct Segment {
     end: [f32; 3],
     color: [u8; 4],
 }
+
+/// The 1.21.11 lines lie this part of the way nearer to the eye than the block's edges. Fitted to
+/// which part of a wide line shows on the faces beside it: of the shares from 1/1024 to 1/64 this
+/// one covers 0.92 to 1.00 of the real pixels on four blocks, lines 0.002 outside of the block
+/// 0.80 to 0.89.
+const PULL: f32 = 1.0 / 256.0;
 
 /// The passes of the 1.21.11 outline, one over the other: width and colour. Measured on the real
 /// frames of `1.21.11-shots-outline` (`04_contrast` and `05_contrast_off`, run 52141713357).
@@ -259,11 +265,11 @@ impl OutlineRenderer {
     pub fn set_segments(
         &mut self,
         queue: &GatedQueue,
-        place: Vec3,
+        (place, eye): (Vec3, Vec3),
         segments: &[[Vec3; 2]],
         high_contrast: bool,
     ) {
-        let near = drawn_segments(place, segments, high_contrast);
+        let near = drawn_segments(place, eye, segments, high_contrast);
         self.segments = near.len() as u32;
         if !near.is_empty() {
             queue.write_buffer(&self.segment_buffer, 0, bytemuck::cast_slice(&near));
@@ -292,7 +298,13 @@ impl OutlineRenderer {
     }
 }
 
-fn drawn_segments(place: Vec3, segments: &[[Vec3; 2]], high_contrast: bool) -> Vec<Segment> {
+fn drawn_segments(
+    place: Vec3,
+    eye: Vec3,
+    segments: &[[Vec3; 2]],
+    high_contrast: bool,
+) -> Vec<Segment> {
+    let near = move |end: Vec3| (end + place).lerp(eye, PULL).to_array();
     let passes = if high_contrast { HIGH_CONTRAST } else { PLAIN };
     passes
         .iter()
@@ -301,9 +313,9 @@ fn drawn_segments(place: Vec3, segments: &[[Vec3; 2]], high_contrast: bool) -> V
                 .iter()
                 .filter(|ends| ends.iter().all(|end| end.is_finite()))
                 .map(move |ends| Segment {
-                    start: (ends[0] + place).to_array(),
+                    start: near(ends[0]),
                     width,
-                    end: (ends[1] + place).to_array(),
+                    end: near(ends[1]),
                     color,
                 })
         })
@@ -318,10 +330,11 @@ mod tests {
     #[test]
     fn high_contrast_puts_a_bright_line_over_a_wide_black_one() {
         let line = [[Vec3::ZERO, Vec3::X], [Vec3::ZERO, Vec3::Y]];
-        let plain = drawn_segments(Vec3::ONE, &line, false);
+        let plain = drawn_segments(Vec3::ONE, Vec3::ONE, &line, false);
         assert_eq!(plain.len(), 2);
-        assert_eq!((plain[0].start, plain[0].end), ([1.0; 3], [2.0, 1.0, 1.0]));
-        let contrast = drawn_segments(Vec3::ZERO, &line, true);
+        assert_eq!(plain[0].start, [1.0; 3]);
+        assert_eq!(plain[0].end, [2.0 - PULL, 1.0, 1.0]);
+        let contrast = drawn_segments(Vec3::ZERO, Vec3::ZERO, &line, true);
         assert_eq!(contrast.len(), 4);
         assert!(contrast[..2].iter().all(|s| s.color == [0, 0, 0, 255]));
         assert!(contrast[2..].iter().all(|s| s.width < contrast[0].width));
