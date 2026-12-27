@@ -388,6 +388,12 @@ final class Scenario {
 		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
 		@SerializedName("client_waypoint")
 		List<String> clientWaypoint = new ArrayList<>();
+		/**
+		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
+		 * the player and of the entity with that tag.
+		 */
+		@SerializedName("client_particles")
+		List<String> clientParticles = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();

@@ -580,7 +580,7 @@ mod fill_tests {
         let mut p = make(spawn::HEART, [0.0; 3], [0.0; 3], None, &mut rng).unwrap();
         p.max_age = 40;
         p.behaviour = Behaviour::Signal {
-            target: [0.0; 3],
+            target: [f64::NAN; 3],
             entity: Some((7, 1.0)),
             cell: 386,
         };

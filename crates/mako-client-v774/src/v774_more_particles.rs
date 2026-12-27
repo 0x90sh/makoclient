@@ -843,7 +843,7 @@ pub fn make(
                 PositionSource::Entity {
                     entity_id,
                     eye_height,
-                } => (pos, Some((*entity_id, *eye_height))),
+                } => ([f64::NAN; 3], Some((*entity_id, *eye_height))),
             };
             let mut p = std(pos, [0.0; 3], 0.98, 0.0, Anim::None, VIBRATION_CELL);
             p.behaviour = Behaviour::Signal {

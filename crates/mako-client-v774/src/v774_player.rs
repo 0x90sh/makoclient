@@ -1832,8 +1832,7 @@ impl LocalPlayer {
         entities: &mako_world_v774::entities::EntityStore,
     ) -> Option<[f64; 3]> {
         if id == self.entity_id() {
-            let eye = self.eye();
-            return Some([eye.x, eye.y - 1.62, eye.z]);
+            return Some(self.position());
         }
         entities.get(id).map(|entity| entity.position)
     }
