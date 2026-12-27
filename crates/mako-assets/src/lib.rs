@@ -16,13 +16,14 @@ mod tiles;
 mod unicode_font;
 mod unicode_pages;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 pub use animation::{Animator, TileAnimation, TileUpdate};
 pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
@@ -168,7 +169,6 @@ pub struct DecodedBlocks {
 pub struct VersionJar {
     archive: zip::ZipArchive<BufReader<std::fs::File>>,
     packs: Vec<ResourcePack>,
-    cached_names: Option<Vec<String>>,
 }
 
 impl MinecraftDir {
@@ -314,7 +314,6 @@ impl MinecraftDir {
         Ok(VersionJar {
             archive,
             packs: Vec::new(),
-            cached_names: None,
         })
     }
 }
@@ -341,7 +340,6 @@ fn default_dir(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 impl VersionJar {
     pub fn with_packs(mut self, packs: Vec<ResourcePack>) -> Self {
         self.packs = packs;
-        self.cached_names = None;
         self
     }
 
@@ -386,32 +384,29 @@ impl VersionJar {
 
     /// Sorted entry names that start with `prefix` and end with `suffix`.
     pub fn names_with(&mut self, prefix: &str, suffix: &str) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .entry_names()
-            .iter()
-            .filter(|name| name.starts_with(prefix) && name.ends_with(suffix))
-            .cloned()
-            .collect();
-        names.sort_unstable();
-        names
+        self.names_matching(|name| name.starts_with(prefix) && name.ends_with(suffix))
     }
 
-    fn entry_names(&mut self) -> &[String] {
-        if self.cached_names.is_none() {
-            let names: FxHashSet<String> = self
-                .archive
-                .file_names()
-                .filter_map(|name| name.ok().map(|name| name.into_owned()))
-                .chain(
-                    self.packs
-                        .iter()
-                        .flat_map(ResourcePack::names)
-                        .map(str::to_owned),
-                )
-                .collect();
-            self.cached_names = Some(names.into_iter().collect());
-        }
-        self.cached_names.as_deref().unwrap_or(&[])
+    /// The sorted names of the jar's and the packs' entries that `keep` accepts. They are listed
+    /// anew each time, so that the jar holds no second copy of all its names.
+    fn names_matching(&self, keep: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .archive
+            .file_names()
+            .filter_map(|name| name.ok())
+            .filter(|name| keep(name))
+            .map(|name| name.into_owned())
+            .chain(
+                self.packs
+                    .iter()
+                    .flat_map(ResourcePack::names)
+                    .filter(|name| keep(name))
+                    .map(str::to_owned),
+            )
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
     }
 
     fn read_base(&mut self, path: &str) -> Result<Vec<u8>> {
@@ -427,20 +422,23 @@ impl VersionJar {
     }
 
     pub fn decode_block_textures(&mut self) -> Result<DecodedBlocks> {
-        let names = self.entry_names().to_vec();
+        let mut names = self.names_matching(|name| {
+            BLOCK_TEXTURE_DIRS
+                .iter()
+                .any(|dir| texture_stem(name, dir).is_some())
+        });
         let dir = BLOCK_TEXTURE_DIRS
             .iter()
             .copied()
             .find(|dir| names.iter().any(|n| texture_stem(n, dir).is_some()))
             .ok_or_else(|| Error::MissingFile(BLOCK_TEXTURE_DIRS[0].to_string()))?;
+        names.retain(|name| texture_stem(name, dir).is_some());
 
-        let count = names
-            .iter()
-            .filter(|name| texture_stem(name, dir).is_some())
-            .count();
-        let files = names.iter().filter_map(|name| {
-            let stem = texture_stem(name, dir)?;
-            Some((name.clone(), stem.to_string(), self.read(name)))
+        let count = names.len();
+        let files = names.into_iter().filter_map(|name| {
+            let stem = texture_stem(&name, dir)?.to_string();
+            let bytes = self.read(&name);
+            Some((name, stem, bytes))
         });
         let fit = |image| atlas::cut_to_fit(image, count);
         let (mut tiles, broken) = decode_textures(files, TEXTURE_BUDGET, DECODE_BATCH_COST, fit)?;
@@ -457,14 +455,13 @@ impl VersionJar {
         let tiles = decoded
             .tiles
             .iter()
-            .map(|(stem, image)| (stem.clone(), image.clone()))
+            .map(|(stem, image)| (stem.clone(), Cow::Borrowed(image)))
             .collect();
-        pack_atlas(tiles)
+        atlas::pack_tiles(tiles, MAX_ATLAS_SIZE)
     }
 
     pub fn block_atlas(&mut self) -> Result<BlockAtlas> {
-        let decoded = self.decode_block_textures()?;
-        self.block_atlas_from(&decoded)
+        pack_atlas(self.decode_block_textures()?.tiles)
     }
 
     /// The block atlas with the chest and bed entity textures added as tiles
@@ -474,18 +471,31 @@ impl VersionJar {
     pub fn block_atlas_with_entities(&mut self) -> Result<BlockAtlas> {
         let decoded = self.decode_block_textures()?;
         let mut tiles: Vec<(String, Image)> = decoded.tiles;
-        let names = self.entry_names().to_vec();
-        for name in &names {
-            let Some(tile) = ENTITY_TILE_DIRS.iter().find_map(|dir| {
+        let names = self.names_matching(|name| {
+            name.starts_with("assets/minecraft/textures/entity/") && name.ends_with(".png")
+        });
+        let wanted = names.into_iter().filter_map(|name| {
+            let tile = ENTITY_TILE_DIRS.iter().find_map(|dir| {
                 let stem = name
                     .strip_prefix("assets/minecraft/textures/")?
                     .strip_prefix(dir)?
                     .strip_suffix(".png")?;
                 (!stem.is_empty() && !stem.contains('/')).then(|| format!("{dir}{stem}"))
-            }) else {
-                continue;
-            };
-            match self.usable_image(name, Some) {
+            })?;
+            Some((name, tile))
+        });
+        let files = wanted.map(|(name, tile)| {
+            // A file that cannot be read fails to decode and gets the second try below.
+            let bytes = self.read(&name).unwrap_or_default();
+            ((name, tile), bytes)
+        });
+        let mut retry = Vec::new();
+        decode_batched(files, |(name, tile), image| match image {
+            Ok(image) => tiles.push((tile, square_entity_tile(image))),
+            Err(_) => retry.push((name, tile)),
+        });
+        for (name, tile) in retry {
+            match self.usable_image(&name, Some) {
                 Ok(image) => tiles.push((tile, square_entity_tile(image))),
                 Err(e) => log::warn!("skipping texture {name}: {e}"),
             }
@@ -505,9 +515,12 @@ impl VersionJar {
         let names: Vec<String> = self
             .archive
             .file_names()
-            .filter_map(|n| n.ok().map(|n| n.into_owned()))
+            .filter_map(|n| n.ok())
+            .filter(|n| n.ends_with(".png.mcmeta"))
+            .map(|n| n.into_owned())
             .collect();
         let mut animations = Vec::new();
+        let mut pending = Vec::new();
         for dir in BLOCK_TEXTURE_DIRS {
             for name in &names {
                 let Some(stem) = name
@@ -528,17 +541,20 @@ impl VersionJar {
                     }
                     continue;
                 }
-                let Ok(bytes) = self.read(&format!("{dir}{stem}.png")) else {
-                    continue;
-                };
-                let Ok(strip) = decode_png(&bytes) else {
-                    continue;
-                };
-                if let Some(animation) = animation::build(atlas, stem, &strip, &meta) {
-                    animations.push(animation);
-                }
+                pending.push((format!("{dir}{stem}.png"), stem.to_string(), meta));
             }
         }
+        let files = pending.into_iter().filter_map(|(path, stem, meta)| {
+            let bytes = self.read(&path).ok()?;
+            Some(((stem, meta), bytes))
+        });
+        decode_batched(files, |(stem, meta), strip| {
+            if let Ok(strip) = strip
+                && let Some(animation) = animation::build(atlas, &stem, &strip, &meta)
+            {
+                animations.push(animation);
+            }
+        });
         animations.sort_by(|a, b| a.name.cmp(&b.name));
         animations
     }
@@ -991,17 +1007,17 @@ impl VersionJar {
         const SIDE: usize = CELL * 16;
         let height_px = CELL * rows;
         let mut rgba = vec![0u8; SIDE * height_px * 4];
-        for (cell, name) in cells {
-            let Ok(bytes) = self.read(&format!("assets/minecraft/textures/particle/{name}.png"))
-            else {
-                continue;
-            };
-            let Ok(image) = decode_png(&bytes) else {
-                continue;
+        let files = cells.iter().filter_map(|(cell, name)| {
+            let path = format!("assets/minecraft/textures/particle/{name}.png");
+            Some((*cell, self.read(&path).ok()?))
+        });
+        decode_batched(files, |cell, image| {
+            let Ok(image) = image else {
+                return;
             };
             let (width, height) = (image.width as usize, image.height as usize);
-            if *cell >= 16 * rows || image.rgba.len() != width * height * 4 {
-                continue;
+            if cell >= 16 * rows || image.rgba.len() != width * height * 4 {
+                return;
             }
             let (left, top) = (cell % 16 * CELL, cell / 16 * CELL);
             for y in 0..CELL {
@@ -1011,7 +1027,7 @@ impl VersionJar {
                     rgba[to..to + 4].copy_from_slice(&image.rgba[from..from + 4]);
                 }
             }
-        }
+        });
         Image {
             width: SIDE as u32,
             height: height_px as u32,
@@ -1285,6 +1301,35 @@ fn png_decode_cost(bytes: &[u8]) -> u64 {
         }
         _ => 0,
     }
+}
+
+/// Decodes the pictures in parallel and hands each to `take` in the order given. Only about
+/// `DECODE_BATCH_COST` of files and pixels is in flight at a time.
+fn decode_batched<K: Send>(
+    files: impl Iterator<Item = (K, Vec<u8>)>,
+    mut take: impl FnMut(K, Result<Image>),
+) {
+    let mut decode = |batch: Vec<(K, Vec<u8>)>| {
+        let decoded: Vec<(K, Result<Image>)> = batch
+            .into_par_iter()
+            .map(|(key, bytes)| (key, decode_png(&bytes)))
+            .collect();
+        for (key, image) in decoded {
+            take(key, image);
+        }
+    };
+    let mut batch = Vec::new();
+    let mut batch_cost: u64 = 0;
+    for (key, bytes) in files {
+        let cost = png_decode_cost(&bytes).saturating_add(bytes.len() as u64);
+        if !batch.is_empty() && batch_cost.saturating_add(cost) > DECODE_BATCH_COST {
+            decode(std::mem::take(&mut batch));
+            batch_cost = 0;
+        }
+        batch_cost = batch_cost.saturating_add(cost);
+        batch.push((key, bytes));
+    }
+    decode(batch);
 }
 
 /// Decodes the textures and shapes each with `fit`. The second list names the files that cannot

@@ -178,17 +178,11 @@ pub(crate) fn place_icons_with_blocks(
         .unwrap_or_default();
     let block_dir = decoded_blocks.map(|d| d.dir);
 
-    let mut sorted: Vec<String> = jar
-        .entry_names()
-        .iter()
-        .filter(|n| {
-            ICON_DIRS
-                .iter()
-                .any(|(dir, _)| icon_key(n, dir, "").is_some())
-        })
-        .cloned()
-        .collect();
-    sorted.sort();
+    let sorted = jar.names_matching(|n| {
+        ICON_DIRS
+            .iter()
+            .any(|(dir, _)| icon_key(n, dir, "").is_some())
+    });
     let mut icons = HashMap::new();
     let mut packer = IconPacker::new(size, top);
     let mut pending_raw: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -217,7 +211,14 @@ pub(crate) fn place_icons_with_blocks(
 
     let decoded_raw: Vec<(usize, Option<Image>)> = pending_raw
         .into_par_iter()
-        .map(|(slot, bytes)| (slot, crate::decode_png(&bytes).ok().and_then(icon_strip)))
+        .map(|(slot, bytes)| {
+            let animated = is_animated(&entries[slot].0);
+            let image = crate::decode_png(&bytes)
+                .ok()
+                .and_then(icon_strip)
+                .map(|image| trim_icon(image, animated));
+            (slot, image)
+        })
         .collect();
     let mut decoded_slots: Vec<Option<Image>> = vec![None; entries.len()];
     for (slot, img) in decoded_raw {
@@ -225,8 +226,11 @@ pub(crate) fn place_icons_with_blocks(
     }
     for (slot, (_, cached)) in entries.iter().enumerate() {
         if cached.is_none() && decoded_slots[slot].is_none() {
+            let animated = is_animated(&entries[slot].0);
             decoded_slots[slot] = jar
-                .usable_image(names[slot], icon_strip)
+                .usable_image(names[slot], |image| {
+                    icon_strip(image).map(|image| trim_icon(image, animated))
+                })
                 .inspect_err(|error| log::warn!("skipping icon {}: {error}", names[slot]))
                 .ok();
         }
@@ -293,6 +297,44 @@ pub(crate) fn place_icons_with_blocks(
     Ok(icons)
 }
 
+fn is_animated(key: &str) -> bool {
+    key.strip_prefix("items/")
+        .is_some_and(|stem| ANIMATED_ICONS.contains(&stem))
+}
+
+/// Keeps only what the atlas samples of an item picture: the first frame (every frame of the
+/// compass and the clock), at most `MAX_ICON_SIZE` wide. Each kept pixel is the one the blit
+/// would have taken from the full picture, so a high-resolution pack is not held whole.
+fn trim_icon(image: Image, animated: bool) -> Image {
+    let width = image.width as usize;
+    let side = width.min(MAX_ICON_SIZE as usize);
+    let frames = if animated {
+        (image.height / image.width).min(MAX_FRAMES) as usize
+    } else {
+        1
+    };
+    if image.rgba.len() != width * image.height as usize * 4
+        || (side == width && image.height as usize == frames * side)
+    {
+        return image;
+    }
+    let mut rgba = Vec::with_capacity(side * side * frames * 4);
+    for frame in 0..frames {
+        for y in 0..side {
+            let row = (frame * width + y * width / side) * width;
+            for x in 0..side {
+                let at = (row + x * width / side) * 4;
+                rgba.extend_from_slice(&image.rgba[at..at + 4]);
+            }
+        }
+    }
+    Image {
+        width: side as u32,
+        height: (side * frames) as u32,
+        rgba,
+    }
+}
+
 /// An item picture is a square or a strip of them.
 fn icon_strip(image: Image) -> Option<Image> {
     (image.width > 0 && image.height >= image.width).then_some(image)
@@ -331,7 +373,7 @@ impl VersionJar {
         atlas_size: u32,
     ) -> ItemModels {
         let names: Vec<String> = self
-            .entry_names()
+            .names_matching(|n| n.starts_with(ITEM_MODELS) && n.ends_with(".json"))
             .iter()
             .filter_map(|n| n.strip_prefix(ITEM_MODELS)?.strip_suffix(".json"))
             .filter(|n| !n.contains('/'))
@@ -420,6 +462,8 @@ impl VersionJar {
             for layer in &layers {
                 extrude_icon(atlas, atlas_size, layer.icon, layer.tint, &mut quads);
             }
+            // The models stay for the whole run.
+            quads.shrink_to_fit();
             let held = HeldModel {
                 quads,
                 block: false,
@@ -451,6 +495,9 @@ impl VersionJar {
             bake_held_element(element, &textures, icons, ICON as f32, &mut held_quads);
         }
         quads.sort_by(|a, b| a.1.total_cmp(&b.1));
+        held_quads.shrink_to_fit();
+        let mut quads: Vec<GuiQuad> = quads.into_iter().map(|(q, _)| q).collect();
+        quads.shrink_to_fit();
         let held = HeldModel {
             quads: held_quads,
             block: true,
@@ -459,10 +506,7 @@ impl VersionJar {
             first_person,
             head: display("head"),
         };
-        Ok(Some((
-            ItemModel::Block(quads.into_iter().map(|(q, _)| q).collect()),
-            held,
-        )))
+        Ok(Some((ItemModel::Block(quads), held)))
     }
 }
 
