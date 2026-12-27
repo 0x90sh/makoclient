@@ -399,13 +399,28 @@ mod tests {
 
     #[test]
     fn only_the_first_position_decides_whether_the_player_is_in_air() {
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let nothing = World::new(dimension);
+        let mut air = World::new(dimension);
+        air.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![mako_world_v774::Section::Uniform(0); dimension.sections()],
+                biomes: Vec::new(),
+                sky_light: Vec::new(),
+                block_light: Vec::new(),
+                block_entities: Default::default(),
+            },
+        );
+        let at = [0.5, 100.0, 0.5];
         let mut screen = LoadingScreen::default();
-        screen.placed(true);
+        screen.place(&air, at);
         assert!(!screen.placed_in_air());
         screen.begin(Instant::now(), LoadingBackdrop::Plain);
         assert!(screen.waits_for_placement());
-        screen.placed(false);
-        screen.placed(true);
+        screen.place(&nothing, at);
+        screen.place(&air, at);
         assert!(!screen.placed_in_air());
     }
 
