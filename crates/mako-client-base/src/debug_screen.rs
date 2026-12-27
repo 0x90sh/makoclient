@@ -179,7 +179,7 @@ pub fn system() -> &'static System {
     })
 }
 
-fn cpu_name() -> String {
+pub fn cpu_name() -> String {
     let from_cpuinfo = std::fs::read_to_string("/proc/cpuinfo")
         .ok()
         .and_then(|text| {
@@ -193,7 +193,7 @@ fn cpu_name() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-fn total_ram() -> Option<u64> {
+pub fn total_ram() -> Option<u64> {
     let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
         return mako_sysmem::total_memory();
     };

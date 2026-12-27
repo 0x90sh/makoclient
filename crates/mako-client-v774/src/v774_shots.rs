@@ -312,7 +312,8 @@ pub struct FrameContext<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameInput {
-    /// F3 or a key that combines with it, down or up.
+    /// F3 or a key that combines with it, down or up. A number pressed while F3 is down is such a
+    /// key.
     Debug(winit::keyboard::KeyCode, bool),
     /// F5 went down.
     Perspective,
@@ -343,6 +344,7 @@ fn game_inputs(ui: &Value) -> Vec<GameInput> {
             71 => Some(GameInput::Debug(KeyCode::KeyG, pressed)),
             292 => Some(GameInput::Debug(KeyCode::F3, pressed)),
             294 if pressed => Some(GameInput::Perspective),
+            295 => Some(GameInput::Debug(KeyCode::F6, pressed)),
             _ => None,
         }));
     }

@@ -140,6 +140,15 @@ pub fn tick_millis() -> f32 {
     TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
 }
 
+/// How many ticks the last integrated server ran and how long the newest took, in microseconds.
+static LAST_TICK: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the integrated server's newest tick, which wraps around, and its time in ms.
+pub fn last_tick() -> (u32, f32) {
+    let packed = LAST_TICK.load(std::sync::atomic::Ordering::Relaxed);
+    ((packed >> 32) as u32, packed as u32 as f32 / 1000.0)
+}
+
 pub struct LocalServer {
     inbox: Sender<Inbound>,
     next_peer: Arc<AtomicU64>,
@@ -1247,6 +1256,11 @@ fn thread_main(
         if now >= next {
             state.tick();
             let took = now.elapsed().as_micros().min(u128::from(u32::MAX)) as f32;
+            let number = ((last_tick().0).wrapping_add(1) as u64) << 32;
+            LAST_TICK.store(
+                number | u64::from(took as u32),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let average = TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32;
             TICK_MICROS.store(
                 (average + (took - average) * 0.02) as u32,
