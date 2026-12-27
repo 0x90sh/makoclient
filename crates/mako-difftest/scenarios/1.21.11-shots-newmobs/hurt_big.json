@@ -1,0 +1,72 @@
+{
+ "name": "hurt_big",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": -14,
+  "yaw": 0.0,
+  "pitch": -5
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -15
+   ],
+   "to": [
+    1,
+    4,
+    -13
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:giant 6.5 4 8.5 {Tags:[\"a\"],NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:happy_ghast -4.5 6 2.5 {Tags:[\"b\"],NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{body:{id:\"minecraft:red_harness\"}}}",
+    "summon minecraft:happy_ghast -0.5 5 -3.5 {Tags:[\"c\"],NoAI:1b,Silent:1b,Rotation:[180f,0f],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "damage @e[tag=a,limit=1] 1 minecraft:generic",
+    "damage @e[tag=b,limit=1] 1 minecraft:generic",
+    "damage @e[tag=c,limit=1] 1 minecraft:generic"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 61,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

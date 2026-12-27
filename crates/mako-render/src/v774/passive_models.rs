@@ -2081,13 +2081,17 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
     .with_baby(Baby::Whole),
 ];
 
-/// The passive model called `name` (`minecraft:` prefix optional).
-pub fn passive_model(name: &str) -> Option<&'static PModel> {
-    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+fn models() -> impl Iterator<Item = &'static PModel> {
     PASSIVE_MODELS
         .iter()
         .chain(super::passive_more::MORE_MODELS.iter())
-        .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
+        .chain(super::ghast_nautilus::GHAST_NAUTILUS_MODELS.iter())
+}
+
+/// The passive model called `name` (`minecraft:` prefix optional).
+pub fn passive_model(name: &str) -> Option<&'static PModel> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    models().find(|m| m.name.strip_prefix("minecraft:") == Some(short))
 }
 
 #[allow(dead_code)]
@@ -2101,10 +2105,7 @@ mod tests {
 
     #[test]
     fn models_fit_the_part_budget() {
-        for m in PASSIVE_MODELS
-            .iter()
-            .chain(super::super::passive_more::MORE_MODELS.iter())
-        {
+        for m in models() {
             assert!(m.parts.len() <= MAX_PARTS, "{} has too many parts", m.name);
             assert!(m.quad_count() > 0, "{} draws nothing", m.name);
             assert!(passive_model(m.name).is_some());
@@ -2113,10 +2114,7 @@ mod tests {
 
     #[test]
     fn every_model_has_a_base_layer_for_default_look() {
-        for m in PASSIVE_MODELS
-            .iter()
-            .chain(super::super::passive_more::MORE_MODELS.iter())
-        {
+        for m in models() {
             let layers = m.layers_of(&Look::default());
             assert!(!layers.as_slice().is_empty(), "{} has no layers", m.name);
             for l in layers.as_slice() {
@@ -2127,10 +2125,7 @@ mod tests {
 
     #[test]
     fn variants_never_index_out_of_range() {
-        for m in PASSIVE_MODELS
-            .iter()
-            .chain(super::super::passive_more::MORE_MODELS.iter())
-        {
+        for m in models() {
             for variant in [0u8, 1, 5, 11, 99, 255] {
                 let look = Look {
                     variant,

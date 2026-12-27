@@ -1,0 +1,72 @@
+{
+ "name": "hurt_small",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    12,
+    4
+   ],
+   "to": [
+    -1,
+    12,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:nautilus 2.5 4 4.5 {Tags:[\"a\"],NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{saddle:{id:\"minecraft:saddle\"},body:{id:\"minecraft:iron_nautilus_armor\"}}}",
+    "summon minecraft:zombie_nautilus -2.0 4 5.5 {Tags:[\"b\"],NoAI:1b,Silent:1b,Rotation:[180f,0f]}",
+    "summon minecraft:nautilus 0.0 4 4.5 {Tags:[\"c\"],NoAI:1b,Silent:1b,Rotation:[180f,0f],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "damage @e[tag=a,limit=1] 1 minecraft:generic",
+    "damage @e[tag=b,limit=1] 1 minecraft:generic",
+    "damage @e[tag=c,limit=1] 1 minecraft:generic"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 61,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

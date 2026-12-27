@@ -1272,10 +1272,21 @@ fn armour_cubes(piece: ArmourPiece) -> &'static [(&'static str, Cube)] {
     }
 }
 
+/// The zombie six times as big (recorded matrices of `1.21.11-shots-newmobs/giant_front`), with the
+/// zombie's texture and so without a sheet cell of its own.
+static GIANT: MobModel = model(
+    "minecraft:giant",
+    "assets/minecraft/textures/entity/zombie/zombie.png",
+    [64, 64],
+    6.0,
+    &ZOMBIE_PARTS,
+);
+
 pub fn mob_model(name: &str) -> Option<&'static MobModel> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     MOB_MODELS
         .iter()
+        .chain([&GIANT])
         .find(|m| m.name.strip_prefix("minecraft:") == Some(short))
 }
 
