@@ -569,7 +569,7 @@ pub mod serverbound {
             let payload = read_byte_array(s, MAX_CLICK_PAYLOAD)?;
             let payload = match payload.as_slice() {
                 [TAG_END] => None,
-                mut tag => Some(whole_body(&mut tag, |s| read_network_nbt(s))?),
+                mut tag => Some(whole_body(&mut tag, read_network_nbt)?),
             };
             Ok(Self { id, payload })
         }
