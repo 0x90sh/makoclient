@@ -334,14 +334,7 @@ mod tests {
                     let Some(ours) = ours else {
                         continue;
                     };
-                    // Villagers, traders and witches are drawn a sixteenth smaller.
-                    let own = match name {
-                        "minecraft:villager" | "minecraft:witch" | "minecraft:wandering_trader" => {
-                            0.9375
-                        }
-                        _ => 1.0,
-                    };
-                    let root = upright(Vec3::ZERO, pose.body_yaw, number("scale") * own)
+                    let root = upright(Vec3::ZERO, pose.body_yaw, number("scale"))
                         * at(0.0, -MODEL_LIFT, 0.0);
                     let ours = root.inverse() * placed(ours, left);
                     let real = matrix(&frame["matrix"]).inverse();
