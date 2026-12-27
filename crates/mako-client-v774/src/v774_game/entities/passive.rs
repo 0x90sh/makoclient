@@ -519,6 +519,22 @@ fn body_item_of(short: &str, item: &str) -> u8 {
         .map_or(0, |i| i as u8 + 8)
 }
 
+/// The share of its health a living entity has lost, 0 while the server says nothing of it.
+fn wounds(world: &World, entity: &Entity) -> f32 {
+    use mako_protocol::v774::metadata::EntityDataValue;
+    let most = world
+        .registries
+        .id("minecraft:attribute", "minecraft:max_health")
+        .and_then(|id| entity.attributes.get(&(id as i32)))
+        .map(|attribute| attribute.value() as f32);
+    match (entity.metadata.get(&9), most) {
+        (Some(EntityDataValue::Float(health)), Some(most)) if most > 0.0 && health.is_finite() => {
+            (1.0 - health / most).clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    }
+}
+
 /// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
 /// entity data of each type, read from the real client's synced data (checklist row).
 pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
@@ -648,6 +664,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.sitting = byte(17) & 1 != 0;
             look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
             look.flag = dyed;
+            look.wounds = wounds(world, entity);
             if look.tame {
                 look.collar = int(20).unwrap_or(14).clamp(0, 15) as i8;
             }
