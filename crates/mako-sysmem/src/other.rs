@@ -19,3 +19,7 @@ pub fn current_cpu() -> Option<u32> {
 pub fn lower_current_thread() -> io::Result<()> {
     Ok(())
 }
+
+pub fn on_battery() -> bool {
+    false
+}

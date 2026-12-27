@@ -73,6 +73,10 @@ fn lower_priority() -> io::Result<()> {
     }
 }
 
+pub fn on_battery() -> bool {
+    crate::power::linux_on_battery(std::path::Path::new("/sys/class/power_supply"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

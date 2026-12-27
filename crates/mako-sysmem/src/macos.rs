@@ -92,3 +92,16 @@ fn set_quality_of_service(class: u32) -> io::Result<()> {
         error => Err(io::Error::from_raw_os_error(error)),
     }
 }
+
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOPSGetTimeRemainingEstimate() -> f64;
+}
+
+/// The system answers with the seconds left, -1 while it still works them out, or -2 when the Mac
+/// draws from a charger or has no battery.
+pub fn on_battery() -> bool {
+    const UNLIMITED: f64 = -2.0;
+    // SAFETY: the call takes no arguments and returns a plain number.
+    unsafe { IOPSGetTimeRemainingEstimate() > UNLIMITED }
+}
