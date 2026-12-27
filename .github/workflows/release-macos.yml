@@ -1,0 +1,97 @@
+name: macOS release
+
+# Universal (Apple silicon and Intel) "Mako Client.app" in a .dmg, built on GitHub's macOS runners, free for public
+# repositories. Without Apple secrets it is signed ad-hoc only. It has no self-update: the update keys are for
+# Windows and Linux, so players install new versions by hand.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the disk image to, for example v0.1.36 (run with --ref set to that tag). Empty keeps it as a workflow artifact only.
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-release-${{ inputs.tag || github.event.release.tag_name || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 180
+    # Optional secrets, best kept in this environment and limited to v* tags:
+    # MACOS_CERTIFICATE (Developer ID Application .p12, base64), MACOS_CERTIFICATE_PASSWORD,
+    # MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_TEAM_ID, MACOS_NOTARY_PASSWORD (app-specific password).
+    environment: macos-release
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-release
+      - name: Developer ID certificate, if there is one
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CERTIFICATE" ]; then
+            echo "No MACOS_CERTIFICATE secret: signing ad-hoc."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | grep 'Developer ID Application' | head -n1 | awk '{print $2}')"
+          [ -n "$identity" ] || { echo "MACOS_CERTIFICATE holds no Developer ID Application identity." >&2; exit 1; }
+          echo "MACOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Build the app and disk image
+        env:
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json; print(json.load(open("crates/mako-launcher/tauri.conf.json"))["version"])')"
+          [ "v$version" = "${TAG:-v$version}" ] || { echo "Tag $TAG does not match version $version in tauri.conf.json." >&2; exit 1; }
+          bash tools/package-launcher-macos.sh
+      - name: Keep as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-universal
+          path: |
+            .local/release/*/*.dmg
+            .local/release/*/SHA256SUMS-macos
+          retention-days: 14
+      - name: Attach to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$(ls -d .local/release/*/ | head -n1)"
+          gh release upload "$TAG" "$dir"/*.dmg "$dir/SHA256SUMS-macos" --clobber
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          if [ -f "$keychain" ]; then security delete-keychain "$keychain"; fi
