@@ -2,7 +2,7 @@
 //! by kind (hotbar, swap hands, drop, attack, use, pick), whatever order they came in, with the
 //! crosshair target the tick began with (`1.21.11-pvp` `key_order`, `click_twice`).
 
-use mako_physics_v774::combat::EntityHit;
+use mako_physics_v774::combat::{EntityHit, entity_reach_distance};
 use mako_physics_v774::interact::HOTBAR_SLOTS;
 use mako_protocol::v774::play::serverbound::{PickItemFromBlock, PickItemFromEntity};
 
@@ -48,6 +48,11 @@ pub(super) struct Clicks {
 pub(super) struct Aim {
     pub block: Option<BlockHit>,
     pub entity: Option<EntityHit>,
+    /// The weapon does not reach the entity, or only the weapon does and the hands do not.
+    pub not_hit: bool,
+    pub too_far: bool,
+    /// How far along the look ray the weapon starts to hit.
+    pub from: f64,
 }
 
 /// The keys do nothing while a screen is open. A dig waits until it closes and ends then, a meal
@@ -118,10 +123,36 @@ impl LocalPlayer {
 
     pub(super) fn aim(&self, world: &impl CollisionWorld) -> Aim {
         let block = self.crosshair_hit(world);
-        let entity = world
-            .dig_world()
-            .and_then(|view| self.crosshair_entity(block.as_ref(), self.pick_targets(view.world)));
-        Aim { block, entity }
+        let Some(view) = world.dig_world() else {
+            return Aim {
+                block,
+                ..Aim::default()
+            };
+        };
+        let targets = || self.pick_targets(view.world);
+        let hands = || self.crosshair_entity(block.as_ref(), targets());
+        let Some(range) = self.held_attack.range else {
+            return Aim {
+                block,
+                entity: hands(),
+                ..Aim::default()
+            };
+        };
+        let weapon = self.weapon_target(block.as_ref(), targets());
+        // Out of the weapon's reach a block counts before an entity the hands reach.
+        let entity = weapon.or_else(|| hands().filter(|_| block.is_none()));
+        let too_far = entity.is_some_and(|hit| {
+            entity_reach_distance(self.eye_array(), &hit.bounds)
+                > self.player.attributes.entity_interaction_range
+        });
+        let from = weapon.map_or(0.0, |_| f64::from(self.reach(range)[0]));
+        Aim {
+            block,
+            entity,
+            not_hit: weapon.is_none(),
+            too_far,
+            from,
+        }
     }
 
     /// The keys of one tick, before the player moves.
@@ -287,6 +318,9 @@ impl LocalPlayer {
             }
             *stack = Slot::empty();
             *held_use = HeldUse::default();
+            if !offhand {
+                self.held_attack = HeldAttack::default();
+            }
             // The real client goes on using an emptied stack until the server ends it.
             if self.using_offhand == offhand {
                 self.using_id = stack.item_id;
@@ -331,8 +365,10 @@ impl LocalPlayer {
         let offhand = (*offhand != self.offhand).then(|| offhand.clone());
         if *current != self.held {
             self.held = current.clone();
-            self.held_use = self.dig_data.held_use(&self.held, &view.world.registries);
-            self.remainders[0] = self.dig_data.remainder(&self.held, &view.world.registries);
+            let registries = &view.world.registries;
+            self.held_use = self.dig_data.held_use(&self.held, registries);
+            self.held_attack = self.dig_data.held_attack(&self.held, registries);
+            self.remainders[0] = self.dig_data.remainder(&self.held, registries);
         }
         if let Some(offhand) = offhand {
             self.offhand = offhand;

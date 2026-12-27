@@ -14,7 +14,7 @@ use mako_physics_v774::{
     Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
     WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
     entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
-    pick_entity, raycast_pick_block_in, raycast_still_water, rider_keys, seat_offset,
+    pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys, seat_offset,
     turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
@@ -48,6 +48,7 @@ use serde_json::Value;
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
+use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
 
@@ -223,6 +224,8 @@ struct DigData {
     tools: FxHashMap<Box<str>, Tool>,
     /// Items with a held use (food, bows, shields) or non-default `use_effects`.
     uses: FxHashMap<Box<str>, HeldUse>,
+    /// Items that stab, need a charge or have their own reach.
+    attacks: FxHashMap<Box<str>, HeldAttack>,
     /// What a used up item leaves in the hand (`use_remainder`): its name and count.
     remainders: FxHashMap<Box<str>, (Box<str>, i32)>,
     /// Items whose report name translation is a block. This keeps wheat, whose item and
@@ -302,6 +305,7 @@ impl DigData {
         let mut item_names = Vec::with_capacity(items.item_count());
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
+        let mut attacks = FxHashMap::default();
         let mut remainders = FxHashMap::default();
         let mut gliders = FxHashSet::default();
         let mut camera_overlays = FxHashMap::default();
@@ -355,6 +359,10 @@ impl DigData {
             if held_use != HeldUse::default() {
                 uses.insert(item.name.as_str().into(), held_use);
             }
+            let attack = v774_item_attack::default_attack(&item.components);
+            if attack != HeldAttack::default() {
+                attacks.insert(item.name.as_str().into(), attack);
+            }
         }
         let scale_attribute = (0..attributes.len()).find_map(|id| {
             let id = i32::try_from(id).ok()?;
@@ -380,6 +388,7 @@ impl DigData {
             item_names,
             tools,
             uses,
+            attacks,
             remainders,
             block_items,
             attributes,
@@ -407,6 +416,19 @@ impl DigData {
     fn is_block_item(&self, item_id: i32, lookups: &RegistryLookups) -> bool {
         self.item_name(item_id, lookups)
             .is_some_and(|name| self.block_items.contains(name))
+    }
+
+    /// What a click of the attack key does with `slot` in the main hand.
+    fn held_attack(&self, slot: &Slot, lookups: &RegistryLookups) -> HeldAttack {
+        if slot.is_empty() {
+            return HeldAttack::default();
+        }
+        let base = self
+            .item_name(slot.item_id, lookups)
+            .and_then(|name| self.attacks.get(name))
+            .copied()
+            .unwrap_or_default();
+        v774_item_attack::patched(base, slot)
     }
 
     /// What stays in the hand when the last of `slot` is used up.
@@ -630,6 +652,7 @@ pub struct LocalPlayer {
     use_down: bool,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
+    held_attack: HeldAttack,
     /// The hotbar slot the server last heard about. A tick starts by telling it a new one, so a
     /// number key, handled inside a tick, is told one tick later (`1.21.11-held-key`).
     sent_slot: i16,
@@ -1634,6 +1657,7 @@ impl LocalPlayer {
             item_user: ItemUser::new(),
             use_down: false,
             held_use: HeldUse::default(),
+            held_attack: HeldAttack::default(),
             sent_slot: 0,
             held: Slot::empty(),
             dig_tool: Slot::empty(),
@@ -2943,10 +2967,23 @@ impl LocalPlayer {
             }
             return;
         }
-        if self.miss_delay > 0 {
+        if self.miss_delay > 0 || self.interactor.attack_strength(0.0) < self.held_attack.min_charge
+        {
             return;
         }
-        let Aim { block, entity } = aim;
+        // A spear stabs whatever is in front of it; the server finds out whom it hits
+        // (`spear_mid`, `spear_out`, `spear_mine`).
+        if self.held_attack.stabs {
+            self.send_selected_before(out.len(), out);
+            let packets = self.interactor.stab();
+            out.extend(packets.map(Outgoing::Interact));
+            return;
+        }
+        if aim.entity.is_some() && aim.not_hit {
+            out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
+            return;
+        }
+        let Aim { block, entity, .. } = aim;
         // The block another click of this tick broke is air now (`click_twice_dig`).
         let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
         let block = block.filter(|_| !gone);
@@ -3022,6 +3059,10 @@ impl LocalPlayer {
 
     /// The attack key after the clicks of the tick: held it digs on, let go it stops.
     fn keep_attacking(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
+        // With a spear in the hand a dig neither goes on nor stops (`spear_mine`).
+        if self.held_attack.stabs {
+            return;
+        }
         let stopped = std::mem::take(&mut self.suppress_dig_continue);
         if !self.attack_held {
             self.miss_delay = 0;
@@ -3093,7 +3134,7 @@ impl LocalPlayer {
         is_living: impl Fn(i32) -> bool,
     ) -> bool
     where
-        T: FnOnce() -> I,
+        T: Fn() -> I,
         I: IntoIterator<Item = PickTarget>,
     {
         if !self.positioned
@@ -3103,7 +3144,8 @@ impl LocalPlayer {
             return false;
         }
         let hit = self.crosshair_hit(world);
-        self.crosshair_entity(hit.as_ref(), targets())
+        self.weapon_target(hit.as_ref(), targets())
+            .or_else(|| self.crosshair_entity(hit.as_ref(), targets()))
             .is_some_and(|entity| is_living(entity.id))
     }
 
@@ -3216,12 +3258,7 @@ impl LocalPlayer {
         targets: impl IntoIterator<Item = PickTarget>,
     ) -> Option<EntityHit> {
         let eye = self.eye_array();
-        let block_distance = block.map(|hit| {
-            let dx = hit.hit[0] - eye[0];
-            let dy = hit.hit[1] - eye[1];
-            let dz = hit.hit[2] - eye[2];
-            (dx * dx + dy * dy + dz * dz).sqrt()
-        });
+        let block_distance = block.map(|hit| self.block_distance(hit));
         let own = self.entity_id;
         pick_entity(
             eye,
@@ -3230,6 +3267,38 @@ impl LocalPlayer {
             block_distance,
             targets.into_iter().filter(|target| target.id != own),
         )
+    }
+
+    /// The entity a weapon with its own reach would hit.
+    fn weapon_target(
+        &self,
+        block: Option<&BlockHit>,
+        targets: impl IntoIterator<Item = PickTarget>,
+    ) -> Option<EntityHit> {
+        let range = self.held_attack.range?;
+        let own = self.entity_id;
+        pick_in_reach(
+            self.eye_array(),
+            view_vector(self.player.yaw, self.player.pitch),
+            self.reach(range).map(f64::from),
+            f64::from(range.margin),
+            block.map(|hit| self.block_distance(hit)),
+            targets.into_iter().filter(|target| target.id != own),
+        )
+    }
+
+    fn block_distance(&self, hit: &BlockHit) -> f64 {
+        let eye = self.eye_array();
+        let [dx, dy, dz] = std::array::from_fn(|axis| hit.hit[axis] - eye[axis]);
+        (dx * dx + dy * dy + dz * dz).sqrt()
+    }
+
+    fn reach(&self, range: v774_item_attack::AttackRange) -> [f32; 2] {
+        if self.player.abilities.instabuild {
+            range.creative
+        } else {
+            range.survival
+        }
     }
 
     /// Network id of the `minecraft:scale` attribute in the built-in attribute table.
@@ -3570,7 +3639,8 @@ impl LocalPlayer {
     /// `offhand_miss_stone`).
     fn use_item(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
         self.hand_motion.allow_shrink();
-        let hit = aim.block;
+        // An entity only the weapon reaches still hides the block behind it.
+        let hit = aim.block.filter(|_| aim.entity.is_none());
         if let Some(target) = self.entity_to_use(world, aim) {
             self.use_on_entity(world, target, out);
             return;
@@ -3738,27 +3808,20 @@ impl LocalPlayer {
     /// item frames).
     fn entity_to_use(&self, world: &impl CollisionWorld, aim: Aim) -> Option<(i32, [f32; 3])> {
         let view = world.dig_world()?;
-        let hit = aim.entity?;
+        let hit = aim.entity.filter(|_| !aim.too_far)?;
         let entity = view.world.entities.get(hit.id)?;
         let [x, y, z] = self.place_of(entity);
         let eye = self.eye_array();
-        let length = match aim.block {
-            Some(block) => {
-                let d = [
-                    block.hit[0] - eye[0],
-                    block.hit[1] - eye[1],
-                    block.hit[2] - eye[2],
-                ];
-                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
-            }
-            None => self
-                .player
+        let length = aim.block.as_ref().map_or(
+            self.player
                 .attributes
                 .block_interaction_range
                 .max(self.player.attributes.entity_interaction_range),
-        };
+            |block| self.block_distance(block),
+        );
         let look = view_vector(self.player.yaw, self.player.pitch);
-        let point = entity_hit_point(eye, look, length, &hit.bounds);
+        let start = std::array::from_fn(|axis| eye[axis] + look[axis] * aim.from);
+        let point = entity_hit_point(start, look, length - aim.from, &hit.bounds);
         let location = [
             (point[0] - x) as f32,
             (point[1] - y) as f32,
@@ -6334,8 +6397,8 @@ mod tests {
         let mut out = Vec::new();
         local.select_slot(4);
         let aim = Aim {
-            block: None,
             entity: Some(entity),
+            ..Aim::default()
         };
         local.attack(&world(), aim, &mut out);
         let packets = interactions(&out);
