@@ -2679,7 +2679,7 @@ impl Renderer {
                         store,
                     },
                 })],
-                depth_stencil_attachment: gui_layer.then(|| {
+                depth_stencil_attachment: gui_layer.then_some(
                     wgpu::RenderPassDepthStencilAttachment {
                         view: &self.depth_view,
                         depth_ops: Some(wgpu::Operations {
@@ -2687,8 +2687,8 @@ impl Renderer {
                             store: wgpu::StoreOp::Discard,
                         }),
                         stencil_ops: None,
-                    }
-                }),
+                    },
+                ),
                 timestamp_writes: timer.pass_writes(Section::Hud),
                 ..Default::default()
             });

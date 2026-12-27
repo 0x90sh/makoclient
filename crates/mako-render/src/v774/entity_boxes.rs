@@ -129,7 +129,8 @@ fn shades(quads: &[MobQuad; FACES], shading: Shading) -> [f32; FACES] {
         return [1.0; FACES];
     };
     let mut shades = [0.0; FACES];
-    for (faces, shades) in quads.chunks_exact(2).zip(shades.chunks_exact_mut(2)) {
+    let pairs = quads.as_chunks::<2>().0;
+    for (faces, shades) in pairs.iter().zip(shades.as_chunks_mut::<2>().0) {
         let (light, opposite) = entity_lights(faces[0].normal);
         shades[0] = light.min(1.0) * brightness;
         shades[1] = brightness
@@ -317,7 +318,7 @@ impl BoxedQuads {
     /// What to draw, in order: ranges of quads and of boxes.
     pub(super) fn runs(&self) -> impl Iterator<Item = Run> {
         let quads = |from: usize, to: usize| {
-            (to > from).then(|| Run::Quads((from / 4) as u32..(to / 4) as u32))
+            (to > from).then_some(Run::Quads((from / 4) as u32..(to / 4) as u32))
         };
         let starts = std::iter::once(0).chain(self.cuts.iter().map(|cut| cut.at));
         let last = self.cuts.last().map_or(0, |cut| cut.at);

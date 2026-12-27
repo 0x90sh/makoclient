@@ -722,8 +722,10 @@ fn stand_of(wall: bool, properties: &[(Box<str>, Box<str>)]) -> usize {
     }
 }
 
+type Property = (Box<str>, Box<str>);
+
 /// Whether a stand is at a wall, and the block property that gives it.
-fn stand_property(stand: usize) -> (bool, [(Box<str>, Box<str>); 1]) {
+fn stand_property(stand: usize) -> (bool, [Property; 1]) {
     match WALLS.get(stand) {
         Some(facing) => (true, [("facing".into(), (*facing).into())]),
         None => {

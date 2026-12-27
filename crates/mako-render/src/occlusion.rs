@@ -283,13 +283,13 @@ impl Sweep {
             out
         };
         let mut carry = 0u64;
-        for w in 0..words {
+        for (w, east_in) in self.east_in.iter_mut().enumerate().take(words) {
             let enter = across(EAST, w) & bits_from(x, w);
             let pass = open(WEST, EAST, w) & bits_from(x + 1, w);
             let either = enter | pass;
             let (sum, over) = either.overflowing_add(enter);
             let (sum, more) = sum.overflowing_add(carry);
-            self.east_in[w] = sum ^ either ^ enter;
+            *east_in = sum ^ either ^ enter;
             carry = u64::from(over | more);
         }
         let mut carry = 0u64;
