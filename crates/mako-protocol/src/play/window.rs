@@ -185,7 +185,9 @@ mod tests {
     use super::*;
 
     fn round_trip<P: Packet + PartialEq + std::fmt::Debug>(p: P) {
-        assert_eq!(P::decode(&p.encode().unwrap()).unwrap(), p);
+        let bytes = p.encode().unwrap();
+        assert_eq!(P::decode(&bytes).unwrap(), p);
+        crate::mutation::packet::<P>(&bytes);
     }
 
     #[test]

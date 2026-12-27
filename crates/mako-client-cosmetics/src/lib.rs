@@ -7,7 +7,7 @@
 pub use mako_client_base::{font, owner_badge, widgets};
 
 pub mod cape_cloth;
-pub mod coin_pill;
+pub mod coin_toast;
 pub mod coins;
 pub mod cosmetics;
 pub mod cosmetics_sync;

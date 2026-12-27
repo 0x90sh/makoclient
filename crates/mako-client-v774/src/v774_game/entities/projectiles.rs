@@ -3,7 +3,9 @@
 //! client between server updates ([`mako_physics_v774::Projectile`]) and is
 //! drawn from its texture in the player's jar.
 
-use glam::{Mat4, Vec3};
+use std::borrow::Cow;
+
+use glam::Vec3;
 use mako_physics_v774::{
     Aabb, CollisionWorld, Projectile, ProjectileKind, ProjectilePose, ServerState,
 };
@@ -16,6 +18,7 @@ use mako_world_v774::{Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
 
 use super::dropped::stack_of;
+use super::item_look;
 
 /// Abstract Arrow metadata (Minecraft Wiki, "Java Edition protocol/Entity
 /// metadata"): index 8 flags (0x02 no-clip), index 10 in ground.
@@ -39,22 +42,21 @@ const MAX_CATCH_UP_TICKS: u32 = 10;
 /// Eye height of a standing player (Minecraft Wiki, "Player"), to steer a
 /// returning loyalty trident at its thrower.
 const PLAYER_EYE: f64 = 1.62;
-/// Thrown items are drawn as a half-block sprite around the middle of their
-/// 0.25-block box.
-const THROWN_SIZE: f32 = 0.5;
-const THROWN_LIFT: f32 = 0.125;
 
 /// The textures of the arrow-like projectiles, in texture-cell order.
-pub const PROJECTILE_TEXTURES: [&str; 4] = [
+pub const PROJECTILE_TEXTURES: [&str; 5] = [
     "assets/minecraft/textures/entity/projectiles/arrow.png",
     "assets/minecraft/textures/entity/projectiles/spectral_arrow.png",
     "assets/minecraft/textures/entity/projectiles/tipped_arrow.png",
     "assets/minecraft/textures/entity/trident.png",
+    STING_TEXTURE,
 ];
+pub const STING_TEXTURE: &str = "assets/minecraft/textures/entity/bee/bee_stinger.png";
 const ARROW_CELL: u16 = 0;
 const SPECTRAL_CELL: u16 = 1;
 const TIPPED_CELL: u16 = 2;
 const TRIDENT_CELL: u16 = 3;
+pub const STING_CELL: u16 = 4;
 /// The cell of the glint texture, right after the projectile textures (`entities::glint_slot`).
 pub const GLINT_CELL: u16 = PROJECTILE_TEXTURES.len() as u16;
 /// Arrow metadata index 11: the potion colour, -1 for a plain arrow.
@@ -80,10 +82,10 @@ pub fn default_item(entity_name: &str) -> Option<&'static str> {
     )
 }
 
-/// The item a thrown-item projectile shows.
-pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<&'a str> {
+/// The item a thrown-item projectile shows, a potion in the colour of its effects.
+pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<Cow<'a, str>> {
     stack_of(entity)
-        .and_then(|stack| world.item_name(stack.item_id))
+        .and_then(|stack| item_look(world, stack))
         .or_else(|| {
             let item = default_item(name)?;
             // Hand back the registry's own string, so the caller may keep it.
@@ -91,6 +93,7 @@ pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<
                 .registries
                 .item_id(item)
                 .and_then(|id| world.item_name(id as i32))
+                .map(Cow::Borrowed)
         })
 }
 
@@ -188,6 +191,7 @@ fn arrow_cell(name: &str, entity: &Entity) -> u16 {
 struct Flight {
     uuid: u128,
     projectile: Projectile,
+    ticks: u32,
     /// Ticks the arrow has sat in the ground (0 on the first), which a stuck arrow's trail runs on.
     stuck_ticks: u32,
 }
@@ -247,6 +251,7 @@ impl Projectiles {
                 Flight {
                     uuid: entity.uuid,
                     projectile,
+                    ticks: 0,
                     stuck_ticks: 0,
                 },
             );
@@ -276,6 +281,7 @@ impl Projectiles {
                 let Some(entity) = world.entities.get(*id) else {
                     continue;
                 };
+                flight.ticks = flight.ticks.saturating_add(1);
                 flight.projectile.sync(server_state(entity));
                 let owner = entity.data;
                 let owner_eye = if owner == local.0 {
@@ -320,7 +326,7 @@ impl Projectiles {
     }
 
     fn partial(&self) -> f32 {
-        (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
+        super::partial_tick(self.accumulator)
     }
 
     /// The pose of a tracked projectile this frame.
@@ -330,6 +336,12 @@ impl Projectiles {
             flight.projectile.kind(),
             flight.projectile.sample(self.partial()),
         ))
+    }
+
+    /// Ticks a tracked projectile has lived.
+    pub fn age(&self, id: i32) -> f32 {
+        let ticks = self.flights.get(&id).map_or(0, |flight| flight.ticks);
+        ticks as f32 + self.partial()
     }
 
     /// Draws an arrow or trident at `position` (relative to the render
@@ -385,45 +397,54 @@ impl Projectiles {
     }
 }
 
-/// The model matrix of a thrown item's sprite: the unit cube of the item
-/// model scaled to [`THROWN_SIZE`], centred a little above `position` and
-/// turned to face `eye` (both relative to the render origin).
-pub fn thrown_matrix(position: Vec3, eye: Vec3) -> Mat4 {
-    let centre = position + Vec3::Y * THROWN_LIFT;
-    let toward = (eye - centre).normalize_or(Vec3::Z);
-    let seed = if toward.y.abs() > 0.99 {
-        Vec3::Z
-    } else {
-        Vec3::Y
-    };
-    let right = seed.cross(toward).normalize();
-    let up = toward.cross(right);
-    Mat4::from_cols(
-        right.extend(0.0),
-        up.extend(0.0),
-        toward.extend(0.0),
-        centre.extend(1.0),
-    ) * Mat4::from_scale(Vec3::splat(THROWN_SIZE))
-        * Mat4::from_translation(Vec3::splat(-0.5))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// `1.21.11-shots-thrown/01_thrown`, oracle run 52169992188.
     #[test]
-    fn thrown_sprites_face_the_eye_and_keep_their_size() {
-        let at = Vec3::new(0.0, 0.0, 0.0);
-        let eye = Vec3::new(0.0, 0.125, 5.0);
-        let m = thrown_matrix(at, eye);
-        let centre = m.transform_point3(Vec3::splat(0.5));
-        assert!((centre - Vec3::new(0.0, THROWN_LIFT, 0.0)).length() < 1e-5);
-        let facing = m.transform_vector3(Vec3::Z).normalize();
-        assert!((facing - Vec3::Z).length() < 1e-5, "{facing}");
-        let up = m.transform_vector3(Vec3::Y);
-        assert!(up.y > 0.49 && up.y < 0.51, "upright and half a block: {up}");
-        let above = thrown_matrix(at, Vec3::new(0.0, 10.0, 0.0));
-        assert!(above.is_finite());
+    fn a_thrown_potion_has_the_colour_of_its_effects() {
+        use mako_protocol::v774::entities::LpVec3;
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        use mako_protocol::v774::slot::{DataComponent, PotionContents, Slot};
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let kinds = ["minecraft:splash_potion", "minecraft:lingering_potion"];
+        let names: Vec<String> = kinds.map(String::from).into();
+        world.registries.set_names("minecraft:item", &names);
+        for (item, kind) in kinds.into_iter().enumerate() {
+            let id = item as i32 + 1;
+            world.entities.spawn(&SpawnEntity {
+                entity_id: id,
+                uuid: id as u128,
+                kind: 0,
+                position: [0.0; 3],
+                velocity: LpVec3([0.0; 3]),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+            let shown = |world: &World| {
+                let entity = world.entities.get(id).unwrap();
+                thrown_item(world, entity, kind).map(Cow::into_owned)
+            };
+            assert_eq!(shown(&world).as_deref(), Some(kind));
+            let stack = Slot {
+                count: 1,
+                item_id: item as i32,
+                added: vec![DataComponent::PotionContents(Box::new(PotionContents {
+                    potion_id: None,
+                    custom_color: Some(0xf8_2423),
+                    custom_effects: Vec::new(),
+                    custom_name: None,
+                }))],
+                ..Slot::default()
+            };
+            let entity = world.entities.get_mut(id).unwrap();
+            let stack = EntityDataValue::ItemStack(Box::new(stack));
+            entity.metadata.insert(8, stack);
+            assert_eq!(shown(&world), Some(format!("{kind}|tint:f82423")));
+        }
     }
 
     #[test]

@@ -21,6 +21,7 @@ mako-client-survival.workspace = true
 mako-client-base.workspace = true
 mako-client-cosmetics.workspace = true
 mako-client-v774.workspace = true
+mako-rawinput.workspace = true
 mako-auth.workspace = true
 mako-import.workspace = true
 mako-integrated-server.workspace = true
@@ -67,3 +68,6 @@ tempfile = "3"
 wat = "1"
 zip.workspace = true
 wgpu = { workspace = true, features = ["noop"] }
+
+[build-dependencies]
+tauri-winres = "0.3"

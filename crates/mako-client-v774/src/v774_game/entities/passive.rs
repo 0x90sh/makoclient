@@ -20,6 +20,7 @@ use mako_world_v774::World;
 use mako_world_v774::flight::dragon_sits;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water, holders};
 use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
 
@@ -344,37 +345,6 @@ fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
     }
 }
 
-/// Where a rider sits on a mount, as the real client puts it (oracle run 50499818792, scenarios
-/// `1.21.11-shots-passive2/p2_rider*`, positions of rider and mount from the recorded entities):
-/// the seat height above the mount's feet for a rider with no vehicle offset (a villager) and
-/// how far it sits forward of the mount's centre (negative: behind).
-pub fn seat(vehicle: &str) -> Option<(f64, f64)> {
-    let short = vehicle.strip_prefix("minecraft:").unwrap_or(vehicle);
-    Some(match short {
-        "horse" => (1.44375, 0.0),
-        "donkey" => (1.1125, 0.0),
-        "mule" => (1.2125, 0.0),
-        "skeleton_horse" | "zombie_horse" => (1.31875, 0.0),
-        "camel" | "camel_husk" => (2.0, 0.5),
-        "llama" | "trader_llama" => (1.37, -0.3),
-        "pig" => (0.86875, 0.0),
-        "strider" => (1.7, 0.0),
-        _ => return None,
-    })
-}
-
-/// How far below the seat the feet of a rider hang: 0.7 for the undead humanoids and piglins
-/// (measured with zombie, skeleton and zombified piglin), nothing for a villager.
-pub fn rider_drop(rider: &str) -> f64 {
-    let short = rider.strip_prefix("minecraft:").unwrap_or(rider);
-    match short {
-        "zombie" | "husk" | "drowned" | "skeleton" | "stray" | "bogged" | "wither_skeleton"
-        | "zombified_piglin" | "piglin" | "piglin_brute" | "zombie_villager" | "parched" => 0.7,
-        "player" | "mannequin" => 0.6,
-        _ => 0.0,
-    }
-}
-
 /// The passive or vehicle model of the entity type `name`.
 pub fn model_of(name: &str) -> Option<&'static PModel> {
     mako_render::v774::passive_model(name)
@@ -459,6 +429,9 @@ impl Passive {
     }
 }
 
+/// The equipment slot of body armour, carpets and harnesses.
+const BODY_SLOT: u8 = 6;
+
 /// The `body_item` of a body item worn by the mob `short`: horse armour 1 (leather) to 6 (copper),
 /// nautilus armour 1 (iron) to 5 (copper), or a llama's carpet or happy ghast's harness 8 plus the
 /// dye index.
@@ -500,6 +473,9 @@ fn body_item_of(short: &str, item: &str) -> u8 {
         "nautilus" | "zombie_nautilus" => &NAUTILUS_ARMOUR,
         _ => &ARMOUR,
     };
+    if short == "wolf" {
+        return u8::from(item == "wolf_armor");
+    }
     if let Some(i) = armour.iter().position(|a| *a == item) {
         return i as u8 + 1;
     }
@@ -511,6 +487,22 @@ fn body_item_of(short: &str, item: &str) -> u8 {
     item.strip_suffix(dyed)
         .and_then(|dye| DYES.iter().position(|d| *d == dye))
         .map_or(0, |i| i as u8 + 8)
+}
+
+/// The share of its health a living entity has lost, 0 while the server says nothing of it.
+fn wounds(world: &World, entity: &Entity) -> f32 {
+    use mako_protocol::v774::metadata::EntityDataValue;
+    let most = world
+        .registries
+        .id("minecraft:attribute", "minecraft:max_health")
+        .and_then(|id| entity.attributes.get(&(id as i32)))
+        .map(|attribute| attribute.value() as f32);
+    match (entity.metadata.get(&9), most) {
+        (Some(EntityDataValue::Float(health)), Some(most)) if most > 0.0 && health.is_finite() => {
+            (1.0 - health / most).clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    }
 }
 
 /// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
@@ -556,7 +548,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     };
     look.saddled = worn(7).is_some();
     look.ridden = !entity.passengers.is_empty();
-    if let Some((item, stack)) = worn(6) {
+    let mut dyed = false;
+    if let Some((item, stack)) = worn(BODY_SLOT) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
         look.body_item = body_item_of(short, item);
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
@@ -566,6 +559,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             _ => None,
         }) {
             look.body_rgb = rgb;
+            dyed = true;
         }
     }
     look.chested = matches!(short, "llama" | "trader_llama" | "donkey" | "mule") && flag(18);
@@ -639,6 +633,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.tame = byte(17) & 4 != 0;
             look.sitting = byte(17) & 1 != 0;
             look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
+            look.flag = dyed;
+            look.wounds = wounds(world, entity);
             if look.tame {
                 look.collar = int(20).unwrap_or(14).clamp(0, 15) as i8;
             }
@@ -783,6 +779,7 @@ impl EntitiesV774Client {
         motion: &mako_world_v774::EntityPose,
         position: Vec3,
         brightness: f32,
+        body: Body,
         mesh: &mut EntityMeshV774,
     ) {
         if !region_fits() {
@@ -910,9 +907,20 @@ impl EntitiesV774Client {
         };
         let dying = is_dragon(model) && self.motions.dying(entity.id).is_some();
         let layers = model.layers_of(&look);
-        for layer in layers.as_slice() {
+        // Only recorded on a wolf (`1.21.11-shots-wolf-armour`).
+        let glints = name == "minecraft:wolf"
+            && entity.equipment.get(&BODY_SLOT).is_some_and(|stack| {
+                !stack.is_empty() && crate::v774_hud::glints(stack, &world.registries)
+            });
+        for (index, layer) in layers.as_slice().iter().enumerate() {
             // A dying dragon's eyes no longer glow (`1.21.11-shots-dragon2/die_front`).
             if dying && layer.emissive {
+                continue;
+            }
+            let see_through = body == Body::SeeThrough && index == 0;
+            // Not drawn, but part of the outline: a mooshroom's mushrooms, a snow golem's pumpkin.
+            let bare = body != Body::Shown && !layer.is_worn();
+            if bare && !see_through && !mesh.has_outline() {
                 continue;
             }
             let textures = &self.passive.textures;
@@ -934,6 +942,9 @@ impl EntitiesV774Client {
             // A thin part (a fin, a wing, a bristle) is lit as the side that is seen
             // (`1.21.11-model-moves/a_fish_*`, oracle run 52124889723).
             PModel::face_eye(&mut self.passive.quads, eye);
+            if glints && layer.is_worn() {
+                mesh.push_armour_glint(&self.passive.quads, super::glint_slot());
+            }
             let shift = [
                 placement.shift[0] as f32 / placement.size[0] as f32,
                 placement.shift[1] as f32 / placement.size[1] as f32,
@@ -946,12 +957,21 @@ impl EntitiesV774Client {
                     }
                 }
             }
-            if layer.emissive {
+            if see_through {
+                let light = if layer.emissive { 1.0 } else { brightness };
+                mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
+            }
+            if bare {
+                mesh.push_outline_only(&self.passive.quads, false, placement.slot, placement.size);
+            } else if layer.emissive {
                 if is_dragon(model) {
                     keep_dragon_eyes(&mut self.passive.quads);
                 }
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
                 mesh.push_tinted(
                     &self.passive.quads,
                     false,
@@ -961,6 +981,9 @@ impl EntitiesV774Client {
                     hurt && !layer.is_worn(),
                     layer.tint,
                 );
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
             }
         }
         let _ = BASE;
@@ -968,7 +991,9 @@ impl EntitiesV774Client {
             let part = |part: &str| model.part_index(part).map(|i| mats[i]);
             let hold = holders::passive_hold(name, part, &pose, look.sleeping, look.holds);
             if let Some(hold) = hold {
+                mesh.toggle_worn();
                 self.draw_passive_hold(world, entity, name, hold, brightness, mesh);
+                mesh.toggle_worn();
             }
         }
         if let Some(vehicle) = &vehicle
@@ -988,11 +1013,13 @@ impl EntitiesV774Client {
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
-        if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
-            let radius = if baby {
-                model.shadow * 0.5
-            } else {
-                model.shadow
+        if !entity.is_invisible() && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
+            let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            let radius = match super::shadow_size::recorded(short, baby) {
+                Some(radius) => radius,
+                None if short == "pufferfish" => super::shadow_size::pufferfish(look.puff),
+                None if baby => model.shadow * 0.5,
+                None => model.shadow,
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),

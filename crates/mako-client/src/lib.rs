@@ -6,12 +6,12 @@ use mako_client_base::{
     held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
     mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
     screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui, sign_editor,
-    skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
-    unicode_font, v774_settings, visual, vitals, wheel, widgets,
+    skins, smooth_scroll, startup, statistics, stats_data, text, text_field, titles, tooltip,
+    ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 #[allow(unused_imports)]
 use mako_client_cosmetics::{
-    cape_cloth, coin_pill, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
+    cape_cloth, coin_toast, coins, cosmetics, cosmetics_sync, model_cosmetics, store,
 };
 use mako_client_survival::{block_ticks, mobs, survival};
 #[allow(unused_imports)]
@@ -90,7 +90,6 @@ mod sim;
 mod snapshot;
 mod software_renderer;
 mod sound;
-mod startup;
 mod tab_complete;
 mod teardown;
 mod telemetry;
@@ -118,7 +117,7 @@ use app::{App, Capture, Options};
 use mako_auth::GameSession;
 use mako_protocol::ProtocolVersion;
 use net::Target;
-use winit::event_loop::{ControlFlow, EventLoop};
+use winit::event_loop::ControlFlow;
 
 const OFFLINE_ALLOWED: bool = cfg!(any(debug_assertions, feature = "dev"));
 
@@ -138,9 +137,18 @@ fn test_panic(stage: &str) {
 pub fn run() -> Result<()> {
     let result = run_client();
     if let Err(error) = &result {
-        telemetry::startup_failed(&format!("{error:#}"));
+        match startup_report(error) {
+            Some(text) => telemetry::startup_failed(&text),
+            None => telemetry::deliberate_exit(),
+        }
     }
     result
+}
+
+/// What a crash report may say about an error that ended the game. A lost or refused connection is no crash, and
+/// its text names the server, so nothing is sent for it.
+fn startup_report(error: &anyhow::Error) -> Option<String> {
+    (!connect_error::is_connection_end(error)).then(|| format!("{error:#}"))
 }
 
 fn run_client() -> Result<()> {
@@ -417,11 +425,35 @@ fn run_client() -> Result<()> {
     };
 
     startup::mark("arguments read");
-    let event_loop = EventLoop::new()?;
+    let (event_loop, motion) = mako_rawinput::event_loop()?;
+    let mut app = App::new(options);
+    app.motion = motion;
+    startup::mark("app created");
     event_loop.set_control_flow(ControlFlow::Poll);
     startup::mark("event loop created");
-    let mut app = App::new(options);
-    startup::mark("app created");
+    app.open_graphics_early();
     event_loop.run_app(&mut app)?;
     app.finish()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod startup_report_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_or_ended_connection_is_not_reported() {
+        let target = Target::parse("127.0.0.1:1", "Steve").unwrap();
+        let options = mako_protocol::v774::ConnectOptions::default();
+        let refused = v774_join::connect(&target, &options).err().unwrap();
+        assert!(format!("{refused:#}").starts_with("cannot configure 127.0.0.1:1: "));
+        assert_eq!(startup_report(&refused), None);
+        let refused = net::NetSession::connect(&target).err().unwrap();
+        assert!(format!("{refused:#}").starts_with("cannot join 127.0.0.1:1: "));
+        assert_eq!(startup_report(&refused), None);
+        assert_eq!(
+            startup_report(&anyhow::anyhow!("no graphics card")).as_deref(),
+            Some("no graphics card")
+        );
+    }
 }

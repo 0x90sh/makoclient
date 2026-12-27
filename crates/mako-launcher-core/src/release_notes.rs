@@ -2,6 +2,7 @@
 //! fetched once per version and kept next to the preferences; an offline start shows the kept copy.
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ pub const RELEASES_PAGE: &str = "https://github.com/makoclient/makoclient/releas
 const USER_AGENT: &str = concat!("MakoLauncher/", env!("MAKO_RELEASE_VERSION"));
 const CACHE: &str = "release-notes.json";
 /// Release notes are a few KB; anything far larger is not a release body.
-const MAX_BODY: usize = 256 * 1024;
+const MAX_BODY: u64 = 256 * 1024;
 const MAX_NOTES: usize = 40;
 
 /// One line of the notes: a section heading ("Fixes") or an entry under it.
@@ -489,6 +490,19 @@ pub fn cached(dir: &Path, version: &str) -> Option<Notes> {
     })
 }
 
+/// Reads an answer up to the size limit and never more of a longer one.
+fn read_body(answer: impl Read) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    answer
+        .take(MAX_BODY + 1)
+        .read_to_end(&mut bytes)
+        .context("Could not read the release notes.")?;
+    if bytes.len() as u64 > MAX_BODY {
+        bail!("The release notes are too large.");
+    }
+    Ok(bytes)
+}
+
 /// Fetches the notes of `version` from GitHub and keeps them in `dir`.
 pub fn fetch(dir: &Path, version: &str) -> Result<Notes> {
     if version.is_empty()
@@ -511,12 +525,7 @@ pub fn fetch(dir: &Path, version: &str) -> Result<Notes> {
     if !response.status().is_success() {
         bail!("GitHub has no release {version}.");
     }
-    let bytes = response
-        .bytes()
-        .context("Could not read the release notes.")?;
-    if bytes.len() > MAX_BODY {
-        bail!("The release notes are too large.");
-    }
+    let bytes = read_body(response)?;
     let release: Release =
         serde_json::from_slice(&bytes).context("The release notes could not be read.")?;
     let notes = parse(release.body.as_deref().unwrap_or_default());
@@ -544,6 +553,22 @@ mod tests {
             text: text.into(),
             heading: false,
         }
+    }
+
+    #[test]
+    fn an_endless_answer_is_read_only_up_to_the_limit() {
+        struct Endless(u64);
+        impl Read for Endless {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                assert!(self.0 <= MAX_BODY, "read past the limit");
+                buf.fill(b' ');
+                self.0 += buf.len() as u64;
+                Ok(buf.len())
+            }
+        }
+        assert!(read_body(Endless(0)).is_err());
+        let full = vec![b' '; MAX_BODY as usize];
+        assert!(read_body(full.as_slice()).is_ok_and(|body| body == full));
     }
 
     fn heading(text: &str) -> Note {
