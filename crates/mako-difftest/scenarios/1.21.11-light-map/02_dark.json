@@ -1,7 +1,7 @@
 {
  "name": "lm_dark",
  "loose": true,
- "harness_gamma": 0.5,
+ "harness_gamma": 0.0,
  "cleanup": [
   "time set 6000",
   "weather clear 1000000",

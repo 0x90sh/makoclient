@@ -1327,6 +1327,27 @@ impl Lighting {
         (b / (4.0 - 3.0 * b)) * (1.0 - self.ambient) + self.ambient
     }
 
+    /// The light of a cell as the 1.21.11 entity pass takes it: the brightness against full
+    /// daylight, so that noon keeps a texture's own colours, and the colour of the light over it.
+    pub fn against_day(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
+        let day = Self {
+            sun: 1.0,
+            flicker: 0.0,
+            night_vision: 0.0,
+            sky_light: self.sky_light.map(|_| [1.0; 3]),
+            ambient: 0.0,
+            end: false,
+            ..*self
+        };
+        let full = day.light(15, 0)[1].max(f32::EPSILON);
+        let rgb = self.light(sky, block).map(|c| (c / full).clamp(0.0, 1.0));
+        let peak = rgb[0].max(rgb[1]).max(rgb[2]);
+        if peak <= f32::EPSILON {
+            return (0.0, [1.0; 3]);
+        }
+        (peak, rgb.map(|c| c / peak))
+    }
+
     pub fn at(&self, world: &mako_world::World, point: glam::Vec3) -> [f32; 3] {
         let (sky, block) = world.entity_light(
             point.x.floor() as i32,
@@ -1453,7 +1474,9 @@ mod lighting_tests {
             night_vision,
             ..Lighting::FULL
         };
-        let check = |map: Lighting, cells: &[(u8, u8, [f32; 3])]| {
+        // The torch flicker of each frame, fitted together with the rest.
+        let check = |map: Lighting, flicker: f32, cells: &[(u8, u8, [f32; 3])]| {
+            let map = Lighting { flicker, ..map };
             for (sky, block, real) in cells {
                 let ours = map.light(*sky, *block).map(|c| c * 255.0);
                 for (o, r) in ours.iter().zip(real) {
@@ -1463,20 +1486,23 @@ mod lighting_tests {
         };
         check(
             map(night, 0.5, 0.0, false, 0.0),
+            0.23,
             &[
                 (0, 0, [26.0, 26.0, 26.5]),
                 (15, 0, [70.5, 70.5, 124.5]),
                 (0, 6, [119.0, 92.5, 64.0]),
-                (0, 12, [224.0, 205.5, 171.0]),
+                (0, 12, [223.0, 204.5, 170.0]),
                 (0, 15, [252.4, 252.4, 252.4]),
             ],
         );
         check(
             map(night, 0.0, 0.0, false, 0.0),
+            -0.3,
             &[(15, 0, [42.5, 42.5, 71.5]), (0, 12, [188.0, 172.5, 141.0])],
         );
         check(
             map([0.0; 3], 0.5, 0.25, true, 0.0),
+            -0.18,
             &[
                 (0, 0, [125.0, 137.0, 126.0]),
                 (0, 8, [187.5, 177.0, 143.5]),
@@ -1485,12 +1511,33 @@ mod lighting_tests {
         );
         check(
             map([0.0; 3], 0.5, 0.25, true, 1.0),
+            -0.06,
             &[(0, 0, [228.0, 252.4, 230.0])],
         );
         check(
             map(night, 0.5, 0.0, false, 1.0),
+            0.2,
             &[(15, 0, [139.0, 139.0, 252.4])],
         );
+    }
+
+    #[test]
+    fn a_block_entity_is_dim_at_night_and_warm_by_a_torch() {
+        let night = Lighting {
+            sky_light: Some([0.115, 0.115, 0.24]),
+            gamma: 0.5,
+            ..Lighting::FULL
+        };
+        let (moon, blue) = night.against_day(15, 0);
+        assert!((0.45..0.55).contains(&moon), "{moon}");
+        assert!(blue[0] < 0.6 && blue[2] == 1.0);
+        let (torch, warm) = night.against_day(0, 8);
+        assert!(torch < 0.65 && warm[0] == 1.0 && warm[2] < 0.6);
+        let day = Lighting {
+            sky_light: Some([1.0; 3]),
+            ..night
+        };
+        assert_eq!(day.against_day(15, 0), (1.0, [1.0; 3]));
     }
 
     #[test]
