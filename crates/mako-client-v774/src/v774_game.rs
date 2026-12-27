@@ -5684,6 +5684,7 @@ impl Game {
             let world_mesh = gfx.renderer.entities_v774_mut();
             world_mesh.set_glint(glint, glint_strength);
             world_mesh.set_glint_sprites(&self.assets.glint_sprites);
+            world_mesh.set_nether(in_nether);
             let hand_mesh = gfx.renderer.hand_v774_mut();
             hand_mesh.set_glint(glint, glint_strength);
             hand_mesh.set_glint_sprites(&self.assets.glint_sprites);
