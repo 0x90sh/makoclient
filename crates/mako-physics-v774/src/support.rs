@@ -79,6 +79,12 @@ const HANGING_SIGN: Holds = &[
     (At::WallsInLine, By::HangingSign),
 ];
 
+const BELL: Holds = &[
+    (At::Below, By::Face(Support::Full)),
+    (At::Above, By::Face(Support::Center)),
+    (At::Walls, By::Face(Support::Full)),
+];
+
 /// What holds the block; `None` for one that stays anywhere.
 fn holds_of(block: &str) -> Option<Holds> {
     Some(match block {
@@ -124,7 +130,6 @@ fn holds_of(block: &str) -> Option<Holds> {
             (At::Below, By::Face(Support::Center)),
             (At::Below, By::Blocks(&["farmland", "cactus"])),
         ],
-        "spore_blossom" => &[(At::Above, By::Face(Support::Center))],
         "hanging_roots" => &[(At::Above, By::Face(Support::Full))],
         "weeping_vines" => &[
             (At::Above, By::Face(Support::Full)),
@@ -165,7 +170,14 @@ fn holds_of(block: &str) -> Option<Holds> {
         ],
         "repeater" | "comparator" | "rail" | "powered_rail" | "detector_rail"
         | "activator_rail" => RIGID_BELOW,
-        "torch" | "soul_torch" | "copper_torch" | "redstone_torch" => TORCH,
+        "torch"
+        | "soul_torch"
+        | "copper_torch"
+        | "redstone_torch"
+        | "wall_torch"
+        | "soul_wall_torch"
+        | "copper_wall_torch"
+        | "redstone_wall_torch" => TORCH,
         "ladder" | "tripwire_hook" => FULL_WALL,
         "lever" => FULL_AROUND,
         "cocoa" => &[(At::Walls, By::Tag("jungle_logs"))],
@@ -199,7 +211,7 @@ fn holds_of(block: &str) -> Option<Holds> {
         _ if block.ends_with("_hanging_sign") => HANGING_SIGN,
         _ if block.ends_with("_sign") || block.ends_with("_banner") => STANDING_SIGN,
         _ if block.ends_with("_coral") => FULL_BELOW,
-        _ if block.ends_with("_coral_fan") => &[
+        _ if block.ends_with("_coral_fan") || block.ends_with("_coral_wall_fan") => &[
             (At::Below, By::Face(Support::Full)),
             (At::Walls, By::Face(Support::Full)),
         ],
@@ -337,10 +349,7 @@ where
     }
 
     fn covered(&self, state: BlockState, face: Direction) -> bool {
-        let name = self.name(state);
-        self.face(state, face, Support::Full)
-            || name == "chorus_flower"
-            || name.ends_with("_leaves")
+        is_covered(self.registry, state, face)
     }
 
     fn scaffolding(&self, state: BlockState, limit: u8) -> bool {
@@ -431,7 +440,38 @@ where
     /// Whether the cell holds water to the brim, a source or a falling column.
     fn is_full_of_water(&mut self) -> bool {
         self.near([0; 3])
-            .is_some_and(|state| full_water(self.registry, state))
+            .is_some_and(|state| is_full_of_water(self.registry, state))
+    }
+
+    /// Whether the neighbour on that side holds `placed`, for a block that looks for a side to hang
+    /// on. A head hangs on anything a placed block would not replace.
+    pub fn held_from(&mut self, placed: BlockState, side: Direction) -> bool {
+        let Some(name) = self.registry.short_name(placed) else {
+            return true;
+        };
+        if name.ends_with("_wall_head") || name.ends_with("_wall_skull") {
+            return self
+                .beside(side)
+                .is_some_and(|state| !self.registry.is_replaceable(state));
+        }
+        let holds = if name == "bell" {
+            BELL
+        } else if let Some(holds) = holds_of(name) {
+            holds
+        } else {
+            return true;
+        };
+        holds.iter().any(|&(at, by)| {
+            let on_side = match at {
+                At::Below => side == Direction::Down,
+                At::Above => side == Direction::Up,
+                At::Walls | At::WallsInLine => !matches!(side, Direction::Down | Direction::Up),
+            };
+            on_side
+                && self
+                    .beside(side)
+                    .is_some_and(|state| self.by(state, side.opposite(), by))
+        })
     }
 
     /// Whether the client predicts that `placed` stays in the cell. A block that takes its
@@ -456,6 +496,9 @@ where
                     || (*self.light.start() < MUSHROOM_LIGHT
                         && self
                             .below_is(|spot, below| ground(spot.registry, below, Ground::Opaque)))
+            }
+            "spore_blossom" => {
+                !self.is_full_of_water() && self.held(&[(At::Above, By::Face(Support::Center))])
             }
             "bamboo" | "bamboo_sapling" => {
                 !self.is_full_of_water()
@@ -572,6 +615,15 @@ where
     }
 }
 
+/// Whether the face is covered: a full face, or one of leaves or a chorus flower, which hold
+/// less than they cover.
+pub fn is_covered(registry: &BlockRegistry, state: BlockState, face: Direction) -> bool {
+    let name = registry.short_name(state).unwrap_or("");
+    holds(registry, state, face, Support::Full)
+        || name == "chorus_flower"
+        || name.ends_with("_leaves")
+}
+
 pub(crate) fn holds(
     registry: &BlockRegistry,
     state: BlockState,
@@ -580,6 +632,16 @@ pub(crate) fn holds(
 ) -> bool {
     supports(registry, state, face, support)
         .unwrap_or_else(|| classify_block(registry, state).is_solid_support())
+}
+
+/// Whether the block counts as solid, as signs and cakes ask.
+pub fn is_solid(registry: &BlockRegistry, state: BlockState) -> bool {
+    ground(registry, state, Ground::Solid)
+}
+
+/// Whether the face carries any block.
+pub fn is_sturdy(registry: &BlockRegistry, state: BlockState, face: Direction) -> bool {
+    holds(registry, state, face, Support::Full)
 }
 
 fn ground(registry: &BlockRegistry, state: BlockState, kind: Ground) -> bool {
@@ -594,7 +656,8 @@ pub(crate) fn has_still_water(registry: &BlockRegistry, state: BlockState) -> bo
     }
 }
 
-fn full_water(registry: &BlockRegistry, state: BlockState) -> bool {
+/// Whether the cell holds water to the brim: a block placed there is waterlogged.
+pub fn is_full_of_water(registry: &BlockRegistry, state: BlockState) -> bool {
     match registry.short_name(state) {
         Some("water") => registry
             .property(state, "level")
@@ -604,7 +667,8 @@ fn full_water(registry: &BlockRegistry, state: BlockState) -> bool {
     }
 }
 
-fn is_wet(registry: &BlockRegistry, state: BlockState) -> bool {
+/// Whether the block is water or holds some.
+pub fn is_wet(registry: &BlockRegistry, state: BlockState) -> bool {
     matches!(
         registry.short_name(state),
         Some("water" | "bubble_column" | "seagrass" | "tall_seagrass" | "kelp" | "kelp_plant")
