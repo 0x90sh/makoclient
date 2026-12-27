@@ -177,6 +177,8 @@ pub fn harness_cloud_layer() -> mako_render::clouds::CloudLayer {
     }
 }
 const TELEPORT_ID: i32 = 9000;
+/// The real server removes a lightning bolt after about this many ticks.
+const BOLT_TICKS: u32 = 14;
 /// Sync Position flags that add to the place and the motion (x, y, z and their deltas).
 const KEEP_PLACE_AND_MOTION: u32 = 0x01 | 0x02 | 0x04 | 0x20 | 0x40 | 0x80;
 /// The hosted world's lowest block and its section count.
@@ -627,6 +629,8 @@ pub struct Shots {
     spawned: Vec<i32>,
     /// The server's weather: what `weather` asked for and where the levels are on their way.
     weather: WeatherRamp,
+    /// The lightning bolts in the scene and the tick each goes.
+    bolts: Vec<(u32, i32)>,
     /// The time of day `time set` chose: sent again every frame, because our integrated server
     /// keeps its own clock and sends it once a second.
     time_pin: Option<i64>,
@@ -1693,6 +1697,7 @@ impl Shots {
             summoned_at: HashMap::new(),
             with_uuid: Vec::new(),
             game_mode: 0,
+            bolts: Vec::new(),
             weather: WeatherRamp::default(),
             time_pin: None,
             listed_entities: listed_entities(&json),
@@ -1987,12 +1992,34 @@ impl Shots {
             }
             for command in commands {
                 match self.command(&command, entity_id, (items, ctx.blocks)) {
-                    Ok(mut events) => frame.events.append(&mut events),
+                    Ok(mut events) => {
+                        if command.starts_with("summon minecraft:lightning_bolt") {
+                            self.bolts.extend(events.iter().filter_map(|event| match event {
+                                PlayEvent::SpawnEntity(spawn) => {
+                                    Some((tick + BOLT_TICKS, spawn.entity_id))
+                                }
+                                _ => None,
+                            }));
+                        }
+                        frame.events.append(&mut events);
+                    }
                     Err(error) => log::warn!("shot scenario command {command:?}: {error:#}"),
                 }
             }
         }
         frame.events.extend(self.weather.advance(tick));
+        let gone: Vec<i32> = self
+            .bolts
+            .extract_if(.., |(at, _)| *at <= tick)
+            .map(|(_, id)| id)
+            .collect();
+        if !gone.is_empty() {
+            frame
+                .events
+                .push(PlayEvent::RemoveEntities(entity_cb::RemoveEntities {
+                    entity_ids: gone,
+                }));
+        }
         frame.events.extend(self.pinned_time());
         // The oracle's numbers for a step go in after the commands, so a command that replays
         // an effect cannot undo them, and never in the frame that takes the previous step's shot.
