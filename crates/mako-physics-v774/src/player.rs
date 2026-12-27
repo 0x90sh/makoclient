@@ -518,12 +518,14 @@ impl Player {
         ];
         self.position = [new_x, new_y, new_z];
         self.yaw = new_yaw;
-        // The yaw is taken as it comes, the pitch only as far as a head turns (`teleport_flags`).
-        self.pitch = new_pitch.clamp(-90.0, 90.0);
+        self.pitch = new_pitch;
         self.fall_distance = 0.0;
         // The last sent position stays: the next move compares against it, so the tick after
         // a teleport sends a position even when the player stood still (`server_boat_dismount`
         // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
+
+        // The yaw is taken as it comes, the pitch only as far as a head turns (`teleport_flags`).
+        self.pitch = self.pitch.clamp(-90.0, 90.0);
     }
 
     /// A tick on a vehicle that already moved this tick. The rider sends its keys when they
