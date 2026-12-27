@@ -58,6 +58,7 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
     "1.21.11-adventure",
+    "1.21.11-place-tick",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
 ];
@@ -162,6 +163,61 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1013, "minecraft:water_bucket", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
         (1331, "minecraft:trident", no_creative()),
+        (
+            322,
+            "minecraft:torch",
+            json!({"translation": "block.minecraft.torch"}),
+        ),
+        (
+            270,
+            "minecraft:oak_slab",
+            json!({"translation": "block.minecraft.oak_slab"}),
+        ),
+        (
+            441,
+            "minecraft:oak_stairs",
+            json!({"translation": "block.minecraft.oak_stairs"}),
+        ),
+        (
+            505,
+            "minecraft:white_carpet",
+            json!({"translation": "block.minecraft.white_carpet"}),
+        ),
+        (
+            344,
+            "minecraft:oak_fence",
+            json!({"translation": "block.minecraft.oak_fence"}),
+        ),
+        (
+            456,
+            "minecraft:cobblestone_wall",
+            json!({"translation": "block.minecraft.cobblestone_wall"}),
+        ),
+        (
+            337,
+            "minecraft:snow",
+            json!({"translation": "block.minecraft.snow"}),
+        ),
+        (
+            801,
+            "minecraft:oak_trapdoor",
+            json!({"translation": "block.minecraft.oak_trapdoor"}),
+        ),
+        (
+            408,
+            "minecraft:glass_pane",
+            json!({"translation": "block.minecraft.glass_pane"}),
+        ),
+        (
+            423,
+            "minecraft:lily_pad",
+            json!({"translation": "block.minecraft.lily_pad"}),
+        ),
+        (
+            335,
+            "minecraft:ladder",
+            json!({"translation": "block.minecraft.ladder"}),
+        ),
     ]
 }
 
