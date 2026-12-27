@@ -874,7 +874,8 @@ impl EntitiesV774Client {
                 continue;
             }
             let see_through = body == Body::SeeThrough && index == 0;
-            if body != Body::Shown && !see_through && !layer.is_worn() {
+            let bare = body == Body::Hidden && index == 0;
+            if body != Body::Shown && !see_through && !bare && !layer.is_worn() {
                 continue;
             }
             let textures = &self.passive.textures;
@@ -909,6 +910,9 @@ impl EntitiesV774Client {
             if see_through {
                 let light = if layer.emissive { 1.0 } else { brightness };
                 mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
+            }
+            if see_through || bare {
+                mesh.push_outline_only(&self.passive.quads, placement.slot, placement.size);
             } else if layer.emissive {
                 if is_dragon(model) {
                     keep_dragon_eyes(&mut self.passive.quads);

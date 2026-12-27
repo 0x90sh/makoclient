@@ -1030,6 +1030,8 @@ pub struct Game {
     hurt_view: HurtView,
     cursor: (f32, f32),
     entities: EntitiesV774Client,
+    /// The key that marks the players for a spectator is held.
+    highlights_players: bool,
     inventory_open: bool,
     creative: Option<Creative>,
     containers: ContainerScreen,
@@ -1374,6 +1376,7 @@ impl Game {
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
+            highlights_players: false,
             inventory_open: false,
             creative: None,
             containers: ContainerScreen::new(),
@@ -2830,6 +2833,7 @@ impl Game {
             gfx.window.set_cursor_visible(true);
             self.grabbed = false;
             self.server_hud.tab_held = false;
+            self.highlights_players = false;
             self.controls.clear();
             self.local.release_attack();
         }
@@ -5919,6 +5923,7 @@ impl Game {
                 viewer: entities::visibility::Viewer {
                     name: &self.player.name,
                     spectator: self.local.game_mode() == 3,
+                    highlights: self.highlights_players,
                 },
                 render_distance: self.render_distance,
                 water: Some(blocks),
@@ -7675,6 +7680,7 @@ impl Game {
                 local.has_effect("minecraft:invisibility"),
                 local.game_mode() == 3,
             ),
+            glowing: local.is_glowing(),
             left_handed,
             skin_parts,
             using: local.use_hand(),
@@ -8715,6 +8721,7 @@ impl Game {
             },
         );
         self.server_hud.tab_held = frame.tab;
+        self.highlights_players = frame.highlights;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
             // A frame that waits for its shot carries tick 0: it says nothing about the clock.
             let behind = frame.tick.saturating_sub(self.shot_last_tick);
@@ -9962,6 +9969,9 @@ impl Game {
     fn action(&mut self, action: Action, pressed: bool) {
         if action == Action::PlayerList {
             self.server_hud.tab_held = pressed;
+        }
+        if action == Action::SpectatorOutlines {
+            self.highlights_players = pressed;
         }
         match action {
             Action::Attack => self

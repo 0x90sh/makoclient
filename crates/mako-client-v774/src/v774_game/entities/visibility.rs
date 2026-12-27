@@ -14,6 +14,8 @@ const SPECTATOR: i32 = 3;
 pub struct Viewer<'a> {
     pub name: &'a str,
     pub spectator: bool,
+    /// The key that marks the players for a spectator is held.
+    pub highlights: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
