@@ -992,6 +992,10 @@ impl VersionJar {
         let height_px = CELL * rows;
         let mut rgba = vec![0u8; SIDE * height_px * 4];
         for (cell, name) in cells {
+            let (name, frame) = match name.split_once('#') {
+                Some((name, frame)) => (name, frame.parse::<usize>().ok()),
+                None => (name.as_str(), None),
+            };
             let Ok(bytes) = self.read(&format!("assets/minecraft/textures/particle/{name}.png"))
             else {
                 continue;
@@ -1003,10 +1007,14 @@ impl VersionJar {
             if *cell >= 16 * rows || image.rgba.len() != width * height * 4 {
                 continue;
             }
+            let (first, height) = frame.map_or((0, height), |frame| (frame * width, width));
+            if width * (first + height) * 4 > image.rgba.len() {
+                continue;
+            }
             let (left, top) = (cell % 16 * CELL, cell / 16 * CELL);
             for y in 0..CELL {
                 for x in 0..CELL {
-                    let from = ((y * height / CELL) * width + x * width / CELL) * 4;
+                    let from = ((first + y * height / CELL) * width + x * width / CELL) * 4;
                     let to = ((top + y) * SIDE + left + x) * 4;
                     rgba[to..to + 4].copy_from_slice(&image.rgba[from..from + 4]);
                 }

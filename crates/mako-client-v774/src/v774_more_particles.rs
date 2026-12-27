@@ -75,6 +75,7 @@ const COPPER_FIRE_CELL: usize = 251;
 const VAULT_CELL: usize = 384;
 const OMINOUS_CELL: usize = 385;
 const VIBRATION_CELL: usize = 386;
+const VIBRATION_FRAMES: usize = 7;
 const GENERIC_CELL: usize = 0;
 const FLAME_CELL: usize = 48;
 const GLITTER_FRAMES: i32 = 8;
@@ -129,8 +130,10 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
         (COPPER_FIRE_CELL, "copper_fire_flame".to_string()),
         (VAULT_CELL, "vault_connection".to_string()),
         (OMINOUS_CELL, "ominous_spawning".to_string()),
-        (VIBRATION_CELL, "vibration".to_string()),
     ];
+    for frame in 0..VIBRATION_FRAMES {
+        cells.push((VIBRATION_CELL + frame, format!("vibration#{frame}")));
+    }
     for glyph in 0..SGA_GLYPHS {
         let letter = char::from(b'a' + glyph as u8);
         cells.push((SGA_CELL + glyph, format!("sga_{letter}")));
@@ -831,21 +834,25 @@ pub fn make(
             p
         }
         More::Vibration => {
-            // The game turns a target that is an entity into the trail's form, at its place now.
-            let (target, ticks) = match data {
-                ParticleData::Vibration {
-                    source: PositionSource::Block(at),
-                    ticks,
-                } => ([at.x, at.y, at.z].map(|v| f64::from(v) + 0.5), *ticks),
-                ParticleData::Trail {
-                    target, duration, ..
-                } if target.iter().all(|v| v.is_finite()) => (*target, *duration),
-                _ => return None,
+            let ParticleData::Vibration { source, ticks } = data else {
+                return None;
+            };
+            // An entity's place comes with the next `aim_signals`.
+            let (target, entity) = match source {
+                PositionSource::Block(at) => ([at.x, at.y, at.z].map(|v| f64::from(v) + 0.5), None),
+                PositionSource::Entity {
+                    entity_id,
+                    eye_height,
+                } => (pos, Some((*entity_id, *eye_height))),
             };
             let mut p = std(pos, [0.0; 3], 0.98, 0.0, Anim::None, VIBRATION_CELL);
-            p.behaviour = Behaviour::Glide { target };
+            p.behaviour = Behaviour::Signal {
+                target,
+                entity,
+                cell: VIBRATION_CELL as i32,
+            };
             p.scale = 3.0;
-            p.max_age = ticks.clamp(1, MAX_GLIDE_TICKS);
+            p.max_age = (*ticks).clamp(1, MAX_GLIDE_TICKS);
             p.full_bright = true;
             p
         }

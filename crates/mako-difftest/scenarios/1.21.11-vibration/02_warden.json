@@ -42,7 +42,7 @@
   {
    "tick": 20,
    "commands": [
-    "summon minecraft:warden 0.5 4 9.5 {Tags:[\"w\"]}"
+    "summon minecraft:warden 0.5 4 9.5 {Tags:[\"w\"],Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:12000L}}}}"
    ]
   },
   {

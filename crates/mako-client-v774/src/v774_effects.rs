@@ -1194,6 +1194,11 @@ impl Effects {
         self.emitters = emitters;
     }
 
+    /// Turns the vibrations on their way to an entity to its eyes; `at` finds its feet.
+    pub fn aim_signals(&mut self, at: impl FnMut(i32) -> Option<[f64; 3]>) {
+        self.system.aim_signals(at);
+    }
+
     /// Advances every particle one game tick. `light` gives the sky and block
     /// light at a block position.
     pub fn tick(&mut self, light: impl Fn(i32, i32, i32) -> [u8; 2]) {

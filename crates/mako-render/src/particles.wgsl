@@ -53,6 +53,18 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+/// A corner of a square that lies along its way (`ParticleInstance::along`): up is the way, right
+/// is level until the square is turned about the way.
+fn along_way(light: vec4<f32>, corner: vec2<f32>) -> vec3<f32> {
+    let yaw = light.x * 255.0 / 256.0 * 6.2831853;
+    let pitch = (light.y * 255.0 / 254.0 - 0.5) * 3.1415927;
+    let turn = (light.w * 255.0 - 1.0 + (light.z * 255.0 - 129.0) / 125.0) / 126.0 * 6.2831853;
+    let way = vec3<f32>(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+    let level = vec3<f32>(cos(yaw), 0.0, -sin(yaw));
+    let right = level * cos(turn) + cross(way, level) * sin(turn);
+    return right * corner.x + way * corner.y;
+}
+
 @vertex
 fn vs_main(
     @builtin(vertex_index) corner: u32,
@@ -71,7 +83,12 @@ fn vs_main(
     let turn = select(0.0, (light.w * 255.0 - 1.0) / 126.0 * 6.2831853, light.w > 0.0 && !flat);
     let x = cx * cos(turn) - cy * sin(turn);
     let y = cx * sin(turn) + cy * cos(turn);
-    let local = position - frame.origin.xyz + (across * x + along * y) * half_size;
+    var offset = across * x + along * y;
+    let mark = light.z * 255.0;
+    if mark > 128.5 && mark < 254.5 {
+        offset = along_way(light, vec2<f32>(cx, cy));
+    }
+    let local = position - frame.origin.xyz + offset * half_size;
     var out: VertexOut;
     out.clip = frame.view_proj * vec4<f32>(local, 1.0);
     out.uv = vec2<f32>(
