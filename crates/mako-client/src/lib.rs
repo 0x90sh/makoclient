@@ -31,6 +31,7 @@ mod anvil;
 mod app;
 mod beacon_ui;
 mod benchmark;
+mod beside;
 mod block_info;
 mod bot;
 mod cape_catalog;

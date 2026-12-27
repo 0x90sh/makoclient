@@ -63,6 +63,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::ambient::{Ambient, AmbientSound};
 use crate::animation::{Animator, Sample};
+use crate::beside::Beside;
 use crate::block_ticks::{self, BlockTicks};
 use crate::book::{Book, BookAction};
 use crate::border_view;
@@ -818,10 +819,22 @@ fn gui_assets(
 }
 
 struct ClientAssets {
+    packs: Vec<ResourcePack>,
+    blocks: BlockAssets,
+    pictures: Pictures,
+}
+
+/// The block textures and what is made from them.
+struct BlockAssets {
     atlas: BlockAtlas,
+    animations: Vec<mako_assets::TileAnimation>,
     tile_sheet: Option<mako_assets::TileSheet>,
     gui: Vec<u8>,
     icons: ItemIcons,
+}
+
+/// The translations and the pictures that need nothing but the jar.
+struct Pictures {
     skins: (Image, Image),
     sky: (Image, Image),
     armour: Vec<Option<Image>>,
@@ -831,9 +844,8 @@ struct ClientAssets {
     cloud: Option<Image>,
     underwater: Option<Image>,
     overlays: [Option<Image>; 4],
-    particles: Option<(Image, Vec<mako_assets::TileAnimation>)>,
+    particles: Option<Image>,
     footprint: Option<Image>,
-    packs: Vec<ResourcePack>,
     mobs: Vec<Option<Image>>,
     glint: Option<Image>,
     map_art: Option<[Image; 3]>,
@@ -841,47 +853,93 @@ struct ClientAssets {
     panorama: Option<[Image; 6]>,
 }
 
-impl ClientAssets {
-    fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
-        let mut jar = version(packs.clone())?;
-        let unicode = crate::unicode_font::UnicodeFont::open(packs.clone());
-        crate::startup::mark("assets: jar and fonts opened");
-        let (decoded_blocks, atlas, colormaps) = if checker {
+/// Installs the block models and the biome colours, and returns the maps of those colours.
+fn load_block_looks(packs: &[ResourcePack]) -> mako_assets::Result<Option<(Image, Image)>> {
+    let mut jar = version(packs.to_vec())?;
+    mako_render::block_models::install_from_jar(&mut jar);
+    crate::startup::mark("assets: block models read");
+    Ok(match jar.biome_colormaps() {
+        Ok((grass, foliage)) => {
+            mako_render::biome_colors::install_from_images(&grass, &foliage);
+            Some((grass, foliage))
+        }
+        Err(error) => {
+            log::warn!("cannot load the biome colour maps, plains colours are used: {error}");
+            None
+        }
+    })
+}
+
+/// The moving block textures and the tile entity textures.
+fn load_block_extras(
+    packs: &[ResourcePack],
+    atlas: &BlockAtlas,
+    decoded: Option<&mako_assets::DecodedBlocks>,
+    checker: bool,
+) -> mako_assets::Result<(
+    Vec<mako_assets::TileAnimation>,
+    Option<mako_assets::TileSheet>,
+)> {
+    let animations = if checker {
+        Vec::new()
+    } else {
+        version(packs.to_vec())?.block_animations_from(atlas, decoded)
+    };
+    Ok((animations, crate::tile_view::load_sheet(atlas)))
+}
+
+impl BlockAssets {
+    fn load(packs: &[ResourcePack], checker: bool, split: bool) -> mako_assets::Result<Self> {
+        let mut jar = version(packs.to_vec())?;
+        let (decoded, atlas, colormaps) = if checker {
             (None, checker_atlas(), None)
         } else {
-            mako_render::block_models::install_from_jar(&mut jar);
-            let colormaps = match jar.biome_colormaps() {
-                Ok((grass, foliage)) => {
-                    mako_render::biome_colors::install_from_images(&grass, &foliage);
-                    Some((grass, foliage))
-                }
-                Err(error) => {
-                    log::warn!(
-                        "cannot load the biome colour maps, plains colours are used: {error}"
-                    );
-                    None
-                }
-            };
-            crate::startup::mark("assets: block models read");
-            let decoded = jar.decode_block_textures()?;
-            let atlas = jar.block_atlas_from(&decoded)?;
-            (Some(decoded), atlas, colormaps)
+            let (textures, looks) = std::thread::scope(|scope| {
+                let looks = Beside::start(scope, split, || load_block_looks(packs));
+                let textures = jar.decode_block_textures().and_then(|decoded| {
+                    let atlas = jar.block_atlas_from(&decoded)?;
+                    Ok((decoded, atlas))
+                });
+                (textures, looks.finish())
+            });
+            let (decoded, atlas) = textures?;
+            (Some(decoded), atlas, looks?)
         };
         crate::startup::mark("assets: block atlas packed");
         let (grass_map, foliage_map) = match &colormaps {
             Some((grass, foliage)) => (Some(grass), Some(foliage)),
             None => (None, None),
         };
-        let (mut gui, icons) =
-            gui_assets(&mut jar, decoded_blocks.as_ref(), grass_map, foliage_map)?;
-        crate::startup::mark("assets: gui atlas and item models built");
+        let (gui, extras) = std::thread::scope(|scope| {
+            let extras = Beside::start(scope, split, || {
+                load_block_extras(packs, &atlas, decoded.as_ref(), checker)
+            });
+            let gui = gui_assets(&mut jar, decoded.as_ref(), grass_map, foliage_map);
+            crate::startup::mark("assets: gui atlas and item models built");
+            (gui, extras.finish())
+        });
+        let (gui, icons) = gui?;
+        let (animations, tile_sheet) = extras?;
+        Ok(Self {
+            atlas,
+            animations,
+            tile_sheet,
+            gui,
+            icons,
+        })
+    }
+}
+
+impl Pictures {
+    fn load(packs: &[ResourcePack], checker: bool, code: &str) -> mako_assets::Result<Self> {
+        let mut jar = version(packs.to_vec())?;
         let skins = jar.default_skins()?;
-        heads::paste(&mut gui, &skins.0, &skins.1);
         let sky = jar.sky_textures()?;
         let armour = jar.armour_textures();
         crate::startup::mark("assets: skins, sky and armour read");
         let lang = localized(&mut jar, code)?;
-        crate::startup::mark("assets: translations read");
+        let unicode = crate::unicode_font::UnicodeFont::open(packs.to_vec());
+        crate::startup::mark("assets: translations and fonts read");
         let weather = jar
             .weather_textures()
             .map_err(|e| {
@@ -903,12 +961,6 @@ impl ClientAssets {
             None
         } else {
             jar.particle_sheet()
-                .map(|sheet| {
-                    (
-                        sheet,
-                        jar.block_animations_from(&atlas, decoded_blocks.as_ref()),
-                    )
-                })
                 .map_err(|e| log::warn!("cannot load 1.8.9 particle and animation data: {e}"))
                 .ok()
         };
@@ -934,13 +986,8 @@ impl ClientAssets {
                 log::warn!("cannot load 1.8.9 panorama textures, the theme wallpaper is used: {e}")
             })
             .ok();
-        let tile_sheet = crate::tile_view::load_sheet(&atlas);
-        crate::startup::mark("assets: particles, animations and extra textures read");
+        crate::startup::mark("assets: particles and extra textures read");
         Ok(Self {
-            atlas,
-            tile_sheet,
-            gui,
-            icons,
             skins,
             sky,
             armour,
@@ -952,12 +999,33 @@ impl ClientAssets {
             overlays,
             particles,
             footprint,
-            packs,
             mobs,
             glint,
             map_art,
             shadow,
             panorama,
+        })
+    }
+}
+
+impl ClientAssets {
+    fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
+        // Side by side the parts need more memory at once, so a small machine loads them in turn.
+        let split = std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 2)
+            && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
+        let (blocks, pictures) = std::thread::scope(|scope| {
+            let pictures = Beside::start(scope, split, || Pictures::load(&packs, checker, code));
+            let blocks = BlockAssets::load(&packs, checker, split);
+            (blocks, pictures.finish())
+        });
+        // When both fail, the blocks are the ones to name.
+        let mut blocks = blocks?;
+        let pictures = pictures?;
+        heads::paste(&mut blocks.gui, &pictures.skins.0, &pictures.skins.1);
+        Ok(Self {
+            packs,
+            blocks,
+            pictures,
         })
     }
 
@@ -973,52 +1041,55 @@ impl ClientAssets {
         bool,
         bool,
     ) {
-        renderer.set_gui_atlas(&self.gui);
-        let skins = renderer.set_player_skins(&self.skins.0, &self.skins.1);
-        renderer.set_sky_textures(&self.sky.0, &self.sky.1);
+        let Self {
+            blocks, pictures, ..
+        } = self;
+        renderer.set_gui_atlas(&blocks.gui);
+        let skins = renderer.set_player_skins(&pictures.skins.0, &pictures.skins.1);
+        renderer.set_sky_textures(&pictures.sky.0, &pictures.sky.1);
         renderer.set_pack_sky(&[]);
-        renderer.set_armour_textures(&self.armour);
-        if let Some((rain, snow)) = &self.weather {
+        renderer.set_armour_textures(&pictures.armour);
+        if let Some((rain, snow)) = &pictures.weather {
             renderer.set_weather_textures(rain, snow);
         }
-        if let Some(underwater) = &self.underwater
+        if let Some(underwater) = &pictures.underwater
             && !renderer.set_water_overlay_texture(underwater)
         {
             log::warn!("the 1.8.9 underwater overlay texture is empty, it is not drawn");
         }
-        renderer.set_screen_overlay_textures(&self.overlays);
-        if let Some(cloud) = &self.cloud
+        renderer.set_screen_overlay_textures(&pictures.overlays);
+        if let Some(cloud) = &pictures.cloud
             && !renderer.set_cloud_texture(cloud)
         {
             log::warn!("the 1.8.9 cloud texture is not 256x256, clouds are not drawn");
         }
-        if let Some((sheet, animations)) = self.particles {
-            if !renderer.set_particle_sheet(&sheet) {
+        if let Some(sheet) = &pictures.particles {
+            if !renderer.set_particle_sheet(sheet) {
                 log::warn!("the particle sheet has an invalid size, particles are hidden");
             }
-            log::info!("{} animated block textures", animations.len());
-            renderer.set_block_animations(mako_assets::Animator::new(animations));
+            log::info!("{} animated block textures", blocks.animations.len());
+            renderer.set_block_animations(mako_assets::Animator::new(blocks.animations));
         }
-        set_footprint(renderer, self.footprint.as_ref());
-        if let Some(glint) = &self.glint {
+        set_footprint(renderer, pictures.footprint.as_ref());
+        if let Some(glint) = &pictures.glint {
             renderer.set_glint_texture(glint);
         }
-        if let Some(art) = &self.map_art {
+        if let Some(art) = &pictures.map_art {
             renderer.set_map_art(art);
         }
-        renderer.set_mob_textures(&self.mobs);
-        let mobs_loaded = self.mobs.iter().any(Option::is_some);
-        if let Some(shadow) = &self.shadow {
+        renderer.set_mob_textures(&pictures.mobs);
+        let mobs_loaded = pictures.mobs.iter().any(Option::is_some);
+        if let Some(shadow) = &pictures.shadow {
             renderer.set_shadow_texture(shadow);
         }
-        let panorama_loaded = self
+        let panorama_loaded = pictures
             .panorama
             .as_ref()
             .is_some_and(|faces| renderer.set_panorama_textures(faces));
         (
-            BitmapFont::from_atlas(&self.gui).with_unicode(self.unicode),
-            Arc::new(self.icons.with_skins(skin_cache)),
-            Arc::new(self.lang),
+            BitmapFont::from_atlas(&blocks.gui).with_unicode(pictures.unicode),
+            Arc::new(blocks.icons.with_skins(skin_cache)),
+            Arc::new(pictures.lang),
             skins,
             mobs_loaded,
             panorama_loaded,
@@ -2079,7 +2150,7 @@ impl App {
         crate::telemetry::reached(crate::telemetry::Phase::Assets);
         self.local_packs = local_packs;
         let atlas = match (&assets, &fallback) {
-            (Ok(assets), _) => &assets.atlas,
+            (Ok(assets), _) => &assets.blocks.atlas,
             (Err(error), Some(fallback)) => {
                 log::warn!("cannot load 1.8.9 resources: {error}");
                 fallback
@@ -2120,7 +2191,7 @@ impl App {
         }
         match assets {
             Ok(mut assets) => {
-                self.tile_view = TileView::new(assets.tile_sheet.take(), &renderer);
+                self.tile_view = TileView::new(assets.blocks.tile_sheet.take(), &renderer);
                 self.apply_assets(assets, &mut renderer);
                 if !self.local_packs.is_empty() {
                     self.reload_pack_audio(self.local_packs.clone());
@@ -2407,11 +2478,11 @@ impl App {
         let Some(mut gfx) = self.gfx.take() else {
             bail!("graphics are unavailable");
         };
-        let upload = gfx.renderer.set_block_atlas(&assets.atlas);
+        let upload = gfx.renderer.set_block_atlas(&assets.blocks.atlas);
         if upload.is_ok() {
             self.particles
-                .set_tiles(mako_render::BlockTiles::new(&assets.atlas));
-            self.tile_view = TileView::new(assets.tile_sheet.take(), &gfx.renderer);
+                .set_tiles(mako_render::BlockTiles::new(&assets.blocks.atlas));
+            self.tile_view = TileView::new(assets.blocks.tile_sheet.take(), &gfx.renderer);
             self.apply_assets(assets, &mut gfx.renderer);
             self.reload_pack_audio(pack_stack(&local, server.as_ref()));
         }
