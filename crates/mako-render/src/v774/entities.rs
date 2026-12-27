@@ -234,6 +234,10 @@ impl EntityMeshV774 {
         self.nether = nether;
     }
 
+    pub fn nether(&self) -> bool {
+        self.nether
+    }
+
     pub fn set_light_tint(&mut self, tint: Option<[f32; 3]>) {
         self.light_tint = tint;
     }

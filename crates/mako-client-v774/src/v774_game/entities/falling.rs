@@ -30,6 +30,8 @@ pub const TNT_EYE: f32 = 0.15;
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// Face shading of the terrain, by face: up, down, north, south, east, west.
 const FACE_SHADE: [f32; 6] = [1.0, 0.5, 0.8, 0.8, 0.6, 0.6];
+/// What the Nether shades tops and undersides with.
+const NETHER_LEVEL_SHADE: f32 = 0.9;
 
 /// The registries the light on a falling block needs.
 #[derive(Clone, Copy)]
@@ -64,6 +66,8 @@ struct Block {
     /// of their cell (dripstone).
     start: [i32; 3],
     shift: [f32; 3],
+    /// Which of the state's models its start cell picks (sand is turned four ways).
+    variant: usize,
     hidden: bool,
 }
 
@@ -127,6 +131,7 @@ impl Block {
             return;
         };
         self.shift = looks.models.offset(looks.registry, state, self.start);
+        self.variant = looks.models.choice_at(state, self.start);
         let [x, y, z] = self.motion.position();
         let cell = |y: f64| [x.floor() as i32, y.floor() as i32, z.floor() as i32];
         let [cx, cy, cz] = cell(y);
@@ -174,12 +179,17 @@ impl FallingBlocks {
             };
             let mut block = Block {
                 uuid: entity.uuid,
-                motion: Falling::new(server_state(entity)),
+                motion: if fuse.is_some() {
+                    Falling::new(server_state(entity)).carried_by_water()
+                } else {
+                    Falling::new(server_state(entity))
+                },
                 fuse,
                 lit_from: None,
                 light: None,
                 start: entity.position.map(|v| v.floor() as i32),
                 shift: [0.0; 3],
+                variant: 0,
                 hidden: false,
             };
             block.settle(entity, world, looks);
@@ -273,6 +283,11 @@ impl FallingBlocks {
         Some((block.light.as_ref()?, block.shift))
     }
 
+    /// Which model of its state the falling block `id` shows.
+    pub fn variant(&self, id: i32) -> usize {
+        self.blocks.get(&id).map_or(0, |block| block.variant)
+    }
+
     /// The ticks left on a lit TNT cart.
     pub fn cart_fuse(&self, id: i32) -> Option<f32> {
         let (_, fuse) = self.carts.get(&id)?;
@@ -309,6 +324,7 @@ pub fn corner_colors(
     normal: Vec3,
     sides: &SideLights,
     lighting: &Lighting,
+    nether: bool,
 ) -> [[f32; 3]; 4] {
     let size = normal.abs();
     let (axis, face) = if size.y >= size.x && size.y >= size.z {
@@ -322,7 +338,11 @@ pub fn corner_colors(
     let flush = corners.iter().all(|c| (c[axis] - side).abs() < 1e-3);
     // Slanted quads (the cross of a dripstone) are not shaded.
     let shade = if size.max_element() > 0.99 {
-        FACE_SHADE[face]
+        if nether && face < 2 {
+            NETHER_LEVEL_SHADE
+        } else {
+            FACE_SHADE[face]
+        }
     } else {
         1.0
     };
