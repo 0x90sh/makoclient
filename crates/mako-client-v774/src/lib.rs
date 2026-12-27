@@ -56,6 +56,7 @@ pub mod v774_item_attack;
 pub mod v774_item_name;
 pub mod v774_item_use;
 pub mod v774_join;
+pub mod v774_known_data;
 pub mod v774_level_events;
 pub mod v774_loading;
 pub mod v774_locator;
