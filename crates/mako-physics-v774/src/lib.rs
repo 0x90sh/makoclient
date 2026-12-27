@@ -19,6 +19,8 @@ pub mod player;
 pub mod pose;
 pub mod projectile;
 pub mod raycast;
+mod still_water;
+mod support;
 pub mod vehicle;
 
 pub use aabb::Aabb;
@@ -48,9 +50,7 @@ pub use mount::{
     JumpCharge, Mount, MountKind, MountStats, Posture, Rear, RiderKeys, default_stats, mob_seat,
     rider_keys,
 };
-pub use placement::{
-    placement_supported, slab_merge_target, snow_layer_target_override, wire_state,
-};
+pub use placement::{one_more, slab_merge_target, snow_layer_target_override, wire_state};
 pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,
@@ -61,6 +61,8 @@ pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
 pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,
 };
+pub use still_water::{floats, raycast_still_water};
+pub use support::Spot;
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,
     passenger_attachment, seat_offset, turn_with_boat,

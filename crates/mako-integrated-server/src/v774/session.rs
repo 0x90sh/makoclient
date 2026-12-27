@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
-use mako_physics_v774::{Direction, placement_supported, snow_layer_target_override};
+use mako_physics_v774::{Direction, Spot, snow_layer_target_override};
 
 use super::drops;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
@@ -2478,7 +2478,9 @@ impl Session {
                 snow_layer_target_override(&self.config.blocks, face, clicked, placed)
             })
             .unwrap_or_else(|| {
-                clicked.is_some_and(|state| self.config.blocks.is_replaceable(state))
+                state.zip(clicked).is_some_and(|(placed, current)| {
+                    self.config.blocks.can_replace(current, placed)
+                })
             });
         let target = if use_clicked {
             action.location
@@ -2504,14 +2506,16 @@ impl Session {
             )
         });
         let can_survive = state.is_some_and(|state| {
-            placement_supported(
-                &self.config.blocks,
-                |x, y, z| world.block(x, y, z),
-                state,
-                target.x,
-                target.y,
-                target.z,
-            )
+            Spot {
+                registry: &self.config.blocks,
+                tags: None,
+                at: [target.x, target.y, target.z],
+                // Only the sky's light is known here, lamps may add to it.
+                light: world.sky_light(target.x, target.y, target.z)..=15,
+                block_at: |x, y, z| world.block(x, y, z),
+                face,
+            }
+            .holds(state)
         });
         if let Some(plan) = placement
             && can_survive

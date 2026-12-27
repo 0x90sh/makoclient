@@ -11,11 +11,12 @@ use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Posture,
-    Pusher, Rear, SpinTarget, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes,
+    Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, UseKey, Viewer, WithEntityBoxes,
     WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity,
-    placement_supported, raycast_pick_block_in, rider_keys, seat_offset, slab_merge_target,
-    snow_layer_target_override, turn_with_boat, vehicle, view_vector, wire_state,
+    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, one_more,
+    passenger_attachment, pick_entity, raycast_pick_block_in, raycast_still_water, rider_keys,
+    seat_offset, slab_merge_target, snow_layer_target_override, turn_with_boat, vehicle,
+    view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -3043,11 +3044,19 @@ impl LocalPlayer {
         // item then does what it would do on plain stone.
         let reacts = click(view.registry, state, Some("stick")).is_some()
             && faces_front(view.registry, state, hit.face);
+        // One more candle goes into the block like any placement.
+        let own_kind = item_name.is_some_and(|item| {
+            view.registry
+                .default_state(placed_block_name(item))
+                .is_some_and(|placed| {
+                    view.registry.block_name(placed) == view.registry.block_name(state)
+                })
+        });
         let clicked = if bypass_actions && reacts {
             view.registry
                 .default_state("minecraft:stone")
                 .and_then(|stone| click(view.registry, stone, item_name))
-        } else if reacts || !front_only(view.registry, state) {
+        } else if reacts || !(own_kind || front_only(view.registry, state)) {
             click(view.registry, state, item_name)
         } else {
             None
@@ -3069,7 +3078,7 @@ impl LocalPlayer {
         {
             return takes;
         }
-        let Some(item_name) = item_name.filter(|_| block_item) else {
+        let Some(item_name) = item_name.filter(|item| block_item && !floats(item)) else {
             return HitUseResult::Pass;
         };
         let Some(placed) = view.registry.default_state(placed_block_name(item_name)) else {
@@ -3171,8 +3180,12 @@ impl LocalPlayer {
         let (dx, dy, dz) = hit.face.offset();
         let clicked = view.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let snow_target = snow_layer_target_override(view.registry, hit.face, clicked, state);
+        let sneaking = self.player.crouching;
+        let one_more = |current| one_more(view.registry, state, current, sneaking);
         let use_clicked = snow_target.unwrap_or_else(|| {
-            clicked.is_some_and(|current| view.registry.is_replaceable(current))
+            clicked.is_some_and(|current| {
+                view.registry.can_replace(current, state) || one_more(current).is_some()
+            })
         });
         let (x, y, z) = if use_clicked {
             (hit.pos[0], hit.pos[1], hit.pos[2])
@@ -3187,19 +3200,58 @@ impl LocalPlayer {
         // (`audit_slab_separated_merge`).
         let target_state = view.world.block(x, y, z);
         let slab_merge = slab_merge_target(view.registry, hit.face, state, target_state);
+        let grown = target_state.and_then(one_more);
         let replaceable = snow_target == Some(true)
             || slab_merge
-            || target_state.is_some_and(|current| view.registry.is_replaceable(current));
-        if !replaceable
-            || !placement_supported(
-                view.registry,
-                |x, y, z| view.world.block(x, y, z),
-                state,
-                x,
-                y,
-                z,
-            )
-        {
+            || grown.is_some()
+            || target_state.is_some_and(|current| view.registry.can_replace(current, state));
+        if !replaceable || !self.can_stand(view, state, [x, y, z], hit.face) {
+            return false;
+        }
+        if let Some(grown) = grown {
+            self.plan_single(grown, [x, y, z]);
+        } else {
+            self.plan_placement(view, hit, state, [x, y, z]);
+            let bed = view
+                .registry
+                .short_name(state)
+                .is_some_and(|name| name.ends_with("_bed"));
+            // No room for the head.
+            if bed && self.placed_plan.borrow().is_empty() {
+                return false;
+            }
+        }
+        self.placed.set(Some((state, [x, y, z])));
+        true
+    }
+
+    fn plan_single(&self, state: mako_world_v774::BlockState, at: [i32; 3]) {
+        let mut plan = self.placed_plan.borrow_mut();
+        plan.clear();
+        plan.push((state, at));
+    }
+
+    /// Whether `state` stays in the cell and nobody stands in its way.
+    fn can_stand(
+        &self,
+        view: &WorldCollider<'_>,
+        state: mako_world_v774::BlockState,
+        [x, y, z]: [i32; 3],
+        face: Dir,
+    ) -> bool {
+        let light = view
+            .world
+            .sky_light(x, y, z)
+            .max(view.world.block_light(x, y, z));
+        let mut spot = Spot {
+            registry: view.registry,
+            tags: Some(&view.world.registries),
+            block_at: |x, y, z| view.world.block(x, y, z),
+            at: [x, y, z],
+            light: light.map_or(0..=15, |light| light..=light),
+            face,
+        };
+        if !spot.holds(state) {
             return false;
         }
         let physics = classify_block(view.registry, state);
@@ -3209,18 +3261,42 @@ impl LocalPlayer {
         let player = self.player.aabb();
         // `place_inside_remote_player` sends Use Item On without a swing when another
         // player's box overlaps the full-block target cell.
-        let fits = boxes.is_empty()
+        boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
                 && !boxes.iter().any(|block| {
                     pick_targets(view.world, self.scale_attribute_id()).any(|target| {
                         target.id != self.entity_id && target.bounds.intersects(block)
                     })
-                }));
-        if fits {
-            self.placed.set(Some((state, [x, y, z])));
-            self.plan_placement(view, hit, state, [x, y, z]);
+                }))
+    }
+
+    /// A lily pad or frogspawn goes on top of the still water or ice the player looks at.
+    fn float_succeeds(&self, world: &impl CollisionWorld, item: &str) -> bool {
+        let Some(view) = world.dig_world() else {
+            return false;
+        };
+        let hit = raycast_still_water(
+            world,
+            view,
+            self.eye_array(),
+            view_vector(self.player.yaw, self.player.pitch),
+            self.player.attributes.block_interaction_range,
+            &mut self.raycast_scratch.borrow_mut(),
+        );
+        let (Some(hit), Some(state)) = (hit, view.registry.default_state(item)) else {
+            return false;
+        };
+        let at = [hit.pos[0], hit.pos[1] + 1, hit.pos[2]];
+        let free = view
+            .world
+            .block(at[0], at[1], at[2])
+            .is_some_and(|current| view.registry.can_replace(current, state));
+        if !free || !self.can_stand(&view, state, at, Dir::Up) {
+            return false;
         }
-        fits
+        self.placed.set(Some((state, at)));
+        self.plan_single(state, at);
+        true
     }
 
     /// What waxing, unwaxing, scraping or stripping the block under the crosshair looks and
@@ -3253,6 +3329,47 @@ impl LocalPlayer {
 
     pub fn take_tool_use(&mut self) -> Option<ToolUse> {
         self.tool_use.take()
+    }
+
+    /// Puts the block of the last successful placement into the client's world.
+    fn show_placed(&mut self, world: &impl CollisionWorld, sequence: i32, offhand: bool) {
+        if let Some((state, at)) = self.placed.take() {
+            self.hand_motion.used(offhand);
+            // The real client puts the block in its world right away, so
+            // a sneaking bridger stands on it the same tick. Only plain full
+            // cubes are predicted: a block whose shape depends on the placement
+            // (stairs, slabs, fences, doors, logs) waits for the server's state,
+            // since a wrong guess would change collision for a tick. The
+            // server's block update, which it also sends to reject a
+            // placement, replaces the predicted state in the world.
+            let plain = world.dig_world().is_some_and(|view| {
+                view.registry
+                    .state(state)
+                    .is_some_and(|info| info.properties.is_empty())
+                    && classify_block(view.registry, state).kind
+                        == mako_physics_v774::BlockKind::Solid
+            });
+            let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
+            if plain {
+                self.predicted_placements.push((state, at, sequence));
+                if let Ok(mut cells) = self.predicted_cells.lock() {
+                    cells.push(at);
+                }
+            } else {
+                for (cell, at) in plan {
+                    self.predicted_placements.push((cell, at, sequence));
+                    if let Ok(mut cells) = self.predicted_cells.lock() {
+                        cells.push(at);
+                    }
+                }
+            }
+            self.motion_sounds.push(MotionSound {
+                kind: MotionKind::Place { state },
+                at: at.map(|v| f64::from(v) + 0.5),
+                probe: at.map(|v| f64::from(v) + 0.5),
+                tick: self.tick_count,
+            });
+        }
     }
 
     /// One use attempt. Each hand first sends Use Item On for a block under the
@@ -3309,43 +3426,7 @@ impl LocalPlayer {
                         if let Some(used) = self.tool_use_on(world, hit, offhand, bypass_actions) {
                             self.tool_use = Some(used);
                         }
-                        if let Some((state, at)) = self.placed.take() {
-                            self.hand_motion.used(offhand);
-                            // The real client puts the block in its world right away, so
-                            // a sneaking bridger stands on it the same tick. Only plain full
-                            // cubes are predicted: a block whose shape depends on the placement
-                            // (stairs, slabs, fences, doors, logs) waits for the server's state,
-                            // since a wrong guess would change collision for a tick. The
-                            // server's block update, which it also sends to reject a
-                            // placement, replaces the predicted state in the world.
-                            let plain = world.dig_world().is_some_and(|view| {
-                                view.registry
-                                    .state(state)
-                                    .is_some_and(|info| info.properties.is_empty())
-                                    && classify_block(view.registry, state).kind
-                                        == mako_physics_v774::BlockKind::Solid
-                            });
-                            let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
-                            if plain {
-                                self.predicted_placements.push((state, at, sequence));
-                                if let Ok(mut cells) = self.predicted_cells.lock() {
-                                    cells.push(at);
-                                }
-                            } else {
-                                for (cell, at) in plan {
-                                    self.predicted_placements.push((cell, at, sequence));
-                                    if let Ok(mut cells) = self.predicted_cells.lock() {
-                                        cells.push(at);
-                                    }
-                                }
-                            }
-                            self.motion_sounds.push(MotionSound {
-                                kind: MotionKind::Place { state },
-                                at: at.map(|v| f64::from(v) + 0.5),
-                                probe: at.map(|v| f64::from(v) + 0.5),
-                                tick: self.tick_count,
-                            });
-                        }
+                        self.show_placed(world, sequence, offhand);
                         return;
                     }
                     HitUseResult::Fail => return,
@@ -3360,9 +3441,22 @@ impl LocalPlayer {
             if stack.is_empty() {
                 continue;
             }
-            out.push(Outgoing::Interact(
-                self.interactor.use_item_in(hand, yaw, pitch),
-            ));
+            let packet = self.interactor.use_item_in(hand, yaw, pitch);
+            let sequence = match &packet {
+                InteractionPacket::UseItem(packet) => packet.sequence,
+                _ => 0,
+            };
+            out.push(Outgoing::Interact(packet));
+            let floated = world.dig_world().is_some_and(|view| {
+                self.dig_data
+                    .item_name(stack.item_id, &view.world.registries)
+                    .is_some_and(|item| floats(item) && self.float_succeeds(world, item))
+            });
+            if floated {
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                self.show_placed(world, sequence, offhand);
+                return;
+            }
             if world.dig_world().is_some_and(|view| {
                 self.dig_data
                     .item_name(stack.item_id, &view.world.registries)
