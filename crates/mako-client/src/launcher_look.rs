@@ -7,11 +7,11 @@
 //! decoder and nothing is allocated per frame.
 
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use mako_mods::active_theme::{self, Choice, Watched};
 use mako_mods::picture_contrast::{Area, Grid, Pick, luminance_of};
@@ -172,31 +172,76 @@ pub fn chosen_file() -> Option<PathBuf> {
 }
 
 enum Loaded {
-    /// What was asked for, or nothing when there is no theme to show.
-    Look(Option<(Shown, Picture)>),
+    /// What was asked for, or nothing when there is no theme to show, and the file a full look came from.
+    Look(Option<(Shown, Picture)>, Option<Seen>),
+    /// The file behind the full look on screen did not change.
+    Same,
     /// The same theme as in game, made after its full picture was sent.
     Soft(Shown, Picture),
 }
 
-/// Reads the theme and sends its look. After a full one the look for in game follows, made from the same background.
-fn load(
+/// The theme file a full look was made from, as it was then, and what it was made for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Seen {
+    path: PathBuf,
+    modified: SystemTime,
+    length: u64,
+    size: (u32, u32),
+    dark: bool,
+}
+
+impl Seen {
+    fn read(path: &Path, size: (u32, u32), dark: bool) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some(Self {
+            path: path.to_path_buf(),
+            modified: meta.modified().ok()?,
+            length: meta.len(),
+            size,
+            dark,
+        })
+    }
+}
+
+/// What a load thread works on.
+struct Request {
     file: Option<PathBuf>,
     size: (u32, u32),
     blurred: bool,
     dark: bool,
-    stop: &dyn Fn() -> bool,
-    sender: &Sender<Loaded>,
-) {
-    let built = file.or_else(chosen_file).and_then(|path| {
+    /// The file behind the full look on screen.
+    seen: Option<Seen>,
+}
+
+/// Reads the theme and sends its look. After a full one the look for in game follows, made from the same background.
+fn load(request: Request, stop: &dyn Fn() -> bool, sender: &Sender<Loaded>) {
+    let Request {
+        file,
+        size,
+        blurred,
+        dark,
+        seen,
+    } = request;
+    let path = file.or_else(chosen_file);
+    // Looked at before the file is read, so a save in between counts as a change.
+    let now = path
+        .as_deref()
+        .filter(|_| !blurred)
+        .and_then(|path| Seen::read(path, size, dark));
+    if now.is_some() && now == seen {
+        let _ = sender.send(Loaded::Same);
+        return;
+    }
+    let built = path.and_then(|path| {
         let bundle = ThemeBundle::load_file(&path).ok()?;
         build_layers(&bundle, size, blurred, dark, stop)
     });
     let Some((shown, picture, background)) = built else {
-        let _ = sender.send(Loaded::Look(None));
+        let _ = sender.send(Loaded::Look(None, None));
         return;
     };
     let copy = (!blurred).then(|| shown.clone());
-    let _ = sender.send(Loaded::Look(Some((shown, picture))));
+    let _ = sender.send(Loaded::Look(Some((shown, picture)), now));
     if let Some(shown) = copy
         && !stop()
     {
@@ -244,6 +289,8 @@ pub struct Loader {
     shown: Option<Arc<Shown>>,
     /// The look for in game and the request it was made after, so entering a world does not decode the theme again.
     soft: Option<(Asked, Shown, Picture)>,
+    /// The file behind the full look on screen, so a window that gets the focus back does not decode it again.
+    seen: Option<Seen>,
     /// Counts the swaps, so the menus can tell a new theme from the one they cached.
     generation: u64,
     watch: Option<Watch>,
@@ -422,6 +469,7 @@ impl Loader {
             if !want.enabled {
                 self.latest.fetch_add(1, Ordering::SeqCst);
                 self.pending = None;
+                self.seen = None;
                 return self.shown.take().map(|_| {
                     self.generation += 1;
                     Change::Clear
@@ -430,16 +478,21 @@ impl Loader {
             let (sender, receiver) = channel();
             let id = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
             if let Some(look) = self.kept_soft(&want, keep) {
-                let _ = sender.send(Loaded::Look(Some(look)));
+                let _ = sender.send(Loaded::Look(Some(look), None));
             } else {
                 let latest = Arc::clone(&self.latest);
-                let (blurred, dark) = (want.blurred, want.dark);
-                let file = want.file.map(PathBuf::from);
+                let request = Request {
+                    file: want.file.map(PathBuf::from),
+                    size: keep,
+                    blurred: want.blurred,
+                    dark: want.dark,
+                    seen: self.seen.clone(),
+                };
                 std::thread::Builder::new()
                     .name("launcher-theme".into())
                     .spawn(move || {
                         let stop = || latest.load(Ordering::SeqCst) != id;
-                        load(file, keep, blurred, dark, &stop, &sender);
+                        load(request, &stop, &sender);
                     })
                     .ok()?;
             }
@@ -460,7 +513,8 @@ impl Loader {
 
     fn take(&mut self) -> Option<Change> {
         match self.pending.as_ref()?.try_recv() {
-            Ok(Loaded::Look(look)) => {
+            Ok(Loaded::Look(look, seen)) => {
+                self.seen = seen;
                 let blurred = self.asked.as_ref().is_some_and(|asked| asked.blurred);
                 if look.is_none() || !blurred {
                     self.soft = None;
@@ -483,7 +537,7 @@ impl Loader {
                 None
             }
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => {
+            Ok(Loaded::Same) | Err(TryRecvError::Disconnected) => {
                 self.pending = None;
                 None
             }
@@ -1088,7 +1142,7 @@ mod tests {
     }
 
     #[test]
-    fn entering_a_world_takes_the_look_that_was_kept() {
+    fn the_focus_and_a_world_take_the_looks_that_were_kept() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.makotheme");
         std::fs::write(&file, bundle_bytes([20, 30, 40, 255], None)).unwrap();
@@ -1107,6 +1161,18 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         assert!(loader.shown().is_some_and(|shown| shown.logo.is_some()));
+
+        // The window gets the focus back: the file is the same, so nothing is decoded.
+        let generation = loader.generation();
+        loader.reload();
+        assert!(loader.poll(want(false, true)).is_none());
+        while loader.pending.is_some() {
+            assert!(loader.poll(want(false, true)).is_none());
+            assert!(Instant::now() < deadline, "the check never ended");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(loader.generation(), generation);
+
         let Some(Change::Show(picture)) = loader.poll(want(true, true)) else {
             panic!("the theme was decoded again");
         };
