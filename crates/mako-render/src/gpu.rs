@@ -35,6 +35,7 @@ use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SPIN, Writes};
 use crate::render_scale::{self, ScaledScene};
+use crate::v774::end_flash::{EndFlash, FlashRenderer};
 
 pub const POST_MOTION_BLUR: u8 = 1;
 pub const POST_PANORAMA: u8 = 2;
@@ -208,6 +209,9 @@ pub struct Renderer {
     starfield_backdrop: bool,
     /// The End's sky is drawn over the flat one.
     end_sky: bool,
+    /// The glow of the End's flashes, and the flash of this frame with its strength.
+    end_flash: Option<FlashRenderer>,
+    flash_now: Option<(EndFlash, f32)>,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
     face_crack_list: Vec<FaceCrack>,
@@ -1149,6 +1153,8 @@ impl Renderer {
             starfield_ticks: 0.0,
             starfield_backdrop: false,
             end_sky: false,
+            end_flash: None,
+            flash_now: None,
             cracks,
             crack_list: Vec::new(),
             face_crack_list: Vec::new(),
@@ -1680,6 +1686,23 @@ impl Renderer {
     /// Whether the End's textured sky is drawn (a blind player sees the flat fog instead).
     pub fn set_end_sky(&mut self, shown: bool) {
         self.end_sky = shown;
+    }
+
+    /// The picture of the End's flashes, `end_flash.png`.
+    pub fn set_end_flash_texture(&mut self, picture: &Image) -> bool {
+        self.end_flash = FlashRenderer::new(
+            &self.device,
+            &self.queue,
+            self.config.format,
+            DEPTH_FORMAT,
+            picture,
+        );
+        self.end_flash.is_some()
+    }
+
+    /// The End's flash of this frame and how far it has come up.
+    pub fn set_end_flash(&mut self, flash: Option<(EndFlash, f32)>) {
+        self.flash_now = flash;
     }
 
     /// Something other than the world fills the screen under the interface.
@@ -2325,6 +2348,11 @@ impl Renderer {
                 (self.end_sky && !environment.bodies_hidden).then_some(&look),
             );
         }
+        if let Some(flash) = &mut self.end_flash {
+            let look = camera.sky_view_proj_with(aspect, SKY_NEAR, SKY_FAR, bob);
+            let seen = self.end_sky && !environment.bodies_hidden;
+            flash.prepare(&look, self.flash_now.filter(|_| seen));
+        }
         self.entities_v774_renderer.prepare_hand(
             &mut self.frame_uniforms,
             &mut self.frame_arena,
@@ -2510,6 +2538,9 @@ impl Renderer {
                 self.sky.draw_behind(&mut pass);
                 if let Some(field) = &self.starfield {
                     field.draw_sky(&mut pass);
+                }
+                if let Some(flash) = &self.end_flash {
+                    flash.draw(&mut pass);
                 }
                 timer.mark(&mut pass, Section::Sky);
             }

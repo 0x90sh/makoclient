@@ -838,8 +838,8 @@ impl WorldRenderer {
         [
             self.sky_light
                 .map_or(self.sun_brightness, |[_, green, blue]| {
-                    // Two channels of 12 bits in one lane; red goes into `light_extra`.
-                    (blue * 4095.0).round() * 4096.0 + (green * 4095.0).round()
+                    // Two channels of 12 bits in one lane, up to 2; red goes into `light_extra`.
+                    (blue * 2047.5).round() * 4096.0 + (green * 2047.5).round()
                 }),
             self.brightness_option(),
             if self.dimming() > 0.0 {
@@ -1047,7 +1047,7 @@ impl WorldRenderer {
     }
 
     pub fn set_sky_light(&mut self, color: Option<[f32; 3]>) {
-        self.sky_light = color.map(|c| c.map(|v| v.clamp(0.0, 1.0)));
+        self.sky_light = color.map(|c| c.map(|v| v.clamp(0.0, 2.0)));
     }
 
     pub fn lighting(&self) -> crate::daylight::Lighting {

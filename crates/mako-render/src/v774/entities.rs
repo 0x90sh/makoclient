@@ -15,8 +15,8 @@ use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
 use super::mob_models::MobQuad;
-use crate::daylight::Lighting;
 use super::starfield::{SurfaceVertex, surface};
+use crate::daylight::Lighting;
 
 /// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
