@@ -13,6 +13,10 @@ use mako_world_v774::{BlockRegistry, World};
 use super::dirty::DirtyQueue;
 
 const BUDGET: Duration = Duration::from_millis(4);
+/// The budget right after a join or a change of dimension, when most of the view is still empty.
+/// It still fits a frame at 60 Hz.
+const LOADING_BUDGET: Duration = Duration::from_millis(8);
+const LOADING_TIME: Duration = Duration::from_secs(5);
 /// Up to this many sections are built on the caller's thread: a block change is done faster than
 /// other threads wake up.
 const FEW: usize = 4;
@@ -38,6 +42,14 @@ impl LoadTimer {
             since: Some(now),
             ..Self::default()
         };
+    }
+
+    /// How long the terrain may take in this frame.
+    pub fn budget(&self) -> Duration {
+        match self.since {
+            Some(since) if since.elapsed() < LOADING_TIME => LOADING_BUDGET,
+            _ => BUDGET,
+        }
     }
 
     pub fn column(&mut self) {
@@ -124,13 +136,14 @@ impl TerrainMesher {
         &mut self,
         queue: &mut DirtyQueue,
         source: Source<'_>,
+        budget: Duration,
         upload: impl FnMut(SectionPos, &SectionMesh),
     ) {
-        let begun = Instant::now();
+        let until = Instant::now() + budget;
         if queue.len() <= FEW || self.start_helpers().is_none() {
-            self.run_here(queue, source, upload, begun);
+            self.run_here(queue, source, upload, until);
         } else if let Some(helpers) = &mut self.helpers {
-            helpers.run(queue, source, upload, begun);
+            helpers.run(queue, source, upload, until);
         }
     }
 
@@ -139,11 +152,11 @@ impl TerrainMesher {
         queue: &mut DirtyQueue,
         source: Source<'_>,
         mut upload: impl FnMut(SectionPos, &SectionMesh),
-        begun: Instant,
+        until: Instant,
     ) {
         while let Some(pos) = queue.pop() {
             upload(pos, &build(&mut self.own, source, pos));
-            if begun.elapsed() >= BUDGET {
+            if Instant::now() >= until {
                 break;
             }
         }
@@ -186,7 +199,7 @@ impl Helpers {
         queue: &mut DirtyQueue,
         source: Source<'_>,
         mut upload: impl FnMut(SectionPos, &SectionMesh),
-        begun: Instant,
+        until: Instant,
     ) {
         let threads = self.meshers.len();
         let queue = Mutex::new((0usize, queue));
@@ -203,7 +216,7 @@ impl Helpers {
             for mesher in &mut self.meshers {
                 let (done, next, uploaded) = (done.clone(), &next, &uploaded);
                 scope.spawn(move |_| {
-                    while begun.elapsed() < BUDGET {
+                    while Instant::now() < until {
                         let Some((index, pos)) = next() else {
                             return;
                         };
@@ -298,7 +311,7 @@ mod tests {
         let mut queue = waiting(&world);
         while !queue.is_empty() {
             let upload = |pos, mesh: &SectionMesh| expected.push((pos, mesh.vertices.clone()));
-            terrain.run_here(&mut queue, source, upload, Instant::now());
+            terrain.run_here(&mut queue, source, upload, Instant::now() + BUDGET);
         }
         assert_eq!(expected.len(), 49 * 24);
         assert!(expected.iter().any(|(_, vertices)| !vertices.is_empty()));
@@ -306,7 +319,7 @@ mod tests {
         let mut built = Vec::new();
         let mut queue = waiting(&world);
         while !queue.is_empty() {
-            terrain.run(&mut queue, source, |pos, mesh| {
+            terrain.run(&mut queue, source, BUDGET, |pos, mesh| {
                 built.push((pos, mesh.vertices.clone()));
             });
         }
@@ -317,7 +330,9 @@ mod tests {
     fn the_load_time_ends_once_no_more_columns_come() {
         let start = Instant::now();
         let mut timer = LoadTimer::default();
+        assert_eq!(timer.budget(), BUDGET);
         timer.begin(start);
+        assert_eq!(timer.budget(), LOADING_BUDGET);
         timer.column();
         timer.frame(Instant::now(), false);
         assert!(timer.drawn.is_none());
@@ -325,5 +340,6 @@ mod tests {
         assert!(timer.drawn.is_some());
         timer.frame(Instant::now() + 2 * VIEW_COMPLETE, true);
         assert!(timer.since.is_none());
+        assert_eq!(timer.budget(), BUDGET);
     }
 }

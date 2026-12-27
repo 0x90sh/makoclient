@@ -4458,9 +4458,11 @@ impl Game {
         };
         // Empty meshes are uploaded too: that records their connectivity,
         // so all-solid sections occlude like on the 1.8.9 path.
-        self.mesher.run(&mut self.dirty, source, |pos, mesh| {
-            gfx.renderer.world_mut().upload_section(pos, mesh);
-        });
+        let budget = self.load_timer.budget();
+        self.mesher
+            .run(&mut self.dirty, source, budget, |pos, mesh| {
+                gfx.renderer.world_mut().upload_section(pos, mesh);
+            });
     }
 
     /// Rain falls on the player's feet or on the top of the player's box (a Riptide trident
