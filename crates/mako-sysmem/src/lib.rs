@@ -85,7 +85,7 @@ pub fn system_version() -> Option<SystemVersion> {
 fn parse_version(text: &str) -> Option<SystemVersion> {
     let mut parts = text.trim().splitn(3, '.').map(|part| {
         let end = part.find(|c: char| !c.is_ascii_digit());
-        part[..end.unwrap_or(part.len())].parse().ok()
+        part[..end.unwrap_or(part.len())].parse::<u32>().ok()
     });
     Some(SystemVersion {
         major: parts.next()??,
