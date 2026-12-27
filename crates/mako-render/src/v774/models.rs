@@ -221,7 +221,7 @@ pub(super) mod cell {
     pub const SHADES: u8 = 1 << 2;
     /// Has a model, or water to draw.
     pub const DRAWN: u8 = 1 << 3;
-    /// Draws nothing once its neighbours hide all six sides (cubes and plain fluids).
+    /// Draws nothing once its neighbours hide all six sides (cubes, leaves and plain fluids).
     pub const ENCLOSED: u8 = 1 << 4;
     /// Holds water: water itself, waterlogged blocks and water plants.
     pub const WATER: u8 = 1 << 5;
@@ -1213,7 +1213,9 @@ impl Builder {
             };
             let occludes =
                 render_class == BlockRenderClass::Opaque && covers_all_faces(&baked_model.quads);
-            let enclosed = occludes && baked_model.quads.iter().all(|quad| quad.cull.is_some());
+            let is_leaves = short_name.ends_with("_leaves");
+            let enclosed =
+                (occludes || is_leaves) && baked_model.quads.iter().all(|quad| quad.cull.is_some());
             let shift = set.shift_index(short_name);
             let index = set.models.len() as u32;
             set.models.push(V774Model {
@@ -1225,10 +1227,8 @@ impl Builder {
                 ambient_occlusion: baked_model.ambient_occlusion,
                 pass,
                 occludes,
-                is_leaves: short_name.ends_with("_leaves"),
-                shades: occludes
-                    || short_name.ends_with("_leaves")
-                    || shades_though_clear(short_name),
+                is_leaves,
+                shades: occludes || is_leaves || shades_though_clear(short_name),
                 is_liquid: false,
                 is_translucent: render_class == BlockRenderClass::Translucent,
                 tint_kind: classify_tint(short_name),
@@ -1560,7 +1560,7 @@ mod tests {
         let cube = cell::OCCLUDES | cell::SHADES | cell::DRAWN | cell::ENCLOSED | cell::NOT_AIR;
         assert_eq!(bits(2), cube);
         let leaves = cell::LEAVES | cell::SHADES | cell::DRAWN | cell::NOT_AIR;
-        assert_eq!(bits(3), leaves);
+        assert_eq!(bits(3), leaves | cell::ENCLOSED);
         assert_eq!(bits(4), leaves | cell::WATER);
         assert_eq!(
             bits(5),
