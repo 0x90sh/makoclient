@@ -258,15 +258,17 @@ fn run_client() -> Result<()> {
             _ => telemetry::Activity::Menu,
         });
     });
-    // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts or
-    // runs headless; the title screen needs the 1.8.9 font and widgets.
+    // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts, runs headless or
+    // is measured; the title screen needs the 1.8.9 font and widgets.
     let modern = game_version == ProtocolVersion::V1_21_11
+        && benchmark.is_none()
         && connect.is_none()
         && !has("--host")
         && !has("--headless")
         && game_files.found();
     if game_version == ProtocolVersion::V1_21_11 && !modern {
-        let hosting = has("--host");
+        // A benchmark without a server to join measures a world of its own.
+        let hosting = has("--host") || (benchmark.is_some() && connect.is_none());
         if connect.is_some() && (hosting || has("--lan")) {
             bail!("--host and --lan open your own world; do not combine them with --connect");
         }
@@ -284,7 +286,7 @@ fn run_client() -> Result<()> {
         let target = match connect {
             Some(target) => target,
             None => {
-                let port = if hosting {
+                let port = if benchmark.is_none() {
                     value("--host-port")
                         .map(str::parse)
                         .transpose()
@@ -306,7 +308,15 @@ fn run_client() -> Result<()> {
         };
         let _hosted = hosted;
         if !has("--headless") {
-            return v774_game::run(v774_game::Start::Connect(target), has("--freecam"));
+            let stats = benchmark.map(|settings| {
+                framestats::FrameStats::benchmark(
+                    settings.warmup,
+                    settings.seconds,
+                    Some(settings.size),
+                    settings.fullscreen,
+                )
+            });
+            return v774_game::run_with(v774_game::Start::Connect(target), has("--freecam"), stats);
         }
         let seconds = value("--seconds")
             .map(str::parse)
