@@ -13,11 +13,13 @@ use super::{END_CRYSTAL, EntitiesV774Client, falling, hanging, passive};
 use crate::v774_server_hud::entity_height;
 
 /// Values by the network id of what they describe, each made from the registry name of the id.
+#[derive(Debug)]
 pub struct ById<T> {
     rows: Vec<Option<Row<T>>>,
     pass: u32,
 }
 
+#[derive(Debug)]
 struct Row<T> {
     name: Box<str>,
     value: T,

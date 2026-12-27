@@ -6,6 +6,7 @@ use glam::{Mat3, Mat4, Vec3};
 use mako_assets::{HELD_ATLAS, HeldSprite, Image, ItemDisplay};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
+use mako_render::Frustum;
 use mako_render::v774::hand::{display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad, held_trident_quads};
 use mako_world_v774::display;
@@ -18,6 +19,7 @@ use super::projectiles::thrown_item;
 use super::vehicles::{Content, STATE_PREFIX};
 use super::worn_head::HeadKind;
 use super::{glint_slot, held_item_slot};
+use crate::v774_displays::box_in_view;
 use crate::v774_hand::hand_model;
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
@@ -184,6 +186,8 @@ struct Baked {
     contexts: [Mat4; CONTEXTS],
     /// [`held_matrix`] against the right and the left arm.
     held: [Mat4; 2],
+    /// The middle and half the size of the box around the quads; an entity model has none.
+    bounds: Option<(Vec3, Vec3)>,
     slot: Option<u16>,
 }
 
@@ -208,8 +212,17 @@ impl Baked {
                     held_matrix(sprite, Mat4::IDENTITY, left)
                 })
             }),
+            bounds: known.and_then(bounds),
             sprite,
             slot: None,
+        }
+    }
+
+    /// Whether the model placed by `matrix` may be in `view`.
+    fn in_view(&self, matrix: &Mat4, view: Option<&Frustum>) -> bool {
+        match (self.bounds, view) {
+            (Some((middle, half)), Some(view)) => box_in_view(matrix, middle, half, view),
+            _ => true,
         }
     }
 
@@ -217,6 +230,18 @@ impl Baked {
     fn drawable(&self) -> Option<(&HeldSprite, u16)> {
         Some((self.sprite.as_ref()?, self.slot?))
     }
+}
+
+fn bounds(sprite: &HeldSprite) -> Option<(Vec3, Vec3)> {
+    if sprite.special.is_some() {
+        return None;
+    }
+    let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
+    let (low, high) = corners
+        .map(Vec3::from)
+        .map(|corner| (corner, corner))
+        .reduce(|(low, high), (corner, _)| (low.min(corner), high.max(corner)))?;
+    Some(((low + high) * 0.5, (high - low) * 0.5))
 }
 
 /// Cuts the sheet of a model down to the part its quads show: it has room for 36 textures, and
@@ -280,9 +305,16 @@ pub struct DroppedItems {
     full: Option<u64>,
     uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
+    /// What this frame may show of the displays, see [`crate::v774_displays::wide_view`].
+    view: Option<Frustum>,
 }
 
 impl DroppedItems {
+    /// Leaves out the displays outside of `view` from now on.
+    pub fn look_from(&mut self, view: Option<Frustum>) {
+        self.view = view;
+    }
+
     /// Makes sure every item lying within `range` of `center` has a texture
     /// cell. `bake` loads an item the first time it is seen.
     pub fn prepare(
@@ -397,6 +429,7 @@ impl DroppedItems {
         self.quads.clear();
         if let Some(baked) = self.models.of_state(state)
             && let Some((sprite, slot)) = baked.drawable()
+            && baked.in_view(&pose, self.view.as_ref())
         {
             push_quads(baked, sprite, pose, &mut self.quads);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
@@ -490,6 +523,9 @@ impl DroppedItems {
         {
             let context = baked.contexts.get(usize::from(context));
             let matrix = pose * *context.unwrap_or(&baked.contexts[0]);
+            if !baked.in_view(&matrix, self.view.as_ref()) {
+                return;
+            }
             push_quads(baked, sprite, matrix, &mut self.quads);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }

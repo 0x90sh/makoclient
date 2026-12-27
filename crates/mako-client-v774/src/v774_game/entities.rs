@@ -7,14 +7,14 @@ mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
 mod hanging;
-mod kinds;
+pub(crate) mod kinds;
 mod passive;
 pub(crate) mod projectiles;
 mod trims;
 pub(super) mod vehicles;
 mod worn_head;
 
-use crate::v774_displays::Placement;
+use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_hand::{hand_model, is_spear};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -711,8 +711,11 @@ fn push_shadow(
         radius,
         strength,
     } = shadow;
+    if radius <= 0.0 {
+        return;
+    }
     let weight = shadow_weight(strength, (feet - camera.eye()).length_squared() as f32);
-    if radius <= 0.0 || weight <= 0.0 {
+    if weight <= 0.0 {
         return;
     }
     let radius = f64::from(radius.min(MAX_SHADOW_RADIUS));
@@ -2307,6 +2310,9 @@ impl EntitiesV774Client {
         let origin = camera.render_origin().as_dvec3();
         let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
+        let billboards = Billboards::new(camera.forward());
+        self.dropped.look_from(wide_view(camera, scene.aspect));
+        self.kinds.begin();
         for entity in world.entities.iter() {
             if entity.id == scene.local_id {
                 continue;
@@ -2366,7 +2372,8 @@ impl EntitiesV774Client {
             if let Role::Display(kind) = kind.role {
                 // Text displays are drawn with the labels (`v774_displays`).
                 if kind != display::Kind::Text {
-                    self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
+                    let view = (&frustum, max_distance, &billboards);
+                    self.draw_display(scene, entity, kind, view, mesh);
                 }
                 continue;
             }
@@ -2577,13 +2584,12 @@ impl EntitiesV774Client {
         scene: &EntityScene<'_>,
         entity: &mako_world_v774::Entity,
         kind: display::Kind,
-        frustum: &Frustum,
-        max_distance: f32,
+        (frustum, max_distance, billboards): (&Frustum, f32, &Billboards),
         mesh: &mut EntityMeshV774,
     ) {
         let world = scene.world;
         let camera = scene.camera;
-        let base = display::base(entity);
+        let reach = Reach::of(entity);
         let at = self.display_motion.place(
             entity.id,
             Placement {
@@ -2591,16 +2597,17 @@ impl EntitiesV774Client {
                 yaw: entity.yaw,
                 pitch: entity.pitch,
             },
-            base.position_duration,
+            reach.position_duration,
         );
         let absolute = at.position;
         let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
-        let reach = (64.0 * base.view_range.clamp(0.0, 64.0)).min(max_distance);
-        if position.distance_squared(camera.eye_offset()) > reach * reach
-            || !crate::v774_displays::in_view(&base, position, frustum)
+        let far = (64.0 * reach.view_range.clamp(0.0, 64.0)).min(max_distance);
+        if position.distance_squared(camera.eye_offset()) > far * far
+            || !reach.in_view(position, frustum)
         {
             return;
         }
+        let base = display::base(entity);
         let shadow = Shadow {
             feet: absolute,
             radius: base.shadow_radius,
@@ -2613,20 +2620,14 @@ impl EntitiesV774Client {
             &mut self.shadow_boxes,
             mesh,
         );
-        let current = self.display_motion.current(entity.id, &base);
         let brightness = match base.brightness {
             Some((block, sky)) => self.light_levels(sky, block).0,
             // A display is lit by the cell it is in, not the one above its feet.
             None => self.light_at(world, absolute.as_vec3(), 0.0).0,
         };
         let pose = Mat4::from_translation(position)
-            * crate::v774_displays::billboard_rotation(
-                base.billboard,
-                at.yaw,
-                at.pitch,
-                camera.forward(),
-            )
-            * crate::v774_displays::transform_matrix(&current);
+            * billboards.turn(base.billboard, at.yaw, at.pitch)
+            * self.display_motion.matrix(entity.id, &base);
         match kind {
             display::Kind::Block => {
                 if let Some(state) = display::block_state(entity) {
