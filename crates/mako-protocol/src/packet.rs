@@ -28,19 +28,27 @@ pub trait Packet: Sized {
     }
 
     fn decode(payload: &[u8]) -> Result<Self> {
-        let mut r = payload;
-        let id = read_var_int(&mut r)?;
-        if id != Self::ID {
-            return Err(Error::UnexpectedPacket {
-                expected: Self::ID,
-                got: id,
-            });
-        }
+        let mut r = packet_body(payload, Self::ID)?;
         let packet = Self::decode_body(&mut r)?;
-        if !r.is_empty() {
-            return Err(Error::TrailingBytes(r.len()));
-        }
+        expect_end(r)?;
         Ok(packet)
+    }
+}
+
+pub(crate) fn packet_body(payload: &[u8], expected: i32) -> Result<&[u8]> {
+    let mut r = payload;
+    let got = read_var_int(&mut r)?;
+    if got != expected {
+        return Err(Error::UnexpectedPacket { expected, got });
+    }
+    Ok(r)
+}
+
+pub(crate) fn expect_end(rest: &[u8]) -> Result<()> {
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::TrailingBytes(rest.len()))
     }
 }
 

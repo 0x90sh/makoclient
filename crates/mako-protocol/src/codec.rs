@@ -108,6 +108,17 @@ pub fn read_byte_array<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {
     read_exact_vec(r, len)
 }
 
+/// Like [`read_byte_array`], but borrows the bytes from the packet.
+pub(crate) fn read_byte_slice<'a>(r: &mut &'a [u8], max_len: usize) -> Result<&'a [u8]> {
+    let len = read_length(r)?;
+    if len > max_len {
+        return Err(Error::ArrayTooLong { len, max: max_len });
+    }
+    let (data, rest) = r.split_at_checked(len).ok_or(Error::UnexpectedEof)?;
+    *r = rest;
+    Ok(data)
+}
+
 pub fn read_remaining<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(64);
     r.take(max_len as u64 + 1).read_to_end(&mut buf)?;
@@ -136,6 +147,24 @@ pub fn read_string<R: Read>(r: &mut R, max_chars: usize) -> Result<String> {
         check_units(&s, max_chars)?;
     }
     Ok(s)
+}
+
+/// Steps over a string with the same checks as [`read_string`], without making one.
+pub(crate) fn skip_string(r: &mut &[u8], max_chars: usize) -> Result<()> {
+    let len = read_length(r)?;
+    let max_bytes = max_chars.saturating_mul(3);
+    if len > max_bytes {
+        return Err(Error::StringTooLong {
+            len,
+            max: max_bytes,
+        });
+    }
+    let (bytes, rest) = r.split_at_checked(len).ok_or(Error::UnexpectedEof)?;
+    if len > max_chars {
+        check_units(&String::from_utf8_lossy(bytes), max_chars)?;
+    }
+    *r = rest;
+    Ok(())
 }
 
 fn check_units(s: &str, max_chars: usize) -> Result<()> {
@@ -420,6 +449,42 @@ mod tests {
         assert!(matches!(
             read_string(&mut &out[..], MAX_STRING_CHARS),
             Err(Error::StringTooLong { .. })
+        ));
+    }
+
+    #[test]
+    fn skipping_a_string_checks_the_same_things_as_reading_it() {
+        let cases: [(&[u8], usize); 8] = [
+            (&[0, 9], 5),
+            (&[3, b'a', b'b', b'c', 9], 5),
+            (&[3, b'a', b'b', b'c', 9], 2),
+            (&[3, b'a', 0xff, b'b', 9], 10),
+            (&[4, 0xff, 0xff, 0xff, 0xff, 9], 3),
+            (&[4, 0xf0, 0x9f, 0x98, 0x80, 9], 2),
+            (&[5, b'a'], 10),
+            (&[40, b'a'], 10),
+        ];
+        for (bytes, max) in cases {
+            let (mut read, mut skipped) = (bytes, bytes);
+            let expected = read_string(&mut read, max).map(|_| read);
+            let actual = skip_string(&mut skipped, max).map(|()| skipped);
+            assert_eq!(format!("{expected:?}"), format!("{actual:?}"), "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn borrowed_byte_arrays_keep_the_limits() {
+        let data = [3u8, 1, 2, 3, 9];
+        let mut r = &data[..];
+        assert_eq!(read_byte_slice(&mut r, 3).unwrap(), [1, 2, 3]);
+        assert_eq!(r, [9]);
+        assert!(matches!(
+            read_byte_slice(&mut &data[..], 2),
+            Err(Error::ArrayTooLong { len: 3, max: 2 })
+        ));
+        assert!(matches!(
+            read_byte_slice(&mut &data[..3], 3),
+            Err(Error::UnexpectedEof)
         ));
     }
 
