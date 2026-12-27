@@ -267,6 +267,7 @@ public final class Capture {
 		try {
 			String wire = wire(packet);
 			if (wire.length() / 2 > MAX_WIRE && !kind.endsWith("update_tags") && !kind.endsWith("update_advancements")
+					&& !kind.equals("minecraft:commands")
 					&& !kind.endsWith("recipe_book_add")) {
 				p.put("size", wire.length() / 2);
 			} else {

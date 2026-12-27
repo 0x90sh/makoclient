@@ -58,6 +58,12 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
+	/** Records what the open chat offers for the typed line and the lines above its box, when they change. */
+	@SerializedName("chat_line")
+	boolean chatLine;
+	/** How many of the offered texts chat_line writes. */
+	@SerializedName("chat_line_max")
+	int chatLineMax = 40;
 	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
 	boolean toasts;
 
