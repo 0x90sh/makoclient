@@ -41,9 +41,9 @@ pub struct Shape {
 /// The block names with a shape, as `(texture tile, kind)`.
 pub fn texture_of(short_name: &str) -> Option<String> {
     match short_name {
-        "chest" => Some("entity/chest/normal".to_string()),
-        "trapped_chest" => Some("entity/chest/trapped".to_string()),
-        "ender_chest" => Some("entity/chest/ender".to_string()),
+        name if is_chest(name) => {
+            chest_texture(name, ChestPart::Single).map(|texture| texture.to_string())
+        }
         "shulker_box" => Some("entity/shulker/shulker".to_string()),
         name => {
             if let Some(color) = name.strip_suffix("_shulker_box") {
@@ -59,7 +59,9 @@ pub fn texture_of(short_name: &str) -> Option<String> {
     }
 }
 
-/// Which half of a double chest a chest block is.
+/// Which half of a double chest a chest block is, by its `type`. Seen by the chest itself: a
+/// `right` one that faces south has its other half in the east (the outlines of the real client,
+/// `1.21.11-block-probe`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ChestPart {
     Single,
@@ -111,22 +113,11 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
         });
     }
     let turns = turns_of(property("facing").unwrap_or("south"));
-    let part = match property("type") {
-        Some("left") => ChestPart::Left,
-        Some("right") => ChestPart::Right,
-        _ => ChestPart::Single,
-    };
     let (mut quads, boxes) = if short_name.ends_with("_bed") {
         bed(property("part") == Some("head"))
     } else {
-        // Only the normal and trapped chests have double textures.
-        let double = short_name != "ender_chest" && part != ChestPart::Single;
-        let part = if double { part } else { ChestPart::Single };
-        match part {
-            ChestPart::Left => texture.push_str("_left"),
-            ChestPart::Right => texture.push_str("_right"),
-            ChestPart::Single => {}
-        }
+        let part = chest_part_of(short_name, properties);
+        texture = chest_texture(short_name, part)?.to_string();
         chest(part)
     };
     for quad in &mut quads {
@@ -362,7 +353,7 @@ pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) 
 
 /// The chest: a body 10 high, a lid 5 high resting on it and a latch on the
 /// front. A double chest half is 15 wide with no side face where it joins
-/// its other half (the left half's east side, the right half's west side),
+/// its other half (the right half's east side, the left half's west side),
 /// and its texture lays the sides out mirrored, so the side faces swap
 /// their texture squares.
 fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
@@ -376,8 +367,8 @@ fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
 fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (x, w, lock_x, lock_w) = match part {
         ChestPart::Single => (1.0, 14.0, 7.0, 2.0),
-        ChestPart::Left => (1.0, 15.0, 15.0, 1.0),
-        ChestPart::Right => (0.0, 15.0, 0.0, 1.0),
+        ChestPart::Left => (0.0, 15.0, 0.0, 1.0),
+        ChestPart::Right => (1.0, 15.0, 15.0, 1.0),
     };
     let mut body = entity_box([x, 0.0, 1.0], 0.0, 19.0, w, 10.0, 14.0);
     let mut lid = entity_box([x, 9.0, 1.0], 0.0, 0.0, w, 5.0, 14.0);
@@ -391,7 +382,7 @@ fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3
     if part != ChestPart::Single {
         // Faces run up, down, south, north, west, east: swap the side squares,
         // then drop the joined side.
-        let joined = if part == ChestPart::Left { 5 } else { 4 };
+        let joined = if part == ChestPart::Right { 5 } else { 4 };
         for boxed in [&mut body, &mut lid] {
             let (west, east) = (boxed[4].uvs, boxed[5].uvs);
             boxed[4].uvs = east;
@@ -413,9 +404,88 @@ pub struct ChestLid {
     turns: u8,
 }
 
-/// Whether a block name is one of the three chests (not a shulker box).
+/// Whether a block name is one of the chests (not a shulker box).
 pub fn is_chest(short_name: &str) -> bool {
-    matches!(short_name, "chest" | "trapped_chest" | "ender_chest")
+    chest_texture(short_name, ChestPart::Single).is_some()
+}
+
+/// The textures of every chest: single, then the halves. The files are named as the player sees
+/// them from the front, so `_left` holds the chest's own right half.
+const CHESTS: [(&str, [&str; 3]); 7] = [
+    (
+        "chest",
+        [
+            "entity/chest/normal",
+            "entity/chest/normal_right",
+            "entity/chest/normal_left",
+        ],
+    ),
+    (
+        "trapped_chest",
+        [
+            "entity/chest/trapped",
+            "entity/chest/trapped_right",
+            "entity/chest/trapped_left",
+        ],
+    ),
+    (
+        "copper_chest",
+        [
+            "entity/chest/copper",
+            "entity/chest/copper_right",
+            "entity/chest/copper_left",
+        ],
+    ),
+    (
+        "exposed_copper_chest",
+        [
+            "entity/chest/copper_exposed",
+            "entity/chest/copper_exposed_right",
+            "entity/chest/copper_exposed_left",
+        ],
+    ),
+    (
+        "weathered_copper_chest",
+        [
+            "entity/chest/copper_weathered",
+            "entity/chest/copper_weathered_right",
+            "entity/chest/copper_weathered_left",
+        ],
+    ),
+    (
+        "oxidized_copper_chest",
+        [
+            "entity/chest/copper_oxidized",
+            "entity/chest/copper_oxidized_right",
+            "entity/chest/copper_oxidized_left",
+        ],
+    ),
+    (
+        "ender_chest",
+        [
+            "entity/chest/ender",
+            "entity/chest/ender",
+            "entity/chest/ender",
+        ],
+    ),
+];
+
+/// Every texture a chest can wear.
+pub fn chest_textures() -> impl Iterator<Item = &'static str> {
+    CHESTS
+        .iter()
+        .flat_map(|(name, textures)| &textures[..if *name == "ender_chest" { 1 } else { 3 }])
+        .copied()
+}
+
+fn chest_texture(short_name: &str, part: ChestPart) -> Option<&'static str> {
+    let bare = short_name.strip_prefix("waxed_").unwrap_or(short_name);
+    let (_, textures) = CHESTS.iter().find(|(name, _)| *name == bare)?;
+    Some(match part {
+        ChestPart::Single => textures[0],
+        ChestPart::Left => textures[1],
+        ChestPart::Right => textures[2],
+    })
 }
 
 fn chest_part_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> ChestPart {
@@ -462,15 +532,7 @@ pub fn chest_lid_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Op
         return None;
     }
     let part = chest_part_of(short_name, properties);
-    let texture = match (short_name, part) {
-        ("chest", ChestPart::Single) => "entity/chest/normal",
-        ("chest", ChestPart::Left) => "entity/chest/normal_left",
-        ("chest", ChestPart::Right) => "entity/chest/normal_right",
-        ("trapped_chest", ChestPart::Single) => "entity/chest/trapped",
-        ("trapped_chest", ChestPart::Left) => "entity/chest/trapped_left",
-        ("trapped_chest", ChestPart::Right) => "entity/chest/trapped_right",
-        _ => "entity/chest/ender",
-    };
+    let texture = chest_texture(short_name, part)?;
     let facing = properties
         .iter()
         .find(|(name, _)| name.as_ref() == "facing")
@@ -1564,35 +1626,52 @@ mod tests {
         assert_eq!(top.uvs[0][0].max(top.uvs[2][0]), 42.0);
     }
 
+    /// The outlines are the real client's (`1.21.11-block-probe`).
     #[test]
-    fn double_chest_halves_are_fifteen_wide_and_open_where_they_join() {
-        let left = shape_of("chest", &props(&[("facing", "south"), ("type", "left")])).unwrap();
-        assert_eq!(left.texture, "entity/chest/normal_left");
-        let (lo, hi) = bounds(&left.quads);
-        assert_eq!((lo[0], hi[0]), (1.0, 16.0));
-        assert!(
-            !left
-                .quads
-                .iter()
-                .any(|q| q.direction == EAST
-                    && q.corners.iter().all(|c| c[0] == 16.0 && c[2] < 15.5)),
-            "no east side on the left half (it joins there)"
-        );
-        let right = shape_of(
-            "trapped_chest",
-            &props(&[("facing", "south"), ("type", "right")]),
-        )
-        .unwrap();
-        assert_eq!(right.texture, "entity/chest/trapped_right");
-        let (lo, hi) = bounds(&right.quads);
-        assert_eq!((lo[0], hi[0]), (0.0, 15.0));
-        assert_eq!(right.boxes, vec![[[0.0, 0.0, 1.0], [15.0, 14.0, 15.0]]]);
-        assert_eq!(left.quads.len(), 5 + 5 + 6);
+    fn a_chest_half_lies_where_the_real_client_has_it() {
+        for (name, facing, half, outline) in [
+            ("chest", "north", "right", [0.0, 1.0, 15.0, 15.0]),
+            ("chest", "east", "right", [1.0, 0.0, 15.0, 15.0]),
+            ("trapped_chest", "south", "right", [1.0, 1.0, 16.0, 15.0]),
+        ] {
+            let shape = shape_of(name, &props(&[("facing", facing), ("type", half)])).unwrap();
+            let [x, z, far_x, far_z] = outline;
+            assert_eq!(shape.boxes, vec![[[x, 0.0, z], [far_x, 14.0, far_z]]]);
+        }
+    }
+
+    #[test]
+    fn the_halves_of_a_double_chest_meet_with_one_latch() {
+        for name in ["chest", "trapped_chest", "copper_chest"] {
+            let half =
+                |half| shape_of(name, &props(&[("facing", "south"), ("type", half)])).unwrap();
+            // South of the player, the right half is in the west and joins the left one in the east.
+            let (right, left) = (half("right"), half("left"));
+            assert!(right.texture.ends_with("_left") && left.texture.ends_with("_right"));
+            let (lo, hi) = bounds(&right.quads);
+            assert_eq!((lo[0], hi[0]), (1.0, 16.0));
+            let (lo, hi) = bounds(&left.quads);
+            assert_eq!((lo[0], hi[0]), (0.0, 15.0));
+            for (shape, open, side) in [(&right, EAST, 16.0), (&left, WEST, 0.0)] {
+                assert_eq!(shape.quads.len(), 5 + 5 + 6);
+                let shut = |q: &&ShapeQuad| {
+                    q.direction == open && q.corners.iter().all(|c| c[0] == side && c[2] < 15.5)
+                };
+                assert_eq!(shape.quads.iter().filter(shut).count(), 0, "{name}");
+                let latch = shape.quads.iter().flat_map(|q| q.corners);
+                assert!(
+                    latch
+                        .filter(|c| c[2] == 16.0)
+                        .all(|c| (c[0] - side).abs() <= 1.0)
+                );
+            }
+        }
         let single = shape_of("ender_chest", &props(&[("type", "left")])).unwrap();
         assert_eq!(
             single.texture, "entity/chest/ender",
             "no double ender chests"
         );
+        assert!(is_chest("waxed_oxidized_copper_chest") && !is_chest("chest_minecart"));
     }
 
     #[test]

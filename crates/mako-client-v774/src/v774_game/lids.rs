@@ -1,4 +1,4 @@
-//! Chest lids that swing open: chests, trapped chests and ender chests (single and double).
+//! Chest lids that swing open: chests, trapped, copper and ender chests (single and double).
 //!
 //! A Block Event packet (event 1, the number of players holding the chest open) starts a
 //! `LidAnimation`. While one runs, the chunk mesh draws the chest without its lid (the world
@@ -9,8 +9,8 @@
 use glam::Vec3;
 use mako_assets::{Image, decode_png};
 use mako_render::v774::block_entities::{
-    ChestLid, ShapeQuad, ShulkerLid, chest_lid_of, is_chest, is_shulker, lid_quads_into,
-    shulker_lid_of, shulker_lid_quads_into,
+    ChestLid, ShapeQuad, ShulkerLid, chest_lid_of, chest_textures, is_chest, is_shulker,
+    lid_quads_into, shulker_lid_of, shulker_lid_quads_into,
 };
 use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::lid::{LidAnimation, lid_angle};
@@ -20,16 +20,8 @@ use rustc_hash::FxHashMap;
 const TEXTURE: f32 = 64.0;
 /// Lids within this many blocks are drawn.
 const RANGE: f64 = 64.0;
-/// The chest textures a lid can use, one cell each.
-const TEXTURES: [&str; 7] = [
-    "entity/chest/normal",
-    "entity/chest/normal_left",
-    "entity/chest/normal_right",
-    "entity/chest/trapped",
-    "entity/chest/trapped_left",
-    "entity/chest/trapped_right",
-    "entity/chest/ender",
-];
+/// The cells of the chest textures, in the order of `chest_textures`.
+const CHEST_CELLS: usize = 19;
 /// Cells for the shulker box textures (the default one and the sixteen colours), after the
 /// chests'.
 const SHULKER_CELLS: usize = 17;
@@ -45,7 +37,7 @@ pub fn lid_start() -> u16 {
 
 /// The first cell after the lids.
 pub fn lid_end() -> u16 {
-    lid_start() + (TEXTURES.len() + SHULKER_CELLS) as u16
+    lid_start() + (CHEST_CELLS + SHULKER_CELLS) as u16
 }
 
 enum Lid {
@@ -61,7 +53,7 @@ struct Active {
 #[derive(Default)]
 pub struct Lids {
     active: FxHashMap<[i32; 3], Active>,
-    loaded: [bool; TEXTURES.len()],
+    loaded: [bool; CHEST_CELLS],
     /// The cell of each shulker texture asked for so far.
     shulker_cells: Vec<(String, u16)>,
     /// The shot harness draws every lid at this openness.
@@ -74,7 +66,7 @@ pub struct Lids {
 impl Lids {
     pub fn clear(&mut self) {
         self.active.clear();
-        self.loaded = [false; TEXTURES.len()];
+        self.loaded = [false; CHEST_CELLS];
         self.shulker_cells.clear();
         self.uploads.clear();
     }
@@ -170,7 +162,7 @@ impl Lids {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         debug_assert!(
-            usize::from(lid_start()) + TEXTURES.len() + SHULKER_CELLS <= usize::from(SHEET_SLOTS)
+            usize::from(lid_start()) + CHEST_CELLS + SHULKER_CELLS <= usize::from(SHEET_SLOTS)
         );
         let origin = mesh.origin();
         for (&at, active) in &self.active {
@@ -185,12 +177,12 @@ impl Lids {
             let openness = self.forced.unwrap_or_else(|| active.anim.openness(partial));
             let slot = match &active.lid {
                 Lid::Chest(lid) => {
-                    let Some(index) = TEXTURES.iter().position(|t| *t == lid.texture) else {
+                    let Some(index) = chest_textures().position(|t| t == lid.texture) else {
                         continue;
                     };
                     if !self.loaded[index] {
                         self.loaded[index] = true;
-                        let path = format!("assets/minecraft/textures/{}.png", TEXTURES[index]);
+                        let path = format!("assets/minecraft/textures/{}.png", lid.texture);
                         if let Some(image) = read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
                             self.uploads.push((lid_start() + index as u16, image));
                         }
@@ -207,7 +199,7 @@ impl Lids {
                         if self.shulker_cells.len() >= SHULKER_CELLS {
                             continue;
                         }
-                        let slot = lid_start() + (TEXTURES.len() + self.shulker_cells.len()) as u16;
+                        let slot = lid_start() + (CHEST_CELLS + self.shulker_cells.len()) as u16;
                         self.shulker_cells.push((lid.texture.clone(), slot));
                         let path = format!("assets/minecraft/textures/{}.png", lid.texture);
                         if let Some(image) = read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
@@ -263,18 +255,11 @@ mod tests {
 
     #[test]
     fn the_cells_fit_in_the_sheet() {
-        assert!(
-            usize::from(lid_start()) + TEXTURES.len() + SHULKER_CELLS <= usize::from(SHEET_SLOTS)
-        );
+        assert!(usize::from(lid_start()) + CHEST_CELLS + SHULKER_CELLS <= usize::from(SHEET_SLOTS));
     }
 
     #[test]
     fn every_chest_texture_has_a_cell() {
-        let lid = chest_lid_of("chest", &[("type".into(), "left".into())]).unwrap();
-        assert!(TEXTURES.contains(&lid.texture));
-        for name in ["trapped_chest", "ender_chest"] {
-            let lid = chest_lid_of(name, &[]).unwrap();
-            assert!(TEXTURES.contains(&lid.texture), "{name}");
-        }
+        assert_eq!(chest_textures().count(), CHEST_CELLS);
     }
 }
