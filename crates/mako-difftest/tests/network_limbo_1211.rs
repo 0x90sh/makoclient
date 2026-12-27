@@ -165,6 +165,7 @@ impl Client {
             .log_in(login.entity_id, login.spawn.game_mode, login.hardcore);
         self.change_world(&PlayEvent::Joined(Box::new(login)));
         self.local.begin_loading();
+        self.seen.reset();
     }
 
     fn take(&mut self, event: PlayEvent) {
