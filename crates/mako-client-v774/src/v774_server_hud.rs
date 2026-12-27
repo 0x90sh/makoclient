@@ -1509,6 +1509,8 @@ pub struct TagScene<'a> {
     pub style: LabelStyle,
     /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
     pub scale_attribute: Option<i32>,
+    /// How far entities are drawn: no tag stands where its entity is left out.
+    pub reach: f64,
     /// The renderer's light curve: tag text is lit like the entity it belongs to.
     pub lighting: mako_render::Lighting,
 }
@@ -1691,6 +1693,7 @@ impl NameTags {
             } else {
                 NAME_TAG_RANGE
             };
+            let range = range.min(scene.reach);
             let distance = feet.distance_squared(eye);
             if distance >= range * range {
                 continue;

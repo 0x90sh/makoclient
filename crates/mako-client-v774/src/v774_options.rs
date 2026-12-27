@@ -177,6 +177,7 @@ pub enum Opt {
     Clouds,
     Particles,
     Mipmap,
+    AutoQuality,
     // Not on the Video Settings screen until the renderer draws entity shadows.
     #[allow(dead_code)]
     EntityShadows,
@@ -300,9 +301,9 @@ const SOUNDS: &[Row] = &[
 ];
 
 /// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Simulation Distance, Entity Shadows, Entity Distance, Cloud Distance, Texture Filtering,
-/// Anisotropic Filtering, Improved Transparency, Autosave Indicator and Chunk Fade Time are
-/// left out until the renderer has them; the saved values stay in options.txt.
+/// Simulation Distance, Entity Shadows, Cloud Distance, Texture Filtering, Anisotropic Filtering,
+/// Improved Transparency, Autosave Indicator and Chunk Fade Time are left out until the renderer
+/// has them; the saved values stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -314,7 +315,8 @@ const VIDEO: &[Row] = &[
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
-    pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
+    pair(m(Setting::EntityDistance), m(Setting::CutoutLeaves)),
+    pair(m(Setting::WeatherRadius), o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
     pair(m(Setting::AttackIndicator), m(Setting::Vignette)),
 ];
@@ -395,6 +397,7 @@ impl Opt {
             Self::Clouds => ("options.renderClouds", "Clouds"),
             Self::Particles => ("options.particles", "Particles"),
             Self::Mipmap => ("options.mipmapLevels", "Mipmap Levels"),
+            Self::AutoQuality => ("mako.options.autoQuality", "Auto Quality"),
             Self::EntityShadows => ("options.entityShadows", "Entity Shadows"),
             Self::ViewBobbing => ("options.viewBobbing", "View Bobbing"),
             Self::Sensitivity => ("options.sensitivity", "Sensitivity"),
@@ -535,6 +538,7 @@ impl Opt {
                 };
             }
             Self::Particles => options.cycle_particles(),
+            Self::AutoQuality => options.cycle_auto_quality(),
             Self::EntityShadows => options.toggle_entity_shadows(),
             Self::ViewBobbing => options.toggle_view_bobbing(),
             Self::InvertY => options.invert_mouse = !options.invert_mouse,
@@ -979,6 +983,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             let _ = write!(a, "{}", options.mipmap_levels);
             generic(out, lang, name, a);
         }
+        Opt::AutoQuality => out.push_str(&options.auto_quality_label()),
         Opt::EntityShadows => on_off(out, lang, name, options.entity_shadows),
         Opt::ViewBobbing => on_off(out, lang, name, options.view_bobbing),
         Opt::Sensitivity => match (options.sensitivity * 200.0).round() as i32 {
@@ -2837,6 +2842,22 @@ mod tests {
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
     }
 
+    #[test]
+    fn auto_quality_cycles_and_leaves_the_preset_alone() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        let preset = options.modern.int(Setting::GraphicsPreset);
+        assert_eq!(label(Opt::AutoQuality, &options), "Auto Quality: OFF");
+        let outcome = click(&mut screen, o(Opt::AutoQuality), &mut options);
+        assert_eq!(outcome, Outcome::Changed);
+        assert_ne!(options.auto_quality_fps, 0);
+        assert_eq!(
+            label(Opt::AutoQuality, &options),
+            options.auto_quality_label()
+        );
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), preset);
+    }
+
     /// The presses and what they set are the real client's (oracle run 51202124657, `04_press`).
     #[test]
     fn clouds_and_biome_blend_change_from_the_video_list() {
@@ -2962,9 +2983,11 @@ mod tests {
             Item::Opt(Opt::Clouds),
             Item::Opt(Opt::Particles),
             Item::Opt(Opt::Mipmap),
+            Item::Opt(Opt::AutoQuality),
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
             m(Setting::BiomeBlend),
+            m(Setting::EntityDistance),
             m(Setting::CutoutLeaves),
             m(Setting::WeatherRadius),
             m(Setting::AttackIndicator),

@@ -9,6 +9,9 @@ use anyhow::{Context, Result, bail};
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use mako_assets::{BlockAtlas, Image, MinecraftDir, ResourcePack, VersionJar};
 use mako_audio::{MusicContext, Volumes};
+use mako_client_base::auto_quality::Quality;
+use mako_client_base::hardware::{FirstStart, Machine};
+use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_integrated_server::{
     ChunkStore, GameMode, GameRules, PlayerData, SavedTiles, Saves, Terrain, now_ms, random_seed,
     read_player, read_tiles,
@@ -510,6 +513,8 @@ pub struct App {
     held_codes: Vec<i32>,
     assets: Option<std::thread::JoinHandle<LoadedAssets>>,
     early_gpu: Option<EarlyGpu>,
+    first_start: Option<FirstStart>,
+    quality: QualityControl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -634,9 +639,13 @@ pub fn load_panorama_textures(renderer: &mut Renderer) -> bool {
 }
 
 pub fn cloud_settings(options: &GameOptions) -> CloudSettings {
+    cloud_look(options.clouds)
+}
+
+fn cloud_look(clouds: Clouds) -> CloudSettings {
     CloudSettings {
-        enabled: options.clouds != Clouds::Off,
-        fancy: options.clouds == Clouds::Fancy,
+        enabled: clouds != Clouds::Off,
+        fancy: clouds == Clouds::Fancy,
     }
 }
 
@@ -1555,6 +1564,7 @@ impl App {
         let sounds = Sounds::new(volumes, !options.smoke, Vec::new());
         crate::startup::mark("sounds created");
         let (waypoints, waypoints_file) = load_waypoints_from(waypoints_path());
+        let first_start = FirstStart::probe(options_path().as_deref());
         let mut game_options = GameOptions::load(options_path().as_deref());
         if crate::safe_mode::active() {
             game_options.reset_graphics();
@@ -1575,6 +1585,8 @@ impl App {
                 )
             })
             .or_else(crate::framestats::FrameStats::from_env);
+        let measured = frame_stats.is_some() || measured_run(&options);
+        let first_start = first_start.filter(|_| !measured && !crate::safe_mode::active());
         let perf_env = crate::perfrec::env_enabled();
         mako_render::request_gpu_timing(
             frame_stats.is_some() || game_options.perf_record || perf_env,
@@ -1839,6 +1851,8 @@ impl App {
             held_codes: Vec::new(),
             assets,
             early_gpu,
+            first_start,
+            quality: QualityControl::new(measured),
         }
     }
 
@@ -2053,6 +2067,11 @@ impl App {
             );
             crate::crash::note_software_renderer();
             self.menu.show_notice(&crate::software_renderer::NOTICE);
+        }
+        if let Some(first) = self.first_start.take() {
+            let machine = Machine::detect(info, monitor_size(&window));
+            let tier = first.apply(&mut self.game_options, &machine);
+            log::info!("first start: {tier:?} settings for {machine:?}");
         }
         match assets {
             Ok(mut assets) => {
@@ -2280,10 +2299,14 @@ impl App {
         let options = &self.game_options;
         gfx.renderer.set_vsync(self.options.vsync && options.vsync);
         gfx.renderer.set_low_latency(options.low_latency);
+        let quality = self.drawn_quality();
         gfx.renderer
-            .set_render_distance(Some(u32::from(self.view_chunks())));
+            .set_render_distance(Some(u32::from(quality.render_distance)));
         gfx.renderer.set_brightness(options.gamma);
-        apply_video_options(&mut gfx.renderer, options);
+        let mut drawn = options.clone();
+        drawn.render_scale = quality.render_scale;
+        drawn.clouds = quality.clouds;
+        apply_video_options(&mut gfx.renderer, &drawn);
         let want_fs = options.fullscreen || self.frame_stats.as_ref().is_some_and(|s| s.fullscreen);
         let wanted = want_fs.then(|| fullscreen_mode(&gfx.window, options.fullscreen_mode));
         let changed =
@@ -4481,22 +4504,53 @@ impl App {
         }
     }
 
+    /// The settings the world is drawn with: the player's, lowered by the automatic quality mode.
+    /// The simulation, the server and the options file only ever see the player's.
+    fn drawn_quality(&self) -> Quality {
+        self.quality.drawn(self.base_quality())
+    }
+
+    fn base_quality(&self) -> Quality {
+        Quality::of(&self.game_options, self.view_chunks())
+    }
+
+    /// Tells the automatic quality mode about the frame that begins now.
+    fn judge_quality(&mut self, now: Instant, interval: Duration) {
+        let window = self.window_activity.state();
+        let frame = GameFrame {
+            now,
+            interval,
+            setting_fps: self.game_options.auto_quality_fps,
+            fps_limit: self.game_options.fps_limit(),
+            vsync: self.gfx.as_ref().is_some_and(|gfx| gfx.renderer.vsync()),
+            in_world: self.in_game,
+            playing: self.grabbed && self.game_focused() && !window.unfocused && !window.hidden,
+            meshes_done: self.mesh_queue.is_empty(),
+        };
+        let base = self.base_quality();
+        let gfx = self.gfx.as_ref();
+        self.quality.frame(base, frame, || {
+            gfx.and_then(|gfx| refresh_millihertz(&gfx.window))
+        });
+    }
+
     fn sync_far_distance(&mut self) {
-        let view = self.view_chunks();
+        let quality = self.drawn_quality();
+        let view = u32::from(quality.render_distance);
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        gfx.renderer.set_render_distance(Some(u32::from(view)));
+        gfx.renderer.set_render_distance(Some(view));
         let far = self
             .sandbox
             .as_ref()
-            .zip(self.game_options.far_chunks())
-            .map(|(session, chunks)| (chunks, session.lod_near_chunks()));
+            .filter(|_| quality.far_distance > 0)
+            .map(|session| (u32::from(quality.far_distance), session.lod_near_chunks()));
         match far {
             Some((chunks, near)) => gfx.renderer.set_far_distance(
                 Some(chunks),
                 near,
-                u32::from(view),
+                view,
                 self.game_options.far_detail,
             ),
             None => gfx
@@ -9146,7 +9200,9 @@ impl App {
         self.late_input.begin(now);
         self.peakstone_page();
         self.map_slots.begin_frame();
-        let elapsed = now.duration_since(self.last_frame).as_secs_f32();
+        let interval = now.duration_since(self.last_frame);
+        self.judge_quality(now, interval);
+        let elapsed = interval.as_secs_f32();
         self.session_stats.frame(elapsed, self.activity());
         self.hud.frames.push(elapsed);
         let dt = elapsed.min(0.1);
@@ -9214,6 +9270,7 @@ impl App {
         let sky_state = self.sky_state();
         let water_view = self.water_view(&sky_state);
         let overlay_view = self.overlay_view(dt);
+        let quality = self.drawn_quality();
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer
                 .advance_block_animations(f64::from(dt), self.game_options.animated_textures);
@@ -9222,9 +9279,10 @@ impl App {
             gfx.renderer.set_screen_overlay(overlay_view);
             gfx.renderer.set_torch_flicker(self.torch_flicker.value());
             gfx.renderer.set_cloud_ticks(self.cloud_ticks);
-            let mut clouds = cloud_settings(&self.game_options);
+            let mut clouds = cloud_look(quality.clouds);
             clouds.enabled &= !crate::environment::Look::read(&self.mods).hide_clouds;
             gfx.renderer.set_cloud_settings(clouds);
+            gfx.renderer.set_render_scale(quality.render_scale);
             let sky = self.mods.visual.custom_sky;
             let preview = self.mod_menu.sky_preview().map(|preview| preview.look);
             if let Some(layers) = self
@@ -9531,7 +9589,7 @@ impl App {
                 .filter(|_| self.in_game)
                 .map(|strength| mako_mods::blend_weight(strength, dt)),
         );
-        self.particles.set_option(self.game_options.particles as u8);
+        self.particles.set_option(quality.particles as u8);
         gfx.renderer.particle_batch_mut().origin = origin;
         self.particles
             .system
@@ -10009,6 +10067,8 @@ impl App {
         }
         let timings = gfx.renderer.last_timings();
         self.late_input.drawn(gfx.renderer.wait_behind_input());
+        self.quality
+            .worked(now.elapsed().saturating_sub(timings.acquire + timings.wait));
         self.session_stats.parts(crate::telemetry::FrameParts {
             acquire: timings.acquire,
             gpu_wait: timings.wait,
@@ -10181,11 +10241,7 @@ impl App {
                     (true, crate::game_options::FullscreenMode::Borderless) => 1,
                     (true, crate::game_options::FullscreenMode::Exclusive) => 2,
                 },
-                render_distance: if self.sandbox.is_some() {
-                    options.singleplayer_view()
-                } else {
-                    options.render_distance
-                },
+                render_distance: quality.render_distance,
                 fps_limit: options.fps_limit().unwrap_or(0),
                 entities: count(self.world.entities.len()),
                 players: 0,
@@ -10384,6 +10440,7 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 self.pack_icons_dirty = true;
+                self.quality.interrupt();
                 if let Some(gfx) = &mut self.gfx {
                     gfx.renderer.resize(size.width, size.height);
                 }
@@ -10900,6 +10957,27 @@ fn music_context(
         Dimension::Overworld if gamemode == 1 => MusicContext::Creative,
         Dimension::Overworld => MusicContext::Game,
     }
+}
+
+/// Whether this run measures the game or takes pictures of it. Such a run keeps the settings it was
+/// given.
+fn measured_run(options: &Options) -> bool {
+    let logs = cfg!(feature = "frame-log")
+        && ["MAKO_BENCH_OUT", "MAKO_LATENCY_OUT"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some());
+    logs || options.smoke
+        || options.benchmark.is_some()
+        || options.capture.is_some()
+        || window_size_override().is_some()
+}
+
+fn monitor_size(window: &Window) -> Option<(u32, u32)> {
+    let size = window
+        .current_monitor()
+        .or_else(|| window.available_monitors().next())?
+        .size();
+    Some((size.width, size.height))
 }
 
 fn refresh_millihertz(window: &Window) -> Option<u32> {
@@ -13347,6 +13425,34 @@ mod tests {
         assert_eq!(settings.chat_mode, 1);
         assert!(!settings.chat_colors);
         assert_eq!(settings.skin_parts, 0x7f & !0x40);
+    }
+
+    #[test]
+    fn automatic_quality_lowers_the_picture_but_not_what_the_server_is_told() {
+        let slow_play = |app: &mut App| {
+            app.game_options.auto_quality_fps = 60;
+            let interval = Duration::from_millis(40);
+            let mut now = Instant::now();
+            for _ in 0..3000 {
+                now += interval;
+                app.judge_quality(now, interval);
+            }
+        };
+        let mut app = zoom_app();
+        app.quality = QualityControl::new(false);
+        slow_play(&mut app);
+        let distance = app.game_options.render_distance;
+        assert!(app.drawn_quality().render_distance < distance);
+        assert_eq!(app.view_chunks(), distance);
+        assert_eq!(
+            app.client_settings().view_distance,
+            crate::net::protocol_view_distance(distance)
+        );
+
+        // The app of these tests is a smoke run.
+        let mut measured = zoom_app();
+        slow_play(&mut measured);
+        assert_eq!(measured.drawn_quality(), measured.base_quality());
     }
 
     #[test]

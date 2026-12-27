@@ -1603,6 +1603,12 @@ impl Default for PartMats {
     }
 }
 
+/// How far entities are drawn, in blocks. `scale` is the Entity Distance option. More than 100 %
+/// adds nothing: entities are already drawn as far as the terrain.
+pub fn entity_reach(render_distance: u32, scale: f32) -> f32 {
+    (render_distance as f32 * 16.0 + DISTANCE_MARGIN) * scale.min(1.0)
+}
+
 pub struct EntityScene<'a> {
     pub world: &'a World,
     pub camera: &'a Camera,
@@ -1610,6 +1616,8 @@ pub struct EntityScene<'a> {
     pub dt: f32,
     pub local_id: i32,
     pub render_distance: u32,
+    /// The Entity Distance option, 1 for 100 %.
+    pub distance_scale: f32,
     /// Where the blocks are: for the water at a swimming player and the ground under a shadow.
     pub water: Option<mako_physics_v774::WorldCollider<'a>>,
 }
@@ -1617,7 +1625,7 @@ pub struct EntityScene<'a> {
 impl EntityScene<'_> {
     /// What the camera sees, and how far entities are drawn.
     fn view(&self) -> (Frustum, f32) {
-        let max_distance = self.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
+        let max_distance = entity_reach(self.render_distance, self.distance_scale);
         let view_proj =
             self.camera
                 .relative_view_proj_reaching(self.aspect, Mat4::IDENTITY, max_distance);
@@ -2664,7 +2672,8 @@ impl EntitiesV774Client {
         );
         let absolute = at.position;
         let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
-        let far = (64.0 * reach.view_range.clamp(0.0, 64.0)).min(max_distance);
+        let far = (64.0 * reach.view_range.clamp(0.0, 64.0) * scene.distance_scale.min(1.0))
+            .min(max_distance);
         if position.distance_squared(camera.eye_offset()) > far * far
             || !reach.in_view(position, frustum)
         {
@@ -3645,6 +3654,41 @@ mod tests {
     }
 
     #[test]
+    fn the_entity_distance_option_draws_fewer_entities_and_never_more() {
+        let mut world = world_with_entities();
+        let zombie = MOB_MODELS
+            .iter()
+            .position(|m| m.name == "minecraft:zombie")
+            .unwrap() as i32;
+        world
+            .entities
+            .spawn(&spawn(5, 14, zombie, 100.0, 64.0, 0.0));
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let quads = |distance_scale: f32| {
+            let mut client = EntitiesV774Client::default();
+            let mut mesh = EntityMeshV774::default();
+            client.fill(
+                &EntityScene {
+                    world: &world,
+                    camera: &camera,
+                    aspect: 16.0 / 9.0,
+                    dt: 0.05,
+                    local_id: 99,
+                    render_distance: 8,
+                    distance_scale,
+                    water: None,
+                },
+                &mut mesh,
+            );
+            mesh.quad_count()
+        };
+        let full = quads(1.0);
+        assert!(quads(0.5) < full);
+        assert!(quads(0.5) > 0);
+        assert_eq!(quads(5.0), full);
+    }
+
+    #[test]
     fn fill_skips_unknown_kinds_the_local_player_and_out_of_range_entities() {
         let world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
@@ -3663,6 +3707,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,
@@ -3678,6 +3723,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 1,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,
@@ -3694,6 +3740,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,
@@ -3776,6 +3823,7 @@ mod tests {
             dt: 0.05,
             local_id: 2,
             render_distance: 8,
+            distance_scale: 1.0,
             water: None,
         };
         let mut client = EntitiesV774Client::default();
@@ -3806,6 +3854,7 @@ mod tests {
             dt: 0.05,
             local_id: 2,
             render_distance: 8,
+            distance_scale: 1.0,
             water: None,
         };
         let mut client = EntitiesV774Client::default();
@@ -3901,6 +3950,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 1,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,
@@ -3924,6 +3974,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,
@@ -3942,6 +3993,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,
@@ -4016,6 +4068,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             }
         }
@@ -4104,6 +4157,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,
@@ -4657,6 +4711,7 @@ mod tests {
                 dt: 0.05,
                 local_id: 99,
                 render_distance: 8,
+                distance_scale: 1.0,
                 water: None,
             },
             &mut mesh,

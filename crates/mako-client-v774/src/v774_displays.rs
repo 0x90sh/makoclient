@@ -299,6 +299,8 @@ pub struct DisplayScene<'a> {
     pub aspect: f32,
     pub lang: &'a Lang,
     pub dt: f32,
+    /// The Entity Distance option, 1 for 100 %. More than that changes nothing.
+    pub distance_scale: f32,
     /// Light colour for a sky and a block light level.
     pub light: &'a dyn Fn(u8, u8) -> [f32; 3],
 }
@@ -542,7 +544,8 @@ impl Displays {
                 reach.position_duration,
             );
             let position = at.position;
-            let range = BASE_RANGE * f64::from(reach.view_range.clamp(0.0, 64.0));
+            let range = BASE_RANGE
+                * f64::from(reach.view_range.clamp(0.0, 64.0) * scene.distance_scale.min(1.0));
             if position.distance_squared(eye) >= range * range {
                 continue;
             }
@@ -901,6 +904,7 @@ mod tests {
                 aspect: 16.0 / 9.0,
                 lang,
                 dt: 0.0,
+                distance_scale: 1.0,
                 light,
             }
         }

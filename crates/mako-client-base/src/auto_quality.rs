@@ -151,6 +151,11 @@ impl AutoQuality {
         self.settling = true;
     }
 
+    /// These settings as the mode has lowered them now.
+    pub fn current(&self, base: Quality) -> Quality {
+        base.reduced(self.level)
+    }
+
     /// Takes one drawn frame and returns what to draw the next one with. `interval` is the time
     /// since the previous frame; `busy` is the part of it spent working, if it is known.
     pub fn frame(
@@ -180,7 +185,7 @@ impl AutoQuality {
                 self.judge(base, target, window);
             }
         }
-        base.reduced(self.level)
+        self.current(base)
     }
 
     fn judge(&mut self, base: Quality, target: Duration, window: Window) {

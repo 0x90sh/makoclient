@@ -52,6 +52,7 @@ pub mod pack_download;
 pub mod picking;
 pub mod platform_input;
 pub mod profile_chip;
+pub mod quality_control;
 pub mod scoreboard_ui;
 pub mod screenshot;
 pub mod screenshot_actions;
