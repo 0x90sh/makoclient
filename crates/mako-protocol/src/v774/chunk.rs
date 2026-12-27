@@ -151,6 +151,9 @@ impl ChunkSection {
     }
 }
 
+/// Bytes left over after the last section do not matter, as for the real client: small servers send
+/// sections in an older layout, which reads the same when they are empty (`falling` in
+/// `scenarios/1.21.11-network`).
 pub fn read_sections(data: &[u8], sections: usize) -> Result<Vec<ChunkSection>> {
     if sections > MAX_SECTIONS {
         return Err(Error::InvalidChunk("too many sections"));
@@ -163,9 +166,6 @@ pub fn read_sections(data: &[u8], sections: usize) -> Result<Vec<ChunkSection>> 
             blocks: PalettedContainer::read(&mut r, SECTION_BLOCKS, 9)?,
             biomes: PalettedContainer::read(&mut r, SECTION_BIOMES, 4)?,
         });
-    }
-    if !r.is_empty() {
-        return Err(Error::TrailingBytes(r.len()));
     }
     Ok(out)
 }
@@ -450,6 +450,15 @@ mod tests {
                 entries: SECTION_BIOMES,
             },
         }
+    }
+
+    #[test]
+    fn empty_sections_in_the_older_layout_are_air() {
+        // Block count, then palette bits, value and an array length for blocks and for biomes.
+        let sections = read_sections(&[0; 24 * 8], 24).unwrap();
+        assert_eq!(sections.len(), 24);
+        assert!(sections.iter().all(|s| s.block(0, 0, 0) == Some(0)));
+        assert!(read_sections(&[0; 24 * 6 - 1], 24).is_err());
     }
 
     #[test]
