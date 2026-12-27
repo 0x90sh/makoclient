@@ -397,6 +397,11 @@ const EYES: &[(&str, f32)] = &[
     ("zombified_piglin", 1.79),
 ];
 
+/// The height of a grown mob's eyes above its feet, in blocks.
+pub fn eye_height(name: &str) -> f32 {
+    entity_size(name).map_or(0.0, |size| size.height * eye_fraction(name))
+}
+
 /// How far up its hitbox an entity type's eyes are, as a part of its height.
 pub fn eye_fraction(name: &str) -> f32 {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);

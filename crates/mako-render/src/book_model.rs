@@ -186,19 +186,22 @@ struct Joint {
     cover_gap: f32,
     spine_turn: f32,
     left_pages: f32,
+    /// Whether the loose pages hang on the edge of the page blocks however far they are turned.
+    pages_on_edge: bool,
 }
 
 const ENTITY_JOINT: Joint = Joint {
     cover_gap: 0.0,
     spine_turn: 0.0,
     left_pages: -1.0,
+    pages_on_edge: false,
 };
 
-/// The 1.21.11 world's books: both page blocks lie on their covers, as the real frames show
-/// them.
+/// The 1.21.11 world's books: the covers stand apart by the spine, both page blocks lie on them
+/// and the loose pages open evenly to both sides (the lectern's of `1.21.11-shots-be-close`).
 const WORLD_JOINT: Joint = Joint {
-    left_pages: 1.0,
-    ..ENTITY_JOINT
+    pages_on_edge: true,
+    ..SCREEN_JOINT
 };
 
 /// Measured on the 1.21.11 enchanting screen: a closed book is as thick as its pages, with
@@ -207,6 +210,7 @@ const SCREEN_JOINT: Joint = Joint {
     cover_gap: 1.0,
     spine_turn: std::f32::consts::FRAC_PI_2,
     left_pages: 1.0,
+    pages_on_edge: false,
 };
 
 /// The seven boxes of the book (two covers, the spine, two page blocks and two loose
@@ -224,7 +228,8 @@ fn book_parts(base: Mat4, pose: &BookPose, joint: &Joint) -> [(SkinBox, Mat4); 7
             * Mat4::from_rotation_y(angle)
     };
     let sweep = |angle: f32| {
-        base * Mat4::from_translation(Vec3::new(angle.sin(), 0.0, 0.0) / UNIT)
+        let edge = if joint.pages_on_edge { spread } else { angle };
+        base * Mat4::from_translation(Vec3::new(edge.sin(), 0.0, 0.0) / UNIT)
             * Mat4::from_rotation_y(angle)
     };
     let t = SHEET_THICKNESS;

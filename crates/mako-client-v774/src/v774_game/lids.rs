@@ -232,16 +232,8 @@ impl Lids {
             self.quads
                 .extend(self.shape.iter().map(|q| mob_quad(q, corner)));
             let sky = world.sky_light(at[0], at[1], at[2]).unwrap_or(15);
-            let light = sky.max(world.block_light(at[0], at[1], at[2]).unwrap_or(0));
-            let brightness = f32::from(light) / 15.0;
-            mesh.push(
-                &self.quads,
-                false,
-                slot,
-                [TEXTURE as u32; 2],
-                brightness,
-                false,
-            );
+            let block = world.block_light(at[0], at[1], at[2]).unwrap_or(0);
+            mesh.push_in_cell(&self.quads, slot, [TEXTURE as u32; 2], [sky, block]);
         }
     }
 }

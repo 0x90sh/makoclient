@@ -1,0 +1,183 @@
+{
+ "name": "d_third",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    10,
+    2,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    3
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 80,
+   "harness_bobber": [
+    0.5,
+    3.82363,
+    5.7688
+   ]
+  },
+  {
+   "tick": 100,
+   "harness_bobber": [
+    0.5,
+    3.87577,
+    5.7688
+   ]
+  },
+  {
+   "tick": 120,
+   "harness_bobber": [
+    0.5,
+    3.88429,
+    5.7688
+   ]
+  },
+  {
+   "tick": 140,
+   "harness_bobber": [
+    0.5,
+    3.84636,
+    5.7688
+   ]
+  },
+  {
+   "tick": 160,
+   "harness_bobber": [
+    0.5,
+    3.86179,
+    5.7688
+   ]
+  },
+  {
+   "tick": 180,
+   "harness_bobber": [
+    0.5,
+    3.84472,
+    5.7688
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "keys": "",
+   "ticks": 10,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 20.0
+  },
+  {
+   "keys": "",
+   "ticks": 50,
+   "pitch": 20.0
+  },
+  {
+   "keys": "",
+   "ticks": 20,
+   "f5": 1,
+   "pitch": 20.0,
+   "screenshot": "back"
+  },
+  {
+   "keys": "",
+   "ticks": 20,
+   "yaw": 40.0,
+   "pitch": 20.0,
+   "screenshot": "back40"
+  },
+  {
+   "keys": "",
+   "ticks": 20,
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "f5": 1,
+   "screenshot": "front"
+  },
+  {
+   "keys": "",
+   "ticks": 20,
+   "yaw": -50.0,
+   "pitch": 10.0,
+   "screenshot": "front50"
+  },
+  {
+   "ticks": 20,
+   "keys": "N",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "front_sneak"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "f5": 1,
+   "pitch": 20.0,
+   "screenshot": "first"
+  }
+ ],
+ "loose": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:fishing_rod",
+   "count": 4
+  }
+ ],
+ "projectiles": true,
+ "remote_motion": true
+}

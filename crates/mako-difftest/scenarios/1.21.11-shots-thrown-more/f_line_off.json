@@ -1,0 +1,392 @@
+{
+ "name": "f_line_off",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    10,
+    2,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    3
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 60,
+   "harness_bobber": [
+    0.5,
+    3.89484,
+    5.77841
+   ]
+  },
+  {
+   "tick": 66,
+   "harness_bobber": [
+    0.5,
+    3.9397,
+    5.77849
+   ]
+  },
+  {
+   "tick": 72,
+   "harness_bobber": [
+    0.5,
+    3.853,
+    5.77856
+   ]
+  },
+  {
+   "tick": 78,
+   "harness_bobber": [
+    0.5,
+    3.8609,
+    5.77856
+   ]
+  },
+  {
+   "tick": 84,
+   "harness_bobber": [
+    0.5,
+    3.92681,
+    5.77856
+   ]
+  },
+  {
+   "tick": 90,
+   "harness_bobber": [
+    0.5,
+    3.89409,
+    5.77856
+   ]
+  },
+  {
+   "tick": 96,
+   "harness_bobber": [
+    0.5,
+    3.84627,
+    5.77856
+   ]
+  },
+  {
+   "tick": 102,
+   "harness_bobber": [
+    0.5,
+    3.90847,
+    5.77856
+   ]
+  },
+  {
+   "tick": 112,
+   "harness_bobber": [
+    0.5,
+    3.90514,
+    5.77856
+   ]
+  },
+  {
+   "tick": 132,
+   "harness_bobber": [
+    0.5,
+    3.84482,
+    5.77856
+   ]
+  },
+  {
+   "tick": 142,
+   "harness_bobber": [
+    0.5,
+    3.90333,
+    5.77856
+   ]
+  },
+  {
+   "tick": 152,
+   "harness_bobber": [
+    0.5,
+    3.91168,
+    5.77856
+   ]
+  },
+  {
+   "tick": 162,
+   "harness_bobber": [
+    0.5,
+    3.89409,
+    5.77856
+   ]
+  },
+  {
+   "tick": 176,
+   "harness_bobber": [
+    0.5,
+    3.92055,
+    5.77856
+   ]
+  },
+  {
+   "tick": 177,
+   "harness_bobber": [
+    0.5,
+    3.91323,
+    5.77856
+   ]
+  },
+  {
+   "tick": 178,
+   "harness_bobber": [
+    0.5,
+    3.90855,
+    5.77856
+   ]
+  },
+  {
+   "tick": 179,
+   "harness_bobber": [
+    0.5,
+    3.87987,
+    5.77856
+   ]
+  },
+  {
+   "tick": 180,
+   "harness_bobber": [
+    0.5,
+    3.86636,
+    5.77856
+   ]
+  },
+  {
+   "tick": 181,
+   "harness_bobber": [
+    0.5,
+    3.84518,
+    5.77856
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 20.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": 20.0,
+   "screenshot": "v0"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": -25.0,
+   "pitch": 10.0,
+   "screenshot": "v1"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 25.0,
+   "pitch": 10.0,
+   "screenshot": "v2"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0,
+   "screenshot": "v3"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0,
+   "screenshot": "v4"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 45.0,
+   "screenshot": "v5"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": -40.0,
+   "pitch": 45.0,
+   "screenshot": "v6"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 12.0,
+   "pitch": 0.0,
+   "screenshot": "v7"
+  },
+  {
+   "ticks": 10,
+   "keys": "N",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "sneak"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1,
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "back60"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 20.0,
+   "screenshot": "back300"
+  },
+  {
+   "ticks": 10,
+   "keys": "N",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "backsneak"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "f5": 1,
+   "yaw": 60.0,
+   "pitch": 0.0,
+   "screenshot": "front60"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "swing1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "swing2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "swing3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "swing4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "swing5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "swing6"
+  }
+ ],
+ "loose": true,
+ "offhand": {
+  "item": "minecraft:fishing_rod",
+  "count": 1
+ },
+ "projectiles": true
+}
