@@ -1,17 +1,21 @@
 #![allow(unsafe_code)]
 
 use std::mem::size_of;
+use std::ptr::null_mut;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::SystemInformation::{
-    GetProductInfo, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
+    GetProductInfo, GetSystemCpuSetInformation, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+    OSVERSIONINFOW, SYSTEM_CPU_SET_INFORMATION,
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessorNumber, GetCurrentThread, SetThreadPriority,
     THREAD_PRIORITY_BELOW_NORMAL,
 };
+
+use crate::cores::{Cores, HardwareThread, count};
 
 pub fn process_memory() -> Option<u64> {
     let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
@@ -99,6 +103,36 @@ pub fn lower_current_thread() -> std::io::Result<()> {
     } else {
         Err(std::io::Error::last_os_error())
     }
+}
+
+pub fn cores() -> Option<Cores> {
+    let entry = size_of::<SYSTEM_CPU_SET_INFORMATION>();
+    let mut bytes = 0;
+    // SAFETY: with no buffer and length 0 the call only writes the size it needs into `bytes`; a
+    // null process means no process in particular.
+    unsafe { GetSystemCpuSetInformation(null_mut(), 0, &mut bytes, null_mut(), 0) };
+    let mut sets = vec![SYSTEM_CPU_SET_INFORMATION::default(); bytes as usize / entry];
+    let length = u32::try_from(sets.len() * entry).ok()?;
+    // SAFETY: `sets` is a live, aligned buffer of `length` bytes and the call writes at most that
+    // many into it.
+    let ok =
+        unsafe { GetSystemCpuSetInformation(sets.as_mut_ptr(), length, &mut bytes, null_mut(), 0) };
+    // A later Windows may use longer entries, which this layout would misread.
+    if ok == 0 || sets.iter().any(|set| set.Size as usize != entry) {
+        return None;
+    }
+    let threads: Vec<HardwareThread> = sets
+        .iter()
+        .map(|set| {
+            // SAFETY: `CpuSet` is the only variant of the union and holds only integers.
+            let cpu = unsafe { set.Anonymous.CpuSet };
+            HardwareThread {
+                core: (u32::from(cpu.Group) << 8) | u32::from(cpu.CoreIndex),
+                speed: u32::from(cpu.EfficiencyClass),
+            }
+        })
+        .collect();
+    count(&threads)
 }
 
 pub fn on_battery() -> bool {

@@ -23,3 +23,7 @@ pub fn lower_current_thread() -> io::Result<()> {
 pub fn on_battery() -> bool {
     false
 }
+
+pub fn cores() -> Option<crate::cores::Cores> {
+    None
+}

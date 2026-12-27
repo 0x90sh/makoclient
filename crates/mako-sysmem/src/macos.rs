@@ -93,6 +93,17 @@ fn set_quality_of_service(class: u32) -> io::Result<()> {
     }
 }
 
+/// Level 0 is the fastest kind of core on Apple silicon. Intel Macs have no levels.
+pub fn cores() -> Option<crate::cores::Cores> {
+    let number = |name| sysctl_number(name).and_then(|value| usize::try_from(value).ok());
+    let physical = number(c"hw.physicalcpu")?;
+    Some(crate::cores::Cores {
+        logical: number(c"hw.logicalcpu")?,
+        physical,
+        fast: number(c"hw.perflevel0.physicalcpu").unwrap_or(physical),
+    })
+}
+
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
     fn IOPSGetTimeRemainingEstimate() -> f64;

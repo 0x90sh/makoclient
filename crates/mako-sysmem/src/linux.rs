@@ -2,6 +2,9 @@
 
 use std::fs;
 use std::io;
+use std::path::Path;
+
+use crate::cores::{Cores, HardwareThread, count};
 
 pub fn process_memory() -> Option<u64> {
     let text = fs::read_to_string("/proc/self/statm").ok()?;
@@ -73,13 +76,60 @@ fn lower_priority() -> io::Result<()> {
     }
 }
 
+/// The kernel lists the efficiency cores of Intel processors in one file; on ARM every core has a
+/// capacity, where 1024 is the fastest.
+pub fn cores() -> Option<Cores> {
+    let root = Path::new("/sys/devices/system/cpu");
+    let online = cpu_list(&fs::read_to_string(root.join("online")).ok()?);
+    let atom = fs::read_to_string("/sys/devices/cpu_atom/cpus").unwrap_or_default();
+    let atom = cpu_list(&atom);
+    let threads: Vec<HardwareThread> = online
+        .into_iter()
+        .filter_map(|cpu| {
+            let dir = root.join(format!("cpu{cpu}"));
+            let siblings = fs::read_to_string(dir.join("topology/thread_siblings_list")).ok()?;
+            let core = *cpu_list(&siblings).first()?;
+            let speed = if atom.is_empty() {
+                fs::read_to_string(dir.join("cpu_capacity"))
+                    .ok()
+                    .and_then(|capacity| capacity.trim().parse().ok())
+                    .unwrap_or(1)
+            } else {
+                u32::from(!atom.contains(&cpu))
+            };
+            Some(HardwareThread { core, speed })
+        })
+        .collect();
+    count(&threads)
+}
+
+/// Reads the kernel's lists of CPUs, such as `0-3,8`.
+fn cpu_list(text: &str) -> Vec<u32> {
+    let mut cpus = Vec::new();
+    for part in text.trim().split(',') {
+        let (first, last) = part.split_once('-').unwrap_or((part, part));
+        if let (Ok(first), Ok(last)) = (first.parse::<u32>(), last.parse::<u32>()) {
+            cpus.extend(first..=last.min(first.saturating_add(4096)));
+        }
+    }
+    cpus
+}
+
 pub fn on_battery() -> bool {
-    crate::power::linux_on_battery(std::path::Path::new("/sys/class/power_supply"))
+    crate::power::linux_on_battery(Path::new("/sys/class/power_supply"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_lists_may_hold_ranges_and_single_numbers() {
+        assert_eq!(cpu_list("0-3,8,10-11\n"), [0, 1, 2, 3, 8, 10, 11]);
+        assert_eq!(cpu_list("5\n"), [5]);
+        assert!(cpu_list("\n").is_empty());
+        assert!(cpu_list("a-b").is_empty());
+    }
 
     #[test]
     fn meminfo_values_are_found_by_their_whole_name() {

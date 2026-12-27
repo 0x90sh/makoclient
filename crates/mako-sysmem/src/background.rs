@@ -1,6 +1,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
+use crate::cores::cores;
+
 const RESERVED_CORES: usize = 2;
 
 static LOGGED: AtomicBool = AtomicBool::new(false);
@@ -26,11 +28,18 @@ impl Drop for Slot {
     }
 }
 
+/// How many background jobs may run at once: all hardware threads but the two that the frame needs.
+/// `MAKO_BACKGROUND_JOBS=<n>` sets another number for comparisons. Finding out reads files on Linux,
+/// so it happens once.
 pub fn budget() -> usize {
-    std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .saturating_sub(RESERVED_CORES)
-        .max(1)
+    static BUDGET: OnceLock<usize> = OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        std::env::var("MAKO_BACKGROUND_JOBS")
+            .ok()
+            .and_then(|jobs| jobs.parse().ok())
+            .unwrap_or_else(|| cores().logical.saturating_sub(RESERVED_CORES))
+            .max(1)
+    })
 }
 
 pub fn slot() -> Slot {
