@@ -1,10 +1,12 @@
+use std::sync::OnceLock;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4};
-use mako_assets::{Image, SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH};
+use mako_assets::{Image, SheetRect, TILE_SHEET_HEIGHT, TILE_SHEET_WIDTH, tile_banner_rect};
 
 use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
-use crate::frame_uniforms::{FrameUniforms, Slot};
+use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::queue_gate::GatedQueue;
 use crate::tile_mesh::TileVertex;
 
@@ -76,10 +78,19 @@ struct Pipelines {
     beams: wgpu::RenderPipeline,
 }
 
-pub struct TileRenderer {
-    pipelines: Deferred<Pipelines>,
+struct Sheet {
+    texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
-    sheet: wgpu::Texture,
+}
+
+pub struct TileRenderer {
+    device: wgpu::Device,
+    layout: wgpu::BindGroupLayout,
+    pipelines: Deferred<Pipelines>,
+    /// Made with the first picture, so a game that draws its block entities elsewhere (1.21.11)
+    /// does not pay for these 9 MB.
+    sheet: OnceLock<Sheet>,
+    uniforms: wgpu::Buffer,
     fog: wgpu::Buffer,
     statics: Stream,
     dynamics: Stream,
@@ -95,27 +106,6 @@ impl TileRenderer {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
-        let sheet = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("tile entity sheet"),
-            size: wgpu::Extent3d {
-                width: TILE_SHEET_WIDTH,
-                height: TILE_SHEET_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = sheet.create_view(&Default::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("tile entity sheet"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
         let fog = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tile fog"),
             size: std::mem::size_of::<FogUniform>() as u64,
@@ -153,29 +143,6 @@ impl TileRenderer {
                     count: None,
                 },
                 uniform_entry(3, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            ],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("tile entities"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniforms
-                        .binding(Slot::Tiles, std::mem::size_of::<FrameUniform>() as u64),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: fog.as_entire_binding(),
-                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -238,15 +205,73 @@ impl TileRenderer {
             })
         };
         Self {
+            device: device.clone(),
+            layout,
             pipelines,
-            bind_group,
-            sheet,
+            sheet: OnceLock::new(),
+            uniforms: uniforms.buffer().clone(),
             fog,
             statics: Stream::new(),
             dynamics: Stream::new(),
             beams: Stream::new(),
             origin: IVec3::ZERO,
         }
+    }
+
+    fn sheet(&self) -> &Sheet {
+        self.sheet.get_or_init(|| {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("tile entity sheet"),
+                size: wgpu::Extent3d {
+                    width: TILE_SHEET_WIDTH,
+                    height: TILE_SHEET_HEIGHT,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("tile entity sheet"),
+                mag_filter: wgpu::FilterMode::Nearest,
+                min_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            });
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("tile entities"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: slot_binding(
+                            &self.uniforms,
+                            Slot::Tiles,
+                            std::mem::size_of::<FrameUniform>() as u64,
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.fog.as_entire_binding(),
+                    },
+                ],
+            });
+            Sheet {
+                texture,
+                bind_group,
+            }
+        })
     }
 
     pub fn set_sheet(&self, queue: &GatedQueue, image: &Image) -> bool {
@@ -256,24 +281,18 @@ impl TileRenderer {
         {
             return false;
         }
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.sheet,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &image.rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(image.width * 4),
-                rows_per_image: Some(image.height),
-            },
-            wgpu::Extent3d {
+        // The rows below hold banners and sign glyphs, each written when it is first drawn.
+        let rows = tile_banner_rect(0).map_or(image.height, |rect| rect.y);
+        let filled = (rows * image.width * 4) as usize;
+        self.write(
+            queue,
+            SheetRect {
+                x: 0,
+                y: 0,
                 width: image.width,
-                height: image.height,
-                depth_or_array_layers: 1,
+                height: rows,
             },
+            &image.rgba[..filled],
         );
         true
     }
@@ -287,9 +306,14 @@ impl TileRenderer {
         {
             return false;
         }
+        self.write(queue, rect, &image.rgba);
+        true
+    }
+
+    fn write(&self, queue: &GatedQueue, rect: SheetRect, rgba: &[u8]) {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.sheet,
+                texture: &self.sheet().texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: rect.x,
@@ -298,19 +322,18 @@ impl TileRenderer {
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            &image.rgba,
+            rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(image.width * 4),
-                rows_per_image: Some(image.height),
+                bytes_per_row: Some(rect.width * 4),
+                rows_per_image: Some(rect.height),
             },
             wgpu::Extent3d {
-                width: image.width,
-                height: image.height,
+                width: rect.width,
+                height: rect.height,
                 depth_or_array_layers: 1,
             },
         );
-        true
     }
 
     pub fn set_fog(&self, queue: &GatedQueue, fog: &FogUniform) {
@@ -364,8 +387,11 @@ impl TileRenderer {
         if self.statics.count == 0 && self.dynamics.count == 0 {
             return;
         }
+        let Some(sheet) = self.sheet.get() else {
+            return;
+        };
         pass.set_pipeline(&self.pipelines.opaque);
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &sheet.bind_group, &[]);
         self.statics.draw(pass);
         self.dynamics.draw(pass);
     }
@@ -374,8 +400,11 @@ impl TileRenderer {
         if self.beams.count == 0 {
             return;
         }
+        let Some(sheet) = self.sheet.get() else {
+            return;
+        };
         pass.set_pipeline(&self.pipelines.beams);
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &sheet.bind_group, &[]);
         self.beams.draw(pass);
     }
 }
