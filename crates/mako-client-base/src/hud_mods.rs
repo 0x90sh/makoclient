@@ -1314,7 +1314,11 @@ fn keystrokes(config: &ModConfig, frame: &HudFrame, p: &mut Painter) {
         for (i, (label, down, cps)) in buttons.into_iter().enumerate() {
             let rect = Rect::new(i as f32 * (half + GAP), y, half, h);
             let mut buffer = itoa::Buffer::new();
-            let count = with_cps.then(|| buffer.format(cps));
+            let count = if with_cps {
+                Some(buffer.format(cps))
+            } else {
+                None
+            };
             key_box(p, rect, label, count, down, idle);
         }
         y += h + GAP;
