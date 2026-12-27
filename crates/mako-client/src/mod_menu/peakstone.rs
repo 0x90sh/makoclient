@@ -6,26 +6,27 @@ use mako_render::{Ui, Weight, rgb};
 use peakstone_host::Button;
 
 use super::{
-    DANGER, GAP, Glyph, Hit, ModMenu, Outcome, PRESS_A_KEY, Page, SEARCH_H, TEXT, centered_text,
-    fit, glyph_icon, search,
+    DANGER, GAP, Glyph, Hit, LABEL, ModMenu, Outcome, PRESS_A_KEY, Page, SEARCH_H, TEXT,
+    centered_text, fit, glyph_icon, outline, search,
 };
 use crate::catalog_icons::CatalogIcons;
 use crate::peakstone_mods::{GAME_VERSION, Status, button_label};
 use crate::widgets::Rect;
 
-const ROW_H: f32 = 34.0;
-const CATALOG_ROW_H: f32 = 42.0;
-const TILE: f32 = 30.0;
-const SMALL_TILE: f32 = 24.0;
+const ROW_H: f32 = 46.0;
+const CATALOG_ROW_H: f32 = 54.0;
+const TILE: f32 = 36.0;
+const LETTER_TILES: [u32; 6] = [0x2f5d8a, 0x3f6f4f, 0x6d4a82, 0x8a5a2f, 0x8a3f4a, 0x2f7276];
 const MAX_TAGS: usize = 3;
 const ROW_GAP: f32 = 2.0;
-const HEAD_H: f32 = 20.0;
-const STATE_H: f32 = 54.0;
+const HEAD_H: f32 = 24.0;
+const STATE_H: f32 = 64.0;
 const ROW_RADIUS: f32 = 5.0;
-const BUTTON_W: f32 = 46.0;
-const BUTTON_H: f32 = 16.0;
-const TOP_BUTTON_W: f32 = 50.0;
-const BIND_H: f32 = 18.0;
+const BUTTON_W: f32 = 54.0;
+const BUTTON_H: f32 = 18.0;
+const TOP_BUTTON_W: f32 = 46.0;
+const TOP_SEARCH_W: f32 = 170.0;
+const BIND_H: f32 = 20.0;
 const CHIP_W: f32 = 56.0;
 const CHIP_H: f32 = 12.0;
 const ESCAPE: Button = Button::Key(41);
@@ -245,20 +246,40 @@ impl ModMenu {
     }
 
     pub(super) fn draw_peakstone(&mut self, ui: &mut Ui, body: Rect) {
-        let search_w = body.w - 2.0 * (TOP_BUTTON_W + GAP);
-        let search = Rect::new(body.x, body.y, search_w, SEARCH_H);
+        ui.text(
+            body.x + 8.0,
+            body.y - 2.0,
+            "Peakstone",
+            11.5,
+            Weight::SemiBold,
+            rgb(TEXT),
+        );
+        ui.text(
+            body.x + 8.0,
+            body.y - 2.0 + ui.line_height(11.5),
+            "Add-on mods for Mako",
+            6.2,
+            Weight::Regular,
+            self.palette.muted,
+        );
+        let search = Rect::new(
+            body.x + body.w - TOP_SEARCH_W,
+            body.y,
+            TOP_SEARCH_W,
+            SEARCH_H,
+        );
         self.set_clip(ui, Some(search));
         self.draw_search(ui, search);
         self.set_clip(ui, None);
-        let reload = Rect::new(search.x + search_w + GAP, body.y, TOP_BUTTON_W, SEARCH_H);
-        self.button(ui, reload, Hit::PeakstoneReload, "Reload", false);
         let folder = Rect::new(
-            reload.x + TOP_BUTTON_W + GAP,
+            search.x - GAP - TOP_BUTTON_W,
             body.y,
             TOP_BUTTON_W,
             SEARCH_H,
         );
-        self.button(ui, folder, Hit::PeakstoneFolder, "Folder", false);
+        self.quiet_button(ui, folder, Hit::PeakstoneFolder, "Folder");
+        let reload = Rect::new(folder.x - TOP_BUTTON_W, body.y, TOP_BUTTON_W, SEARCH_H);
+        self.quiet_button(ui, reload, Hit::PeakstoneReload, "Reload");
 
         let mut top = body.y + SEARCH_H + GAP;
         if let Some(busy) = self.peakstone.busy.clone() {
@@ -374,15 +395,30 @@ impl ModMenu {
         );
     }
 
+    fn quiet_button(&mut self, ui: &mut Ui, rect: Rect, hit: Hit, label: &str) {
+        let hovered = self.is_hovered(hit);
+        if self.is_focused(hit) {
+            outline(ui, rect, self.palette.accent, 4.0);
+        }
+        let color = if hovered {
+            ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.control, 4.0);
+            rgb(TEXT)
+        } else {
+            self.palette.muted
+        };
+        LABEL.centered(ui, rect, label, color);
+        self.push(rect, hit);
+    }
+
     fn peakstone_head(&mut self, ui: &mut Ui, rect: Rect, title: &str, count: usize) {
-        let y = rect.y + (rect.h - ui.line_height(7.2)) / 2.0 + 1.0;
-        let width = ui.text(rect.x + 8.0, y, title, 7.2, Weight::SemiBold, rgb(TEXT));
+        let y = rect.y + (rect.h - ui.line_height(8.8)) / 2.0 + 1.0;
+        let width = ui.text(rect.x + 8.0, y, title, 8.8, Weight::SemiBold, rgb(TEXT));
         let mut digits = [0u8; 4];
         ui.text(
             rect.x + width + 13.0,
-            y + (ui.line_height(7.2) - ui.line_height(5.4)) / 2.0,
+            y + (ui.line_height(8.8) - ui.line_height(6.6)) / 2.0,
             super::count_text(count, &mut digits),
-            5.4,
+            6.6,
             Weight::Regular,
             self.palette.muted,
         );
@@ -406,22 +442,22 @@ impl ModMenu {
                 let phase = (since * 1.4 - i as f32 * 0.18).rem_euclid(1.0);
                 let lit = 1.0 - (phase * 2.0 - 1.0).abs();
                 let color = super::alpha(self.palette.accent, 0.3 + 0.7 * lit);
-                ui.rect(cx + x - 2.0, rect.y + 10.0, 4.0, 4.0, color, 2.0);
+                ui.rect(cx + x - 2.0, rect.y + 11.0, 4.4, 4.4, color, 2.2);
             }
         } else {
             glyph_icon(
                 ui,
                 Glyph::Peak,
-                (cx, rect.y + 12.0),
-                7.0,
+                (cx, rect.y + 13.0),
+                8.0,
                 self.palette.muted,
             );
         }
-        let line = Rect::new(rect.x, rect.y + 24.0, rect.w, ui.line_height(6.4));
-        centered_text(ui, line, title, 6.4, Weight::SemiBold, rgb(TEXT));
-        let below = Rect::new(rect.x, line.y + line.h, rect.w, ui.line_height(5.2));
-        let detail = fit(ui, detail, 5.2, Weight::Regular, rect.w - 16.0);
-        centered_text(ui, below, &detail, 5.2, Weight::Regular, self.palette.muted);
+        let line = Rect::new(rect.x, rect.y + 28.0, rect.w, ui.line_height(8.0));
+        centered_text(ui, line, title, 8.0, Weight::SemiBold, rgb(TEXT));
+        let below = Rect::new(rect.x, line.y + line.h, rect.w, ui.line_height(6.4));
+        let detail = fit(ui, detail, 6.4, Weight::Regular, rect.w - 16.0);
+        centered_text(ui, below, &detail, 6.4, Weight::Regular, self.palette.muted);
     }
 
     fn installed_row(&mut self, ui: &mut Ui, rect: Rect, i: usize) {
@@ -436,12 +472,7 @@ impl ModMenu {
             ),
             None => (format!("Version {}", status.version), self.palette.muted),
         };
-        let tile = Rect::new(
-            rect.x + 8.0 + (TILE - SMALL_TILE) / 2.0,
-            rect.y + (rect.h - SMALL_TILE) / 2.0,
-            SMALL_TILE,
-            SMALL_TILE,
-        );
+        let tile = Rect::new(rect.x + 8.0, rect.y + (rect.h - TILE) / 2.0, TILE, TILE);
         let id = status.id.rsplit(':').next().unwrap_or_default();
         let slot = self.peakstone.icons.slot(id);
         self.mod_tile(ui, tile, &status.name, slot);
@@ -457,22 +488,22 @@ impl ModMenu {
             super::SWITCH_W,
             super::SWITCH_H,
         );
-        let text_x = rect.x + 16.0 + TILE;
+        let text_x = rect.x + 18.0 + TILE;
         let room = switch.x - GAP - text_x;
-        let name = fit(ui, &status.name, 6.2, Weight::SemiBold, room);
-        let line = fit(ui, &line, 5.0, Weight::Regular, room);
-        let top = rect.y + (rect.h - ui.line_height(6.2) - ui.line_height(5.0)) / 2.0;
+        let name = fit(ui, &status.name, 8.0, Weight::SemiBold, room);
+        let line = fit(ui, &line, 6.2, Weight::Regular, room);
+        let top = rect.y + (rect.h - ui.line_height(8.0) - ui.line_height(6.2)) / 2.0;
         let name_color = if status.enabled {
             rgb(TEXT)
         } else {
             self.palette.muted
         };
-        ui.text(text_x, top, &name, 6.2, Weight::SemiBold, name_color);
+        ui.text(text_x, top, &name, 8.0, Weight::SemiBold, name_color);
         ui.text(
             text_x,
-            top + ui.line_height(6.2),
+            top + ui.line_height(8.0),
             &line,
-            5.0,
+            6.2,
             Weight::Regular,
             color,
         );
@@ -490,20 +521,20 @@ impl ModMenu {
         else {
             return;
         };
-        let text_x = rect.x + 16.0 + TILE;
+        let text_x = rect.x + 18.0 + TILE;
         let chip = Rect::new(
             rect.x + rect.w - GAP - CHIP_W,
             rect.y + (rect.h - CHIP_H) / 2.0,
             CHIP_W,
             CHIP_H,
         );
-        let label = fit(ui, &bind.label, 5.4, Weight::Regular, chip.x - text_x - GAP);
-        let top = rect.y + (rect.h - ui.line_height(5.4)) / 2.0;
+        let label = fit(ui, &bind.label, 6.2, Weight::Regular, chip.x - text_x - GAP);
+        let top = rect.y + (rect.h - ui.line_height(6.2)) / 2.0;
         ui.text(
             text_x,
             top,
             &label,
-            5.4,
+            6.2,
             Weight::Regular,
             self.palette.muted,
         );
@@ -517,29 +548,29 @@ impl ModMenu {
     }
 
     fn mod_tile(&self, ui: &mut Ui, tile: Rect, name: &str, slot: Option<u16>) {
-        ui.rect(tile.x, tile.y, tile.w, tile.h, self.palette.well, 5.0);
         match slot {
-            Some(slot) => ui.icon(
-                tile.x + 2.0,
-                tile.y + 2.0,
-                tile.w - 4.0,
-                tile.h - 4.0,
-                slot,
-                rgb(0xffffff),
-            ),
+            Some(slot) => {
+                ui.rect(tile.x, tile.y, tile.w, tile.h, self.palette.well, 7.0);
+                ui.icon(
+                    tile.x + 2.0,
+                    tile.y + 2.0,
+                    tile.w - 4.0,
+                    tile.h - 4.0,
+                    slot,
+                    rgb(0xffffff),
+                );
+            }
             None => {
+                let pick = name
+                    .bytes()
+                    .fold(0usize, |sum, byte| sum + usize::from(byte));
+                let fill = rgb(LETTER_TILES[pick % LETTER_TILES.len()]);
+                ui.rect(tile.x, tile.y, tile.w, tile.h, fill, 7.0);
                 let letter = name
                     .chars()
                     .next()
                     .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect());
-                centered_text(
-                    ui,
-                    tile,
-                    &letter,
-                    11.0,
-                    Weight::SemiBold,
-                    self.palette.accent_text,
-                );
+                centered_text(ui, tile, &letter, 15.0, Weight::SemiBold, rgb(TEXT));
             }
         }
         ui.stroke(
@@ -548,7 +579,7 @@ impl ModMenu {
             tile.w,
             tile.h,
             self.palette.divider,
-            5.0,
+            7.0,
             0.7,
         );
     }
@@ -566,20 +597,20 @@ impl ModMenu {
             BUTTON_W,
             BUTTON_H,
         );
-        let text_x = tile.x + TILE + 8.0;
+        let text_x = tile.x + TILE + 10.0;
         let room = button.x - GAP - text_x;
         let tags = catalog_tags(&view.categories).join(", ");
-        let (name_h, line_h) = (ui.line_height(6.2), ui.line_height(5.0));
+        let (name_h, line_h) = (ui.line_height(8.0), ui.line_height(6.2));
         let lines = [!view.summary.is_empty(), !tags.is_empty()];
         let height = name_h + line_h * lines.iter().filter(|&&shown| shown).count() as f32;
         let mut y = rect.y + (rect.h - height) / 2.0;
-        let name = fit(ui, &view.name, 6.2, Weight::SemiBold, room);
-        let used = ui.text(text_x, y, &name, 6.2, Weight::SemiBold, rgb(TEXT)) + 4.0;
+        let name = fit(ui, &view.name, 8.0, Weight::SemiBold, room);
+        let used = ui.text(text_x, y, &name, 8.0, Weight::SemiBold, rgb(TEXT)) + 5.0;
         if !view.author.is_empty() && room - used > 12.0 {
             let by = fit(
                 ui,
                 &format!("by {}", view.author),
-                5.0,
+                6.2,
                 Weight::Regular,
                 room - used,
             );
@@ -588,32 +619,32 @@ impl ModMenu {
                 text_x + used,
                 by_y,
                 &by,
-                5.0,
+                6.2,
                 Weight::Regular,
                 self.palette.muted,
             );
         }
         y += name_h;
         if !view.summary.is_empty() {
-            let summary = fit(ui, &view.summary, 5.0, Weight::Regular, room);
+            let summary = fit(ui, &view.summary, 6.2, Weight::Regular, room);
             let color = super::alpha(rgb(TEXT), 0.75);
-            ui.text(text_x, y, &summary, 5.0, Weight::Regular, color);
+            ui.text(text_x, y, &summary, 6.2, Weight::Regular, color);
             y += line_h;
         }
         if !tags.is_empty() {
-            let tags = fit(ui, &tags, 4.8, Weight::Regular, room);
-            ui.text(text_x, y, &tags, 4.8, Weight::Regular, self.palette.muted);
+            let tags = fit(ui, &tags, 5.8, Weight::Regular, room);
+            ui.text(text_x, y, &tags, 5.8, Weight::Regular, self.palette.muted);
         }
         match catalog_button(&view) {
             Some((label, true)) => self.button(ui, button, Hit::PeakstoneInstall(i), label, true),
             Some((_, false)) => {
                 let label = format!("Not for {GAME_VERSION}");
-                let label = fit(ui, &label, 5.0, Weight::Regular, BUTTON_W + 10.0);
-                centered_text(ui, button, &label, 5.0, Weight::Regular, self.palette.muted);
+                let label = fit(ui, &label, 6.0, Weight::Regular, BUTTON_W + 10.0);
+                centered_text(ui, button, &label, 6.0, Weight::Regular, self.palette.muted);
             }
             None => {
                 let color = self.palette.accent_text;
-                let width = ui.text_width("Installed", 5.0, Weight::SemiBold);
+                let width = ui.text_width("Installed", 6.2, Weight::SemiBold);
                 let x = button.x + (button.w - width - 9.0) / 2.0;
                 glyph_icon(
                     ui,
@@ -622,8 +653,8 @@ impl ModMenu {
                     3.0,
                     color,
                 );
-                let y = button.y + (button.h - ui.line_height(5.0)) / 2.0;
-                ui.text(x + 9.0, y, "Installed", 5.0, Weight::SemiBold, color);
+                let y = button.y + (button.h - ui.line_height(6.2)) / 2.0;
+                ui.text(x + 9.0, y, "Installed", 6.2, Weight::SemiBold, color);
             }
         }
     }

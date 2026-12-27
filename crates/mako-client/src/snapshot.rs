@@ -935,14 +935,13 @@ fn peakstone_scene_catalog() -> Vec<mako_peakstone::mods::ModView> {
 
 fn peakstone_scene_icons() -> Vec<(String, mako_assets::Image)> {
     let size = mako_render::ui::ICON_SIZE;
-    let tint = |base: [u8; 3], top: [u8; 3]| {
+    let tint = |base: [u8; 3], top: [u8; 3], shape: fn(i32, i32, i32) -> bool| {
         let mut rgba = Vec::with_capacity((size * size * 4) as usize);
         for y in 0..size {
             for x in 0..size {
-                let centre = size as i32 / 2;
-                let diamond =
-                    (x as i32 - centre).abs() + (y as i32 - centre).abs() < size as i32 / 4;
-                let colour = if diamond { top } else { base };
+                let half = size as i32 / 2;
+                let drawn = shape(x as i32 - half, y as i32 - half, half);
+                let colour = if drawn { top } else { base };
                 let fade = 255 - (y * 70 / size) as u8;
                 rgba.extend_from_slice(&[
                     (u16::from(colour[0]) * u16::from(fade) / 255) as u8,
@@ -958,18 +957,31 @@ fn peakstone_scene_icons() -> Vec<(String, mako_assets::Image)> {
             rgba,
         }
     };
+    let compass: fn(i32, i32, i32) -> bool = |x, y, half| {
+        let far = x * x + y * y;
+        let ring = far < half * half * 9 / 16 && far > half * half * 3 / 8;
+        ring || (x.abs() + y.abs() / 3 < half / 6)
+    };
+    let bars: fn(i32, i32, i32) -> bool = |x, y, half| {
+        let column = (x + half * 5 / 8).div_euclid(half / 3);
+        let tall = [1, 3, 4, 2].get(column as usize);
+        let gap = (x + half * 5 / 8).rem_euclid(half / 3) < half / 5;
+        tall.is_some_and(|tall| gap && y.abs() < half * tall / 8)
+    };
+    let hourglass: fn(i32, i32, i32) -> bool =
+        |x, y, half| y.abs() < half * 5 / 8 && x.abs() < y.abs() * 3 / 4 + half / 10;
     vec![
         (
             "nether-coords".to_owned(),
-            tint([0x8e, 0x2b, 0x2b], [0xf5, 0xb0, 0x5a]),
+            tint([0x8e, 0x2b, 0x2b], [0xf5, 0xb0, 0x5a], compass),
         ),
         (
             "combo-sounds".to_owned(),
-            tint([0x2b, 0x4e, 0x8e], [0x7d, 0xd3, 0xfc]),
+            tint([0x2b, 0x4e, 0x8e], [0x7d, 0xd3, 0xfc], bars),
         ),
         (
             "potion-timer".to_owned(),
-            tint([0x3b, 0x7a, 0x3b], [0xd9, 0xf2, 0x9a]),
+            tint([0x3b, 0x7a, 0x3b], [0xd9, 0xf2, 0x9a], hourglass),
         ),
     ]
 }
