@@ -940,7 +940,7 @@ pub static MORE_MODELS: &[PModel] = &[
         tropical_layers,
         0.0,
     ),
-    model("minecraft:pig", 1.0, &PIG_PARTS, pig_layers, 0.5).with_baby(Baby::Quad),
+    model("minecraft:pig", 1.0, &PIG_PARTS, pig_layers, 0.7).with_baby(Baby::Quad),
     model(
         "minecraft:copper_golem",
         1.0,
