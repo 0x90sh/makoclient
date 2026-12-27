@@ -1697,6 +1697,7 @@ impl LocalPlayer {
                 self.air,
                 self.player.ticks_frozen,
                 self.on_fire,
+                self.glowing,
                 self.player.fall_flying,
             )
         });
@@ -1723,12 +1724,13 @@ impl LocalPlayer {
             self.dig_state.mining_efficiency = efficiency;
             self.dig_state.submerged_mining_speed = submerged;
         }
-        if let Some((health, absorption, air, frozen_ticks, on_fire, fall_flying)) = data {
+        if let Some((health, absorption, air, frozen_ticks, on_fire, glowing, fall_flying)) = data {
             self.vitals.health = health;
             self.absorption = absorption;
             self.air = air;
             self.player.ticks_frozen = frozen_ticks;
             self.on_fire = on_fire;
+            self.glowing = glowing;
             self.player.fall_flying = fall_flying;
         }
     }
@@ -6204,6 +6206,7 @@ mod tests {
         local.player.ticks_frozen = 40;
         local.absorption = 4.0;
         local.on_fire = true;
+        local.glowing = true;
         local.player.fall_flying = true;
         local
     }
@@ -6222,6 +6225,7 @@ mod tests {
         assert_eq!(local.vitals(), VitalSigns::default());
         assert_eq!((local.air, local.player.ticks_frozen), (MAX_AIR_SUPPLY, 0));
         assert!(!local.on_fire && !local.player.fall_flying && local.absorption == 0.0);
+        assert!(!local.is_glowing());
         assert!(!local.is_positioned());
 
         // 0x01: attributes only.
@@ -6245,13 +6249,14 @@ mod tests {
             (local.air, local.player.ticks_frozen, local.absorption),
             (100, 40, 4.0)
         );
-        assert!(local.on_fire && local.player.fall_flying);
+        assert!(local.on_fire && local.is_glowing() && local.player.fall_flying);
 
         // 0x03 (a dimension change) keeps both; the position is the server's to send again.
         let mut local = worn_player();
         local.respawn(9, 1, true, 0x03);
         assert!((local.player.attributes.movement_speed - speed).abs() < 1e-12);
         assert_eq!(local.vitals().health, 7.5);
+        assert!(local.is_glowing());
         assert_eq!(
             (local.entity_id(), local.game_mode(), local.hardcore()),
             (9, 1, true)
