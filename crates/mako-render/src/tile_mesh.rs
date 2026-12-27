@@ -1,12 +1,13 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bytemuck::{Pod, Zeroable};
-use glam::{IVec3, Mat4, Vec3};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::iter::Peekable;
 use std::sync::Mutex;
 
+use crate::frustum::OriginFrustum;
 use crate::mob_model;
 use crate::player_model::entity_shade;
 use mako_assets::{
@@ -565,6 +566,9 @@ fn rotation_y(degrees: f32) -> Mat4 {
 }
 
 pub const TILE_RANGE: f32 = 128.0;
+/// What an opening double chest or a swinging banner can cover, from its block's lower corner.
+const DYNAMIC_MIN: Vec3 = Vec3::splat(-2.0);
+const DYNAMIC_MAX: Vec3 = Vec3::splat(3.0);
 const REGION_BITS: i32 = 5;
 
 /// Sorts block entities by 32-block regions, so that neighbours in the mesh are neighbours in the
@@ -913,9 +917,28 @@ impl TileBuilder {
         eye: [f32; 3],
         out: &mut Vec<TileVertex>,
     ) {
+        self.build_dynamic_in(world, mesh, (partial, time), (eye, None), out);
+    }
+
+    /// `build_dynamic` without what lies outside `view`, for the camera of this frame.
+    pub fn build_dynamic_in(
+        &self,
+        world: &World,
+        mesh: &StaticMesh,
+        (partial, time): (f32, f32),
+        (eye, view): ([f32; 3], Option<&OriginFrustum>),
+        out: &mut Vec<TileVertex>,
+    ) {
         out.clear();
+        let shown = |at: [i32; 3]| {
+            in_range(at, eye)
+                && view.is_none_or(|view| {
+                    let corner = DVec3::from_array(at.map(f64::from));
+                    view.intersects_around(corner, DYNAMIC_MIN, DYNAMIC_MAX)
+                })
+        };
         for (&at, lid) in world.tiles.animating() {
-            if !in_range(at, eye) {
+            if !shown(at) {
                 continue;
             }
             let Some(tile) = world.tiles.get(at) else {
@@ -934,7 +957,7 @@ impl TileBuilder {
             let double = double_axis_z(at, other);
             self.chest(place, tile.block, double, angle, light, out);
         }
-        for cloth in mesh.banners.iter().filter(|cloth| in_range(cloth.at, eye)) {
+        for cloth in mesh.banners.iter().filter(|cloth| shown(cloth.at)) {
             self.banner_cloth(cloth, time, out);
         }
     }
@@ -2105,6 +2128,26 @@ mod tests {
             fresh(&builder, &world, IVec3::ZERO).opaque.len(),
             closed / 2
         );
+    }
+
+    #[test]
+    fn banners_and_open_chests_outside_the_view_are_not_built() {
+        let mut world = world_with_column();
+        world.set_block(8, 5, 2, BlockState::new(STANDING_BANNER, 0));
+        world.set_block(8, 5, 14, BlockState::new(STANDING_BANNER, 0));
+        world.set_block(6, 5, 14, BlockState::new(54, 2));
+        world.tiles.open_lid([6, 5, 14], 1);
+        let builder = sign_builder();
+        let mesh = fresh(&builder, &world, IVec3::ZERO);
+        let eye = Vec3::new(8.5, 6.0, 8.5);
+        let view = crate::Camera::new(eye, 0.0, 0.0).origin_frustum(1.0, Mat4::IDENTITY);
+        let mut out = Vec::new();
+        let eye = eye.to_array();
+        builder.build_dynamic(&world, &mesh, 0.0, 0.0, eye, &mut out);
+        assert_eq!(out.len(), 24 + 24 + 72);
+        builder.build_dynamic_in(&world, &mesh, (0.0, 0.0), (eye, Some(&view)), &mut out);
+        assert_eq!(out.len(), 24);
+        assert!(out.iter().all(|v| v.position[2] < 8.0));
     }
 
     #[test]
