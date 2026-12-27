@@ -119,3 +119,14 @@ Invoke-Wrangler @("deploy", "--config", (Join-Path $root "tools\updates-worker\w
 
 Write-Host ""
 Write-Host "Published $Version to the $Channel channel: $BaseUrl/$Channel/latest.json"
+
+if ($Channel -eq "stable") {
+  $repo = "makoclient/makoclient"
+  $assets = "MakoClient-$Version-windows-x64-setup.exe", "MakoClient-$Version-windows-x64.zip", "SHA256SUMS-windows" |
+    ForEach-Object { Join-Path $release $_ }
+  & gh release view "v$Version" --repo $repo --json tagName | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "No GitHub release v$Version, so the x64 files are not on GitHub. Create it, then run this script again." }
+  & gh release upload "v$Version" @assets --repo $repo --clobber
+  if ($LASTEXITCODE -ne 0) { throw "Upload of the x64 files to GitHub release v$Version failed" }
+  Write-Host "Added the x64 files to GitHub release v$Version."
+}
