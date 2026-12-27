@@ -1446,6 +1446,9 @@ impl Default for LightingState {
 const AVATAR_MAIN_HAND: u8 = 15;
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
+/// The block light a glow item frame has at least: the wood of one in a room at light 3 and in a
+/// moonlit night is lit like that (`1.21.11-shots-light-colour`, run 52157111351).
+const GLOW_FRAME_LIGHT: u8 = 5;
 /// How far an eye is from the middle of the head: two of its pixels.
 const EYE_ASIDE: f32 = 2.0 / 16.0;
 
@@ -1527,7 +1530,7 @@ impl EntitiesV774Client {
         {
             return;
         }
-        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let brightness = self.lit_by(scene.world, absolute.as_vec3(), 1.0, mesh);
         let age = mako_render::v774::crystal_age(pose.age);
         self.crystals.draw(
             entity,
@@ -2102,8 +2105,32 @@ impl EntitiesV774Client {
         self.lighting.0.against_day(sky, block)
     }
 
+    #[cfg(test)]
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         self.light_at(world, pos, 1.0).0
+    }
+
+    /// The sky and block light of the cell of `pos`.
+    fn levels_at(world: &World, pos: Vec3) -> (u8, u8) {
+        let [x, y, z] = pos.floor().to_array().map(|c| c as i32);
+        (
+            world.sky_light(x, y, z).unwrap_or(15),
+            world.block_light(x, y, z).unwrap_or(0),
+        )
+    }
+
+    /// The brightness of these light levels; what is pushed next takes their colour.
+    fn lit_with(&self, sky: u8, block: u8, mesh: &mut EntityMeshV774) -> f32 {
+        let (brightness, tint) = self.light_levels(sky, block);
+        mesh.set_light_tint(Some(tint));
+        brightness
+    }
+
+    /// The brightness at `pos`; what is pushed next takes the colour of the light there.
+    fn lit_by(&self, world: &World, pos: Vec3, eye: f32, mesh: &mut EntityMeshV774) -> f32 {
+        let (brightness, tint) = self.light_at(world, pos, eye);
+        mesh.set_light_tint(Some(tint));
+        brightness
     }
 
     /// Names the network id of the `minecraft:scale` attribute (see `LocalPlayer::scale_attribute_id`).
@@ -2228,6 +2255,7 @@ impl EntitiesV774Client {
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
+            mesh.set_light_tint(None);
             if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
                 if entity.is_invisible() {
                     continue;
@@ -2242,7 +2270,7 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = self.brightness(world, absolute.as_vec3());
+                let brightness = self.lit_by(world, absolute.as_vec3(), 1.0, mesh);
                 if kind.is_item() {
                     if let Some(item) = thrown_item(world, entity, name) {
                         let matrix = thrown_matrix(position, eye);
@@ -2307,10 +2335,15 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                // A frame or painting is lit by the cell it hangs in (`light_at` looks one cell up,
-                // which is the ceiling for a frame on one).
-                let brightness =
-                    self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
+                // A frame or painting is lit by the cell it hangs in, not the one above it, which
+                // is the ceiling for a frame on one.
+                let glow = kind == Kind::GlowItemFrame;
+                let mut brightness = if glow {
+                    let (sky, block) = Self::levels_at(world, absolute.as_vec3());
+                    self.lit_with(sky, block.max(GLOW_FRAME_LIGHT), mesh)
+                } else {
+                    self.lit_by(world, absolute.as_vec3(), 0.0, mesh)
+                };
                 match kind {
                     Kind::Painting => self
                         .hanging
@@ -2325,12 +2358,16 @@ impl EntitiesV774Client {
                             .filter(|id| self.known_maps.contains(id));
                         let matrix = self.hanging.draw_frame(
                             entity,
-                            kind == Kind::GlowItemFrame,
+                            glow,
                             position,
                             brightness,
                             map_id.is_some(),
                             mesh,
                         );
+                        if glow && map_id.is_none() {
+                            // What it holds shines.
+                            brightness = self.lit_with(15, 15, mesh);
+                        }
                         if let Some(id) = map_id {
                             self.frame_maps.push(FrameMap {
                                 matrix: hanging::map_matrix(entity, position),
@@ -2363,6 +2400,8 @@ impl EntitiesV774Client {
                         }
                     }
                     Kind::Orb => {
+                        // It shines by itself.
+                        mesh.set_light_tint(None);
                         let axes = hanging::camera_axes(camera.forward());
                         self.hanging.draw_orb(entity, position, age, axes, mesh);
                     }
@@ -2429,8 +2468,8 @@ impl EntitiesV774Client {
             self.draw_living(
                 scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
             );
-            mesh.set_light_tint(None);
         }
+        mesh.set_light_tint(None);
     }
 
     /// Draws a primed TNT or a falling block with its feet at `at`.
@@ -2539,11 +2578,12 @@ impl EntitiesV774Client {
             mesh,
         );
         let current = self.display_motion.current(entity.id, &base);
-        let brightness = match base.brightness {
-            Some((block, sky)) => self.light_levels(sky, block).0,
+        let (brightness, tint) = match base.brightness {
+            Some((block, sky)) => self.light_levels(sky, block),
             // A display is lit by the cell it is in, not the one above its feet.
-            None => self.light_at(world, absolute.as_vec3(), 0.0).0,
+            None => self.light_at(world, absolute.as_vec3(), 0.0),
         };
+        mesh.set_light_tint(Some(tint));
         let pose = Mat4::from_translation(position)
             * crate::v774_displays::billboard_rotation(
                 base.billboard,
