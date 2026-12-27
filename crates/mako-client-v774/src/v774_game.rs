@@ -5868,13 +5868,8 @@ impl Game {
                         })
                     })
                     .flatten();
-                let bake = |name: &str| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID)
-                        .ok()?
-                        .with_packs(v774_packs::current_stack())
-                        .held_item_v774(name)
-                };
+                // The files are open already, with the packs of the player and the server.
+                let bake = |name: &str| self.assets.jar.clone().held_item_v774(name);
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
                         &scene,
