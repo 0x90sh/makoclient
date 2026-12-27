@@ -239,6 +239,7 @@ final class PackSession {
 				case "shot" -> takeShot(mc, (String) step.get("name"));
 				case "burst" -> burst(mc, (String) step.get("name"));
 				case "close" -> mc.setScreen(null);
+				case "keys" -> Oracle.keys(mc, codes(step.get("press")), codes(step.get("lift")));
 				case "state" -> playerState(mc, (String) step.get("name"));
 				case "language" -> setLanguage(mc, (String) step.get("code"));
 				case "relayout" -> mc.resizeDisplay();
@@ -531,6 +532,16 @@ final class PackSession {
 		} catch (IOException e) {
 			log("cannot write " + out + ": " + e);
 		}
+	}
+
+	private static List<Integer> codes(Object value) {
+		List<Integer> codes = new ArrayList<>();
+		if (value instanceof List<?> list) {
+			for (Object code : list) {
+				codes.add(((Number) code).intValue());
+			}
+		}
+		return codes;
 	}
 
 	static void takeShot(Minecraft mc, String name) {

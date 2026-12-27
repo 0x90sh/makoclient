@@ -326,8 +326,11 @@ def play(conn, spec, recorded, extra):
     started = time.monotonic()
     beat = started
     every = spec.get("keep_alive_every", 5)
+    pongs, answered, delays = [], 0, spec.get("pong_delays")
     while True:
         now = time.monotonic()
+        while pongs and pongs[0][0] <= now:
+            conn.send(frame(0x3C, pongs.pop(0)[1]), {"kind": "pong_response"})
         ms = int((now - started) * 1000)
         if ms >= spec.get("end", 5000):
             break
@@ -348,7 +351,12 @@ def play(conn, spec, recorded, extra):
             beat = now
             scripted(conn, {"kind": "keep_alive", "id": ms}, extra)
         due = script[0]["at"] / 1000 if script else spec.get("end", 5000) / 1000
-        conn.read(min(max(due - (time.monotonic() - started), 0.001), 0.25))
+        wait = min(max(due - (time.monotonic() - started), 0.001), 0.005 if pongs else 0.25)
+        found = conn.read(wait)
+        if delays and found and found[0] == 0x25:
+            pongs.append((time.monotonic() + delays[answered % len(delays)] / 1000, found[1]))
+            pongs.sort(key=lambda pong: pong[0])
+            answered += 1
     conn.send(base.frame(0x20, base.text_nbt("net fixture done")), {"kind": "disconnect"})
     conn.listen(1.0)
 

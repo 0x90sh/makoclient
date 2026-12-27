@@ -3729,7 +3729,7 @@ public final class Oracle {
 	}
 
 	/** Keys through the real keyboard handler: take its GLFW key callback, call it, put it back. */
-	private void keys(Minecraft mc, List<Integer> press, List<Integer> lift) {
+	static void keys(Minecraft mc, List<Integer> press, List<Integer> lift) {
 		try {
 			Object window = mc.getWindow();
 			long handle;
