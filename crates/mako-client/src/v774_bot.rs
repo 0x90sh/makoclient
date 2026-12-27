@@ -397,6 +397,8 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
             bot.local
                 .set_entity_names(crate::v774_game::report_entity_types());
         }
+        NetMessage::Transferring(to) => bail!("the server transfers the bot to {to}"),
+        NetMessage::Transferred(_) => {}
         NetMessage::Closed(reason) => bail!("the 1.21.11 connection ended: {reason}"),
     }
     Ok(())
@@ -428,7 +430,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
-    spawn_network(play, options, signing, tx, None)?;
+    spawn_network(play, target, options, signing, tx, None)?;
 
     let mut bot = Bot::new(target.name.clone());
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();

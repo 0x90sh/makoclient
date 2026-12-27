@@ -112,6 +112,8 @@ pub enum Label {
     Joining,
     /// The same, for a player the server takes out of a world.
     Reconfiguring,
+    /// The server sent the player to another one.
+    Transferring,
 }
 
 impl Label {
@@ -120,6 +122,7 @@ impl Label {
             Self::Terrain => ("multiplayer.downloadingTerrain", "Loading terrain..."),
             Self::Joining => ("connect.joining", "Joining world..."),
             Self::Reconfiguring => ("connect.reconfiguring", "Reconfiguring..."),
+            Self::Transferring => ("connect.transferring", "Transferring to new server..."),
         }
     }
 }
