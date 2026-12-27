@@ -6011,8 +6011,11 @@ impl Game {
                     if let Some(model) = name.strip_prefix("model:") {
                         jar.held_model_v774(model)
                     } else if let Some(state) = name.strip_prefix("state:") {
-                        // A cart's or a block display's block, by state id.
+                        // A cart's or a block display's block, by state id, and for a falling
+                        // block the turn its start cell picks.
                         let registry = &self.assets.registry;
+                        let (state, choice) = state.split_once('@').unwrap_or((state, "0"));
+                        let choice = choice.parse().ok()?;
                         let id = state.parse().ok()?;
                         let short = registry.short_name(id)?;
                         let properties: Vec<(&str, &str)> = registry
@@ -6024,7 +6027,7 @@ impl Game {
                         registry
                             .state(id)
                             .and_then(|info| block_entity_sprite(&mut jar, short, &info.properties))
-                            .or_else(|| jar.held_state_v774(short, &properties))
+                            .or_else(|| jar.held_choice_v774(short, &properties, choice))
                             .or_else(|| jar.held_model_v774(&format!("block/{short}")))
                     } else {
                         jar.held_item_v774(name)
