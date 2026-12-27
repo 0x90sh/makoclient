@@ -3696,7 +3696,7 @@ mod tests {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
-                for record in tick["models"].as_array().unwrap() {
+                for record in tick["models"].as_array().into_iter().flatten() {
                     let Some(model) = mob_model(record["type"].as_str().unwrap()) else {
                         continue;
                     };

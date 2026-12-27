@@ -418,7 +418,7 @@ pub fn salmon(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 
 pub fn pufferfish(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.lean = Mat4::from_translation(Vec3::Y * (pose.age * 0.05).cos() * 0.08);
-    let wave = (pose.age * 0.2).sin() * 0.4 - 0.2;
+    let wave = 0.2 - (pose.age * 0.2).sin() * 0.4;
     for name in ["small_left_fin", "mid_left_blue_fin", "left_blue_fin"] {
         rig.with(name, |j| j.angles.z = wave);
     }
@@ -509,7 +509,7 @@ const FROG_WALK: [(&str, [Line; 6]); 5] = [
                 (0.9583, 0.25),
                 (1.25, -0.1),
             ],
-            &[(0.0, 2.0), (0.625, -2.0), (1.25, 2.0)],
+            &[(0.0, 2.0), (0.625, -2.0), (0.9583, -0.13), (1.25, 2.0)],
             &[
                 (0.0, 0.0),
                 (0.125, 22.5),
