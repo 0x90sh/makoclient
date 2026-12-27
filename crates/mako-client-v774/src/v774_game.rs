@@ -5079,6 +5079,8 @@ impl Game {
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
+        self.local
+            .set_left_handed(self.options.modern.int(Setting::MainHand) == 0);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         #[cfg(feature = "dev")]
@@ -5142,7 +5144,7 @@ impl Game {
             if let Some(texture) = texture {
                 self.ready_effects();
                 self.effects
-                    .brush(&stroke.hit, stroke.yaw, stroke.offhand, texture);
+                    .brush(&stroke.hit, stroke.yaw, stroke.left_arm, texture);
             }
         }
         for bite in crumbs {

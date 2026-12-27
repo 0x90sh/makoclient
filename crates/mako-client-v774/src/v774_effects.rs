@@ -560,10 +560,10 @@ impl Effects {
 
     /// The pieces a brush throws off the block it strokes at `hit`: 7 to 11 of them, on a floor or a
     /// ceiling to the left of the look and on a wall along it and a little off it, whatever the look.
-    /// From the off hand they fly the other way. Counts, places and directions are read off 266
+    /// From the left arm they fly the other way, whichever hand it is. Counts, places and directions are read off 266
     /// strokes on the real client, how strongly they are thrown is fitted to the spread of their
     /// directions (`1.21.11-particles-brush`, oracle run 52174212061).
-    pub fn brush(&mut self, hit: &BlockHit, yaw: f32, offhand: bool, texture: Texture) {
+    pub fn brush(&mut self, hit: &BlockHit, yaw: f32, left_arm: bool, texture: Texture) {
         let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
         let ([x, z], [least, most]) = match hit.face {
             Direction::Down | Direction::Up => ([cos, sin], [0.1, 1.2]),
@@ -572,7 +572,7 @@ impl Effects {
             Direction::West => ([-0.1, -1.0], [0.0, 3.0]),
             Direction::East => ([0.1, 1.0], [0.0, 3.0]),
         };
-        let side = if offhand { -1.0 } else { 1.0 };
+        let side = if left_arm { -1.0 } else { 1.0 };
         let sprite = Sprite::Block {
             rect: texture.rect,
             tint: texture.tint,
@@ -1484,7 +1484,7 @@ mod tests {
             rect: [0.0, 0.0, 1.0, 1.0],
             tint: [1.0; 3],
         };
-        for (face, yaw, offhand, mean, spread) in [
+        for (face, yaw, left_arm, mean, spread) in [
             (
                 Direction::Up,
                 0.0,
@@ -1548,6 +1548,21 @@ mod tests {
                 [0.017, 0.106, 0.103],
                 [0.032, 0.036, 0.036],
             ),
+            // The main hand of somebody left-handed (oracle run 52184649507).
+            (
+                Direction::Up,
+                0.0,
+                true,
+                [-0.090, 0.104, -0.001],
+                [0.048, 0.050, 0.048],
+            ),
+            (
+                Direction::North,
+                0.0,
+                true,
+                [-0.103, 0.103, 0.017],
+                [0.039, 0.036, 0.035],
+            ),
         ] {
             let hit = BlockHit {
                 pos: [0, 3, 1],
@@ -1558,7 +1573,7 @@ mod tests {
             let mut speeds = Vec::new();
             for seed in 0..300 {
                 let mut effects = Effects::new(seed);
-                effects.brush(&hit, yaw, offhand, texture);
+                effects.brush(&hit, yaw, left_arm, texture);
                 assert!((7..=11).contains(&effects.particles().len()));
                 assert!(effects.particles().iter().all(|p| p.pos == hit.hit));
                 speeds.extend(effects.particles().iter().map(|p| p.vel));
