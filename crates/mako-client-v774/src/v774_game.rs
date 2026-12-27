@@ -4877,6 +4877,17 @@ impl Game {
         let raw_dt = (now - self.last_frame).as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
+        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
+        #[cfg(feature = "dev")]
+        let tick_dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            dt
+        };
+        #[cfg(not(feature = "dev"))]
+        let tick_dt = dt;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -4919,7 +4930,7 @@ impl Game {
         self.day.advance(dt);
         self.weather.advance(dt);
         self.debug.frames.advance(dt);
-        self.hand.advance(dt);
+        self.hand.advance(tick_dt);
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
@@ -5888,6 +5899,7 @@ impl Game {
                     ..SlotIcon::EMPTY
                 })
             });
+            let held_ticks = self.local.take_hud_ticks();
             let (cooldowns, partial) = self.local.item_cooldowns();
             let mut resolve = Cooling {
                 icon: icon_slot,
@@ -6104,7 +6116,7 @@ impl Game {
                 self.recipe_book.advance(dt * 20.0);
                 self.recipe_book.prepare(screen, &ctx, &mut resolve);
             }
-            let held = held_stack(&self.world.inventory, &self.local);
+            let held = self.world.inventory.hotbar_item(self.local.named_slot());
             let (lookups, items, lang) =
                 (&self.world.registries, &self.assets.items, self.chat.lang());
             if self.net.is_some() {
@@ -6115,11 +6127,11 @@ impl Game {
                     self.previous_mode = Some(seen);
                 }
             }
-            self.hud.set_held(held, || {
+            self.hud.held.tick(held_ticks, held, || {
                 v774_item_name::display_name(held, lookups, items, lang)
             });
-            self.hud.advance(dt, &input);
-            self.titles.advance(dt);
+            self.hud.advance(tick_dt, &input);
+            self.titles.advance(tick_dt);
             self.death.advance(dt);
             let (width, height) = gfx.renderer.size();
             let scale = crate::hud::scale_for(width, height, self.options.gui_scale);

@@ -47,6 +47,7 @@ pub mod v774_game;
 pub mod v774_gui_stand;
 pub mod v774_hand;
 pub mod v774_hand_motion;
+pub mod v774_held_name;
 pub mod v774_host;
 pub mod v774_hud;
 pub mod v774_hud_mods;
