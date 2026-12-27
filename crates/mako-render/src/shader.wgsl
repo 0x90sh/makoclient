@@ -90,90 +90,65 @@ struct TranslucentInput {
     @location(3) rel: vec3<f32>,
 };
 
-fn corner_uv(face: u32, corner: u32) -> vec2<f32> {
-    let hi = f32((corner >> 1u) & 1u);
-    let lo = f32(((corner + 1u) >> 1u) & 1u);
-    if face == 0u {
-        return vec2<f32>(lo, 1.0 - hi);
-    }
-    if face == 1u {
-        return vec2<f32>(lo, hi);
-    }
-    return vec2<f32>(hi, lo);
-}
-
-fn rotate_uv(uv: vec2<f32>, rotation: u32) -> vec2<f32> {
-    if rotation == 1u {
-        return vec2<f32>(uv.y, 1.0 - uv.x);
-    }
-    if rotation == 2u {
-        return vec2<f32>(1.0 - uv.x, 1.0 - uv.y);
-    }
-    if rotation == 3u {
-        return vec2<f32>(1.0 - uv.y, uv.x);
-    }
-    return uv;
+// The corners of the unit square run (0, 0), (0, 1), (1, 1), (1, 0), so a quarter turn moves each
+// one place on. Top faces start one place later and bottom faces run the other way.
+fn corner_uv(face: u32, corner: u32, rotation: u32) -> vec2<f32> {
+    let start = select(select(corner, corner + 1u, face == 0u), 4u - corner, face == 1u);
+    let place = start + rotation;
+    return vec2<f32>(f32((place >> 1u) & 1u), f32(((place + 1u) >> 1u) & 1u));
 }
 
 fn face_shade(face: u32) -> f32 {
+    if face >= 2u && face <= 5u {
+        return select(0.6, 0.8, face < 4u);
+    }
     // The 1.21.11 Nether lights the top and the bottom of blocks alike.
-    if frame.extra.x < -0.5 && face != 2u && face != 3u && face != 4u && face != 5u {
+    if frame.extra.x < -0.5 {
         return 0.9;
     }
-    switch face {
-        case 1u: {
-            return 0.5;
-        }
-        case 2u, 3u: {
-            return 0.8;
-        }
-        case 4u, 5u: {
-            return 0.6;
-        }
-        default: {
-            return 1.0;
-        }
-    }
+    return select(1.0, 0.5, face == 1u);
 }
 
+// `level` is the light level's share of the full 15.
 fn level_brightness(level: f32) -> f32 {
-    let b = clamp(level, 0.0, 15.0) / 15.0;
+    let b = saturate(level);
     let ambient = frame.light.z;
     return (b / (4.0 - 3.0 * b)) * (1.0 - ambient) + ambient;
 }
 
 fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let sun = frame.light.x;
-    let modern = frame.extra.w > 0.0;
     let time = sun * 0.95 + 0.05;
-    // The 1.21.11 lightmap scales the sky level per channel with the weather before the curve.
-    let s = level_brightness(select(sky, sky * frame.eye.w, modern)) * time;
+    let dusk = sun * 0.65 + 0.35;
     let b = level_brightness(block) * (frame.light.w * 0.1 + 1.5);
-    let s_rg = select(s * (sun * 0.65 + 0.35), level_brightness(sky * frame.extra.w) * time * (sun * 0.65 + 0.35), modern);
-    var warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
-    if modern {
-        // The 1.21.11 torch tint measured on the real client: orange at low levels (green 0.65,
-        // blue 0.41 minus 0.14 per unit of the red), turning whiter from about level 10.
-        warm = vec3<f32>(b, b * max(0.52 + 0.43 * b, 0.65), b * max(0.41 - 0.14 * b, 0.2 + 0.51 * b));
-    }
-    var c = (vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03;
+    var c: vec3<f32>;
     // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
     // (measured on the real client); 1.21.11 cuts first.
     if frame.extra.w > 0.0 {
-        c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+        // The 1.21.11 lightmap scales the sky level per channel with the weather before the curve.
+        let s = level_brightness(sky * frame.eye.w) * time;
+        let s_rg = level_brightness(sky * frame.extra.w) * time * dusk;
+        // The 1.21.11 torch tint measured on the real client: orange at low levels (green 0.65,
+        // blue 0.41 minus 0.14 per unit of the red), turning whiter from about level 10.
+        let warm = vec3<f32>(b, b * max(0.52 + 0.43 * b, 0.65), b * max(0.41 - 0.14 * b, 0.2 + 0.51 * b));
+        c = saturate((vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03);
+    } else {
+        let s = level_brightness(sky) * time;
+        let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
+        c = (vec3<f32>(s * dusk, s * dusk, s) + warm) * 0.96 + 0.03;
     }
     if frame.extra.x > 0.5 {
-        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
+        c = saturate(vec3<f32>(0.22, 0.28, 0.25) + saturate(c) * 0.75);
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
         c = mix(c, c / peak, frame.extra.y);
     }
-    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    let inv = vec3<f32>(1.0) - c;
-    let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
-    c = mix(c, boosted, frame.light.y);
-    return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    c = saturate(c);
+    let inv = 1.0 - c;
+    let square = inv * inv;
+    c = mix(c, 1.0 - square * square, frame.light.y);
+    return saturate(c * 0.96 + 0.03);
 }
 
 @vertex
@@ -182,53 +157,47 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let w1 = in.packed.y;
     let w2 = in.packed.z;
     let face = (w0 >> 29u) & 7u;
-    let sky = f32(w2 & 0xFFu) * (1.0 / 16.0);
-    let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 16.0);
+    let model = face == 7u;
+    let sky = f32(w2 & 0xFFu) * (1.0 / 240.0);
+    let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 240.0);
     // Terrain faces count 0.2 per occluding corner cell, model vertices carry tenths (bilinear mix).
     var steps = (w2 >> 16u) & 7u;
     // 1.21.11 model vertices: four occluders are 0.8, which the three bits carry as 7.
-    if face == 7u && steps == 7u && frame.extra.w > 0.0 {
+    if model && steps == 7u && frame.extra.w > 0.0 {
         steps = 8u;
     }
-    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32(steps);
+    let occlusion = 1.0 - select(0.2, 0.1, model) * f32(steps);
     let tint_top = (w2 >> 31u) << 6u;
 
-    var local: vec3<f32>;
-    var tile: u32;
-    var overlay_tile: u32 = 0u;
+    let whole = vec3<f32>(
+        f32(w0 & 0x1FFu),
+        f32((w0 >> 9u) & 0x1FFu),
+        f32((w0 >> 18u) & 0x1FFu),
+    );
+    // Only model vertices have these bits, the others leave them zero.
+    let fraction = vec3<f32>(
+        f32((w2 >> 19u) & 7u),
+        f32((w2 >> 22u) & 7u),
+        f32((w2 >> 25u) & 7u),
+    ) * 0.125;
+    // Cross quads carry one extra block on x and z, which leaves room for their random offset.
+    let cross_bias = select(vec3<f32>(0.0), vec3<f32>(16.0, 0.0, 16.0), face == 6u);
+    let bias = select(cross_bias, vec3<f32>(16.0), model);
+    let local = (whole + fraction - bias) * (1.0 / 16.0);
+
+    let tile = w1 & 0xFFFu;
+    var overlay_tile = 0u;
     var tint_index: u32;
     var cuv: vec2<f32>;
-    var shade_face: u32 = face;
-    if face == 7u {
-        let whole = vec3<f32>(
-            f32(w0 & 0x1FFu),
-            f32((w0 >> 9u) & 0x1FFu),
-            f32((w0 >> 18u) & 0x1FFu),
-        );
-        let fraction = vec3<f32>(
-            f32((w2 >> 19u) & 7u),
-            f32((w2 >> 22u) & 7u),
-            f32((w2 >> 25u) & 7u),
-        ) * 0.125;
-        local = (whole + fraction - vec3<f32>(16.0)) * (1.0 / 16.0);
-        tile = w1 & 0xFFFu;
+    var shade_face = face;
+    if model {
         tint_index = ((w1 >> 26u) & 0xFu) | (((w1 >> 30u) & 3u) << 4u) | tint_top;
         cuv = vec2<f32>(f32((w1 >> 12u) & 0x7Fu), f32((w1 >> 19u) & 0x7Fu)) * (1.0 / 64.0);
         shade_face = (w2 >> 28u) & 7u;
     } else {
-        // Cross quads carry one extra block on x and z, which leaves room for their random offset.
-        let bias = select(vec3<f32>(0.0), vec3<f32>(16.0, 0.0, 16.0), face == 6u);
-        local = (vec3<f32>(
-            f32(w0 & 0x1FFu),
-            f32((w0 >> 9u) & 0x1FFu),
-            f32((w0 >> 18u) & 0x1FFu),
-        ) - bias) * (1.0 / 16.0);
-        let corner = (w0 >> 27u) & 3u;
-        tile = w1 & 0xFFFu;
         overlay_tile = (w1 >> 12u) & 0xFFFu;
         tint_index = ((w1 >> 24u) & 0xFu) | (((w1 >> 30u) & 3u) << 4u) | tint_top;
-        let rotation = (w1 >> 28u) & 3u;
-        cuv = rotate_uv(corner_uv(face, corner), rotation);
+        cuv = corner_uv(face, (w0 >> 27u) & 3u, (w1 >> 28u) & 3u);
     }
     let r0 = statics.tiles[tile];
     let r1 = statics.tiles[overlay_tile];
@@ -250,7 +219,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let overlaid = overlay_tile != 0u;
     out.shade = select(shade * tint_rgb(tint), shade, overlaid);
     // Model quads are one-sided like the vanilla block models: the back is culled.
-    out.tint = tint | select(0u, OVERLAID, overlaid) | select(0u, ONE_SIDED, face == 7u);
+    out.tint = tint | select(0u, OVERLAID, overlaid) | select(0u, ONE_SIDED, model);
     return out;
 }
 
