@@ -37,11 +37,12 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
+use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS,
-    SOLID_ALPHA, VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model,
-    villager_layer_quads,
+    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
+    PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide,
+    mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -1406,6 +1407,8 @@ pub struct OwnView<'a> {
     pub skin_parts: u8,
     /// The hand an item is in use in (`true`: the off hand).
     pub using: Option<bool>,
+    /// The arrows and the bee stings in the body.
+    pub stuck: [i32; 2],
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1517,6 +1520,9 @@ pub fn left_handed(entity: &mako_world_v774::Entity) -> bool {
 const META_CHARGED: u8 = 17;
 const CHARGE_GROWS: f32 = 2.0;
 const CHARGE_RATE: f32 = 0.01;
+/// How many arrows and stings stick in a living entity.
+const META_ARROWS: u8 = 12;
+const META_STINGS: u8 = 13;
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
 /// How far an eye is from the middle of the head: two of its pixels.
@@ -1802,6 +1808,9 @@ impl EntitiesV774Client {
         entity
             .metadata
             .insert(LIVING_FLAGS, EntityDataValue::Byte(using as i8));
+        for (index, count) in [META_ARROWS, META_STINGS].into_iter().zip(view.stuck) {
+            entity.metadata.insert(index, EntityDataValue::Int(count));
+        }
         entity.metadata.insert(
             AVATAR_MAIN_HAND,
             EntityDataValue::HumanoidArm(i32::from(!view.left_handed)),
@@ -2890,6 +2899,38 @@ impl EntitiesV774Client {
         self.own = own;
     }
 
+    /// The arrows and stings in a player's or mannequin's body, by the numbers the server counts.
+    fn draw_stuck(
+        &mut self,
+        entity: &mako_world_v774::Entity,
+        model: &MobModel,
+        eye: Vec3,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        for (kind, index, cell, size) in [
+            (Stuck::Arrow, META_ARROWS, 0, PROJECTILE_TEX_SIZE),
+            (
+                Stuck::Sting,
+                META_STINGS,
+                projectiles::STING_CELL,
+                STING_TEX_SIZE,
+            ),
+        ] {
+            let Some(EntityDataValue::Int(count)) = entity.metadata.get(&index) else {
+                continue;
+            };
+            let slot = projectile_start() + cell;
+            for matrix in stuck_matrices(kind, *count, entity.id, model, &self.part_mats.0) {
+                stuck_quads(kind, matrix, &mut self.armour_quads);
+                // Both sides of a plane lie on each other: only the one that is seen is drawn.
+                self.armour_quads
+                    .retain(|quad| quad.normal.dot(eye - quad.corners[0]) > 0.0);
+                mesh.push(&self.armour_quads, false, slot, size, brightness, false);
+            }
+        }
+    }
+
     /// Draws one entity that has a pose: a dropped item or a model with its armour, held items,
     /// shadow and flames. `position` is `absolute` relative to the render origin.
     #[allow(clippy::too_many_arguments)]
@@ -3571,6 +3612,9 @@ impl EntitiesV774Client {
         if let Some(part) = model.part_index("head") {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
+        if humanoid {
+            self.draw_stuck(entity, model, camera.eye_offset(), brightness, mesh);
+        }
         if !entity.is_invisible() {
             let shadow = Shadow {
                 feet: absolute,
@@ -3732,6 +3776,7 @@ mod tests {
             invisible: false,
             left_handed: false,
             using: None,
+            stuck: [0; 2],
             skin_parts: 0x7e,
             equipment: [&empty; 6],
         });
@@ -4586,7 +4631,7 @@ mod tests {
     #[test]
     fn projectile_textures_sit_after_the_armour_inside_the_sheet() {
         let cells: Vec<u16> = projectile_textures().map(|(cell, _)| cell).collect();
-        assert_eq!(cells.len(), 4);
+        assert_eq!(cells.len(), 5);
         assert_eq!(cells[0], armour::armour_start() + armour::ARMOUR_CELLS);
         assert!(usize::from(*cells.last().unwrap()) < usize::from(SHEET_SLOTS));
     }

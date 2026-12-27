@@ -33,6 +33,7 @@ pub(crate) mod see_through;
 pub mod shot_objects;
 pub mod sky_light;
 pub mod starfield;
+pub mod stuck;
 mod swim_stroke;
 pub mod vehicles;
 mod young;

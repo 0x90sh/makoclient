@@ -1064,6 +1064,16 @@ impl Shots {
                     swing.get("hand").and_then(Value::as_str).unwrap_or("main"),
                 ));
             }
+            // `entity_data` sets synched data of the tagged entities: `entity_data <tag> <index> <value>`.
+            for set in event["entity_data"].as_array().into_iter().flatten() {
+                let text = |key: &str| set[key].as_str().unwrap_or("");
+                let index = set["index"].as_u64().unwrap_or(0);
+                commands.push(format!(
+                    "entity_data {} {index} {}",
+                    text("tag"),
+                    text("value")
+                ));
+            }
             if event["server_fake_player"].is_object() {
                 commands.push(format!("fake {}", event["server_fake_player"]));
             }
@@ -1515,7 +1525,8 @@ impl Shots {
             placed: false,
             begin_pending: false,
             spawned: Vec::new(),
-            next_entity_id: 1000,
+            // What sticks in a body hangs on the entity's number.
+            next_entity_id: json["harness_first_entity_id"].as_i64().unwrap_or(1000) as i32,
             setup,
             armour,
             hotbar: items("hotbar"),
@@ -3847,6 +3858,27 @@ impl Shots {
                     data: owner,
                 })));
                 self.next_entity_id += 1;
+            }
+            ("entity_data", tag) => {
+                let index: u8 = word(2).parse().context("the index of an entity's data")?;
+                let value = match (index, word(3)) {
+                    (_, "true") => EntityDataValue::Boolean(true),
+                    (_, "false") => EntityDataValue::Boolean(false),
+                    // The flags of every entity, of a living one and of a mob.
+                    (0 | 8 | 15, value) => EntityDataValue::Byte(value.parse()?),
+                    (_, value) => EntityDataValue::Int(value.parse()?),
+                };
+                for (id, .., tags) in &self.summoned {
+                    if tags.iter().any(|t| t == tag) {
+                        out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                            entity_id: *id,
+                            entries: vec![EntityDataEntry {
+                                index,
+                                value: value.clone(),
+                            }],
+                        }));
+                    }
+                }
             }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };

@@ -86,6 +86,8 @@ const METADATA_SHARED_FLAGS: u8 = 0;
 const METADATA_AIR_SUPPLY: u8 = 1;
 const METADATA_POSE: u8 = 6;
 const METADATA_FROZEN_TICKS: u8 = 7;
+const METADATA_ARROWS: u8 = 12;
+const METADATA_STINGS: u8 = 13;
 const METADATA_SLEEPING_POS: u8 = 14;
 const METADATA_SCORE: u8 = 18;
 const METADATA_ADDITIONAL_HEARTS: u8 = 17;
@@ -721,6 +723,8 @@ pub struct LocalPlayer {
     /// it drops the modifiers.
     attribute_bases: BTreeMap<i32, f64>,
     absorption: f32,
+    /// The arrows and the bee stings in the body.
+    stuck: [i32; 2],
     air: i32,
     eyes_in_water: bool,
     status: BTreeMap<i32, ActiveEffect>,
@@ -1811,6 +1815,7 @@ impl LocalPlayer {
             armor: 0.0,
             max_health: DEFAULT_MAX_HEALTH,
             absorption: 0.0,
+            stuck: [0; 2],
             air: MAX_AIR_SUPPLY,
             eyes_in_water: false,
             status: BTreeMap::new(),
@@ -1978,6 +1983,7 @@ impl LocalPlayer {
                 self.air,
                 self.player.ticks_frozen,
                 self.on_fire,
+                self.stuck,
                 self.player.fall_flying,
             )
         });
@@ -2008,13 +2014,16 @@ impl LocalPlayer {
             self.dig_state.mining_efficiency = efficiency;
             self.dig_state.submerged_mining_speed = submerged;
         }
-        if let Some((look, health, absorption, air, frozen_ticks, on_fire, fall_flying)) = data {
+        if let Some((look, health, absorption, air, frozen_ticks, on_fire, stuck, fall_flying)) =
+            data
+        {
             (self.player.yaw, self.player.pitch, self.player.velocity) = look;
             self.vitals.health = health;
             self.absorption = absorption;
             self.air = air;
             self.player.ticks_frozen = frozen_ticks;
             self.on_fire = on_fire;
+            self.stuck = stuck;
             self.player.fall_flying = fall_flying;
         }
     }
@@ -2521,6 +2530,11 @@ impl LocalPlayer {
         self.item_user.is_using().then_some(self.using_offhand)
     }
 
+    /// The arrows and the bee stings in the player's body.
+    pub fn stuck(&self) -> [i32; 2] {
+        self.stuck
+    }
+
     /// The portal and nausea strengths and the turning of the distortion (Minecraft Wiki,
     /// Nausea and Nether portal; real client, `1.21.11-shots-overlay-measure`).
     fn tick_distortion(&mut self, world: &impl CollisionWorld) {
@@ -2924,6 +2938,8 @@ impl LocalPlayer {
                 (METADATA_ADDITIONAL_HEARTS, EntityDataValue::Float(hearts)) => {
                     self.absorption = *hearts;
                 }
+                (METADATA_ARROWS, EntityDataValue::Int(arrows)) => self.stuck[0] = *arrows,
+                (METADATA_STINGS, EntityDataValue::Int(stings)) => self.stuck[1] = *stings,
                 (METADATA_LIVING_FLAGS, EntityDataValue::Byte(flags)) => {
                     // The server ends a meal or drink by clearing the flag.
                     let active = (*flags as u8) & LIVING_FLAG_HAND_ACTIVE != 0;
