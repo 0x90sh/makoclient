@@ -3154,6 +3154,12 @@ impl LocalPlayer {
         });
         let own = self.entity_id;
         let through = self.view.as_ref().and_then(Watched::entity);
+        // Seen from outside the own body is a target like any other (`self_in_view_*` in
+        // `scenarios/1.21.11-network/camera_more.json`).
+        let body = self.view.as_ref().map(|_| PickTarget {
+            id: own,
+            bounds: self.player.aabb(),
+        });
         pick_entity(
             eye,
             direction,
@@ -3161,7 +3167,8 @@ impl LocalPlayer {
             block_distance,
             targets
                 .into_iter()
-                .filter(|target| target.id != own && Some(target.id) != through),
+                .filter(|target| target.id != own && Some(target.id) != through)
+                .chain(body),
         )
     }
 
@@ -3648,8 +3655,14 @@ impl LocalPlayer {
     fn entity_to_use(&self, world: &impl CollisionWorld, aim: Aim) -> Option<(i32, [f32; 3])> {
         let view = world.dig_world()?;
         let hit = aim.entity?;
-        let entity = view.world.entities.get(hit.id)?;
-        let [x, y, z] = entity.position;
+        if self.view.is_some() && !self.reaches(&hit.bounds) {
+            return None;
+        }
+        let [x, y, z] = if hit.id == self.entity_id {
+            self.player.position
+        } else {
+            view.world.entities.get(hit.id)?.position
+        };
         let (eye, look) = self.view_ray();
         let length = match aim.block {
             Some(block) => {
@@ -3673,6 +3686,16 @@ impl LocalPlayer {
             (point[2] - z) as f32,
         ];
         Some((hit.id, location))
+    }
+
+    /// The own eyes are near enough to use what stands there. An attack from another entity's eyes
+    /// has no such limit (`use_near_*`, `use_far_*` in `camera_more.json`).
+    fn reaches(&self, bounds: &Aabb) -> bool {
+        let [x, y, z] = self.player.position;
+        let eye = [x, y + f64::from(self.player.eye_height()), z];
+        let near = bounds.closest_point(eye[0], eye[1], eye[2]);
+        let square: f64 = (0..3).map(|axis| (eye[axis] - near[axis]).powi(2)).sum();
+        square <= self.player.attributes.entity_interaction_range.powi(2)
     }
 
     /// Vanilla `startUseItem` on an entity: each hand in turn interacts with it, then uses
