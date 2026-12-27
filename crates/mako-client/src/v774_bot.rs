@@ -391,6 +391,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
         NetMessage::DimensionType(_)
         | NetMessage::DimensionLight(_)
+        | NetMessage::DimensionAir(_)
         | NetMessage::ChatTypes(_)
         | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
