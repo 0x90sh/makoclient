@@ -956,7 +956,9 @@ impl EntitiesV774Client {
             let part = |part: &str| model.part_index(part).map(|i| mats[i]);
             let hold = holders::passive_hold(name, part, &pose, look.sleeping, look.holds);
             if let Some(hold) = hold {
+                mesh.toggle_worn();
                 self.draw_passive_hold(world, entity, name, hold, brightness, mesh);
+                mesh.toggle_worn();
             }
         }
         if let Some(vehicle) = &vehicle

@@ -3744,7 +3744,7 @@ impl EntitiesV774Client {
             self.push_flames(name, entity, position, camera, mesh);
         }
         if matches!(name, "minecraft:villager" | "minecraft:witch") {
-            let potion = name == "minecraft:witch" && hands[0] == Some("minecraft:potion");
+            let potion = name == "minecraft:witch" && holders::is_drunk(hands[0]);
             let part = model.part_index(if potion { "nose" } else { "arms" });
             if let Some(part) = part.map(|part| self.part_mats.0[part]) {
                 let place = if potion {
@@ -3755,7 +3755,7 @@ impl EntitiesV774Client {
                 let hold = holders::Hold::Ground(place);
                 self.draw_hold(world, entity, MAIN_HAND, hold, false, brightness, mesh);
             }
-            return;
+            hands = [None; 2];
         }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);

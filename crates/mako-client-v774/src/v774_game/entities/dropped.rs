@@ -236,9 +236,10 @@ impl DroppedItems {
             }
             if super::holders::shows_ground_item(kind)
                 && let Some(stack) = entity.equipment.get(&MAIN_HAND)
-                && let Some(name) = world.item_name(stack.item_id).filter(|_| !stack.is_empty())
+                && !stack.is_empty()
+                && let Some(name) = super::item_look(world, stack)
             {
-                self.ensure(name, bake);
+                self.ensure(&name, bake);
             }
             if let Some(model) = super::vehicles::content(kind, entity) {
                 self.ensure(&model, bake);
@@ -480,7 +481,7 @@ impl DroppedItems {
         glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        let Some(Some(sprite)) = self.baked.get(name) else {
+        let Some(Some(sprite)) = self.baked.get(split_colour(name).0) else {
             return;
         };
         let matrix = place * display_matrix(&sprite.contexts.ground);
