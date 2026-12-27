@@ -148,7 +148,7 @@ fn lie_down(rig: &mut Rig<'_>, look: &Look) {
     if look.relax > 0.0 {
         rig.with("head", |j| toward(&mut j.angles.x, -0.5818, look.relax));
     }
-    if look.lie <= 0.0 && look.lie_tail <= 0.0 {
+    if look.lie <= 0.0 {
         return;
     }
     let lie = look.lie;
@@ -158,18 +158,19 @@ fn lie_down(rig: &mut Rig<'_>, look: &Look) {
         toward(&mut j.angles.z, -1.2708, lie);
         toward(&mut j.angles.y, 1.2708, lie);
     });
-    rig.with("left_front_leg", |j| j.angles.x = -1.2708 * lie);
+    // The legs are stretched out from the start.
+    rig.with("left_front_leg", |j| j.angles.x = -1.2708);
     rig.with("right_front_leg", |j| {
-        j.pivot.x += lie * size;
-        j.angles.x = -0.4708 * lie;
-        j.angles.z = -0.2 * lie;
+        j.pivot.x += size;
+        j.angles.x = -0.4708;
+        j.angles.z = -0.2;
     });
-    rig.with("left_hind_leg", |j| j.angles.x = -0.4 * lie);
+    rig.with("left_hind_leg", |j| j.angles.x = -0.4);
     rig.with("right_hind_leg", |j| {
-        j.pivot.x += 0.8 * lie * size;
-        j.pivot.y += 2.0 * lie * size;
-        j.angles.x = 0.5 * lie;
-        j.angles.z = -0.5 * lie;
+        j.pivot.x += 0.8 * size;
+        j.pivot.y += 2.0 * size;
+        j.angles.x = 0.5;
+        j.angles.z = -0.5;
     });
     rig.with("tail1", |j| toward(&mut j.angles.x, 0.8, look.lie_tail));
     rig.with("tail2", |j| toward(&mut j.angles.x, -0.4, look.lie_tail));
@@ -240,8 +241,9 @@ pub fn fox(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
         rig.with("head", |j| j.angles.z = look.ask * 0.11 * PI);
     }
     if look.stuck {
-        // It paddles with its legs in the snow.
-        let paddle = (pose.age * 1.392).cos() * 0.1;
+        // It paddles with its legs in the snow. The real client moves them on with every picture it
+        // draws, not with the ticks: the same angles come in runs of 30 and of 60 pictures a second.
+        let paddle = look.paddle.cos() * 0.1;
         rig.pair("front_leg", |j, side| j.angles.x = side * paddle);
         rig.pair("hind_leg", |j, side| j.angles.x = -side * paddle);
     }

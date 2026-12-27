@@ -2642,7 +2642,7 @@ const fn guardian_tail(share: f32) -> PartAnim {
 }
 
 static GUARDIAN_PARTS: [MobPart; 17] = [
-    part("body", &GUARDIAN_BODY, [0.0; 3]).look(),
+    part("head", &GUARDIAN_BODY, [0.0; 3]).look(),
     part("eye", &GUARDIAN_EYE, [0.0, 0.0, -8.25])
         .of(0)
         .anim(PartAnim::Hostile(HostileAnim::GuardianEye)),
@@ -3031,7 +3031,8 @@ static BREEZE_PARTS: [MobPart; 25] = [
 
 // ---- Creaking (texture 64x64): every place drawn over the real pictures -------------------------
 
-const CREAKING_HEAD: [Cube; 3] = [
+const CREAKING_HEAD: [Cube; 4] = [
+    c([28.0, 31.0], [-3.0, -13.0, -3.0], [6.0, 3.0, 6.0]),
     c([0.0, 0.0], [-3.0, -10.0, -3.0], [6.0, 10.0, 6.0]),
     c([39.0, 14.0], [-7.0, -12.0, 0.0], [4.0, 11.0, 0.0]),
     c([12.0, 44.0], [3.0, -9.0, 0.0], [4.0, 10.0, 0.0]),
@@ -3051,11 +3052,12 @@ const CREAKING_ARM_L: [Cube; 3] = [
 ];
 const CREAKING_LEG_L: [Cube; 2] = [
     c([42.0, 40.0], [-1.5, 0.0, -1.5], [3.0, 16.0, 3.0]),
-    c([45.0, 55.0], [-1.5, 15.7, -3.5], [5.0, 0.0, 9.0]),
+    c([45.0, 55.0], [-1.5, 15.7, -4.5], [5.0, 0.0, 9.0]),
 ];
-const CREAKING_LEG_R: [Cube; 2] = [
+const CREAKING_LEG_R: [Cube; 3] = [
+    c([12.0, 34.0], [-3.0, -4.5, -1.5], [3.0, 3.0, 3.0]),
     c([0.0, 34.0], [-3.0, -1.5, -1.5], [3.0, 19.0, 3.0]),
-    c([45.0, 46.0], [-5.0, 17.2, -3.5], [5.0, 0.0, 9.0]),
+    c([45.0, 46.0], [-5.0, 17.2, -4.5], [5.0, 0.0, 9.0]),
 ];
 
 static CREAKING_PARTS: [MobPart; 7] = [

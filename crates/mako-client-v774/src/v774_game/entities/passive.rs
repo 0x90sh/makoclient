@@ -797,6 +797,7 @@ impl EntitiesV774Client {
         let mood = self.motions.mood(entity.id);
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
+        look.paddle = self.pictures as f32 * 0.937;
         (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
         let baby = is_baby(name, entity);
         let model = state_model(model, &look, baby);
@@ -920,11 +921,13 @@ impl EntitiesV774Client {
                 layer.tex_size,
                 &mut self.passive.quads,
             );
+            let eye = scene.camera.eye_offset();
             if model.two_sided {
-                let eye = scene.camera.eye_offset();
                 drop_lower_lip(&mut self.passive.quads, eye);
-                PModel::face_eye(&mut self.passive.quads, eye);
             }
+            // A thin part (a fin, a wing, a bristle) is lit as the side that is seen
+            // (`1.21.11-model-moves/a_fish_*`, oracle run 52124889723).
+            PModel::face_eye(&mut self.passive.quads, eye);
             let shift = [
                 placement.shift[0] as f32 / placement.size[0] as f32,
                 placement.shift[1] as f32 / placement.size[1] as f32,

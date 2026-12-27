@@ -184,6 +184,8 @@ pub struct Look {
     /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
     pub dives: bool,
     pub stuck: bool,
+    /// How far a stuck fox has paddled, in radians.
+    pub paddle: f32,
     /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
     pub creeps: bool,
     pub creep: f32,
@@ -226,6 +228,7 @@ impl Default for Look {
             stung: false,
             dives: false,
             stuck: false,
+            paddle: 0.0,
             creeps: false,
             creep: 0.0,
             ask: 0.0,
@@ -251,7 +254,7 @@ pub struct Layer {
     pub mask: u8,
     /// How far each cube is inflated for this layer (pixels).
     pub grow: f32,
-    /// Drawn at full brightness without shading (glowing eyes, the glow squid).
+    /// Drawn at full brightness without shading (glowing eyes).
     pub emissive: bool,
 }
 
@@ -1253,7 +1256,7 @@ fn squid_layers(_: &Look, out: &mut Layers) {
 }
 
 fn glow_squid_layers(_: &Look, out: &mut Layers) {
-    out.push(Layer::base(tex!("squid/glow_squid.png"), [64, 32]).glowing());
+    out.push(Layer::base(tex!("squid/glow_squid.png"), [64, 32]));
 }
 
 // net: snow_golem.png
