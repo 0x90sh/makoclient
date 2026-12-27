@@ -4613,6 +4613,12 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
+                if raw_type == "minecraft:creeper" && line.contains("powered:1b") {
+                    meta.push(EntityDataEntry {
+                        index: 17,
+                        value: EntityDataValue::Boolean(true),
+                    });
+                }
                 if line.contains("CustomNameVisible:1b") {
                     meta.push(EntityDataEntry {
                         index: 3,

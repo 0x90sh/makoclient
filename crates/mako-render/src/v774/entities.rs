@@ -156,6 +156,8 @@ pub struct EntityMeshV774 {
     layer_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
+    charge_vertices: Vec<EntityVertex>,
+    charge_indices: Vec<u32>,
     mask_vertices: Vec<EntityVertex>,
     mask_indices: Vec<u32>,
     glint: Glint,
@@ -189,6 +191,8 @@ impl EntityMeshV774 {
         self.layer_indices.clear();
         self.glint_vertices.clear();
         self.glint_indices.clear();
+        self.charge_vertices.clear();
+        self.charge_indices.clear();
         self.mask_vertices.clear();
         self.mask_indices.clear();
     }
@@ -198,6 +202,7 @@ impl EntityMeshV774 {
             && self.translucent_indices.is_empty()
             && self.layer_indices.is_empty()
             && self.glint_indices.is_empty()
+            && self.charge_indices.is_empty()
             && self.mask_indices.is_empty()
     }
 
@@ -275,6 +280,36 @@ impl EntityMeshV774 {
                 base + 2,
                 base + 1,
             ]);
+        }
+    }
+
+    /// The charge around a creeper, half of its texture added onto what is behind it, front and
+    /// back faces alike and as bright by night. `shift` moves the texture, in textures.
+    /// Measured over a blue wall in `1.21.11-shots-charge/06_charge` (oracle run 52144153204): a
+    /// texel of (0, 76, 156) adds (1, 39, 79).
+    pub fn push_charge(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], shift: f32) {
+        let [ox, oy] = cell_origin(slot);
+        let origin_and_size = [
+            ox as f32 / SHEET_SIZE as f32,
+            oy as f32 / SHEET_HEIGHT as f32,
+            tex_size[0] as f32 / SHEET_SIZE as f32,
+            tex_size[1] as f32 / SHEET_HEIGHT as f32,
+        ];
+        for quad in quads {
+            if !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let base = self.charge_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.charge_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: uv.map(|c| c + shift),
+                    color: origin_and_size,
+                    hurt: [0; 4],
+                });
+            }
+            self.charge_indices
+                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
         }
     }
 
@@ -619,6 +654,7 @@ struct Pipelines {
     translucent: wgpu::RenderPipeline,
     hand: wgpu::RenderPipeline,
     glint: wgpu::RenderPipeline,
+    charge: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
 }
 
@@ -634,6 +670,7 @@ pub struct EntitiesV774 {
     translucent: Batch,
     layers: Batch,
     glint: Batch,
+    charge: Batch,
     hand_glint: Batch,
     hand: Batch,
     gui: Batch,
@@ -812,20 +849,16 @@ impl EntitiesV774 {
                     dst_factor: wgpu::BlendFactor::One,
                     operation: wgpu::BlendOperation::Add,
                 };
+                let adding = wgpu::BlendState {
+                    color: add,
+                    alpha: add,
+                };
                 Pipelines {
                     opaque: pipeline(None, true, "fs_main", alpha, all),
                     translucent: pipeline(Some(wgpu::Face::Back), false, "fs_main", alpha, all),
                     hand: pipeline(None, true, "fs_main", alpha, all),
-                    glint: pipeline(
-                        None,
-                        false,
-                        "fs_glint",
-                        wgpu::BlendState {
-                            color: add,
-                            alpha: add,
-                        },
-                        all,
-                    ),
+                    glint: pipeline(None, false, "fs_glint", adding, all),
+                    charge: pipeline(None, false, "fs_charge", adding, all),
                     mask: pipeline(None, true, "fs_mask", alpha, wgpu::ColorWrites::empty()),
                 }
             })
@@ -834,6 +867,7 @@ impl EntitiesV774 {
             pipelines,
             mask: Batch::EMPTY,
             glint: Batch::EMPTY,
+            charge: Batch::EMPTY,
             hand_glint: Batch::EMPTY,
             sheet,
             bind_group,
@@ -907,6 +941,7 @@ impl EntitiesV774 {
         self.translucent = Batch::EMPTY;
         self.layers = Batch::EMPTY;
         self.glint = Batch::EMPTY;
+        self.charge = Batch::EMPTY;
         self.mask = Batch::EMPTY;
         if mesh.is_empty() {
             return;
@@ -923,6 +958,8 @@ impl EntitiesV774 {
             .prepare(arena, &mesh.layer_vertices, &mesh.layer_indices);
         self.glint
             .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
+        self.charge
+            .prepare(arena, &mesh.charge_vertices, &mesh.charge_indices);
         self.mask
             .prepare(arena, &mesh.mask_vertices, &mesh.mask_indices);
     }
@@ -988,6 +1025,7 @@ impl EntitiesV774 {
             && self.translucent.index_count == 0
             && self.layers.index_count == 0
             && self.glint.index_count == 0
+            && self.charge.index_count == 0
         {
             return;
         }
@@ -1003,6 +1041,10 @@ impl EntitiesV774 {
         if self.glint.index_count > 0 {
             pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
+        }
+        if self.charge.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.charge);
+            self.charge.draw(pass);
         }
         // After the glints: they lie on the depth of their models, which these would cover.
         if self.layers.index_count > 0 {
@@ -1114,6 +1156,26 @@ mod tests {
 
     /// Quad coordinates run 0 to 1 over their texture: a 16 texel item covers 16 atlas texels of
     /// glint, and an armour layer 0.16 of a tile.
+    #[test]
+    fn a_charge_repeats_its_texture_and_stays_out_of_the_other_batches() {
+        let mut mesh = EntityMeshV774::default();
+        assert!(mesh.is_empty());
+        let mut bad = quad(0.0);
+        bad.corners[0].x = f32::NAN;
+        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], 0.9);
+        assert_eq!(
+            (mesh.charge_vertices.len(), mesh.charge_indices.len()),
+            (4, 6)
+        );
+        assert!(!mesh.is_empty() && mesh.quad_count() == 0);
+        let [x, y] = sheet_uv(17, [64, 32], [0.0, 0.0]);
+        let vertex = mesh.charge_vertices[0];
+        assert_eq!(vertex.color[..2], [x, y]);
+        assert_eq!(vertex.uv, quad(0.0).uvs[0].map(|c| c + 0.9));
+        mesh.clear();
+        assert!(mesh.is_empty());
+    }
+
     #[test]
     fn glint_coordinates_cover_the_recorded_part_of_the_texture() {
         let mut mesh = EntityMeshV774::default();

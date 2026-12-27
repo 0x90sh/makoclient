@@ -785,7 +785,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 32],
         1.0,
         &CREEPER_PARTS,
-    ),
+    )
+    .with_overlay("assets/minecraft/textures/entity/creeper/creeper_armor.png"),
     model(
         "minecraft:spider",
         "assets/minecraft/textures/entity/spider/spider.png",
@@ -2050,6 +2051,18 @@ impl MobModel {
     /// The index of the part called `name`, for [`Self::quads_and_parts`].
     pub fn part_index(&self, name: &str) -> Option<usize> {
         self.parts.iter().position(|part| part.name == name)
+    }
+
+    /// The model again on the matrices of its parts, every box `grow` pixels bigger to each side.
+    pub fn grown_quads(&self, mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<MobQuad>) {
+        out.clear();
+        let inv = self.tex_size.map(|side| 1.0 / side as f32);
+        for (part, matrix) in self.parts.iter().zip(mats) {
+            for cube in part.cubes {
+                let grown = cube.grow(cube.inflate + grow);
+                push_cube(out, *matrix, &grown, inv, part.name, false, false);
+            }
+        }
     }
 
     /// Like [`Self::quads_into`], also writing each part's model matrix

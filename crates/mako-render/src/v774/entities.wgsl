@@ -98,3 +98,14 @@ fn fs_glint(v: VertexOut) -> @location(0) vec4<f32> {
     let f = fog_factor(length(v.rel));
     return vec4<f32>(c * c * (1.0 - f), 1.0);
 }
+
+// The charge around a creeper: v.uv in textures, v.color the sheet position and size of the texture.
+@fragment
+fn fs_charge(v: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSampleLevel(sheet, sheet_sampler, v.color.xy + fract(v.uv) * v.color.zw, 0.0);
+    if texel.a < 0.1 {
+        discard;
+    }
+    let f = fog_factor(length(v.rel));
+    return vec4<f32>(texel.rgb * 0.5 * (1.0 - f), 0.0);
+}
