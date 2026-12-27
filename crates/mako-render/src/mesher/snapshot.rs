@@ -15,9 +15,8 @@ pub(super) const BIOME_PAD: usize = SECTION_SIZE + 2;
 /// A light level as the mesher sums it: sky light in the low six bits, block light above.
 pub(super) const BLOCK_LEVEL_SHIFT: u32 = 6;
 
+#[cfg(test)]
 const FLOWER_POT: u16 = 140;
-/// With more block entities than this the section is searched for pots, not the world.
-const FEW_TILES: usize = 64;
 
 /// The cells of a padded axis that lie in the section before, in the section and after it.
 const PARTS: [Range<usize>; 3] = [0..1, 1..PAD - 1, PAD - 1..PAD];
@@ -85,10 +84,7 @@ const RIM_AT: [[usize; 2]; 4] = [[0, 0], [0, 2], [2, 0], [2, 2]];
 
 /// The one place that reads whole rows of blocks.
 fn row(section: &Section, y: usize, z: usize) -> [BlockState; SECTION_SIZE] {
-    let start = Section::index(0, y, z);
-    let mut out = [BlockState::AIR; SECTION_SIZE];
-    out.copy_from_slice(&section.blocks()[start..start + SECTION_SIZE]);
-    out
+    section.row(y, z)
 }
 
 fn level_at(section: &Section, x: usize, y: usize, z: usize) -> u16 {
@@ -299,34 +295,13 @@ fn find_open_cells(above: &[Option<Section>], open: &mut [u16; SECTION_SIZE]) {
     }
 }
 
-fn holds_a_pot(section: &Section) -> bool {
-    (0..SECTION_SIZE * SECTION_SIZE).any(|at| {
-        row(section, at / SECTION_SIZE, at % SECTION_SIZE)
-            .iter()
-            .fold(false, |found, state| found | (state.id() == FLOWER_POT))
-    })
-}
-
-fn pots(world: &World, pos: SectionPos, own: &Section) -> Vec<(u16, u8)> {
-    if world.tiles.is_empty() || (world.tiles.len() > FEW_TILES && !holds_a_pot(own)) {
-        return Vec::new();
-    }
+fn pots(world: &World, pos: SectionPos) -> Vec<(u16, u8)> {
     let size = SECTION_SIZE as i32;
+    let local = |at: i32| at.rem_euclid(size) as usize;
     world
         .tiles
-        .flower_pots()
-        .filter_map(|(at, contents)| {
-            let local = [
-                at[0] - pos.x * size,
-                at[1] - pos.y * size,
-                at[2] - pos.z * size,
-            ];
-            let inside = local.iter().all(|c| (0..size).contains(c));
-            inside.then(|| {
-                let [x, y, z] = local.map(|c| c as usize);
-                (pad_index(x, y, z) as u16, contents)
-            })
-        })
+        .flower_pots_in(pos)
+        .map(|([x, y, z], contents)| (pad_index(local(x), local(y), local(z)) as u16, contents))
         .collect()
 }
 
@@ -347,7 +322,7 @@ pub fn snapshot_section(world: &World, pos: SectionPos) -> Option<SectionSnapsho
         outside,
         shaded,
         biomes: around.biomes(),
-        pots: pots(world, pos, own),
+        pots: pots(world, pos),
     })
 }
 
@@ -465,7 +440,6 @@ mod tests {
                 place(&mut world, [x, 40, z], 1);
             }
         }
-        assert!(world.tiles.len() > FEW_TILES);
         let at = |y: i32| snapshot_section(&world, SectionPos { x: 0, y, z: 0 }).unwrap();
         assert_eq!(at(0).pots, vec![(pad_index(3, 5, 9) as u16, 4)]);
         assert_eq!(at(2).pots.len(), 256);
