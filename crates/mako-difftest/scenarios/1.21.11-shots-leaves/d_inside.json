@@ -1,0 +1,314 @@
+{
+ "name": "d_inside",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "options": {
+  "cloudStatus": 0,
+  "particles": 2
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    -10
+   ],
+   "to": [
+    -14,
+    10,
+    14
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    -10
+   ],
+   "to": [
+    -11,
+    10,
+    14
+   ],
+   "state": "minecraft:spruce_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -10
+   ],
+   "to": [
+    -8,
+    10,
+    14
+   ],
+   "state": "minecraft:birch_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    -10
+   ],
+   "to": [
+    -5,
+    10,
+    14
+   ],
+   "state": "minecraft:jungle_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -10
+   ],
+   "to": [
+    -2,
+    10,
+    14
+   ],
+   "state": "minecraft:acacia_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -10
+   ],
+   "to": [
+    1,
+    10,
+    14
+   ],
+   "state": "minecraft:dark_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -10
+   ],
+   "to": [
+    4,
+    10,
+    14
+   ],
+   "state": "minecraft:mangrove_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -10
+   ],
+   "to": [
+    7,
+    10,
+    14
+   ],
+   "state": "minecraft:cherry_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -10
+   ],
+   "to": [
+    10,
+    10,
+    14
+   ],
+   "state": "minecraft:azalea_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    11,
+    4,
+    -10
+   ],
+   "to": [
+    13,
+    10,
+    14
+   ],
+   "state": "minecraft:flowering_azalea_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    14,
+    4,
+    -10
+   ],
+   "to": [
+    16,
+    10,
+    14
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -6,
+    6,
+    5
+   ],
+   "to": [
+    -4,
+    6,
+    5
+   ],
+   "state": "minecraft:snow[layers=2]"
+  },
+  {
+   "from": [
+    2,
+    5,
+    4
+   ],
+   "to": [
+    3,
+    6,
+    4
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    -3,
+    8,
+    -3
+   ],
+   "to": [
+    3,
+    8,
+    3
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    -16,
+    11,
+    -10
+   ],
+   "to": [
+    0,
+    11,
+    14
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    7,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -1
+   ],
+   "to": [
+    7,
+    6,
+    1
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 2,
+   "ui": {
+    "open": "hide_gui"
+   }
+  },
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -32 0 -64 31 15 -33 minecraft:plains",
+    "fillbiome -32 0 -32 31 15 -1 minecraft:plains",
+    "fillbiome -32 0 0 31 15 31 minecraft:plains",
+    "fillbiome -32 0 32 31 15 63 minecraft:plains"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": "",
+   "screenshot": "south",
+   "yaw": 0,
+   "pitch": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "west",
+   "yaw": 90,
+   "pitch": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "north",
+   "yaw": 180,
+   "pitch": 10
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "east",
+   "yaw": -90,
+   "pitch": 0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "up",
+   "yaw": 30,
+   "pitch": -50
+  }
+ ]
+}
