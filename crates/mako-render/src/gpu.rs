@@ -2742,6 +2742,10 @@ impl Renderer {
                     self.reconfigure();
                     return false;
                 }
+                wgpu::CurrentSurfaceTexture::Occluded => {
+                    thread::sleep(metal::HIDDEN_PAUSE);
+                    return false;
+                }
                 _ => return false,
             }
         };

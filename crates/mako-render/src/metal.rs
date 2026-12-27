@@ -3,6 +3,8 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
+/// Pause after a frame of a hidden window: Metal refuses it at once, vsync or not.
+pub(crate) const HIDDEN_PAUSE: Duration = Duration::from_millis(4);
 /// Time that must be left over in a frame before its wait for a drawable moves.
 const SPARE: Duration = Duration::from_millis(1);
 /// Frames in a row that have to agree before the wait moves.
