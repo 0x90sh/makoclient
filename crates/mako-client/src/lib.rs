@@ -244,6 +244,7 @@ fn run_client() -> Result<()> {
     };
     telemetry::set_game(game_version.game_version());
     v774_mod_menu::set_mod_menu_host(v774_mod_menu_host::host);
+    v774_shell::set_load_gate(startup::wait_on_few_cores);
     v774_game::set_activity_hook(|code| {
         telemetry::heartbeat(match code {
             1 => telemetry::Activity::Singleplayer,

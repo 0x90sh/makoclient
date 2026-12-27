@@ -326,6 +326,9 @@ fn started_by() -> StartedBy {
 
 /// Writes how far the start got into the running marker, at once: what comes next may end the process.
 pub fn reached(phase: Phase) {
+    if phase == Phase::FirstFrame {
+        crate::startup::first_frame_drawn();
+    }
     let Ok(mut run) = RUN.lock() else {
         return;
     };
