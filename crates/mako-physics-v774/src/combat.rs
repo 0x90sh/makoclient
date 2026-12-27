@@ -247,6 +247,20 @@ fn grown_factor(name: &str, entity: &Entity) -> f32 {
 }
 
 impl PickTarget {
+    /// At least half the width of the entity's box, without looking at most of its data: for
+    /// leaving out what is too far away.
+    pub fn half_width(name: &str, entity: &Entity, scale_attribute: Option<i32>) -> f64 {
+        let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        let varies = matches!(
+            short,
+            "interaction" | "slime" | "magma_cube" | "phantom" | "player" | "mannequin"
+        ) || scale_attribute.is_some_and(|id| entity.attributes.contains_key(&id));
+        if varies {
+            return f64::INFINITY;
+        }
+        mako_world_v774::sizes::entity_size(name).map_or(0.0, |size| f64::from(size.width) / 2.0)
+    }
+
     /// The crosshair target for one client entity, resolving its metadata and scale attribute
     /// through the same network state the client received.
     /// `position` is where the client has the entity, on its way to the server's place for it.
@@ -269,6 +283,12 @@ impl PickTarget {
             });
         }
         if !mako_world_v774::sizes::entity_size(name).is_some_and(|size| size.pickable) {
+            return None;
+        }
+        // A marker armor stand has no box.
+        if name == "minecraft:armor_stand"
+            && matches!(entity.metadata.get(&15), Some(EntityDataValue::Byte(flags)) if flags & 0x10 != 0)
+        {
             return None;
         }
         let baby = baby_metadata(name, entity);

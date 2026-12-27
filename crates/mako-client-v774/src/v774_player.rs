@@ -1010,6 +1010,15 @@ struct Mount<'a> {
     count: usize,
 }
 
+/// Half the width of the widest entity there can be: a slime of size 127.
+const WIDEST_HALF: f64 = 34.0;
+
+/// Whether the player list has this player in spectator mode.
+fn is_spectating(world: &World, entity: &mako_world_v774::Entity) -> bool {
+    let info = world.players.get(entity.uuid);
+    info.is_some_and(|info| info.game_mode == PLAYER_SPECTATOR)
+}
+
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
 /// How far past its box a boat pushes: 0.199 to the side does, 0.2005 does not, and a head must be
@@ -1186,7 +1195,7 @@ impl LocalPlayer {
             if name == "minecraft:player"
                 && let Some(info) = world.players.get(entity.uuid)
             {
-                if info.game_mode == PLAYER_SPECTATOR {
+                if is_spectating(world, entity) {
                     continue;
                 }
                 let mine = *mine.get_or_insert_with(|| board.team_of(local_name));
@@ -1273,12 +1282,7 @@ impl LocalPlayer {
         let Some(size) = sizes::entity_size(name) else {
             return;
         };
-        if name == "minecraft:player"
-            && world
-                .players
-                .get(entity.uuid)
-                .is_some_and(|info| info.game_mode == PLAYER_SPECTATOR)
-        {
+        if name == "minecraft:player" && is_spectating(world, entity) {
             return;
         }
         let [x, y, z] = self.place_of(entity);
@@ -3130,9 +3134,25 @@ impl LocalPlayer {
         world: &'a World,
     ) -> impl Iterator<Item = PickTarget> + use<'a> {
         let scale_attribute = self.scale_attribute_id();
+        let eye = self.eye_array();
+        let ranges = &self.player.attributes;
+        let reach = ranges
+            .entity_interaction_range
+            .max(ranges.block_interaction_range);
         world.entities.iter().filter_map(move |entity| {
+            let place = self.place_of(entity);
+            let away = (place[0] - eye[0]).abs().max((place[2] - eye[2]).abs()) - reach;
+            if away > WIDEST_HALF {
+                return None;
+            }
             let name = world.registries.entity_type_name(entity.kind)?;
-            PickTarget::from_entity(name, entity, self.place_of(entity), scale_attribute)
+            if away > 0.0 && away > PickTarget::half_width(name, entity, scale_attribute) {
+                return None;
+            }
+            if name == "minecraft:player" && is_spectating(world, entity) {
+                return None;
+            }
+            PickTarget::from_entity(name, entity, place, scale_attribute)
         })
     }
 
