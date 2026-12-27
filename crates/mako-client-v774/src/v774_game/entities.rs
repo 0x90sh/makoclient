@@ -731,6 +731,24 @@ fn push_shadow(
     }
 }
 
+/// A slime is a little smaller than its size, a magma cube is not. This and what follows is read off the
+/// recorded models and shadows of `1.21.11-model-sizes` (oracle run 52189019569).
+const SLIME_SCALE: f32 = 0.999;
+
+/// How big a phantom of the size in entity data 16 is. Its shadow stays the same.
+fn phantom_scale(size: i32) -> f32 {
+    // The server keeps the size between 0 and 64.
+    1.0 + 0.15 * size.clamp(0, 64) as f32
+}
+
+/// Whether the scale attribute makes a shadow wider too. It does for all but these.
+fn grows_shadow(name: &str) -> bool {
+    !matches!(
+        name,
+        "minecraft:slime" | "minecraft:magma_cube" | "minecraft:pufferfish"
+    )
+}
+
 /// How far a shadow reaches from the feet, in blocks.
 fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -3244,10 +3262,13 @@ impl EntitiesV774Client {
             } else {
                 (1.0, false, true, None)
             };
-        let scale = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
-            slime_size as f32
-        } else {
-            stand_scale
+        let scale = match entity.metadata.get(&16) {
+            Some(EntityDataValue::Int(size)) if model.name == "minecraft:phantom" => {
+                phantom_scale(*size)
+            }
+            _ if model.name == "minecraft:slime" => SLIME_SCALE * slime_size as f32,
+            _ if model.name == "minecraft:magma_cube" => slime_size as f32,
+            _ => stand_scale,
         };
         // The `minecraft:scale` attribute grows or shrinks every living entity (the server's
         // `/attribute ... minecraft:scale`), a plain model scale about its feet.
@@ -3718,7 +3739,12 @@ impl EntitiesV774Client {
         if !entity.is_invisible() {
             let shadow = Shadow {
                 feet: absolute,
-                radius: shadow_radius(name, baby, slime_size) * self.attribute_scale(entity),
+                radius: shadow_radius(name, baby, slime_size)
+                    * if grows_shadow(name) {
+                        self.attribute_scale(entity)
+                    } else {
+                        1.0
+                    },
                 strength: 1.0,
             };
             push_shadow(
@@ -3828,6 +3854,24 @@ mod tests {
         assert_eq!(degrees([0.0, 0.0, -1.0], 0.0)[0], 0.0);
         assert!((degrees([0.0, 3.0, 0.0], 0.0)[0] + 6.0).abs() < 1e-3);
         assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
+    }
+
+    /// The recorded scales of phantoms of these sizes.
+    #[test]
+    fn a_phantom_grows_with_its_size() {
+        for (size, scale) in [
+            (0, 1.0),
+            (1, 1.15),
+            (4, 1.6),
+            (8, 2.2),
+            (16, 3.4),
+            (40, 7.0),
+        ] {
+            assert!((phantom_scale(size) - scale).abs() < 1e-4, "{size}");
+        }
+        assert_eq!(phantom_scale(-5), 1.0);
+        assert_eq!(phantom_scale(i32::MAX), phantom_scale(64));
+        assert!(grows_shadow("minecraft:phantom") && !grows_shadow("minecraft:slime"));
     }
 
     #[test]

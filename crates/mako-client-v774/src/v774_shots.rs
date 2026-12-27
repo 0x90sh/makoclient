@@ -5247,7 +5247,12 @@ impl Shots {
                     if let Ok(nbt_size) = digits.parse::<i32>() {
                         meta.push(EntityDataEntry {
                             index: 16,
-                            value: EntityDataValue::Int((nbt_size + 1).max(1)),
+                            // A slime saves one less than its size, a phantom the size itself.
+                            value: EntityDataValue::Int(if raw_type == "minecraft:phantom" {
+                                nbt_size
+                            } else {
+                                (nbt_size + 1).max(1)
+                            }),
                         });
                     }
                 }
