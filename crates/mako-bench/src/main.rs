@@ -238,6 +238,8 @@ fn main() -> Result<()> {
     let gpu_part = if cpu_only {
         Value::Null
     } else {
+        // As in the game, whose frame rate and memory this part stands for.
+        mako_sysmem::start_returning_memory();
         gpu::run(&settings, &world, &positions, started)
             .unwrap_or_else(|error| json!({ "error": format!("{error:#}") }))
     };
