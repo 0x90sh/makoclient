@@ -40,9 +40,11 @@ const REGULAR_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-Regular.ttf")
 const SEMIBOLD_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf");
 const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
+mod glyph_table;
 mod mc_text;
 mod quad;
 mod retained;
+use glyph_table::GlyphTable;
 pub use mc_text::{TextStyle, mc_factor};
 use quad::{Cut, Quad, SHAPE_PAD, pack_color};
 use retained::Retained;
@@ -84,11 +86,11 @@ struct Glyph {
     advance: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct GlyphKey {
+/// The glyphs of one weight at one pixel size.
+struct Face {
     weight: Weight,
     px: u16,
-    ch: char,
+    glyphs: GlyphTable<Option<Glyph>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,7 +106,9 @@ pub struct Ui {
     regular: fontdue::Font,
     semibold: fontdue::Font,
     brand: fontdue::Font,
-    glyphs: HashMap<GlyphKey, Option<Glyph>>,
+    faces: Vec<Face>,
+    /// The face the last glyph came from; a line of text stays in one.
+    face: usize,
     atlas: Vec<u8>,
     shelf_x: u32,
     shelf_y: u32,
@@ -149,7 +153,8 @@ impl Ui {
             regular: load(REGULAR_TTF),
             semibold: load(SEMIBOLD_TTF),
             brand: load(BRAND_TTF),
-            glyphs: HashMap::new(),
+            faces: Vec::new(),
+            face: 0,
             atlas: vec![0; (ATLAS_SIZE * ATLAS_SIZE) as usize],
             shelf_x: GLYPH_PADDING,
             shelf_y: GLYPH_PADDING,
@@ -1000,11 +1005,29 @@ impl Ui {
         (size * self.scale).round().clamp(1.0, MAX_TEXT_PX) as u16
     }
 
+    fn face(&mut self, weight: Weight, px: u16) -> &mut Face {
+        let wanted = |face: &Face| face.weight == weight && face.px == px;
+        let same = self.faces.get(self.face).is_some_and(wanted);
+        if !same {
+            self.face = match self.faces.iter().position(wanted) {
+                Some(face) => face,
+                None => {
+                    self.faces.push(Face {
+                        weight,
+                        px,
+                        glyphs: GlyphTable::new(),
+                    });
+                    self.faces.len() - 1
+                }
+            };
+        }
+        &mut self.faces[self.face]
+    }
+
     fn glyph(&mut self, weight: Weight, px: u16, ch: char) -> Option<Glyph> {
         let ch = if ch.is_control() { ' ' } else { ch };
-        let key = GlyphKey { weight, px, ch };
-        if let Some(glyph) = self.glyphs.get(&key) {
-            return *glyph;
+        if let Some(glyph) = self.face(weight, px).glyphs.get(ch) {
+            return glyph;
         }
         let font = match weight {
             Weight::Regular => &self.regular,
@@ -1013,7 +1036,7 @@ impl Ui {
         };
         if font.lookup_glyph_index(ch) == 0 && ch != ' ' {
             let fallback = self.glyph(weight, px, '?');
-            self.glyphs.insert(key, fallback);
+            self.face(weight, px).glyphs.insert(ch, fallback);
             return fallback;
         }
         let (metrics, bitmap) = font.rasterize(ch, f32::from(px));
@@ -1022,7 +1045,7 @@ impl Ui {
             self.reset_atlas();
             return self.glyph(weight, px, ch);
         }
-        self.glyphs.insert(key, glyph);
+        self.face(weight, px).glyphs.insert(ch, glyph);
         glyph
     }
 
@@ -1076,7 +1099,7 @@ impl Ui {
     }
 
     fn reset_atlas(&mut self) {
-        self.glyphs.clear();
+        self.faces.clear();
         self.particles = [[None; 2]; PARTICLE_SHAPES];
         self.masks.clear();
         for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {

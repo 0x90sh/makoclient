@@ -3,9 +3,9 @@
 //! first time it is used (the bitmap providers all at install), so drawing
 //! a line is one lookup and one quad per glyph.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::glyph_table::GlyphTable;
 use super::quad::{self, PackedColor, Quad, pack_color};
 use super::{Color, Ui};
 use crate::mc_font::{GlyphInfo, McFont};
@@ -43,7 +43,7 @@ pub(super) struct McGlyph {
 
 pub(super) struct McState {
     font: Arc<McFont>,
-    glyphs: HashMap<char, McGlyph>,
+    glyphs: GlyphTable<McGlyph>,
     rng: u32,
 }
 
@@ -70,7 +70,7 @@ impl Ui {
     pub fn set_mc_font(&mut self, font: Option<Arc<McFont>>) {
         self.mc = font.map(|font| McState {
             font,
-            glyphs: HashMap::new(),
+            glyphs: GlyphTable::new(),
             rng: SCRAMBLE_SEED,
         });
         let Some(chars) = self.mc.as_ref().map(|m| m.font.chars().to_vec()) else {
@@ -94,8 +94,8 @@ impl Ui {
 
     fn mc_glyph(&mut self, c: char) -> McGlyph {
         let c = if c.is_control() { ' ' } else { c };
-        if let Some(glyph) = self.mc.as_ref().and_then(|m| m.glyphs.get(&c)) {
-            return *glyph;
+        if let Some(glyph) = self.mc.as_ref().and_then(|m| m.glyphs.get(c)) {
+            return glyph;
         }
         let Some(font) = self.mc.as_ref().map(|m| Arc::clone(&m.font)) else {
             return McGlyph {
