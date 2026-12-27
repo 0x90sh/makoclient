@@ -101,6 +101,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         sign_in_start: Mutex::new(process::Start::Multiplayer),
     });
     let _ = CONTROLLER.set(controller.clone());
+    crate::theme_particles::watch_awake(app);
     let state = app.global::<PlayState>();
     state.on_launch({
         let controller = controller.clone();

@@ -629,10 +629,19 @@ fn follow_system_scheme(app: &AppWindow, appearance: &Arc<Appearance>) {
     app.window().on_winit_window_event({
         let weak = weak.clone();
         move |_, event| {
-            if let winit::event::WindowEvent::ThemeChanged(theme) = event
-                && let Some(appearance) = weak.upgrade()
-            {
-                appearance.set_system_scheme(*theme == winit::window::Theme::Dark);
+            match event {
+                winit::event::WindowEvent::ThemeChanged(theme) => {
+                    if let Some(appearance) = weak.upgrade() {
+                        appearance.set_system_scheme(*theme == winit::window::Theme::Dark);
+                    }
+                }
+                // The once-a-second watch puts the scene to sleep; waking it must not wait for that.
+                winit::event::WindowEvent::Focused(true) => {
+                    if let Some(app) = weak.upgrade().and_then(|a| a.window.upgrade()) {
+                        app.global::<crate::ui::PlayState>().set_scene_awake(true);
+                    }
+                }
+                _ => {}
             }
             EventResult::Propagate
         }
