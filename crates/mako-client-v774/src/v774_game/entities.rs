@@ -3950,6 +3950,7 @@ mod tests {
                     pitch: if shown { 30.0 } else { 0.0 },
                     pose: mako_physics_v774::Pose::Swimming,
                     burning: false,
+                    spinning: false,
                     stuck: [0; 2],
                     invisible: false,
                     glowing: false,

@@ -787,7 +787,8 @@ impl EntityMeshV774 {
         });
     }
 
-    #[cfg(test)]
+    /// What was pushed last into the batch of the bodies or, after [`Self::toggle_worn`], of what they
+    /// wear and hold.
     pub fn vertices(&self) -> &[EntityVertex] {
         &self.vertices
     }
