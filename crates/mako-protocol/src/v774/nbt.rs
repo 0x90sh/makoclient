@@ -49,6 +49,19 @@ impl Nbt {
         }
     }
 
+    /// The value of any number tag.
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Nbt::Byte(v) => Some(f64::from(*v)),
+            Nbt::Short(v) => Some(f64::from(*v)),
+            Nbt::Int(v) => Some(f64::from(*v)),
+            Nbt::Long(v) => Some(*v as f64),
+            Nbt::Float(v) => Some(f64::from(*v)),
+            Nbt::Double(v) => Some(*v),
+            _ => None,
+        }
+    }
+
     pub fn plain_text(&self) -> String {
         let mut out = String::new();
         append_text(self, &mut out, 0);

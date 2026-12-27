@@ -25,6 +25,7 @@ use mako_protocol::v774::play::serverbound::{
     ChangeGameMode, PickItemFromBlock, SwingArm, TeleportToEntity,
 };
 use mako_protocol::v774::screens::DialogRef;
+use mako_protocol::v774::session::DimensionLightData;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
@@ -35,6 +36,7 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
+use mako_render::v774::sky_light::DimensionLight;
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, Renderer, SkyState, TerrainSettings, WeatherView,
@@ -240,9 +242,24 @@ pub enum NetMessage {
     /// The dimension type's `ultrawarm` flag, sent before the Join Game or Respawn it belongs to.
     Ultrawarm(bool),
     DimensionType(i32),
+    /// The light of the dimension type, sent with `Ultrawarm`.
+    DimensionLight(DimensionLight),
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
     Closed(String),
+}
+
+/// The light the server's dimension type gives, with the game's own data for what it left out.
+fn dimension_light(data: &DimensionLightData) -> DimensionLight {
+    let named = DimensionLight::named(&data.name);
+    let unit = |value: f32| value.clamp(0.0, 1.0);
+    DimensionLight {
+        ambient: data.ambient.map_or(named.ambient, unit),
+        end: data.end_sky.unwrap_or(named.end),
+        sky_factor: data.sky_factor.map_or(named.sky_factor, unit),
+        sky_color: data.sky_color.unwrap_or(named.sky_color),
+        day_cycle: data.day_cycle.unwrap_or(named.day_cycle),
+    }
 }
 
 /// Waypoints of loaded entities move with them.
@@ -919,6 +936,8 @@ pub struct Game {
     reload_overlay: Option<ReloadOverlay>,
     /// The dimension the server last put the player in, for the loading screen's backdrop.
     dimension_name: String,
+    dimension_light: DimensionLight,
+    torch_flicker: mako_render::TorchFlicker,
     /// The boss bar darkening of the world, 0 to 1, easing toward the bars' `darken` flag.
     boss_darken: f32,
     /// The processor line of the debug screen, read once.
@@ -1254,6 +1273,8 @@ impl Game {
             reload: None,
             reload_overlay: None,
             dimension_name: String::new(),
+            dimension_light: DimensionLight::default(),
+            torch_flicker: mako_render::TorchFlicker::new(0x4D41_4B4F_464C_494B),
             boss_darken: 0.0,
             cpu_line: v774_debug::read_cpu(),
             ultrawarm: false,
@@ -2175,8 +2196,10 @@ pub fn spawn_network(
                 if let Some(kind) = dimension_type {
                     let ultrawarm = play.configured().dimension_ultrawarm(kind);
                     let sky_light = play.configured().dimension_has_sky_light(kind);
+                    let light = dimension_light(&play.configured().dimension_light(kind));
                     if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err()
                         || tx.send(NetMessage::SkyLight(sky_light)).is_err()
+                        || tx.send(NetMessage::DimensionLight(light)).is_err()
                         || tx.send(NetMessage::DimensionType(kind)).is_err()
                     {
                         break "window closed".to_string();
@@ -2991,6 +3014,7 @@ impl Game {
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
                 Ok(NetMessage::SkyLight(flag)) => self.world.set_has_sky_light(flag),
+                Ok(NetMessage::DimensionLight(light)) => self.dimension_light = light,
                 Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
@@ -3253,6 +3277,9 @@ impl Game {
                 #[cfg(feature = "dev")]
                 if let Some(shots) = &mut self.shots {
                     shots.joined(&self.player.name);
+                    if let Some(dimension) = shots.dimension() {
+                        self.dimension_name = dimension.to_string();
+                    }
                 }
             }
             PlayEvent::MapItemData(packet) => {
@@ -4970,6 +4997,13 @@ impl Game {
             _ => (None, None),
         };
         let in_end = self.in_world_view() && self.dimension_name == "minecraft:the_end";
+        // A replayed dimension change has no registry data of its own.
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            self.dimension_light = DimensionLight::named(&self.dimension_name);
+        }
+        self.torch_flicker.advance(dt);
+        let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
         self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
@@ -5035,8 +5069,11 @@ impl Game {
                 modern_sky: true,
                 biome_sky,
                 biome_fog,
+                dimension_light: Some(self.dimension_light),
+                night_vision,
                 ..SkyState::default()
             });
+            gfx.renderer.set_torch_flicker(self.torch_flicker.value());
             gfx.renderer.set_water_view(water_view);
             gfx.renderer.advance_block_animations(f64::from(dt), true);
             Self::update_weather(
@@ -7409,6 +7446,20 @@ impl Game {
 
     /// Runs the particles at 20 ticks a second and, while a block is being
     /// mined, adds a speck on the face under the crosshair each tick.
+    /// How strongly Night Vision lifts the light. An endless effect has a negative time.
+    fn night_vision(&self) -> f32 {
+        self.local
+            .status_effects()
+            .find(|(name, _)| *name == "minecraft:night_vision")
+            .map_or(0.0, |(_, effect)| {
+                if effect.duration < 0 {
+                    1.0
+                } else {
+                    mako_render::daylight::night_vision_strength(effect.duration, 0.0)
+                }
+            })
+    }
+
     /// Hands the weather to the renderer: the levels (sky, fog, clouds), new
     /// bolts, and the rain and snow columns around the camera.
     fn update_weather(
