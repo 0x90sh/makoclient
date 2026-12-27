@@ -25,6 +25,40 @@ fn starfield(at: vec2<f32>, count: u32) -> vec3<f32> {
     return sum;
 }
 
+struct View {
+    view_proj: mat4x4<f32>,
+    origin: vec4<f32>,
+    fog_color_end: vec4<f32>,
+    fog_eye_start: vec4<f32>,
+};
+
+@group(1) @binding(0) var<uniform> view: View;
+
+struct Surface {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) screen: vec3<f32>,
+    @location(1) rel: vec3<f32>,
+    @location(2) @interpolate(flat) count: u32,
+};
+
+@vertex
+fn vs_surface(@location(0) pos: vec3<f32>, @location(1) count: u32) -> Surface {
+    let near = pos - view.origin.xyz;
+    let clip = view.view_proj * vec4<f32>(near, 1.0);
+    return Surface(clip, clip.xyw, near - view.fog_eye_start.xyz, count);
+}
+
+@fragment
+fn fs_surface(v: Surface) -> @location(0) vec4<f32> {
+    let color = starfield(v.screen.xy / v.screen.z * 0.5 + 0.5, v.count);
+    let distance = length(v.rel);
+    let start = view.fog_eye_start.w;
+    let end = view.fog_color_end.w;
+    let linear = clamp((distance - start) / (end - start), 0.0, 1.0);
+    let fog = select(linear, 1.0 - exp(-end * distance), start < 0.0);
+    return vec4<f32>(mix(color, view.fog_color_end.rgb, fog), 1.0);
+}
+
 struct Backdrop {
     @builtin(position) clip: vec4<f32>,
     @location(0) at: vec2<f32>,
