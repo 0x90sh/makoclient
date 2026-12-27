@@ -9,6 +9,8 @@ use mako_protocol::v774::play::clientbound::LevelParticles;
 
 const WAKES: &str = include_str!("../traces/1.21.11-particles-fishing-bite/wakes.json");
 const FISHING: i32 = 31;
+/// The floor of the recorded pool, which the world of this test does not have.
+const FLOOR: f64 = 2.0;
 
 /// Every wake as the server sends it (no count, its speed as the offset), then place and speed
 /// tick by tick for as long as both live.
@@ -38,6 +40,9 @@ fn the_wake_of_a_fish_matches_1_21_11() -> Result<(), Box<dyn Error>> {
                 assert!(tick >= 8, "wake {n} is gone after {tick} ticks");
                 break;
             };
+            if real[1] <= FLOOR {
+                break;
+            }
             for axis in 0..3 {
                 assert!(
                     (ours.pos[axis] - real[axis]).abs() < 1e-5,
