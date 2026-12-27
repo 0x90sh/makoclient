@@ -729,6 +729,8 @@ pub struct Shots {
     scores: HashMap<(String, String), ScoreLook>,
     team_colour: HashMap<String, i32>,
     team_visibility: HashMap<String, i32>,
+    /// Teams with `seeFriendlyInvisibles` off.
+    team_blind: std::collections::HashSet<String>,
     team_text: HashMap<String, (Nbt, Nbt)>,
     /// Entities our `summon` commands made: id, UUID, type and `Tags`, for `@e[...]` selectors.
     summoned: Vec<(i32, u128, String, Vec<String>)>,
@@ -1669,6 +1671,7 @@ impl Shots {
             scores: HashMap::new(),
             team_colour: HashMap::new(),
             team_visibility: HashMap::new(),
+            team_blind: std::collections::HashSet::new(),
             team_text: HashMap::new(),
             summoned: Vec::new(),
             summoned_at: HashMap::new(),
@@ -2518,7 +2521,7 @@ impl Shots {
     fn team_params(&self, name: &str) -> hud_cb::TeamParameters {
         hud_cb::TeamParameters {
             display_name: text(name),
-            flags: 0,
+            flags: if self.team_blind.contains(name) { 1 } else { 3 },
             name_tag_visibility: self.team_visibility.get(name).copied().unwrap_or(0),
             collision_rule: 0,
             color: self.team_colour.get(name).copied().unwrap_or(COLOUR_RESET),
@@ -3466,6 +3469,21 @@ impl Shots {
                     ));
                 }
             }
+            // The server tells the client of another player's effect only through its flags.
+            ("effect", "give") if self.fakes.iter().any(|f| f.name == word(2)) => {
+                let entity = self.fakes.iter().find(|f| f.name == word(2));
+                if let Some(entity_id) = entity.and_then(|f| f.entity)
+                    && word(3) == "minecraft:invisibility"
+                {
+                    out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                        entity_id,
+                        entries: vec![EntityDataEntry {
+                            index: 0,
+                            value: EntityDataValue::Byte(0x20),
+                        }],
+                    }));
+                }
+            }
             ("effect", "give") => {
                 let ticks = match word(4) {
                     "infinite" => -1,
@@ -4023,13 +4041,23 @@ impl Shots {
             }
             // `item replace entity @p weapon.offhand with <item>`: the server sends the slot.
             ("item", "replace") if self.fakes.iter().any(|f| f.name == word(3)) => {
-                let stack = Self::item_slot(items, word(6), 1).context("unknown item")?;
-                let hand = u8::from(word(4) == "weapon.offhand");
+                let slot = match word(4) {
+                    "weapon.mainhand" => 0,
+                    "weapon.offhand" => 1,
+                    "armor.feet" => 2,
+                    "armor.legs" => 3,
+                    "armor.chest" => 4,
+                    "armor.head" => 5,
+                    other => bail!("item replace slot {other} is not replayed"),
+                };
                 let entity = self.fakes.iter().find(|f| f.name == word(3));
-                out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
-                    entity_id: entity.and_then(|f| f.entity).context("no such player")?,
-                    slots: vec![(hand, stack)],
-                }));
+                if let Some(entity_id) = entity.and_then(|f| f.entity) {
+                    let stack = Self::item_slot(items, word(6), 1).context("unknown item")?;
+                    out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
+                        entity_id,
+                        slots: vec![(slot, stack)],
+                    }));
+                }
             }
             ("item", "replace") => {
                 let slot = match word(4) {
@@ -5733,6 +5761,14 @@ impl Shots {
                         };
                         self.team_visibility.insert(name.clone(), rule);
                         params.name_tag_visibility = rule;
+                    }
+                    "seeFriendlyInvisibles" => {
+                        if word(4) == "false" {
+                            self.team_blind.insert(name.clone());
+                        } else {
+                            self.team_blind.remove(&name);
+                        }
+                        params = self.team_params(&name);
                     }
                     other => bail!("team modify {other} is not supported"),
                 }

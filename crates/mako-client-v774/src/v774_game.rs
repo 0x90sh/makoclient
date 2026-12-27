@@ -5791,6 +5791,10 @@ impl Game {
                 aspect,
                 dt,
                 local_id: self.local.entity_id(),
+                viewer: entities::visibility::Viewer {
+                    name: &self.player.name,
+                    spectator: self.local.game_mode() == 3,
+                },
                 render_distance: self.render_distance,
                 water: Some(blocks),
             };

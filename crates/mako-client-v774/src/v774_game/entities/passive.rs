@@ -20,6 +20,7 @@ use mako_world_v774::World;
 use mako_world_v774::flight::dragon_sits;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water};
 use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
 
@@ -780,6 +781,7 @@ impl EntitiesV774Client {
         motion: &mako_world_v774::EntityPose,
         position: Vec3,
         brightness: f32,
+        body: Body,
         mesh: &mut EntityMeshV774,
     ) {
         if !region_fits() {
@@ -896,9 +898,13 @@ impl EntitiesV774Client {
         };
         let dying = is_dragon(model) && self.motions.dying(entity.id).is_some();
         let layers = model.layers_of(&look);
-        for layer in layers.as_slice() {
+        for (index, layer) in layers.as_slice().iter().enumerate() {
             // A dying dragon's eyes no longer glow (`1.21.11-shots-dragon2/die_front`).
             if dying && layer.emissive {
+                continue;
+            }
+            let see_through = body == Body::SeeThrough && index == 0;
+            if body != Body::Shown && !see_through && !layer.is_worn() {
                 continue;
             }
             let textures = &self.passive.textures;
@@ -930,12 +936,18 @@ impl EntitiesV774Client {
                     }
                 }
             }
-            if layer.emissive {
+            if see_through {
+                let light = if layer.emissive { 1.0 } else { brightness };
+                mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
+            } else if layer.emissive {
                 if is_dragon(model) {
                     keep_dragon_eyes(&mut self.passive.quads);
                 }
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
                 mesh.push_tinted(
                     &self.passive.quads,
                     false,
@@ -945,6 +957,9 @@ impl EntitiesV774Client {
                     hurt && !layer.is_worn(),
                     layer.tint,
                 );
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
             }
         }
         let _ = BASE;
@@ -965,7 +980,10 @@ impl EntitiesV774Client {
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
-        if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
+        if !entity.is_invisible()
+            && model.shadow > 0.0
+            && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0)
+        {
             let radius = if baby {
                 model.shadow * 0.5
             } else {
