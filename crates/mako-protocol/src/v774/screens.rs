@@ -556,7 +556,6 @@ pub mod serverbound {
     pub const CONFIG_CUSTOM_CLICK_ID: i32 = 0x08;
 
     impl CustomClickAction {
-        /// The payload is preceded by its length in bytes (recorded: `1.21.11-chat-clicks`).
         pub fn write(&self, out: &mut Vec<u8>) -> Result<()> {
             write_string(out, &self.id, MAX_ID_CHARS)?;
             let mut payload = Vec::new();

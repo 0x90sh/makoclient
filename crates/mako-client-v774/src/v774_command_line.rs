@@ -825,6 +825,134 @@ mod tests {
         )
     }
 
+    /// The parsers of the Command Data page end at 56; a server can send any number.
+    const PARSERS: Range<i32> = -1..64;
+
+    fn properties(parser: i32) -> Vec<CommandProperties> {
+        let registry = |name: &str| CommandProperties::Registry(name.into());
+        match parser {
+            1 => vec![CommandProperties::Float {
+                min: Some(1.0),
+                max: Some(9.0),
+            }],
+            2 => vec![CommandProperties::Double {
+                min: Some(1.0),
+                max: Some(9.0),
+            }],
+            3 => vec![CommandProperties::Int {
+                min: Some(1),
+                max: Some(9),
+            }],
+            4 => vec![CommandProperties::Long {
+                min: Some(1),
+                max: Some(9),
+            }],
+            5 => (0..3).map(CommandProperties::StringMode).collect(),
+            6 => (0..4).map(CommandProperties::Entity).collect(),
+            31 => (0..2).map(CommandProperties::ScoreHolder).collect(),
+            43 => vec![CommandProperties::Time(0)],
+            44..=48 => vec![registry("minecraft:item"), registry("minecraft:nothing")],
+            _ => vec![CommandProperties::None],
+        }
+    }
+
+    /// `/x` with this argument, twice in a row.
+    fn small_tree(parser: i32, properties: &CommandProperties) -> CommandTree {
+        let node = |kind, name: Option<&str>, parser, children: Vec<i32>| CommandNode {
+            kind,
+            executable: true,
+            restricted: false,
+            children,
+            redirect: None,
+            name: name.map(str::to_string),
+            parser,
+            properties: match parser {
+                Some(_) => properties.clone(),
+                None => CommandProperties::None,
+            },
+            suggestion: None,
+        };
+        let nodes = vec![
+            node(0, None, None, vec![1]),
+            node(COMMAND_NODE_LITERAL, Some("x"), None, vec![2]),
+            node(COMMAND_NODE_ARGUMENT, Some("a"), Some(parser), vec![3]),
+            node(COMMAND_NODE_ARGUMENT, Some("b"), Some(parser), vec![]),
+        ];
+        CommandTree::new(nodes, 0)
+    }
+
+    /// Letters of two, three and four bytes, and nothing, at every place of the texts an argument
+    /// can hold, also with the rest cut off: an error may not point into a letter.
+    #[test]
+    fn letters_of_any_length_are_read_at_every_place() {
+        const TEXTS: [&str; 22] = [
+            "xyz",
+            "~1.5 ^-2 3",
+            "@e[type=!cow,limit=1,scores={a=1..5}] x",
+            "@a[nbt={a:[1,2]},distance=..5,name=\"b c\"]",
+            "@p[advancements={a:b={c=true}},gamemode=!creative]",
+            "@s[sort=nearest,x_rotation=1..2,level=3,tag=a]",
+            "diamond[damage=1,!lore] 5",
+            "diamond[custom_name={text:\"a\"}]",
+            "#minecraft:logs[axis=x]{a:1b}",
+            "stone[a=b]{c:'d'} 1",
+            "*[count=1|damage~{a:1}]",
+            "{a:[I;1,2],\"b\":\"c\",d:1.5f}",
+            "a.b[0].\"c d\"[{e:1}]",
+            "minecraft:dust{color:[1,0,0],scale:1}",
+            "\"quoted \\\" text\" next",
+            "1..5",
+            "-5 10",
+            "sidebar.team.red",
+            "weapon.mainhand",
+            "ff00aa",
+            "true 5t",
+            "survival eyes",
+        ];
+        let mut lookups = RegistryLookups::empty();
+        let names = |names: &[&str]| names.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
+        lookups.set_names("minecraft:item", &names(&["minecraft:diamond"]));
+        lookups.set_names("minecraft:block", &names(&["minecraft:stone"]));
+        let mut offered = Names::default();
+        offered.players = names(&["Zo\u{eb}", "Alex"]);
+        let lang = lang();
+        let mut ended = std::collections::BTreeMap::new();
+        for parser in PARSERS {
+            for properties in properties(parser) {
+                let tree = small_tree(parser, &properties);
+                let known = KnownNames::new(&tree.nodes, &lookups);
+                offered.read(&tree.nodes, &lookups);
+                for text in TEXTS {
+                    for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+                        for letter in ["", "\u{e4}", "\u{20ac}", "\u{1f988}"] {
+                            for rest in ["", &text[at..]] {
+                                let line = format!("/x {}{letter}{rest}", &text[..at]);
+                                let run = || {
+                                    CommandLine::read(
+                                        &tree,
+                                        &known,
+                                        &line,
+                                        line.len(),
+                                        false,
+                                        &lang,
+                                    );
+                                    tree.offers(&known, &offered, &line);
+                                    tree.doubt(&known, &line[1..]);
+                                };
+                                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                                    .is_err()
+                                {
+                                    ended.entry(parser).or_insert(line);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(ended.is_empty(), "{ended:?}");
+    }
+
     /// Lines of the oracle runs 51062826608 (`suggest`), 51077339595 (`colours`) and 51201583581
     /// (`parsing`) as the real client drew them, some error texts shortened. Usages stand lowest line first,
     /// with the offset of the text they start above.
