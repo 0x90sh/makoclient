@@ -2,15 +2,16 @@
 //! the jar's `atlases/armor_trims.json` describes (paletted permutations). A combination is baked
 //! into a texture cell the first time somebody near wears it.
 
+use crate::v774_game::sheet::Area;
 use mako_assets::{Image, decode_png};
 use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_world_v774::RegistryLookups;
 
 pub const TRIM_SLOTS: usize = 32;
 
-/// The first cell of the trim ring, above the passive mobs' region and below the dragon.
+/// The first cell of the trim ring.
 pub fn trim_start() -> u16 {
-    320
+    Area::Trims.start()
 }
 
 const PALETTES: &str = "assets/minecraft/textures/trims/color_palettes";
