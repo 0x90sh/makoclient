@@ -31,6 +31,7 @@ const IN_FLIGHT: u8 = 1;
 const READY: u8 = 2;
 const FAILED: u8 = 3;
 const NO_PAGE: u32 = u32::MAX;
+const UNTOUCHED: [u32; 2] = [u32::MAX, 0];
 const SORT_EVERY: Duration = Duration::from_millis(250);
 const HIZ_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const HIZ_MAX_LEVELS: usize = 16;
@@ -183,6 +184,9 @@ pub struct GpuCull {
     place_dirty: bool,
     lists: Vec<Vec<u32>>,
     unsorted: Vec<bool>,
+    /// Per page the part of its list that changed since the last upload, as start and end.
+    touched: Vec<[u32; 2]>,
+    any_touched: bool,
     list_at: Vec<u32>,
     list_place: Vec<[u32; 2]>,
     list_dirty: bool,
@@ -421,6 +425,8 @@ impl GpuCull {
             place_dirty: true,
             lists: Vec::new(),
             unsorted: Vec::new(),
+            touched: Vec::new(),
+            any_touched: false,
             list_at: Vec::new(),
             list_place: Vec::new(),
             list_dirty: true,
@@ -489,6 +495,7 @@ impl GpuCull {
         self.sections.resize(cap as usize, [0; 2]);
         self.lists.resize_with(cap as usize, Vec::new);
         self.unsorted.resize(cap as usize, true);
+        self.touched.resize(cap as usize, UNTOUCHED);
         self.list_place.resize(cap as usize, [0; 2]);
         self.list_dirty = true;
         self.place = vec![[0; 2]; 2 * cap as usize];
@@ -508,27 +515,16 @@ impl GpuCull {
         self.bind_group = None;
     }
 
-    pub fn records(&self) -> &wgpu::Buffer {
-        &self.records
-    }
-
-    pub fn write_record(&self, queue: &GatedQueue, slot: u32, record: &Record) {
+    pub fn write_records(&self, queue: &GatedQueue, first: u32, records: &[Record]) {
         self.changed();
         queue.write_buffer(
             &self.records,
-            u64::from(slot) * RECORD_BYTES,
-            bytemuck::bytes_of(record),
+            u64::from(first) * RECORD_BYTES,
+            bytemuck::cast_slice(records),
         );
     }
 
-    pub fn add_section(
-        &mut self,
-        queue: &GatedQueue,
-        slot: u32,
-        page: u32,
-        counts: [u32; 3],
-        min: Vec3,
-    ) {
+    pub fn add_section(&mut self, slot: u32, page: u32, counts: [u32; 3], min: Vec3) {
         if counts[0] + counts[1] == 0 {
             return;
         }
@@ -555,15 +551,13 @@ impl GpuCull {
         self.list_at[slot as usize] = at;
         list.push(slot);
         self.unsorted[page as usize] = true;
-        let [start, room] = self.list_place[page as usize];
-        if at >= room {
+        if at >= self.list_place[page as usize][1] {
             self.list_dirty = true;
-        } else if !self.list_dirty {
-            self.write_entry(queue, start + at, slot);
         }
+        self.touch(page, at);
     }
 
-    pub fn remove_section(&mut self, queue: &GatedQueue, slot: u32, page: u32, counts: [u32; 3]) {
+    pub fn remove_section(&mut self, slot: u32, page: u32, counts: [u32; 3]) {
         if counts[0] + counts[1] == 0 {
             return;
         }
@@ -585,19 +579,52 @@ impl GpuCull {
         list.swap_remove(at as usize);
         if let Some(&moved) = list.get(at as usize) {
             self.list_at[moved as usize] = at;
-            if !self.list_dirty {
-                self.write_entry(queue, self.list_place[page as usize][0] + at, moved);
-            }
+            self.touch(page, at);
         }
         self.unsorted[page as usize] = true;
     }
 
-    fn write_entry(&self, queue: &GatedQueue, at: u32, slot: u32) {
+    fn touch(&mut self, page: u32, at: u32) {
+        let [start, end] = &mut self.touched[page as usize];
+        *start = (*start).min(at);
+        *end = (*end).max(at + 1);
+        self.any_touched = true;
+    }
+
+    /// Writes the list entries that changed and were not part of a sorted list, in one piece per
+    /// page.
+    fn write_touched(&mut self, queue: &GatedQueue) {
+        if !std::mem::take(&mut self.any_touched) {
+            return;
+        }
         self.changed();
+        for page in 0..self.lists.len() {
+            let [from, to] = std::mem::replace(&mut self.touched[page], UNTOUCHED);
+            let [start, room] = self.list_place[page];
+            let to = to.min(self.lists[page].len() as u32).min(room);
+            if from < to {
+                self.write_entries(queue, page, start, from..to);
+            }
+        }
+    }
+
+    fn write_entries(
+        &mut self,
+        queue: &GatedQueue,
+        page: usize,
+        start: u32,
+        range: std::ops::Range<u32>,
+    ) {
+        self.sort_entries.clear();
+        self.sort_entries.extend(
+            self.lists[page][range.start as usize..range.end as usize]
+                .iter()
+                .map(|&slot| [slot, 0, 0, 0]),
+        );
         queue.write_buffer(
             &self.entries,
-            u64::from(at) * ENTRY_BYTES,
-            bytemuck::bytes_of(&[slot, 0, 0, 0]),
+            u64::from(start + range.start) * ENTRY_BYTES,
+            bytemuck::cast_slice(&self.sort_entries),
         );
     }
 
@@ -637,18 +664,12 @@ impl GpuCull {
             for (at, &slot) in list.iter().enumerate() {
                 self.list_at[slot as usize] = at as u32;
             }
-            let [start, room] = self.list_place[page];
-            if room == 0 {
-                continue;
+            self.touched[page] = UNTOUCHED;
+            let len = list.len() as u32;
+            let [start, _] = self.list_place[page];
+            if len > 0 {
+                self.write_entries(queue, page, start, 0..len);
             }
-            self.sort_entries.clear();
-            self.sort_entries
-                .extend(list.iter().map(|&slot| [slot, 0, 0, 0]));
-            queue.write_buffer(
-                &self.entries,
-                u64::from(start) * ENTRY_BYTES,
-                bytemuck::cast_slice(&self.sort_entries),
-            );
         }
     }
 
@@ -849,6 +870,7 @@ impl GpuCull {
         self.pages = pages;
         self.lay_out(queue);
         self.sort_lists(queue, eye);
+        self.write_touched(queue);
         self.collect_stats();
         self.occlusion = occlusion && self.gate.wanted(Instant::now());
         let Some(hiz) = &self.hiz else {

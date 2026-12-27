@@ -7,7 +7,7 @@ use mako_world::SectionPos;
 use mako_world::blocks::render_tables;
 use wgpu::util::DeviceExt;
 
-use crate::arena::FreeList;
+use crate::arena::{Dirty, FreeList};
 use crate::atlas::{TileMips, mip_chain};
 use crate::cull::{GpuCull, Record};
 use crate::daylight::FogUniform;
@@ -26,6 +26,12 @@ pub const MAX_SECTION_SLOTS: usize = 1 << 18;
 const CUTOUT: usize = 1;
 const TRANSLUCENT: usize = 2;
 const PALETTE_ENTRIES: u32 = 1 << 23;
+/// The buffers beside the vertex pages start this small and double when more is loaded.
+const FIRST_SECTION_SLOTS: u32 = 1 << 12;
+const FIRST_PALETTE_ENTRIES: u32 = 1 << 16;
+const SLOT_WRITE_GAP: u32 = 16;
+const TINT_WRITE_GAP: u32 = 256;
+const ORIGIN_BYTES: u64 = 16;
 pub const PAGE_VERTICES: u32 = 1 << 22;
 pub const PAGE_VERTICES_INTEGRATED: u32 = 1 << 18;
 pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
@@ -64,6 +70,23 @@ fn instance_ids(device: &wgpu::Device, count: u32) -> wgpu::Buffer {
         contents: bytemuck::cast_slice(&ids),
         usage: wgpu::BufferUsages::VERTEX,
     })
+}
+
+fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn origin_buffer(device: &wgpu::Device, slots: u32) -> wgpu::Buffer {
+    storage_buffer(device, "section origins", u64::from(slots) * ORIGIN_BYTES)
+}
+
+fn tint_buffer(device: &wgpu::Device, entries: u32) -> wgpu::Buffer {
+    storage_buffer(device, "section tints", u64::from(entries) * 4)
 }
 
 fn page_buffer(device: &wgpu::Device, vertices: u32) -> wgpu::Buffer {
@@ -287,6 +310,12 @@ pub struct WorldRenderer {
     pages: Vec<Page>,
     spare_page: Option<std::sync::mpsc::Receiver<wgpu::Buffer>>,
     palettes: FreeList,
+    /// What the tint buffer holds, to fill a bigger one.
+    tints: Vec<u32>,
+    tint_capacity: u32,
+    slot_capacity: u32,
+    dirty_tints: Dirty,
+    dirty_slots: Dirty,
     slots: Vec<Option<GpuSection>>,
     free_slots: Vec<u32>,
     lookup: HashMap<SectionPos, u32>,
@@ -313,6 +342,7 @@ pub struct WorldRenderer {
     nether_faces: bool,
     atlas_texture: wgpu::Texture,
     atlas_view: wgpu::TextureView,
+    atlas_sampler: wgpu::Sampler,
     animator: Option<Animator>,
     tile_mips: TileMips,
     page_vertices: u32,
@@ -587,18 +617,8 @@ impl WorldRenderer {
             contents: bytemuck::bytes_of(&statics),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-        let origin_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("section origins"),
-            size: (MAX_SECTION_SLOTS * 16) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let palette_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("section tints"),
-            size: u64::from(PALETTE_ENTRIES) * 4,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let origin_buffer = origin_buffer(device, FIRST_SECTION_SLOTS);
+        let palette_buffer = tint_buffer(device, FIRST_PALETTE_ENTRIES);
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("quad indices"),
             contents: bytemuck::cast_slice(&index_data()),
@@ -774,13 +794,18 @@ impl WorldRenderer {
             origin_buffer,
             palette_buffer,
             index_buffer,
-            section_ids: instance_ids(device, MAX_SECTION_SLOTS as u32),
+            section_ids: instance_ids(device, FIRST_SECTION_SLOTS),
             atlas: atlas.clone(),
             tile_override: None,
             terrain,
             pages: Vec::new(),
             spare_page: None,
-            palettes: FreeList::new(PALETTE_ENTRIES),
+            palettes: FreeList::new(FIRST_PALETTE_ENTRIES),
+            tints: Vec::new(),
+            tint_capacity: FIRST_PALETTE_ENTRIES,
+            slot_capacity: FIRST_SECTION_SLOTS,
+            dirty_tints: Dirty::default(),
+            dirty_slots: Dirty::default(),
             slots: Vec::new(),
             free_slots: Vec::new(),
             lookup: HashMap::new(),
@@ -805,6 +830,7 @@ impl WorldRenderer {
             nether_faces: false,
             atlas_texture,
             atlas_view,
+            atlas_sampler: sampler,
             animator: None,
             tile_mips: TileMips::default(),
             page_vertices,
@@ -940,7 +966,7 @@ impl WorldRenderer {
         };
         let tints = mesh.used_tints();
         let tint_len = tints.len() as u32;
-        let Some(tint_base) = self.palettes.alloc(tint_len) else {
+        let Some(tint_base) = self.store_tints(tints) else {
             log::warn!("out of tint palette space, dropping {pos:?}");
             self.drop_resident(pos);
             return;
@@ -961,16 +987,6 @@ impl WorldRenderer {
             (pos.y * 16) as f32,
             (pos.z * 16) as f32,
         );
-        self.queue.write_buffer(
-            &self.origin_buffer,
-            u64::from(slot) * 16,
-            bytemuck::bytes_of(&section_origin(pos, tint_base)),
-        );
-        self.queue.write_buffer(
-            &self.palette_buffer,
-            u64::from(tint_base) * 4,
-            bytemuck::cast_slice(tints),
-        );
         self.resident_vertices += u64::from(len);
         self.slots[slot as usize] = Some(GpuSection {
             pos,
@@ -983,7 +999,113 @@ impl WorldRenderer {
             counts: mesh.counts,
             face_counts: mesh.face_counts,
         });
+        self.dirty_slots.mark(slot, 1);
         self.track_section(slot);
+    }
+
+    fn store_tints(&mut self, tints: &[u32]) -> Option<u32> {
+        let len = tints.len() as u32;
+        let base = loop {
+            if let Some(base) = self.palettes.alloc(len) {
+                break base;
+            }
+            let capacity = self.palettes.capacity();
+            if capacity >= PALETTE_ENTRIES {
+                return None;
+            }
+            self.palettes.grow(capacity * 2);
+        };
+        let start = base as usize;
+        let end = start + tints.len();
+        if self.tints.len() < end {
+            self.tints.resize(end, 0);
+        }
+        self.tints[start..end].copy_from_slice(tints);
+        self.dirty_tints.mark(base, len);
+        Some(base)
+    }
+
+    /// Writes the origins, tints and cull records that changed since the last frame. Every buffer
+    /// write costs the queue a staging buffer, so neighbours go in one write.
+    fn write_changed_sections(&mut self) {
+        let slots = self.slots.len() as u32;
+        let entries = self.palettes.capacity();
+        let more_slots = slots > self.slot_capacity;
+        let more_tints = entries > self.tint_capacity;
+        if more_slots {
+            self.slot_capacity = slots.next_power_of_two();
+            self.origin_buffer = origin_buffer(&self.device, self.slot_capacity);
+            self.section_ids = instance_ids(&self.device, self.slot_capacity);
+            self.dirty_slots.mark_all(slots);
+        }
+        if more_tints {
+            self.tint_capacity = entries;
+            self.palette_buffer = tint_buffer(&self.device, entries);
+            self.dirty_tints.mark_all(self.tints.len() as u32);
+        }
+        if more_slots || more_tints {
+            self.bind();
+        }
+        if let Some(cull) = &mut self.cull
+            && cull.needs_slots(slots)
+        {
+            cull.grow_slots(slots);
+            self.dirty_slots.mark_all(slots);
+        }
+        self.dirty_tints.drain(TINT_WRITE_GAP, |range| {
+            self.queue.write_buffer(
+                &self.palette_buffer,
+                u64::from(range.start) * 4,
+                bytemuck::cast_slice(&self.tints[range.start as usize..range.end as usize]),
+            );
+        });
+        if self.dirty_slots.is_empty() {
+            return;
+        }
+        let mut origins: Vec<[u32; 4]> = Vec::new();
+        let mut records: Vec<Record> = Vec::new();
+        self.dirty_slots.drain(SLOT_WRITE_GAP, |range| {
+            let changed = &self.slots[range.start as usize..range.end as usize];
+            origins.clear();
+            origins.extend(changed.iter().map(|s| {
+                s.as_ref()
+                    .map_or([0; 4], |s| section_origin(s.pos, s.palette.0))
+            }));
+            self.queue.write_buffer(
+                &self.origin_buffer,
+                u64::from(range.start) * ORIGIN_BYTES,
+                bytemuck::cast_slice(&origins),
+            );
+            if let Some(cull) = &self.cull {
+                records.clear();
+                records.extend(
+                    changed
+                        .iter()
+                        .map(|s| s.as_ref().map_or_else(Record::default, Self::record)),
+                );
+                cull.write_records(&self.queue, range.start, &records);
+            }
+        });
+    }
+
+    fn bind(&mut self) {
+        self.bind_group = world_bind_group(
+            &self.device,
+            &self.layout,
+            &self.atlas_view,
+            &self.atlas_sampler,
+            slot_binding(
+                &self.frame_buffer,
+                Slot::World,
+                std::mem::size_of::<FrameUniform>() as u64,
+            ),
+            [
+                &self.statics_buffer,
+                &self.origin_buffer,
+                &self.fog_buffer,
+                &self.palette_buffer,
+            ],
+        );
     }
 
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
@@ -1121,25 +1243,10 @@ impl WorldRenderer {
             &self.atlas.image,
             self.terrain.mipmap_levels,
         );
-        self.bind_group = world_bind_group(
-            &self.device,
-            &self.layout,
-            &view,
-            &sampler,
-            slot_binding(
-                &self.frame_buffer,
-                Slot::World,
-                std::mem::size_of::<FrameUniform>() as u64,
-            ),
-            [
-                &self.statics_buffer,
-                &self.origin_buffer,
-                &self.fog_buffer,
-                &self.palette_buffer,
-            ],
-        );
         self.atlas_texture = texture;
         self.atlas_view = view;
+        self.atlas_sampler = sampler;
+        self.bind();
     }
 
     pub fn set_tile_table(&mut self, tiles: Vec<[f32; 4]>) {
@@ -1225,19 +1332,7 @@ impl WorldRenderer {
         let Some(cull) = &mut self.cull else {
             return;
         };
-        cull.add_section(&self.queue, slot, s.page, s.counts, s.min);
-        if cull.needs_slots(self.slots.len() as u32) {
-            cull.grow_slots(self.slots.len() as u32);
-            let records: Vec<Record> = self
-                .slots
-                .iter()
-                .map(|s| s.as_ref().map_or_else(Record::default, Self::record))
-                .collect();
-            self.queue
-                .write_buffer(cull.records(), 0, bytemuck::cast_slice(&records));
-        } else {
-            cull.write_record(&self.queue, slot, &Self::record(&s));
-        }
+        cull.add_section(slot, s.page, s.counts, s.min);
     }
 
     fn untrack_translucent(&mut self, slot: u32) {
@@ -1340,9 +1435,7 @@ impl WorldRenderer {
         self.release_allocation(slot);
         self.slots[slot as usize] = None;
         self.free_slots.push(slot);
-        if let Some(cull) = &self.cull {
-            cull.write_record(&self.queue, slot, &Record::default());
-        }
+        self.dirty_slots.mark(slot, 1);
         let key = region_of(pos);
         if let Some(region) = self.regions.get_mut(&key) {
             region.slots.retain(|s| *s != slot);
@@ -1358,7 +1451,7 @@ impl WorldRenderer {
             self.palettes.free(s.palette.0, s.palette.1);
             self.resident_vertices -= u64::from(s.len);
             if let Some(cull) = &mut self.cull {
-                cull.remove_section(&self.queue, slot, s.page, s.counts);
+                cull.remove_section(slot, s.page, s.counts);
             }
             if s.counts[2] > 0 {
                 self.untrack_translucent(slot);
@@ -1415,6 +1508,7 @@ impl WorldRenderer {
 
     pub fn prepare(&mut self, uniforms: &mut FrameUniforms, view_proj: &Mat4, eye: Vec3) {
         profiling::scope!("world prepare");
+        self.write_changed_sections();
         let relative = self.relative.unwrap_or(RelativeView {
             view_proj: *view_proj,
             origin: IVec3::ZERO,
@@ -2010,6 +2104,30 @@ mod tests {
             tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
             bounds: crate::mesher::SECTION_BOUNDS,
         }
+    }
+
+    #[test]
+    fn side_buffers_start_small_and_grow_with_the_loaded_sections() {
+        let mut r = renderer();
+        let mut uniforms = FrameUniforms::new(&r.device);
+        let first = u64::from(FIRST_SECTION_SLOTS);
+        assert_eq!(r.origin_buffer.size(), first * ORIGIN_BYTES);
+        let mut colourful = quad();
+        colourful.tints = [7; crate::mesher::PALETTE_SIZE];
+        let tints = crate::mesher::PALETTE_SIZE as u32;
+        for x in 0..FIRST_SECTION_SLOTS + 1 {
+            r.update_section(pos(x as i32), colourful.clone());
+        }
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        assert_eq!(r.origin_buffer.size(), 2 * first * ORIGIN_BYTES);
+        assert_eq!(r.section_ids.size(), 2 * first * 4);
+        let used = (FIRST_SECTION_SLOTS + 1) * tints;
+        assert_eq!(r.palettes.used(), used);
+        assert_eq!(
+            r.palette_buffer.size(),
+            u64::from(used.next_power_of_two()) * 4
+        );
+        assert!(r.dirty_slots.is_empty() && r.dirty_tints.is_empty());
     }
 
     #[test]
