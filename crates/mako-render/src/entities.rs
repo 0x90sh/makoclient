@@ -26,6 +26,7 @@ use crate::hearts::{self, HeartBar};
 use crate::held_models::{
     HeldModels, MODEL_LAYOUTS, ModelGeometry, ModelInstance, TINTS, packed_tints,
 };
+use crate::label_quads::{LABEL_LAYERS, LABEL_LAYOUT, LabelGeometry, LabelQuads};
 use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, FACE_POINTS,
     INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
@@ -578,6 +579,8 @@ pub struct EntityMesh {
     box_instances: bool,
     /// Item models drawn from records, in the detail layers.
     held_models: HeldModels,
+    /// Labels drawn from records, before the vertices of their layers.
+    labels: LabelQuads,
     hd_capes: u8,
     still_capes: bool,
     worn: Vec<WornModel>,
@@ -608,6 +611,7 @@ impl Default for EntityMesh {
             ghost: false,
             box_instances: false,
             held_models: HeldModels::default(),
+            labels: LabelQuads::default(),
             hd_capes: 0,
             still_capes: false,
             worn: Vec::new(),
@@ -644,11 +648,12 @@ pub(crate) fn sheet_uv(origin: (u32, u32), u: f32, v: f32) -> [f32; 2] {
 }
 
 impl EntityMesh {
-    /// A mesh that leaves the faces of whole boxes and item models to the vertex shader.
+    /// A mesh that leaves the faces of whole boxes, item models and labels to the vertex shader.
     pub fn with_box_instances() -> Self {
         Self {
             box_instances: true,
             held_models: HeldModels::kept(),
+            labels: LabelQuads::kept(),
             ..Self::default()
         }
     }
@@ -775,6 +780,7 @@ impl EntityMesh {
         self.hd_capes = 0;
         self.still_capes = false;
         self.worn.clear();
+        self.labels.clear();
         let parts = &self.inserted.parts[..self.inserted.used];
         self.held_models
             .next_frame(parts.iter().map(|part| &part.held_models));
@@ -787,6 +793,7 @@ impl EntityMesh {
     pub fn is_empty(&self) -> bool {
         self.batches.iter().all(Batch::is_empty)
             && self.held_models.is_empty()
+            && self.labels.is_empty()
             && self.parts().iter().all(|part| part.is_empty())
     }
 
@@ -813,7 +820,7 @@ impl EntityMesh {
     /// The vertices of a layer in drawing order, boxes turned into vertices as `vs_box` does.
     #[cfg(test)]
     pub(crate) fn flattened(&self, layer: usize) -> Vec<EntityVertex> {
-        let mut vertices = Vec::new();
+        let mut vertices = self.labels.vertices(layer);
         self.pieces(layer, |_, piece| match piece {
             Piece::Quads(run) => vertices.extend_from_slice(run),
             Piece::Boxes(run) => vertices.extend(run.iter().flat_map(BoxInstance::vertices)),
@@ -1087,7 +1094,8 @@ impl EntityMesh {
         std::iter::once(self)
             .chain(self.parts().iter().map(Arc::as_ref))
             .map(|mesh| {
-                mesh.batches.iter().map(Batch::quads).sum::<usize>() + mesh.held_models.quads()
+                let quads: usize = mesh.batches.iter().map(Batch::quads).sum();
+                quads + mesh.held_models.quads() + mesh.labels.len()
             })
             .sum()
     }
@@ -1100,7 +1108,9 @@ impl EntityMesh {
         color: Color,
         extra: [f32; 2],
     ) {
-        self.face(self.loose(layer), corners, uv, color, extra);
+        if !self.labels.push(layer, &corners, &uv, color, extra) {
+            self.face(self.loose(layer), corners, uv, color, extra);
+        }
     }
 
     /// Adds a quad to exactly this layer.
@@ -2528,17 +2538,19 @@ struct Geometry {
     ends: [usize; LAYERS],
     /// The item models, drawn at the end of the detail layers.
     models: ModelGeometry,
+    labels: LabelGeometry,
 }
 
 impl Geometry {
     fn is_empty(&self) -> bool {
-        self.draws.is_empty() && self.models.is_empty()
+        self.draws.is_empty() && self.models.is_empty() && self.labels.is_empty()
     }
 
     fn clear(&mut self) {
         self.own = None;
         self.own_boxes = None;
         self.models.clear();
+        self.labels.clear();
         self.draws.clear();
         self.ends = [0; LAYERS];
     }
@@ -2579,6 +2591,7 @@ impl Geometry {
         let mut max_quads = self
             .models
             .upload((device, queue), arena, &mesh.held_models, parts);
+        max_quads = max_quads.max(self.labels.upload(arena, &mesh.labels));
         if own > 0 {
             self.own = arena.reserve(own);
         }
@@ -2587,6 +2600,7 @@ impl Geometry {
         }
         if (own > 0 && self.own.is_none()) || (own_boxes > 0 && self.own_boxes.is_none()) {
             self.models.clear();
+            self.labels.clear();
             return 0;
         }
         if crowd > 0 && !small {
@@ -2786,6 +2800,11 @@ impl Stream {
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut start = 0;
         for (layer, &end) in geometry.ends.iter().enumerate() {
+            if let Some(index) = LABEL_LAYERS.iter().position(|l| *l as usize == layer) {
+                geometry
+                    .labels
+                    .draw(index, &pipelines[LABELS + index], pass);
+            }
             for draw in &geometry.draws[start..end] {
                 let vertices = match (draw.boxes, draw.crowd) {
                     (false, false) => geometry.own.as_ref().map(ArenaSlice::slice),
@@ -2815,11 +2834,12 @@ impl Stream {
     }
 }
 
-/// The pipelines that draw quads, then those that draw boxes, then those that draw item models.
-const PIPELINES: usize = MODEL_GLINTS + 1;
+/// The pipelines that draw quads, then those for boxes, for item models and for labels.
+const PIPELINES: usize = LABELS + LABEL_LAYERS.len();
 const QUAD_PIPELINES: usize = 8;
 const MODELS: usize = QUAD_PIPELINES + 4;
 const MODEL_GLINTS: usize = MODELS + 1;
+const LABELS: usize = MODEL_GLINTS + 1;
 /// Which one each layer's quads are drawn with; the detail layers share theirs.
 const QUAD_PIPELINE: [usize; LAYERS] = [0, 0, 1, 2, 3, 4, 5, 5, 6, 6, 7];
 
@@ -2978,6 +2998,7 @@ impl EntityRenderer {
                 let vertices = [Some(vertex)];
                 let boxes = [Some(BOX_LAYOUT)];
                 let models = MODEL_LAYOUTS.map(Some);
+                let labels = [Some(LABEL_LAYOUT)];
                 let make_full = |label,
                                  cull,
                                  compare,
@@ -3043,6 +3064,17 @@ impl EntityRenderer {
                         "fs_main",
                         wgpu::BlendState::ALPHA_BLENDING,
                         ("vs_box", boxes.as_slice()),
+                    )
+                };
+                let make_label = |label, compare, depth_write| {
+                    make_full(
+                        label,
+                        None,
+                        compare,
+                        depth_write,
+                        "fs_main",
+                        wgpu::BlendState::ALPHA_BLENDING,
+                        ("vs_label", labels.as_slice()),
                     )
                 };
                 let additive = wgpu::BlendState {
@@ -3148,6 +3180,17 @@ impl EntityRenderer {
                         additive,
                         ("vs_model", models.as_slice()),
                     ),
+                    make_label(
+                        "see-through label records",
+                        wgpu::CompareFunction::Always,
+                        false,
+                    ),
+                    make_label(
+                        "depth-tested label records",
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                    ),
+                    make_label("label records", wgpu::CompareFunction::LessEqual, true),
                 ]
             })
         };
@@ -4206,7 +4249,7 @@ mod tests {
         Validator::new(ValidationFlags::all(), Capabilities::all())
             .validate(&module)
             .unwrap();
-        for entry in ["fs_emissive", "vs_box", "vs_model"] {
+        for entry in ["fs_emissive", "vs_box", "vs_model", "vs_label"] {
             assert!(module.entry_points.iter().any(|e| e.name == entry));
         }
     }

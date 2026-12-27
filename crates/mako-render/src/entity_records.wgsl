@@ -177,3 +177,28 @@ fn vs_model(v: ModelVertex, m: ModelIn) -> RecordOut {
     let lit = min(tint.rgb * face_light(normal), vec3<f32>(1.0)) * m.lamp_hurt.rgb;
     return record(pos, on_sheet, vec4<f32>(lit, tint.a), vec2<f32>(1.0, m.lamp_hurt.w));
 }
+
+// A letter or the background of a label, `LabelQuad` in label_quads.rs.
+struct LabelIn {
+    @location(0) p0: vec3<f32>,
+    @location(1) p1: vec3<f32>,
+    @location(2) p2: vec3<f32>,
+    @location(3) p3: vec3<f32>,
+    @location(4) color: vec4<f32>,
+    // Left, top, right and bottom on the sheet; all zero without a picture. The highest bit of
+    // the first asks for an `extra.x` of 2.
+    @location(5) place: vec4<u32>,
+};
+
+@vertex
+fn vs_label(@builtin(vertex_index) index: u32, q: LabelIn) -> RecordOut {
+    var corners = array<vec3<f32>, 4>(q.p0, q.p1, q.p2, q.p3);
+    let x = select(q.place.x & 32767u, q.place.z, index == 1u || index == 2u);
+    let y = select(q.place.y, q.place.w, index >= 2u);
+    var look = select(0.0, 1.0, any(q.place != vec4<u32>(0u)));
+    if q.place.x > 32767u {
+        look = 2.0;
+    }
+    let uv = vec2<f32>(f32(x), f32(y)) / SHEET_SIZE;
+    return record(corners[index], uv, q.color, vec2<f32>(look, 0.0));
+}
