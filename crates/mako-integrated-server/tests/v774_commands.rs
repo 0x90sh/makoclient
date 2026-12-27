@@ -15,6 +15,7 @@ use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
+use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -37,12 +38,14 @@ const BLOCKS_REPORT: &[u8] = br#"{
     "minecraft:chest": {"states": [
         {"id": 6, "default": true, "properties": {"facing": "north"}},
         {"id": 7, "properties": {"facing": "east"}}
-    ]}
+    ]},
+    "minecraft:trapped_chest": {"states": [{"id": 8, "default": true}]}
 }"#;
 
 const ITEMS_REPORT: &[u8] = br#"{
     "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}, "minecraft:max_stack_size": 64}},
     "minecraft:diamond": {"components": {"minecraft:item_name": {"translate": "item.minecraft.diamond"}, "minecraft:max_stack_size": 64}},
+    "minecraft:chest": {"components": {"minecraft:item_name": {"translate": "block.minecraft.chest"}, "minecraft:max_stack_size": 64}},
     "minecraft:apple": {"components": {"minecraft:item_name": {"translate": "item.minecraft.apple"}, "minecraft:max_stack_size": 64}}
 }"#;
 
@@ -230,6 +233,20 @@ fn replay(scene: &str) -> usize {
 fn commands_answer_like_the_real_server() {
     let counts = ["mode", "time", "items", "world"].map(replay);
     assert_eq!(counts, [11, 13, 15, 14]);
+    // Run 52177251734 (`1.21.11-setblock-contents`).
+    let scenes = [
+        ("limits", 4),
+        ("setblock_replace", 3),
+        ("setblock_explicit", 2),
+        ("setblock_destroy", 3),
+        ("setblock_destroy_stone", 2),
+        ("setblock_keep", 4),
+        ("setblock_turned", 5),
+        ("setblock_strict", 2),
+    ];
+    for (scene, count) in scenes {
+        assert_eq!(replay(scene), count, "{scene}");
+    }
 }
 
 #[test]
@@ -330,5 +347,21 @@ fn chest_after(typed: &str) -> (usize, Vec<Vec<u8>>) {
 #[test]
 fn a_replaced_chest_leaves_nothing_for_the_next_one() {
     assert_eq!(chest_after("seed").0, 1);
-    assert_eq!(chest_after("setblock 3 -60 3 air").0, 0);
+    let entities = |came: &[Vec<u8>]| {
+        let spawned = |p: &&Vec<u8>| packet_id(p).unwrap() == SpawnEntity::ID;
+        came.iter().filter(spawned).count()
+    };
+    // What stays in the place, and how many stacks drop (`1.21.11-setblock-contents`, run
+    // 52177251734).
+    for (typed, left, dropped) in [
+        ("air", 0, 0),
+        ("stone replace", 0, 0),
+        ("air strict", 0, 0),
+        ("air destroy", 0, 2),
+        ("stone keep", 1, 0),
+        ("chest[facing=east]", 1, 0),
+    ] {
+        let (chests, came) = chest_after(&format!("setblock 3 -60 3 {typed}"));
+        assert_eq!((chests, entities(&came)), (left, dropped), "{typed}");
+    }
 }

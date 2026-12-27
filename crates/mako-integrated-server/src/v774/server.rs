@@ -14,6 +14,7 @@ use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
+use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 mod farm;
@@ -166,10 +167,12 @@ impl LocalServer {
     pub fn spawn_saved(
         mut config: ServerConfig,
         blocks: FlatBlocks,
-        target: SaveTarget,
+        mut target: SaveTarget,
     ) -> Result<Self, ServerError> {
         config.game_mode = target.meta.game_mode;
         config.hardcore = target.meta.hardcore;
+        // Kept on its own from now on: the game mode of the world can change.
+        target.meta.commands = Some(target.meta.allows_commands());
         config.commands = config.one_player && target.meta.allows_commands();
         config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
@@ -639,14 +642,23 @@ impl State {
         }
         self.spawn_drops(out.drops);
         for (cell, state) in out.blocks {
-            self.set_block(
-                BlockPos {
-                    x: cell[0],
-                    y: cell[1],
-                    z: cell[2],
-                },
-                state,
-            );
+            let pos = BlockPos {
+                x: cell[0],
+                y: cell[1],
+                z: cell[2],
+            };
+            let held = self.set_block(pos, state).into_iter();
+            let drops = held.map(|stack| ItemDrop {
+                stack,
+                position: [
+                    f64::from(cell[0]) + 0.5,
+                    f64::from(cell[1]) + 0.25,
+                    f64::from(cell[2]) + 0.5,
+                ],
+                velocity: [0.0, 0.2, 0.0],
+                pickup_delay: super::items::BLOCK_PICKUP_DELAY,
+            });
+            self.spawn_drops(drops.collect());
         }
         let blast_hits: Vec<(i32, [f64; 3], f64)> = out
             .hits
@@ -896,7 +908,10 @@ impl State {
         }
     }
 
-    fn set_block(&mut self, pos: BlockPos, state: u32) {
+    /// Puts a block into the world. What the one before held is handed back when another kind of
+    /// block takes its place; a chest that only turns keeps it (`1.21.11-setblock-contents`).
+    fn set_block(&mut self, pos: BlockPos, state: u32) -> Vec<Slot> {
+        let before = self.world.block(pos.x, pos.y, pos.z);
         if self.world.set_block(pos.x, pos.y, pos.z, state)
             && let Ok(payload) = (BlockUpdate {
                 location: pos,
@@ -906,6 +921,25 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
+        let kind =
+            |state: Option<u32>| state.and_then(|state| self.config.blocks.short_name(state));
+        if kind(before) == kind(Some(state)) {
+            return Vec::new();
+        }
+        let key = (pos.x, pos.y, pos.z);
+        for peer in self.peers.values_mut() {
+            let mut out = Output::default();
+            if peer.session.chest_gone(key, &mut out).is_ok() {
+                for payload in out.own {
+                    let _ = peer.tx.send(payload);
+                }
+            }
+        }
+        self.config
+            .chests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take(key)
     }
 
     fn record_save_result(&mut self, result: Result<(), SaveError>) {
@@ -1174,7 +1208,7 @@ impl State {
             }
             Inbound::Packet(id, payload) => self.packet(id, &payload),
             Inbound::Close(id) => self.leave(id),
-            Inbound::SetBlock(pos, state) => self.set_block(pos, state),
+            Inbound::SetBlock(pos, state) => drop(self.set_block(pos, state)),
             Inbound::GetBlock(x, y, z, reply) => {
                 let _ = reply.send(self.world.block(x, y, z));
             }
@@ -1275,26 +1309,48 @@ mod tests {
     use super::super::session::bed_tests::sleeper;
     use super::*;
 
+    fn state_with(config: ServerConfig, world: ServerWorld) -> State {
+        State {
+            items: ItemEntities::new(),
+            mobs: Mobs::new(1),
+            physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
+            config,
+            world,
+            peers: HashMap::new(),
+            save: None,
+            save_error: None,
+            tick: 0,
+            world_age: 0,
+            time_of_day: 13_000,
+            weather: Weather::new(Default::default(), 0),
+        }
+    }
+
+    /// The next chest at the place of a blown up one must not have the same items again.
+    #[test]
+    fn a_blast_throws_out_what_a_block_held() {
+        let (config, world, _, at) = sleeper();
+        let mut state = state_with(config, world);
+        let key = (at.x, at.y, at.z);
+        let mut rows = vec![Slot::empty(); 27];
+        rows[4].count = 5;
+        rows[4].item_id = 1;
+        state.config.chests.lock().unwrap().set(key, &rows);
+        state.apply_mob_output(MobOutput {
+            blocks: vec![([at.x, at.y, at.z], 0)],
+            ..MobOutput::default()
+        });
+        assert!(state.config.chests.lock().unwrap().is_empty());
+        assert_eq!(state.items.len(), 1);
+    }
+
     /// A saved bed that stayed taken would turn everyone away for ever.
     #[test]
     fn a_sleeper_who_leaves_or_closes_the_world_frees_the_bed() {
         for message in [Inbound::Close(1), Inbound::Shutdown] {
             let (config, world, session, bed) = sleeper();
             let empty = config.blocks.default_state("minecraft:red_bed");
-            let mut state = State {
-                items: ItemEntities::new(),
-                mobs: Mobs::new(1),
-                physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
-                config,
-                world,
-                peers: HashMap::new(),
-                save: None,
-                save_error: None,
-                tick: 0,
-                world_age: 0,
-                time_of_day: 13_000,
-                weather: Weather::new(Default::default(), 0),
-            };
+            let mut state = state_with(config, world);
             let taken = state.world.block(bed.x, bed.y, bed.z);
             let (tx, _rx) = crossbeam_channel::unbounded();
             let peer = Peer {

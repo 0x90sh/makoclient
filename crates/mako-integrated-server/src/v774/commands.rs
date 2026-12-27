@@ -57,6 +57,17 @@ pub enum Clock {
     Gametime,
 }
 
+/// What `/setblock` does with the block that is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instead {
+    /// It is gone, with what it holds.
+    Replace,
+    /// It breaks: it and what it holds drop.
+    Destroy,
+    /// It stays; only air is replaced.
+    Keep,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     GameMode(PlayerMode, Who),
@@ -74,7 +85,7 @@ pub enum Command {
     Teleport(Who, Place, Option<[Coordinate; 2]>),
     TeleportTo(Who, Who),
     Kill(Who),
-    SetBlock(Place, String),
+    SetBlock(Place, String, Instead),
     Summon(MobKind, Option<Place>),
     Seed,
     Say(String),
@@ -435,7 +446,8 @@ impl<'a> Words<'a> {
                 return Err(wrong("argument.time.invalid_unit", Vec::new(), self.end));
             }
         };
-        let ticks = (number * factor).round() as i64;
+        // A whole number of 32 bits at most (`time set 99999999999` is 2147483647).
+        let ticks = i64::from((number * factor).round() as i32);
         if ticks < low {
             let with = vec![Nbt::Int(low as i32), Nbt::Int(ticks as i32)];
             return Err(wrong("argument.time.tick_count_too_low", with, self.end));
@@ -560,7 +572,13 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
                     at,
                 ));
             }
-            Command::SetBlock(place, name)
+            let instead = match words.take() {
+                None | Some((_, "replace" | "strict")) => Instead::Replace,
+                Some((_, "destroy")) => Instead::Destroy,
+                Some((_, "keep")) => Instead::Keep,
+                Some((at, _)) => return unknown_word(at),
+            };
+            Command::SetBlock(place, name, instead)
         }
         "summon" => {
             let (_, word) = words.need()?;
@@ -858,7 +876,7 @@ fn words(full_rights: bool) -> Vec<Node> {
                     parser::BLOCK_STATE,
                     P::None,
                     true,
-                    Vec::new(),
+                    leaves(&["destroy", "keep", "replace", "strict"]),
                 )],
             )],
         ),

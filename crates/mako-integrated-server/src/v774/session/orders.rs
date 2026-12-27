@@ -3,12 +3,15 @@
 use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
+use mako_world_v774::AIR;
 
+use super::super::chests::BlockKey;
 use super::super::commands::{compound, string, who_it_is};
 use super::super::mobs::DAMAGE_GENERIC_KILL;
-use super::{Output, PlayerMode, Session, SessionError, experience_level};
+use super::{LEVEL_EVENT_BLOCK_BREAK, Output, PlayerMode, Session, SessionError, experience_level};
 use crate::v774::world::ServerWorld;
 
 /// Game Event 3: a new game mode.
@@ -189,6 +192,40 @@ impl Session {
         self.last_move = None;
         self.moved(position, None, false, world, out)?;
         self.send_position(out)
+    }
+
+    /// A block breaks and drops itself and what it held.
+    pub fn break_open(
+        &mut self,
+        state: u32,
+        held: Vec<Slot>,
+        pos: BlockPos,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if state == AIR {
+            return Ok(());
+        }
+        out.send_all(&hud_cb::LevelEvent {
+            event: LEVEL_EVENT_BLOCK_BREAK,
+            location: pos,
+            data: state as i32,
+            global: false,
+        })?;
+        for stack in held {
+            self.drop_at(stack, pos, out);
+        }
+        self.drop_block_items(state, pos, out);
+        Ok(())
+    }
+
+    /// The chest whose window is open is not there any more.
+    pub fn chest_gone(&mut self, key: BlockKey, out: &mut Output) -> Result<(), SessionError> {
+        let Some((id, _)) = self.chest.filter(|(_, open)| *open == key) else {
+            return Ok(());
+        };
+        self.close_chest(out);
+        out.send(&ent_cb::CloseContainer { container_id: id })?;
+        self.send_inventory(out)
     }
 
     /// Dies whatever the game mode, as by `/kill`.

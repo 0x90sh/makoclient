@@ -7,11 +7,11 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
-use mako_world_v774::ItemEntry;
+use mako_world_v774::{AIR, ItemEntry};
 
 use super::super::commands::{
-    self, Clock, Command, Names, Place, Refusal, Sky, Who, compound, parse, string, text, tr,
-    who_it_is,
+    self, Clock, Command, Instead, Names, Place, Refusal, Sky, Who, compound, parse, string, text,
+    tr, who_it_is,
 };
 use super::super::mobs::{Difficulty, Mob};
 use super::super::session::{Output, Phase, PlayerMode, Session, SessionError};
@@ -279,7 +279,12 @@ impl State {
                 one(tr("commands.difficulty.success", with))
             }
             Command::TimeSet(time) => self.new_time(time),
-            Command::TimeAdd(ticks) => self.new_time(self.time_of_day.saturating_add(ticks)),
+            Command::TimeAdd(ticks) => {
+                self.new_time(self.time_of_day.saturating_add(ticks))?;
+                // The answer is the time of the day here, not the whole time (recorded).
+                let shown = Nbt::Int((self.time_of_day % TICKS_PER_DAY) as i32);
+                one(tr("commands.time.set", vec![shown]))
+            }
             Command::TimeQuery(clock) => {
                 let value = match clock {
                     Clock::Day => (self.time_of_day / TICKS_PER_DAY) % CLOCK_WRAP,
@@ -459,7 +464,7 @@ impl State {
                 }
                 one(line)
             }
-            Command::SetBlock(place, name) => {
+            Command::SetBlock(place, name, instead) => {
                 let at = self.resolve(id, place).map(|v| v.floor() as i32);
                 let pos = BlockPos {
                     x: at[0],
@@ -469,10 +474,17 @@ impl State {
                 let Some(before) = self.world.block(pos.x, pos.y, pos.z) else {
                     return Ok(Err(refuse("argument.pos.outofworld", Vec::new())));
                 };
-                let Some(state) = self.block_state(&name).filter(|state| *state != before) else {
+                let changes =
+                    |state: &u32| *state != before && (instead != Instead::Keep || before == AIR);
+                let Some(state) = self.block_state(&name).filter(changes) else {
                     return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
                 };
-                self.set_block(pos, state);
+                let held = self.set_block(pos, state);
+                if instead == Instead::Destroy
+                    && let Some(peer) = self.peers.get_mut(&id)
+                {
+                    peer.session.break_open(before, held, pos, out)?;
+                }
                 let with = at.map(Nbt::Int).to_vec();
                 one(tr("commands.setblock.success", with))
             }
