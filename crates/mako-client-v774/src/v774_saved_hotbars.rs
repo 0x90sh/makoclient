@@ -428,6 +428,22 @@ mod tests {
         assert_eq!(after.row(2, &here)[0], sword(0));
     }
 
+    /// The file goes away while the client runs: the other rows are still known here.
+    #[test]
+    fn a_file_that_disappears_takes_no_hotbar_along() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let here = lookups(&["minecraft:sharpness"]);
+        let mut saved = open(&path);
+        saved.save(1, &holding(sword(0)), &here).unwrap();
+        fs::remove_file(&path).unwrap();
+        saved.save(2, &holding(sword(0)), &here).unwrap();
+        for client in [&saved, &open(&path)] {
+            assert_eq!(client.row(1, &here)[0], sword(0));
+            assert_eq!(client.row(2, &here)[0], sword(0));
+        }
+    }
+
     /// The place of the file is taken by a folder, or another client never lets go: nothing is
     /// written and the player keeps what was there.
     #[test]
