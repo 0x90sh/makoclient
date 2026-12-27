@@ -1,7 +1,11 @@
 {
  "name": "sneak",
+ "combat": true,
  "wire": true,
  "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
  "start": {"x": -3.5, "y": 4.0, "z": -3.5, "yaw": 0.0, "pitch": 0.0},
  "settle": 20,
  "blocks": [
