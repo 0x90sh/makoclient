@@ -107,6 +107,11 @@ final class BlockPlaceProbe {
 			states.add(text(state));
 		}
 		out.put("states", states);
+		List<Integer> defaultIds = new ArrayList<>();
+		for (BlockState state : defaults) {
+			defaultIds.add(Block.getId(state));
+		}
+		out.put("defaults", defaultIds);
 
 		Map<String, List<Item>> groups = new LinkedHashMap<>();
 		Map<String, List<Item>> families = new LinkedHashMap<>();
@@ -141,7 +146,9 @@ final class BlockPlaceProbe {
 		out.put("all_states", full);
 		log("all states", full.size());
 
-		out.put("own", own(items));
+		out.put("own", own(items, "d", "stone"));
+		out.put("own_on_grass", own(items, "d", "grass_block"));
+		out.put("own_in_stone", own(items, "d", "stone", "u", "stone", "n", "stone", "s", "stone", "w", "stone", "e", "stone"));
 		log("own", items.size());
 		out.put("looks", looks(items));
 		log("done", codes.size());
@@ -204,11 +211,11 @@ final class BlockPlaceProbe {
 	}
 
 	/** Each item on every state of its own block, on every face, standing and sneaking. */
-	private Map<String, Object> own(List<Item> items) {
+	private Map<String, Object> own(List<Item> items, String... around) {
 		Map<String, List<Item>> groups = new LinkedHashMap<>();
 		for (Item item : items) {
 			Block own = Block.byItem(item);
-			surroundings("d", "stone");
+			surroundings(around);
 			look(30.0F, 20.0F);
 			ItemStack stack = new ItemStack(item);
 			StringBuilder lines = new StringBuilder();
