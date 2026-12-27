@@ -4200,7 +4200,7 @@ impl Game {
                     ("translate".into(), Nbt::String("record.nowPlaying".into())),
                     ("with".into(), Nbt::List(vec![song.description.clone()])),
                 ]);
-                self.chat.set_action_bar(&text, Instant::now());
+                self.chat.set_now_playing(&text, Instant::now());
             }
             LEVEL_EVENT_RECORD_STOP if !packet.global => self.sounds.stop_record(at),
             _ => {

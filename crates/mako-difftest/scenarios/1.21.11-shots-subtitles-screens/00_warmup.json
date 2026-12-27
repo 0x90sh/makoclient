@@ -1,0 +1,1 @@
+{"name":"00_warmup","start":{"x":0.5,"y":4.0,"z":0.5,"yaw":0.0,"pitch":0.0},"blocks":[{"from":[-8,3,-8],"to":[8,3,8],"state":"minecraft:stone"}],"events":[],"steps":[{"ticks":60,"keys":""}],"options":{"showSubtitles":1.0},"master_volume":1.0,"cleanup":["kill @e[type=!player]","stopsound @a"]}

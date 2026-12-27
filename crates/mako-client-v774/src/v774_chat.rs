@@ -742,6 +742,29 @@ struct ActionBar {
     /// The same line as the Action bar mod's widget draws it.
     widget: Vec<Span>,
     at: Instant,
+    /// The now-playing line of a jukebox runs through the colours.
+    colourful: bool,
+}
+
+/// The colour of the now-playing line with `left` ticks to go, from twelve frames five ticks apart
+/// (`1.21.11-shots-subtitles-screens/10_jukebox`, run 52135612182): saturation 0.7, value 0.6 and a
+/// hue of a fiftieth per tick. In its first ten ticks, before the hue comes down to a full
+/// turn, the real client shows one bright green, as if green ran over there.
+fn now_playing_color(left: f32) -> u32 {
+    const HIGH: f32 = 0.6;
+    const LOW: f32 = HIGH * (1.0 - 0.7);
+    let hue = left / 50.0;
+    let level = |v: f32| (v * 255.0) as u32;
+    if hue >= 1.0 {
+        return (level(HIGH) << 16) | (0xff << 8) | level(LOW);
+    }
+    let sixth = hue.max(0.0) * 6.0;
+    let channel = |shift: f32| {
+        let place = (sixth + shift) % 6.0;
+        let ramp = (2.0 - (place - 3.0).abs()).clamp(0.0, 1.0);
+        level(HIGH - (HIGH - LOW) * ramp)
+    };
+    (channel(0.0) << 16) | (channel(4.0) << 8) | channel(2.0)
 }
 
 impl ActionBar {
@@ -757,7 +780,12 @@ impl ActionBar {
                 },
             })
             .collect();
-        Self { spans, widget, at }
+        Self {
+            spans,
+            widget,
+            at,
+            colourful: false,
+        }
     }
 
     fn alpha(&self, now: Instant) -> Option<f32> {
@@ -1417,6 +1445,14 @@ impl ChatOverlay {
         self.suggestions.clear();
     }
 
+    /// The line of a record that starts to play.
+    pub fn set_now_playing(&mut self, text: &Nbt, now: Instant) {
+        self.set_action_bar(text, now);
+        if let Some(bar) = &mut self.action_bar {
+            bar.colourful = true;
+        }
+    }
+
     pub fn chat_suggestions(&mut self, packet: &ChatSuggestions) {
         match packet.action {
             CHAT_SUGGESTION_SET => {
@@ -2056,8 +2092,18 @@ impl ChatOverlay {
             let y = height - ACTION_BAR_BOTTOM;
             let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
             crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
+            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
+            let colour = now_playing_color(left.as_secs_f32() * 20.0);
             for piece in &bar.spans {
-                pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
+                pen += if bar.colourful && piece.color == WHITE {
+                    let piece = FlatSpan {
+                        color: colour,
+                        ..piece.clone()
+                    };
+                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
+                } else {
+                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
+                };
             }
         }
         let Some(input) = &mut self.input else {
@@ -3088,6 +3134,27 @@ mod tests {
         let line = overlay.action_line(now).unwrap();
         assert_eq!((line.spans[0].text.as_str(), line.alpha), ("hi", 1.0));
         assert!(overlay.action_line(now + ACTION_BAR_SHOW).is_none());
+    }
+
+    /// The recorded frames show 0.988 of these colours.
+    #[test]
+    fn the_now_playing_line_has_the_recorded_colours() {
+        for (left, real) in [
+            (55.0, [151, 252, 44]),
+            (50.0, [151, 252, 44]),
+            (45.0, [151, 44, 108]),
+            (40.0, [130, 44, 151]),
+            (35.0, [66, 44, 151]),
+            (30.0, [44, 86, 151]),
+            (25.0, [44, 149, 151]),
+            (20.0, [44, 151, 87]),
+        ] {
+            let ours = now_playing_color(left);
+            for (shift, real) in [16, 8, 0].into_iter().zip(real) {
+                let channel = (ours >> shift & 0xff) as i32;
+                assert!((channel - real).abs() <= 4, "{left}: {ours:06x} {real}");
+            }
+        }
     }
 
     #[test]
