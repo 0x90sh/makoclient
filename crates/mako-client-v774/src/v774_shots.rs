@@ -5074,6 +5074,9 @@ impl Shots {
                     if line.contains("NoBasePlate:1b") {
                         flags |= 0x08;
                     }
+                    if line.contains("Marker:1b") {
+                        flags |= 0x10;
+                    }
                     if flags != 0 {
                         meta.push(EntityDataEntry {
                             index: 15,

@@ -97,13 +97,20 @@ impl EntityMeshV774 {
         self.mark_outline();
     }
 
-    /// A body that is not drawn but still has its outline: an invisible entity's.
-    pub fn push_outline_only(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
+    /// A body that is not drawn but still has its outline: an invisible entity's. `overlay`: the
+    /// faces of the model's outer layer, else those of the body.
+    pub fn push_outline_only(
+        &mut self,
+        quads: &[MobQuad],
+        overlay: bool,
+        slot: u16,
+        tex_size: [u32; 2],
+    ) {
         let Some(color) = self.glow.color else {
             return;
         };
         for quad in quads {
-            if quad.overlay || quad.translucent || !quad.corners.iter().all(|c| c.is_finite()) {
+            if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
             let base = self.glow.vertices.len() as u32;
@@ -370,7 +377,8 @@ mod tests {
         push(&mut mesh, 3.0, false);
         mesh.toggle_worn();
         mesh.without_outline(|mesh| push(mesh, 4.0, false));
-        mesh.push_outline_only(&[quad(5.0, false)], 0, [64, 64]);
+        mesh.push_outline_only(&[quad(5.0, true)], false, 0, [64, 64]);
+        mesh.push_outline_only(&[quad(5.5, false)], true, 0, [64, 64]);
         mesh.set_outline(Some(0x0000ff));
         push(&mut mesh, 6.0, false);
         mesh.set_outline(None);

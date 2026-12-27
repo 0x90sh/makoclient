@@ -921,7 +921,7 @@ impl EntitiesV774Client {
                 mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
             }
             if see_through || bare {
-                mesh.push_outline_only(&self.passive.quads, placement.slot, placement.size);
+                mesh.push_outline_only(&self.passive.quads, false, placement.slot, placement.size);
             } else if layer.emissive {
                 if is_dragon(model) {
                     keep_dragon_eyes(&mut self.passive.quads);
