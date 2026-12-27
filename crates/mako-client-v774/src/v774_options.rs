@@ -1903,7 +1903,7 @@ impl OptionsScreen {
             self.languages = self
                 .every_language
                 .iter()
-                .filter(|(_, name)| name.to_lowercase().contains(&wanted))
+                .filter(|(_, name)| language_matches(name, &wanted))
                 .cloned()
                 .collect();
             self.scroll = 0.0;
@@ -2607,6 +2607,16 @@ fn available_languages() -> Vec<(String, String)> {
     list
 }
 
+/// Whether the name or the region of "Português (Brasil)" has the lower case text. The real client
+/// finds nothing by the code, the English name or "(brasil" (`1.21.11-screens-language`).
+fn language_matches(shown: &str, wanted: &str) -> bool {
+    let (name, region) = shown.split_once(" (").unwrap_or((shown, ""));
+    let region = region.strip_suffix(')').unwrap_or(region);
+    [name, region]
+        .iter()
+        .any(|part| part.to_lowercase().contains(wanted))
+}
+
 /// The 1.21.11 translations for a locale: English with the locale on top.
 pub fn load_translations(code: &str) -> Lang {
     let code = code.to_ascii_lowercase();
@@ -2949,6 +2959,21 @@ mod tests {
             screen.press(MouseButton::Left, at, SIZE, &mut options);
             screen.release();
             assert_eq!(options.modern.int(Setting::BiomeBlend), value as i32, "{x}");
+        }
+    }
+
+    #[test]
+    fn languages_are_found_by_name_and_region() {
+        let shown = "Portugu\u{ea}s (Brasil)";
+        for (wanted, found) in [
+            ("", true),
+            ("brasil", true),
+            ("portugu\u{ea}", true),
+            ("(brasil", false),
+            ("pt_br", false),
+            ("_br", false),
+        ] {
+            assert_eq!(language_matches(shown, wanted), found, "{wanted}");
         }
     }
 
