@@ -133,7 +133,9 @@ pub(crate) fn build(
     if sequence.len() < 2 {
         return None;
     }
-    *left = left.checked_sub(bytes)?;
+    // The smaller copies take up to a third more.
+    let copies = if atlas.mips.is_some() { bytes / 3 } else { 0 };
+    *left = left.checked_sub(bytes + copies)?;
     let mut frames: Vec<Vec<u8>> = (0..count).map(|i| scaled_frame(strip, i, size)).collect();
     let mips = if atlas.mips.is_some() {
         let rule = MipRule::from_mcmeta(mcmeta);
@@ -317,6 +319,13 @@ mod tests {
         assert!(super::build(&atlas(), "t", &strip(3), json, &mut left).is_some());
         assert_eq!(left, 2 * 16);
         assert!(super::build(&atlas(), "t", &strip(3), json, &mut left).is_none());
+        let with_copies = BlockAtlas {
+            mips: Some(Vec::new()),
+            ..atlas()
+        };
+        let mut left = 4 * 16;
+        assert!(super::build(&with_copies, "t", &strip(3), json, &mut left).is_some());
+        assert_eq!(left, 0);
     }
 
     fn strip(frames: u32) -> Image {
