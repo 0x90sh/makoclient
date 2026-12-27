@@ -711,6 +711,27 @@ fn replacing_through_a_link_updates_the_real_file_and_keeps_the_link() {
 }
 
 #[test]
+fn a_waiting_download_is_read_back_and_verified_again() {
+    let dir = tempfile::tempdir().expect("dir");
+    let waiting = Waiting::new(Some(dir.path().to_path_buf()), INSTALLER.to_vec());
+    assert!(matches!(waiting, Waiting::File(_)));
+    assert_eq!(waiting.read().expect("read"), INSTALLER);
+    let missing = Waiting::new(Some(dir.path().join("gone")), INSTALLER.to_vec());
+    assert!(matches!(missing, Waiting::Memory(_)));
+    assert_eq!(missing.read().expect("read"), INSTALLER);
+
+    let keys = Keys::new();
+    let changed = FullUpdate {
+        kind: InstallKind::Nsis,
+        version: "0.2.0".into(),
+        signature: keys.sign(INSTALLER, "0.2.0"),
+        pubkey: keys.pubkey(),
+        download: Waiting::new(Some(dir.path().to_path_buf()), b"MZ other".to_vec()),
+    };
+    assert!(matches!(changed.run(), Err(FeedError::Signature)));
+}
+
+#[test]
 fn a_missing_feed_means_no_update_on_macos_and_a_failure_elsewhere() {
     let keys = Keys::new();
     let server = Server::start();

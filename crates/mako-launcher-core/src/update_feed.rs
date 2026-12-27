@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
-use std::path::Path;
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -664,15 +664,69 @@ fn install_app(_version: &str, _bytes: &[u8]) -> Result<(), FeedError> {
     Err(FeedError::Unsupported)
 }
 
+/// A download that waits for the game to close. It waits in a file without a name, not in memory; the system
+/// removes that file with the process.
+enum Waiting {
+    File(fs::File),
+    Memory(Vec<u8>),
+}
+
+impl Waiting {
+    fn new(dir: Option<PathBuf>, bytes: Vec<u8>) -> Self {
+        let file = dir.and_then(|dir| {
+            let mut file = tempfile::tempfile_in(dir).ok()?;
+            file.write_all(&bytes).ok()?;
+            Some(file)
+        });
+        match file {
+            Some(file) => Self::File(file),
+            None => Self::Memory(bytes),
+        }
+    }
+
+    /// `/tmp` is memory on many Linux systems, so an AppImage waits in its own folder.
+    fn dir(kind: InstallKind) -> Option<PathBuf> {
+        if kind == InstallKind::AppImage {
+            let image = std::env::var_os("APPIMAGE")?;
+            Path::new(&image).parent().map(Path::to_path_buf)
+        } else {
+            Some(std::env::temp_dir())
+        }
+    }
+
+    fn read(self) -> io::Result<Vec<u8>> {
+        match self {
+            Self::File(mut file) => {
+                let mut bytes = Vec::new();
+                file.rewind()?;
+                file.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            }
+            Self::Memory(bytes) => Ok(bytes),
+        }
+    }
+}
+
 struct FullUpdate {
     kind: InstallKind,
     version: String,
-    bytes: Vec<u8>,
+    signature: String,
+    pubkey: String,
+    download: Waiting,
+}
+
+impl FullUpdate {
+    /// The bytes were verified once already, but they have been on disk since.
+    fn run(self) -> Result<(), FeedError> {
+        let bytes = self.download.read()?;
+        verify(&bytes, &self.signature, &self.pubkey, &self.version)?;
+        install(self.kind, &self.version, &bytes)
+    }
 }
 
 impl FullInstall for FullUpdate {
     fn install(self: Box<Self>) -> Result<(), String> {
-        install(self.kind, &self.version, &self.bytes).map_err(|error| {
+        self.run().map_err(|error| {
             eprintln!("Update install failed: {error}");
             error.friendly()
         })
@@ -765,7 +819,9 @@ fn check_and_download(
         Box::new(FullUpdate {
             kind,
             version,
-            bytes,
+            signature: release.signature,
+            pubkey: settings.pubkey.clone(),
+            download: Waiting::new(Waiting::dir(kind), bytes),
         }),
     ));
     Ok(())
