@@ -13,7 +13,7 @@ First filled in on 2026-12-10 from main at #229.
 | Area | 1.8.9 | 1.21.11 |
 | --- | --- | --- |
 | 1. Movement and physics | 96 % | 97 % |
-| 2. Combat | 86 % | 91 % |
+| 2. Combat | 86 % | 88 % |
 | 3. World and blocks | 73 % | 64 % |
 | 4. Entities | 97 % | 67 % |
 | 5. Inventory and items | 82 % | 68 % |
@@ -22,7 +22,7 @@ First filled in on 2026-12-10 from main at #229.
 | 8. Sound | 93 % | 100 % |
 | 9. Network and protocol | 88 % | 77 % |
 | 10. Client basics | 86 % | 69 % |
-| **All** | **83 %** | **78 %** |
+| **All** | **83 %** | **77 %** |
 
 Update the score when a row changes.
 
