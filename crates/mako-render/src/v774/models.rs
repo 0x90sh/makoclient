@@ -223,7 +223,24 @@ impl ModelSetV774 {
             } else if let Some(shape) =
                 block_entities::shape_of(&entry.short_name, &info.properties)
             {
-                builder.entity_model(&mut set, &entry.short_name, &info.properties, shape)
+                let drawn =
+                    builder.entity_model(&mut set, &entry.short_name, &info.properties, shape);
+                // Its block model has no faces but names what the block breaks into: planks for a
+                // chest.
+                let named = builder.block_model(
+                    &mut set,
+                    read,
+                    &entry.short_name,
+                    entry.render_class,
+                    &info.properties,
+                );
+                if let (Some(drawn), Some(named)) = (drawn, named) {
+                    let particle = set.models[named as usize].particle;
+                    if particle != 0 {
+                        set.models[drawn as usize].particle = particle;
+                    }
+                }
+                drawn
             } else {
                 builder.block_model(
                     &mut set,
