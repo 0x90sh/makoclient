@@ -49,6 +49,7 @@ const DANGER: u32 = 0xe5484d;
 const MAX_SEARCH_CHARS: usize = 32;
 const CARD_H: f32 = 98.0;
 const CARD_MIN_W: f32 = 110.0;
+const CARD_SLIM_W: f32 = 92.0;
 const RAIL_W: f32 = 36.0;
 const DRAWER_W: f32 = 122.0;
 const DRAWER_SECONDS: f32 = 0.16;
@@ -1175,6 +1176,7 @@ pub struct ModMenu {
     wheel_rest: f32,
     anim_tick: Option<Instant>,
     drawer: f32,
+    drawer_held: Option<f32>,
     tab_anim: f32,
     locker_anim: f32,
     peakstone_anim: f32,
@@ -1298,28 +1300,32 @@ fn matches(info: &ModInfo, filter: Filter, query: &str, mods: &Mods) -> bool {
             || contains_query(info.category.name(), query))
 }
 
+/// `text`, or its start with "..." when it is wider than `max`. Advances add up, so one pass finds the cut.
 fn fit(ui: &mut Ui, text: &str, size: f32, weight: Weight, max: f32) -> String {
     if ui.text_width(text, size, weight) <= max {
         return text.to_string();
     }
-    // A longer prefix is never narrower, so the longest one that fits is searched for, not walked to.
-    let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
-    let mut best = String::new();
-    let mut candidate = String::with_capacity(text.len() + 3);
-    let (mut low, mut high) = (0, ends.len());
-    while low < high {
-        let middle = low + (high - low) / 2;
-        candidate.clear();
-        candidate.push_str(text[..ends[middle]].trim_end());
-        candidate.push_str("...");
-        if ui.text_width(&candidate, size, weight) <= max {
-            std::mem::swap(&mut best, &mut candidate);
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
+    let mut used = ui.text_width("...", size, weight);
+    if used > max {
+        return String::new();
     }
-    best
+    let mut end = 0;
+    let mut buffer = [0; 4];
+    for (at, c) in text.char_indices() {
+        used += ui.text_width(c.encode_utf8(&mut buffer), size, weight);
+        if used > max {
+            break;
+        }
+        end = at + c.len_utf8();
+    }
+    format!("{}...", text[..end].trim_end())
+}
+
+/// The same number of card columns with the sidebar closed and open, so cards only change width while it
+/// slides and none has to move to another row.
+fn card_columns(closed: f32, opened: f32) -> usize {
+    let fit = |width: f32, card: f32| (((width + GAP) / (card + GAP)).floor() as usize).max(1);
+    fit(closed, CARD_MIN_W).min(fit(opened, CARD_SLIM_W))
 }
 
 fn wrap(ui: &mut Ui, text: &str, size: f32, max: f32) -> Vec<String> {
@@ -1999,6 +2005,7 @@ impl ModMenu {
             wheel_rest: 0.0,
             anim_tick: None,
             drawer: 0.0,
+            drawer_held: None,
             tab_anim: 0.0,
             locker_anim: 0.0,
             peakstone_anim: 0.0,
@@ -2702,7 +2709,12 @@ impl ModMenu {
     }
 
     fn drawer_amount(&self) -> f32 {
-        smoothstep(self.drawer)
+        smoothstep(self.drawer_held.unwrap_or(self.drawer))
+    }
+
+    /// Stops the sidebar part way through its slide, for pictures of it.
+    pub fn hold_sidebar(&mut self, at: f32) {
+        self.drawer_held = Some(at.clamp(0.0, 1.0));
     }
 
     fn hub_fade(&mut self) -> f32 {
@@ -4793,13 +4805,19 @@ impl ModMenu {
         }
         self.visible
             .sort_by_key(|&i| !mods.config.favorite(BUILTIN[i].id));
-        self.columns = (((grid.w + GAP) / (CARD_MIN_W + GAP)).floor() as usize).max(1);
+        let open = self.drawer_amount();
+        let shift = DRAWER_W - RAIL_W;
+        let closed_w = grid.w + shift * open;
+        self.columns = card_columns(closed_w, closed_w - shift);
         let total_rows = self.visible.len().div_ceil(self.columns);
         let step = CARD_H + GAP;
         let content = (total_rows as f32 * step - GAP).max(0.0);
         self.grid_view = grid.h;
         self.grid_scroll.set_max(content - grid.h);
-        let card_w = ((grid.w - GAP * (self.columns as f32 - 1.0)) / self.columns as f32).floor();
+        let gaps = GAP * (self.columns as f32 - 1.0);
+        let width_at = |width: f32| ((width - gaps) / self.columns as f32).floor();
+        let (wide, slim) = (width_at(closed_w), width_at(closed_w - shift));
+        let card_w = wide + (slim - wide) * open;
         if self.visible.is_empty() {
             let text = match filter {
                 Filter::Server => "No mod is limited by this server.",
@@ -8580,6 +8598,54 @@ mod tests {
         assert!(menu.hits.iter().all(|&(_, hit)| hit != filter));
         click(&mut menu, &mut mods, &fixture, Hit::TabMods);
         assert!(menu.hits.iter().any(|&(_, hit)| hit == filter));
+    }
+
+    #[test]
+    fn cards_keep_their_rows_and_glide_while_the_sidebar_slides() {
+        let fixture = Fixture::new();
+        let mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        let mut cards = |open: f32| {
+            menu.hold_sidebar(open);
+            draw(&mut menu, &mods, &fixture);
+            menu.hits
+                .iter()
+                .filter_map(|&(rect, hit)| match hit {
+                    Hit::Card(at) if at != usize::MAX => Some((at, rect)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut last = cards(0.0);
+        for step in 1..=50 {
+            let next = cards(step as f32 / 50.0);
+            assert_eq!(next.len(), last.len());
+            for (was, now) in last.iter().zip(&next) {
+                assert_eq!((now.0, now.1.y), (was.0, was.1.y));
+                assert!((now.1.x - was.1.x).abs() < 6.0);
+                assert!((now.1.w - was.1.w).abs() < 2.0);
+            }
+            last = next;
+        }
+    }
+
+    #[test]
+    fn card_columns_fit_both_ends_at_every_window_width() {
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        let room = CARD_SLIM_W - 14.0;
+        for info in BUILTIN {
+            let width = ui.text_width(info.name, 6.6, Weight::SemiBold);
+            assert!(width <= room, "{} is cut on a narrow card", info.name);
+        }
+        for panel in 300..=600 {
+            let closed = panel as f32 - RAIL_W - 2.0 * PAD - 8.0;
+            let opened = closed - (DRAWER_W - RAIL_W);
+            let columns = card_columns(closed, opened) as f32;
+            let narrowest = (opened - GAP * (columns - 1.0)) / columns;
+            assert!(narrowest >= CARD_SLIM_W, "panel {panel}: {narrowest}");
+        }
     }
 
     #[test]
