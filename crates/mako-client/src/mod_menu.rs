@@ -49,6 +49,7 @@ const DANGER: u32 = 0xe5484d;
 const MAX_SEARCH_CHARS: usize = 32;
 const CARD_H: f32 = 98.0;
 const CARD_MIN_W: f32 = 110.0;
+const CARD_SLIM_W: f32 = 92.0;
 const RAIL_W: f32 = 36.0;
 const DRAWER_W: f32 = 122.0;
 const DRAWER_SECONDS: f32 = 0.16;
@@ -1320,57 +1321,11 @@ fn fit(ui: &mut Ui, text: &str, size: f32, weight: Weight, max: f32) -> String {
     format!("{}...", text[..end].trim_end())
 }
 
-/// Where the card grid puts its cards at one width of the sidebar.
-#[derive(Clone, Copy)]
-struct CardGrid {
-    x: f32,
-    columns: usize,
-    card_w: f32,
-}
-
-impl CardGrid {
-    fn new(x: f32, width: f32) -> Self {
-        let columns = (((width + GAP) / (CARD_MIN_W + GAP)).floor() as usize).max(1);
-        let card_w = ((width - GAP * (columns as f32 - 1.0)) / columns as f32).floor();
-        Self { x, columns, card_w }
-    }
-
-    fn slot(self, at: usize) -> (usize, usize) {
-        (at / self.columns, at % self.columns)
-    }
-
-    fn card(self, at: usize, top: f32) -> Rect {
-        let (row, column) = self.slot(at);
-        Rect::new(
-            self.x + column as f32 * (self.card_w + GAP),
-            top + row as f32 * (CARD_H + GAP),
-            self.card_w,
-            CARD_H,
-        )
-    }
-
-    fn height(self, cards: usize) -> f32 {
-        (cards.div_ceil(self.columns) as f32 * (CARD_H + GAP) - GAP).max(0.0)
-    }
-}
-
-/// A card's place while the sidebar is `open` of the way out, and how solid it is. A card that keeps its row and
-/// column glides. One that moves to another fades out on the way and comes back in its new place, so the change
-/// of columns never jumps and two cards never cross.
-fn sliding_card(closed: CardGrid, opened: CardGrid, at: usize, top: f32, open: f32) -> (Rect, f32) {
-    let (from, to) = (closed.card(at, top), opened.card(at, top));
-    let shift = DRAWER_W - RAIL_W;
-    if closed.slot(at) == opened.slot(at) {
-        let between = |a: f32, b: f32| a + (b - a) * open;
-        let rect = Rect::new(between(from.x, to.x), from.y, between(from.w, to.w), from.h);
-        (rect, 1.0)
-    } else if open < 0.5 {
-        let rect = Rect::new(from.x + shift * open, from.y, from.w, from.h);
-        (rect, 1.0 - 2.0 * open)
-    } else {
-        let rect = Rect::new(to.x - shift * (1.0 - open), to.y, to.w, to.h);
-        (rect, 2.0 * open - 1.0)
-    }
+/// The same number of card columns with the sidebar closed and open, so cards only change width while it
+/// slides and none has to move to another row.
+fn card_columns(closed: f32, opened: f32) -> usize {
+    let fit = |width: f32, card: f32| (((width + GAP) / (card + GAP)).floor() as usize).max(1);
+    fit(closed, CARD_MIN_W).min(fit(opened, CARD_SLIM_W))
 }
 
 fn wrap(ui: &mut Ui, text: &str, size: f32, max: f32) -> Vec<String> {
@@ -4850,24 +4805,19 @@ impl ModMenu {
         }
         self.visible
             .sort_by_key(|&i| !mods.config.favorite(BUILTIN[i].id));
-        // The grid as it is with the sidebar closed and open. The frames between only move between the two.
-        let open = if self.themes_only || self.shop_frame() {
-            0.0
-        } else {
-            self.drawer_amount()
-        };
+        let open = self.drawer_amount();
         let shift = DRAWER_W - RAIL_W;
-        let closed = CardGrid::new(grid.x - shift * open, grid.w + shift * open);
-        let opened = CardGrid::new(closed.x + shift, grid.w + shift * open - shift);
-        self.columns = if open < 0.5 {
-            closed.columns
-        } else {
-            opened.columns
-        };
-        let count = self.visible.len();
-        let content = closed.height(count) + (opened.height(count) - closed.height(count)) * open;
+        let closed_w = grid.w + shift * open;
+        self.columns = card_columns(closed_w, closed_w - shift);
+        let total_rows = self.visible.len().div_ceil(self.columns);
+        let step = CARD_H + GAP;
+        let content = (total_rows as f32 * step - GAP).max(0.0);
         self.grid_view = grid.h;
         self.grid_scroll.set_max(content - grid.h);
+        let gaps = GAP * (self.columns as f32 - 1.0);
+        let width_at = |width: f32| ((width - gaps) / self.columns as f32).floor();
+        let (wide, slim) = (width_at(closed_w), width_at(closed_w - shift));
+        let card_w = wide + (slim - wide) * open;
         if self.visible.is_empty() {
             let text = match filter {
                 Filter::Server => "No mod is limited by this server.",
@@ -4878,23 +4828,23 @@ impl ModMenu {
             centered_text(ui, grid, text, 6.5, Weight::Regular, self.palette.muted);
             return;
         }
-        let top = grid.y - self.grid_scroll.offset();
-        let moving = open > 0.0 && open < 1.0;
+        let offset = self.grid_scroll.offset();
+        let first_row = (offset / step).floor() as usize;
+        let last_row = (((offset + grid.h) / step).ceil() as usize).min(total_rows);
         self.set_clip(ui, Some(grid));
-        for at in 0..count {
-            let (card, solid) = sliding_card(closed, opened, at, top, open);
-            if card.y + card.h <= grid.y || card.y >= grid.y + grid.h || solid <= 0.0 {
-                continue;
+        for row in first_row..last_row {
+            for col in 0..self.columns {
+                let Some(&index) = self.visible.get(row * self.columns + col) else {
+                    break;
+                };
+                let card = Rect::new(
+                    grid.x + col as f32 * (card_w + GAP),
+                    grid.y + row as f32 * step - offset,
+                    card_w,
+                    CARD_H,
+                );
+                self.draw_card(ui, card, index, mods);
             }
-            // Text is cut for the narrower card while it moves, so the cut does not creep from frame to frame.
-            let text_w = if moving {
-                closed.card_w.min(opened.card_w)
-            } else {
-                card.w
-            };
-            let start = ui.vertex_count();
-            self.draw_card(ui, card, self.visible[at], mods, text_w);
-            ui.fade_since(start, solid);
         }
         self.set_clip(ui, None);
         self.scrollbar(
@@ -4974,7 +4924,7 @@ impl ModMenu {
         self.list_scroll.finish();
     }
 
-    fn draw_card(&mut self, ui: &mut Ui, card: Rect, index: usize, mods: &Mods, text_w: f32) {
+    fn draw_card(&mut self, ui: &mut Ui, card: Rect, index: usize, mods: &Mods) {
         let info = &BUILTIN[index];
         let locked = mods.reason(info.id);
         let hovered = self.hovered.is_some_and(|h| {
@@ -5008,7 +4958,7 @@ impl ModMenu {
             Some(reason) => (reason, rgba(DANGER, 0.85)),
             None => (info.description, alpha(self.palette.muted, 0.9)),
         };
-        let about = fit(ui, about, about_size, Weight::Regular, text_w - 2.0 * pad);
+        let about = fit(ui, about, about_size, Weight::Regular, card.w - 2.0 * pad);
         centered_text(
             ui,
             Rect::new(card.x + pad, about_y, card.w - 2.0 * pad, about_h),
@@ -5022,7 +4972,7 @@ impl ModMenu {
             info.name,
             name_size,
             Weight::SemiBold,
-            text_w - 2.0 * pad,
+            card.w - 2.0 * pad,
         );
         let name_color = if enabled { rgb(TEXT) } else { rgba(TEXT, 0.82) };
         centered_text(
@@ -8636,27 +8586,50 @@ mod tests {
     }
 
     #[test]
-    fn sliding_cards_never_jump_and_end_where_the_plain_grid_puts_them() {
-        let closed = CardGrid::new(50.0, 528.0);
-        let opened = CardGrid::new(50.0 + DRAWER_W - RAIL_W, 528.0 - DRAWER_W + RAIL_W);
-        assert_ne!(closed.columns, opened.columns);
-        for at in 0..12 {
-            assert_eq!(
-                sliding_card(closed, opened, at, 0.0, 0.0),
-                (closed.card(at, 0.0), 1.0)
-            );
-            let (end, solid) = sliding_card(closed, opened, at, 0.0, 1.0);
-            let plain = opened.card(at, 0.0);
-            assert!((end.x - plain.x).abs() < 0.01 && (end.w - plain.w).abs() < 0.01);
-            assert_eq!((end.y, solid), (plain.y, 1.0));
-            let mut last = sliding_card(closed, opened, at, 0.0, 0.0);
-            for step in 1..=200 {
-                let next = sliding_card(closed, opened, at, 0.0, step as f32 / 200.0);
-                let moved = (next.0.x - last.0.x).abs() + (next.0.y - last.0.y).abs();
-                let seen = next.1.min(last.1) > 0.02;
-                assert!(!seen || moved < 2.0, "card {at} jumps at step {step}");
-                last = next;
+    fn cards_keep_their_rows_and_glide_while_the_sidebar_slides() {
+        let fixture = Fixture::new();
+        let mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        let mut cards = |open: f32| {
+            menu.hold_sidebar(open);
+            draw(&mut menu, &mods, &fixture);
+            menu.hits
+                .iter()
+                .filter_map(|&(rect, hit)| match hit {
+                    Hit::Card(at) if at != usize::MAX => Some((at, rect)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut last = cards(0.0);
+        for step in 1..=50 {
+            let next = cards(step as f32 / 50.0);
+            assert_eq!(next.len(), last.len());
+            for (was, now) in last.iter().zip(&next) {
+                assert_eq!((now.0, now.1.y), (was.0, was.1.y));
+                assert!((now.1.x - was.1.x).abs() < 6.0);
+                assert!((now.1.w - was.1.w).abs() < 2.0);
             }
+            last = next;
+        }
+    }
+
+    #[test]
+    fn card_columns_fit_both_ends_at_every_window_width() {
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        let room = CARD_SLIM_W - 14.0;
+        for info in BUILTIN {
+            let width = ui.text_width(info.name, 6.6, Weight::SemiBold);
+            assert!(width <= room, "{} is cut on a narrow card", info.name);
+        }
+        for panel in 300..=600 {
+            let closed = panel as f32 - RAIL_W - 2.0 * PAD - 8.0;
+            let opened = closed - (DRAWER_W - RAIL_W);
+            let columns = card_columns(closed, opened) as f32;
+            let narrowest = (opened - GAP * (columns - 1.0)) / columns;
+            assert!(narrowest >= CARD_SLIM_W, "panel {panel}: {narrowest}");
         }
     }
 
