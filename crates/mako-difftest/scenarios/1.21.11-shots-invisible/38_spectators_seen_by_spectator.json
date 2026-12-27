@@ -1,0 +1,160 @@
+{
+ "name": "38_spectators_seen_by_spectator",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -14,
+    13,
+    -8
+   ],
+   "to": [
+    14,
+    13,
+    13
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "gamemode spectator Ann",
+    "gamemode spectator Bob",
+    "effect clear Eve"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "gamemode spectator @p"
+   ]
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Ann",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Bob",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 5,
+   "server_fake_player": {
+    "name": "Cid",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 6,
+   "server_fake_player": {
+    "name": "Dee",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 7,
+   "server_fake_player": {
+    "name": "Eve",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Ann -2.5 4 5 200 0",
+    "effect give Ann minecraft:invisibility infinite 0 true",
+    "item replace entity Ann armor.head with minecraft:iron_helmet",
+    "item replace entity Ann armor.chest with minecraft:iron_chestplate",
+    "item replace entity Ann armor.legs with minecraft:iron_leggings",
+    "item replace entity Ann armor.feet with minecraft:iron_boots",
+    "item replace entity Ann weapon.mainhand with minecraft:iron_sword",
+    "item replace entity Ann weapon.offhand with minecraft:shield",
+    "tp Bob -1.0 4 5 200 0",
+    "effect give Bob minecraft:invisibility infinite 0 true",
+    "tp Cid 0.5 4 5 200 0",
+    "effect give Cid minecraft:invisibility infinite 0 true",
+    "item replace entity Cid armor.chest with minecraft:elytra",
+    "item replace entity Cid weapon.mainhand with minecraft:bow",
+    "tp Dee 2.0 4 5 200 0",
+    "effect give Dee minecraft:invisibility infinite 0 true",
+    "item replace entity Dee armor.head with minecraft:skeleton_skull",
+    "tp Eve 3.5 4 5 200 0",
+    "effect give Eve minecraft:invisibility infinite 0 true",
+    "item replace entity Eve armor.head with minecraft:iron_helmet",
+    "item replace entity Eve armor.chest with minecraft:iron_chestplate"
+   ]
+  },
+  {
+   "tick": 62,
+   "server_fake_player": {
+    "all": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "s"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "fill -14 4 -8 14 6 13 minecraft:air",
+  "gamemode survival @p"
+ ]
+}
