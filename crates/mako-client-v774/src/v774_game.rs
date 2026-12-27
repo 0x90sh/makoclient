@@ -2609,6 +2609,7 @@ impl Game {
                 surface,
                 (size.width, size.height),
                 self.options.vsync,
+                self.options.low_latency,
                 refresh_millihertz(window),
             )) {
                 Ok(gpu) => {

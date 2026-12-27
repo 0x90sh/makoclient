@@ -425,11 +425,12 @@ fn run_client() -> Result<()> {
     };
 
     startup::mark("arguments read");
+    let mut app = App::new(options);
+    startup::mark("app created");
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     startup::mark("event loop created");
-    let mut app = App::new(options);
-    startup::mark("app created");
+    app.open_graphics_early();
     event_loop.run_app(&mut app)?;
     app.finish()
 }

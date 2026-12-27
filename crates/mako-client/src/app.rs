@@ -23,6 +23,7 @@ use mako_protocol::codec::Position;
 use mako_protocol::play::{
     ClientPacket, clientbound::ResourcePackSend, serverbound::ResourcePackResult,
 };
+use mako_render::block_models::Baking;
 use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
 use mako_render::mob_model::{holds_items, wears_head_items};
@@ -497,7 +498,11 @@ pub struct App {
     peakstone: crate::peakstone_mods::PeakstoneMods,
     peakstone_job: Option<std::sync::mpsc::Receiver<crate::peakstone_mods::Done>>,
     held_codes: Vec<i32>,
-    assets: Option<std::thread::JoinHandle<LoadedAssets>>,
+    assets: Receiver<LoadedAssets>,
+    /// The HD capes, decoded after the assets.
+    hd_capes: Option<Receiver<crate::cosmetics::DecodedHd>>,
+    /// The tile tables were made before the block models were baked.
+    block_models_pending: bool,
     early_gpu: Option<EarlyGpu>,
 }
 
@@ -826,6 +831,7 @@ struct ClientAssets {
 }
 
 impl ClientAssets {
+    /// The block models are not among these: only a world needs them, so they are baked after.
     fn load(packs: Vec<ResourcePack>, checker: bool, code: &str) -> mako_assets::Result<Self> {
         let mut jar = version(packs.clone())?;
         let unicode = crate::unicode_font::UnicodeFont::open(packs.clone());
@@ -833,7 +839,6 @@ impl ClientAssets {
         let (decoded_blocks, atlas, colormaps) = if checker {
             (None, checker_atlas(), None)
         } else {
-            mako_render::block_models::install_from_jar(&mut jar);
             let colormaps = match jar.biome_colormaps() {
                 Ok((grass, foliage)) => {
                     mako_render::biome_colors::install_from_images(&grass, &foliage);
@@ -846,7 +851,6 @@ impl ClientAssets {
                     None
                 }
             };
-            crate::startup::mark("assets: block models read");
             let decoded = jar.decode_block_textures()?;
             let atlas = jar.block_atlas_from(&decoded)?;
             (Some(decoded), atlas, colormaps)
@@ -1479,7 +1483,6 @@ struct LoadedAssets {
     local_packs: Vec<ResourcePack>,
     assets: mako_assets::Result<ClientAssets>,
     fallback: Option<BlockAtlas>,
-    hd_capes: crate::cosmetics::DecodedHd,
 }
 
 fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets {
@@ -1497,13 +1500,19 @@ fn load_game_assets(names: &[String], checker: bool, code: &str) -> LoadedAssets
         ClientAssets::load(Vec::new(), checker, code)
     });
     let fallback = assets.is_err().then(|| load_atlas(checker));
-    let hd_capes = crate::cosmetics::decode_hd();
-    crate::startup::mark("assets: capes decoded");
     LoadedAssets {
         local_packs,
         assets,
         fallback,
-        hd_capes,
+    }
+}
+
+fn bake_block_models(baking: Option<Baking>, packs: Vec<ResourcePack>) {
+    if let Some(baking) = baking {
+        match version(packs) {
+            Ok(mut jar) => baking.bake(&mut jar),
+            Err(error) => log::warn!("cannot read the block models: {error}"),
+        }
     }
 }
 
@@ -1553,17 +1562,28 @@ impl App {
         mako_render::request_gpu_timing(
             frame_stats.is_some() || game_options.perf_record || perf_env,
         );
-        let early_gpu = options.backends.first().copied().and_then(EarlyGpu::start);
         crate::model_cosmetics::set_hats_replace_helmets(game_options.hat_replaces_helmet);
-        let assets = {
+        let (assets, hd_capes) = {
             let names = game_options.resource_packs.clone();
             let code = game_options.lang.clone();
             let checker = options.checker;
-            std::thread::Builder::new()
+            let baking = (!checker).then(Baking::take).flatten();
+            let (assets_done, assets) = channel();
+            let (capes_done, hd_capes) = channel();
+            let spawned = std::thread::Builder::new()
                 .name("mako-assets".into())
-                .spawn(move || load_game_assets(&names, checker, &code))
-                .map_err(|error| log::warn!("cannot load the assets in the background: {error}"))
-                .ok()
+                .spawn(move || {
+                    let loaded = load_game_assets(&names, checker, &code);
+                    let packs = loaded.local_packs.clone();
+                    let _ = assets_done.send(loaded);
+                    // The title screen does without these.
+                    bake_block_models(baking, packs);
+                    let _ = capes_done.send(crate::cosmetics::decode_hd());
+                });
+            if let Err(error) = spawned {
+                log::warn!("cannot load the assets in the background: {error}");
+            }
+            (assets, Some(hd_capes))
         };
         let mut camera = Camera::new(
             Vec3::new(-6.0, 66.0, 8.0),
@@ -1808,8 +1828,16 @@ impl App {
             peakstone_job: None,
             held_codes: Vec::new(),
             assets,
-            early_gpu,
+            hd_capes,
+            block_models_pending: false,
+            early_gpu: None,
         }
+    }
+
+    /// Call this once the event loop is there: creating it sets how Windows scales this process.
+    pub fn open_graphics_early(&mut self) {
+        let first = self.options.backends.first().copied();
+        self.early_gpu = first.and_then(EarlyGpu::start);
     }
 
     pub fn finish(self) -> Result<()> {
@@ -1901,6 +1929,7 @@ impl App {
                 window.clone(),
                 (size.width, size.height),
                 self.options.vsync && self.game_options.vsync,
+                self.game_options.low_latency,
                 refresh_millihertz(&window),
             ) {
                 Ok(gpu) => opened = Some(gpu),
@@ -1941,6 +1970,7 @@ impl App {
                 surface,
                 (size.width, size.height),
                 self.options.vsync && self.game_options.vsync,
+                self.game_options.low_latency,
                 refresh_millihertz(&window),
             )) {
                 Ok(gpu) => {
@@ -1974,7 +2004,6 @@ impl App {
             local_packs,
             assets,
             fallback,
-            hd_capes,
         } = self.loaded_assets();
         crate::startup::mark("client assets ready");
         crate::telemetry::reached(crate::telemetry::Phase::Assets);
@@ -1989,10 +2018,10 @@ impl App {
         };
         self.particles
             .set_tiles(mako_render::BlockTiles::new(atlas));
+        self.block_models_pending = !mako_render::block_models::ready();
         let mut renderer = Renderer::from_opened(gpu, atlas)?;
         crate::startup::mark("renderer ready");
         crate::telemetry::reached(crate::telemetry::Phase::Renderer);
-        crate::cosmetics::install_hd(&mut renderer, hd_capes);
         if self.frame_stats.is_some() {
             renderer.track_presents();
             renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
@@ -2064,15 +2093,32 @@ impl App {
         Ok(gfx)
     }
 
-    fn loaded_assets(&mut self) -> LoadedAssets {
-        match self.assets.take().map(std::thread::JoinHandle::join) {
-            Some(Ok(loaded)) => loaded,
-            Some(Err(_)) | None => load_game_assets(
-                &self.game_options.resource_packs,
-                self.options.checker,
-                &self.game_options.lang,
-            ),
+    /// Completes the tile tables with the textures only block models use. A world waits for the
+    /// models, the menus do not.
+    fn finish_block_models(&mut self) {
+        if !self.block_models_pending || !(self.in_game || mako_render::block_models::ready()) {
+            return;
         }
+        let Some(gfx) = &mut self.gfx else {
+            return;
+        };
+        mako_render::block_models::installed();
+        let world = gfx.renderer.world_mut();
+        world.refresh_tiles();
+        self.particles
+            .set_tiles(mako_render::BlockTiles::new(world.atlas()));
+        self.block_models_pending = false;
+    }
+
+    fn loaded_assets(&mut self) -> LoadedAssets {
+        self.assets.recv().unwrap_or_else(|_| {
+            let checker = self.options.checker;
+            let options = &self.game_options;
+            let loaded = load_game_assets(&options.resource_packs, checker, &options.lang);
+            let baking = (!checker).then(Baking::take).flatten();
+            bake_block_models(baking, loaded.local_packs.clone());
+            loaded
+        })
     }
 
     fn apply_assets(&mut self, mut assets: ClientAssets, renderer: &mut Renderer) {
@@ -9036,6 +9082,7 @@ impl App {
         profiling::finish_frame!();
         profiling::scope!("frame");
         let now = Instant::now();
+        self.finish_block_models();
         self.peakstone_page();
         self.map_slots.begin_frame();
         let elapsed = now.duration_since(self.last_frame).as_secs_f32();
@@ -9830,7 +9877,15 @@ impl App {
             .server_ui
             .resolve_tab_faces(|url| skins.texture(Kind::Skin, url), own_face);
         self.skins.pump(&gfx.renderer);
-        crate::cosmetics::pump_hd(&mut gfx.renderer);
+        match self.hd_capes.as_ref().map(Receiver::try_recv) {
+            Some(Ok(capes)) => {
+                crate::cosmetics::install_hd(&mut gfx.renderer, capes);
+                self.hd_capes = None;
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => self.hd_capes = None,
+            None => crate::cosmetics::pump_hd(&mut gfx.renderer),
+        }
         crate::model_cosmetics::pump(&gfx.renderer);
         self.update_skin_meshes();
         let Some(gfx) = &mut self.gfx else { return };
