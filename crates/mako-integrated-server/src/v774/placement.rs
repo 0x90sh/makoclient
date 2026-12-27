@@ -1811,6 +1811,25 @@ mod tests {
         );
     }
 
+    /// The real client's own answers for clicks at and next to half height (`ties` of the
+    /// `1.21.11-block-place-probe` record).
+    #[test]
+    fn a_side_click_at_exactly_half_height_is_the_lower_half() {
+        for (height, half) in [
+            (0.4999999999999991, "bottom"),
+            (0.5, "bottom"),
+            (0.5000000000000009, "top"),
+        ] {
+            for face in 2..=5 {
+                assert_eq!(
+                    vertical_half(face, [0.5, height, 0.5], "top", "bottom"),
+                    half,
+                    "{height}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn slab_merges_into_a_same_type_slab_in_the_target_cell() {
         let registry = registry();

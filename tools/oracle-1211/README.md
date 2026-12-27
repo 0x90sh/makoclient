@@ -170,6 +170,13 @@ recorded as `recv_*`. The event `{"tick": N, "server_swing": {"tag": "x", "hand"
 makes tagged mobs swing on the server. Scenarios: `crates/mako-difftest/scenarios/1.21.11-entity-state`
 (traces) and `1.21.11-entity-state-shots` (frames).
 
+## Block place probe
+
+`"block_place_probe": true` asks the client, after the scenario, what it predicts when each block item is
+placed next to every block, every block state and with many view angles, and writes `block-place-probe.json`
+(about 200 MB, 10 minutes). `block_place_items` limits it to some items. `tools/gen-support-table.py` turns
+the records of `1.21.11-block-place-probe` and `-dark` into the client's table and the test's record.
+
 ## Mixin interception points
 
 - `MinecraftMixin` → `net.minecraft.client.Minecraft.tick()` at HEAD and
