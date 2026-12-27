@@ -237,12 +237,15 @@ pub fn slot_icon(
 /// its glint override is on, or it is an item that always glints.
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
+    let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
     for component in &slot.added {
         match component {
             DataComponent::EnchantmentGlintOverride(on) => return *on,
             DataComponent::Enchantments(list) | DataComponent::StoredEnchantments(list) => {
                 glint = Some(glint.unwrap_or(false) || !list.is_empty());
             }
+            // Real frames `lodestones-*` of oracle run 52139258582.
+            DataComponent::LodestoneTracker(_) if compass => glint = Some(true),
             _ => {}
         }
     }
@@ -391,16 +394,20 @@ fn lodestone_slot_icon(
     if name != "minecraft:compass" {
         return None;
     }
-    let target = slot.added.iter().find_map(|c| match c {
-        DataComponent::LodestoneTracker(tracker) => tracker.target.as_ref(),
+    let tracker = slot.added.iter().find_map(|c| match c {
+        DataComponent::LodestoneTracker(tracker) => Some(tracker),
         _ => None,
     })?;
-    let at = target.block_pos();
+    // A lodestone that is gone leaves a tracker without a target: a needle that is lost.
+    let (dimension, x, z) = tracker.target.as_ref().map_or(("none", 0, 0), |target| {
+        let at = target.block_pos();
+        (target.dimension.as_str(), at.x, at.z)
+    });
     let found = BANNER_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
+        let _ = write!(key, "|lode:{dimension}:{x}:{z}");
         resolve.icon(&key)
     })?;
     Some(SlotIcon {
