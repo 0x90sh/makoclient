@@ -958,6 +958,33 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
 mod tests {
     use super::*;
 
+    /// Our own server lists no block entities, and a real one tells them a packet later.
+    #[test]
+    fn heads_and_banners_are_known_when_they_are_placed() {
+        let names = [
+            "air",
+            "player_head",
+            "player_wall_head",
+            "dragon_head",
+            "dragon_wall_head",
+            "red_banner",
+            "white_wall_banner",
+            "zombie_head",
+        ];
+        let blocks: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(id, name)| {
+                format!(r#""minecraft:{name}":{{"states":[{{"id":{id},"default":true}}]}}"#)
+            })
+            .collect();
+        let report = format!("{{{}}}", blocks.join(","));
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let mut tracked: Vec<_> = tracked_states(&registry).into_iter().collect();
+        tracked.sort_unstable();
+        assert_eq!(tracked, [1, 2, 3, 4, 5, 6]);
+    }
+
     #[test]
     fn waxed_statues_look_like_the_others() {
         assert_eq!(statue_age("copper_golem_statue"), Some(0));
