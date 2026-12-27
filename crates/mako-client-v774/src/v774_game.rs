@@ -9174,7 +9174,8 @@ impl Game {
             }
             PauseAction::Packs => {
                 if let Ok(dir) = MinecraftDir::locate() {
-                    self.pack_screen = Some(PackScreen::open(&dir, &self.options, &self.assets.language));
+                    self.pack_screen =
+                        Some(PackScreen::open(&dir, &self.options, &self.assets.language));
                 }
             }
         }

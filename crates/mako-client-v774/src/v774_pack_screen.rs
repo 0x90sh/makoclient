@@ -38,23 +38,65 @@ const TEXTS: [(&str, &str); 34] = [
     ("gui.proceed", "Proceed"),
     ("gui.yes", "Yes"),
     ("menu.disconnect", "Disconnect"),
-    ("multiplayer.requiredTexturePrompt.line1", "This server requires the use of a custom resource pack."),
-    ("multiplayer.requiredTexturePrompt.line2", "Rejecting this custom resource pack will disconnect you from this server."),
-    ("multiplayer.texturePrompt.line1", "This server recommends the use of a custom resource pack."),
-    ("multiplayer.texturePrompt.line2", "Would you like to download and install it automagically?"),
-    ("multiplayer.texturePrompt.serverPrompt", "%s\n\nMessage from server:\n%s"),
+    (
+        "multiplayer.requiredTexturePrompt.line1",
+        "This server requires the use of a custom resource pack.",
+    ),
+    (
+        "multiplayer.requiredTexturePrompt.line2",
+        "Rejecting this custom resource pack will disconnect you from this server.",
+    ),
+    (
+        "multiplayer.texturePrompt.line1",
+        "This server recommends the use of a custom resource pack.",
+    ),
+    (
+        "multiplayer.texturePrompt.line2",
+        "Would you like to download and install it automagically?",
+    ),
+    (
+        "multiplayer.texturePrompt.serverPrompt",
+        "%s\n\nMessage from server:\n%s",
+    ),
     ("pack.available.title", "Available"),
-    ("pack.dropConfirm", "Do you want to add the following packs to Minecraft?"),
-    ("pack.dropInfo", "Drag and drop files into this window to add packs"),
-    ("pack.dropRejected.message", "The following entries were not valid packs and were not copied:\n %s"),
+    (
+        "pack.dropConfirm",
+        "Do you want to add the following packs to Minecraft?",
+    ),
+    (
+        "pack.dropInfo",
+        "Drag and drop files into this window to add packs",
+    ),
+    (
+        "pack.dropRejected.message",
+        "The following entries were not valid packs and were not copied:\n %s",
+    ),
     ("pack.dropRejected.title", "Non-pack entries"),
     ("pack.incompatible", "Incompatible"),
-    ("pack.incompatible.confirm.new", "This pack was made for a newer version of Minecraft and may not work correctly."),
-    ("pack.incompatible.confirm.old", "This pack was made for an older version of Minecraft and may no longer work correctly."),
-    ("pack.incompatible.confirm.title", "Are you sure you want to load this pack?"),
-    ("pack.incompatible.confirm.unknown", "This pack is broken or made for an unknown version of Minecraft and may not work correctly."),
-    ("pack.incompatible.new", "(Made for a newer version of Minecraft)"),
-    ("pack.incompatible.old", "(Made for an older version of Minecraft)"),
+    (
+        "pack.incompatible.confirm.new",
+        "This pack was made for a newer version of Minecraft and may not work correctly.",
+    ),
+    (
+        "pack.incompatible.confirm.old",
+        "This pack was made for an older version of Minecraft and may no longer work correctly.",
+    ),
+    (
+        "pack.incompatible.confirm.title",
+        "Are you sure you want to load this pack?",
+    ),
+    (
+        "pack.incompatible.confirm.unknown",
+        "This pack is broken or made for an unknown version of Minecraft and may not work correctly.",
+    ),
+    (
+        "pack.incompatible.new",
+        "(Made for a newer version of Minecraft)",
+    ),
+    (
+        "pack.incompatible.old",
+        "(Made for an older version of Minecraft)",
+    ),
     ("pack.incompatible.unknown", "(Broken or incompatible)"),
     ("pack.nameAndSource", "%s (%s)"),
     ("pack.openFolder", "Open Pack Folder"),
@@ -63,7 +105,10 @@ const TEXTS: [(&str, &str); 34] = [
     ("resourcePack.high_contrast.name", "High Contrast"),
     ("resourcePack.programmer_art.name", "Programmer Art"),
     ("resourcePack.title", "Select Resource Packs"),
-    ("resourcePack.vanilla.description", "The default look and feel of Minecraft"),
+    (
+        "resourcePack.vanilla.description",
+        "The default look and feel of Minecraft",
+    ),
     ("resourcePack.vanilla.name", "Default"),
 ];
 
@@ -209,10 +254,9 @@ impl Consent {
         };
         let message = self.words.get(message);
         let message = match &self.offer.prompt {
-            Some(prompt) => self.words.filled(
-                "multiplayer.texturePrompt.serverPrompt",
-                &[message, prompt],
-            ),
+            Some(prompt) => self
+                .words
+                .filled("multiplayer.texturePrompt.serverPrompt", &[message, prompt]),
             None => message.to_string(),
         };
         (self.words.get(title), message)
@@ -313,14 +357,8 @@ impl Compat {
     fn texts(self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Fits => None,
-            Self::Older => Some((
-                "pack.incompatible.old",
-                "pack.incompatible.confirm.old",
-            )),
-            Self::Newer => Some((
-                "pack.incompatible.new",
-                "pack.incompatible.confirm.new",
-            )),
+            Self::Older => Some(("pack.incompatible.old", "pack.incompatible.confirm.old")),
+            Self::Newer => Some(("pack.incompatible.new", "pack.incompatible.confirm.new")),
             Self::Unknown => Some((
                 "pack.incompatible.unknown",
                 "pack.incompatible.confirm.unknown",
@@ -815,7 +853,10 @@ impl PackScreen {
             .iter()
             .filter(|entry| self.matches(&entry.name, &entry.description))
             .count();
-        packs + usize::from(column == 1 && self.matches(self.default_name(), &self.default_description))
+        packs
+            + usize::from(
+                column == 1 && self.matches(self.default_name(), &self.default_description),
+            )
     }
 
     fn shown(&self, column: usize, row: usize) -> Shown<'_> {
@@ -1239,7 +1280,14 @@ impl Dialog {
         };
         shadowed(ui, x, y, title, WHITE);
         for (rect, label) in layout.buttons {
-            draw_button(ui, rect, words.get(label), true, rect.contains(cursor), TEXT);
+            draw_button(
+                ui,
+                rect,
+                words.get(label),
+                true,
+                rect.contains(cursor),
+                TEXT,
+            );
         }
         lines.len().max(1)
     }
