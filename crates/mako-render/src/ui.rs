@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use crate::deferred::Deferred;
-use crate::frame_arena::{ArenaSlice, FrameArena};
+use crate::frame_arena::FrameArena;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::queue_gate::GatedQueue;
 
@@ -42,8 +42,10 @@ const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
 mod mc_text;
 mod quad;
+mod retained;
 pub use mc_text::{TextStyle, mc_factor};
 use quad::{Cut, Quad, SHAPE_PAD, pack_color};
+use retained::Retained;
 
 pub type Color = [f32; 4];
 
@@ -1274,7 +1276,9 @@ pub struct UiRenderer {
     atlas: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     gui: wgpu::Texture,
-    quads: Option<ArenaSlice>,
+    /// The buffer with the quads of this frame, and where they start in it.
+    quads: Option<(wgpu::Buffer, u64)>,
+    retained: Retained,
     gui_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     linear: wgpu::Sampler,
@@ -1585,6 +1589,7 @@ impl UiRenderer {
             atlas_view: view,
             gui,
             quads: None,
+            retained: Retained::from_env(),
             gui_view,
             sampler,
             linear,
@@ -1928,7 +1933,7 @@ impl UiRenderer {
 
     pub fn prepare(
         &mut self,
-        _device: &wgpu::Device,
+        device: &wgpu::Device,
         queue: &GatedQueue,
         uniforms: &mut FrameUniforms,
         arena: &mut FrameArena,
@@ -1987,8 +1992,12 @@ impl UiRenderer {
         }
         self.quads = if ui.quads.is_empty() {
             None
+        } else if let Some(buffer) = self.retained.buffer_for(device, queue, &ui.quads) {
+            Some((buffer.clone(), 0))
         } else {
-            arena.upload(bytemuck::cast_slice(&ui.quads))
+            arena
+                .upload(bytemuck::cast_slice(&ui.quads))
+                .map(|slice| (slice.buffer().clone(), slice.offset()))
         };
         self.quad_count = if self.quads.is_some() { ui.drawn() } else { 0 };
         self.split = ui
@@ -2044,7 +2053,7 @@ impl UiRenderer {
         pass: &mut wgpu::RenderPass<'_>,
         range: std::ops::Range<u32>,
     ) {
-        let Some(quads) = self.quads.as_ref().filter(|_| !range.is_empty()) else {
+        let Some((quads, start)) = self.quads.as_ref().filter(|_| !range.is_empty()) else {
             return;
         };
         let (normal, invert) = if in_depth_pass {
@@ -2056,7 +2065,7 @@ impl UiRenderer {
             (&self.pipelines.normal, &self.pipelines.invert)
         };
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_vertex_buffer(0, quads.slice());
+        pass.set_vertex_buffer(0, quads.slice(*start..));
         let start = self.invert.start.clamp(range.start, range.end);
         let end = self.invert.end.clamp(start, range.end);
         for (pipeline, part) in [
