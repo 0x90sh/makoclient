@@ -1,5 +1,5 @@
-//! When the 1.21.11 client leaves over a missed or reordered player message, against the real
-//! client. Recorded by Oracle traces runs 52133057656 (`state.json`) and 52134355769
+//! When the 1.21.11 client leaves over a missed or reordered player message and when it says how
+//! many it has seen, against the real client. Recorded by Oracle traces runs 52133057656 (`state.json`) and 52134355769
 //! (`limits.json`) from `scenarios/1.21.11-network`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -7,7 +7,9 @@
 use mako_client_v774::v774_chat::ChatOrder;
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::PlayEvent;
+use mako_protocol::v774::chat_sign::LastSeenTracker;
 use mako_protocol::v774::hud::clientbound::PlayerChat;
+use mako_protocol::v774::hud::serverbound::ChatAck;
 use mako_protocol::v774::play::clientbound::Login;
 use serde_json::Value;
 
@@ -75,4 +77,36 @@ fn a_player_message_out_of_order_ends_the_connection_like_in_the_real_client() {
         }
     }
     assert_eq!((kept, left), (6, 5));
+}
+
+/// Seventy signed messages in one go.
+#[test]
+fn seen_messages_are_counted_like_in_the_real_client() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-network/state.json");
+    let recorded: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let scenarios = recorded["scenarios"].as_array().unwrap();
+    let scene = scenarios
+        .iter()
+        .find(|s| s["name"] == "seen_control")
+        .unwrap();
+    let real: Vec<i32> = scene["connections"][0]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["dir"] == "in" && e["state"] == "play" && e["id"] == ChatAck::ID)
+        .map(|e| {
+            let body = unhex(e["hex"].as_str().unwrap());
+            ChatAck::decode_body(&mut body.as_slice()).unwrap().offset
+        })
+        .collect();
+    let mut tracker = LastSeenTracker::new();
+    let ours: Vec<i32> = (0..70)
+        .filter_map(|nth| {
+            tracker.add_pending([nth + 1; 256], true);
+            tracker.take_ack().map(|ack| ack.offset)
+        })
+        .collect();
+    assert_eq!(real, [65]);
+    assert_eq!(ours, real);
 }
