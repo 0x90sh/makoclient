@@ -252,6 +252,11 @@ pub fn stack_colour(
     })
 }
 
+/// Whether [`coloured`] named a loaded crossbow.
+pub fn is_loaded(look: &str) -> bool {
+    LOADED.contains(&look)
+}
+
 /// Whether [`hand_model`] gave the item a spear's model.
 pub fn is_spear(model: &str) -> bool {
     model.ends_with("_spear_in_hand")
