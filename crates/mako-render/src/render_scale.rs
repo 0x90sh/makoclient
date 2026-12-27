@@ -94,16 +94,6 @@ impl UpscalePipeline {
 }
 
 impl ScaledScene {
-    pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        size: (u32, u32),
-        depth: wgpu::TextureView,
-    ) -> Self {
-        Self::with_pipeline(device, &UpscalePipeline::new(device, format), size, depth)
-    }
-
-    /// [`Self::new`] with a pipeline from before, which only makes the texture.
     pub fn with_pipeline(
         device: &wgpu::Device,
         pipeline: &UpscalePipeline,
