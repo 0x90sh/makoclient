@@ -2579,7 +2579,9 @@ impl EntitiesV774Client {
         match kind {
             display::Kind::Block => {
                 if let Some(state) = display::block_state(entity) {
-                    self.dropped.draw_state(state, pose, brightness, mesh);
+                    mesh.with_block_outline(|mesh| {
+                        self.dropped.draw_state(state, pose, brightness, mesh);
+                    });
                 }
             }
             display::Kind::Item => {
@@ -3155,10 +3157,10 @@ impl EntitiesV774Client {
         }
         if body != Body::Shown && !outline::leaves_out_body(entity, name) {
             mesh.push_outline_only(&self.quads, false, slot, tex_size);
-            // The outer layer of an invisible mob has its part in the outline: a sheep's wool, a
-            // drowned's clothes (`1.21.11-shots-glow/18_hidden_layers`).
-            if let Some(overlay) = mob_overlay_slot(index).filter(|_| model.name != BREEZE) {
-                mesh.push_outline_only(&self.quads, true, overlay, tex_size);
+            // The wool of an invisible sheep has its part in the outline, the clothes of a stray,
+            // bogged or drowned have not (`1.21.11-shots-glow/18_hidden_layers`).
+            if let Some(wool) = mob_overlay_slot(index).filter(|_| name == "minecraft:sheep") {
+                mesh.push_outline_only(&self.quads, true, wool, tex_size);
             }
         }
         match body {

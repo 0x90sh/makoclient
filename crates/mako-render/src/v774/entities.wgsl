@@ -88,9 +88,10 @@ fn fs_mask(v: VertexOut) -> @location(0) vec4<f32> {
 
 // The mask of a glowing entity's outline, in the outline's colour. It has the holes of the texture.
 @fragment
-fn fs_glowing(v: VertexOut) -> @location(0) vec4<f32> {
+fn fs_glowing(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, v.uv);
-    if (v.color.a < 1.5 && texel.a < 0.1) {
+    // An alpha of 2 marks a solid layer, one of 0 a block, whose faces are seen from the front.
+    if ((v.color.a < 1.5 && texel.a < 0.1) || (v.color.a < 0.5 && !front)) {
         discard;
     }
     return vec4<f32>(v.color.rgb, 1.0);

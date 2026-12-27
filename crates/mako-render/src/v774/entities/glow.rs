@@ -18,6 +18,8 @@ type Mark = [usize; 2];
 #[derive(Debug, Default)]
 pub(super) struct GlowMesh {
     color: Option<[f32; 3]>,
+    /// What is pushed is a block, seen from the front of its faces only.
+    block: bool,
     /// Where the entity's share of the bodies, the worn things and the translucent faces starts.
     from: [Mark; 3],
     pub(super) vertices: Vec<EntityVertex>,
@@ -27,6 +29,7 @@ pub(super) struct GlowMesh {
 impl GlowMesh {
     pub(super) fn clear(&mut self) {
         self.color = None;
+        self.block = false;
         self.vertices.clear();
         self.indices.clear();
     }
@@ -38,11 +41,18 @@ impl GlowMesh {
     fn copy(&mut self, color: [f32; 3], from: Mark, vertices: &[EntityVertex], indices: &[u32]) {
         let base = self.vertices.len() as u32;
         let first = from[0] as u32;
+        let block = self.block;
         self.vertices
             .extend(vertices[from[0]..].iter().map(|vertex| {
-                let solid = vertex.color[3] == SOLID_ALPHA;
+                let kind = if vertex.color[3] == SOLID_ALPHA {
+                    SOLID_ALPHA
+                } else if block {
+                    FRONT_ONLY
+                } else {
+                    CUT_OUT
+                };
                 EntityVertex {
-                    color: outline_color(color, solid),
+                    color: outline_color(color, kind),
                     hurt: [0; 4],
                     ..*vertex
                 }
@@ -52,8 +62,13 @@ impl GlowMesh {
     }
 }
 
-fn outline_color([r, g, b]: [f32; 3], solid: bool) -> [f32; 4] {
-    [r, g, b, if solid { SOLID_ALPHA } else { 1.0 }]
+/// The vertex alpha of a face with the holes of its texture, and of one that is also seen from its
+/// front only.
+const CUT_OUT: f32 = 1.0;
+const FRONT_ONLY: f32 = 0.0;
+
+fn outline_color([r, g, b]: [f32; 3], kind: f32) -> [f32; 4] {
+    [r, g, b, kind]
 }
 
 impl EntityMeshV774 {
@@ -101,6 +116,13 @@ impl EntityMeshV774 {
         self.mark_outline();
     }
 
+    /// Pushes a block: through its holes the outline does not see the back of its other faces.
+    pub fn with_block_outline(&mut self, push: impl FnOnce(&mut Self)) {
+        self.without_outline(|mesh| mesh.glow.block = true);
+        push(self);
+        self.without_outline(|mesh| mesh.glow.block = false);
+    }
+
     /// A body that is not drawn but still has its outline: an invisible entity's. `overlay`: the
     /// faces of the model's outer layer, else those of the body.
     pub fn push_outline_only(
@@ -122,7 +144,7 @@ impl EntityMeshV774 {
                 self.glow.vertices.push(EntityVertex {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
-                    color: outline_color(color, false),
+                    color: outline_color(color, CUT_OUT),
                     hurt: [0; 4],
                 });
             }
@@ -384,11 +406,11 @@ mod tests {
         mesh.push_outline_only(&[quad(5.0, true)], false, 0, [64, 64]);
         mesh.push_outline_only(&[quad(5.5, false)], true, 0, [64, 64]);
         mesh.set_outline(Some(0x0000ff));
-        push(&mut mesh, 6.0, false);
+        mesh.with_block_outline(|mesh| push(mesh, 6.0, false));
         mesh.set_outline(None);
         push(&mut mesh, 7.0, false);
         let red = [1.0, 0.0, 0.0, 1.0];
-        let blue = [0.0, 0.0, 1.0, 1.0];
+        let blue = [0.0, 0.0, 1.0, FRONT_ONLY];
         assert_eq!(
             outlined(&mesh),
             [(1.0, red), (3.0, red), (2.0, red), (5.0, red), (6.0, blue)]
