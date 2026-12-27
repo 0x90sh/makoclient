@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 
 use super::projectiles::thrown_item;
 use super::{glint_slot, held_item_slot};
-use crate::v774_hand::hand_model;
+use crate::v774_hand::{hand_model, push_item, split_colour};
 
 pub const ITEM_ENTITY: &str = "minecraft:item";
 /// The entity metadata index of an item entity's stack.
@@ -364,14 +364,16 @@ impl DroppedItems {
     ) {
         // A glint drawn next must not cover the item before this one.
         self.quads.clear();
-        let Some(Some(sprite)) = self.baked.get(name) else {
+        let Some(Some(sprite)) = self.baked.get(split_colour(name).0) else {
             return;
         };
         let matrix = pose * context_matrix(sprite, context);
         self.draw_sprite(name, matrix, brightness, mesh);
     }
 
+    /// Gives an item a texture cell. All colours of an item share one.
     pub fn ensure(&mut self, name: &str, bake: &mut dyn FnMut(&str) -> Option<HeldSprite>) {
+        let (name, _) = split_colour(name);
         if let Some(&slot) = self.resident.get(name) {
             let index = usize::from(slot - item_ring_start());
             if let Some((_, used)) = &mut self.ring[index] {
@@ -431,6 +433,7 @@ impl DroppedItems {
         glint: bool,
         mesh: &mut EntityMeshV774,
     ) {
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
@@ -438,7 +441,7 @@ impl DroppedItems {
         let matrix = held_matrix(sprite, arm, left);
         self.quads.clear();
         push_quads(sprite, matrix, &mut self.quads);
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
         if glint {
             self.draw_glint(mesh);
         }
@@ -517,6 +520,7 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
@@ -534,7 +538,7 @@ impl DroppedItems {
             Mat3::IDENTITY,
             &mut self.quads,
         );
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
     /// Draws an item's model with `matrix` (a thrown snowball, egg or ender
@@ -547,12 +551,13 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         self.quads.clear();
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
         };
         push_quads(sprite, matrix, &mut self.quads);
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
     /// The enchantment glint over what was drawn last.
@@ -571,6 +576,7 @@ impl DroppedItems {
             brightness,
         } = *look;
         self.quads.clear();
+        let (name, colour) = split_colour(name);
         let (Some(&slot), Some(Some(sprite))) = (self.resident.get(name), self.baked.get(name))
         else {
             return;
@@ -588,7 +594,7 @@ impl DroppedItems {
                 &mut self.quads,
             );
         }
-        mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
+        push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 }
 
@@ -692,6 +698,7 @@ mod tests {
             special: None,
             first_person_left: None,
             contexts: Box::default(),
+            stack_colour: 0xff_ffff,
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -720,6 +727,23 @@ mod tests {
         assert!(!items.quads.is_empty());
         let corners: Vec<Vec3> = items.quads.iter().flat_map(|q| q.corners).collect();
         corners.iter().sum::<Vec3>() / corners.len() as f32
+    }
+
+    #[test]
+    fn twenty_colours_of_one_item_share_its_cell_and_are_all_drawn() {
+        let mut items = DroppedItems::default();
+        let mut mesh = EntityMeshV774::default();
+        let looks: Vec<_> = (0..20)
+            .map(|n| format!("minecraft:potion|tint:{n:06x}"))
+            .collect();
+        for look in &looks {
+            items.ensure(look, &mut |_| Some(sprite(false)));
+        }
+        for look in &looks {
+            items.draw_sprite(look, Mat4::IDENTITY, 1.0, &mut mesh);
+        }
+        assert_eq!(mesh.quad_count(), looks.len());
+        assert_eq!(items.drain_uploads().count(), 1);
     }
 
     #[test]

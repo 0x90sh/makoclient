@@ -37,7 +37,7 @@ pub use font_glyphs::{
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use items::{
     ContextDisplays, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, ICON, ItemDisplay,
-    ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, frame_key,
+    ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, TINT_STACK, frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
 pub use mobs::{

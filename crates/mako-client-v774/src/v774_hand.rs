@@ -9,7 +9,7 @@ use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
-use mako_render::v774::hand::{arm_part_quads, display_matrix, held_quads};
+use mako_render::v774::hand::{COLOURED_PART, arm_part_quads, display_matrix, held_quads};
 use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
@@ -127,6 +127,36 @@ pub fn coloured<'a>(
     match stack_colour(name, stack, lookups) {
         Some(colour) => format!("{name}|tint:{colour:06x}").into(),
         None => name.into(),
+    }
+}
+
+/// The item and the colour [`coloured`] put into its name.
+pub fn split_colour(look: &str) -> (&str, Option<u32>) {
+    match look.split_once("|tint:") {
+        Some((name, colour)) => (name, u32::from_str_radix(colour, 16).ok()),
+        None => (look, None),
+    }
+}
+
+/// Pushes the quads of an item with the texture in `slot`, those that take the colour of the
+/// stack in `colour` (else in the item's own).
+pub fn push_item(
+    quads: &[MobQuad],
+    sprite: &HeldSprite,
+    colour: Option<u32>,
+    slot: u16,
+    brightness: f32,
+    mesh: &mut EntityMeshV774,
+) {
+    let [_, r, g, b] = colour.unwrap_or(sprite.stack_colour).to_be_bytes();
+    let colour = [r, g, b].map(|channel| f32::from(channel) / 255.0);
+    for run in quads.chunk_by(|a, b| a.part == b.part) {
+        let tint = if run[0].part == COLOURED_PART {
+            colour
+        } else {
+            [1.0; 3]
+        };
+        mesh.push_tinted(run, false, slot, [HELD_ATLAS; 2], brightness, false, tint);
     }
 }
 
@@ -384,6 +414,10 @@ impl Hand {
                 .and_then(|using| use_model(name, using))
                 .unwrap_or_else(|| hand_model(name))
         });
+        let (item, colour) = match item.map(split_colour) {
+            Some((name, colour)) => (Some(name), colour),
+            None => (None, None),
+        };
         if let Some(name) = item
             && !self.baked.contains_key(name)
         {
@@ -426,13 +460,13 @@ impl Hand {
                 away != mirrored
             });
         }
-        mesh.push(
+        push_item(
             &self.quads,
-            false,
+            sprite,
+            colour,
             held_slot,
-            [HELD_ATLAS; 2],
             scene.brightness,
-            false,
+            mesh,
         );
         if side.glint {
             mesh.push_item_glint(
@@ -483,6 +517,7 @@ mod tests {
             special: None,
             first_person_left: None,
             contexts: Box::default(),
+            stack_colour: 0xff_ffff,
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -624,6 +659,24 @@ mod tests {
             );
         }
         assert_eq!(bakes, 2);
+    }
+
+    #[test]
+    fn a_held_item_that_changes_its_colour_every_tick_is_baked_and_uploaded_once() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let (mut bakes, mut uploads) = (0, 0);
+        for colour in 0..100 {
+            let name = format!("minecraft:potion|tint:{colour:06x}");
+            let bake = |_: &str| {
+                bakes += 1;
+                Some(sprite())
+            };
+            let [upload, _] = hand.fill(&scene(Some(&name)), [60, 61], bake, &mut mesh);
+            uploads += usize::from(upload.is_some());
+            assert_eq!(mesh.quad_count(), 1);
+        }
+        assert_eq!((bakes, uploads, hand.baked.len()), (1, 1, 1));
     }
 
     #[test]
