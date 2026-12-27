@@ -57,6 +57,10 @@ fn outline_color([r, g, b]: [f32; 3], solid: bool) -> [f32; 4] {
 }
 
 impl EntityMeshV774 {
+    pub fn has_outline(&self) -> bool {
+        self.glow.color.is_some()
+    }
+
     /// What is pushed from now on has an outline of the colour `rgb`, or none.
     pub fn set_outline(&mut self, rgb: Option<u32>) {
         if let Some(color) = self.glow.color {

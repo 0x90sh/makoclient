@@ -3155,12 +3155,10 @@ impl EntitiesV774Client {
         }
         if body != Body::Shown && !outline::leaves_out_body(entity, name) {
             mesh.push_outline_only(&self.quads, false, slot, tex_size);
-            // The wool of an invisible sheep has its part in the outline
-            // (`1.21.11-shots-glow/18_hidden_layers`).
-            if name == "minecraft:sheep"
-                && let Some(wool) = mob_overlay_slot(index)
-            {
-                mesh.push_outline_only(&self.quads, true, wool, tex_size);
+            // The outer layer of an invisible mob has its part in the outline: a sheep's wool, a
+            // drowned's clothes (`1.21.11-shots-glow/18_hidden_layers`).
+            if let Some(overlay) = mob_overlay_slot(index).filter(|_| model.name != BREEZE) {
+                mesh.push_outline_only(&self.quads, true, overlay, tex_size);
             }
         }
         match body {
