@@ -1,0 +1,140 @@
+{
+ "name": "e3_rabbit",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:rabbit -6.70 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"hop\"]}",
+    "summon minecraft:rabbit -4.30 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"hop2\"]}",
+    "summon minecraft:rabbit -1.90 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"hop\"],Age:-24000}",
+    "summon minecraft:goat 0.50 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"ram\"]}",
+    "summon minecraft:goat 2.90 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"ram\"],Age:-24000}",
+    "summon minecraft:sheep 5.30 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"eat\"]}",
+    "summon minecraft:sheep 7.70 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"eat\"],Age:-24000}",
+    "summon minecraft:iron_golem -7.00 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"att\"]}",
+    "summon minecraft:iron_golem -4.00 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"flower\"]}",
+    "summon minecraft:ravager -1.00 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"att\"]}",
+    "summon minecraft:ravager 2.00 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"stun\"]}",
+    "summon minecraft:hoglin 5.00 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"att\"]}",
+    "summon minecraft:zoglin 8.00 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"att\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_event": {
+    "tag": "hop",
+    "status": 1
+   }
+  },
+  {
+   "tick": 20,
+   "entity_event": {
+    "tag": "ram",
+    "status": 58
+   }
+  },
+  {
+   "tick": 20,
+   "entity_event": {
+    "tag": "eat",
+    "status": 10
+   }
+  },
+  {
+   "tick": 20,
+   "entity_event": {
+    "tag": "att",
+    "status": 4
+   }
+  },
+  {
+   "tick": 20,
+   "entity_event": {
+    "tag": "flower",
+    "status": 11
+   }
+  },
+  {
+   "tick": 20,
+   "entity_event": {
+    "tag": "stun",
+    "status": 39
+   }
+  },
+  {
+   "tick": 45,
+   "entity_event": {
+    "tag": "hop2",
+    "status": 1
+   }
+  },
+  {
+   "tick": 50,
+   "entity_event": {
+    "tag": "ram",
+    "status": 59
+   }
+  },
+  {
+   "tick": 60,
+   "entity_event": {
+    "tag": "flower",
+    "status": 34
+   }
+  },
+  {
+   "tick": 48,
+   "entity_event": {
+    "tag": "hop",
+    "status": 1
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 66,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "entity_state": true
+}

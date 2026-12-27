@@ -1,0 +1,407 @@
+{
+ "name": "b2_walk_mid",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:horse 14.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:donkey 1.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:mule 14.00 4.00 8.70 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:skeleton_horse 1.00 4.00 8.70 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:zombie_horse 14.00 4.00 10.40 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:llama 1.00 4.00 10.40 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:trader_llama 14.00 4.00 12.10 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:polar_bear 1.00 4.00 12.10 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:snow_golem 14.00 4.00 13.80 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:panda 1.00 4.00 13.80 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:goat 14.00 4.00 15.50 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:strider 1.00 4.00 15.50 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:mooshroom 14.00 4.00 17.20 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:wandering_trader 1.00 4.00 17.20 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:copper_golem 14.00 4.00 18.90 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:pig 1.00 4.00 18.90 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:cow 14.00 4.00 20.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:sheep 1.00 4.00 20.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:spider 14.00 4.00 22.30 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}",
+    "summon minecraft:cave_spider 1.00 4.00 22.30 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~-0.2 ~ ~"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,0 +1,111 @@
+{
+ "name": "e1_sit",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:wolf -10.30 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"wolf\"],Owner:[I;1,2,3,4],Sitting:1b}",
+    "summon minecraft:wolf -7.90 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"wild\"],Sitting:1b}",
+    "summon minecraft:cat -5.50 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"cat\"],Sitting:1b}",
+    "summon minecraft:cat -3.10 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"lie\"]}",
+    "summon minecraft:cat -0.70 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"relax\"]}",
+    "summon minecraft:ocelot 1.70 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"oce\"]}",
+    "summon minecraft:parrot 4.10 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"par\"],Sitting:1b}",
+    "summon minecraft:fox 6.50 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"foxs\"],Sitting:1b}",
+    "summon minecraft:fox 8.90 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"foxz\"],Sleeping:1b}",
+    "summon minecraft:fox 11.30 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"foxc\"],Crouching:1b}",
+    "summon minecraft:camel -8.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"csit\"],LastPoseTick:-1L}",
+    "summon minecraft:camel_husk -5.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"hsit\"],LastPoseTick:-1L}",
+    "summon minecraft:wolf -2.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"bw\"],Owner:[I;1,2,3,4],Sitting:1b,Age:-24000}",
+    "summon minecraft:cat 0.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"bc\"],Sitting:1b,Age:-24000}",
+    "summon minecraft:fox 3.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"bf\"],Sitting:1b,Age:-24000}",
+    "summon minecraft:fox 6.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"bz\"],Sleeping:1b,Age:-24000}",
+    "summon minecraft:camel 9.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"bcam\"],LastPoseTick:-1L,Age:-24000}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "lie",
+     "index": 20,
+     "value": "true"
+    },
+    {
+     "tag": "relax",
+     "index": 21,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 15"
+   ]
+  },
+  {
+   "tick": 70,
+   "entity_data": [
+    {
+     "tag": "lie",
+     "index": 20,
+     "value": "false"
+    },
+    {
+     "tag": "relax",
+     "index": 21,
+     "value": "false"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "entity_state": true
+}

@@ -1,0 +1,88 @@
+{
+ "name": "a1_small",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:cat -10.30 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:ocelot -7.90 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:rabbit -5.50 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:fox -3.10 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:bee -0.70 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:parrot 1.70 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:wolf 4.10 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:bat 6.50 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:allay 8.90 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:tadpole 11.30 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:axolotl -11.60 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:frog -8.91 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:turtle -6.22 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:armadillo -3.53 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:chicken -0.84 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:silverfish 1.84 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:endermite 4.53 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:vex 7.22 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:creeper 9.91 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 15"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~-60 -10"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 34,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

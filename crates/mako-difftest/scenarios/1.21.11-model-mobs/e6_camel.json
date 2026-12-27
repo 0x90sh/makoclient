@@ -1,0 +1,126 @@
+{
+ "name": "e6_camel",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:camel -9.50 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"down\"],LastPoseTick:0L}",
+    "summon minecraft:camel -5.50 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"up\"],LastPoseTick:-1L}",
+    "summon minecraft:camel -1.50 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"dash\"]}",
+    "summon minecraft:sniffer 2.50 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"scent\"]}",
+    "summon minecraft:sniffer 6.50 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"sniffing\"]}",
+    "summon minecraft:sniffer 10.50 4.00 10.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"search\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data merge entity @e[tag=down,limit=1] {LastPoseTick:-1L}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "dash",
+     "index": 18,
+     "value": "true"
+    },
+    {
+     "tag": "scent",
+     "index": 17,
+     "value": "SCENTING"
+    },
+    {
+     "tag": "sniffing",
+     "index": 17,
+     "value": "SNIFFING"
+    },
+    {
+     "tag": "search",
+     "index": 17,
+     "value": "SEARCHING"
+    }
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "data merge entity @e[tag=up,limit=1] {LastPoseTick:0L}"
+   ]
+  },
+  {
+   "tick": 80,
+   "entity_data": [
+    {
+     "tag": "dash",
+     "index": 18,
+     "value": "false"
+    },
+    {
+     "tag": "scent",
+     "index": 17,
+     "value": "RISING"
+    },
+    {
+     "tag": "sniffing",
+     "index": 17,
+     "value": "IDLING"
+    },
+    {
+     "tag": "search",
+     "index": 17,
+     "value": "IDLING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "entity_state": true
+}

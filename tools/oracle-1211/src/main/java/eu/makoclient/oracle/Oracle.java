@@ -1417,6 +1417,17 @@ public final class Oracle {
 							spec.count, spec.spread[0], spec.spread[1], spec.spread[2], spec.speed);
 				});
 			}
+			if (!event.entityData.isEmpty()) {
+				server.execute(() -> {
+					for (Scenario.EntityDataSpec spec : event.entityData) {
+						try {
+							EntityDataSetter.apply(server, spec);
+						} catch (RuntimeException e) {
+							log("entity data " + spec.tag + ": " + e);
+						}
+					}
+				});
+			}
 			if (event.entityEvent != null) {
 				Scenario.EntityEventSpec spec = event.entityEvent;
 				server.execute(() -> {
