@@ -267,12 +267,12 @@ impl PickTarget {
             let short = name.strip_prefix("minecraft:").unwrap_or(name);
             matches!(short, "slime" | "magma_cube" | "phantom" | "interaction")
         };
-        let scaled = || {
+        let unscaled = || {
             scale_attribute
                 .and_then(|id| entity.attributes.get(&id))
-                .is_some_and(|attribute| !(attribute.value() as f32 <= 1.0))
+                .is_none_or(|attribute| attribute.value() as f32 <= 1.0)
         };
-        !far || grows() || scaled()
+        !far || grows() || !unscaled()
     }
 
     /// The crosshair target for one client entity, resolving its metadata and scale attribute
