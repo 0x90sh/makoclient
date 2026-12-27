@@ -724,7 +724,8 @@ impl EntitiesV774Client {
         let layers = model.layers_of(&look);
         for (index, layer) in layers.as_slice().iter().enumerate() {
             let see_through = body == Body::SeeThrough && index == 0;
-            if body != Body::Shown && !see_through && !layer.is_worn() {
+            let bare = body == Body::Hidden && index == 0;
+            if body != Body::Shown && !see_through && !bare && !layer.is_worn() {
                 continue;
             }
             let Some(placement) = self.passive.textures.get(layer.path) else {
@@ -752,6 +753,9 @@ impl EntitiesV774Client {
             if see_through {
                 let light = if layer.emissive { 1.0 } else { brightness };
                 mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
+            }
+            if see_through || bare {
+                mesh.push_outline_only(&self.passive.quads, placement.slot, placement.size);
             } else if layer.emissive {
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {

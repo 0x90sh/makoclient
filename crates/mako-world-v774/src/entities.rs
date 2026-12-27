@@ -115,6 +115,10 @@ impl Entity {
         }
     }
 
+    pub fn is_glowing(&self) -> bool {
+        matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x40 != 0)
+    }
+
     pub fn is_invisible(&self) -> bool {
         matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x20 != 0)
     }

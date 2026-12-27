@@ -86,6 +86,16 @@ fn fs_mask(v: VertexOut) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0);
 }
 
+// The mask of a glowing entity's outline, in the outline's colour. It has the holes of the texture.
+@fragment
+fn fs_glowing(v: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSample(sheet, sheet_sampler, v.uv);
+    if (v.color.a < 1.5 && texel.a < 0.1) {
+        discard;
+    }
+    return vec4<f32>(v.color.rgb, 1.0);
+}
+
 // The enchantment glint: v.uv holds glint tiles (turned and moved on the CPU), v.color.xy the
 // sheet position of the glint texture and v.color.z the Glint Strength option. The product of the
 // texel with itself is added onto what is behind it.

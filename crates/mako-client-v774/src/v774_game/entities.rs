@@ -7,6 +7,7 @@ mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
 mod hanging;
+mod outline;
 mod passive;
 pub(crate) mod projectiles;
 mod trims;
@@ -1371,6 +1372,7 @@ pub struct OwnView<'a> {
     pub pose: mako_physics_v774::Pose,
     pub burning: bool,
     pub invisible: bool,
+    pub glowing: bool,
     pub left_handed: bool,
     /// The displayed skin parts of the options, as the client information packet sends them.
     pub skin_parts: u8,
@@ -1674,6 +1676,7 @@ impl EntitiesV774Client {
         entity.head_yaw = view.yaw;
         let flags = u8::from(view.burning)
             | (u8::from(view.invisible) << 5)
+            | (u8::from(view.glowing) << 6)
             | (u8::from(view.pose == mako_physics_v774::Pose::FallFlying) << 7);
         entity
             .metadata
@@ -2185,9 +2188,11 @@ impl EntitiesV774Client {
             -forward,
             &mut self.flame_quads,
         );
-        for (index, quads) in self.flame_quads.iter().enumerate() {
-            mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
-        }
+        mesh.without_outline(|mesh| {
+            for (index, quads) in self.flame_quads.iter().enumerate() {
+                mesh.push(quads, false, fire_slot(index), FLAME_TEX_SIZE, 1.0, false);
+            }
+        });
     }
 
     /// The maps in item frames the last `fill` met.
@@ -2245,6 +2250,7 @@ impl EntitiesV774Client {
             let Some(name) = world.entity_name(entity.id) else {
                 continue;
             };
+            mesh.set_outline(outline::color_of(world, entity, name, scene.viewer, false));
             if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
                 if entity.is_invisible() {
                     continue;
@@ -2448,6 +2454,7 @@ impl EntitiesV774Client {
             );
             mesh.set_light_tint(None);
         }
+        mesh.set_outline(None);
     }
 
     /// Draws a primed TNT or a falling block with its feet at `at`.
@@ -2637,10 +2644,18 @@ impl EntitiesV774Client {
             let absolute = DVec3::from_array(entity.position);
             let origin = scene.camera.render_origin().as_dvec3();
             let position = (absolute - origin).as_vec3();
+            let name = "minecraft:player";
+            mesh.set_outline(outline::color_of(
+                scene.world,
+                entity,
+                name,
+                scene.viewer,
+                true,
+            ));
             self.draw_living(
                 scene,
                 entity,
-                "minecraft:player",
+                name,
                 mob_model("minecraft:player"),
                 None,
                 false,
@@ -2650,6 +2665,7 @@ impl EntitiesV774Client {
                 mesh,
             );
             mesh.set_light_tint(None);
+            mesh.set_outline(None);
         }
         self.own = own;
     }
@@ -3135,6 +3151,11 @@ impl EntitiesV774Client {
             }
         }
         match body {
+            Body::Shown if outline::leaves_out_body(entity, name) => {
+                mesh.without_outline(|mesh| {
+                    mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
+                });
+            }
             Body::Shown => {
                 mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
             }
@@ -3143,11 +3164,13 @@ impl EntitiesV774Client {
                     self.quads.retain(|quad| quad.part == "head");
                 }
                 mesh.push_see_through(&self.quads, slot, tex_size, brightness);
+                mesh.push_outline_only(&self.quads, slot, tex_size);
                 if only_head {
                     return;
                 }
             }
-            Body::Hidden => {}
+            Body::Hidden if outline::leaves_out_body(entity, name) => {}
+            Body::Hidden => mesh.push_outline_only(&self.quads, slot, tex_size),
         }
         let shown = body == Body::Shown;
         if let Some(overlay) = mob_overlay_slot(index).filter(|_| shown || model.name == BREEZE) {
@@ -3161,6 +3184,11 @@ impl EntitiesV774Client {
                 for slot in layers.into_iter().flatten() {
                     mesh.push(&self.quads, true, slot, tex_size, brightness, pose.hurt);
                 }
+            } else if model.name == BREEZE {
+                // The wind around it.
+                mesh.without_outline(|mesh| {
+                    mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
+                });
             } else {
                 mesh.push(&self.quads, true, overlay, tex_size, brightness, pose.hurt);
             }
@@ -3442,6 +3470,7 @@ mod tests {
             pose: mako_physics_v774::Pose::FallFlying,
             burning: false,
             invisible: false,
+            glowing: false,
             left_handed: false,
             using: None,
             skin_parts: 0x7e,
@@ -3787,6 +3816,7 @@ mod tests {
         let me = Viewer {
             name: "me",
             spectator: false,
+            highlights: false,
         };
         let spectator = Viewer {
             spectator: true,
@@ -3817,6 +3847,7 @@ mod tests {
         let stranger = Viewer {
             name: "other",
             spectator: false,
+            highlights: false,
         };
         assert_eq!(body(&world, zombie, stranger), Body::Hidden);
     }

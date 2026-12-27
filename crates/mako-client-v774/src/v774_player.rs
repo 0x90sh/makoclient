@@ -85,6 +85,7 @@ const LIVING_FLAG_HAND_ACTIVE: u8 = 0x01;
 const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
 /// Shared entity flags bit 7: gliding with an elytra.
 const SHARED_FLAG_ON_FIRE: u8 = 0x01;
+const SHARED_FLAG_GLOWING: u8 = 0x40;
 const SHARED_FLAG_GLIDING: u8 = 0x80;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
@@ -623,6 +624,7 @@ pub struct LocalPlayer {
     /// Vehicles near the player as the real client has them before anyone sits on them.
     waiting: Vec<Waiting>,
     on_fire: bool,
+    glowing: bool,
     /// The bed the player lies in.
     bed: Option<[i32; 3]>,
     /// Ticks in bed up to 100; after waking it runs on to 110 while the darkness fades.
@@ -1605,6 +1607,7 @@ impl LocalPlayer {
             entity_names: Vec::new(),
             waiting: Vec::new(),
             on_fire: false,
+            glowing: false,
             bed: None,
             sleep_ticks: 0,
             dead_ticks: 0,
@@ -2346,6 +2349,10 @@ impl LocalPlayer {
 
     /// Whether the fire overlay covers the view: the server says the player burns and the
     /// player is no spectator. Fire resistance does not hide it.
+    pub fn is_glowing(&self) -> bool {
+        self.glowing
+    }
+
     pub fn fire_overlay(&self) -> bool {
         self.on_fire && self.game_mode != GAME_MODE_SPECTATOR
     }
@@ -2521,6 +2528,7 @@ impl LocalPlayer {
                 (METADATA_SHARED_FLAGS, EntityDataValue::Byte(flags)) => {
                     self.player.fall_flying = (*flags as u8) & SHARED_FLAG_GLIDING != 0;
                     self.on_fire = (*flags as u8) & SHARED_FLAG_ON_FIRE != 0;
+                    self.glowing = (*flags as u8) & SHARED_FLAG_GLOWING != 0;
                 }
                 (METADATA_AIR_SUPPLY, EntityDataValue::Int(air)) => self.air = *air,
                 (METADATA_SCORE, EntityDataValue::Int(score)) => self.score = *score,
