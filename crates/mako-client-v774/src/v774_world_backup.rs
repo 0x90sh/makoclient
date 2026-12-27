@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 
+use mako_integrated_server::v774::SaveLock;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -40,6 +41,8 @@ pub fn make(world: &Path, to: &Path, time: &str) -> io::Result<Backup> {
         .ok_or_else(|| io::Error::other("a world without a folder name"))?
         .to_string_lossy()
         .into_owned();
+    // Nobody writes to the world while it is packed; a Mako that has it open keeps its lock.
+    let _lock = SaveLock::acquire(world).map_err(io::Error::other)?;
     let mut files = Vec::new();
     collect(world, 0, &mut files)?;
     fs::create_dir_all(to)?;
@@ -78,9 +81,17 @@ fn collect(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> io::Result<()>
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let kind = entry.file_type()?;
-        if kind.is_dir() && depth < MAX_DEPTH {
+        if kind.is_dir() {
+            if depth >= MAX_DEPTH {
+                return Err(io::Error::other(
+                    "the world has too many folders in folders",
+                ));
+            }
             collect(&entry.path(), depth + 1, files)?;
-        } else if kind.is_file() && entry.file_name() != LOCK {
+        } else if !kind.is_file() {
+            let name = entry.file_name();
+            return Err(io::Error::other(format!("{name:?} is a link")));
+        } else if entry.file_name() != LOCK {
             if files.len() >= MAX_FILES {
                 return Err(io::Error::other("the world has too many files"));
             }
@@ -146,6 +157,19 @@ mod tests {
             .unwrap();
         assert_eq!(text, "player");
         assert!(make(&root.join("gone"), &to, "x").is_err());
+        // A second Mako has the world open and may write to it at any moment.
+        let open = mako_integrated_server::v774::SaveLock::acquire(&world).unwrap();
+        assert!(make(&world, &to, "open").is_err());
+        drop(open);
+        assert!(!to.join("open_My World.zip").exists());
+        // Nothing is left out without a word.
+        let mut deep = world.clone();
+        for level in 0..MAX_DEPTH + 2 {
+            deep.push(level.to_string());
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("far.json"), "far").unwrap();
+        assert!(make(&world, &to, "deep").is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 }
