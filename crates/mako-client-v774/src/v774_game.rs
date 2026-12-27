@@ -251,8 +251,8 @@ pub enum NetMessage {
     Config(Box<ConfigRequest>),
     /// The server sends the player to the server with this address.
     Transferring(String),
-    /// The other server has let the player in.
-    Transferred(PlaySender),
+    /// The other server has let the player in, with this id.
+    Transferred(PlaySender, u128),
     Closed(String),
 }
 
@@ -2184,10 +2184,13 @@ fn follow_transfer(
     target.port = port;
     target.explicit_port = true;
     options.transferred = true;
+    // The certificates may have been renewed since the first join.
+    options.chat_keys = play.configured().chat_keys().cloned();
     let mut next = v774_join::log_in(target, options)
         .map_err(|error| failed(error.root_cause().to_string()))?;
     next.reply_from_caller();
-    tx.send(NetMessage::Transferred(next.sender()))
+    let uuid = next.configured().profile.uuid;
+    tx.send(NetMessage::Transferred(next.sender(), uuid))
         .map_err(gone)?;
     *play = next;
     Ok(())
@@ -2251,23 +2254,8 @@ pub fn spawn_network(
                 if let Some(ready) = ready.take() {
                     let _ = ready.send(Ready::Playing);
                 }
-                match &event {
-                    PlayEvent::PlayerChat(chat) if !chat_order.accept(chat.sender, chat.index) => {
-                        break ORDER_ERROR.to_string();
-                    }
-                    PlayEvent::PlayerInfoUpdate(update) => {
-                        for entry in &update.entries {
-                            if entry.chat_session.is_some() {
-                                chat_order.reset(entry.uuid);
-                            }
-                        }
-                    }
-                    PlayEvent::PlayerInfoRemove(remove) => {
-                        for uuid in &remove.players {
-                            chat_order.reset(*uuid);
-                        }
-                    }
-                    _ => {}
+                if !chat_order.accept(&event) {
+                    break ORDER_ERROR.to_string();
                 }
                 let dimension_type = match &event {
                     PlayEvent::Joined(login) => Some(login.spawn.dimension_type),
@@ -3193,16 +3181,15 @@ impl Game {
                     self.target_name = to;
                     self.outgoing.clear();
                     self.local.leave_world();
+                    // The packs stay, like the answer to the question about them (`packs_transfer`
+                    // in `scenarios/1.21.11-network`); the lines of the chat go.
                     self.leave_for(Label::Transferring);
-                    let had_packs = !self.server_packs.stack().is_empty();
-                    self.server_packs = PlayPacks::new();
-                    if had_packs {
-                        self.reload_packs();
-                    }
+                    self.chat.clear_messages();
                 }
-                Ok(NetMessage::Transferred(sender)) => {
+                Ok(NetMessage::Transferred(sender, uuid)) => {
                     if let Some(net) = &mut self.net {
                         net.sender = sender;
+                        net.uuid = uuid;
                     }
                     self.wait_for_server(Label::Joining);
                 }
@@ -3453,10 +3440,7 @@ impl Game {
                 }
                 self.restyle();
             }
-            PlayEvent::StartConfiguration => {
-                self.server_packs.enter_configuration();
-                self.leave_for(Label::Reconfiguring);
-            }
+            PlayEvent::StartConfiguration => self.leave_for(Label::Reconfiguring),
             PlayEvent::Reconfigured => {
                 self.hud.locator.clear();
                 self.mod_hud.leave_server();
@@ -7235,9 +7219,22 @@ impl Game {
         // No container is left to close after the next respawn.
         self.death.take_window();
         self.pack_screen = None;
+        self.world.leave_server();
         self.reset_world(self.world.dimension);
         self.particles.clear();
         self.effects.clear();
+        self.level_events.clear();
+        self.sounds.stop_all_records();
+        self.titles = Default::default();
+        self.elder = Default::default();
+        self.advancements = Default::default();
+        self.op_level = 0;
+        self.spawn = None;
+        self.game_ticks = 0.0;
+        self.world_day = None;
+        self.day = DayClock::default();
+        self.chat.leave_server();
+        self.server_packs.enter_configuration();
         self.wait_for_server(label);
     }
 

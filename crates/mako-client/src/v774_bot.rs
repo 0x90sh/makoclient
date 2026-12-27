@@ -367,7 +367,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
                 .set_entity_names(crate::v774_game::report_entity_types());
         }
         NetMessage::Transferring(to) => bail!("the server transfers the bot to {to}"),
-        NetMessage::Transferred(_) => {}
+        NetMessage::Transferred(..) => {}
         NetMessage::Closed(reason) => bail!("the 1.21.11 connection ended: {reason}"),
     }
     Ok(())
