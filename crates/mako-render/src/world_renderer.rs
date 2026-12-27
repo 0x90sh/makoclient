@@ -45,6 +45,14 @@ pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
 const SMALL_PAGES_PER_SIZE: usize = 4;
 /// How long an empty vertex page is kept, in case new sections come right away.
 const EMPTY_PAGE_KEPT: Duration = Duration::from_secs(1);
+/// Sparse pages are emptied in steps of at most this many sections and vertices.
+const TIDY_EVERY: Duration = Duration::from_millis(250);
+const TIDY_SECTIONS: usize = 512;
+const TIDY_VERTICES: u32 = 1 << 18;
+/// No page is emptied this soon after a new one was needed.
+const TIDY_AFTER_OPENING: Duration = Duration::from_secs(5);
+/// The wait after the other pages had no gap for a section.
+const TIDY_AFTER_FAILING: Duration = Duration::from_secs(30);
 const VERTEX_SIZE: u64 = std::mem::size_of::<PackedVertex>() as u64;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SECTION_EXTENT: f32 = 16.0;
@@ -106,7 +114,9 @@ fn page_buffer(device: &wgpu::Device, vertices: u32) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("section vertices"),
         size: u64::from(vertices) * VERTEX_SIZE,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::VERTEX
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
 }
@@ -491,6 +501,10 @@ pub struct WorldRenderer {
     pages: Vec<Page>,
     spare_page: Option<SparePage>,
     trim_at: Option<Instant>,
+    /// When sparse pages are looked for again, `None` to leave them alone.
+    tidy_at: Option<Instant>,
+    /// The page being emptied. New sections go elsewhere while there is room.
+    emptying: Option<usize>,
     palettes: FreeList,
     /// What the tint buffer holds, to fill a bigger one.
     tints: Vec<u32>,
@@ -1010,6 +1024,10 @@ impl WorldRenderer {
             pages: Vec::new(),
             spare_page: None,
             trim_at: None,
+            tidy_at: std::env::var_os("MAKO_PAGE_TIDY")
+                .is_none_or(|value| value != "0")
+                .then(Instant::now),
+            emptying: None,
             palettes: FreeList::new(FIRST_PALETTE_ENTRIES),
             tints: Vec::new(),
             tint_capacity: FIRST_PALETTE_ENTRIES,
@@ -1660,12 +1678,16 @@ impl WorldRenderer {
             self.palettes.free(s.palette.0, s.palette.1);
             self.resident_vertices -= u64::from(s.len);
             self.two_sided_sections -= u32::from(s.two_sided);
-            if let Some(cull) = &mut self.cull {
-                cull.remove_section(slot, s.page, s.counts);
-            }
-            if let Some(region) = self.regions.get_mut(&region_of(s.pos)) {
-                region.remove(self.places[slot as usize] as usize, &mut self.places);
-            }
+            self.untrack_section(slot, &s);
+        }
+    }
+
+    fn untrack_section(&mut self, slot: u32, s: &GpuSection) {
+        if let Some(cull) = &mut self.cull {
+            cull.remove_section(slot, s.page, s.counts);
+        }
+        if let Some(region) = self.regions.get_mut(&region_of(s.pos)) {
+            region.remove(self.places[slot as usize] as usize, &mut self.places);
         }
     }
 
@@ -1702,16 +1724,22 @@ impl WorldRenderer {
 
     fn allocate(&mut self, len: u32) -> Option<(usize, u32)> {
         let found = self
-            .pages
-            .iter_mut()
-            .enumerate()
-            .find_map(|(i, page)| page.free.alloc(len).map(|offset| (i, offset)));
-        let found = match found {
-            Some(found) => Some(found),
-            None => self.open_page(len),
-        };
+            .find_room(len, self.emptying)
+            .or_else(|| {
+                let page = self.emptying?;
+                Some((page, self.pages.get_mut(page)?.free.alloc(len)?))
+            })
+            .or_else(|| self.open_page(len));
         self.keep_spare_page(len);
         found
+    }
+
+    fn find_room(&mut self, len: u32, without: Option<usize>) -> Option<(usize, u32)> {
+        self.pages
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, _)| Some(*i) != without)
+            .find_map(|(i, page)| page.free.alloc(len).map(|offset| (i, offset)))
     }
 
     fn open_page(&mut self, len: u32) -> Option<(usize, u32)> {
@@ -1726,6 +1754,7 @@ impl WorldRenderer {
             .and_then(|spare| Some((spare.buffer.recv().ok()?, spare.vertices)));
         let (buffer, vertices) =
             spare.unwrap_or_else(|| (page_buffer(&self.device, vertices), vertices));
+        self.put_tidying_off(TIDY_AFTER_OPENING);
         let mut free = FreeList::new(vertices);
         let offset = free.alloc(len)?;
         let page = Page {
@@ -1803,10 +1832,106 @@ impl WorldRenderer {
         }
     }
 
+    fn put_tidying_off(&mut self, by: Duration) {
+        self.emptying = None;
+        if let Some(at) = &mut self.tidy_at {
+            *at = Instant::now() + by;
+        }
+    }
+
+    /// The emptiest page, when it is at most half full and the others can take its sections and
+    /// still have as much room as `trim_pages` wants to keep.
+    fn sparse_page(&self) -> Option<usize> {
+        let share = |free: &FreeList| f64::from(free.used()) / f64::from(free.capacity());
+        let (page, free) = self
+            .pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.buffer.is_some() && p.free.used() > 0)
+            .map(|(i, p)| (i, &p.free))
+            .min_by(|(_, a), (_, b)| share(a).total_cmp(&share(b)))?;
+        let left = self.page_capacity() - u64::from(free.capacity());
+        let wanted = self.resident_vertices + 2 * page_reserve(self.next_page_len());
+        (share(free) <= 0.5 && left >= wanted).then_some(page)
+    }
+
+    /// After the loaded area got smaller, or the player went far, every page still holds a few
+    /// sections and none can be given back. This moves them together, a few at a time, with a copy
+    /// on the GPU.
+    fn tidy_pages(&mut self) {
+        if self.tidy_at.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        self.put_tidying_off(TIDY_EVERY);
+        let Some(page) = self.sparse_page() else {
+            return;
+        };
+        let Some(from) = self.pages[page].buffer.clone() else {
+            return;
+        };
+        let slots: Vec<u32> = self
+            .regions
+            .values()
+            .flat_map(|region| &region.sections)
+            .filter(|s| s.page as usize == page)
+            .map(|s| s.slot)
+            .take(TIDY_SECTIONS)
+            .collect();
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("tidy vertex pages"),
+            });
+        let mut left = TIDY_VERTICES;
+        let mut fits = true;
+        for slot in slots {
+            let Some(mut s) = self.slots[slot as usize] else {
+                continue;
+            };
+            let Some((to, offset)) = self.find_room(s.len, Some(page)) else {
+                fits = false;
+                break;
+            };
+            if let Some(buffer) = &self.pages[to].buffer {
+                encoder.copy_buffer_to_buffer(
+                    &from,
+                    u64::from(s.offset) * VERTEX_SIZE,
+                    buffer,
+                    u64::from(offset) * VERTEX_SIZE,
+                    u64::from(s.len) * VERTEX_SIZE,
+                );
+            }
+            self.pages[page].free.free(s.offset, s.len);
+            self.untrack_section(slot, &s);
+            s.page = to as u32;
+            s.offset = offset;
+            self.slots[slot as usize] = Some(s);
+            self.dirty_slots.mark(slot, 1);
+            self.track_section(slot);
+            left = left.saturating_sub(s.len);
+            if left == 0 {
+                break;
+            }
+        }
+        // The copies read what the frames before and the waiting writes put there.
+        self.queue.gate().wait_idle();
+        self.queue.flush_deferred();
+        self.queue.submit([encoder.finish()]);
+        self.generation += 1;
+        if !fits {
+            self.put_tidying_off(TIDY_AFTER_FAILING);
+        } else if self.pages[page].free.used() > 0 {
+            self.emptying = Some(page);
+        } else if self.trim_at.is_none() {
+            self.trim_at = Some(Instant::now() + EMPTY_PAGE_KEPT);
+        }
+    }
+
     /// Back to the memory of a new renderer, for when no section is left.
     fn release_storage(&mut self) {
         self.pages = Vec::new();
         self.spare_page = None;
+        self.emptying = None;
         self.slots = Vec::new();
         self.free_slots = Vec::new();
         self.lookup = HashMap::default();
@@ -1836,6 +1961,7 @@ impl WorldRenderer {
     pub fn prepare(&mut self, uniforms: &mut FrameUniforms, view_proj: &Mat4, eye: Vec3) {
         profiling::scope!("world prepare");
         self.trim_pages();
+        self.tidy_pages();
         self.write_changed_sections();
         let relative = self.relative.unwrap_or(RelativeView {
             view_proj: *view_proj,
@@ -2601,6 +2727,52 @@ mod tests {
         }
         assert!(r.pages.iter().all(|p| p.buffer.is_some()));
         assert!(r.slots.iter().flatten().any(|s| s.page == 0));
+    }
+
+    #[test]
+    fn sparse_pages_are_emptied_and_given_back() {
+        let mut r = renderer();
+        r.page_vertices = MAX_QUADS_PER_SECTION * 4;
+        let quads = MAX_QUADS_PER_SECTION as usize / 4;
+        let part = || SectionMesh {
+            vertices: vec![quad().vertices[0]; quads * 4],
+            counts: [quads as u32 * 4, 0, 0],
+            face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
+            ..quad()
+        };
+        for x in 0..80 {
+            r.update_section(pos(x), part());
+        }
+        assert_eq!(r.open_pages(), 20);
+        for x in (0..80).filter(|x| x % 4 != 0) {
+            r.remove_section(pos(x));
+        }
+        assert!(r.pages.iter().all(|p| p.free.used() > 0));
+        let mut uniforms = FrameUniforms::new(&r.device);
+        for _ in 0..100 {
+            r.tidy_at = Some(Instant::now());
+            r.trim_at = r.trim_at.map(|_| Instant::now());
+            r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        }
+        let kept = r.open_pages();
+        assert!((5..20).contains(&kept), "{kept}");
+        assert_eq!(r.section_count(), 20);
+        let mut used = vec![0; r.pages.len()];
+        let mut places = Vec::new();
+        for s in r.slots.iter().flatten() {
+            used[s.page as usize] += s.len;
+            places.push((s.page, s.offset));
+        }
+        places.sort_unstable();
+        places.dedup();
+        assert_eq!(places.len(), 20);
+        let expected: Vec<u32> = r.pages.iter().map(|p| p.free.used()).collect();
+        assert_eq!(used, expected);
+        for region in r.regions.values() {
+            for s in &region.sections {
+                assert_eq!(r.slots[s.slot as usize].map(|g| g.page), Some(s.page));
+            }
+        }
     }
 
     #[test]
