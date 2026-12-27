@@ -65,7 +65,7 @@ impl Session {
         let (old, points) = self.experience();
         let level = level.clamp(0, 21_000);
         let share = f64::from(points) / f64::from(level_cost(old));
-        let points = (share * f64::from(level_cost(level))).round() as i32;
+        let points = (share * f64::from(level_cost(level))).floor() as i32;
         self.xp_total = level_start(level) + points.min(level_cost(level) - 1);
         self.send_experience(out)
     }
