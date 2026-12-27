@@ -550,7 +550,6 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             let flags = byte(17);
             look.sitting = flags & 1 != 0;
             look.tame = flags & 4 != 0;
-            look.lying = flag(20);
             if look.tame {
                 look.collar = int(22).unwrap_or(14).clamp(0, 15) as i8;
             }
@@ -566,11 +565,15 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.variant = u8::from(int(17) == Some(1));
             look.sleeping = byte(18) & 0x20 != 0;
             look.sitting = byte(18) & 0x01 != 0;
+            look.creeps = byte(18) & 0x04 != 0;
+            look.dives = byte(18) & 0x10 != 0;
+            look.stuck = byte(18) & 0x40 != 0;
         }
         "bee" => {
             let flags = byte(17);
             look.angry = flags & 0x02 != 0;
             look.flag = flags & 0x08 != 0;
+            look.stung = flags & 0x04 != 0;
         }
         "horse" => {
             let v = int(18).unwrap_or(0);
@@ -762,7 +765,11 @@ impl EntitiesV774Client {
             .water
             .as_ref()
             .is_some_and(|blocks| entity_in_water(blocks, motion.position));
-        look.flop = look.flop && !swimming_water;
+        let mood = self.motions.mood(entity.id);
+        (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
+        look.flap = mood.flap;
+        look.paddle = self.pictures as f32 * 0.937;
+        (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
         let baby = is_baby(name, entity);
         let model = state_model(model, &look, baby);
         let upside_down = super::upside_down(world, entity, name);
@@ -890,11 +897,13 @@ impl EntitiesV774Client {
                 layer.tex_size,
                 &mut self.passive.quads,
             );
+            let eye = scene.camera.eye_offset();
             if model.two_sided {
-                let eye = scene.camera.eye_offset();
                 drop_lower_lip(&mut self.passive.quads, eye);
-                PModel::face_eye(&mut self.passive.quads, eye);
             }
+            // A thin part (a fin, a wing, a bristle) is lit as the side that is seen
+            // (`1.21.11-model-moves/a_fish_*`, oracle run 52124889723).
+            PModel::face_eye(&mut self.passive.quads, eye);
             let shift = [
                 placement.shift[0] as f32 / placement.size[0] as f32,
                 placement.shift[1] as f32 / placement.size[1] as f32,

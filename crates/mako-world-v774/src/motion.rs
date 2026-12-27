@@ -8,6 +8,7 @@ use std::f32::consts::PI;
 
 use crate::entities::{Entity, EntityStore};
 use crate::flight::Flight;
+use crate::moods::{Mood, MoodKind, Moods};
 
 pub const TICK_SECONDS: f64 = 0.05;
 
@@ -263,6 +264,8 @@ pub struct MotionRules {
     pub exact: bool,
     /// It is posed from where it flew (the ender dragon, [`crate::flight`]).
     pub flight: bool,
+    /// It counts how far it has crept, hopped, flapped or lain down ([`crate::moods`]).
+    pub mood: Option<MoodKind>,
 }
 
 impl MotionRules {
@@ -279,6 +282,7 @@ impl MotionRules {
         body_locked: false,
         exact: false,
         flight: false,
+        mood: None,
     };
 }
 
@@ -804,6 +808,7 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         body_locked: name == "minecraft:shulker",
         exact: false,
         flight: name == "minecraft:ender_dragon",
+        mood: MoodKind::of(name),
     }
 }
 
@@ -1448,6 +1453,7 @@ pub struct Motions {
     accumulator: f64,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
+    moods: FxHashMap<i32, Moods>,
     /// Scratch for `seat_riders`: (vehicle, passenger) pairs of the tick.
     riders: Vec<(i32, i32)>,
 }
@@ -1456,6 +1462,7 @@ impl Motions {
     pub fn clear(&mut self) {
         self.motions.clear();
         self.flights.clear();
+        self.moods.clear();
         self.accumulator = 0.0;
     }
 
@@ -1476,6 +1483,7 @@ impl Motions {
     pub fn track_rules(&mut self, entities: &EntityStore, rules: impl Fn(&Entity) -> MotionRules) {
         self.motions.retain(|id, _| entities.get(*id).is_some());
         self.flights.retain(|id, _| entities.get(*id).is_some());
+        self.moods.retain(|id, _| entities.get(*id).is_some());
         for entity in entities.iter() {
             if self
                 .motions
@@ -1493,12 +1501,34 @@ impl Motions {
             } else {
                 self.flights.remove(&entity.id);
             }
+            match rules.mood {
+                Some(kind) => self.moods.insert(entity.id, Moods::new(kind, entity.id)),
+                None => self.moods.remove(&entity.id),
+            };
         }
     }
 
     pub fn event(&mut self, id: i32, event: MotionEvent) {
         if let Some(motion) = self.motions.get_mut(&id) {
             motion.event(event);
+        }
+    }
+
+    /// Tells the guardians whether they are out of the water.
+    pub fn dry_guardians(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
+        for (id, moods) in &mut self.moods {
+            if moods.is_guardian()
+                && let Some(entity) = entities.get(*id)
+            {
+                moods.set_dry(dry(entity));
+            }
+        }
+    }
+
+    /// An Entity Event, for the animals that begin or end a movement with it.
+    pub fn status(&mut self, id: i32, status: i8) {
+        if let Some(moods) = self.moods.get_mut(&id) {
+            moods.event(status);
         }
     }
 
@@ -1521,6 +1551,11 @@ impl Motions {
             for (id, flight) in &mut self.flights {
                 if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
                     flight.tick(entity, motion.prev_yaw, motion.prev_pos[1]);
+                }
+            }
+            for (id, moods) in &mut self.moods {
+                if let Some(entity) = entities.get(*id) {
+                    moods.tick(entity);
                 }
             }
             for motion in self.motions.values_mut() {
@@ -1587,6 +1622,12 @@ impl Motions {
     pub fn dying(&self, id: i32) -> Option<f32> {
         let ticks = self.motions.get(&id)?.death_time;
         (ticks > 0).then(|| ticks as f32 + self.partial())
+    }
+
+    pub fn mood(&self, id: i32) -> Mood {
+        self.moods
+            .get(&id)
+            .map_or_else(Mood::default, |moods| moods.sample(self.partial()))
     }
 
     /// Where a dragon has been.

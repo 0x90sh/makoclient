@@ -1,0 +1,32 @@
+{
+ "name": "c_guardians",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [
+  {"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"},
+  {"from": [-13, 4, 5], "to": [14, 10, 20], "state": "minecraft:glass"},
+  {"from": [-12, 4, 6], "to": [13, 10, 19], "state": "minecraft:water"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:guardian -7.50 6.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"g1\"]}",
+    "summon minecraft:guardian -3.50 6.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"g2\"]}",
+    "summon minecraft:elder_guardian 0.50 6.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"g1\"]}",
+    "summon minecraft:squid 4.50 6.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"sq\"]}",
+    "summon minecraft:glow_squid 8.50 6.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"sq\"]}"
+   ]
+  },
+  {"tick": 30, "entity_data": [{"tag": "g1", "index": 16, "value": "true"}]},
+  {"tick": 70, "entity_data": [{"tag": "g1", "index": 16, "value": "false"}]},
+  {"tick": 50, "entity_event": {"tag": "sq", "status": 19}}
+ ],
+ "steps": [{"ticks": 110, "keys": "", "screenshot": "a"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": true
+}
