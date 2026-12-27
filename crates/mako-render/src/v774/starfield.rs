@@ -1,9 +1,10 @@
-//! The End's starfield: copies of `end_portal.png` over `end_sky.png`, each with its own colour, size
+//! The End's sky, and its starfield: copies of `end_portal.png` over `end_sky.png`, each with its own colour, size
 //! and turn, laid over the screen and moving with the world's age.
 //!
 //! Every number is measured on frames of the real client that show textures of our own, cosine waves in
 //! place of the two pictures: the spectrum of one frame holds each copy's colour, size, turn and place
-//! (`1.21.11-loading-starfield`, run 52103571643).
+//! (`1.21.11-loading-starfield`, run 52103571643). The sky's cube is measured the same way on eleven views
+//! (runs 52105655495 and 52105666601).
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -117,11 +118,13 @@ pub fn surface(corners: [Vec3; 4], gateway: bool) -> [SurfaceVertex; 6] {
 struct SurfaceView {
     view: ViewUniform,
     fog: FogUniform,
+    look: [[f32; 4]; 4],
 }
 
 struct Pipelines {
     backdrop: wgpu::RenderPipeline,
     surface: wgpu::RenderPipeline,
+    sky: wgpu::RenderPipeline,
 }
 
 pub struct Starfield {
@@ -134,6 +137,7 @@ pub struct Starfield {
     view: wgpu::Buffer,
     view_group: wgpu::BindGroup,
     surfaces: Option<(ArenaSlice, u32)>,
+    sky_shown: bool,
     pipelines: Deferred<Pipelines>,
 }
 
@@ -251,7 +255,15 @@ impl Starfield {
                         cache: None,
                     })
                 };
+                let depth = |write| wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(write),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                };
                 Pipelines {
+                    sky: pipeline(&surface_layout, "vs_sky", &[], Some(depth(false)), "fs_sky"),
                     backdrop: pipeline(&backdrop_layout, "vs_backdrop", &[], None, "fs_backdrop"),
                     surface: pipeline(
                         &surface_layout,
@@ -261,13 +273,7 @@ impl Starfield {
                             step_mode: wgpu::VertexStepMode::Vertex,
                             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32],
                         })],
-                        Some(wgpu::DepthStencilState {
-                            format: depth_format,
-                            depth_write_enabled: Some(true),
-                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                            stencil: Default::default(),
-                            bias: Default::default(),
-                        }),
+                        Some(depth(true)),
                         "fs_surface",
                     ),
                 }
@@ -283,6 +289,7 @@ impl Starfield {
             view,
             view_group,
             surfaces: None,
+            sky_shown: false,
             pipelines,
         }
     }
@@ -353,7 +360,8 @@ impl Starfield {
     }
 
     /// Takes this frame's portal surfaces. `offset` leads from their origin to the camera's block, and
-    /// `ticks` is the world's age.
+    /// `ticks` is the world's age. `sky` is the sky's view projection when the End's sky is drawn.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         arena: &mut FrameArena,
@@ -362,22 +370,39 @@ impl Starfield {
         offset: Vec3,
         fog: &FogUniform,
         ticks: f64,
+        sky: Option<&Mat4>,
     ) {
         self.surfaces = None;
+        self.sky_shown = sky.is_some();
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform(ticks)));
-        if surfaces.is_empty() {
+        if surfaces.is_empty() && sky.is_none() {
             return;
         }
         let view = SurfaceView {
             view: ViewUniform::new(view_proj, offset),
             fog: *fog,
+            look: sky.map_or(Mat4::IDENTITY, Mat4::inverse).to_cols_array_2d(),
         };
         self.queue
             .write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
+        if surfaces.is_empty() {
+            return;
+        }
         self.surfaces = arena
             .upload(bytemuck::cast_slice(surfaces))
             .map(|slice| (slice, surfaces.len() as u32));
+    }
+
+    /// The End's sky, wherever nothing nearer was drawn.
+    pub fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(group) = self.group.as_ref().filter(|_| self.sky_shown) else {
+            return;
+        };
+        pass.set_pipeline(&self.pipelines.sky);
+        pass.set_bind_group(0, group, &[]);
+        pass.set_bind_group(1, &self.view_group, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     pub fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -486,6 +511,7 @@ mod tests {
             Vec3::ZERO,
             &FogUniform::new([0.0; 3], Vec3::ZERO, 0.0, 1.0),
             5.0,
+            Some(&Mat4::IDENTITY),
         );
         let target = |format| {
             device
@@ -519,6 +545,7 @@ mod tests {
                 }),
                 ..Default::default()
             });
+            field.draw_sky(&mut pass);
             field.draw_surfaces(&mut pass);
         }
         queue.submit([encoder.finish()]);

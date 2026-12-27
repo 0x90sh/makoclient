@@ -30,6 +30,8 @@ struct View {
     origin: vec4<f32>,
     fog_color_end: vec4<f32>,
     fog_eye_start: vec4<f32>,
+    fog_hit: vec4<f32>,
+    look: mat4x4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> view: View;
@@ -57,6 +59,38 @@ fn fs_surface(v: Surface) -> @location(0) vec4<f32> {
     let linear = clamp((distance - start) / (end - start), 0.0, 1.0);
     let fog = select(linear, 1.0 - exp(-end * distance), start < 0.0);
     return vec4<f32>(mix(color, view.fog_color_end.rgb, fog), 1.0);
+}
+
+const SKY_DEPTH: f32 = 0.9999995;
+// The End's sky is a cube around the eye: 16 repeats of the picture on each face, 40 of 255 bright.
+const SKY_HALF_REPEATS: f32 = 8.0;
+const SKY_BRIGHTNESS: f32 = 40.0 / 255.0;
+
+struct Sky {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) dir: vec3<f32>,
+};
+
+@vertex
+fn vs_sky(@builtin(vertex_index) index: u32) -> Sky {
+    let at = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    return Sky(vec4<f32>(at, SKY_DEPTH, 1.0), (view.look * vec4<f32>(at, 1.0, 1.0)).xyz);
+}
+
+@fragment
+fn fs_sky(v: Sky) -> @location(0) vec4<f32> {
+    let d = v.dir;
+    let a = abs(d);
+    var uv: vec2<f32>;
+    if a.y >= max(a.x, a.z) {
+        uv = vec2<f32>(d.x, -d.z * sign(d.y)) / a.y;
+    } else if a.z >= a.x {
+        uv = vec2<f32>(d.x, d.y * sign(d.z)) / a.z;
+    } else {
+        uv = vec2<f32>(d.y * sign(d.x), d.z) / a.x;
+    }
+    let texel = textureSampleLevel(ground, texels, uv * SKY_HALF_REPEATS, 0.0);
+    return vec4<f32>(texel.rgb * SKY_BRIGHTNESS, 1.0);
 }
 
 struct Backdrop {
