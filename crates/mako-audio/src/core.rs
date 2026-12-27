@@ -556,6 +556,10 @@ impl<F: SoundFiles> Core<F> {
         }
     }
 
+    pub(crate) fn streaming(&self) -> bool {
+        self.music.is_some() || self.track.is_some() || !self.records.is_empty()
+    }
+
     pub fn records_playing(&self) -> usize {
         self.records.len()
     }

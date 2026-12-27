@@ -14,7 +14,10 @@ use crate::core::{Command, Core, PlayRequest, SoundFiles};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
-const WORKER_TICK: Duration = Duration::from_millis(10);
+/// Waits of the worker: while it decodes a stream, whose queue holds over half a second,
+/// and while it only watches the clock.
+const STREAM_TICK: Duration = Duration::from_millis(40);
+const IDLE_TICK: Duration = Duration::from_millis(100);
 const SCRATCH_VALUES: usize = 16_384;
 
 enum Request {
@@ -388,7 +391,12 @@ fn worker<F: SoundFiles>(
                 failure_logged = true;
             }
         }
-        match requests.recv_timeout(WORKER_TICK) {
+        let wait = if core.streaming() {
+            STREAM_TICK
+        } else {
+            IDLE_TICK
+        };
+        match requests.recv_timeout(wait) {
             Ok(Request::Device(name)) => {
                 if name != device {
                     device = name;
