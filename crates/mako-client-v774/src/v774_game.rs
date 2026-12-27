@@ -11233,6 +11233,8 @@ mod second_game_tests {
             celestial: None,
             freeze_overlay: None,
             spyglass: None,
+            starfield: None,
+            end_flash: None,
             portal_strip: None,
             nausea: None,
             jar,
