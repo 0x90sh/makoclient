@@ -80,6 +80,7 @@ const PROJECTILE_CULL: f32 = 2.0;
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
+const DRAGON: &str = "minecraft:ender_dragon";
 /// Margin of the box that culls a crystal, its plate and the top of its beam.
 const CRYSTAL_CULL: f32 = 3.0;
 
@@ -2436,6 +2437,10 @@ impl EntitiesV774Client {
             let position = (absolute - origin).as_vec3();
             if position.distance_squared(eye) > max_distance * max_distance {
                 continue;
+            }
+            // The beam that heals a dragon shows even when the dragon is out of view.
+            if name == DRAGON && !entity.is_invisible() {
+                self.draw_healing(scene, entity.id, absolute, mesh);
             }
             let (low, high) = cull_box(name);
             if !frustum.intersects_aabb(position + low, position + high) {

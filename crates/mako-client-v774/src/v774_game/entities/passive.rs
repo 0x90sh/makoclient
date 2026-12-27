@@ -11,7 +11,7 @@ use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DragonPose, EntityMeshV774, Look,
+    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DragonPose, EntityMeshV774, Look,
     MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS, drop_lower_lip, is_dragon, keep_dragon_eyes,
     pose_dragon, state_model,
 };
@@ -76,6 +76,19 @@ fn fixed_placement(path: &str) -> Option<Placement> {
     })
 }
 
+/// The dragon's texture and the one whose alpha says when each of its texels goes.
+struct Dissolving {
+    skin: Image,
+    order: Image,
+}
+
+/// Stands for the dragon's texture with holes, in the sniffer's cells.
+const DISSOLVED: &str = "dissolved dragon";
+/// How long a dragon dies, in ticks: a texel is gone once its alpha in `dragon_exploding.png` is
+/// under the share of this that has passed. Drawn over two real frames with every other limit, 62
+/// and 126 of 255 fit best at 48.8 and 98.7 ticks (`1.21.11-shots-newmobs/dragon_die`).
+const DYING_TICKS: f32 = 200.0;
+
 #[derive(Default)]
 struct Textures {
     resident: FxHashMap<&'static str, Placement>,
@@ -83,6 +96,9 @@ struct Textures {
     small_pixels: Vec<Vec<u8>>,
     big: Vec<Option<(&'static str, u64)>>,
     sniffer: Option<(&'static str, u64)>,
+    dissolving: Option<Dissolving>,
+    /// How much of the dragon in the sniffer's cells is gone, of 255.
+    dissolved: u8,
     failed: FxHashSet<&'static str>,
     uploads: Vec<(u16, Image)>,
     frame: u64,
@@ -116,6 +132,65 @@ impl Textures {
         if let Some(Some((_, used))) = entry {
             *used = frame;
         }
+    }
+
+    /// Puts the dragon's texture without the texels that are gone into the sniffer's cells, unless a
+    /// sniffer is in view.
+    fn dissolve(&mut self, share: f32, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
+        let frame = self.frame;
+        let gone = (share.clamp(0.0, 1.0) * 255.0) as u8;
+        let held = self.sniffer.is_some_and(|(path, _)| path == DISSOLVED);
+        if held && self.dissolved == gone {
+            self.sniffer = Some((DISSOLVED, frame));
+            return;
+        }
+        if self.failed.contains(DISSOLVED)
+            || !held && self.sniffer.is_some_and(|(_, used)| used >= frame)
+        {
+            return;
+        }
+        if self.dissolving.is_none() {
+            let mut load = |path| {
+                read(path)
+                    .and_then(|bytes| decode_png(&bytes).ok())
+                    .filter(|image| [image.width, image.height] == DRAGON_TEX_SIZE)
+            };
+            let (Some(skin), Some(order)) = (load(DRAGON_TEXTURE), load(DRAGON_DISSOLVE)) else {
+                self.failed.insert(DISSOLVED);
+                return;
+            };
+            self.dissolving = Some(Dissolving { skin, order });
+        }
+        let Some(Dissolving { skin, order }) = &self.dissolving else {
+            return;
+        };
+        let mut left = skin.clone();
+        for (texel, order) in left.rgba.chunks_exact_mut(4).zip(order.rgba.chunks_exact(4)) {
+            if order[3] < gone {
+                texel[3] = 0;
+            }
+        }
+        let start = region_start();
+        for (slot, x, y) in [
+            (start, 0, 0),
+            (start + 1, CELL, 0),
+            (start + COLUMNS, 0, CELL),
+            (start + COLUMNS + 1, CELL, CELL),
+        ] {
+            self.uploads.push((slot, crop(&left, x, y, CELL, CELL)));
+        }
+        if let Some((old, _)) = self.sniffer.replace((DISSOLVED, frame)) {
+            self.resident.remove(old);
+        }
+        self.dissolved = gone;
+        self.resident.insert(
+            DISSOLVED,
+            Placement {
+                slot: start,
+                shift: [0, 0],
+                size: DRAGON_TEX_SIZE,
+            },
+        );
     }
 
     fn get(&self, path: &'static str) -> Option<Placement> {
@@ -675,6 +750,11 @@ impl EntitiesV774Client {
             if distance > range * range {
                 continue;
             }
+            if is_dragon(model)
+                && let Some(age) = self.motions.dying(entity.id)
+            {
+                self.passive.textures.dissolve(age / DYING_TICKS, read);
+            }
             let look = look_of(name, world, entity);
             let model = state_model(model, &look, is_baby(name, entity));
             for layer in model.layers_of(&look).as_slice() {
@@ -811,9 +891,19 @@ impl EntitiesV774Client {
         } else {
             motion.hurt
         };
+        let dying = is_dragon(model) && self.motions.dying(entity.id).is_some();
         let layers = model.layers_of(&look);
         for layer in layers.as_slice() {
-            let Some(placement) = self.passive.textures.get(layer.path) else {
+            // A dying dragon's eyes no longer glow (`1.21.11-shots-dragon2/die_front`).
+            if dying && layer.emissive {
+                continue;
+            }
+            let texture = if dying && layer.path == DRAGON_TEXTURE {
+                DISSOLVED
+            } else {
+                layer.path
+            };
+            let Some(placement) = self.passive.textures.get(texture) else {
                 continue;
             };
             model.emit(

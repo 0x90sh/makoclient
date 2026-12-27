@@ -1552,6 +1552,12 @@ impl Motions {
         self.motions.get(&id).map(|m| m.sample(self.partial()))
     }
 
+    /// How many ticks the entity has been dying, `None` while it lives.
+    pub fn dying(&self, id: i32) -> Option<f32> {
+        let ticks = self.motions.get(&id)?.death_time;
+        (ticks > 0).then(|| ticks as f32 + self.partial())
+    }
+
     /// Where a dragon has been.
     pub fn flight(&self, id: i32) -> Option<&Flight> {
         self.flights.get(&id)

@@ -17,6 +17,8 @@ use crate::player_model::Joint;
 
 pub const DRAGON_TEXTURE: &str = "assets/minecraft/textures/entity/enderdragon/dragon.png";
 pub const DRAGON_EYES: &str = "assets/minecraft/textures/entity/enderdragon/dragon_eyes.png";
+pub const DRAGON_DISSOLVE: &str =
+    "assets/minecraft/textures/entity/enderdragon/dragon_exploding.png";
 pub const DRAGON_TEX_SIZE: [u32; 2] = [256, 256];
 /// The corner of the 128 x 128 texels of [`DRAGON_EYES`] that hold the eyes: the rest is empty
 /// (its texels lie in 130 to 212, 44 to 69).

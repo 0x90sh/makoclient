@@ -22,7 +22,7 @@ mod swim_stroke;
 pub mod vehicles;
 
 pub use dragon::{
-    DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DRAGON_TRAIL,
+    DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DRAGON_TRAIL,
     DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,
 };
 pub use end_crystal::{
