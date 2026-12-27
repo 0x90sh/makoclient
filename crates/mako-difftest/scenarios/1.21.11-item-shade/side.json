@@ -1,0 +1,22 @@
+{
+ "name": "side",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": false,
+ "window": [1280, 960],
+ "options": {"cloudStatus": 0, "guiScale": 3},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "clear @p"]},
+  {"tick": 2, "commands": ["item replace entity @p hotbar.0 with minecraft:stick[item_model=\"mako:s0\"]", "item replace entity @p hotbar.1 with minecraft:stick[item_model=\"mako:s1\"]", "item replace entity @p hotbar.2 with minecraft:stick[item_model=\"mako:s2\"]", "item replace entity @p hotbar.3 with minecraft:stick[item_model=\"mako:s3\"]", "item replace entity @p hotbar.4 with minecraft:stick[item_model=\"mako:s4\"]", "item replace entity @p hotbar.5 with minecraft:stick[item_model=\"mako:s5\"]", "item replace entity @p hotbar.6 with minecraft:stick[item_model=\"mako:s6\"]", "item replace entity @p hotbar.7 with minecraft:stick[item_model=\"mako:s7\"]", "item replace entity @p hotbar.8 with minecraft:stick[item_model=\"mako:s8\"]", "item replace entity @p inventory.0 with minecraft:stick[item_model=\"mako:s9\"]", "item replace entity @p inventory.1 with minecraft:stick[item_model=\"mako:s10\"]", "item replace entity @p inventory.2 with minecraft:stick[item_model=\"mako:s11\"]", "item replace entity @p inventory.3 with minecraft:stick[item_model=\"mako:s12\"]", "item replace entity @p inventory.4 with minecraft:stick[item_model=\"mako:s13\"]", "item replace entity @p inventory.5 with minecraft:stick[item_model=\"mako:s14\"]", "item replace entity @p inventory.6 with minecraft:stick[item_model=\"mako:s15\"]", "item replace entity @p inventory.7 with minecraft:stick[item_model=\"mako:s16\"]", "item replace entity @p inventory.8 with minecraft:stick[item_model=\"mako:s17\"]", "item replace entity @p inventory.9 with minecraft:stick[item_model=\"mako:s18\"]", "item replace entity @p inventory.10 with minecraft:stick[item_model=\"mako:s19\"]", "item replace entity @p inventory.11 with minecraft:stick[item_model=\"mako:s20\"]", "item replace entity @p inventory.12 with minecraft:stick[item_model=\"mako:s21\"]", "item replace entity @p inventory.13 with minecraft:stick[item_model=\"mako:s22\"]", "item replace entity @p inventory.14 with minecraft:stick[item_model=\"mako:s23\"]", "item replace entity @p inventory.15 with minecraft:stick[item_model=\"mako:s24\"]", "item replace entity @p inventory.16 with minecraft:stick[item_model=\"mako:s25\"]", "item replace entity @p inventory.17 with minecraft:stick[item_model=\"mako:s26\"]", "item replace entity @p inventory.18 with minecraft:stick[item_model=\"mako:s27\"]", "item replace entity @p inventory.19 with minecraft:stick[item_model=\"mako:s28\"]", "item replace entity @p inventory.20 with minecraft:stick[item_model=\"mako:s29\"]", "item replace entity @p inventory.21 with minecraft:stick[item_model=\"mako:s30\"]", "item replace entity @p inventory.22 with minecraft:stick[item_model=\"mako:s31\"]", "item replace entity @p inventory.23 with minecraft:stick[item_model=\"mako:s32\"]", "item replace entity @p inventory.24 with minecraft:stick[item_model=\"mako:s33\"]", "item replace entity @p inventory.25 with minecraft:stick[item_model=\"mako:s34\"]", "item replace entity @p inventory.26 with minecraft:stick[item_model=\"mako:s35\"]"]},
+  {"tick": 40, "ui": {"open": "inventory"}}
+ ],
+ "steps": [
+  {"ticks": 60, "keys": "", "screenshot": "open"}
+ ]
+}
