@@ -312,6 +312,10 @@ pub struct FrameContext<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameInput {
+    /// F3 or a key that combines with it, down or up.
+    Debug(winit::keyboard::KeyCode, bool),
+    /// F5 went down.
+    Perspective,
     /// A number key, 0 for the 1 key.
     Hotbar(u8),
     /// Wheel notches, positive away from the user; fractions add up.
@@ -321,6 +325,7 @@ pub enum GameInput {
 }
 
 fn game_inputs(ui: &Value) -> Vec<GameInput> {
+    use winit::keyboard::KeyCode;
     let codes = |key: &str| {
         ui[key]
             .as_array()
@@ -332,6 +337,15 @@ fn game_inputs(ui: &Value) -> Vec<GameInput> {
         .filter_map(|code| u8::try_from(code - 49).ok().filter(|slot| *slot < 9))
         .map(GameInput::Hotbar)
         .collect();
+    for (key, pressed) in [("press", true), ("lift", false)] {
+        inputs.extend(codes(key).filter_map(|code| match code {
+            66 => Some(GameInput::Debug(KeyCode::KeyB, pressed)),
+            71 => Some(GameInput::Debug(KeyCode::KeyG, pressed)),
+            292 => Some(GameInput::Debug(KeyCode::F3, pressed)),
+            294 if pressed => Some(GameInput::Perspective),
+            _ => None,
+        }));
+    }
     inputs.extend(ui["wheel"].as_f64().map(GameInput::Wheel));
     if codes("buttons_press").any(|button| button == 2) {
         inputs.push(GameInput::Middle);
@@ -4613,6 +4627,12 @@ impl Shots {
             }
             // The death screen never shows with an immediate respawn.
             ("gamerule", "minecraft:immediate_respawn") => {}
+            ("gamerule", "reduced_debug_info") => {
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id,
+                    status: if word(2) == "true" { 22 } else { 23 },
+                }));
+            }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,

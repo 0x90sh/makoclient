@@ -5560,6 +5560,7 @@ impl Game {
         let toast_now = self.toast_clock(now);
         let bundle_hover = self.bundle_hovered();
         let in_harness = self.in_harness();
+        let reduced_debug = self.reduced_debug_info();
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -5662,14 +5663,46 @@ impl Game {
                 forward: self.view_cam.forward(),
                 per_pixel: 2.0 * (self.view_cam.fov_y / 2.0).tan() / height,
             };
-            if self.debug.chunk_borders {
+            // Reduced Debug Info hides both at once and gives them back when it ends.
+            let hitboxes = self.debug.hitboxes && !reduced_debug;
+            if self.debug.chunk_borders && !reduced_debug {
                 let dimension = &self.world.dimension;
                 let ceiling = dimension.min_y.saturating_add_unsigned(dimension.height);
                 let feet = self.local.position();
                 v774_debug_world::chunk_borders(boxes, &lines, feet, dimension.min_y, ceiling);
             }
-            if self.debug.hitboxes {
-                v774_debug_world::hitboxes(boxes, &lines, &self.world, self.local.entity_id());
+            if hitboxes {
+                let eye = self.view_cam.eye();
+                let own = self
+                    .entities
+                    .own_shown()
+                    .map(|entity| v774_debug_world::Boxed {
+                        kind: "minecraft:player",
+                        entity,
+                        feet: self.local.feet(),
+                        painting: (0.0, 0.0),
+                    });
+                let own_id = self.local.entity_id();
+                let others = self.world.entities.iter().filter_map(|entity| {
+                    let kind = self.world.entity_name(entity.id)?;
+                    let away = DVec3::from_array(entity.position).distance(eye);
+                    let drawn = entity.id != own_id && self.entities.watched != Some(entity.id);
+                    let range = self.entities.draw_reach(&self.world, entity, kind);
+                    let info = self.world.players.get(entity.uuid);
+                    let spectator = info.is_some_and(|info| info.game_mode == 3);
+                    (drawn && v774_debug_world::box_shown(entity, spectator, away, range)).then(
+                        || v774_debug_world::Boxed {
+                            kind,
+                            entity,
+                            feet: entity.position,
+                            painting: self.entities.painting_size(&self.world, entity),
+                        },
+                    )
+                });
+                // A spectator is invisible to everybody, the own body too.
+                let spectator = self.local.game_mode() == 3;
+                let own = own.filter(|own| !own.entity.is_invisible() && !spectator);
+                v774_debug_world::hitboxes(boxes, &lines, own.into_iter().chain(others));
             }
             for (slot, image) in self.entities.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -8578,6 +8611,16 @@ impl Game {
         false
     }
 
+    #[cfg(feature = "dev")]
+    fn replay_debug_key(&mut self, code: KeyCode, pressed: bool) {
+        let reduced = self.reduced_debug_info();
+        self.debug
+            .key(code, pressed, false, &self.options.modern, reduced);
+        if let Some(action) = self.debug.take_action() {
+            self.debug_action(action);
+        }
+    }
+
     /// Does what an F3 combination asks and says so in chat.
     fn debug_action(&mut self, action: DebugAction) {
         let now = Instant::now();
@@ -9062,6 +9105,8 @@ impl Game {
         }
         for input in frame.inputs {
             match input {
+                GameInput::Debug(code, pressed) => self.replay_debug_key(code, pressed),
+                GameInput::Perspective => self.action(Action::TogglePerspective, true),
                 GameInput::Hotbar(slot) => self.action(Action::Hotbar(slot), true),
                 GameInput::Wheel(amount) if self.pause.is_open() => {
                     let amount = crate::v774_controls::scroll_amount(
