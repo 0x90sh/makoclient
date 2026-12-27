@@ -355,6 +355,7 @@ final class PackSession {
 			entry.put("speed", player.getAttributeValue(Attributes.MOVEMENT_SPEED));
 			entry.put("y", player.getY());
 			entry.put("vy", player.getDeltaMovement().y);
+			NetSession.world(mc, entry);
 		}
 		record(entry);
 	}

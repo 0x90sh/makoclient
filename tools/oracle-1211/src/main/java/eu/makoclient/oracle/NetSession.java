@@ -104,6 +104,22 @@ final class NetSession {
 		TRACK.add(entry);
 	}
 
+	/** What the client holds of its world: a new join may keep or drop each of them. */
+	static void world(Minecraft mc, Map<String, Object> entry) {
+		entry.put("selected", mc.player.getInventory().getSelectedSlot());
+		entry.put("slot_4", mc.player.getInventory().getItem(4).getCount());
+		entry.put("food", mc.player.getFoodData().getFoodLevel());
+		entry.put("xp_level", mc.player.experienceLevel);
+		entry.put("effects", mc.player.getActiveEffects().size());
+		entry.put("players", mc.getConnection().getOnlinePlayers().size());
+		entry.put("objectives", mc.level.getScoreboard().getObjectives().size());
+		entry.put("frozen_ticks", mc.level.tickRateManager().isFrozen());
+		entry.put("rain", mc.level.getRainLevel(1.0F));
+		entry.put("game_time", mc.level.getGameTime());
+		entry.put("day_time", mc.level.getDayTime());
+		entry.put("border", mc.level.getWorldBorder().getSize());
+	}
+
 	private static String bits(double value) {
 		return String.format("%016x", Double.doubleToRawLongBits(value));
 	}
