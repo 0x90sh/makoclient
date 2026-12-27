@@ -65,6 +65,10 @@ struct SidebarLine {
 #[derive(Debug, Default)]
 pub struct Sidebar {
     key: Option<(u64, Option<String>, Option<String>)>,
+    /// The font the widths were measured with.
+    font: u64,
+    revision: u64,
+    obfuscated: bool,
     lines: Vec<SidebarLine>,
     title: Vec<Span>,
     title_width: f32,
@@ -110,6 +114,7 @@ impl Sidebar {
             && *generation == board.generation()
             && seen_objective.as_deref() == objective
             && seen_nick.as_deref() == nick
+            && self.font == font.generation()
         {
             return;
         }
@@ -118,6 +123,9 @@ impl Sidebar {
             objective.map(str::to_owned),
             nick.map(str::to_owned),
         ));
+        self.font = font.generation();
+        self.revision += 1;
+        self.obfuscated = false;
         self.lines.clear();
         self.title.clear();
         let Some(objective_name) = objective else {
@@ -147,10 +155,24 @@ impl Sidebar {
                 score_width,
             });
         }
+        self.obfuscated = std::iter::once(&self.title)
+            .chain(self.lines.iter().map(|line| &line.name))
+            .flatten()
+            .any(|span| span.format.obfuscated);
     }
 
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
+    }
+
+    /// Goes up whenever the text, the colours or the font may have changed.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Whether some text is obfuscated (§k): its letters change every frame.
+    pub fn is_obfuscated(&self) -> bool {
+        self.obfuscated
     }
 
     fn text_width(&self, style: BoardStyle) -> f32 {
@@ -774,6 +796,37 @@ mod tests {
             crate::ui_style::UiStyle::default().board,
             None,
         );
+    }
+
+    #[test]
+    fn the_sidebar_counts_its_changes_and_knows_obfuscated_text() {
+        let mut board = board();
+        board.set_score("alice", "side", 3);
+        let same = font();
+        let mut sidebar = Sidebar::default();
+        let mut changed = |board: &Scoreboard, nick: Option<&str>, font: &BitmapFont| {
+            let before = sidebar.revision();
+            sidebar.sync(board, "me", nick, font);
+            (sidebar.revision() > before, sidebar.is_obfuscated())
+        };
+        assert_eq!(changed(&board, None, &same), (true, false));
+        assert_eq!(changed(&board, None, &same), (false, false));
+        assert_eq!(changed(&board, Some("You"), &same), (true, false));
+        assert_eq!(changed(&board, Some("You"), &font()), (true, false));
+        board.set_score("§kbob", "side", 4);
+        assert_eq!(changed(&board, None, &same), (true, true));
+        board.remove_score("§kbob", "side");
+        assert_eq!(changed(&board, None, &same), (true, false));
+        board.apply_objective(
+            "side",
+            ObjectiveMode::Update {
+                display_name: "§kTitle".into(),
+                kind: ObjectiveKind::Integer,
+            },
+        );
+        assert_eq!(changed(&board, None, &same), (true, true));
+        board.clear();
+        assert_eq!(changed(&board, None, &same), (true, false));
     }
 
     #[test]
