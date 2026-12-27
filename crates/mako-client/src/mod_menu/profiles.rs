@@ -459,6 +459,13 @@ impl ModMenu {
     /// Takes the settings and profiles from their files again, after a game that has its own copy
     /// of both.
     pub fn reload(&mut self, mods: &mut Mods) {
+        let Some(path) = mods.path().map(PathBuf::from) else {
+            return;
+        };
+        *mods = Mods::load(Some(path));
+        self.profiles.store = None;
+        self.profiles.reset();
+        self.reset_hud_history();
     }
 
     pub fn profile_server_left(&mut self) {
@@ -790,7 +797,7 @@ mod tests {
 
         // Back at the title screen: the game's settings and profiles count.
         title.reload(&mut title_mods);
-        assert_eq!(title_mods.config, game_mods.config);
+        assert!(title_mods.config == game_mods.config);
         title.profile_action(ProfileHit::Chip, &mut title_mods);
         assert_eq!(names(&title), ["Default", "Low-end", "PvP", "Fresh"]);
         title.profile_action(ProfileHit::Pick(0), &mut title_mods);

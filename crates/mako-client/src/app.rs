@@ -2197,6 +2197,7 @@ impl App {
 
     fn return_assets(&mut self, game: Box<crate::v774_game::Game>) {
         let (_, assets) = game.detach();
+        self.mod_menu.reload(&mut self.mods);
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
@@ -2214,6 +2215,7 @@ impl App {
         };
         let started = Instant::now();
         let (gfx, assets) = game.detach();
+        self.mod_menu.reload(&mut self.mods);
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
@@ -5710,7 +5712,10 @@ impl App {
     }
 
     fn apply_session(&mut self, session: mako_auth::GameSession) {
-        self.mods.save();
+        // A 1.21.11 game has its own, newer copy; the title screen reads it when the game ends.
+        if self.hosted.is_none() {
+            self.mods.save();
+        }
         if !crate::safe_mode::active() {
             self.mods = Mods::load(mods_path(Some(&session.uuid), &session.name));
         }
