@@ -1527,6 +1527,10 @@ impl Renderer {
         self.weather_renderer.set_columns(columns, radius);
     }
 
+    pub fn set_modern_bolts(&mut self, bolts: &[Bolt]) {
+        self.weather_renderer.set_modern_bolts(bolts);
+    }
+
     pub fn set_bolts(&mut self, bolts: &[Bolt]) {
         self.weather_renderer.set_bolts(bolts);
     }
@@ -2281,7 +2285,14 @@ impl Renderer {
             (camera.eye_offset(), origin.as_vec3()),
             environment.weather,
             sun,
-            &fog,
+            (
+                &fog,
+                self.sky_state
+                    .dimension_light
+                    .is_some()
+                    .then(|| self.world.lighting())
+                    .as_ref(),
+            ),
             self.sky_state.dimension == Dimension::Overworld,
         );
         if self.entity_shadows {
