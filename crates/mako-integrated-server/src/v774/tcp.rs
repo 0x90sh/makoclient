@@ -131,16 +131,36 @@ impl Acceptor {
     }
 
     fn admit(&self, stream: TcpStream) {
-        if self.players.load(Ordering::Relaxed) >= self.max_players {
+        let Some(place) = Place::take(&self.players, self.max_players) else {
             let _ = stream.shutdown(Shutdown::Both);
             return;
-        }
+        };
         let Ok(connection) = self.server.connect() else {
             return;
         };
-        if bridge(stream, connection, self.stop.clone(), self.players.clone()).is_err() {
-            self.players.fetch_sub(1, Ordering::Relaxed);
+        if let Err(error) = bridge(stream, connection, self.stop.clone(), place) {
+            log::debug!("a player's connection failed while it was set up: {error}");
         }
+    }
+}
+
+/// One of the places for players; free again when it is dropped, however the connection ends.
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    /// Only the accepting thread takes places, so nobody can take one between the check and the count.
+    fn take(players: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
+        if players.load(Ordering::Relaxed) >= max {
+            return None;
+        }
+        players.fetch_add(1, Ordering::Relaxed);
+        Some(Self(players.clone()))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -148,7 +168,7 @@ fn bridge(
     stream: TcpStream,
     connection: LocalConnection,
     stop: Arc<AtomicBool>,
-    players: Arc<AtomicUsize>,
+    place: Place,
 ) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
@@ -156,12 +176,10 @@ fn bridge(
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let reader_stream = stream.try_clone()?;
     let connection = Arc::new(connection);
-    players.fetch_add(1, Ordering::Relaxed);
     let done = Arc::new(AtomicBool::new(false));
 
     let upstream = connection.clone();
     let upstream_done = done.clone();
-    let upstream_players = players.clone();
     let shutdown_stream = stream.try_clone()?;
     std::thread::Builder::new()
         .name("mako-host-read".into())
@@ -174,7 +192,7 @@ fn bridge(
                 }
             }
             upstream_done.store(true, Ordering::Relaxed);
-            upstream_players.fetch_sub(1, Ordering::Relaxed);
+            drop(place);
             let _ = shutdown_stream.shutdown(Shutdown::Both);
         })?;
 
@@ -197,4 +215,25 @@ fn bridge(
             let _ = writer.shutdown(Shutdown::Both);
         })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_is_free_again_exactly_once() {
+        let players = Arc::new(AtomicUsize::new(0));
+        let first = Place::take(&players, 2);
+        let second = Place::take(&players, 2);
+        assert!(first.is_some() && second.is_some());
+        assert!(Place::take(&players, 2).is_none());
+        assert_eq!(players.load(Ordering::Relaxed), 2);
+        drop(first);
+        assert!(Place::take(&players, 2).is_some());
+        drop(second);
+        assert_eq!(players.load(Ordering::Relaxed), 0);
+        assert!(Place::take(&players, 0).is_none());
+        assert_eq!(players.load(Ordering::Relaxed), 0);
+    }
 }
