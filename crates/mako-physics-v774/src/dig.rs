@@ -1,14 +1,14 @@
 //! Survival block breaking speed. The formula follows the Minecraft Wiki
 //! "Breaking" page. Tool speeds come from the `minecraft:tool` item component
-//! and block tags. Hardness is not in the data reports, so the table below is
-//! typed by hand from the wiki's hardness values.
+//! and block tags. Hardness is not in the data reports, see `dig_table`.
 
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use mako_world_v774::{BlockSet, BlockState, RegistryLookups, Tool};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::collision::WorldCollider;
+use crate::dig_table::BLOCKS;
 
 // Five post-break ticks swing before the sixth tick can start the next block
 // (`finish_delay_hand_dirt` ticks 15-20 in the 1.21.11 digging oracle traces).
@@ -39,7 +39,7 @@ pub struct Hardness {
     pub tier: Tier,
 }
 
-const fn any(hardness: f32) -> Hardness {
+pub(crate) const fn any(hardness: f32) -> Hardness {
     Hardness {
         hardness,
         requires_tool: false,
@@ -48,7 +48,7 @@ const fn any(hardness: f32) -> Hardness {
     }
 }
 
-const fn soft(hardness: f32, tool: ToolKind) -> Hardness {
+pub(crate) const fn soft(hardness: f32, tool: ToolKind) -> Hardness {
     Hardness {
         hardness,
         requires_tool: false,
@@ -57,7 +57,7 @@ const fn soft(hardness: f32, tool: ToolKind) -> Hardness {
     }
 }
 
-const fn needs(hardness: f32, tool: ToolKind, tier: Tier) -> Hardness {
+pub(crate) const fn needs(hardness: f32, tool: ToolKind, tier: Tier) -> Hardness {
     Hardness {
         hardness,
         requires_tool: true,
@@ -66,103 +66,13 @@ const fn needs(hardness: f32, tool: ToolKind, tier: Tier) -> Hardness {
     }
 }
 
-const fn pick(hardness: f32) -> Hardness {
+pub(crate) const fn pick(hardness: f32) -> Hardness {
     needs(hardness, ToolKind::Pickaxe, 0)
 }
 
 pub const UNBREAKABLE: Hardness = any(-1.0);
 pub const INSTANT: Hardness = any(0.0);
 pub const UNKNOWN: Hardness = any(2.0);
-
-const PLANTS: &[&str] = &[
-    "short_grass",
-    "tall_grass",
-    "fern",
-    "large_fern",
-    "dead_bush",
-    "dandelion",
-    "poppy",
-    "blue_orchid",
-    "allium",
-    "azure_bluet",
-    "oxeye_daisy",
-    "cornflower",
-    "lily_of_the_valley",
-    "wither_rose",
-    "torchflower",
-    "sunflower",
-    "lilac",
-    "rose_bush",
-    "peony",
-    "pitcher_plant",
-    "brown_mushroom",
-    "red_mushroom",
-    "crimson_fungus",
-    "warped_fungus",
-    "crimson_roots",
-    "warped_roots",
-    "nether_sprouts",
-    "sugar_cane",
-    "wheat",
-    "carrots",
-    "potatoes",
-    "beetroots",
-    "melon_stem",
-    "pumpkin_stem",
-    "sweet_berry_bush",
-    "nether_wart",
-    "seagrass",
-    "tall_seagrass",
-    "kelp",
-    "kelp_plant",
-    "sea_pickle",
-    "lily_pad",
-    "torch",
-    "wall_torch",
-    "soul_torch",
-    "soul_wall_torch",
-    "redstone_torch",
-    "redstone_wall_torch",
-    "redstone_wire",
-    "repeater",
-    "comparator",
-    "tripwire",
-    "tnt",
-    "slime_block",
-    "honey_block",
-    "scaffolding",
-    "flower_pot",
-    "fire",
-    "soul_fire",
-    "spore_blossom",
-    "pink_petals",
-    "small_dripleaf",
-    "frogspawn",
-];
-
-const UNBREAKABLES: &[&str] = &[
-    "air",
-    "cave_air",
-    "void_air",
-    "water",
-    "lava",
-    "bubble_column",
-    "bedrock",
-    "barrier",
-    "light",
-    "end_portal",
-    "end_portal_frame",
-    "end_gateway",
-    "nether_portal",
-    "command_block",
-    "chain_command_block",
-    "repeating_command_block",
-    "structure_block",
-    "structure_void",
-    "jigsaw",
-    "moving_piston",
-    "reinforced_deepslate",
-];
 
 const COLORS: &[&str] = &[
     "white",
@@ -189,232 +99,37 @@ fn strip_color(short: &str) -> Option<&str> {
         .find_map(|color| short.strip_prefix(color)?.strip_prefix('_'))
 }
 
-fn ore(short: &str) -> Option<Hardness> {
-    let (base, hardness) = match short.strip_prefix("deepslate_") {
-        Some(base) => (base, 4.5),
-        None => (short, 3.0),
-    };
-    let tier = match base {
-        "coal_ore" | "nether_gold_ore" | "nether_quartz_ore" => 0,
-        "iron_ore" | "copper_ore" | "lapis_ore" => 1,
-        "gold_ore" | "redstone_ore" | "diamond_ore" | "emerald_ore" => 2,
-        _ => return None,
-    };
-    Some(needs(hardness, ToolKind::Pickaxe, tier))
-}
-
-fn exact(short: &str) -> Option<Hardness> {
-    use ToolKind::{Axe, Hoe, Pickaxe, Shovel};
-    Some(match short {
-        "stone"
-        | "granite"
-        | "polished_granite"
-        | "diorite"
-        | "polished_diorite"
-        | "andesite"
-        | "polished_andesite"
-        | "stone_bricks"
-        | "mossy_stone_bricks"
-        | "cracked_stone_bricks"
-        | "chiseled_stone_bricks"
-        | "tuff"
-        | "polished_tuff"
-        | "tuff_bricks"
-        | "chiseled_tuff"
-        | "chiseled_tuff_bricks"
-        | "dripstone_block"
-        | "pointed_dripstone"
-        | "blackstone"
-        | "polished_blackstone_bricks"
-        | "cracked_polished_blackstone_bricks"
-        | "chiseled_polished_blackstone"
-        | "gilded_blackstone"
-        | "prismarine"
-        | "prismarine_bricks"
-        | "dark_prismarine"
-        | "purpur_block"
-        | "purpur_pillar"
-        | "mud_bricks"
-        | "amethyst_block"
-        | "budding_amethyst"
-        | "infested_stone" => pick(1.5),
-        "cobblestone"
-        | "mossy_cobblestone"
-        | "smooth_stone"
-        | "bricks"
-        | "nether_bricks"
-        | "red_nether_bricks"
-        | "cracked_nether_bricks"
-        | "chiseled_nether_bricks"
-        | "polished_blackstone"
-        | "smooth_sandstone"
-        | "smooth_red_sandstone"
-        | "smooth_quartz" => pick(2.0),
-        "deepslate" | "end_stone" | "end_stone_bricks" => pick(3.0),
-        "cobbled_deepslate"
-        | "polished_deepslate"
-        | "deepslate_bricks"
-        | "cracked_deepslate_bricks"
-        | "deepslate_tiles"
-        | "cracked_deepslate_tiles"
-        | "chiseled_deepslate" => pick(3.5),
-        "calcite" => pick(0.75),
-        "sandstone"
-        | "cut_sandstone"
-        | "chiseled_sandstone"
-        | "red_sandstone"
-        | "cut_red_sandstone"
-        | "chiseled_red_sandstone"
-        | "quartz_block"
-        | "quartz_pillar"
-        | "chiseled_quartz_block"
-        | "quartz_bricks" => pick(0.8),
-        "basalt" | "polished_basalt" | "smooth_basalt" | "terracotta" => pick(1.25),
-        "netherrack" | "crimson_nylium" | "warped_nylium" => pick(0.4),
-        "magma_block" => pick(0.5),
-        "furnace" | "blast_furnace" | "smoker" | "dispenser" | "dropper" => pick(3.5),
-        "coal_block" | "redstone_block" => pick(5.0),
-        "iron_block" | "raw_iron_block" | "raw_copper_block" => needs(5.0, Pickaxe, 1),
-        "copper_block" | "lapis_block" => needs(3.0, Pickaxe, 1),
-        "gold_block" => needs(3.0, Pickaxe, 2),
-        "raw_gold_block" | "diamond_block" | "emerald_block" => needs(5.0, Pickaxe, 2),
-        "obsidian" | "crying_obsidian" | "netherite_block" | "respawn_anchor" => {
-            needs(50.0, Pickaxe, 3)
-        }
-        "ancient_debris" => needs(30.0, Pickaxe, 3),
-        "ice" | "packed_ice" => soft(0.5, Pickaxe),
-        "blue_ice" => soft(2.8, Pickaxe),
-        "glowstone" | "sea_lantern" | "glass" | "glass_pane" | "tinted_glass" => any(0.3),
-        "dirt" | "coarse_dirt" | "podzol" | "rooted_dirt" | "mud" | "sand" | "red_sand"
-        | "soul_sand" | "soul_soil" | "suspicious_sand" => soft(0.5, Shovel),
-        "grass_block" | "mycelium" | "farmland" | "clay" | "gravel" | "suspicious_gravel" => {
-            soft(0.6, Shovel)
-        }
-        "dirt_path" => soft(0.65, Shovel),
-        "snow_block" => needs(0.2, Shovel, 0),
-        "snow" => needs(0.1, Shovel, 0),
-        "powder_snow" => soft(0.25, Shovel),
-        "packed_mud" => soft(1.0, Pickaxe),
-        "crafting_table" | "chest" | "trapped_chest" | "barrel" | "cartography_table"
-        | "fletching_table" | "smithing_table" | "loom" => soft(2.5, Axe),
-        "bookshelf" | "chiseled_bookshelf" | "lectern" => soft(1.5, Axe),
-        "pumpkin" | "carved_pumpkin" | "jack_o_lantern" | "melon" => soft(1.0, Axe),
-        "ladder" => soft(0.4, Axe),
-        "bamboo" | "bamboo_sapling" => soft(1.0, Axe),
-        "brown_mushroom_block" | "red_mushroom_block" | "mushroom_stem" => soft(0.2, Axe),
-        "vine" | "glow_lichen" => soft(0.2, Axe),
-        "cactus" => any(0.4),
-        "cobweb" => needs(4.0, ToolKind::None, 0),
-        "hay_block" | "target" | "dried_kelp_block" => soft(0.5, Hoe),
-        "sponge" | "wet_sponge" => soft(0.6, Hoe),
-        "moss_block" | "moss_carpet" => soft(0.1, Hoe),
-        "sculk" | "sculk_vein" => soft(0.2, Hoe),
-        "nether_wart_block" | "warped_wart_block" | "shroomlight" => soft(1.0, Hoe),
-        _ => return None,
-    })
-}
-
-fn by_family(short: &str) -> Option<Hardness> {
-    use ToolKind::{Axe, Hoe, Pickaxe, Shovel};
-    if short.ends_with("_leaves") {
-        return Some(soft(0.2, Hoe));
-    }
-    if short.ends_with("_sapling") || short.ends_with("_tulip") || short.ends_with("_propagule") {
-        return Some(INSTANT);
-    }
-    let wood = ["_log", "_wood", "_stem", "_hyphae", "_planks"];
-    if wood.iter().any(|suffix| short.ends_with(suffix)) {
-        return Some(soft(2.0, Axe));
-    }
-    // Wiki hardness of the wooden and iron fittings (doors, trapdoors, fences, signs).
-    match short {
-        "iron_door" | "iron_trapdoor" => return Some(pick(5.0)),
-        "stone_button" | "polished_blackstone_button" => return Some(soft(0.5, Pickaxe)),
-        "stone_pressure_plate" | "polished_blackstone_pressure_plate" => {
-            return Some(pick(0.5));
-        }
-        _ => {}
-    }
-    if short.ends_with("_fence") || short.ends_with("_fence_gate") {
-        // Nether brick fences are stone; the wooden ones are the others.
-        return Some(if short == "nether_brick_fence" {
-            pick(2.0)
-        } else {
-            soft(2.0, Axe)
-        });
-    }
-    if short.ends_with("_door") || short.ends_with("_trapdoor") {
-        return Some(soft(3.0, Axe));
-    }
-    if short.ends_with("_sign") || short.ends_with("_hanging_sign") {
-        return Some(soft(1.0, Axe));
-    }
-    if short.ends_with("_button") || short.ends_with("_pressure_plate") {
-        return Some(soft(0.5, Axe));
-    }
-    if let Some(rest) = strip_color(short) {
-        return match rest {
-            "wool" => Some(any(0.8)),
-            "carpet" => Some(any(0.1)),
-            "bed" => Some(any(0.2)),
-            "stained_glass" | "stained_glass_pane" => Some(any(0.3)),
-            "terracotta" => Some(pick(1.25)),
-            "glazed_terracotta" => Some(pick(1.4)),
-            "concrete" => Some(pick(1.8)),
-            "concrete_powder" => Some(soft(0.5, Shovel)),
-            _ => None,
-        };
-    }
-    if short.ends_with("_coral_block") {
-        return Some(pick(1.5));
-    }
-    if short.ends_with("_coral") || short.ends_with("_coral_fan") {
-        return Some(INSTANT);
-    }
-    None
-}
-
-fn derived(short: &str) -> Option<Hardness> {
-    let base = ["_slab", "_stairs", "_wall"]
-        .iter()
-        .find_map(|suffix| short.strip_suffix(suffix))?;
-    let plural = format!("{base}s");
-    let planks = format!("{base}_planks");
-    [base, plural.as_str(), planks.as_str()]
-        .into_iter()
-        .find_map(|name| exact(name).or_else(|| by_family(name)))
-}
-
-/// Hand-written hardness for a block by its name without the `minecraft:`
-/// prefix. `None` means the table does not know the block.
+/// The hardness of a block by its name without the `minecraft:` prefix. `None` means the table does
+/// not know the block.
 pub fn hardness(short: &str) -> Option<Hardness> {
-    if UNBREAKABLES.contains(&short) {
-        return Some(UNBREAKABLE);
-    }
-    if PLANTS.contains(&short) {
-        return Some(INSTANT);
-    }
-    exact(short)
-        .or_else(|| ore(short))
-        .or_else(|| by_family(short))
-        .or_else(|| derived(short))
+    static TABLE: LazyLock<FxHashMap<&str, Hardness>> = LazyLock::new(|| {
+        BLOCKS
+            .iter()
+            .flat_map(|&(hardness, names)| {
+                names.split_whitespace().map(move |name| (name, hardness))
+            })
+            .collect()
+    });
+    TABLE.get(short).copied()
 }
 
 static REPORTED: Mutex<Option<FxHashSet<Box<str>>>> = Mutex::new(None);
 
-fn report_unknown(name: &str) {
+/// Says once for each name that the table does not know it; `true` if it was new.
+fn report_unknown(name: &str) -> bool {
     let Ok(mut reported) = REPORTED.lock() else {
-        return;
+        return false;
     };
-    if reported
+    let new = reported
         .get_or_insert_with(FxHashSet::default)
-        .insert(name.into())
-    {
+        .insert(name.into());
+    if new {
         log::warn!(
             "no hardness for {name}; digging it uses {}",
             UNKNOWN.hardness
         );
     }
+    new
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -453,7 +168,7 @@ fn tier_of(tag: &str) -> Option<Tier> {
     })
 }
 
-/// Tag membership from the hand table, used when the server sent no tags.
+/// Tag membership from the table, used when the server sent no tags.
 fn fallback_in_tag(tag: &str, block: &DigBlock<'_>) -> bool {
     let tag = tag.strip_prefix("minecraft:").unwrap_or(tag);
     let short = block.short();
@@ -474,8 +189,20 @@ fn fallback_in_tag(tag: &str, block: &DigBlock<'_>) -> bool {
         "sword_instantly_mines" => matches!(short, "bamboo" | "bamboo_sapling"),
         "sword_efficient" => {
             short.ends_with("_leaves")
-                || matches!(short, "vine" | "glow_lichen" | "pumpkin" | "melon")
-                || (info.hardness == 0.0 && PLANTS.contains(&short))
+                || matches!(
+                    short,
+                    "big_dripleaf"
+                        | "big_dripleaf_stem"
+                        | "carved_pumpkin"
+                        | "chorus_flower"
+                        | "chorus_plant"
+                        | "cocoa"
+                        | "glow_lichen"
+                        | "jack_o_lantern"
+                        | "melon"
+                        | "pumpkin"
+                        | "vine"
+                )
         }
         _ => false,
     }
@@ -796,5 +523,41 @@ mod tests {
             DigBlock::new("minecraft:mystery_block", None).hardness,
             UNKNOWN
         );
+    }
+
+    #[test]
+    fn a_block_of_a_later_version_is_reported_once() {
+        assert!(report_unknown("minecraft:block_of_a_later_version"));
+        assert!(!report_unknown("minecraft:block_of_a_later_version"));
+    }
+
+    #[test]
+    fn no_block_is_in_the_table_twice() {
+        let mut names: Vec<_> = BLOCKS
+            .iter()
+            .flat_map(|(_, names)| names.split_whitespace())
+            .collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count);
+    }
+
+    #[test]
+    fn slabs_and_stairs_have_a_hardness_of_their_own() {
+        for (name, expected) in [
+            ("lectern", soft(2.5, ToolKind::Axe)),
+            ("quartz_block", pick(0.8)),
+            ("quartz_slab", pick(2.0)),
+            ("quartz_stairs", pick(0.8)),
+            ("sandstone_slab", pick(2.0)),
+            ("stone_brick_slab", pick(2.0)),
+            ("cut_copper_stairs", needs(3.0, ToolKind::Pickaxe, 1)),
+            ("infested_stone", soft(0.75, ToolKind::Pickaxe)),
+            ("ender_chest", soft(22.5, ToolKind::Pickaxe)),
+            ("iron_door", soft(5.0, ToolKind::Pickaxe)),
+        ] {
+            assert_eq!(hardness(name), Some(expected), "{name}");
+        }
     }
 }
