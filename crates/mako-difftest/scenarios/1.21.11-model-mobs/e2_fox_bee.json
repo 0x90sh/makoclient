@@ -4,35 +4,10 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 8.0
- },
- "blocks": [
-  {
-   "from": [
-    -20,
-    3,
-    -6
-   ],
-   "to": [
-    20,
-    3,
-    36
-   ],
-   "state": "minecraft:stone"
-  }
- ],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
   {
    "tick": 2,
    "commands": [
@@ -54,132 +29,33 @@
   {
    "tick": 20,
    "entity_data": [
-    {
-     "tag": "pounce",
-     "index": 18,
-     "value": "4"
-    },
-    {
-     "tag": "crouch",
-     "index": 18,
-     "value": "4"
-    },
-    {
-     "tag": "ask",
-     "index": 18,
-     "value": "8"
-    },
-    {
-     "tag": "face",
-     "index": 18,
-     "value": "64"
-    },
-    {
-     "tag": "defend",
-     "index": 18,
-     "value": "-128"
-    },
-    {
-     "tag": "crask",
-     "index": 18,
-     "value": "12"
-    },
-    {
-     "tag": "roll",
-     "index": 17,
-     "value": "2"
-    },
-    {
-     "tag": "angry",
-     "index": 18,
-     "value": "400"
-    },
-    {
-     "tag": "dark",
-     "index": 17,
-     "value": "100"
-    },
-    {
-     "tag": "dark2",
-     "index": 17,
-     "value": "40"
-    }
+    {"tag": "pounce", "index": 18, "value": "4"},
+    {"tag": "crouch", "index": 18, "value": "4"},
+    {"tag": "ask", "index": 18, "value": "8"},
+    {"tag": "face", "index": 18, "value": "64"},
+    {"tag": "defend", "index": 18, "value": "-128"},
+    {"tag": "crask", "index": 18, "value": "12"},
+    {"tag": "roll", "index": 17, "value": "2"},
+    {"tag": "angry", "index": 18, "value": "400"},
+    {"tag": "dark", "index": 17, "value": "100"},
+    {"tag": "dark2", "index": 17, "value": "40"}
    ]
   },
   {
    "tick": 50,
    "entity_data": [
-    {
-     "tag": "pounce",
-     "index": 18,
-     "value": "16"
-    },
-    {
-     "tag": "crouch",
-     "index": 18,
-     "value": "0"
-    },
-    {
-     "tag": "ask",
-     "index": 18,
-     "value": "0"
-    },
-    {
-     "tag": "face",
-     "index": 18,
-     "value": "0"
-    },
-    {
-     "tag": "crask",
-     "index": 18,
-     "value": "0"
-    },
-    {
-     "tag": "roll",
-     "index": 17,
-     "value": "0"
-    }
+    {"tag": "pounce", "index": 18, "value": "16"},
+    {"tag": "crouch", "index": 18, "value": "0"},
+    {"tag": "ask", "index": 18, "value": "0"},
+    {"tag": "face", "index": 18, "value": "0"},
+    {"tag": "crask", "index": 18, "value": "0"},
+    {"tag": "roll", "index": 17, "value": "0"}
    ]
   },
-  {
-   "tick": 70,
-   "entity_data": [
-    {
-     "tag": "pounce",
-     "index": 18,
-     "value": "64"
-    }
-   ]
-  },
-  {
-   "tick": 80,
-   "entity_data": [
-    {
-     "tag": "pounce",
-     "index": 18,
-     "value": "0"
-    }
-   ]
-  }
+  {"tick": 70, "entity_data": [{"tag": "pounce", "index": 18, "value": "64"}]},
+  {"tick": 80, "entity_data": [{"tag": "pounce", "index": 18, "value": "0"}]}
  ],
- "steps": [
-  {
-   "ticks": 45,
-   "keys": "",
-   "screenshot": "a"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "screenshot": "b"
-  },
-  {
-   "ticks": 35,
-   "keys": ""
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]"
- ],
+ "steps": [{"ticks": 45, "keys": "", "screenshot": "a"}, {"ticks": 20, "keys": "", "screenshot": "b"}, {"ticks": 35, "keys": ""}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
  "entity_state": true
 }

@@ -4,35 +4,10 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 8.0
- },
- "blocks": [
-  {
-   "from": [
-    -20,
-    3,
-    -6
-   ],
-   "to": [
-    20,
-    3,
-    36
-   ],
-   "state": "minecraft:stone"
-  }
- ],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
   {
    "tick": 2,
    "commands": [
@@ -55,14 +30,6 @@
    ]
   }
  ],
- "steps": [
-  {
-   "ticks": 40,
-   "keys": "",
-   "screenshot": "a"
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]"
- ]
+ "steps": [{"ticks": 40, "keys": "", "screenshot": "a"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"]
 }

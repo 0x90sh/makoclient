@@ -4,35 +4,10 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 8.0
- },
- "blocks": [
-  {
-   "from": [
-    -20,
-    3,
-    -6
-   ],
-   "to": [
-    20,
-    3,
-    36
-   ],
-   "state": "minecraft:stone"
-  }
- ],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
   {
    "tick": 2,
    "commands": [
@@ -58,32 +33,9 @@
     "summon minecraft:cave_spider 10.58 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}"
    ]
   },
-  {
-   "tick": 24,
-   "commands": [
-    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 15"
-   ]
-  },
-  {
-   "tick": 40,
-   "commands": [
-    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~-60 -10"
-   ]
-  }
+  {"tick": 24, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 15"]},
+  {"tick": 40, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~-60 -10"]}
  ],
- "steps": [
-  {
-   "ticks": 22,
-   "keys": "",
-   "screenshot": "a"
-  },
-  {
-   "ticks": 34,
-   "keys": "",
-   "screenshot": "b"
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]"
- ]
+ "steps": [{"ticks": 22, "keys": "", "screenshot": "a"}, {"ticks": 34, "keys": "", "screenshot": "b"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"]
 }

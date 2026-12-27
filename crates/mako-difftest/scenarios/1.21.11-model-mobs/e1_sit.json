@@ -4,35 +4,10 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 8.0
- },
- "blocks": [
-  {
-   "from": [
-    -20,
-    3,
-    -6
-   ],
-   "to": [
-    20,
-    3,
-    36
-   ],
-   "state": "minecraft:stone"
-  }
- ],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
   {
    "tick": 2,
    "commands": [
@@ -55,57 +30,11 @@
     "summon minecraft:camel 9.50 4.00 14.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"bcam\"],LastPoseTick:-1L,Age:-24000}"
    ]
   },
-  {
-   "tick": 20,
-   "entity_data": [
-    {
-     "tag": "lie",
-     "index": 20,
-     "value": "true"
-    },
-    {
-     "tag": "relax",
-     "index": 21,
-     "value": "true"
-    }
-   ]
-  },
-  {
-   "tick": 50,
-   "commands": [
-    "execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 15"
-   ]
-  },
-  {
-   "tick": 70,
-   "entity_data": [
-    {
-     "tag": "lie",
-     "index": 20,
-     "value": "false"
-    },
-    {
-     "tag": "relax",
-     "index": 21,
-     "value": "false"
-    }
-   ]
-  }
+  {"tick": 20, "entity_data": [{"tag": "lie", "index": 20, "value": "true"}, {"tag": "relax", "index": 21, "value": "true"}]},
+  {"tick": 50, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 15"]},
+  {"tick": 70, "entity_data": [{"tag": "lie", "index": 20, "value": "false"}, {"tag": "relax", "index": 21, "value": "false"}]}
  ],
- "steps": [
-  {
-   "ticks": 45,
-   "keys": "",
-   "screenshot": "a"
-  },
-  {
-   "ticks": 45,
-   "keys": "",
-   "screenshot": "b"
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]"
- ],
+ "steps": [{"ticks": 45, "keys": "", "screenshot": "a"}, {"ticks": 45, "keys": "", "screenshot": "b"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
  "entity_state": true
 }

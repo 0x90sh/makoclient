@@ -4,35 +4,10 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 8.0
- },
- "blocks": [
-  {
-   "from": [
-    -20,
-    3,
-    -6
-   ],
-   "to": [
-    20,
-    3,
-    36
-   ],
-   "state": "minecraft:stone"
-  }
- ],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
   {
    "tick": 2,
    "commands": [
@@ -56,143 +31,38 @@
   {
    "tick": 20,
    "entity_data": [
-    {
-     "tag": "croak",
-     "index": 6,
-     "value": "CROAKING"
-    },
-    {
-     "tag": "tongue",
-     "index": 6,
-     "value": "USING_TONGUE"
-    },
-    {
-     "tag": "jump",
-     "index": 6,
-     "value": "LONG_JUMPING"
-    },
-    {
-     "tag": "roll",
-     "index": 17,
-     "value": "ROLLING"
-    },
-    {
-     "tag": "dance",
-     "index": 16,
-     "value": "true"
-    },
-    {
-     "tag": "dead",
-     "index": 18,
-     "value": "true"
-    },
-    {
-     "tag": "lay",
-     "index": 18,
-     "value": "true"
-    },
-    {
-     "tag": "stand",
-     "index": 17,
-     "value": "true"
-    },
-    {
-     "tag": "sneeze",
-     "index": 22,
-     "value": "2"
-    },
-    {
-     "tag": "roll2",
-     "index": 22,
-     "value": "4"
-    },
-    {
-     "tag": "sit",
-     "index": 22,
-     "value": "8"
-    },
-    {
-     "tag": "back",
-     "index": 22,
-     "value": "16"
-    }
+    {"tag": "croak", "index": 6, "value": "CROAKING"},
+    {"tag": "tongue", "index": 6, "value": "USING_TONGUE"},
+    {"tag": "jump", "index": 6, "value": "LONG_JUMPING"},
+    {"tag": "roll", "index": 17, "value": "ROLLING"},
+    {"tag": "dance", "index": 16, "value": "true"},
+    {"tag": "dead", "index": 18, "value": "true"},
+    {"tag": "lay", "index": 18, "value": "true"},
+    {"tag": "stand", "index": 17, "value": "true"},
+    {"tag": "sneeze", "index": 22, "value": "2"},
+    {"tag": "roll2", "index": 22, "value": "4"},
+    {"tag": "sit", "index": 22, "value": "8"},
+    {"tag": "back", "index": 22, "value": "16"}
    ]
   },
   {
    "tick": 60,
    "entity_data": [
-    {
-     "tag": "croak",
-     "index": 6,
-     "value": "STANDING"
-    },
-    {
-     "tag": "tongue",
-     "index": 6,
-     "value": "STANDING"
-    },
-    {
-     "tag": "jump",
-     "index": 6,
-     "value": "STANDING"
-    },
-    {
-     "tag": "roll",
-     "index": 17,
-     "value": "UNROLLING"
-    },
-    {
-     "tag": "dance",
-     "index": 16,
-     "value": "false"
-    },
-    {
-     "tag": "dead",
-     "index": 18,
-     "value": "false"
-    },
-    {
-     "tag": "stand",
-     "index": 17,
-     "value": "false"
-    },
-    {
-     "tag": "sneeze",
-     "index": 22,
-     "value": "0"
-    },
-    {
-     "tag": "roll2",
-     "index": 22,
-     "value": "0"
-    },
-    {
-     "tag": "sit",
-     "index": 22,
-     "value": "0"
-    },
-    {
-     "tag": "back",
-     "index": 22,
-     "value": "0"
-    }
+    {"tag": "croak", "index": 6, "value": "STANDING"},
+    {"tag": "tongue", "index": 6, "value": "STANDING"},
+    {"tag": "jump", "index": 6, "value": "STANDING"},
+    {"tag": "roll", "index": 17, "value": "UNROLLING"},
+    {"tag": "dance", "index": 16, "value": "false"},
+    {"tag": "dead", "index": 18, "value": "false"},
+    {"tag": "stand", "index": 17, "value": "false"},
+    {"tag": "sneeze", "index": 22, "value": "0"},
+    {"tag": "roll2", "index": 22, "value": "0"},
+    {"tag": "sit", "index": 22, "value": "0"},
+    {"tag": "back", "index": 22, "value": "0"}
    ]
   }
  ],
- "steps": [
-  {
-   "ticks": 45,
-   "keys": "",
-   "screenshot": "a"
-  },
-  {
-   "ticks": 45,
-   "keys": "",
-   "screenshot": "b"
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]"
- ],
+ "steps": [{"ticks": 45, "keys": "", "screenshot": "a"}, {"ticks": 45, "keys": "", "screenshot": "b"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
  "entity_state": true
 }

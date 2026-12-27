@@ -4,35 +4,10 @@
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
  "harness_view_distance": 16,
- "start": {
-  "x": 0.5,
-  "y": 4.0,
-  "z": 0.5,
-  "yaw": 0.0,
-  "pitch": 8.0
- },
- "blocks": [
-  {
-   "from": [
-    -20,
-    3,
-    -6
-   ],
-   "to": [
-    20,
-    3,
-    36
-   ],
-   "state": "minecraft:stone"
-  }
- ],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
   {
    "tick": 2,
    "commands": [
@@ -57,138 +32,35 @@
   {
    "tick": 30,
    "entity_data": [
-    {
-     "tag": "shoot",
-     "index": 6,
-     "value": "SHOOTING"
-    },
-    {
-     "tag": "inhale",
-     "index": 6,
-     "value": "INHALING"
-    },
-    {
-     "tag": "slide",
-     "index": 6,
-     "value": "SLIDING"
-    },
-    {
-     "tag": "jump",
-     "index": 6,
-     "value": "LONG_JUMPING"
-    },
-    {
-     "tag": "roar",
-     "index": 6,
-     "value": "ROARING"
-    },
-    {
-     "tag": "sniff",
-     "index": 6,
-     "value": "SNIFFING"
-    },
-    {
-     "tag": "dig",
-     "index": 6,
-     "value": "DIGGING"
-    },
-    {
-     "tag": "happy",
-     "index": 17,
-     "value": "FEELING_HAPPY"
-    },
-    {
-     "tag": "digg",
-     "index": 17,
-     "value": "DIGGING"
-    },
-    {
-     "tag": "active",
-     "index": 17,
-     "value": "true"
-    }
+    {"tag": "shoot", "index": 6, "value": "SHOOTING"},
+    {"tag": "inhale", "index": 6, "value": "INHALING"},
+    {"tag": "slide", "index": 6, "value": "SLIDING"},
+    {"tag": "jump", "index": 6, "value": "LONG_JUMPING"},
+    {"tag": "roar", "index": 6, "value": "ROARING"},
+    {"tag": "sniff", "index": 6, "value": "SNIFFING"},
+    {"tag": "dig", "index": 6, "value": "DIGGING"},
+    {"tag": "happy", "index": 17, "value": "FEELING_HAPPY"},
+    {"tag": "digg", "index": 17, "value": "DIGGING"},
+    {"tag": "active", "index": 17, "value": "true"}
    ]
   },
-  {
-   "tick": 30,
-   "entity_event": {
-    "tag": "att",
-    "status": 4
-   }
-  },
-  {
-   "tick": 30,
-   "entity_event": {
-    "tag": "sonic",
-    "status": 62
-   }
-  },
-  {
-   "tick": 30,
-   "entity_event": {
-    "tag": "hurt",
-    "status": 66
-   }
-  },
+  {"tick": 30, "entity_event": {"tag": "att", "status": 4}},
+  {"tick": 30, "entity_event": {"tag": "sonic", "status": 62}},
+  {"tick": 30, "entity_event": {"tag": "hurt", "status": 66}},
   {
    "tick": 70,
    "entity_data": [
-    {
-     "tag": "hang",
-     "index": 16,
-     "value": "0"
-    },
-    {
-     "tag": "fly",
-     "index": 16,
-     "value": "1"
-    },
-    {
-     "tag": "shoot",
-     "index": 6,
-     "value": "STANDING"
-    },
-    {
-     "tag": "inhale",
-     "index": 6,
-     "value": "STANDING"
-    },
-    {
-     "tag": "slide",
-     "index": 6,
-     "value": "STANDING"
-    },
-    {
-     "tag": "jump",
-     "index": 6,
-     "value": "STANDING"
-    },
-    {
-     "tag": "sniff",
-     "index": 6,
-     "value": "STANDING"
-    }
+    {"tag": "hang", "index": 16, "value": "0"},
+    {"tag": "fly", "index": 16, "value": "1"},
+    {"tag": "shoot", "index": 6, "value": "STANDING"},
+    {"tag": "inhale", "index": 6, "value": "STANDING"},
+    {"tag": "slide", "index": 6, "value": "STANDING"},
+    {"tag": "jump", "index": 6, "value": "STANDING"},
+    {"tag": "sniff", "index": 6, "value": "STANDING"}
    ]
   }
  ],
- "steps": [
-  {
-   "ticks": 28,
-   "keys": "",
-   "screenshot": "a"
-  },
-  {
-   "ticks": 20,
-   "keys": "",
-   "screenshot": "b"
-  },
-  {
-   "ticks": 100,
-   "keys": ""
-  }
- ],
- "cleanup": [
-  "kill @e[type=!minecraft:player]"
- ],
+ "steps": [{"ticks": 28, "keys": "", "screenshot": "a"}, {"ticks": 20, "keys": "", "screenshot": "b"}, {"ticks": 100, "keys": ""}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
  "entity_state": true
 }
