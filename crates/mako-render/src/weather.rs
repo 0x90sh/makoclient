@@ -2,7 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
-use crate::daylight::WeatherView;
+use crate::daylight::{FogUniform, WeatherView};
 use crate::deferred::Deferred;
 use crate::queue_gate::GatedQueue;
 use crate::sky::{body_texture, valid_image};
@@ -289,6 +289,7 @@ struct WeatherUniform {
     eye: [f32; 4],
     params: [f32; 4],
     origin: [f32; 4],
+    fog: FogUniform,
 }
 
 struct Pipelines {
@@ -540,6 +541,7 @@ impl WeatherRenderer {
         (eye, origin): (Vec3, Vec3),
         weather: WeatherView,
         sun: f32,
+        fog: &FogUniform,
         active: bool,
     ) {
         let bolt_alpha = weather.flash;
@@ -554,6 +556,7 @@ impl WeatherRenderer {
             eye: [eye.x, eye.y, eye.z, weather.time],
             params: [weather.rain, self.radius, sun, bolt_alpha],
             origin: origin.extend(0.0).to_array(),
+            fog: *fog,
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));

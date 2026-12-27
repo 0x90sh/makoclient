@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
+use crate::v774_sight::SightState;
 use glam::DVec3;
 use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::push_block_boxes;
@@ -551,6 +552,7 @@ pub struct LocalPlayer {
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
     nausea: [f32; 2],
+    sight: SightState,
     /// The angle of the distortion's turning axis, degrees, `[last tick, this tick]`.
     turn: [f32; 2],
     /// Ticks since joining, which turns the distortion.
@@ -1554,6 +1556,7 @@ impl LocalPlayer {
         Self {
             portal: [0.0; 2],
             nausea: [0.0; 2],
+            sight: SightState::default(),
             turn: [0.0; 2],
             screen_ticks: 0,
             first_person: true,
@@ -1817,7 +1820,7 @@ impl LocalPlayer {
     }
 
     /// How far into the next tick the clock is, from 0 to 1.
-    fn tick_fraction(&self) -> f32 {
+    pub(crate) fn tick_fraction(&self) -> f32 {
         #[cfg(feature = "dev")]
         if let Some(partial) = self.shot_partial {
             return partial;
@@ -2149,7 +2152,7 @@ impl LocalPlayer {
         self.fov[1] = (self.fov[1] + (target - self.fov[1]) * 0.5).clamp(0.1, 1.5);
     }
 
-    /// What the view narrows to with the camera under water: 6/7 (FOV 70 draws as 60), blended
+    /// What the view narrows to with the camera under water or in lava (`1.21.11-vision-media`): 6/7 (FOV 70 draws as 60), blended
     /// by FOV Effects (real frames at 0.5 and 1, `1.21.11-shots-underfov`).
     pub fn water_fov_scale(&self) -> f32 {
         1.0 - self.fov_effects / 7.0
@@ -2369,6 +2372,16 @@ impl LocalPlayer {
             .filter_map(|(id, effect)| Some((self.dig_data.effects.name(*id)?, *effect)))
     }
 
+    fn effect_left(&self, name: &str) -> Option<i32> {
+        self.status_effects()
+            .find_map(|(effect, status)| (effect == name).then_some(status.duration))
+    }
+
+    /// What blindness, darkness and the water do to the view.
+    pub fn sight(&self) -> SightState {
+        self.sight
+    }
+
     pub fn has_effect(&self, name: &str) -> bool {
         self.status_effects().any(|(effect, _)| effect == name)
     }
@@ -2578,10 +2591,12 @@ impl LocalPlayer {
                 show_particles: packet.flags & EFFECT_FLAG_PARTICLES != 0,
             },
         );
-        if packet.flags & EFFECT_FLAG_BLEND == 0
-            && self.dig_data.effects.name(packet.effect_id) == Some("minecraft:nausea")
-        {
-            self.nausea = [1.0; 2];
+        if packet.flags & EFFECT_FLAG_BLEND == 0 {
+            match self.dig_data.effects.name(packet.effect_id) {
+                Some("minecraft:nausea") => self.nausea = [1.0; 2],
+                Some("minecraft:darkness") => self.sight.darken_at_once(),
+                _ => {}
+            }
         }
         if let Some(slot) = self.effect_slot(packet.effect_id) {
             *slot = level;
@@ -3783,6 +3798,11 @@ impl LocalPlayer {
             ..input
         };
         self.expire_effects();
+        self.sight.tick(
+            self.effect_left("minecraft:blindness"),
+            self.effect_left("minecraft:darkness"),
+            self.eyes_in_water,
+        );
         self.previous = self.player.position;
         // Digging uses the pre-movement position and on-ground state, and its packets go
         // before input and movement packets (1.21.11 `airborne_hand_stone` oracle trace).

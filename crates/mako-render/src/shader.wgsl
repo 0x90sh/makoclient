@@ -19,6 +19,8 @@ struct Statics {
 struct Fog {
     color_end: vec4<f32>,
     eye_start: vec4<f32>,
+    hit: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 @group(0) @binding(5) var<uniform> fog: Fog;
@@ -35,8 +37,20 @@ fn fog_factor(distance: f32) -> f32 {
     );
 }
 
-fn apply_fog(rgb: vec3<f32>, rel: vec3<f32>) -> vec3<f32> {
-    return mix(rgb, fog.color_end.rgb, fog_factor(length(rel)));
+// 1.21.11 has two fogs, the air's (or water's) by distance and the one that hides the edge of the
+// loaded world, and draws the thicker. `fog.edge` holds the second one; 1.8.9 leaves it at zero.
+// `reach` is what both are measured by, taken at the corners of a face like the real client does.
+fn fog_at(rel: vec3<f32>, reach: vec2<f32>) -> f32 {
+    if fog.edge.z < 0.5 {
+        return fog_factor(length(rel));
+    }
+    let air = (reach.x - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w);
+    let far = (reach.y - fog.edge.x) / (fog.edge.y - fog.edge.x);
+    return clamp(max(air, far), 0.0, 1.0);
+}
+
+fn apply_fog(rgb: vec3<f32>, rel: vec3<f32>, reach: vec2<f32>) -> vec3<f32> {
+    return mix(rgb, fog.color_end.rgb, fog_at(rel, reach));
 }
 
 fn palette_tint(base: u32, index: u32) -> vec3<f32> {
@@ -62,6 +76,7 @@ struct VertexOutput {
     @location(4) @interpolate(flat) overlay: f32,
     @location(5) rel: vec3<f32>,
     @location(6) @interpolate(flat) one_sided: f32,
+    @location(7) reach: vec2<f32>,
 };
 
 fn corner_uv(face: u32, corner: u32) -> vec2<f32> {
@@ -212,6 +227,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let world = vec3<f32>(section.xyz - frame.origin.xyz) + local;
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.rel = world - frame.eye.xyz;
+    out.reach = vec2<f32>(length(out.rel), max(length(out.rel.xz), abs(out.rel.y)));
     out.uv0 = mix(r0.xy, r0.zw, cuv);
     out.uv1 = mix(r1.xy, r1.zw, cuv);
     // Boss bar darkening: the terrain's light is multiplied by (0.85, 0.73, 0.73) at full strength,
@@ -243,7 +259,7 @@ fn surface(uv0: vec2<f32>, uv1: vec2<f32>, tint: vec3<f32>, overlay: f32, shade:
 @fragment
 fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
     let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
-    return vec4<f32>(apply_fog(c.rgb, in.rel), 1.0);
+    return vec4<f32>(apply_fog(c.rgb, in.rel, in.reach), 1.0);
 }
 
 @fragment
@@ -255,11 +271,11 @@ fn fs_cutout(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(
     if c.a < 0.1 {
         discard;
     }
-    return vec4<f32>(apply_fog(c.rgb, in.rel), 1.0);
+    return vec4<f32>(apply_fog(c.rgb, in.rel, in.reach), 1.0);
 }
 
 @fragment
 fn fs_translucent(in: VertexOutput) -> @location(0) vec4<f32> {
     let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
-    return vec4<f32>(apply_fog(c.rgb, in.rel), c.a);
+    return vec4<f32>(apply_fog(c.rgb, in.rel, in.reach), c.a);
 }
