@@ -10,7 +10,7 @@ use mako_render::MoveInput;
 
 use crate::game_options::GameOptions;
 use crate::keybinds::{Action, Bind, KeyBinds};
-use crate::v774_settings::Setting;
+use crate::v774_settings::{ModernBind, Setting};
 
 // Vanilla look scale: (sensitivity * 0.6 + 0.2)^3 * 8, times 0.15 degrees per pixel.
 const DEGREES_PER_UNIT: f32 = 0.15;
@@ -30,6 +30,15 @@ pub struct Controls {
     jump: bool,
     sneak: bool,
     sprint_key: bool,
+    toolbar_binds: [Bind; 2],
+    toolbar_held: [bool; 2],
+}
+
+/// What a hotbar key does to the saved hotbars while one of their keys is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toolbar {
+    Load,
+    Save,
 }
 
 impl Controls {
@@ -48,6 +57,8 @@ impl Controls {
             jump: false,
             sneak: false,
             sprint_key: false,
+            toolbar_binds: [Bind::None; 2],
+            toolbar_held: [false; 2],
         };
         controls.apply_options(options);
         controls
@@ -60,6 +71,8 @@ impl Controls {
         self.invert_x = options.modern.on(Setting::InvertMouseX);
         self.toggle_sneak = options.modern.on(Setting::ToggleCrouch);
         self.toggle_sprint = options.modern.on(Setting::ToggleSprint);
+        self.toolbar_binds = [ModernBind::LoadToolbar, ModernBind::SaveToolbar]
+            .map(|bind| options.modern.bind(bind));
     }
 
     /// Releases every held key, for example when a screen takes the input.
@@ -71,6 +84,16 @@ impl Controls {
         self.jump = false;
         self.sneak = false;
         self.sprint_key = false;
+        self.toolbar_held = [false; 2];
+    }
+
+    /// Loading wins when both keys are held (`1.21.11-creative-hotbars`).
+    pub fn toolbar(&self) -> Option<Toolbar> {
+        match self.toolbar_held {
+            [true, _] => Some(Toolbar::Load),
+            [_, true] => Some(Toolbar::Save),
+            _ => None,
+        }
     }
 
     /// Applies the keys still physically held when the game takes the input back, like vanilla
@@ -112,6 +135,11 @@ impl Controls {
     pub fn bind_changed(&mut self, bind: Bind, pressed: bool, repeat: bool) -> Vec<Action> {
         if bind == Bind::None {
             return Vec::new();
+        }
+        for (at, toolbar) in self.toolbar_binds.into_iter().enumerate() {
+            if toolbar == bind {
+                self.toolbar_held[at] = pressed;
+            }
         }
         let actions: Vec<Action> = Action::ALL
             .into_iter()
