@@ -39,8 +39,8 @@ use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
-    AttributeInstance, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
-    placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    AttributeInstance, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool, World,
+    motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -57,7 +57,6 @@ pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
 
 const TICK_US: u32 = 50_000;
-#[cfg(test)]
 const TICK_SECONDS: f32 = 0.05;
 const MAX_TICKS_PER_FRAME: u32 = 10;
 const MAX_PITCH_DEGREES: f32 = 90.0;
@@ -603,6 +602,8 @@ pub struct LocalPlayer {
     screen_ticks: u32,
     /// The first-person camera is in use, as the game last said (the spyglass zooms only then).
     first_person: bool,
+    /// The other entities as the client has walked them since the server's last word.
+    others: Motions,
     entity_id: i32,
     /// The player's own uuid, which tamed animals name as their owner.
     uuid: u128,
@@ -669,6 +670,7 @@ pub struct LocalPlayer {
     eyes_in_water: bool,
     status: BTreeMap<i32, ActiveEffect>,
     /// Entities close enough to push the player, gathered once a frame.
+    pushing: Vec<i32>,
     pushers: Vec<Pusher>,
     /// Entities a running spin attack can touch, gathered with the pushers.
     spin_targets: Vec<SpinTarget>,
@@ -1010,6 +1012,9 @@ struct Mount<'a> {
 
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
+/// How far past its box a boat pushes: 0.199 to the side does, 0.2005 does not, and a head must be
+/// 0.011 above its bottom, 0.009 is not enough (`boat_sides`, `boat_bottoms`).
+const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
 const GAME_MODE_SPECTATOR: i8 = 3;
@@ -1090,7 +1095,7 @@ impl LocalPlayer {
     /// Reads this frame's entities: the vehicle the player sits on (from Set Passengers, at
     /// any distance), the boats it can stand on and the entities that push it.
     pub fn gather_pushers(&mut self, world: &World, local_name: &str) {
-        self.pushers.clear();
+        self.pushing.clear();
         self.spin_targets.clear();
         self.vehicle_boxes.clear();
         self.rockets = 0;
@@ -1143,16 +1148,10 @@ impl LocalPlayer {
         let board = &world.ui.scoreboard;
         let mut mine = None;
         for entity in world.entities.iter() {
-            let [x, y, z] = entity.position;
-            if entity.id == self.entity_id
-                || (x - px).abs() > PUSH_REACH
-                || (z - pz).abs() > PUSH_REACH
-            {
-                continue;
-            }
             let Some(name) = world.registries.entity_type_name(entity.kind) else {
                 continue;
             };
+            // The server's place for a rocket falls behind a fast glider (`glide_hit`).
             if name == ROCKET {
                 if entity.metadata.get(&ROCKET_ATTACHED_TO)
                     == Some(&EntityDataValue::OptionalUnsignedInt(Some(self.entity_id)))
@@ -1161,24 +1160,25 @@ impl LocalPlayer {
                 }
                 continue;
             }
+            let [x, y, z] = self.place_of(entity);
+            if entity.id == self.entity_id
+                || (x - px).abs() > PUSH_REACH
+                || (z - pz).abs() > PUSH_REACH
+            {
+                continue;
+            }
             if self.player.spin_ticks > 0 {
                 self.add_spin_target(world, entity, name);
             }
-            if vehicle::is_boat(name) {
-                self.vehicle_boxes.push(Aabb::from_feet(
-                    x,
-                    y,
-                    z,
-                    vehicle::BOAT_WIDTH,
-                    vehicle::BOAT_HEIGHT,
-                ));
+            if (vehicle::is_boat(name) || name == "minecraft:shulker")
+                && let Some(size) = sizes::entity_size(name)
+            {
+                self.vehicle_boxes
+                    .push(Aabb::from_feet(x, y, z, size.width, size.height));
             }
             if !sizes::pushes_player(name) {
                 continue;
             }
-            let Some(size) = sizes::entity_size(name) else {
-                continue;
-            };
             if matches!(entity.metadata.get(&LIVING_HEALTH), Some(EntityDataValue::Float(h)) if *h <= 0.0)
             {
                 continue;
@@ -1194,12 +1194,7 @@ impl LocalPlayer {
                     continue;
                 }
             }
-            let (width, height) = self.box_size(name, entity, size);
-            self.pushers.push(Pusher {
-                x,
-                z,
-                bounds: Aabb::from_feet(x, y, z, width, height),
-            });
+            self.pushing.push(entity.id);
         }
     }
 
@@ -1286,7 +1281,7 @@ impl LocalPlayer {
         {
             return;
         }
-        let [x, y, z] = entity.position;
+        let [x, y, z] = self.place_of(entity);
         let (width, height) = self.box_size(name, entity, size);
         self.spin_targets.push(SpinTarget {
             bounds: Aabb::from_feet(x, y, z, width, height),
@@ -1618,6 +1613,7 @@ impl LocalPlayer {
             turn: [0.0; 2],
             screen_ticks: 0,
             first_person: true,
+            others: Motions::default(),
             entity_id: -1,
             uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
@@ -1666,6 +1662,7 @@ impl LocalPlayer {
             status: BTreeMap::new(),
             attribute_bases: BTreeMap::new(),
             pushers: Vec::new(),
+            pushing: Vec::new(),
             spin_targets: Vec::new(),
             rockets: 0,
             in_rain: false,
@@ -3114,6 +3111,14 @@ impl LocalPlayer {
         }
     }
 
+    /// Where the client has an entity: it walks toward the place the server gave it in three
+    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`).
+    fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
+        self.others
+            .get(entity.id)
+            .map_or(entity.position, |motion| motion.position())
+    }
+
     /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
     /// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
     pub fn pick_targets<'a>(
@@ -3123,8 +3128,51 @@ impl LocalPlayer {
         let scale_attribute = self.scale_attribute_id();
         world.entities.iter().filter_map(move |entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
-            PickTarget::from_entity(name, entity, scale_attribute)
+            PickTarget::from_entity(name, entity, self.place_of(entity), scale_attribute)
         })
+    }
+
+    /// Follows the entities the server moved, as the real client does after its own player.
+    fn follow_others(&mut self, world: &impl CollisionWorld) {
+        if let Some(view) = world.dig_world() {
+            self.others.track_rules(&view.world.entities, |entity| {
+                let name = view.world.registries.entity_type_name(entity.kind);
+                motion_rules_for(name.unwrap_or(""), entity)
+            });
+            self.others.advance(TICK_SECONDS, &view.world.entities);
+        }
+    }
+
+    /// Every entity pushes the player as it takes its own step, from the place it stepped to
+    /// (`push_moving`).
+    fn push_apart(&mut self, world: &impl CollisionWorld) {
+        let mut pushers = std::mem::take(&mut self.pushers);
+        pushers.clear();
+        if let Some(view) = world.dig_world() {
+            pushers.extend(self.pushing.iter().filter_map(|id| {
+                let entity = view.world.entities.get(*id)?;
+                let name = view.world.registries.entity_type_name(entity.kind)?;
+                let place = self.place_of(entity);
+                let target =
+                    PickTarget::from_entity(name, entity, place, self.scale_attribute_id())?;
+                let reach = if vehicle::is_boat(name) {
+                    // Whoever stands higher than its bottom is not pushed (`boat_feet`).
+                    if place[1] < self.player.position[1] {
+                        return None;
+                    }
+                    BOAT_PUSH_REACH
+                } else {
+                    [0.0; 3]
+                };
+                Some(Pusher {
+                    x: place[0],
+                    z: place[2],
+                    bounds: target.bounds.expand(reach[0], reach[1], reach[2]),
+                })
+            }));
+        }
+        self.player.push_apart(&pushers);
+        self.pushers = pushers;
     }
 
     /// The entity under the crosshair: nearer than the block under it and within the
@@ -3578,7 +3626,7 @@ impl LocalPlayer {
             && !view.world.entities.iter().any(|entity| {
                 let name = view.world.registries.entity_type_name(entity.kind);
                 name.and_then(sizes::entity_size).is_some_and(|size| {
-                    let [x, y, z] = entity.position;
+                    let [x, y, z] = self.place_of(entity);
                     Aabb::from_feet(x, y, z, size.width, size.height).intersects(&space)
                 })
             })
@@ -3659,7 +3707,7 @@ impl LocalPlayer {
         let view = world.dig_world()?;
         let hit = aim.entity?;
         let entity = view.world.entities.get(hit.id)?;
-        let [x, y, z] = entity.position;
+        let [x, y, z] = self.place_of(entity);
         let eye = self.eye_array();
         let length = match aim.block {
             Some(block) => {
@@ -3989,6 +4037,10 @@ impl LocalPlayer {
             dead: self.dead,
             riding: self.riding.is_some(),
         });
+        self.follow_others(world);
+        // By id, also when one with a lower id came into view later (`order_a`, `order_ab`).
+        self.pushing.sort_unstable();
+        self.push_apart(world);
     }
 
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
@@ -4115,7 +4167,7 @@ impl LocalPlayer {
         self.player.spectator = self.game_mode == GAME_MODE_SPECTATOR;
         let tick = self
             .player
-            .tick_pushed(input, moving, &self.pushers, &self.spin_targets);
+            .tick_pushed(input, moving, &[], &self.spin_targets);
         self.report_flight(out);
         self.track_motion_sounds(world, tick.fall_damage);
         for _ in 0..self.rockets {

@@ -61,6 +61,8 @@ pub struct EntityUseState {
     pub sleeping: bool,
     /// An item frame already holds an item.
     pub frame_filled: bool,
+    /// An interaction entity whose `response` is on: the click swings the arm.
+    pub responds: bool,
     /// The player holds the target's lead.
     pub leashed: bool,
     /// Somebody or something else holds it.
@@ -161,6 +163,7 @@ impl EntityUseState {
                     entity.metadata.get(&9),
                     Some(EntityDataValue::ItemStack(stack)) if !stack.is_empty()
                 ),
+            responds: short == "interaction" && flag(10),
             leashed: entity.leash_holder == Some(viewer.entity_id),
             led_by_other: entity
                 .leash_holder
@@ -254,7 +257,7 @@ impl EntityUse {
             return Self::Pass;
         }
         // A filled frame turns its item whatever the hand holds; the probe's frames are empty.
-        if state.frame_filled {
+        if state.frame_filled || state.responds {
             return Self::ConsumeSwing;
         }
         let bits = state.bits();
