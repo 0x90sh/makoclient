@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use mako_world::blocks::{RenderKind, RenderTables, StateRender, render_tables, tint};
 use mako_world::flow;
 use mako_world::model_state;
@@ -223,6 +225,10 @@ impl SectionMesh {
 
 type Lists = [[Vec<PackedVertex>; FACE_SLOTS]; 3];
 
+/// Longer vertex lists are given back after a section, so one full of fences does not keep
+/// megabytes in every mesh worker.
+const KEPT_VERTICES: usize = 1 << 14;
+
 pub struct Mesher {
     blocks: Blocks,
     light: LightCells,
@@ -318,8 +324,14 @@ impl Mesher {
         }
     }
 
-    fn finish(&self, connectivity: Connectivity, bounds: Bounds) -> SectionMesh {
-        let Some((vertices, counts, face_counts)) = pack_lists(&self.lists) else {
+    fn finish(&mut self, connectivity: Connectivity, bounds: Bounds) -> SectionMesh {
+        let packed = pack_lists(&self.lists);
+        for list in self.lists.iter_mut().flatten() {
+            if list.capacity() > KEPT_VERTICES {
+                *list = Vec::new();
+            }
+        }
+        let Some((vertices, counts, face_counts)) = packed else {
             return SectionMesh {
                 connectivity,
                 ..SectionMesh::default()
@@ -1048,13 +1060,26 @@ pub fn mesh_sections_with(
     positions: &[SectionPos],
     settings: TerrainSettings,
 ) -> Vec<(SectionPos, SectionMesh)> {
-    positions
-        .par_iter()
-        .map_init(
-            || Mesher::with_settings(settings),
-            |mesher, &pos| (pos, mesher.mesh_section(world, pos)),
-        )
-        .collect()
+    let mesh = |&pos: &SectionPos| {
+        SPARE.with_borrow_mut(|spare| {
+            let mesher = spare.get_or_insert_with(Mesher::new);
+            mesher.set_settings(settings);
+            (pos, mesher.mesh_section(world, pos))
+        })
+    };
+    if positions.len() <= MESHED_IN_PLACE {
+        positions.iter().map(mesh).collect()
+    } else {
+        positions.par_iter().map(mesh).collect()
+    }
+}
+
+/// A block change mostly rebuilds one or two sections. Waking other threads takes longer.
+const MESHED_IN_PLACE: usize = 2;
+
+thread_local! {
+    /// The mesher of a thread for sections that do not go through the mesh queue.
+    static SPARE: RefCell<Option<Mesher>> = const { RefCell::new(None) };
 }
 
 pub fn sections_affected_by(x: i32, y: i32, z: i32, out: &mut Vec<SectionPos>) {
