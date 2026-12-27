@@ -178,10 +178,26 @@ pub struct Look {
     pub puff: u8,
     pub sitting: bool,
     pub sleeping: bool,
-    pub lying: bool,
     pub hanging: bool,
-    /// The entity is out of water (fish lie on their side).
-    pub flop: bool,
+    /// A bee that has lost its sting.
+    pub stung: bool,
+    /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
+    pub dives: bool,
+    pub stuck: bool,
+    /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
+    pub creeps: bool,
+    pub creep: f32,
+    pub ask: f32,
+    /// How far a goat has lowered its head, 0 to 1.
+    pub ram: f32,
+    /// How far a rabbit's hop has gone, 0 to 1.
+    pub hop: f32,
+    /// How far a parrot has its wings up, 0 to 2.
+    pub flap: f32,
+    /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
+    pub lie: f32,
+    pub lie_tail: f32,
+    pub relax: f32,
     /// The mob has a mushroom / charged / sheared style flag of its own.
     pub flag: bool,
     /// Goat horns present: bit 0 the first horn, bit 1 the second (entity data 18 and 19).
@@ -206,9 +222,19 @@ impl Default for Look {
             puff: 0,
             sitting: false,
             sleeping: false,
-            lying: false,
             hanging: false,
-            flop: false,
+            stung: false,
+            dives: false,
+            stuck: false,
+            creeps: false,
+            creep: 0.0,
+            ask: 0.0,
+            ram: 0.0,
+            hop: 0.0,
+            flap: 0.0,
+            lie: 0.0,
+            lie_tail: 0.0,
+            relax: 0.0,
             flag: false,
             horns: 3,
         }
@@ -392,9 +418,11 @@ impl PModel {
             }
         }
         animate(&mut joints, self.parts, pose, look);
+        let mut lean = Mat4::IDENTITY;
         if let Some(act) = self.act {
             let mut rig = Rig::new(&mut joints, self.parts, pose.baby);
             act(&mut rig, pose, look);
+            lean = rig.lean;
         }
         let own = match (young, self.baby) {
             (Some(young), _) => young.whole,
@@ -402,12 +430,6 @@ impl PModel {
             _ => self.scale,
         };
         let scale = own * pose.scale;
-        let lean = if look.flop {
-            // Out of water a fish lies on its side.
-            Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0)) * Mat4::from_rotation_z(HALF_PI)
-        } else {
-            Mat4::IDENTITY
-        };
         // Named Dinnerbone or Grumm: the body turns over about the height of the mob.
         let flip = if pose.upside_down > 0.0 {
             Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
@@ -742,27 +764,25 @@ fn fox_layers(look: &Look, out: &mut Layers) {
 // net: bee/bee.png
 const BEE_BODY: [Cube; 1] = [c([0.0, 0.0], [-3.5, -4.0, -5.0], [7.0, 7.0, 10.0])];
 const BEE_STINGER: [Cube; 1] = [c([26.0, 7.0], [0.0, -1.0, 5.0], [0.0, 1.0, 2.0])];
-const BEE_ANT_L: [Cube; 1] = [c([2.0, 0.0], [1.5, -2.0, -3.0], [1.0, 2.0, 1.0])];
-const BEE_ANT_R: [Cube; 1] = [c([2.0, 3.0], [-2.5, -2.0, -3.0], [1.0, 2.0, 1.0])];
+const BEE_ANT_L: [Cube; 1] = [c([2.0, 0.0], [1.5, -2.0, -3.0], [1.0, 2.0, 3.0])];
+const BEE_ANT_R: [Cube; 1] = [c([2.0, 3.0], [-2.5, -2.0, -3.0], [1.0, 2.0, 3.0])];
 const BEE_WING_R: [Cube; 1] = [c([0.0, 18.0], [-9.0, 0.0, 0.0], [9.0, 0.0, 6.0])];
 const BEE_WING_L: [Cube; 1] = [c([0.0, 18.0], [0.0, 0.0, 0.0], [9.0, 0.0, 6.0]).flip()];
-const BEE_LEG: [Cube; 1] = [c([26.0, 1.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
+const BEE_LEGS_F: [Cube; 1] = [c([26.0, 1.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
+const BEE_LEGS_M: [Cube; 1] = [c([26.0, 3.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
+const BEE_LEGS_B: [Cube; 1] = [c([26.0, 5.0], [-5.0, 0.0, 0.0], [7.0, 2.0, 0.0])];
 
-static BEE_PARTS: [PPart; 8] = [
-    pp("body", &BEE_BODY, [0.0, 19.0, 0.0]),
-    pp("stinger", &BEE_STINGER, [0.0, 0.0, 0.0]).of(0),
-    pp("left_antenna", &BEE_ANT_L, [0.0, -2.0, -5.0]).of(0),
-    pp("right_antenna", &BEE_ANT_R, [0.0, -2.0, -5.0]).of(0),
-    pp("right_wing", &BEE_WING_R, [-1.5, -4.0, -3.0])
-        .rot(0.0, -0.2618, 0.0)
-        .of(0)
-        .sine(2, 2.1, 0.5, 0.0),
-    pp("left_wing", &BEE_WING_L, [1.5, -4.0, -3.0])
-        .rot(0.0, 0.2618, 0.0)
-        .of(0)
-        .sine(2, 2.1, -0.5, 0.0),
-    pp("front_legs", &BEE_LEG, [1.5, 3.0, -2.0]).of(0),
-    pp("back_legs", &BEE_LEG, [1.5, 3.0, 1.0]).of(0),
+static BEE_PARTS: [PPart; 10] = [
+    pp("bone", &NO_CUBES, [0.0, 19.0, 0.0]),
+    pp("body", &BEE_BODY, [0.0; 3]).of(0),
+    pp("stinger", &BEE_STINGER, [0.0; 3]).of(1).mask(STATE_A),
+    pp("left_antenna", &BEE_ANT_L, [0.0, -2.0, -5.0]).of(1),
+    pp("right_antenna", &BEE_ANT_R, [0.0, -2.0, -5.0]).of(1),
+    pp("right_wing", &BEE_WING_R, [-1.5, -4.0, -3.0]).of(0),
+    pp("left_wing", &BEE_WING_L, [1.5, -4.0, -3.0]).of(0),
+    pp("front_legs", &BEE_LEGS_F, [1.5, 3.0, -2.0]).of(0),
+    pp("middle_legs", &BEE_LEGS_M, [1.5, 3.0, 0.0]).of(0),
+    pp("back_legs", &BEE_LEGS_B, [1.5, 3.0, 2.0]).of(0),
 ];
 
 fn bee_layers(look: &Look, out: &mut Layers) {
@@ -772,7 +792,9 @@ fn bee_layers(look: &Look, out: &mut Layers) {
         (true, false) => tex!("bee/bee_angry.png"),
         (true, true) => tex!("bee/bee_angry_nectar.png"),
     };
-    out.push(Layer::base(path, [64, 64]));
+    // A bee that has stung (bit 2 of its flags) has lost its sting.
+    let mask = if look.stung { BASE } else { BASE | STATE_A };
+    out.push(Layer::base(path, [64, 64]).on(mask, 0.0));
 }
 
 // net: parrot/parrot_red_blue.png
@@ -1311,11 +1333,15 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
     model("minecraft:ocelot", 1.0, &CAT_PARTS, ocelot_layers, 0.4)
         .with_young(&young::OCELOT)
         .acting(animal_poses::cat),
-    model("minecraft:rabbit", 0.6, &RABBIT_PARTS, rabbit_layers, 0.3).with_young(&young::RABBIT),
+    model("minecraft:rabbit", 0.6, &RABBIT_PARTS, rabbit_layers, 0.3)
+        .with_young(&young::RABBIT)
+        .acting(animal_poses::rabbit),
     model("minecraft:fox", 1.0, &FOX_PARTS, fox_layers, 0.4)
         .with_young(&young::FOX)
         .acting(animal_poses::fox),
-    model("minecraft:bee", 1.0, &BEE_PARTS, bee_layers, 0.4).with_baby(Baby::Whole),
+    model("minecraft:bee", 1.0, &BEE_PARTS, bee_layers, 0.4)
+        .with_baby(Baby::Whole)
+        .acting(animal_poses::bee),
     model("minecraft:parrot", 1.0, &PARROT_PARTS, parrot_layers, 0.3).acting(animal_poses::parrot),
     model("minecraft:horse", 1.1, &HORSE_PARTS, horse_layers, 0.75)
         .with_young(&young::HORSE)

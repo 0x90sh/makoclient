@@ -33,8 +33,9 @@ use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA,
-    VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model, villager_layer_quads,
+    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PartAnim, PiglinArms, SHEET_SLOTS,
+    SOLID_ALPHA, VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide, mob_model,
+    villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -1480,6 +1481,15 @@ impl EntityScene<'_> {
     }
 }
 
+/// Where a guardian's pupil sits, in pixels to its side and down: it follows the viewer `to`.
+/// Fitted to 863 recorded guardians that look ahead, within 0.01 (`1.21.11-model-mobs`, oracle run
+/// 52117287179; `1.21.11-model-moves/c_guardians`, 52124889723).
+fn guardian_pupil(to: Vec3, yaw: f32) -> [f32; 2] {
+    let side = ((-to.x).atan2(to.z) - yaw.to_radians()).sin();
+    let down = if to.y > 0.0 { 0.0 } else { 1.0 };
+    [-side.signum() * 2.0 * side.abs().sqrt(), down]
+}
+
 /// The box around the feet of a mob that must be out of view before it is not drawn. The model of a
 /// big mob reaches past its hitbox by up to a quarter (a giant's arms, a happy ghast's tentacles).
 fn cull_box(name: &str) -> (Vec3, Vec3) {
@@ -1617,6 +1627,7 @@ impl EntitiesV774Client {
     /// An entity event packet, for what it changes in the way the entity is drawn.
     pub fn status(&mut self, world: &World, id: i32, status: i8) {
         self.falling.event(world, id, status);
+        self.motions.status(id, status);
     }
 
     /// The places loyalty tridents started back since the last call, to play
@@ -2228,6 +2239,11 @@ impl EntitiesV774Client {
         self.display_motion.advance(dt);
         self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
+        if let Some(blocks) = scene.water.as_ref() {
+            self.motions.dry_guardians(&world.entities, |entity| {
+                !entity_in_water(blocks, entity.position)
+            });
+        }
         let mut left = dt;
         while left > 0.4 {
             self.motions.advance(0.4, &world.entities);
@@ -3043,6 +3059,17 @@ impl EntitiesV774Client {
                 0.0
             },
             wing_spread: pose.wing_spread,
+            guardian: if matches!(name, "minecraft:guardian" | "minecraft:elder_guardian") {
+                let mood = self.motions.mood(entity.id);
+                let eye = position + Vec3::Y * mako_world_v774::sizes::eye_height(name);
+                GuardianPose {
+                    tail: mood.tail,
+                    spikes: mood.spikes,
+                    eye: guardian_pupil(camera.eye_offset() - eye, pose.body_yaw + pose.head_yaw),
+                }
+            } else {
+                GuardianPose::default()
+            },
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
