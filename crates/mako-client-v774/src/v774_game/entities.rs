@@ -1403,6 +1403,8 @@ pub struct EntitiesV774Client {
     own: OwnPlayer,
     passive: passive::Passive,
     pub motions: Motions,
+    /// The entity the camera sits in, which is not drawn.
+    pub watched: Option<i32>,
     textures: EntityTextures,
     skins: SkinProperties,
     worn_heads: worn_head::WornHeads,
@@ -2237,7 +2239,7 @@ impl EntitiesV774Client {
         let eye = camera.eye_offset();
         let margin = Vec3::new(CULL_HALF, 0.0, CULL_HALF);
         for entity in world.entities.iter() {
-            if entity.id == scene.local_id {
+            if entity.id == scene.local_id || self.watched == Some(entity.id) {
                 continue;
             }
             let Some(name) = world.entity_name(entity.id) else {

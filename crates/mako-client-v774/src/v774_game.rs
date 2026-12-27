@@ -11,19 +11,14 @@ use mako_assets::{
 use mako_physics_v774::{BlockHit, BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
-use mako_protocol::v774::entities::serverbound::{
-    CloseContainer, ContainerClick, HashedSlot, PlayerAction,
-};
+use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick, HashedSlot};
 use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{
     EntityDataValue, Particle as WireParticle, ParticleData, PositionSource,
 };
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{
-    ChangeGameMode, PickItemFromBlock, SwingArm, TeleportToEntity,
-};
+use mako_protocol::v774::play::serverbound::{ChangeGameMode, SwingArm, TeleportToEntity};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -106,10 +101,10 @@ use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{Key, LocalPlayer, Outgoing};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
-use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
+use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 #[cfg(feature = "dev")]
@@ -117,6 +112,7 @@ use crate::v774_shots::GameInput;
 use crate::v774_sign_text::{SignScene, SignTexts};
 use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
+use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
@@ -127,7 +123,6 @@ use mako_integrated_server::GameMode;
 #[cfg(feature = "dev")]
 use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
-use mako_physics_v774::pose::remote_dimensions;
 
 /// The game event "start waiting for level chunks".
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
@@ -157,11 +152,7 @@ use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 
 pub const VERSION_ID: &str = "1.21.11";
-// Player Action statuses (minecraft-data pc/1.21.11).
 const OUTSIDE_WINDOW: i16 = -999;
-const ACTION_DROP_STACK: i32 = 3;
-const ACTION_DROP_ITEM: i32 = 4;
-const ACTION_SWAP_HANDS: i32 = 6;
 const WRITABLE_BOOK: &str = "minecraft:writable_book";
 const OFF_HAND_MENU_INDEX: usize = 45;
 const DAY_TICKS: u64 = 24_000;
@@ -258,16 +249,10 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
         let Some(name) = world.registries.entity_type_name(entity.kind) else {
             continue;
         };
-        // A player's eyes go with the pose; other entities take the usual 85 % of their height.
-        let eye_height = if name == "minecraft:player" {
-            f64::from(remote_dimensions(entity, 1.0).eye_height)
-        } else {
-            entity_height(name, entity) * 0.85
-        };
         let feet = motions
             .sample(entity.id)
             .map_or(entity.position, |pose| pose.position);
-        locator.follow(entity.uuid, feet, eye_height);
+        locator.follow(entity.uuid, feet, eye_height(name, entity));
     }
 }
 
@@ -942,6 +927,8 @@ pub struct Game {
     hotbar_wheel: crate::v774_controls::HotbarWheel,
     /// The player list generation the chat has the names of.
     chat_players: u64,
+    /// The entity a spectator looks through.
+    watched: Option<Watched>,
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
@@ -1270,6 +1257,7 @@ impl Game {
             switcher: Switcher::default(),
             hotbar_wheel: Default::default(),
             chat_players: 0,
+            watched: None,
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
@@ -2511,11 +2499,9 @@ impl Game {
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
-            self.controls.resume(&held, Instant::now());
+            self.controls.resume(&held);
         }
         if !grab {
-            // Vanilla lets go of every key when a screen opens: an item in use
-            // is released on the next tick.
             self.local.release_use();
             self.mod_hud.release();
         }
@@ -2542,7 +2528,7 @@ impl Game {
             self.grabbed = false;
             self.server_hud.tab_held = false;
             self.controls.clear();
-            self.local.release_attack(&mut self.outgoing);
+            self.local.release_attack();
         }
     }
 
@@ -3141,6 +3127,7 @@ impl Game {
         self.cracks.clear();
         self.world.reset(dimension);
         self.entities.clear();
+        self.watched = None;
         self.banners.clear();
         self.maps.clear();
         self.map_draw.clear();
@@ -3218,6 +3205,8 @@ impl Game {
             && !self.loading.is_open())
         .then(|| self.before_correction());
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        // Before the next packet, which has the last word about the same slot.
+        self.local.commit_spent(&mut self.world);
         if let Some(before) = before {
             self.log_correction(before);
         }
@@ -3328,7 +3317,7 @@ impl Game {
                 }
             }
             PlayEvent::SectionBlocksUpdate(update) => {
-                if self.world.apply_section_blocks_update(&update) > 0 {
+                if self.local.apply_section_update(&mut self.world, &update) > 0 {
                     let section = update.section;
                     self.mark_section_with_neighbours(SectionPos {
                         x: section.x,
@@ -3365,6 +3354,8 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
+                // Also into the same dimension (`respawn_*`, oracle run 52137609721).
+                self.watched = None;
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
@@ -3535,6 +3526,9 @@ impl Game {
                 self.world.entities.spawn(&spawn);
             }
             PlayEvent::RemoveEntities(remove) => {
+                if let Some(watched) = &mut self.watched {
+                    watched.removed(&remove.entity_ids);
+                }
                 self.local.entities_removed(&remove.entity_ids);
                 self.world.entities.remove(&remove);
             }
@@ -3624,6 +3618,10 @@ impl Game {
                             && self.op_level >= OPERATOR_LEVEL,
                     );
                 }
+            }
+            PlayEvent::Camera(id) => {
+                let own = self.local.entity_id();
+                self.watched = Watched::after(self.watched.take(), id, own, &self.world);
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
                 self.totem_effect(p.entity_id);
@@ -4570,6 +4568,10 @@ impl Game {
             input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
+        self.local.set_watched(self.watched.clone());
+        let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
+        let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open();
+        self.local.set_screen(self.screen_wants_mouse(), by_key);
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
@@ -4731,12 +4733,23 @@ impl Game {
         }
         let effects = self.options.modern.get(Setting::FovEffectScale);
         self.local.set_fov_effects(effects);
+        let window = self.options.modern.int(Setting::SprintWindow);
+        self.local.set_sprint_window(window.clamp(0, 10) as u8);
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
             self.camera.pitch = (-self.local.pitch())
                 .clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES)
                 .to_radians();
+        }
+        self.entities.watched = self.watched.as_ref().and_then(Watched::entity);
+        if let Some(watched) = &mut self.watched {
+            watched.follow(&self.world, &self.entities.motions);
+            let [x, y, z] = watched.feet;
+            let height = f64::from(self.local.camera_height());
+            self.camera.set_eye(DVec3::new(x, y + height, z));
+            self.camera.yaw = (180.0 - watched.yaw).to_radians();
+            self.camera.pitch = (-watched.pitch).to_radians();
         }
     }
 
@@ -5688,7 +5701,7 @@ impl Game {
                 let world = &self.world;
                 input.attack_ready = self.local.attack_ready(
                     &collider,
-                    || pick_targets(world, self.local.scale_attribute_id()),
+                    || self.local.pick_targets(world),
                     |id| {
                         world
                             .entities
@@ -9218,7 +9231,7 @@ impl Game {
         }
         if !pressed {
             if action == Action::Attack && !self.freecam {
-                self.local.release_attack(&mut self.outgoing);
+                self.local.release_attack();
             }
             if action == Action::Use {
                 self.local.release_use();
@@ -9226,24 +9239,15 @@ impl Game {
             return;
         }
         match action {
-            Action::Attack if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry)
-                    .with_table(&self.assets.physics);
-                let targets = pick_targets(&self.world, self.local.scale_attribute_id());
-                self.local
-                    .press_attack(&collider, targets, &mut self.outgoing);
+            Action::Attack if !self.freecam => self.local.press(Key::Attack),
+            Action::Use if !self.freecam => self.local.press(Key::Use),
+            Action::PickBlock if !self.freecam => {
+                self.local.press(Key::Pick { data: self.ctrl });
             }
-            Action::Use if !self.freecam => {
-                let collider = WorldCollider::new(&self.world, &self.assets.registry)
-                    .with_table(&self.assets.physics);
-                self.local.press_use(&collider, &mut self.outgoing);
-                self.open_book_editor_if_used();
-            }
-            Action::PickBlock if !self.freecam => self.pick_block(),
             Action::TogglePerspective if !self.freecam && !self.local.sleeping() => {
                 self.perspective = self.perspective.next();
             }
-            Action::Drop if !self.freecam && !self.spectating() => self.drop_item(self.ctrl),
+            Action::Drop if !self.freecam => self.local.press(Key::Drop { stack: self.ctrl }),
             Action::Inventory if !self.freecam => self.open_inventory_screen(),
             Action::Chat | Action::Command => {
                 let prefix = if action == Action::Command { "/" } else { "" };
@@ -9260,7 +9264,7 @@ impl Game {
                 self.spectator_teleport(target);
             }
             Action::Hotbar(slot) if !self.freecam => {
-                self.local.select_slot(i16::from(slot));
+                self.local.press(Key::Hotbar(i16::from(slot)));
             }
             Action::Screenshot => self.screenshot_pending = true,
             Action::Fullscreen => {
@@ -9297,56 +9301,6 @@ impl Game {
         }
     }
 
-    fn pick_block(&mut self) {
-        let collider =
-            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
-        let Some(hit) = self.local.crosshair_hit(&collider) else {
-            return;
-        };
-        let packet = PickItemFromBlock {
-            position: BlockPos {
-                x: hit.pos[0],
-                y: hit.pos[1],
-                z: hit.pos[2],
-            },
-            include_data: self.ctrl,
-        };
-        self.send(&packet, "pick block");
-    }
-
-    fn drop_item(&mut self, whole_stack: bool) {
-        self.send_owed_slot();
-        let packet = PlayerAction {
-            status: if whole_stack {
-                ACTION_DROP_STACK
-            } else {
-                ACTION_DROP_ITEM
-            },
-            location: BlockPos { x: 0, y: 0, z: 0 },
-            face: 0,
-            sequence: 0,
-        };
-        self.send(&packet, "drop item");
-    }
-
-    /// A wheel change the next tick would tell goes before an action sent right away.
-    fn send_owed_slot(&mut self) {
-        if let Some(packet) = self.local.owed_slot() {
-            self.send(&packet, "held slot");
-        }
-    }
-
-    fn swap_hands(&mut self) {
-        self.send_owed_slot();
-        let packet = PlayerAction {
-            status: ACTION_SWAP_HANDS,
-            location: BlockPos { x: 0, y: 0, z: 0 },
-            face: 0,
-            sequence: 0,
-        };
-        self.send(&packet, "swap hands");
-    }
-
     fn scroll_hotbar(&mut self, notches: i32) {
         if notches == 0 || self.freecam {
             return;
@@ -9362,7 +9316,7 @@ impl Game {
         }
         // Wheel down moves right, like vanilla.
         let slot = (i32::from(self.local.selected_slot()) - notches).rem_euclid(9);
-        self.local.scroll_slot(slot as i16);
+        self.local.select_slot(slot as i16);
     }
 
     fn gui_geometry(&self) -> ((f32, f32), (f32, f32)) {
@@ -9784,10 +9738,7 @@ impl ApplicationHandler for Game {
                 if pressed {
                     self.spectator_bind(bind);
                 }
-                for action in self
-                    .controls
-                    .bind_changed(bind, pressed, false, Instant::now())
-                {
+                for action in self.controls.bind_changed(bind, pressed, false) {
                     self.action(action, pressed);
                 }
             }
@@ -10009,17 +9960,13 @@ impl ApplicationHandler for Game {
                         self.hud_hidden = !self.hud_hidden;
                     }
                     self.spectator_bind(bind);
-                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind
-                        && !self.freecam
-                        && !self.spectating()
-                    {
-                        self.swap_hands();
+                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind && !self.freecam {
+                        self.local.press(Key::SwapHands);
                     }
                 }
-                let now = Instant::now();
-                for action in
-                    self.controls
-                        .bind_changed(Bind::Key(code), pressed, event.repeat, now)
+                for action in self
+                    .controls
+                    .bind_changed(Bind::Key(code), pressed, event.repeat)
                 {
                     if !event.repeat {
                         self.action(action, pressed);

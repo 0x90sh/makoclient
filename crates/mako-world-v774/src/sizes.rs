@@ -267,9 +267,9 @@ pub fn baby_metadata_index(name: &str) -> Option<u8> {
 }
 
 /// Whether an entity of this type pushes the player when their boxes
-/// overlap: mobs, players, boats and minecarts. Items, orbs, projectiles,
-/// hanging entities and armour stands do not (armour stands checked in the
-/// `1.21.11-push` recordings).
+/// overlap: mobs, players and boats. Items, orbs, projectiles, hanging entities,
+/// armour stands and minecarts do not (armour stands checked in the
+/// `1.21.11-push` recordings, minecarts in `push_cart`).
 pub fn pushes_player(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     if matches!(
@@ -286,7 +286,7 @@ pub fn pushes_player(name: &str) -> bool {
     ) {
         return false;
     }
-    entity_size(short).is_some_and(|size| size.pickable)
+    !short.ends_with("minecart") && entity_size(short).is_some_and(|size| size.pickable)
 }
 
 /// Whether an entity type is a living entity: players, mobs and armour stands, not vehicles,
@@ -294,10 +294,7 @@ pub fn pushes_player(name: &str) -> bool {
 pub fn is_living(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     short == "armor_stand"
-        || (pushes_player(short)
-            && !short.ends_with("boat")
-            && !short.ends_with("raft")
-            && !short.ends_with("minecart"))
+        || (pushes_player(short) && !short.ends_with("boat") && !short.ends_with("raft"))
 }
 
 /// Eye heights of the entity types whose eyes are not at 0.85 of their height, as the running
@@ -443,17 +440,18 @@ mod tests {
     }
 
     #[test]
-    fn mobs_players_and_vehicles_push_but_items_and_stands_do_not() {
-        for name in [
-            "minecraft:player",
-            "zombie",
-            "chicken",
-            "oak_boat",
-            "minecart",
-        ] {
+    fn mobs_players_and_boats_push_but_carts_items_and_stands_do_not() {
+        for name in ["minecraft:player", "zombie", "chicken", "oak_boat"] {
             assert!(pushes_player(name), "{name}");
         }
-        for name in ["armor_stand", "item", "experience_orb", "arrow", "painting"] {
+        for name in [
+            "armor_stand",
+            "item",
+            "experience_orb",
+            "arrow",
+            "painting",
+            "minecart",
+        ] {
             assert!(!pushes_player(name), "{name}");
         }
     }

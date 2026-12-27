@@ -20,6 +20,12 @@ final class Scenario {
 	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
 	@SerializedName("block_use_probe")
 	boolean blockUseProbe;
+	/** Asks the client what it predicts for every block item it places (BlockPlaceProbe). */
+	@SerializedName("block_place_probe")
+	boolean blockPlaceProbe;
+	/** The items it asks about, all when empty: for a probe in the dark. */
+	@SerializedName("block_place_items")
+	List<String> blockPlaceItems = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
@@ -157,6 +163,12 @@ final class Scenario {
 	@SerializedName("free_start")
 	boolean freeStart;
 	boolean combat;
+	/** Records every handled packet that changes the own player or its blocks (`recv_...`, wire bytes). */
+	@SerializedName("play_packets")
+	boolean playPackets;
+	/** Packets for the client arrive this much later than the integrated server sent them. */
+	@SerializedName("latency_ms")
+	int latencyMs;
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
 	boolean allPackets;
@@ -622,6 +634,13 @@ final class Scenario {
 	static final class Step {
 		int ticks;
 		String keys = "";
+		/** Extra clicks of the attack and use keys on the first tick of this step, besides `C` and `V`. */
+		int attack_clicks;
+		/** The keys `L` and `U` are still down from the step before: no click on the first tick. */
+		boolean still_held;
+		int use_clicks;
+		/** The clicks of the first tick come before the packets that arrive between it and the tick before. */
+		boolean click_early;
 		Float yaw;
 		Float pitch;
 		double[] velocity;
