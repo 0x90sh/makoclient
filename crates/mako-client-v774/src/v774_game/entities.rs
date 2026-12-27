@@ -3087,41 +3087,40 @@ impl EntitiesV774Client {
                 }
             }
         }
-        if accessories != 0 {
-            if let Some((cell, size)) = cape_cell.or(wing_cell) {
-                // A wing is painted on one face only. Seen from its other side the real client
-                // shades that face as if it looked at the camera (dark under a crouching wing,
-                // `1.21.11-shots-shadows/rest_side`).
-                if accessories & 2 != 0 {
-                    let eye =
-                        (scene.camera.eye() - scene.camera.render_origin().as_dvec3()).as_vec3();
-                    for quad in &mut self.accessory_quads {
-                        if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
-                            quad.normal = -quad.normal;
-                        }
+        if accessories != 0
+            && let Some((cell, size)) = cape_cell.or(wing_cell)
+        {
+            // A wing is painted on one face only. Seen from its other side the real client
+            // shades that face as if it looked at the camera (dark under a crouching wing,
+            // `1.21.11-shots-shadows/rest_side`).
+            if accessories & 2 != 0 {
+                let eye = (scene.camera.eye() - scene.camera.render_origin().as_dvec3()).as_vec3();
+                for quad in &mut self.accessory_quads {
+                    if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
+                        quad.normal = -quad.normal;
                     }
                 }
-                // A cape is solid whatever its texture holds; wings cut their clear texels.
-                let alpha = if accessories & 1 != 0 {
-                    SOLID_ALPHA
-                } else {
-                    1.0
-                };
-                mesh.push_alpha(
-                    &self.accessory_quads,
-                    false,
-                    cell,
-                    size,
-                    brightness,
-                    // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4`, a
-                    // black cape stays black).
-                    false,
-                    [1.0; 3],
-                    alpha,
-                );
-                if elytra.is_some_and(|stack| crate::v774_hud::glints(stack, &world.registries)) {
-                    mesh.push_armour_glint(&self.accessory_quads, glint_slot());
-                }
+            }
+            // A cape is solid whatever its texture holds; wings cut their clear texels.
+            let alpha = if accessories & 1 != 0 {
+                SOLID_ALPHA
+            } else {
+                1.0
+            };
+            mesh.push_alpha(
+                &self.accessory_quads,
+                false,
+                cell,
+                size,
+                brightness,
+                // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4`, a
+                // black cape stays black).
+                false,
+                [1.0; 3],
+                alpha,
+            );
+            if elytra.is_some_and(|stack| crate::v774_hud::glints(stack, &world.registries)) {
+                mesh.push_armour_glint(&self.accessory_quads, glint_slot());
             }
         }
         mesh.push(&self.quads, false, slot, tex_size, brightness, pose.hurt);
