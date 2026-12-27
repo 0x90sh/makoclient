@@ -569,7 +569,7 @@ fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_DECODE_BYTES);
     reader.limits(limits);
-    Some(reader.decode().ok()?.to_rgba8())
+    Some(reader.decode().ok()?.into_rgba8())
 }
 
 /// Shrinks `picture` by one factor until it fits `max` (never enlarges).
