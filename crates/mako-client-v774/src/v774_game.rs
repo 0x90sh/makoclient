@@ -5726,8 +5726,8 @@ impl Game {
                 self.view_cam.eye().as_vec3(),
                 self.fire_clock,
                 |[x, y, z]| self.world.block(x, y, z),
-                &self.assets.models,
-                &self.assets.registry,
+                |block| self.block_things.book_faces(block).to_vec(),
+                (&self.assets.models, &self.assets.registry),
             );
             if let Some((cubes, faces)) = changed {
                 gfx.renderer.set_cracks(cubes);

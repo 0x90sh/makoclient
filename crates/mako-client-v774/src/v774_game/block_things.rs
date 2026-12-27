@@ -9,7 +9,7 @@ use mako_assets::{Image, decode_png};
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
-use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad};
+use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of};
 use mako_render::v774::block_things::{
     BELL_PIVOT, POT_FACING, POT_OPPOSITE, bell_quads, conduit_shell_quads, pot_base_quads,
     pot_wall_quad,
@@ -143,7 +143,7 @@ pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
         .filter(|&state| {
             registry.short_name(state).is_some_and(|name| {
                 statue_age(name).is_some()
-                    || name.ends_with("_banner")
+                    || banner_of(name).is_some()
                     || matches!(
                         name,
                         "decorated_pot"
@@ -214,6 +214,9 @@ impl Gateway {
     }
 }
 
+/// The faces of what is drawn at a block, from the block's corner.
+type BlockFaces = ([i32; 3], Vec<[[f32; 3]; 4]>);
+
 #[derive(Default)]
 pub struct BlockThings {
     books: TableBooks,
@@ -224,6 +227,7 @@ pub struct BlockThings {
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
+    book_faces: Vec<BlockFaces>,
 }
 
 impl BlockThings {
@@ -435,6 +439,7 @@ impl BlockThings {
         self.beams(world, registry, eye, view.game_ticks, mesh, read);
         self.gateways(world, registry, eye, view.game_ticks, partial, mesh, read);
         let tables = std::mem::take(&mut self.tables);
+        self.book_faces.clear();
         self.books.update(now, &tables, |centre| {
             nearest_reader(centre, readers.iter().copied())
         });
@@ -453,8 +458,23 @@ impl BlockThings {
             let light = [sky, block_light];
             let base = table_book_base(corner, yaw, pose.time);
             self.book(base, &pose, light, mesh, read);
+            // A crack lies on the floating book too (`1.21.11-shots-crack-others`); its faces
+            // are wound for the outside, from the block's corner.
+            let faces = book_quads(base, &pose).map(|face| {
+                let [a, b, c, d] = face.corners;
+                [a, d, c, b].map(|point| (point - corner).to_array())
+            });
+            self.book_faces.push((pos, faces.collect()));
         }
         self.tables = tables;
+    }
+
+    /// The faces of the book over the table at `pos` as last drawn, none for any other block.
+    pub fn book_faces(&self, pos: [i32; 3]) -> &[[[f32; 3]; 4]] {
+        self.book_faces
+            .iter()
+            .find(|(table, _)| *table == pos)
+            .map_or(&[], |(_, faces)| faces)
     }
 
     /// The beams of the beacons near `eye` that stand on a pyramid and see the sky.
