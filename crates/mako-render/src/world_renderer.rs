@@ -277,6 +277,14 @@ impl Page {
     }
 }
 
+struct VertexBytes(Vec<PackedVertex>);
+
+impl AsRef<[u8]> for VertexBytes {
+    fn as_ref(&self) -> &[u8] {
+        bytemuck::cast_slice(&self.0)
+    }
+}
+
 struct SparePage {
     vertices: u32,
     buffer: mpsc::Receiver<wgpu::Buffer>,
@@ -483,8 +491,9 @@ fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
     out
 }
 
+/// Goes through the gated queue, so the tiles share the frame's other uploads.
 fn write_tile(
-    queue: &wgpu::Queue,
+    queue: &GatedQueue,
     texture: &wgpu::Texture,
     level: u32,
     x: u32,
@@ -982,17 +991,33 @@ impl WorldRenderer {
         self.stats
     }
 
+    /// Keeps the vertices until they are written, so they are not copied first.
     pub fn update_section(&mut self, pos: SectionPos, mesh: SectionMesh) {
-        self.upload_section(pos, &mesh);
+        if let Some((buffer, offset)) = self.place_section(pos, &mesh) {
+            let vertices = Box::new(VertexBytes(mesh.vertices));
+            self.queue.write_buffer_shared(&buffer, offset, vertices);
+        }
     }
 
     pub fn upload_section(&mut self, pos: SectionPos, mesh: &SectionMesh) {
+        if let Some((buffer, offset)) = self.place_section(pos, mesh) {
+            let vertices = bytemuck::cast_slice(&mesh.vertices);
+            self.queue.write_buffer(&buffer, offset, vertices);
+        }
+    }
+
+    /// Gives the section its place. Returns where its vertices have to be written.
+    fn place_section(
+        &mut self,
+        pos: SectionPos,
+        mesh: &SectionMesh,
+    ) -> Option<(wgpu::Buffer, u64)> {
         profiling::scope!("update_section");
         self.generation += 1;
         self.occlusion.record(pos, mesh.connectivity);
         if mesh.is_empty() || mesh.quad_count() > MAX_QUADS_PER_SECTION as usize {
             self.drop_resident(pos);
-            return;
+            return None;
         }
         let len = mesh.vertices.len() as u32;
         let slot = match self.lookup.get(&pos).copied() {
@@ -1009,7 +1034,7 @@ impl WorldRenderer {
                     }
                     None => {
                         log::warn!("out of section slots, dropping {pos:?}");
-                        return;
+                        return None;
                     }
                 };
                 self.lookup.insert(pos, slot);
@@ -1029,21 +1054,14 @@ impl WorldRenderer {
         let Some(tint_base) = self.store_tints(tints) else {
             log::warn!("out of tint palette space, dropping {pos:?}");
             self.drop_resident(pos);
-            return;
+            return None;
         };
         let Some((page, offset)) = self.allocate(len) else {
             log::warn!("cannot allocate {len} vertices for {pos:?}");
             self.palettes.free(tint_base, tint_len);
             self.drop_resident(pos);
-            return;
+            return None;
         };
-        if let Some(buffer) = &self.pages[page].buffer {
-            self.queue.write_buffer(
-                buffer,
-                u64::from(offset) * VERTEX_SIZE,
-                bytemuck::cast_slice(&mesh.vertices),
-            );
-        }
         let min = Vec3::new(
             (pos.x * 16) as f32,
             (pos.y * 16) as f32,
@@ -1063,6 +1081,8 @@ impl WorldRenderer {
         });
         self.dirty_slots.mark(slot, 1);
         self.track_section(slot);
+        let buffer = self.pages[page].buffer.clone()?;
+        Some((buffer, u64::from(offset) * VERTEX_SIZE))
     }
 
     fn store_tints(&mut self, tints: &[u32]) -> Option<u32> {

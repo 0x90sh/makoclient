@@ -343,7 +343,7 @@ impl MeshQueue {
 
     fn upload(&mut self, renderer: &mut WorldRenderer, budget: Duration, start: Instant) -> usize {
         self.drain_ready(budget, start, UPLOAD_BYTES_PER_FRAME, |pos, mesh| {
-            renderer.upload_section(pos, mesh);
+            renderer.update_section(pos, mesh);
         })
     }
 
@@ -352,7 +352,7 @@ impl MeshQueue {
         budget: Duration,
         start: Instant,
         max_bytes: usize,
-        mut apply: impl FnMut(SectionPos, &SectionMesh),
+        mut apply: impl FnMut(SectionPos, SectionMesh),
     ) -> usize {
         if self.ready.is_empty() {
             return 0;
@@ -362,8 +362,7 @@ impl MeshQueue {
         let mut bytes = 0;
         while let Some((_, pos, mesh)) = self.ready.pop() {
             bytes += mesh.vertices.len() * std::mem::size_of::<PackedVertex>();
-            apply(pos, &mesh);
-            self.discard(mesh);
+            apply(pos, mesh);
             applied += 1;
             if bytes >= max_bytes || start.elapsed() >= budget {
                 break;
