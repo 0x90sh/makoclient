@@ -1,0 +1,443 @@
+//! The player on servers that do unusual things to it: no chunks, teleports in the void, speeds
+//! of 0, rides on dropped items, Teleport Entity for the player itself, respawns without a
+//! position. Recorded with the real client against `tools/net-fixture-server.py` (Oracle traces
+//! runs 52113181929, 52113185383, 52114080323 and 52115459359, scenes in `scenarios/1.21.11-network`).
+//!
+//! Each packet of the recorded server is given to our player where the recording has it, one tick
+//! runs per recorded Client Tick End, and everything our player sends has to be what the real
+//! client sent, bytes and order included.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod network_fixture;
+
+use std::collections::HashSet;
+
+use mako_client_v774::v774_player::{KEEP_METADATA, LocalPlayer, Outgoing};
+use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, MovePacket};
+use mako_protocol::packet::Packet;
+use mako_protocol::v774::PlayEvent;
+use mako_protocol::v774::entities::clientbound::{
+    RemoveEntities, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
+};
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::play::clientbound::{PlayerAbilities, SyncPosition};
+use mako_world_v774::{Dimension, World};
+use network_fixture::{connections, hex, unhex};
+use serde_json::Value;
+
+const OWN_ID: i32 = 1;
+const ITEM: usize = 71;
+const ARMOR_STAND: usize = 5;
+
+/// The fixture's chunks: empty, or with stone in the lowest four layers above height 0.
+#[derive(Default)]
+struct Chunks {
+    floor: HashSet<(i32, i32)>,
+}
+
+impl CollisionWorld for Chunks {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        if (0..4).contains(&y) && self.floor.contains(&(x >> 4, z >> 4)) {
+            BlockPhysics::SOLID
+        } else {
+            BlockPhysics::AIR
+        }
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        if self.block_physics(x, y, z) == BlockPhysics::SOLID {
+            let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
+            out.push(Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0));
+        }
+    }
+
+    fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.floor.contains(&(chunk_x, chunk_z))
+    }
+}
+
+struct Client {
+    local: LocalPlayer,
+    world: World,
+    chunks: Chunks,
+    out: Vec<Outgoing>,
+}
+
+fn triple(value: &Value) -> [f64; 3] {
+    let Some(values) = value.as_array() else {
+        return [0.0; 3];
+    };
+    [0, 1, 2].map(|i| values[i].as_f64().unwrap())
+}
+
+fn look(value: &Value) -> [f32; 2] {
+    let Some(values) = value.as_array() else {
+        return [0.0; 2];
+    };
+    [0, 1].map(|i| values[i].as_f64().unwrap() as f32)
+}
+
+fn int(value: &Value) -> i32 {
+    i32::try_from(value.as_i64().unwrap()).unwrap()
+}
+
+fn ints(value: &Value) -> Vec<i32> {
+    value.as_array().unwrap().iter().map(int).collect()
+}
+
+impl Client {
+    fn joined() -> Self {
+        let mut local = LocalPlayer::new();
+        let mut names = vec![String::new(); 160];
+        names[ITEM] = "minecraft:item".into();
+        names[ARMOR_STAND] = "minecraft:armor_stand".into();
+        local.set_entity_names(names);
+        local.join(OWN_ID, 0, false);
+        local.begin_loading();
+        Self {
+            local,
+            world: World::new(Dimension::OVERWORLD),
+            chunks: Chunks::default(),
+            out: Vec::new(),
+        }
+    }
+
+    fn take(&mut self, event: PlayEvent) {
+        if self.local.apply_event(&event, &mut self.out) {
+            return;
+        }
+        let entities = &mut self.world.entities;
+        match event {
+            PlayEvent::SpawnEntity(p) => entities.spawn(&p),
+            PlayEvent::SetEntityData(p) => {
+                entities.apply_metadata(&p);
+            }
+            PlayEvent::TeleportEntity(p) => {
+                entities.teleport(&p);
+            }
+            PlayEvent::SyncEntityPosition(p) => {
+                entities.sync_position(&p);
+            }
+            PlayEvent::Passengers(p) => {
+                self.local.passengers_changed(p.entity_id, &p.passengers);
+                entities.set_passengers(&p);
+            }
+            PlayEvent::RemoveEntities(p) => {
+                self.local.entities_removed(&p.entity_ids);
+                entities.remove(&p);
+            }
+            _ => {}
+        }
+    }
+
+    fn respawn(&mut self, dimension_stays: bool, kept: u8, event: &Value) {
+        if !dimension_stays {
+            self.chunks.floor.clear();
+            self.world.reset(Dimension::OVERWORLD);
+        }
+        self.local.respawn(OWN_ID, 0, false, kept);
+        if kept & KEEP_METADATA == 0 {
+            self.local.rise_from_blocks(&self.chunks, 320);
+        }
+        self.local.begin_loading();
+        if event["kind"] == "respawn" && event["no_position"] != true {
+            let y = event["y"].as_f64().unwrap_or(4.0);
+            self.teleport(1, [0.5, y, 0.5], &Value::Null);
+        }
+    }
+
+    fn teleport(&mut self, id: i32, position: [f64; 3], event: &Value) {
+        let [yaw, pitch] = look(&event["look"]);
+        self.take(PlayEvent::Position(SyncPosition {
+            teleport_id: id,
+            position,
+            motion: triple(&event["motion"]),
+            yaw,
+            pitch,
+            relative: event["relative"].as_u64().unwrap_or(0) as u32,
+        }));
+    }
+
+    fn server(&mut self, event: &Value) {
+        match event["kind"].as_str().unwrap() {
+            "many" => {
+                for inner in event["events"].as_array().unwrap() {
+                    self.server(inner);
+                }
+            }
+            "chunk" => {
+                for at in event["chunks"].as_array().unwrap() {
+                    let at = ints(at);
+                    if event["floor"] == true {
+                        self.chunks.floor.insert((at[0], at[1]));
+                    }
+                }
+            }
+            "teleport" => self.teleport(int(&event["id"]), triple(&event["pos"]), event),
+            "ping" => self.take(PlayEvent::Ping(int(&event["id"]))),
+            "abilities" => self.take(PlayEvent::Abilities(PlayerAbilities {
+                flags: int(&event["flags"]) as i8,
+                flying_speed: event["fly"].as_f64().unwrap() as f32,
+                walking_speed: event["walk"].as_f64().unwrap() as f32,
+            })),
+            "teleport_entity" => {
+                let [yaw, pitch] = look(&event["look"]);
+                self.take(PlayEvent::TeleportEntity(TeleportEntity {
+                    entity_id: int(&event["id"]),
+                    position: triple(&event["pos"]),
+                    motion: triple(&event["motion"]),
+                    yaw,
+                    pitch,
+                    relative: event["relative"].as_u64().unwrap_or(0) as u32,
+                    on_ground: event["ground"] == true,
+                }));
+            }
+            "sync_entity" => {
+                let [yaw, pitch] = look(&event["look"]);
+                self.take(PlayEvent::SyncEntityPosition(SyncEntityPosition {
+                    entity_id: int(&event["id"]),
+                    position: triple(&event["pos"]),
+                    motion: triple(&event["motion"]),
+                    yaw,
+                    pitch,
+                    on_ground: event["ground"] == true,
+                }));
+            }
+            "spawn" => {
+                let mut wire = vec![int(&event["id"]) as u8];
+                wire.extend([0; 16]);
+                wire.push(int(&event["type"]) as u8);
+                for at in triple(&event["pos"]) {
+                    wire.extend(at.to_be_bytes());
+                }
+                wire.extend([0; 5]);
+                let spawn = SpawnEntity::decode_body(&mut wire.as_slice()).unwrap();
+                self.take(PlayEvent::SpawnEntity(Box::new(spawn)));
+            }
+            "passengers" => self.take(PlayEvent::Passengers(SetPassengers {
+                entity_id: int(&event["vehicle"]),
+                passengers: ints(&event["riders"]),
+            })),
+            "remove" => self.take(PlayEvent::RemoveEntities(RemoveEntities {
+                entity_ids: ints(&event["ids"]),
+            })),
+            "respawn" => self.respawn(true, event["keep"].as_u64().unwrap_or(0) as u8, event),
+            "raw" => match (
+                event["id"].as_i64().unwrap(),
+                event["hex"].as_str().unwrap(),
+            ) {
+                (0x50, wire) => {
+                    let to = String::from_utf8_lossy(&unhex(wire)).into_owned();
+                    self.respawn(to.contains("minecraft:overworld"), 0, event);
+                }
+                (0x61, wire) => {
+                    let data = SetEntityData::decode_body(&mut unhex(wire).as_slice()).unwrap();
+                    self.take(PlayEvent::SetEntityData(data));
+                }
+                (0x5f, _) => {}
+                (id, _) => panic!("raw packet {id:#x}"),
+            },
+            "join" | "wait_event" | "chunk_centre" | "keep_alive" | "disconnect" => {}
+            // The player's own entity is not among the others: nothing moves.
+            "move_entity" | "rotate_entity" => assert_eq!(int(&event["id"]), OWN_ID),
+            other => panic!("event {other}"),
+        }
+    }
+
+    fn tick(&mut self) {
+        self.local.gather_pushers(&self.world, "MakoOracle");
+        self.local
+            .advance(0.05, Input::default(), &self.chunks, &mut self.out);
+    }
+}
+
+fn wire(packet: &Outgoing) -> (i64, String) {
+    fn body<P: Packet>(packet: &P) -> (i64, String) {
+        let mut out = Vec::new();
+        packet.encode_body(&mut out).unwrap();
+        (i64::from(P::ID), hex(&out))
+    }
+    match packet {
+        Outgoing::ConfirmTeleport(p) => body(p),
+        Outgoing::Move(MovePacket::Pos(p)) => body(p),
+        Outgoing::Move(MovePacket::PosRot(p)) => body(p),
+        Outgoing::Move(MovePacket::Rot(p)) => body(p),
+        Outgoing::Move(MovePacket::StatusOnly(p)) => body(p),
+        Outgoing::TickEnd(p) => body(p),
+        Outgoing::PlayerLoaded(p) => body(p),
+        Outgoing::Pong(p) => body(p),
+        Outgoing::Abilities(p) => body(p),
+        Outgoing::Input(p) => body(p),
+        other => panic!("our player sent {other:?}"),
+    }
+}
+
+const TICK_END: i64 = 0x0c;
+const PLAYER_LOADED: i64 = 0x2b;
+/// Not the player's: chunk batches, client information, keep alives, and the pongs, which the log
+/// has a tick early or late (their order is checked in `tick_packet_order_matches_vanilla_1_21_11`).
+const NOT_THE_PLAYERS: [i64; 4] = [0x0a, 0x0d, 0x1b, PONG];
+const PONG: i64 = 0x2c;
+
+/// A tick in which our player sent something else than the real one, and the server packets that
+/// were given to it in this tick and the one before (a changed motion shows one tick later).
+struct Mismatch {
+    message: String,
+    given: Vec<usize>,
+}
+
+/// Replays a scene; `late` are the server packets (by their place in the log) that the real
+/// client took one tick later than the log has them.
+fn replay(events: &[Value], late: &HashSet<usize>) -> Result<usize, Mismatch> {
+    let mut client = Client::joined();
+    let mut expected: Vec<(i64, String)> = Vec::new();
+    let mut given = Vec::new();
+    let mut before = Vec::new();
+    let mut waiting: Vec<&Value> = Vec::new();
+    let mut ticks = 0;
+    for (place, event) in events.iter().enumerate() {
+        if event["dir"] == "out" {
+            if event["kind"] == "disconnect" {
+                break;
+            }
+            if late.contains(&place) {
+                waiting.push(event);
+            } else {
+                given.push(place);
+                client.server(event);
+            }
+            continue;
+        }
+        let id = event["id"].as_i64().unwrap();
+        if NOT_THE_PLAYERS.contains(&id) {
+            continue;
+        }
+        expected.push((id, event["hex"].as_str().unwrap().into()));
+        if id == PLAYER_LOADED {
+            client.local.finish_loading(&mut client.out);
+        }
+        if id == TICK_END {
+            client.tick();
+            let sent: Vec<_> = client
+                .out
+                .drain(..)
+                .map(|p| wire(&p))
+                .filter(|(id, _)| *id != PONG)
+                .collect();
+            if sent != expected {
+                return Err(Mismatch {
+                    message: format!("tick {ticks}: sent {sent:?}, the real client {expected:?}"),
+                    given: before.into_iter().chain(given).collect(),
+                });
+            }
+            expected.clear();
+            before = std::mem::take(&mut given);
+            ticks += 1;
+            for event in waiting.drain(..) {
+                client.server(event);
+            }
+        }
+    }
+    Ok(ticks)
+}
+
+/// Our player has to send what the real one sent. The log is written on the server's side, so a
+/// packet sent just before a tick may have reached the real client after it: where the ticks
+/// differ, the packets given just before may move by one tick, once.
+fn check(file: &str, scenario: &str) {
+    let recorded = connections(file, scenario).remove(0);
+    let events = recorded["events"].as_array().unwrap();
+    let start = events
+        .iter()
+        .position(|e| e["kind"] == "join")
+        .unwrap_or_else(|| panic!("{scenario} never joined"));
+    let mut late = HashSet::new();
+    loop {
+        match replay(&events[start..], &late) {
+            Ok(ticks) => {
+                assert!(ticks > 30, "{scenario} has only {ticks} ticks");
+                return;
+            }
+            Err(mismatch) => {
+                let Some(last) = mismatch.given.into_iter().rfind(|at| !late.contains(at)) else {
+                    panic!("{scenario}, {}", mismatch.message);
+                };
+                late.insert(last);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_void_is_air_and_teleports_in_it_are_answered() {
+    check("limbo", "void_teleports");
+    check("limbo", "no_event_teleports");
+    check("limbo", "falling");
+    check("limbo", "falling_no_event");
+    check("limbo", "teleport_flags");
+    check("limbo-last", "into_missing_chunk");
+}
+
+#[test]
+fn a_server_can_make_a_player_fly_who_may_not() {
+    check("limbo", "speeds");
+    check("limbo-more", "fly_without_permission");
+}
+
+#[test]
+fn riders_of_armor_stands_and_dropped_items_say_where_the_seat_is() {
+    check("limbo", "ride_before_spawn");
+    check("limbo", "ride_in_limbo");
+    check("limbo-more", "ride_item");
+    check("limbo-more", "ride_item_still");
+    check("limbo-last", "ride_item_moved");
+}
+
+#[test]
+fn only_teleport_entity_moves_the_player_by_its_own_id() {
+    check("limbo", "own_entity");
+    for scenario in [
+        "own_teleport_then_player",
+        "own_teleport_twice",
+        "own_teleport_motion",
+        "own_teleport_far",
+        "own_teleport_loading",
+        "own_teleport_riding",
+        "own_teleport_small",
+        "remove_self",
+    ] {
+        check("limbo-more", scenario);
+    }
+    check("limbo-again", "own_teleport_threshold");
+    check("limbo-again", "own_teleport_fall");
+}
+
+#[test]
+fn a_respawn_in_the_same_dimension_keeps_its_chunks_and_entities() {
+    check("limbo", "respawn_no_chunks");
+    check("limbo-again", "respawn_same_keeps_entities");
+    check("limbo-last", "respawn_other_name");
+    check("limbo-again", "respawn_same_no_teleport_far");
+}
+
+#[test]
+fn a_player_without_a_position_starts_like_the_real_one() {
+    check("limbo", "respawn_late_teleport");
+    check("limbo", "respawn_no_event");
+    check("limbo", "join_late_position");
+    check("limbo", "join_never_positioned");
+    for scenario in [
+        "join_spawn_position",
+        "join_spawn_position_late",
+        "respawn_spawn_position",
+        "respawn_spawn_position_floor",
+        "respawn_spawn_position_after",
+        "respawn_keep_no_position",
+        "respawn_chunks_later",
+    ] {
+        check("limbo-more", scenario);
+    }
+    check("limbo-last", "respawn_keep_1");
+    check("limbo-last", "respawn_keep_2");
+}
