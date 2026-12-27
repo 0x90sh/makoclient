@@ -770,12 +770,12 @@ const CG_LEG_L: [Cube; 1] = [c([16.0, 27.0], [-2.0, 0.0, -2.0], [4.0, 5.0, 4.0])
 
 static COPPER_GOLEM_PARTS: [PPart; 9] = [
     pp("body", &CG_BODY, [0.0, 19.0, 0.0]),
-    pp("head", &CG_HEAD, [0.0, 15.0, 0.0]).look(),
+    pp("head", &CG_HEAD, [0.0, 13.0, 0.0]).look(),
     pp("nose", &CG_NOSE, [0.0, 0.0, 0.0]).of(1),
     pp("rod", &CG_ROD, [0.0, 0.0, 0.0]).of(1),
     pp("ball", &CG_BALL, [0.0, 0.0, 0.0]).of(1),
-    pp("right_arm", &CG_ARM_R, [-4.0, 15.0, 0.0]).limb(PI, 1.0),
-    pp("left_arm", &CG_ARM_L, [4.0, 15.0, 0.0]).limb(0.0, 1.0),
+    pp("right_arm", &CG_ARM_R, [-4.0, 13.0, 0.0]).limb(PI, 1.0),
+    pp("left_arm", &CG_ARM_L, [4.0, 13.0, 0.0]).limb(0.0, 1.0),
     pp("right_leg", &CG_LEG_R, [-1.5, 19.0, 0.0]).limb(0.0, 1.0),
     pp("left_leg", &CG_LEG_L, [1.5, 19.0, 0.0]).limb(PI, 1.0),
 ];
