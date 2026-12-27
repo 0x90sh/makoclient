@@ -72,6 +72,7 @@ fn api_name(api: GraphicsApi) -> &'static str {
         GraphicsApi::Dx12 => "DirectX 12",
         GraphicsApi::Vulkan => "Vulkan",
         GraphicsApi::Gl => "OpenGL",
+        GraphicsApi::Metal => "Metal",
     }
 }
 
