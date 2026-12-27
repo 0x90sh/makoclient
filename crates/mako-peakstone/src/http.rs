@@ -32,6 +32,7 @@ impl Http {
     pub fn new(user_agent: &str) -> Result<Self, String> {
         Client::builder()
             .timeout(TIMEOUT)
+            .https_only(true)
             .user_agent(user_agent)
             .build()
             .map(Http)
@@ -81,5 +82,22 @@ impl Net for Http {
             .and_then(|r| r.error_for_status())
             .map_err(|e| e.to_string())?;
         read_limited(response, limit)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plain_http_address_is_never_contacted() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/snapshot.json", listener.local_addr().unwrap());
+        let http = Http::new("MakoTest/1").unwrap();
+        assert!(http.get(&url, None).is_err());
+        assert!(http.download(&url, 10).is_err());
+        assert!(listener.accept().is_err());
     }
 }

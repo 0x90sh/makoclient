@@ -1034,6 +1034,9 @@ pub fn rider_keys(input: Input) -> RiderKeys {
 
 /// Whether no block shape reaches into `area`.
 fn nothing_in(area: &Aabb, world: &impl CollisionWorld) -> bool {
+    if !area.is_searchable() {
+        return false;
+    }
     let cells = |low: f64, high: f64| floor_double(low) - 1..=floor_double(high) + 1;
     let mut boxes = Vec::new();
     for x in cells(area.min_x, area.max_x) {

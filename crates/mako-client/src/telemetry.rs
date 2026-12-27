@@ -1356,8 +1356,50 @@ pub fn cap(text: &str, max: usize) -> String {
     text[..end].to_owned()
 }
 
+const USERS_FOLDER: &str = "Users";
+
+/// The folder name in a Windows path such as `C:\Users\Name\file` can differ from `USERNAME` and be written in
+/// other ways than `USERPROFILE` (escaped, as a short name, with `/`), so it is replaced by its place.
+fn hide_windows_users(text: &str) -> String {
+    let separator = |c: char| matches!(c, '\\' | '/');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(colon) = rest.find(':') {
+        let (before, after) = rest.split_at(colon + 1);
+        out.push_str(before);
+        rest = after;
+        let folder = after.trim_start_matches(separator);
+        let Some(name) = folder
+            .get(..USERS_FOLDER.len())
+            .filter(|folder| folder.eq_ignore_ascii_case(USERS_FOLDER))
+            .map(|_| &folder[USERS_FOLDER.len()..])
+        else {
+            continue;
+        };
+        let start = name.trim_start_matches(separator);
+        if folder.len() == after.len() || start.len() == name.len() {
+            continue;
+        }
+        let end = start
+            .find(|c: char| separator(c) || c.is_control() || "\"'<>|:*?".contains(c))
+            .unwrap_or(start.len());
+        let end = if start[end..].starts_with(separator) {
+            end
+        } else {
+            start[..end].find(char::is_whitespace).unwrap_or(end)
+        };
+        out.push_str(&after[..after.len() - start.len()]);
+        if end > 0 {
+            out.push_str("[user]");
+        }
+        rest = &start[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn anonymize(text: &str) -> String {
-    let mut text = mako_auth::redact(text);
+    let mut text = crate::crash_log::hide_servers(&mako_auth::redact(text));
     for var in ["HOME", "USERPROFILE"] {
         if let Some(home) = std::env::var_os(var).and_then(|home| home.into_string().ok())
             && home.len() > 3
@@ -1365,6 +1407,7 @@ pub fn anonymize(text: &str) -> String {
             text = text.replace(&home, "~");
         }
     }
+    text = hide_windows_users(&text);
     for var in ["USER", "USERNAME"] {
         if let Some(user) = std::env::var_os(var).and_then(|user| user.into_string().ok())
             && user.len() >= 3
@@ -1677,6 +1720,31 @@ mod tests {
         assert!(!text.contains(&home), "{text}");
         assert!(text.contains("~/.minecraft"), "{text}");
         assert!(!text.contains("abcdef0123456789"), "{text}");
+    }
+
+    #[test]
+    fn the_name_of_a_windows_user_folder_is_hidden_in_every_form() {
+        for (path, expected) in [
+            (
+                r"open C:\Users\Jo Doe\a.png: gone",
+                r"open C:\Users\[user]\a.png: gone",
+            ),
+            (
+                r#"open "C:\\Users\\jodoe\\a""#,
+                r#"open "C:\\Users\\[user]\\a""#,
+            ),
+            (r"C:\Users\JODOE~1\AppData", r"C:\Users\[user]\AppData"),
+            (r"\\?\d:\users\Jö\x", r"\\?\d:\users\[user]\x"),
+            ("C:/Users/jodoe/x", "C:/Users/[user]/x"),
+            (r"C:\Users\jodoe is missing", r"C:\Users\[user] is missing"),
+            (r"C:\Users\", r"C:\Users\"),
+            (r"C:\UsersData\x: Users left", r"C:\UsersData\x: Users left"),
+            ("Users: 5, error: Users/x", "Users: 5, error: Users/x"),
+            ("src/app.rs:10:5", "src/app.rs:10:5"),
+        ] {
+            assert_eq!(hide_windows_users(path), expected);
+        }
+        assert!(!anonymize(r"C:\\Users\\jodoe\\x").contains("jodoe"));
     }
 
     #[test]
