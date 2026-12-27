@@ -50,7 +50,7 @@ use mako_render::v774::{
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
 use mako_world_v774::display;
-use mako_world_v774::hanging::painting;
+use mako_world_v774::hanging::{Hanging as Placed, painting};
 use mako_world_v774::sizes::entity_size;
 use mako_world_v774::{EntityStore, MotionEvent, MotionRules, Motions, World, motion_rules};
 use rustc_hash::FxHashMap;
@@ -1686,6 +1686,11 @@ impl EntitiesV774Client {
         self.flames = available;
     }
 
+    /// The resource packs changed.
+    pub fn forget_hanging_pictures(&mut self) {
+        self.hanging.clear();
+    }
+
     pub fn clear(&mut self) {
         self.motions.clear();
         self.projectiles.clear();
@@ -2612,7 +2617,11 @@ impl EntitiesV774Client {
                     (DVec3::from_array(world.place_of(entity)), 0.0)
                 };
                 let position = (absolute - origin).as_vec3();
-                let reach = HANGING_CULL;
+                let hanging = Placed::of(name, &world.registries, entity);
+                let reach = hanging.map_or(HANGING_CULL, |hanging| {
+                    let sides = DVec3::from(hanging.max) - DVec3::from(hanging.min);
+                    HANGING_CULL.max(sides.max_element() as f32 / 2.0)
+                });
                 if position.distance_squared(eye) > max_distance * max_distance
                     || !frustum.intersects_aabb(
                         position - Vec3::splat(reach),

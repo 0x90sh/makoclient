@@ -5,15 +5,13 @@
 //! side in one cell) and the painting back sit in fixed cells; painting
 //! pictures go through a small ring of cells, one per variant in view.
 
-use std::slice;
-
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hanging::{
-    FRAME_TEX_SIZE, FrameModel, ORB_ALPHA, ORB_LIFT, ORB_SIZE, ORB_TEX_SIZE, PAINTING_BACK_SIZE,
-    frame_item_matrix, frame_map_matrix, orb_quad, orb_tint, painting_quads,
+    FrameModel, ORB_ALPHA, ORB_LIFT, ORB_SIZE, frame_item_matrix, frame_map_matrix, orb_quad,
+    orb_tint, painting_quads,
 };
 use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::hanging::{facing, painting};
@@ -146,25 +144,35 @@ fn picture_path(asset: &str) -> Option<String> {
         .then(|| format!("assets/{space}/textures/painting/{name}.png"))
 }
 
-/// The picture as large as a cell can hold.
+/// The upper left `part` of a picture in another size, each texel the nearest one.
+fn resized(image: &Image, part: [u32; 2], [width, height]: [u32; 2]) -> Image {
+    let texel = |x: u32, y: u32| {
+        let (from_x, from_y) = (x * part[0] / width, y * part[1] / height);
+        let at = (from_y as usize * image.width as usize + from_x as usize) * 4;
+        let texel = image.rgba.get(at..at + 4);
+        texel.and_then(|t| t.try_into().ok()).unwrap_or([0; 4])
+    };
+    Image {
+        width,
+        height,
+        rgba: (0..height)
+            .flat_map(|y| (0..width).flat_map(move |x| texel(x, y)))
+            .collect(),
+    }
+}
+
+/// The picture as large as a cell can hold: resource packs have larger ones than the game.
 fn fitting(image: Image) -> Option<Image> {
-    let (width, height) = (image.width, image.height);
-    if width == 0 || height == 0 || image.rgba.len() != width as usize * height as usize * 4 {
+    let size = [image.width, image.height];
+    if size.contains(&0) || image.rgba.len() != size[0] as usize * size[1] as usize * 4 {
         return None;
     }
-    let step = width.max(height).div_ceil(CELL_SIZE);
+    let step = size[0].max(size[1]).div_ceil(CELL_SIZE);
     if step == 1 {
         return Some(image);
     }
-    let (w, h) = ((width / step).max(1), (height / step).max(1));
-    let texels = (0..h).flat_map(|y| (0..w).map(move |x| (y * step * width + x * step) as usize));
-    Some(Image {
-        width: w,
-        height: h,
-        rgba: texels
-            .flat_map(|at| image.rgba[at * 4..at * 4 + 4].to_vec())
-            .collect(),
-    })
+    let part = size.map(|side| (side / step).max(1) * step.min(side));
+    Some(resized(&image, part, size.map(|side| (side / step).max(1))))
 }
 
 /// What stands for a picture that is not there.
@@ -185,26 +193,20 @@ fn cell_slot(cell: u16) -> u16 {
     hanging_start() + cell
 }
 
+/// Two square pictures beside each other, in the size of the larger one. Of an animated one the first
+/// frame counts.
 fn side_by_side(left: &Image, right: &Image) -> Image {
-    let (w, h) = (16u32, 16u32);
-    let mut rgba = vec![0u8; (w * 2 * h * 4) as usize];
-    for (half, image) in [left, right].into_iter().enumerate() {
-        for y in 0..h.min(image.height) {
-            for x in 0..w.min(image.width) {
-                let from = ((y * image.width + x) * 4) as usize;
-                let to = ((y * w * 2 + half as u32 * w + x) * 4) as usize;
-                if let (Some(src), Some(dst)) =
-                    (image.rgba.get(from..from + 4), rgba.get_mut(to..to + 4))
-                {
-                    dst.copy_from_slice(src);
-                }
-            }
-        }
-    }
+    let side = left.width.max(right.width).clamp(1, CELL_SIZE / 2);
+    let halves = [left, right].map(|image| resized(image, [image.width; 2], [side; 2]));
+    let row = side as usize * 4;
+    let rows = halves[0]
+        .rgba
+        .chunks_exact(row)
+        .zip(halves[1].rgba.chunks_exact(row));
     Image {
-        width: w * 2,
-        height: h,
-        rgba,
+        width: 2 * side,
+        height: side,
+        rgba: rows.flat_map(|(l, r)| [l, r]).flatten().copied().collect(),
     }
 }
 
@@ -212,6 +214,8 @@ fn side_by_side(left: &Image, right: &Image) -> Image {
 pub struct Hanging {
     /// The fixed assets were tried once (found or not).
     loaded: bool,
+    /// The sizes of the pictures in the fixed cells.
+    fixed: [[u32; 2]; RING_CELL as usize],
     model: FrameModel,
     map_model: FrameModel,
     /// A painting's picture to its cell and the image size in texels.
@@ -224,6 +228,7 @@ pub struct Hanging {
 }
 
 impl Hanging {
+    /// Forgets all pictures, which are then read again.
     pub fn clear(&mut self) {
         self.resident.clear();
         self.ring = Default::default();
@@ -237,25 +242,23 @@ impl Hanging {
 
     fn load_fixed(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
         self.loaded = true;
-        let mut image = |path: &str| read(path).and_then(|b| decode_png(&b).ok());
-        if let Some(orb) = image(ORB_PATH)
-            && orb.width == ORB_TEX_SIZE[0]
-            && orb.height == ORB_TEX_SIZE[1]
-        {
-            self.uploads.push((cell_slot(ORB_CELL), orb));
-        }
+        let mut image = |path: &str| {
+            let image = read(path).and_then(|bytes| decode_png(&bytes).ok());
+            image.and_then(fitting)
+        };
         let wood = image(WOOD_PATH);
-        for (cell, path) in [(FRAME_CELL, FRAME_BACK_PATH), (GLOW_CELL, GLOW_BACK_PATH)] {
-            if let (Some(wood), Some(back)) = (&wood, image(path)) {
-                self.uploads
-                    .push((cell_slot(cell), side_by_side(wood, &back)));
+        let mut framed = |path: &str| Some(side_by_side(wood.as_ref()?, &image(path)?));
+        let pictures = [
+            (FRAME_CELL, framed(FRAME_BACK_PATH)),
+            (GLOW_CELL, framed(GLOW_BACK_PATH)),
+            (ORB_CELL, image(ORB_PATH)),
+            (BACK_CELL, image(PAINTING_BACK_PATH)),
+        ];
+        for (cell, picture) in pictures {
+            if let Some(picture) = picture {
+                self.fixed[usize::from(cell)] = [picture.width, picture.height];
+                self.uploads.push((cell_slot(cell), picture));
             }
-        }
-        if let Some(back) = image(PAINTING_BACK_PATH)
-            && back.width == PAINTING_BACK_SIZE[0]
-            && back.height == PAINTING_BACK_SIZE[1]
-        {
-            self.uploads.push((cell_slot(BACK_CELL), back));
         }
         if let Some(model) = read(FRAME_MODEL_PATH).and_then(|b| FrameModel::from_json(&b)) {
             self.model = model;
@@ -348,14 +351,16 @@ impl Hanging {
             &mut self.front,
             &mut self.back,
         );
-        let wood = (cell_slot(BACK_CELL), PAINTING_BACK_SIZE);
+        let wood = (cell_slot(BACK_CELL), self.fixed[usize::from(BACK_CELL)]);
         for (quads, (slot, size)) in [(&self.front, (slot, size)), (&self.back, wood)] {
-            for quad in quads {
-                // Just inside the painting, so that no edge is lit by the block next to it.
-                let middle = quad.corners.iter().sum::<Vec3>() / 4.0 - quad.normal * 0.01;
-                let (brightness, tint) = light(middle);
+            // Just inside the painting, so that no edge is lit by the block next to it.
+            let lit = |quad: &MobQuad| {
+                light(quad.corners.iter().sum::<Vec3>() / 4.0 - quad.normal * 0.01)
+            };
+            for run in quads.chunk_by(|a, b| lit(a) == lit(b)) {
+                let (brightness, tint) = lit(&run[0]);
                 mesh.set_light_tint(Some(tint));
-                mesh.push(slice::from_ref(quad), false, slot, size, brightness, false);
+                mesh.push(run, false, slot, size, brightness, false);
             }
         }
         mesh.set_light_tint(None);
@@ -383,7 +388,7 @@ impl Hanging {
             &self.front,
             false,
             cell_slot(cell),
-            FRAME_TEX_SIZE,
+            self.fixed[usize::from(cell)],
             brightness,
             false,
         );
@@ -410,7 +415,7 @@ impl Hanging {
             &self.front,
             false,
             cell_slot(ORB_CELL),
-            ORB_TEX_SIZE,
+            self.fixed[usize::from(ORB_CELL)],
             1.0,
             false,
             orb_tint(age),
@@ -488,22 +493,56 @@ mod tests {
     }
 
     #[test]
-    fn wood_and_back_share_one_cell() {
-        let flat = |v: u8| Image {
-            width: 16,
-            height: 16,
-            rgba: vec![v; 16 * 16 * 4],
+    fn wood_and_back_share_one_cell_in_the_size_of_the_larger() {
+        let flat = |side: u32, v: u8| Image {
+            width: side,
+            height: side,
+            rgba: vec![v; (side * side * 4) as usize],
         };
-        let cell = side_by_side(&flat(10), &flat(200));
+        let cell = side_by_side(&flat(16, 10), &flat(16, 200));
         assert_eq!((cell.width, cell.height), (32, 16));
-        assert_eq!(cell.rgba[0], 10);
-        assert_eq!(cell.rgba[(16 * 4) as usize], 200);
-        let small = Image {
-            width: 2,
-            height: 2,
-            rgba: vec![9; 16],
-        };
-        assert_eq!(side_by_side(&small, &small).rgba.len(), 32 * 16 * 4);
+        assert_eq!((cell.rgba[0], cell.rgba[16 * 4]), (10, 200));
+        let cell = side_by_side(&flat(16, 10), &flat(32, 200));
+        assert_eq!((cell.width, cell.height), (64, 32));
+        assert_eq!((cell.rgba[31 * 4], cell.rgba[32 * 4]), (10, 200));
+        let cell = side_by_side(&flat(256, 1), &flat(2, 9));
+        assert_eq!((cell.width, cell.height), (128, 64));
+        assert_eq!(cell.rgba.len(), 128 * 64 * 4);
+    }
+
+    /// A pack of doubled resolution once left the cells of the orbs and the backs empty.
+    #[test]
+    fn a_pack_with_larger_pictures_fills_the_same_cells() {
+        for scale in [1, 2, 4] {
+            let mut hanging = Hanging::default();
+            hanging.load_fixed(&mut |path| {
+                let side = match path {
+                    ORB_PATH => 64 * scale,
+                    WOOD_PATH | FRAME_BACK_PATH | GLOW_BACK_PATH | PAINTING_BACK_PATH => 16 * scale,
+                    _ => return None,
+                };
+                mako_assets::encode_png(&Image {
+                    width: side,
+                    height: side,
+                    rgba: vec![255; (side * side * 4) as usize],
+                })
+                .ok()
+            });
+            let mut cells: Vec<u16> = hanging
+                .drain_uploads()
+                .map(|(slot, image)| {
+                    assert!(image.width <= CELL_SIZE && image.height <= CELL_SIZE);
+                    slot - hanging_start()
+                })
+                .collect();
+            cells.sort_unstable();
+            assert_eq!(cells, [ORB_CELL, FRAME_CELL, GLOW_CELL, BACK_CELL]);
+            assert_eq!(
+                hanging.fixed[usize::from(ORB_CELL)],
+                [(64 * scale).min(128); 2]
+            );
+            assert_eq!(hanging.fixed[usize::from(BACK_CELL)], [16 * scale; 2]);
+        }
     }
 
     #[test]
