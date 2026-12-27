@@ -1,4 +1,7 @@
-use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockStateInfo, World};
+use std::cell::Cell;
+
+use mako_world_v774::{AIR, BlockEntry, BlockRegistry, BlockRenderClass, BlockState, World};
+use rustc_hash::FxHashMap;
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::block_shapes::{self, PixelBoxes};
@@ -6,7 +9,7 @@ use crate::math::floor_double;
 use crate::outline::{self, Outline};
 use mako_world_v774::position::outline_offset;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlockKind {
     Air,
     Solid,
@@ -76,7 +79,7 @@ impl BlockKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HorizontalFacing {
     North,
     South,
@@ -98,14 +101,14 @@ impl HorizontalFacing {
 
 /// How a stair block is cut: which way it rises, whether it hangs from the top of the
 /// cell, and whether it is a straight run or a corner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StairShape {
     pub facing: HorizontalFacing,
     pub top: bool,
     pub corner: StairCorner,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StairCorner {
     Straight,
     InnerLeft,
@@ -115,14 +118,6 @@ pub enum StairCorner {
 }
 
 impl StairShape {
-    fn parse(info: &BlockStateInfo) -> Option<Self> {
-        Self::from_properties(
-            prop_value(info, "facing")?,
-            prop_value(info, "half")?,
-            prop_value(info, "shape")?,
-        )
-    }
-
     /// The shape for the `facing`, `half` and `shape` block state properties.
     pub fn from_properties(facing: &str, half: &str, shape: &str) -> Option<Self> {
         let corner = match shape {
@@ -211,7 +206,7 @@ fn push_stair_boxes(shape: StairShape, bx: f64, by: f64, bz: f64, out: &mut Vec<
 
 /// The water in a block: `amount` runs from 0 (none) to 8 (a source or falling water); flowing
 /// water of block state `level` 1 to 7 holds `8 - level`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct FluidState {
     pub amount: u8,
     pub falling: bool,
@@ -340,13 +335,6 @@ impl BlockPhysics {
     }
 }
 
-fn prop_value<'a>(info: &'a BlockStateInfo, key: &str) -> Option<&'a str> {
-    info.properties
-        .iter()
-        .find(|(k, _)| k.as_ref() == key)
-        .map(|(_, v)| v.as_ref())
-}
-
 fn has_solid_cutout_shape(short_name: &str) -> bool {
     matches!(
         short_name,
@@ -385,9 +373,17 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
     let Some(entry) = registry.block(state) else {
         return BlockPhysics::SOLID;
     };
+    classify_entry(entry, |key| registry.property(state, key))
+}
+
+/// The physics of a state of `entry` whose properties `property` answers.
+fn classify_entry<'a>(
+    entry: &BlockEntry,
+    property: impl Fn(&str) -> Option<&'a str>,
+) -> BlockPhysics {
     let short = entry.short_name.as_str();
     let cutout = entry.render_class == BlockRenderClass::Cutout && !has_solid_cutout_shape(short);
-    let shaped = block_shapes::kind_of(short, cutout, |key| registry.property(state, key));
+    let shaped = block_shapes::kind_of(short, cutout, &property);
     if let Some(kind) = shaped {
         return BlockPhysics {
             kind,
@@ -403,20 +399,14 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::Lava,
             ..BlockPhysics::AIR
         },
-        "bubble_column" => {
-            let drag = registry
-                .state(state)
-                .and_then(|info| prop_value(info, "drag"))
-                == Some("true");
-            BlockPhysics {
-                kind: if drag {
-                    BlockKind::BubbleColumnDown
-                } else {
-                    BlockKind::BubbleColumnUp
-                },
-                ..BlockPhysics::AIR
-            }
-        }
+        "bubble_column" => BlockPhysics {
+            kind: if property("drag") == Some("true") {
+                BlockKind::BubbleColumnDown
+            } else {
+                BlockKind::BubbleColumnUp
+            },
+            ..BlockPhysics::AIR
+        },
         "cobweb" => BlockPhysics {
             kind: BlockKind::Cobweb,
             ..BlockPhysics::AIR
@@ -480,20 +470,15 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::Passable,
             ..BlockPhysics::AIR
         },
-        "ladder" => {
-            let facing = registry
-                .state(state)
-                .and_then(|info| prop_value(info, "facing"));
-            BlockPhysics {
-                kind: match facing {
-                    Some("south") => BlockKind::LadderSouth,
-                    Some("east") => BlockKind::LadderEast,
-                    Some("west") => BlockKind::LadderWest,
-                    _ => BlockKind::LadderNorth,
-                },
-                ..BlockPhysics::AIR
-            }
-        }
+        "ladder" => BlockPhysics {
+            kind: match property("facing") {
+                Some("south") => BlockKind::LadderSouth,
+                Some("east") => BlockKind::LadderEast,
+                Some("west") => BlockKind::LadderWest,
+                _ => BlockKind::LadderNorth,
+            },
+            ..BlockPhysics::AIR
+        },
         "vine"
         | "twisting_vines"
         | "twisting_vines_plant"
@@ -508,24 +493,17 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             kind: BlockKind::Bed,
             ..BlockPhysics::SOLID
         },
-        _ if short.ends_with("_slab") => {
-            let slab_type = registry
-                .state(state)
-                .and_then(|info| prop_value(info, "type"));
-            let kind = match slab_type {
+        _ if short.ends_with("_slab") => BlockPhysics {
+            kind: match property("type") {
                 Some("double") => BlockKind::Solid,
                 Some("top") => BlockKind::SlabTop,
                 _ => BlockKind::SlabBottom,
-            };
-            BlockPhysics {
-                kind,
-                ..BlockPhysics::SOLID
-            }
-        }
+            },
+            ..BlockPhysics::SOLID
+        },
         _ if short.ends_with("_fence") || short == "nether_brick_fence" => {
-            let info = registry.state(state);
             let joined = |key: &str, bit: u8| {
-                if info.and_then(|info| prop_value(info, key)) == Some("true") {
+                if property(key) == Some("true") {
                     bit
                 } else {
                     0
@@ -543,9 +521,7 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             }
         }
         "snow" => {
-            let layers = registry
-                .state(state)
-                .and_then(|info| prop_value(info, "layers"))
+            let layers = property("layers")
                 .and_then(|layers| layers.parse::<u8>().ok())
                 .unwrap_or(1)
                 .clamp(1, 8);
@@ -555,7 +531,13 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
             }
         }
         _ if short.ends_with("_stairs") => {
-            match registry.state(state).and_then(StairShape::parse) {
+            let shape = property("facing")
+                .zip(property("half"))
+                .zip(property("shape"))
+                .and_then(|((facing, half), shape)| {
+                    StairShape::from_properties(facing, half, shape)
+                });
+            match shape {
                 Some(shape) => BlockPhysics {
                     kind: BlockKind::Stairs(shape),
                     ..BlockPhysics::SOLID
@@ -571,76 +553,179 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
     }
 }
 
-/// `classify_block` for every state of one registry, worked out once so a
-/// collision probe is a table read instead of block name matching.
-#[derive(Debug, Clone, Copy, Default)]
-struct BlockStatePhysics {
-    physics: BlockPhysics,
-    outline: Option<Outline>,
-    fluid: FluidState,
+/// The `level` of a fluid block's state; a block without one is a source.
+fn fluid_level<'a>(property: impl Fn(&str) -> Option<&'a str>) -> FluidState {
+    let level = property("level")
+        .and_then(|level| level.parse().ok())
+        .unwrap_or(0);
+    FluidState::from_level(level)
 }
 
 /// The water in `state`.
 pub fn classify_fluid(registry: &BlockRegistry, state: BlockState) -> FluidState {
-    let Some(entry) = registry.block(state) else {
-        return FluidState::NONE;
-    };
+    registry.block(state).map_or(FluidState::NONE, |entry| {
+        water_in(entry, |key| registry.property(state, key))
+    })
+}
+
+fn water_in<'a>(entry: &BlockEntry, property: impl Fn(&str) -> Option<&'a str>) -> FluidState {
     match entry.short_name.as_str() {
-        "water" => {
-            let level = registry
-                .state(state)
-                .and_then(|info| prop_value(info, "level"))
-                .and_then(|level| level.parse().ok())
-                .unwrap_or(0);
-            FluidState::from_level(level)
-        }
+        "water" => fluid_level(property),
         "bubble_column" => FluidState::SOURCE,
         _ => FluidState::NONE,
     }
 }
 
+/// The lava in `state`.
+fn classify_lava(registry: &BlockRegistry, state: BlockState) -> FluidState {
+    registry.block(state).map_or(FluidState::NONE, |entry| {
+        lava_in(entry, |key| registry.property(state, key))
+    })
+}
+
+fn lava_in<'a>(entry: &BlockEntry, property: impl Fn(&str) -> Option<&'a str>) -> FluidState {
+    match entry.short_name.as_str() {
+        "lava" => fluid_level(property),
+        _ => FluidState::NONE,
+    }
+}
+
+/// What the table knows about a state.
+#[derive(Debug, Clone, Copy)]
+struct StatePhysics {
+    physics: BlockPhysics,
+    outline: Option<Outline>,
+    water: FluidState,
+    lava: FluidState,
+}
+
+/// Two states with equal keys have equal `StatePhysics`, down to the bits of the floats.
+type StateKey = (BlockKind, [u32; 3], Option<Outline>, FluidState, FluidState);
+
+impl StatePhysics {
+    /// `asked` is set when the answer depends on a property of the state, not on its block alone.
+    fn of(registry: &BlockRegistry, state: BlockState, asked: &Cell<bool>) -> Self {
+        let Some(entry) = registry
+            .block(state)
+            .filter(|_| state != AIR && !registry.is_air(state))
+        else {
+            asked.set(true);
+            return Self {
+                physics: classify_block(registry, state),
+                outline: outline::of_state(registry, state),
+                water: classify_fluid(registry, state),
+                lava: classify_lava(registry, state),
+            };
+        };
+        let property = |key: &str| {
+            asked.set(true);
+            registry.property(state, key)
+        };
+        Self {
+            physics: classify_entry(entry, property),
+            outline: outline::find(&entry.short_name, property),
+            water: water_in(entry, property),
+            lava: lava_in(entry, property),
+        }
+    }
+
+    fn key(&self) -> StateKey {
+        let BlockPhysics {
+            kind,
+            friction,
+            speed_factor,
+            jump_factor,
+        } = self.physics;
+        (
+            kind,
+            [friction, speed_factor, jump_factor].map(f32::to_bits),
+            self.outline,
+            self.water,
+            self.lava,
+        )
+    }
+}
+
+/// `classify_block`, the outline and the fluids for every state of one registry, worked out once
+/// so a collision probe is a table read instead of block name matching.
 #[derive(Debug, Clone, Default)]
 pub struct BlockPhysicsTable {
-    states: Vec<BlockStatePhysics>,
+    /// Where each state's physics are in `kinds`: tens of thousands of states share a few hundred.
+    states: Vec<u16>,
+    kinds: Vec<StatePhysics>,
 }
 
 impl BlockPhysicsTable {
     pub fn new(registry: &BlockRegistry) -> Self {
-        let states = (0..registry.state_count())
-            .map(|state| {
-                let state = state as BlockState;
-                BlockStatePhysics {
-                    physics: classify_block(registry, state),
-                    outline: outline::of_state(registry, state),
-                    fluid: classify_fluid(registry, state),
+        let mut states = Vec::with_capacity(registry.state_count());
+        let mut kinds = Vec::new();
+        let mut known: FxHashMap<StateKey, u16> = FxHashMap::default();
+        // The last block whose states are all alike, and where its physics are.
+        let mut alike: Option<(u16, u16)> = None;
+        for state in 0..registry.state_count() {
+            let state = state as BlockState;
+            let block = registry.state(state).map(|info| info.block);
+            if let Some((_, index)) = alike.filter(|(alike, _)| Some(*alike) == block) {
+                states.push(index);
+                continue;
+            }
+            let asked = Cell::new(false);
+            let physics = StatePhysics::of(registry, state, &asked);
+            let index = match known.get(&physics.key()) {
+                Some(&index) => index,
+                None => {
+                    // The states past the end are worked out when they are asked for.
+                    let Ok(index) = u16::try_from(kinds.len()) else {
+                        break;
+                    };
+                    known.insert(physics.key(), index);
+                    kinds.push(physics);
+                    index
                 }
-            })
-            .collect();
-        Self { states }
+            };
+            states.push(index);
+            alike = block.filter(|_| !asked.get()).map(|block| (block, index));
+        }
+        states.shrink_to_fit();
+        kinds.shrink_to_fit();
+        Self { states, kinds }
+    }
+
+    fn state(&self, state: BlockState) -> Option<&StatePhysics> {
+        let index = *self.states.get(state as usize)?;
+        self.kinds.get(usize::from(index))
     }
 
     /// The physics of `state`; `registry` must be the one the table was
     /// built from, and answers for states past the table.
     pub fn get(&self, registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
-        match self.states.get(state as usize) {
-            Some(&cached) => cached.physics,
+        match self.state(state) {
+            Some(known) => known.physics,
             None => classify_block(registry, state),
         }
     }
 
     /// The water in `state`.
     pub fn fluid(&self, registry: &BlockRegistry, state: BlockState) -> FluidState {
-        match self.states.get(state as usize) {
-            Some(&cached) => cached.fluid,
+        match self.state(state) {
+            Some(known) => known.water,
             None => classify_fluid(registry, state),
+        }
+    }
+
+    /// The lava in `state`.
+    pub fn lava(&self, registry: &BlockRegistry, state: BlockState) -> FluidState {
+        match self.state(state) {
+            Some(known) => known.lava,
+            None => classify_lava(registry, state),
         }
     }
 
     /// The outline of `state`, looked up when the table was built rather than again for every
     /// raycast cell.
     pub fn outline(&self, registry: &BlockRegistry, state: BlockState) -> Option<Outline> {
-        match self.states.get(state as usize) {
-            Some(&cached) => cached.outline,
+        match self.state(state) {
+            Some(known) => known.outline,
             None => outline::of_state(registry, state),
         }
     }
@@ -902,20 +987,12 @@ impl CollisionWorld for WorldCollider<'_> {
     }
 
     fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
-        self.world.block(x, y, z).map_or(FluidState::NONE, |state| {
-            match self.registry.block(state) {
-                Some(entry) if entry.short_name == "lava" => {
-                    let level = self
-                        .registry
-                        .state(state)
-                        .and_then(|info| prop_value(info, "level"))
-                        .and_then(|level| level.parse().ok())
-                        .unwrap_or(0);
-                    FluidState::from_level(level)
-                }
-                _ => FluidState::NONE,
-            }
-        })
+        self.world
+            .block(x, y, z)
+            .map_or(FluidState::NONE, |state| match self.table {
+                Some(table) => table.lava(self.registry, state),
+                None => classify_lava(self.registry, state),
+            })
     }
 
     fn dig_world(&self) -> Option<WorldCollider<'_>> {
@@ -1342,6 +1419,14 @@ mod tests {
             ]},
             "minecraft:snow": {"states": [
                 {"id": 9, "properties": {"layers": "1"}}
+            ]},
+            "minecraft:note_block": {"states": [
+                {"id": 10, "properties": {"powered": "true"}},
+                {"id": 11, "properties": {"powered": "false"}}
+            ]},
+            "minecraft:lava": {"states": [
+                {"id": 12, "properties": {"level": "0"}},
+                {"id": 13, "properties": {"level": "3"}}
             ]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
@@ -1362,12 +1447,17 @@ mod tests {
             Some(&[[0.375, 0.0, 0.3125, 0.625, 0.0625, 0.6875]][..])
         );
         assert_eq!(boxes(9), Some(&[[0.0, 0.0, 0.0, 1.0, 0.125, 1.0]][..]));
-        for state in 0..12 {
+        assert_eq!(table.states[10], table.states[11]);
+        assert_eq!(table.lava(&reg, 13), FluidState::from_level(3));
+        for state in 0..16 {
             assert_eq!(
                 table.get(&reg, state),
                 classify_block(&reg, state),
                 "state {state}"
             );
+            assert_eq!(table.outline(&reg, state), outline::of_state(&reg, state));
+            assert_eq!(table.fluid(&reg, state), classify_fluid(&reg, state));
+            assert_eq!(table.lava(&reg, state), classify_lava(&reg, state));
         }
         let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
         world.set_block(0, 0, 0, 1);
