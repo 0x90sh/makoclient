@@ -10,7 +10,8 @@ use crate::decode::{OggStream, Sample, decode};
 use crate::mixer::{STREAM_QUEUE_FRAMES, Spatial, StreamBuffer, Voice, clamp_pitch};
 use crate::music::{MusicContext, Scheduler};
 
-const MAX_CACHE_VALUES: usize = 96 * 1024 * 1024;
+/// Decoded sounds kept, as 16 bit values: 32 MiB.
+const MAX_CACHE_VALUES: usize = 16 * 1024 * 1024;
 const STREAM_REFILL_MARGIN: usize = 4096;
 pub(crate) const SOUND_PREFIX: &str = "minecraft/sounds/";
 
@@ -86,6 +87,11 @@ fn seeded_roll(seed: i64) -> f32 {
     (x >> 40) as f32 / (1u64 << 24) as f32
 }
 
+struct Cached {
+    sample: Arc<Sample>,
+    used: u64,
+}
+
 struct Playing {
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
@@ -147,8 +153,9 @@ pub struct Core<F: SoundFiles> {
     volumes: Arc<Volumes>,
     commands: Arc<ArrayQueue<Command>>,
     out_rate: u32,
-    cache: HashMap<String, Arc<Sample>>,
+    cache: HashMap<String, Cached>,
     cached_values: usize,
+    uses: u64,
     failed: HashSet<String>,
     rng: Rng,
     scheduler: Scheduler,
@@ -179,6 +186,7 @@ impl<F: SoundFiles> Core<F> {
             out_rate,
             cache: HashMap::new(),
             cached_values: 0,
+            uses: 0,
             failed: HashSet::new(),
             rng: Rng(seed | 1),
             scheduler: Scheduler::new(0.0),
@@ -189,8 +197,10 @@ impl<F: SoundFiles> Core<F> {
     }
 
     fn sample(&mut self, file: &str) -> Option<Arc<Sample>> {
-        if let Some(sample) = self.cache.get(file) {
-            return Some(sample.clone());
+        self.uses += 1;
+        if let Some(cached) = self.cache.get_mut(file) {
+            cached.used = self.uses;
+            return Some(cached.sample.clone());
         }
         if self.failed.contains(file) {
             return None;
@@ -203,19 +213,43 @@ impl<F: SoundFiles> Core<F> {
             .and_then(|bytes| decode(&bytes).map_err(|e| e.to_string()));
         match loaded {
             Ok(sample) => {
-                if self.cached_values + sample.data.len() > MAX_CACHE_VALUES {
-                    self.cache.clear();
-                    self.cached_values = 0;
-                }
+                self.make_room(sample.data.len(), MAX_CACHE_VALUES);
                 self.cached_values += sample.data.len();
                 let sample = Arc::new(sample);
-                self.cache.insert(file.to_string(), sample.clone());
+                let cached = Cached {
+                    sample: sample.clone(),
+                    used: self.uses,
+                };
+                self.cache.insert(file.to_string(), cached);
                 Some(sample)
             }
             Err(error) => {
                 log::warn!("sound {file}: {error}");
                 self.failed.insert(file.to_string());
                 None
+            }
+        }
+    }
+
+    /// Drops the sounds used longest ago until `values` more fit in `budget`.
+    fn make_room(&mut self, values: usize, budget: usize) {
+        if self.cached_values + values <= budget {
+            return;
+        }
+        let mut oldest: Vec<(u64, String)> = self
+            .cache
+            .iter()
+            .map(|(file, cached)| (cached.used, file.clone()))
+            .collect();
+        oldest.sort_unstable();
+        // A little more than needed, so that the next misses do not sort again.
+        let target = budget.saturating_sub(values).min(budget - budget / 8);
+        for (_, file) in oldest {
+            if self.cached_values <= target {
+                break;
+            }
+            if let Some(cached) = self.cache.remove(&file) {
+                self.cached_values -= cached.sample.data.len();
             }
         }
     }
@@ -604,6 +638,22 @@ mod tests {
         volumes.set(Category::Master, 0.0);
         core.play(&request("t.mono", None, 1.0, 1.0));
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn the_cache_drops_the_sound_used_longest_ago() {
+        let (mut core, _, _) = core();
+        core.sample("test/mono").unwrap();
+        core.sample("test/tune").unwrap();
+        core.sample("test/mono").unwrap();
+        let held = core.cached_values;
+        core.make_room(1, held);
+        assert!(core.cache.contains_key("test/mono"));
+        assert!(!core.cache.contains_key("test/tune"));
+        assert_eq!(
+            core.cached_values,
+            core.cache["test/mono"].sample.data.len()
+        );
     }
 
     #[test]
