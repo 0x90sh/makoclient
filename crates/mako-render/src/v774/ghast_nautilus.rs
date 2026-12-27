@@ -177,14 +177,18 @@ fn ghast_harness_layers(look: &Look, out: &mut Layers) {
     }
 }
 
+const UNDER_SHELL: f32 = 0.02;
+
 // net: nautilus/nautilus.png (plates close the shell and the body behind the mouth)
 const NAUTILUS_SHELL: [Cube; 3] = [
     c([0.0, 0.0], [-7.0, -10.0, -7.0], [14.0, 10.0, 16.0]),
     c([0.0, 26.0], [-7.0, 0.0, -7.0], [14.0, 8.0, 20.0]),
     c([48.0, 26.0], [-7.0, 0.0, 6.0], [14.0, 8.0, 0.0]),
 ];
+// The body ends in one plane with the shell, which is what shows from below: the body stops a
+// little short of it, or rounding would decide.
 const NAUTILUS_BODY: [Cube; 2] = [
-    c([0.0, 54.0], [-5.0, -4.5, -3.0], [10.0, 8.0, 14.0]),
+    c([0.0, 54.0], [-5.0, -4.5, -3.0], [10.0, 8.0, 14.0]).grow(-UNDER_SHELL),
     c([0.0, 76.0], [-5.0, -4.5, 7.0], [10.0, 8.0, 0.0]),
 ];
 const NAUTILUS_UPPER: [Cube; 1] = [c([54.0, 54.0], [-5.0, -2.0, 0.5], [10.0, 4.0, 4.0])];
@@ -210,7 +214,6 @@ const fn nautilus_parts<const N: usize>(rest: &[PPart]) -> [PPart; N] {
         pp("upper_mouth", &NAUTILUS_UPPER, [0.0, -2.51, 7.0])
             .of(1)
             .anim(PAnim::Mouth { side: 1.0 }),
-        // After the body: where both reach the ground the shell shows.
         shell,
         pp("armour", &NAUTILUS_SHELL, [0.0, -13.0, 5.0])
             .of(0)
@@ -276,7 +279,7 @@ const BABY_SHELL: [Cube; 3] = [
     c([23.0, 11.0], [-6.0, 0.0, 5.0], [7.0, 4.0, 0.0]),
 ];
 const BABY_BODY: [Cube; 2] = [
-    c([0.0, 24.0], [-2.5, -3.0, -1.0], [5.0, 4.0, 7.0]),
+    c([0.0, 24.0], [-2.5, -3.0, -1.0], [5.0, 4.0, 7.0]).grow(-UNDER_SHELL),
     c([0.0, 35.0], [-2.5, -3.0, 4.0], [5.0, 4.0, 0.0]),
 ];
 const BABY_UPPER: [Cube; 1] = [c([24.0, 24.0], [-2.5, -1.0, 0.1], [5.0, 2.0, 2.0])];
@@ -387,7 +390,8 @@ static GHAST_HARNESSED: PModel = model(
     &GHAST_HARNESS_PARTS,
     ghast_harness_layers,
     2.0,
-);
+)
+.two_sided();
 static GHAST_BABY: PModel = model(
     "minecraft:happy_ghast",
     GHAST_BABY_SCALE,

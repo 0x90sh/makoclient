@@ -245,6 +245,13 @@ impl Layer {
         self
     }
 
+    /// Whether this is something the mob wears (armour, a saddle, a carpet, a harness), which does
+    /// not turn red when the mob is hurt (`1.21.11-shots-newmobs/hurt_*`).
+    pub fn is_worn(&self) -> bool {
+        self.path
+            .starts_with("assets/minecraft/textures/entity/equipment/")
+    }
+
     pub const fn tinted(mut self, tint: [f32; 3]) -> Self {
         self.tint = tint;
         self

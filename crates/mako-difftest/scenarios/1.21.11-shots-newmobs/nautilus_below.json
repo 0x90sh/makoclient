@@ -2,6 +2,7 @@
  "name": "nautilus_below",
  "harness_gamma": 0.5,
  "harness_tick_clock": true,
+ "harness_view_distance": 16,
  "record_model": true,
  "start": {
   "x": 0.5,

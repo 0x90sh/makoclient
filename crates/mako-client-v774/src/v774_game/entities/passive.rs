@@ -793,7 +793,7 @@ impl EntitiesV774Client {
                     placement.slot,
                     placement.size,
                     brightness,
-                    motion.hurt,
+                    motion.hurt && !layer.is_worn(),
                     layer.tint,
                 );
             }
