@@ -1,0 +1,98 @@
+{
+ "name": "p2_players",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 5
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entity_state": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 1,
+   "server_fake_player": {
+    "name": "BotA",
+    "sneak": false
+   }
+  },
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "BotB",
+    "sneak": true
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp BotA -1.5 4.0 5.5 180 0",
+    "tp BotB 2.5 4.0 5.5 180 0",
+    "summon minecraft:pig -3.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"a\"]}",
+    "summon minecraft:pig 4.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[-90f,0f],Tags:[\"b\"]}"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "data modify entity @e[tag=a,limit=1] leash.UUID set from entity BotA UUID",
+    "data modify entity @e[tag=b,limit=1] leash.UUID set from entity BotB UUID"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp BotA -1.5 4.0 5.5 90 30",
+    "tp BotB 2.5 4.0 5.5 270 -30"
+   ]
+  },
+  {
+   "tick": 59,
+   "server_fake_player": {
+    "all": true,
+    "remove": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}

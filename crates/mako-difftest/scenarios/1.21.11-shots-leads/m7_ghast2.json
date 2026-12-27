@@ -1,0 +1,66 @@
+{
+ "name": "m7_ghast2",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 14,
+  "z": -17.5,
+  "yaw": 0,
+  "pitch": 38
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -22
+   ],
+   "to": [
+    22,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:happy_ghast 0.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],UUID:[I;7,7,7,1]}",
+    "summon minecraft:trader_llama 6.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:spider 8.4454 4.0 3.7911 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:panda 4.7426 4.0 4.7426 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:hoglin 3.7911 4.0 8.4454 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:zoglin 0.5 4.0 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:polar_bear -2.7911 4.0 8.4454 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:donkey -3.7426 4.0 4.7426 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:horse -7.4454 4.0 3.7911 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:mule -5.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:skeleton_horse -7.4454 4.0 -2.7911 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:zombie_horse -3.7426 4.0 -3.7426 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:creaking -2.7911 4.0 -7.4454 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:iron_golem 0.5 4.0 -5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:sniffer 3.7911 4.0 -7.4454 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:camel 4.7426 4.0 -3.7426 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:camel_husk 8.4454 4.0 -2.7911 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;7,7,7,1]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

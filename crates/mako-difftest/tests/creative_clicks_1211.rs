@@ -37,6 +37,8 @@ const ORIGIN: (f32, f32) = (116.0, 52.0);
 /// screen and on the survival inventory.
 const KEYS_SET: &str = "1.21.11-menu-keys";
 /// Bundle tooltips, the wheel over a bundle and clicks that fill and empty one.
+/// Recorded in a game session of its own, where the client first tells the server every slot.
+const ALONE: &str = "110_right_outside_every_tab";
 const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
 const GLFW_E: i64 = 69;
 
@@ -591,7 +593,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             let stack = bundle::bundle_at(&player.inventory, &items, menu)?;
             Some((menu, index, stack.clone()))
         });
-        if set == BUNDLE_SET {
+        if set == BUNDLE_SET || name == ALONE {
             player.inventory = InventoryState::default();
         }
         set_inventory(

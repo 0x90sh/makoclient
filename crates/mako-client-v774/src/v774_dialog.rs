@@ -6,7 +6,12 @@
 //! make the client allocate or recurse without limit. Nothing here runs an
 //! action; the screen does that, and only on a click.
 
+use std::collections::HashMap;
+
 use mako_protocol::v774::nbt::Nbt;
+use mako_world_v774::registry::{REGISTRY_DIALOG, RegistryLookups};
+
+use crate::v774_chat::flatten;
 
 pub const MAX_BODY: usize = 32;
 pub const MAX_INPUTS: usize = 32;
@@ -18,6 +23,140 @@ const MAX_KEY: usize = 64;
 
 pub const DEFAULT_BUTTON_WIDTH: i32 = 150;
 pub const DEFAULT_WIDTH: i32 = 200;
+
+pub const SERVER_LINKS: &str = "minecraft:server_links";
+pub const CUSTOM_OPTIONS: &str = "minecraft:custom_options";
+pub const QUICK_ACTIONS: &str = "minecraft:quick_actions";
+const PAUSE_ADDITIONS: &str = "minecraft:pause_screen_additions";
+
+/// The dialogs of the server's registry by name, and the names in each of its tags.
+#[derive(Debug, Default)]
+pub struct Dialogs {
+    by_name: HashMap<String, Nbt>,
+    tags: HashMap<String, Vec<String>>,
+}
+
+impl Dialogs {
+    pub fn from_registries(registries: &RegistryLookups) -> Self {
+        let name = |id: i32| registries.name(REGISTRY_DIALOG, id).map(str::to_owned);
+        let count = i32::try_from(registries.entries(REGISTRY_DIALOG)).unwrap_or(i32::MAX);
+        Self {
+            by_name: (0..count)
+                .filter_map(|id| Some((name(id)?, registries.dialog(id)?.clone())))
+                .collect(),
+            tags: registries
+                .tags(REGISTRY_DIALOG)
+                .map(|(tag, ids)| {
+                    let names = ids.iter().take(MAX_BUTTONS).filter_map(|id| name(*id));
+                    (tag.to_owned(), names.collect())
+                })
+                .collect(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn add(&mut self, name: &str, dialog: Nbt) {
+        self.by_name.insert(name.to_owned(), dialog);
+    }
+
+    /// The dialog itself, or the one of the registry a name stands for.
+    pub fn resolve<'a>(&'a self, dialog: &'a Nbt) -> Option<&'a Nbt> {
+        match dialog {
+            Nbt::String(name) => self.named(name),
+            Nbt::Compound(_) => Some(dialog),
+            _ => None,
+        }
+    }
+
+    fn named(&self, name: &str) -> Option<&Nbt> {
+        if name.contains(':') {
+            self.by_name.get(name)
+        } else {
+            self.by_name.get(&format!("minecraft:{name}"))
+        }
+    }
+
+    fn tagged(&self, tag: &str) -> &[String] {
+        self.tags.get(tag).map_or(&[], Vec::as_slice)
+    }
+
+    /// What a dialog list shows: one dialog, several, or the ones of a `#tag`, each a name or a
+    /// whole dialog.
+    fn listed(&self, value: &Nbt) -> Vec<Nbt> {
+        if let Some(tag) = value.as_str().and_then(|name| name.strip_prefix('#')) {
+            let names = self.tagged(tag).iter();
+            return names.map(|name| Nbt::String(name.clone())).collect();
+        }
+        one_or_many(value)
+            .into_iter()
+            .take(MAX_BUTTONS)
+            .cloned()
+            .collect()
+    }
+
+    /// The one dialog of a tag, or the built-in list `list` of all of them
+    /// (`1.21.11-screens-dialogs`: one dialog opens itself, two or more open the list).
+    fn one_or_list(&self, tag: &str, list: &'static str) -> Option<&str> {
+        match self.tagged(tag) {
+            [] => None,
+            [only] => Some(only),
+            _ => Some(list),
+        }
+    }
+
+    /// The dialog the pause menu offers, if the server has one for it.
+    pub fn pause_addition(&self) -> Option<&str> {
+        self.one_or_list(PAUSE_ADDITIONS, CUSTOM_OPTIONS)
+    }
+
+    /// What a button that opens the dialog `name` says.
+    pub fn label(&self, name: &str, lang: &HashMap<String, String>) -> Option<String> {
+        let dialog = parse(&Nbt::String(name.to_owned()), self)?;
+        let title = dialog.external_title.as_ref().unwrap_or(&dialog.title);
+        Some(
+            flatten(title, lang)
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect(),
+        )
+    }
+
+    /// The dialogs and tags of a data pack folder, which the harness's world does not send.
+    #[cfg(feature = "dev")]
+    pub fn read_pack(&mut self, pack: &std::path::Path, json: &dyn Fn(&serde_json::Value) -> Nbt) {
+        let folders = |path: &std::path::Path| {
+            let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+            entries.map(|entry| entry.path()).collect::<Vec<_>>()
+        };
+        for space in folders(&pack.join("data")) {
+            let name = |file: &std::path::Path| {
+                let part = |path: Option<&std::ffi::OsStr>| {
+                    path.map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                };
+                format!("{}:{}", part(space.file_name()), part(file.file_stem()))
+            };
+            let read = |file: &std::path::Path| {
+                let text = std::fs::read_to_string(file).unwrap_or_default();
+                serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default()
+            };
+            for file in folders(&space.join("dialog")) {
+                self.by_name.insert(name(&file), json(&read(&file)));
+            }
+            for file in folders(&space.join("tags/dialog")) {
+                let listed = read(&file);
+                let values = listed["values"].as_array().into_iter().flatten();
+                let values = values.filter_map(|v| v.as_str().map(str::to_owned));
+                self.tags.entry(name(&file)).or_default().extend(values);
+            }
+        }
+    }
+
+    /// The dialog of the Quick Actions key.
+    pub fn quick_actions(&self) -> Option<&str> {
+        self.one_or_list(QUICK_ACTIONS, QUICK_ACTIONS)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AfterAction {
@@ -56,8 +195,14 @@ pub enum Body {
     Item {
         id: String,
         count: i32,
-        description: Option<Nbt>,
+        components: Option<Nbt>,
+        /// The text beside the item and how wide it may be.
+        description: Option<(Nbt, i32)>,
+        /// The count, the bars and so on over the item.
+        decorations: bool,
+        tooltip: bool,
         width: i32,
+        height: i32,
     },
 }
 
@@ -65,6 +210,13 @@ pub enum Body {
 pub struct OptionEntry {
     pub id: String,
     pub display: Option<Nbt>,
+}
+
+/// A text input of several lines: how many it takes at most, and its height if the server says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Multiline {
+    pub max_lines: Option<usize>,
+    pub height: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,7 +228,7 @@ pub enum Input {
         label_visible: bool,
         initial: String,
         max_length: usize,
-        multiline_height: Option<i32>,
+        multiline: Option<Multiline>,
     },
     Boolean {
         key: String,
@@ -136,7 +288,7 @@ pub enum Kind {
         exit: Option<Button>,
     },
     DialogList {
-        /// Inline dialogs only: an id or a tag names a registry entry we do not have.
+        /// Whole dialogs, or names of the server's registry.
         dialogs: Vec<Nbt>,
         columns: usize,
         button_width: i32,
@@ -249,14 +401,21 @@ fn parse_body(tag: &Nbt) -> Option<Body> {
         "item" => {
             let item = tag.get("item")?;
             let description = tag.get("description").map(|d| match d.get("contents") {
-                Some(contents) => contents.clone(),
-                None => d.clone(),
+                Some(contents) => (
+                    contents.clone(),
+                    clamp_width(number(d, "width"), DEFAULT_WIDTH, 1024),
+                ),
+                None => (d.clone(), DEFAULT_WIDTH),
             });
             Some(Body::Item {
                 id: string(item, "id")?,
                 count: number(item, "count").map_or(1, |c| c as i32),
+                components: item.get("components").cloned(),
                 description,
+                decorations: boolean(tag, "show_decorations").unwrap_or(true),
+                tooltip: boolean(tag, "show_tooltip").unwrap_or(true),
                 width: clamp_width(number(tag, "width"), 16, 256),
+                height: clamp_width(number(tag, "height"), 16, 256),
             })
         }
         _ => None,
@@ -285,9 +444,10 @@ fn parse_input(tag: &Nbt) -> Option<Input> {
                 label_visible: boolean(tag, "label_visible").unwrap_or(true),
                 initial: initial.chars().take(MAX_TEXT_INPUT).collect(),
                 max_length: max_length.min(MAX_TEXT_INPUT),
-                multiline_height: tag
-                    .get("multiline")
-                    .map(|m| clamp_width(number(m, "height"), 9 * 4, 512)),
+                multiline: tag.get("multiline").map(|m| Multiline {
+                    max_lines: number(m, "max_lines").map(|lines| lines.max(1.0) as usize),
+                    height: number(m, "height").map(|h| (h as i32).clamp(1, 512)),
+                }),
             })
         }
         "boolean" => Some(Input::Boolean {
@@ -372,7 +532,8 @@ fn buttons(tag: &Nbt, key: &str) -> Vec<Button> {
 }
 
 /// Reads a dialog. `None` when it is not one a screen can show.
-pub fn parse(tag: &Nbt) -> Option<Dialog> {
+pub fn parse(tag: &Nbt, registry: &Dialogs) -> Option<Dialog> {
+    let tag = registry.resolve(tag)?;
     let kind = string(tag, "type")?;
     let title = text_field(tag, "title")?;
     let exit = tag.get("exit_action").and_then(parse_button);
@@ -406,13 +567,8 @@ pub fn parse(tag: &Nbt) -> Option<Dialog> {
         "dialog_list" => Kind::DialogList {
             dialogs: tag
                 .get("dialogs")
-                .map(one_or_many)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|d| matches!(d, Nbt::Compound(_)))
-                .take(MAX_BUTTONS)
-                .cloned()
-                .collect(),
+                .map(|dialogs| registry.listed(dialogs))
+                .unwrap_or_default(),
             columns: columns(tag),
             button_width: clamp_width(number(tag, "button_width"), DEFAULT_BUTTON_WIDTH, 1024),
             exit,
@@ -512,8 +668,10 @@ pub fn custom_payload(additions: Option<&Nbt>, inputs: &[(String, Nbt)]) -> Nbt 
         _ => Vec::new(),
     };
     for (key, value) in inputs {
-        entries.retain(|(k, _)| k != key);
-        entries.push((key.clone(), value.clone()));
+        match entries.iter_mut().find(|(k, _)| k == key) {
+            Some((_, old)) => *old = value.clone(),
+            None => entries.push((key.clone(), value.clone())),
+        }
     }
     Nbt::Compound(entries)
 }
@@ -530,6 +688,10 @@ pub fn snap(v: f64, start: f64, end: f64, step: Option<f64>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(tag: &Nbt) -> Option<Dialog> {
+        super::parse(tag, &Dialogs::default())
+    }
 
     fn s(v: &str) -> Nbt {
         Nbt::String(v.into())
@@ -679,5 +841,41 @@ mod tests {
                 payload: None
             })
         );
+    }
+
+    /// `1.21.11-screens-dialogs`: `10_pause_one`, `11_quick_one`, `20_two_packs` and `21_none`.
+    #[test]
+    fn one_tagged_dialog_opens_itself_and_two_open_the_list() {
+        let mut dialogs = Dialogs::default();
+        let rules = c(vec![
+            ("type", s("notice")),
+            ("title", s("Rules of the server")),
+            ("external_title", s("Rules")),
+        ]);
+        let list = c(vec![
+            ("type", s("dialog_list")),
+            ("title", s("Custom Options")),
+            ("dialogs", s("#minecraft:pause_screen_additions")),
+        ]);
+        dialogs.add("mako:rules", rules);
+        dialogs.add(CUSTOM_OPTIONS, list);
+        assert_eq!(dialogs.pause_addition(), None);
+        assert_eq!(dialogs.quick_actions(), None);
+        let tag = |dialogs: &mut Dialogs, names: &[&str]| {
+            let names = names.iter().map(|name| (*name).to_owned()).collect();
+            dialogs.tags.insert(PAUSE_ADDITIONS.into(), names);
+        };
+        tag(&mut dialogs, &["mako:rules"]);
+        assert_eq!(dialogs.pause_addition(), Some("mako:rules"));
+        let label = dialogs.label("mako:rules", &HashMap::new());
+        assert_eq!(label.as_deref(), Some("Rules"));
+        tag(&mut dialogs, &["mako:rules", "mako:shop"]);
+        assert_eq!(dialogs.pause_addition(), Some(CUSTOM_OPTIONS));
+        let list = super::parse(&s(CUSTOM_OPTIONS), &dialogs).unwrap();
+        let Kind::DialogList { dialogs: shown, .. } = list.kind else {
+            panic!()
+        };
+        assert_eq!(shown, [s("mako:rules"), s("mako:shop")]);
+        assert!(super::parse(&s("mako:gone"), &dialogs).is_none());
     }
 }

@@ -1,0 +1,1860 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "by_address",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "by_name",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "address": "localhost:25599",
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_more",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "known_packs": [
+   [
+    "fixture",
+    "rules",
+    "1"
+   ],
+   [
+    "minecraft",
+    "core",
+    "1.21.11"
+   ],
+   [
+    "minecraft",
+    "winter_drop",
+    "1.21.11"
+   ]
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_old",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "known_packs": [
+   [
+    "minecraft",
+    "core",
+    "1.21.10"
+   ]
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_empty",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "known_packs": [],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_never",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "known_packs": null,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_twice",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "config": [
+   {
+    "kind": "known_packs",
+    "packs": [
+     [
+      "minecraft",
+      "core",
+      "1.21.11"
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "registry_unknown",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "config": [
+   {
+    "kind": "registry",
+    "id": "fixture:things",
+    "entries": [
+     [
+      "fixture:a",
+      {
+       "value": 1
+      }
+     ],
+     [
+      "fixture:b",
+      null
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "registry_entry_without_data",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "config": [
+   {
+    "kind": "registry",
+    "id": "minecraft:painting_variant",
+    "entries": [
+     [
+      "minecraft:kebab",
+      null
+     ],
+     [
+      "fixture:missing",
+      null
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "no_tags",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "tags": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "no_features",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "features": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "no_registries",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "registries": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "login_queries",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "login": [
+   {
+    "kind": "query",
+    "id": 0,
+    "channel": "fixture:q0",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 1,
+    "channel": "fixture:q1",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 2,
+    "channel": "fixture:q2",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 3,
+    "channel": "fixture:q3",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 4,
+    "channel": "fixture:q4",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 5,
+    "channel": "fixture:q5",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 6,
+    "channel": "fixture:q6",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 7,
+    "channel": "fixture:q7",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 8,
+    "channel": "fixture:q8",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 9,
+    "channel": "fixture:q9",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 10,
+    "channel": "fixture:q10",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 11,
+    "channel": "fixture:q11",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 12,
+    "channel": "fixture:q12",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 13,
+    "channel": "fixture:q13",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 14,
+    "channel": "fixture:q14",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 15,
+    "channel": "fixture:q15",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 16,
+    "channel": "fixture:q16",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 17,
+    "channel": "fixture:q17",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 18,
+    "channel": "fixture:q18",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 19,
+    "channel": "fixture:q19",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 20,
+    "channel": "fixture:q20",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 21,
+    "channel": "fixture:q21",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 22,
+    "channel": "fixture:q22",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "query",
+    "id": 23,
+    "channel": "fixture:q23",
+    "data": "0102",
+    "quiet": 0.02
+   },
+   {
+    "kind": "cookie_request",
+    "key": "fixture:none"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "config_answers",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 77
+   },
+   {
+    "kind": "ping",
+    "id": 88
+   },
+   {
+    "kind": "cookie_request",
+    "key": "fixture:none"
+   },
+   {
+    "kind": "reset_chat"
+   },
+   {
+    "kind": "report_details"
+   },
+   {
+    "kind": "ping",
+    "id": 89
+   },
+   {
+    "kind": "many",
+    "events": [
+     {
+      "kind": "ping",
+      "id": 1
+     },
+     {
+      "kind": "keep_alive",
+      "id": 2
+     },
+     {
+      "kind": "cookie_request",
+      "key": "fixture:x"
+     },
+     {
+      "kind": "ping",
+      "id": 3
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "conduct_accept",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Be nice.\nNo griefing.",
+    "quiet": 4
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "press": 0,
+    "after": 40,
+    "shot": "conduct"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "conduct_again",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "same_server": true,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Be nice.\nNo griefing.",
+    "quiet": 4
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "press": 0,
+    "after": 40
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "conduct_changed",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "same_server": true,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Be nice.\nNo griefing. New.",
+    "quiet": 4
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "press": 0,
+    "after": 40
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "conduct_decline",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Be nice.\nNo griefing.",
+    "quiet": 4
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "press": 1,
+    "after": 40
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "dialog_config",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Before you join",
+     "body": {
+      "type": "minecraft:plain_message",
+      "contents": "Fixture text"
+     },
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:go"
+      }
+     }
+    },
+    "quiet": 4
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 40,
+    "shot": "dialog-config"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "dialog_config_cleared",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Before you join",
+     "body": {
+      "type": "minecraft:plain_message",
+      "contents": "Fixture text"
+     },
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:go"
+      }
+     }
+    },
+    "quiet": 2
+   },
+   {
+    "kind": "clear_dialog",
+    "quiet": 1
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "dialog_config_left_open",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 440,
+  "config": [
+   {
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Before you join",
+     "body": {
+      "type": "minecraft:plain_message",
+      "contents": "Fixture text"
+     },
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:go"
+      }
+     }
+    },
+    "quiet": 2
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "cookies_and_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "config": [
+   {
+    "kind": "store_cookie",
+    "key": "fixture:a",
+    "data": "0a0b"
+   },
+   {
+    "kind": "cookie_request",
+    "key": "fixture:a"
+   }
+  ],
+  "script": [
+   {
+    "at": 500,
+    "kind": "store_cookie",
+    "key": "fixture:b",
+    "data": "0c"
+   },
+   {
+    "at": 700,
+    "kind": "cookie_request",
+    "key": "fixture:b"
+   },
+   {
+    "at": 900,
+    "kind": "cookie_request",
+    "key": "fixture:none"
+   },
+   {
+    "at": 1200,
+    "kind": "transfer",
+    "host": "localhost",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 1500,
+    "login": [
+     {
+      "kind": "cookie_request",
+      "key": "fixture:a"
+     },
+     {
+      "kind": "cookie_request",
+      "key": "fixture:none"
+     }
+    ],
+    "config": [
+     {
+      "kind": "cookie_request",
+      "key": "fixture:b"
+     }
+    ],
+    "script": [
+     {
+      "at": 500,
+      "kind": "cookie_request",
+      "key": "fixture:a"
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "cookies_after_leaving",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "same_server": true,
+  "login": [
+   {
+    "kind": "cookie_request",
+    "key": "fixture:a"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "transfer_in_configuration",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "store_cookie",
+    "key": "fixture:c",
+    "data": "01"
+   },
+   {
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599,
+    "quiet": 3
+   }
+  ],
+  "then": [
+   {
+    "end": 1500,
+    "login": [
+     {
+      "kind": "cookie_request",
+      "key": "fixture:c"
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "transfer_to_nobody",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "script": [
+   {
+    "at": 500,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25598
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "play_disconnect",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "script": [
+   {
+    "at": 800,
+    "kind": "disconnect",
+    "text": "You failed to connect to the server"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

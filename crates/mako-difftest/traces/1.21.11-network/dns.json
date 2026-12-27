@@ -1,0 +1,4115 @@
+{
+ "version": "1.21.11",
+ "scenarios": [
+  {
+   "name": "warmup",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 255,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606096c6f63616c686f737463ff02"
+      },
+      {
+       "ms": 258,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "09506c61796572343733f4056b7f25b938d8a74153667119897f"
+      },
+      {
+       "ms": 258,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success"
+      },
+      {
+       "ms": 317,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 317,
+       "state": "config",
+       "dir": "out",
+       "kind": "features"
+      },
+      {
+       "ms": 318,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ]
+      },
+      {
+       "ms": 327,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 327,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 361,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration"
+      },
+      {
+       "ms": 892,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ]
+      },
+      {
+       "ms": 16,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "408312c1"
+      },
+      {
+       "ms": 309,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 309,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 341,
+       "state": "play",
+       "dir": "in",
+       "id": 13,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 353,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 360,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 364,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 366,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 369,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 371,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 373,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 375,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 376,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 802,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 804,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 804,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 805,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 805,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 806,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 807,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 807,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 808,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 808,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 920,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 920,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 920,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1056,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 1065,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 1066,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1071,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 1071,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1129,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1130,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1163,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1210,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1261,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1312,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1363,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1409,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1465,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1512,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1563,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1613,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1667,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1718,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1760,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1809,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1869,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1911,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1971,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 1971,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2017,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2059,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2108,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2170,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2211,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2264,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2309,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2363,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2408,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2466,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2514,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2565,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2644,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2674,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2717,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2758,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2818,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2859,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2907,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2957,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 2958,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3001,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "localhost",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 3017
+    }
+   ]
+  },
+  {
+   "name": "srv",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "86060f686f73742e6d616b6f2e746573742e63ff02"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "09506c61796572343733f4056b7f25b938d8a74153667119897f"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success"
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 1,
+       "state": "config",
+       "dir": "out",
+       "kind": "features"
+      },
+      {
+       "ms": 1,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ]
+      },
+      {
+       "ms": 4,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 4,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration"
+      },
+      {
+       "ms": 157,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ]
+      },
+      {
+       "ms": 4,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 61,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 62,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 66,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 124,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 124,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 124,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 125,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 208,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 210,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 274,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 275,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 275,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 315,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 317,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 370,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 416,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 462,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 515,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 557,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 614,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 658,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 711,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 760,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 809,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 858,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 915,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 975,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1001,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "host.mako.test.",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 1002
+    }
+   ]
+  },
+  {
+   "name": "srv_default_port_typed",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 24,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "86060f686f73742e6d616b6f2e746573742e63ff02"
+      },
+      {
+       "ms": 24,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "09506c61796572343733f4056b7f25b938d8a74153667119897f"
+      },
+      {
+       "ms": 24,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success"
+      },
+      {
+       "ms": 28,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 28,
+       "state": "config",
+       "dir": "out",
+       "kind": "features"
+      },
+      {
+       "ms": 28,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ]
+      },
+      {
+       "ms": 29,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 29,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 69,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration"
+      },
+      {
+       "ms": 170,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ]
+      },
+      {
+       "ms": 2,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 123,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 123,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 206,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 208,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 256,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 256,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 257,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 257,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 318,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 363,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 364,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 364,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 445,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 445,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 464,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 499,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 546,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 594,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 645,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 699,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 744,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 804,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 842,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 891,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 943,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1000,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1000,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "host.mako.test.",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 1001
+    }
+   ]
+  },
+  {
+   "name": "srv_other_port_typed",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 18,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "86060d7372762e6d616b6f2e7465737463ff02"
+      },
+      {
+       "ms": 19,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "09506c61796572343733f4056b7f25b938d8a74153667119897f"
+      },
+      {
+       "ms": 19,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success"
+      },
+      {
+       "ms": 20,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 20,
+       "state": "config",
+       "dir": "out",
+       "kind": "features"
+      },
+      {
+       "ms": 20,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ]
+      },
+      {
+       "ms": 20,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 20,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 58,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 58,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 59,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration"
+      },
+      {
+       "ms": 149,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ]
+      },
+      {
+       "ms": 3,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 88,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 89,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 93,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 94,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 143,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 143,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 213,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 258,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 262,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 262,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 288,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 289,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 340,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 385,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 435,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 485,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 533,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 594,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 631,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 692,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 733,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 787,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 834,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 882,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 941,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 988,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1002,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "srv.mako.test",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 1003
+    }
+   ]
+  },
+  {
+   "name": "no_srv",
+   "connections": [
+    {
+     "port": 25565,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "86060e686f73742e6d616b6f2e7465737463dd02"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "09506c61796572343733f4056b7f25b938d8a74153667119897f"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 2,
+       "state": "config",
+       "dir": "out",
+       "kind": "features"
+      },
+      {
+       "ms": 2,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ]
+      },
+      {
+       "ms": 2,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 3,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 6,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration"
+      },
+      {
+       "ms": 91,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ]
+      },
+      {
+       "ms": 1,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 69,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 69,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 73,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 138,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 138,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 138,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 183,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 184,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 185,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 225,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 226,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 270,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 328,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 374,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 421,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 470,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 518,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 573,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 619,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 676,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 722,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 771,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 817,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 868,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 921,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 966,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1001,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "host.mako.test",
+      "port": 25565,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 1003
+    }
+   ]
+  },
+  {
+   "name": "srv_upper_case",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "86060f686f73742e6d616b6f2e746573742e63ff02"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "09506c61796572343733f4056b7f25b938d8a74153667119897f"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success"
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 1,
+       "state": "config",
+       "dir": "out",
+       "kind": "features"
+      },
+      {
+       "ms": 1,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ]
+      },
+      {
+       "ms": 1,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 2,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 21,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 22,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration"
+      },
+      {
+       "ms": 108,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ]
+      },
+      {
+       "ms": 1,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 89,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 89,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 97,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 97,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 145,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 145,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 216,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 270,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 271,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 271,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 289,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 290,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 343,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 383,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 443,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 487,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 540,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 592,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 636,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 690,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 738,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 784,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 836,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 893,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 934,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 986,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1000,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "host.mako.test.",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 1002
+    }
+   ]
+  },
+  {
+   "name": "trailing_dot",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "86060f686f73742e6d616b6f2e746573742e63ff02"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "09506c61796572343733f4056b7f25b938d8a74153667119897f"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "config",
+       "dir": "out",
+       "kind": "features"
+      },
+      {
+       "ms": 0,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ]
+      },
+      {
+       "ms": 1,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 1,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 24,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration"
+      },
+      {
+       "ms": 94,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ]
+      },
+      {
+       "ms": 45,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 104,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 104,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 108,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 152,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 152,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 201,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 256,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 257,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 257,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 271,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 272,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 316,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 368,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 412,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 464,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 519,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 565,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 619,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 666,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 710,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 766,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 810,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 864,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 918,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 965,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1002,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "host.mako.test.",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 1004
+    }
+   ]
+  },
+  {
+   "name": "list_srv",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 7,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "86060d7372762e6d616b6f2e7465737463dd01"
+      },
+      {
+       "ms": 8,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 8,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 12,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "000000000000c6bd"
+      },
+      {
+       "ms": 12,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "srv.mako.test",
+      "port": 25565,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  }
+ ]
+}

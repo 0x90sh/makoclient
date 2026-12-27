@@ -21,7 +21,8 @@ run time in milliseconds. "stall": {"at": "login"|"config", "seconds": N} keeps 
 seconds there ("keepalive": true sends configuration keep alives meanwhile), then goes on; OUT.json says how long it was quiet and whether the client left.
 An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
-{"kind": "pack", "id", "url", "hash", "forced", "prompt"}, {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
+{"kind": "pack", "id", "url", "hash", "forced", "prompt"} ("waves": "entity/end_portal" or
+"environment/end_sky" pushes a pack that turns this texture into cosine waves), {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
 {"kind": "disconnect", "text"}, {"kind": "chunk", "chunks", "floor"} (by default the empty chunk at 0,0) or
 {"kind": "respawn", "keep": mask}. "no_chunk", "no_wait_event", "y", "game_mode" change the join, and
 "all_frames" keeps the client's movement and tick packets. The same file drives the oracle (PackSession), whose "steps"
@@ -32,6 +33,7 @@ import hashlib
 import http.server
 import io
 import json
+import math
 import os
 import socket
 import struct
@@ -39,6 +41,7 @@ import sys
 import threading
 import time
 import zipfile
+import zlib
 
 PROTOCOL = 774
 FINAL = {0, 1, 2, 5, 6, 7}
@@ -122,19 +125,58 @@ def read_string(body, i):
     return body[i : i + length].decode(), i + length
 
 
+WAVE_TEXTURES = {"entity/end_portal": 256, "environment/end_sky": 128}
+
+
+def wave_png(size, high):
+    """A grey square of cosine waves, 5 and 7 across it and 9 and 11 down it, the second of each
+    pair a quarter turn ahead so that a mirrored copy can be told from a turned one."""
+    def wave(i, low, up):
+        angle = (i + 0.5) / size * 2 * math.pi
+        return math.cos(low * angle) + math.cos(up * angle + math.pi / 2)
+
+    rows = b""
+    for y in range(size):
+        down = wave(y, 9, 11)
+        rows += b"\0" + bytes(round(255 * (0.12 + 0.028 * (wave(x, 5, 7) + down))) if high else 0 for x in range(size))
+
+    def part(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", header) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")
+
+
+def wave_pack(texture):
+    """A pack of our own that turns `texture` into waves and the other End textures black."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        meta = {"pack": {"min_format": 75, "max_format": 75, "description": "waves"}}
+        archive.writestr("pack.mcmeta", json.dumps(meta))
+        for name, size in WAVE_TEXTURES.items():
+            archive.writestr(f"assets/minecraft/textures/{name}.png", wave_png(size, name == texture))
+    return out.getvalue()
+
+
 def serve_http(zip_bytes, port):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            texture = self.path.removeprefix("/waves/").removesuffix(".zip")
+            if texture in WAVE_TEXTURES:
+                return self.whole(wave_pack(texture))
             if self.path in ("/big.zip", "/nolength.zip"):
                 return self.slowly(self.path == "/big.zip")
             if self.path != "/pack.zip":
                 self.send_error(404)
                 return
+            self.whole(zip_bytes)
+
+        def whole(self, body):
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
-            self.send_header("Content-Length", str(len(zip_bytes)))
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(zip_bytes)
+            self.wfile.write(body)
 
         def slowly(self, with_length):
             """The pack padded to 3 MiB and sent over 8 s, with or without saying how long."""
@@ -257,6 +299,8 @@ def event_frame(event, play, url, sha1):
         pack_hash = {"good": sha1, "bad": "0123456789abcdef0123456789abcdef01234567", "none": ""}[
             event.get("hash", "good")
         ]
+        if "waves" in event:
+            pack_url, pack_hash = url.replace("pack.zip", f"waves/{event['waves']}.zip"), ""
         body = uuid_of(event.get("id", 1)) + string(pack_url) + string(pack_hash)
         body += bytes([1 if event.get("forced") else 0])
         prompt = event.get("prompt")

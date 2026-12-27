@@ -1,0 +1,15 @@
+{
+ "name": "loading_end",
+ "harness_world_time": 5001,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [],
+ "events": [
+  {"tick": 20, "commands": ["execute as @a in minecraft:the_end run tp @s 0.5 100 0.5 0 0"]},
+  {"tick": 60, "commands": ["execute as @a in minecraft:overworld run tp @s 0.5 100 0.5 0 0"]}
+ ],
+ "steps": [
+  {"ticks": 80, "keys": ""},
+  {"ticks": 20, "keys": "", "screenshot": "screen"},
+  {"ticks": 20, "keys": "", "screenshot": "later"}
+ ]
+}
