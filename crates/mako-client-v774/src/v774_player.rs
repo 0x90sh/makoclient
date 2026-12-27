@@ -37,7 +37,7 @@ use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
-    AttributeInstance, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
+    AttributeInstance, Entity, ItemRegistry, RegistryLookups, ReportNames, Team, Tool, World,
     placed_block_name, player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -972,6 +972,14 @@ pub fn teams_collide(mine: Option<&Team>, theirs: Option<&Team>) -> bool {
     })
 }
 
+/// The name of an entity type: the server's, else that of the client's own list `names`.
+fn vehicle_name<'a>(world: &'a World, names: &'a [String], kind: i32) -> Option<&'a str> {
+    world
+        .registries
+        .entity_type_name(kind)
+        .or_else(|| names.get(usize::try_from(kind).ok()?).map(String::as_str))
+}
+
 impl Default for LocalPlayer {
     fn default() -> Self {
         Self::new()
@@ -980,29 +988,18 @@ impl Default for LocalPlayer {
 
 impl LocalPlayer {
     /// Keeps what the real client does to a boat or a rideable mob near the player before the
-    /// player sits on it, so the first ridden tick starts from the same state.
-    fn watch_vehicles(&mut self, world: &World, names: &[String]) {
+    /// player sits on it, so the first ridden tick starts from the same state. `near` are the
+    /// other entities within `WATCH_REACH`.
+    fn watch_vehicles(&mut self, world: &World, names: &[String], near: &[&Entity]) {
         if self.riding.is_some() {
             self.waiting.clear();
             return;
         }
-        let [px, _, pz] = self.player.position;
         for waiting in &mut self.waiting {
             waiting.seen = false;
         }
-        for entity in world.entities.iter() {
-            let [x, _, z] = entity.position;
-            if entity.id == self.entity_id
-                || (x - px).abs() > WATCH_REACH
-                || (z - pz).abs() > WATCH_REACH
-            {
-                continue;
-            }
-            let Some(name) = world.registries.entity_type_name(entity.kind).or_else(|| {
-                names
-                    .get(usize::try_from(entity.kind).ok()?)
-                    .map(String::as_str)
-            }) else {
+        for &entity in near {
+            let Some(name) = vehicle_name(world, names, entity.kind) else {
                 continue;
             };
             let boat = vehicle::is_boat(name);
@@ -1035,41 +1032,47 @@ impl LocalPlayer {
         self.vehicle_boxes.clear();
         self.rockets = 0;
         let names = std::mem::take(&mut self.entity_names);
-        self.watch_vehicles(world, &names);
-        let mount = world
-            .entities
-            .iter()
-            .filter(|entity| entity.passengers.contains(&self.entity_id))
-            .find_map(|entity| {
-                let name = world.registries.entity_type_name(entity.kind).or_else(|| {
-                    names
-                        .get(usize::try_from(entity.kind).ok()?)
-                        .map(String::as_str)
-                })?;
-                Some(Mount {
-                    id: entity.id,
-                    name,
-                    position: entity.position,
-                    yaw: entity.yaw,
-                    steers: entity.passengers.first() == Some(&self.entity_id),
-                    drive: self.drive_of(world, entity, name),
-                    velocity: entity.velocity,
-                    motions: entity.motions,
-                    pitch: entity.pitch,
-                    head_yaw: entity.head_yaw,
-                    pose: camel_pose(entity),
-                    standing: horse_standing(entity),
-                    places: entity.places,
-                    teleports: entity.teleports,
-                    seatings: entity.seatings,
-                    index: entity
-                        .passengers
-                        .iter()
-                        .position(|id| *id == self.entity_id)
-                        .unwrap_or(0),
-                    count: entity.passengers.len(),
-                })
-            });
+        let [px, _, pz] = self.player.position;
+        // One pass over all entities; most are far away and of no use to the rest.
+        let mut under_player = None;
+        let mut near = Vec::new();
+        for entity in world.entities.iter() {
+            if under_player.is_none() && entity.passengers.contains(&self.entity_id) {
+                under_player = vehicle_name(world, &names, entity.kind).map(|name| (entity, name));
+            }
+            let [x, _, z] = entity.position;
+            if entity.id == self.entity_id
+                || (x - px).abs() > WATCH_REACH
+                || (z - pz).abs() > WATCH_REACH
+            {
+                continue;
+            }
+            near.push(entity);
+        }
+        self.watch_vehicles(world, &names, &near);
+        let mount = under_player.map(|(entity, name)| Mount {
+            id: entity.id,
+            name,
+            position: entity.position,
+            yaw: entity.yaw,
+            steers: entity.passengers.first() == Some(&self.entity_id),
+            drive: self.drive_of(world, entity, name),
+            velocity: entity.velocity,
+            motions: entity.motions,
+            pitch: entity.pitch,
+            head_yaw: entity.head_yaw,
+            pose: camel_pose(entity),
+            standing: horse_standing(entity),
+            places: entity.places,
+            teleports: entity.teleports,
+            seatings: entity.seatings,
+            index: entity
+                .passengers
+                .iter()
+                .position(|id| *id == self.entity_id)
+                .unwrap_or(0),
+            count: entity.passengers.len(),
+        });
         self.update_mount(mount);
         self.entity_names = names;
         if self.riding.is_some() {
@@ -1079,15 +1082,11 @@ impl LocalPlayer {
         if self.game_mode == GAME_MODE_SPECTATOR || !self.positioned {
             return;
         }
-        let [px, _, pz] = self.player.position;
         let board = &world.ui.scoreboard;
         let mut mine = None;
-        for entity in world.entities.iter() {
+        for entity in near {
             let [x, y, z] = entity.position;
-            if entity.id == self.entity_id
-                || (x - px).abs() > PUSH_REACH
-                || (z - pz).abs() > PUSH_REACH
-            {
+            if (x - px).abs() > PUSH_REACH || (z - pz).abs() > PUSH_REACH {
                 continue;
             }
             let Some(name) = world.registries.entity_type_name(entity.kind) else {
