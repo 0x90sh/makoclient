@@ -304,6 +304,8 @@ pub struct WorldRenderer {
     /// How much of the 1.21.11 boss bar world darkening is applied, 0 to 1 (always 0 for 1.8.9).
     boss_darken: f32,
     gamma: f32,
+    /// What 1.21.11's Darkness takes from the light and from the brightness option.
+    darkness: [f32; 2],
     ambient_light: f32,
     torch_flicker: f32,
     night_vision: f32,
@@ -795,6 +797,7 @@ impl WorldRenderer {
             sky_light: None,
             boss_darken: 0.0,
             gamma: 0.0,
+            darkness: [0.0; 2],
             ambient_light: 0.0,
             torch_flicker: 0.0,
             night_vision: 0.0,
@@ -831,6 +834,16 @@ impl WorldRenderer {
         &self.atlas_view
     }
 
+    #[cfg(test)]
+    pub fn boss_darken(&self) -> f32 {
+        self.boss_darken
+    }
+
+    #[cfg(test)]
+    pub fn has_tile_table(&self) -> bool {
+        self.tile_override.is_some()
+    }
+
     pub fn light_params(&self) -> [f32; 4] {
         [
             self.sky_light
@@ -838,8 +851,12 @@ impl WorldRenderer {
                     // Two channels of 12 bits in one lane; red goes into `light_extra`.
                     (blue * 4095.0).round() * 4096.0 + (green * 4095.0).round()
                 }),
-            self.gamma,
-            self.ambient_light,
+            self.brightness_option(),
+            if self.dimming() > 0.0 {
+                -self.dimming()
+            } else {
+                self.ambient_light
+            },
             self.torch_flicker,
         ]
     }
@@ -1047,6 +1064,7 @@ impl WorldRenderer {
         crate::daylight::Lighting {
             sun: self.sun_brightness,
             gamma: self.gamma,
+            dimming: [self.dimming(), self.darkness[1]],
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
@@ -1085,6 +1103,24 @@ impl WorldRenderer {
 
     pub fn set_gamma(&mut self, gamma: f32) {
         self.gamma = gamma.clamp(0.0, 1.0);
+    }
+
+    /// `light` comes off the light in a dimension without ambient light, `option` off the
+    /// brightness option.
+    pub fn set_darkness(&mut self, light: f32, option: f32) {
+        self.darkness = [light.max(0.0), option.max(0.0)];
+    }
+
+    fn dimming(&self) -> f32 {
+        if self.ambient_light > 0.0 {
+            0.0
+        } else {
+            self.darkness[0]
+        }
+    }
+
+    fn brightness_option(&self) -> f32 {
+        (self.gamma - self.darkness[1]).max(0.0)
     }
 
     pub fn set_ambient_light(&mut self, ambient: f32) {
@@ -1153,10 +1189,87 @@ impl WorldRenderer {
         self.update_tiles();
     }
 
-    /// Drops the override without rebuilding the tiles, for a caller that
-    /// sets a new block atlas right after (that rebuilds them once).
-    pub fn forget_tile_table(&mut self) {
-        self.tile_override = None;
+    /// Takes back the light of a game's world and its tiles, see `Renderer::leave_game`.
+    pub fn leave_game(&mut self) {
+        let Self {
+            tile_override,
+            eye_in_solid,
+            sun_brightness,
+            sky_light,
+            boss_darken,
+            darkness,
+            ambient_light,
+            torch_flicker,
+            night_vision,
+            fullbright,
+            end_light,
+            nether_faces,
+            relative,
+            animator: _,
+            device: _,
+            queue: _,
+            pipelines: _,
+            bind_group: _,
+            layout: _,
+            frame_buffer: _,
+            fog_buffer: _,
+            statics_buffer: _,
+            origin_buffer: _,
+            palette_buffer: _,
+            index_buffer: _,
+            section_ids: _,
+            atlas: _,
+            terrain: _,
+            pages: _,
+            spare_page: _,
+            palettes: _,
+            slots: _,
+            free_slots: _,
+            lookup: _,
+            regions: _,
+            resident_vertices: _,
+            visible: _,
+            by_page: _,
+            occlusion: _,
+            occlusion_enabled: _,
+            render_distance: _,
+            gamma: _,
+            atlas_texture: _,
+            atlas_view: _,
+            tile_mips: _,
+            page_vertices: _,
+            multi_draw: _,
+            indirect_buffer: _,
+            page_counts: _,
+            indirect: _,
+            draw_groups: _,
+            stats: _,
+            generation: _,
+            prepared: _,
+            view: _,
+            ranked_forward: _,
+            view_turns: _,
+            cull: _,
+            gpu_culling: _,
+            integrated: _,
+            culling_now: _,
+            translucent: _,
+            translucent_at: _,
+        } = self;
+        *tile_override = None;
+        *eye_in_solid = false;
+        *sun_brightness = 1.0;
+        *sky_light = None;
+        *boss_darken = 0.0;
+        *darkness = [0.0; 2];
+        *ambient_light = 0.0;
+        *torch_flicker = 0.0;
+        *night_vision = 0.0;
+        *fullbright = 0.0;
+        *end_light = false;
+        *nether_faces = false;
+        *relative = None;
+        self.set_animations(Animator::new(Vec::new()));
     }
 
     fn update_tiles(&mut self) {

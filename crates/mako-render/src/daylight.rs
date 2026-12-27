@@ -1334,6 +1334,8 @@ pub struct Lighting {
     /// The sky light's colour in the 1.21.11 light map; `None` is the 1.8.9 light map, which folds
     /// the time and the weather into `sun`.
     pub sky_light: Option<[f32; 3]>,
+    /// What 1.21.11's Darkness takes from the light and from the brightness option.
+    pub dimming: [f32; 2],
 }
 
 const END_LIGHT: [f32; 3] = [0.22, 0.28, 0.25];
@@ -1414,6 +1416,7 @@ impl Lighting {
         end: false,
         night_vision: 0.0,
         sky_light: None,
+        dimming: [0.0; 2],
     };
 
     fn level(&self, level: f32) -> f32 {
@@ -1431,6 +1434,7 @@ impl Lighting {
             sky_light: self.sky_light.map(|_| [1.0; 3]),
             ambient: 0.0,
             end: false,
+            dimming: [0.0; 2],
             ..*self
         };
         let full = day.light(15, 0)[1].max(f32::EPSILON);
@@ -1489,12 +1493,17 @@ impl Lighting {
             let light = light + (ambient[i] - light) * self.ambient;
             (light * 0.96 + 0.03).clamp(0.0, 1.0)
         });
-        let lit = night_vision_scale(lit, self.night_vision);
+        let lit =
+            night_vision_scale(lit, self.night_vision).map(|c| (c - self.dimming[0]).max(0.0));
         let peak = lit[0].max(lit[1]).max(lit[2]);
+        if peak <= 0.0 {
+            return [0.0; 3];
+        }
         let dark = 1.0 - peak;
         let lift = (1.0 - dark * dark * dark * dark) / peak;
+        let gamma = (self.gamma - self.dimming[1]).max(0.0);
         lit.map(|c| {
-            let c = c + (c * lift - c) * self.gamma;
+            let c = c + (c * lift - c) * gamma;
             (c * 0.96 + 0.03).clamp(0.0, 1.0)
         })
     }
@@ -1632,6 +1641,31 @@ mod lighting_tests {
             ..night
         };
         assert_eq!(day.against_day(15, 0), (1.0, [1.0; 3]));
+    }
+
+    /// The ground takes the pulse of Darkness from its light map; what stands on it has to lose as
+    /// much, or it would shine out of the dark.
+    #[test]
+    fn what_stands_on_the_ground_darkens_with_it_in_a_pulse_of_darkness() {
+        for (color, sky, block) in [([1.0; 3], 15, 0), ([0.115, 0.115, 0.24], 0, 12)] {
+            let calm = Lighting {
+                sky_light: Some(color),
+                gamma: 0.5,
+                ..Lighting::FULL
+            };
+            let pulse = Lighting {
+                dimming: [0.45, 0.4],
+                ..calm
+            };
+            let ground = pulse.light(sky, block)[0] / calm.light(sky, block)[0];
+            let (before, _) = calm.against_day(sky, block);
+            let (now, _) = pulse.against_day(sky, block);
+            assert!(ground < 0.75, "{ground}");
+            assert!(
+                (now / before - ground).abs() < 0.01,
+                "{now} {before} {ground}"
+            );
+        }
     }
 
     #[test]

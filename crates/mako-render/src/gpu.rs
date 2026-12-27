@@ -36,6 +36,8 @@ use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SPIN, Writes};
 use crate::render_scale::{self, ScaledScene};
 
+mod handover;
+
 pub const POST_MOTION_BLUR: u8 = 1;
 pub const POST_PANORAMA: u8 = 2;
 pub const POST_MENU_BLUR: u8 = 4;
@@ -1287,6 +1289,11 @@ impl Renderer {
 
     pub fn set_brightness(&mut self, gamma: f32) {
         self.world.set_gamma(gamma);
+    }
+
+    /// See `WorldRenderer::set_darkness`.
+    pub fn set_darkness(&mut self, light: f32, option: f32) {
+        self.world.set_darkness(light, option);
     }
 
     pub fn set_ambient_light(&mut self, ambient: f32) {

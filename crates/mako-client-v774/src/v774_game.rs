@@ -5267,11 +5267,14 @@ impl Game {
         if self.shots.is_some() {
             self.dimension_light = DimensionLight::named(&self.dimension_name);
             self.dimension_air = DimensionAir::vanilla(&self.dimension_name);
+            self.dimension_light = DimensionLight::named(&self.dimension_name);
         }
         let skybox = self.dimension_air.skybox;
         let in_end = self.world_on_screen() && skybox == Skybox::End;
         let in_nether = self.world_on_screen() && skybox == Skybox::None;
         let sight = self.sight(eye.to_array());
+        let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
+        let darkness = self.local.sight().dimming(pulsing);
         self.torch_flicker.advance(dt);
         let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
@@ -5304,6 +5307,8 @@ impl Game {
                 (biome_sky, biome_fog)
             };
             gfx.renderer.set_boss_darken(darken);
+            let [dimming, brightness] = darkness;
+            gfx.renderer.set_darkness(dimming, brightness);
             let sky_lift = entities::SHOT_SKY_LIFT.load(std::sync::atomic::Ordering::Relaxed);
             let sky_eye_y = eye.y + f64::from(sky_lift);
             let flat = self.flat_world && sky_lift == 0;
@@ -9037,23 +9042,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
-                renderer.ui_mut().set_mc_font(None);
-                renderer.world_mut().forget_tile_table();
-                renderer.set_block_animations(mako_assets::Animator::new(Vec::new()));
-                renderer.entities_mut().clear();
-                renderer.entities_v774_mut().clear();
-                renderer.hand_v774_mut().clear();
-                renderer.set_gui_v774_at(None);
-                renderer.gui_v774_mut().clear();
-                renderer.set_boss_darken(0.0);
-                renderer.set_camera_overlay_texture(None);
-                renderer.set_cracks(&[]);
-                renderer.set_face_cracks(&[]);
-                renderer.set_outline_boxes(&[]);
-                renderer.set_cloud_weather(0.0, 0.0);
-                renderer.set_cloud_layer(None);
-                renderer.set_weather(WeatherView::default());
-                renderer.set_sky_state(SkyState::default());
+                renderer.leave_game();
                 (window, renderer)
             },
         );
