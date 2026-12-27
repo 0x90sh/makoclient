@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use mako_inventory::text_edit::{Clipboard, TextEdit};
 use mako_protocol::Error;
-use mako_protocol::v774::{PlayEvent, PlaySender};
 use mako_protocol::v774::configuration::Registry;
 use mako_protocol::v774::hud::ChatTypeBound;
 use mako_protocol::v774::hud::clientbound::{
@@ -19,6 +18,7 @@ use mako_protocol::v774::hud::{
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::CommandNode;
+use mako_protocol::v774::{PlayEvent, PlaySender};
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 use mako_world_v774::RegistryLookups;
 use winit::keyboard::KeyCode;
