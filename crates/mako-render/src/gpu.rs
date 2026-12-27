@@ -135,7 +135,8 @@ struct Offscreen {
 struct Pacing {
     pacer: PresentPacer,
     in_flight: InFlight<wgpu::SubmissionIndex>,
-    unpresented: wgpu::TextureView,
+    /// Where frames that are not shown are drawn, once there is one.
+    unpresented: Option<wgpu::TextureView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -608,7 +609,6 @@ fn choose_present_mode(
 }
 
 fn create_pacing(
-    device: &wgpu::Device,
     config: &wgpu::SurfaceConfiguration,
     vsync: bool,
     refresh_millihertz: Option<u32>,
@@ -628,7 +628,7 @@ fn create_pacing(
         Pacing {
             pacer,
             in_flight: InFlight::new(frames_in_flight(low_latency)),
-            unpresented: create_unpresented_view(device, config),
+            unpresented: None,
         }
     })
 }
@@ -794,14 +794,7 @@ impl FoundGpu {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
         surface.configure(&gpu.device, &config);
-        let pacing = create_pacing(
-            &gpu.device,
-            &config,
-            vsync,
-            refresh_millihertz,
-            false,
-            false,
-        );
+        let pacing = create_pacing(&config, vsync, refresh_millihertz, false, false);
         Ok(OpenedGpu {
             surface,
             gpu,
@@ -1218,7 +1211,6 @@ impl Renderer {
         self.config.desired_maximum_frame_latency =
             frame_latency(self.config.present_mode, self.low_latency);
         self.pacing = create_pacing(
-            &self.device,
             &self.config,
             vsync,
             self.refresh_millihertz,
@@ -1993,7 +1985,7 @@ impl Renderer {
         self.depth_view = create_depth_view(&self.device, self.config.width, self.config.height);
         self.rebuild_scene_targets();
         if let Some(pacing) = &mut self.pacing {
-            pacing.unpresented = create_unpresented_view(&self.device, &self.config);
+            pacing.unpresented = None;
         }
         self.offscreen = None;
     }
@@ -2064,13 +2056,15 @@ impl Renderer {
         self.world.set_depth(depth, width, height);
     }
 
+    /// `store` is what happens to the finished picture in `view`.
     fn draw_frame(
         &mut self,
         camera: &Camera,
         view: &wgpu::TextureView,
+        store: wgpu::StoreOp,
     ) -> (wgpu::CommandEncoder, Option<Readback>) {
         self.gpu_timer.begin_frame();
-        let mut encoder = self.encode_frame(camera, view);
+        let mut encoder = self.encode_frame(camera, view, store);
         if !std::mem::replace(&mut self.drew_frame, true) {
             crate::deferred::first_frame_drawn();
         }
@@ -2078,7 +2072,12 @@ impl Renderer {
         (encoder, Readback::join(self.cull_readback.take(), readback))
     }
 
-    fn encode_frame(&mut self, camera: &Camera, view: &wgpu::TextureView) -> wgpu::CommandEncoder {
+    fn encode_frame(
+        &mut self,
+        camera: &Camera,
+        view: &wgpu::TextureView,
+        store: wgpu::StoreOp,
+    ) -> wgpu::CommandEncoder {
         let t_prepare = Instant::now();
         let full_blur = self.blur_background;
         let blur = if full_blur || (self.blur_regions && self.ui.has_blur()) {
@@ -2392,6 +2391,11 @@ impl Renderer {
             b: f64::from(environment.fog[2]),
             a: 1.0,
         };
+        let world_store = if merge_overlay {
+            store
+        } else {
+            wgpu::StoreOp::Store
+        };
         // The panorama fills the screen, so nothing under it is drawn. A blur shows the world.
         let panorama_only = self.panorama_active && self.panorama_loaded && blur.is_none();
         let gpu_culled = self.world.culls_on_gpu();
@@ -2409,7 +2413,11 @@ impl Renderer {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(clear),
-                        store: wgpu::StoreOp::Store,
+                        store: if split {
+                            wgpu::StoreOp::Store
+                        } else {
+                            world_store
+                        },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -2454,7 +2462,7 @@ impl Renderer {
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
+                            store: world_store,
                         },
                     })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -2607,7 +2615,7 @@ impl Renderer {
                         } else {
                             wgpu::LoadOp::Load
                         },
-                        store: wgpu::StoreOp::Store,
+                        store,
                     },
                 })],
                 depth_stencil_attachment: gui_layer.then(|| {
@@ -2688,14 +2696,24 @@ impl Renderer {
                 _ => return false,
             }
         };
-        let view = match (&frame, &self.pacing) {
-            (Some(frame), _) => frame.texture.create_view(&Default::default()),
-            (None, Some(pacing)) => pacing.unpresented.clone(),
+        // Nobody reads a frame that is not shown, so its picture need not leave the GPU's tiles.
+        let (view, store) = match (&frame, &mut self.pacing) {
+            (Some(frame), _) => (
+                frame.texture.create_view(&Default::default()),
+                wgpu::StoreOp::Store,
+            ),
+            (None, Some(pacing)) => (
+                pacing
+                    .unpresented
+                    .get_or_insert_with(|| create_unpresented_view(&self.device, &self.config))
+                    .clone(),
+                wgpu::StoreOp::Discard,
+            ),
             (None, None) => return false,
         };
         let t1 = Instant::now();
         self.last_timings.acquire = t1 - t0;
-        let (encoder, readback) = self.draw_frame(camera, &view);
+        let (encoder, readback) = self.draw_frame(camera, &view, store);
         let t2 = Instant::now();
         self.last_timings.encode = (t2 - t1).saturating_sub(self.last_timings.prepare);
         let capture = frame.is_some() && self.capture_requested;
@@ -2795,7 +2813,7 @@ impl Renderer {
         let view = offscreen.view.clone();
         let t1 = Instant::now();
         self.last_timings.acquire = Duration::ZERO;
-        let (encoder, readback) = self.draw_frame(camera, &view);
+        let (encoder, readback) = self.draw_frame(camera, &view, wgpu::StoreOp::Store);
         let t2 = Instant::now();
         self.last_timings.encode = (t2 - t1).saturating_sub(self.last_timings.prepare);
         let commands = encoder.finish();
@@ -2843,7 +2861,7 @@ impl Renderer {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let (mut encoder, readback) = self.draw_frame(camera, &view);
+        let (mut encoder, readback) = self.draw_frame(camera, &view, wgpu::StoreOp::Store);
         let row = width * 4;
         let padded =
             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
