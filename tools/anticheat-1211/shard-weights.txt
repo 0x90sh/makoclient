@@ -4,6 +4,8 @@ bow-moving 25
 brand 8
 break-creative 13
 break-front 16
+break-furniture 30
+break-hand-blocks 28
 break-instant 13
 break-nocube 14
 break-section 22

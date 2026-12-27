@@ -115,19 +115,21 @@ pub fn hardness(short: &str) -> Option<Hardness> {
 
 static REPORTED: Mutex<Option<FxHashSet<Box<str>>>> = Mutex::new(None);
 
-fn report_unknown(name: &str) {
+/// Says once for each name that the table does not know it; `true` if it was new.
+fn report_unknown(name: &str) -> bool {
     let Ok(mut reported) = REPORTED.lock() else {
-        return;
+        return false;
     };
-    if reported
+    let new = reported
         .get_or_insert_with(FxHashSet::default)
-        .insert(name.into())
-    {
+        .insert(name.into());
+    if new {
         log::warn!(
             "no hardness for {name}; digging it uses {}",
             UNKNOWN.hardness
         );
     }
+    new
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -521,5 +523,41 @@ mod tests {
             DigBlock::new("minecraft:mystery_block", None).hardness,
             UNKNOWN
         );
+    }
+
+    #[test]
+    fn a_block_of_a_later_version_is_reported_once() {
+        assert!(report_unknown("minecraft:block_of_a_later_version"));
+        assert!(!report_unknown("minecraft:block_of_a_later_version"));
+    }
+
+    #[test]
+    fn no_block_is_in_the_table_twice() {
+        let mut names: Vec<_> = BLOCKS
+            .iter()
+            .flat_map(|(_, names)| names.split_whitespace())
+            .collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count);
+    }
+
+    #[test]
+    fn slabs_and_stairs_have_a_hardness_of_their_own() {
+        for (name, expected) in [
+            ("lectern", soft(2.5, ToolKind::Axe)),
+            ("quartz_block", pick(0.8)),
+            ("quartz_slab", pick(2.0)),
+            ("quartz_stairs", pick(0.8)),
+            ("sandstone_slab", pick(2.0)),
+            ("stone_brick_slab", pick(2.0)),
+            ("cut_copper_stairs", needs(3.0, ToolKind::Pickaxe, 1)),
+            ("infested_stone", soft(0.75, ToolKind::Pickaxe)),
+            ("ender_chest", soft(22.5, ToolKind::Pickaxe)),
+            ("iron_door", soft(5.0, ToolKind::Pickaxe)),
+        ] {
+            assert_eq!(hardness(name), Some(expected), "{name}");
+        }
     }
 }
