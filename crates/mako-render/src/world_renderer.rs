@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
@@ -35,6 +37,9 @@ const ORIGIN_BYTES: u64 = 16;
 pub const PAGE_VERTICES: u32 = 1 << 22;
 pub const PAGE_VERTICES_INTEGRATED: u32 = 1 << 18;
 pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
+const SMALL_PAGES_PER_SIZE: usize = 4;
+/// How long an empty vertex page is kept, in case new sections come right away.
+const EMPTY_PAGE_KEPT: Duration = Duration::from_secs(1);
 const VERTEX_SIZE: u64 = std::mem::size_of::<PackedVertex>() as u64;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SECTION_EXTENT: f32 = 16.0;
@@ -111,10 +116,38 @@ fn gpu_culling_for(forced: Option<bool>, integrated: bool, render_distance: Opti
     })
 }
 
+fn has_small_pages(device_type: wgpu::DeviceType) -> bool {
+    matches!(
+        device_type,
+        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu
+    )
+}
+
+/// The size of the next page when `open` pages exist. Pages get bigger with their number, so a
+/// small world takes little memory and a big one few pages: each page costs its own draw calls.
+/// `small` pages start at `full` and double after every few pages up to `largest`; the others
+/// reach `full` with the third page.
+fn next_page_len(full: u32, largest: u32, small: bool, open: usize) -> u32 {
+    if small {
+        let doublings = (open / SMALL_PAGES_PER_SIZE).min(8);
+        full.saturating_mul(1 << doublings).min(largest)
+    } else {
+        let halvings = 2usize.saturating_sub(open);
+        (full >> halvings).max(MAX_QUADS_PER_SECTION * 4).min(full)
+    }
+}
+
+/// With less free room than this, the next page (of `next` vertices) is made ahead of time. It
+/// covers a few frames of uploads.
+fn page_reserve(next: u32) -> u64 {
+    u64::from((next / 8).max(1 << 17))
+}
+
 pub fn vertex_page_len(device_type: wgpu::DeviceType, max_buffer_size: u64) -> u32 {
-    let want = match device_type {
-        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu => PAGE_VERTICES_INTEGRATED,
-        _ => PAGE_VERTICES,
+    let want = if has_small_pages(device_type) {
+        PAGE_VERTICES_INTEGRATED
+    } else {
+        PAGE_VERTICES
     };
     let max_verts = (max_buffer_size / VERTEX_SIZE).min(u64::from(u32::MAX)) as u32;
     let min_verts = MAX_QUADS_PER_SECTION * 4;
@@ -228,9 +261,25 @@ pub struct WorldStats {
     pub drawn_quads: u64,
 }
 
+/// A page without a buffer was given back. Its place is used again, so the other pages keep their
+/// numbers.
 struct Page {
-    buffer: wgpu::Buffer,
+    buffer: Option<wgpu::Buffer>,
     free: FreeList,
+}
+
+impl Page {
+    fn closed() -> Self {
+        Self {
+            buffer: None,
+            free: FreeList::new(0),
+        }
+    }
+}
+
+struct SparePage {
+    vertices: u32,
+    buffer: mpsc::Receiver<wgpu::Buffer>,
 }
 
 #[derive(Clone, Copy)]
@@ -308,7 +357,8 @@ pub struct WorldRenderer {
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
     pages: Vec<Page>,
-    spare_page: Option<std::sync::mpsc::Receiver<wgpu::Buffer>>,
+    spare_page: Option<SparePage>,
+    trim_at: Option<Instant>,
     palettes: FreeList,
     /// What the tint buffer holds, to fill a bigger one.
     tints: Vec<u32>,
@@ -346,6 +396,8 @@ pub struct WorldRenderer {
     animator: Option<Animator>,
     tile_mips: TileMips,
     page_vertices: u32,
+    largest_page: u32,
+    small_pages: bool,
     multi_draw: bool,
     indirect_buffer: Option<wgpu::Buffer>,
     page_counts: Vec<u32>,
@@ -585,7 +637,11 @@ impl WorldRenderer {
         device_type: wgpu::DeviceType,
         multi_draw: bool,
     ) -> Self {
-        let page_vertices = vertex_page_len(device_type, device.limits().max_buffer_size);
+        let max_buffer = device.limits().max_buffer_size;
+        let page_vertices = vertex_page_len(device_type, max_buffer);
+        let largest_page =
+            vertex_page_len(wgpu::DeviceType::DiscreteGpu, max_buffer).max(page_vertices);
+        let small_pages = has_small_pages(device_type);
         if multi_draw {
             log::info!("chunk draws use one GPU command per pass and vertex page");
         } else {
@@ -596,9 +652,10 @@ impl WorldRenderer {
             GpuCull::new(device)
         });
         log::info!(
-            "chunk vertex pages are {} vertices ({} MiB)",
-            page_vertices,
-            u64::from(page_vertices) * VERTEX_SIZE / (1024 * 1024)
+            "chunk vertex pages are {} to {} MiB",
+            u64::from(next_page_len(page_vertices, largest_page, small_pages, 0)) * VERTEX_SIZE
+                / (1024 * 1024),
+            u64::from(largest_page) * VERTEX_SIZE / (1024 * 1024)
         );
         let terrain = TerrainSettings::default();
         let (atlas_texture, atlas_view, sampler) =
@@ -800,6 +857,7 @@ impl WorldRenderer {
             terrain,
             pages: Vec::new(),
             spare_page: None,
+            trim_at: None,
             palettes: FreeList::new(FIRST_PALETTE_ENTRIES),
             tints: Vec::new(),
             tint_capacity: FIRST_PALETTE_ENTRIES,
@@ -834,6 +892,8 @@ impl WorldRenderer {
             animator: None,
             tile_mips: TileMips::default(),
             page_vertices,
+            largest_page,
+            small_pages,
             multi_draw,
             indirect_buffer: None,
             page_counts: Vec::new(),
@@ -977,11 +1037,13 @@ impl WorldRenderer {
             self.drop_resident(pos);
             return;
         };
-        self.queue.write_buffer(
-            &self.pages[page].buffer,
-            u64::from(offset) * VERTEX_SIZE,
-            bytemuck::cast_slice(&mesh.vertices),
-        );
+        if let Some(buffer) = &self.pages[page].buffer {
+            self.queue.write_buffer(
+                buffer,
+                u64::from(offset) * VERTEX_SIZE,
+                bytemuck::cast_slice(&mesh.vertices),
+            );
+        }
         let min = Vec3::new(
             (pos.x * 16) as f32,
             (pos.y * 16) as f32,
@@ -1416,7 +1478,10 @@ impl WorldRenderer {
         for kind in kinds {
             pass.set_pipeline(&self.pipelines[kind]);
             for (page, command, count, room) in cull.draws(kind, phase) {
-                pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
+                let Some(buffer) = self.page_buffer(page) else {
+                    continue;
+                };
+                pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.multi_draw_indexed_indirect_count(
                     &cull.commands,
                     command,
@@ -1447,7 +1512,11 @@ impl WorldRenderer {
 
     fn release_allocation(&mut self, slot: u32) {
         if let Some(s) = self.slots[slot as usize].take() {
-            self.pages[s.page as usize].free.free(s.offset, s.len);
+            let page = &mut self.pages[s.page as usize].free;
+            page.free(s.offset, s.len);
+            if page.used() == 0 && self.trim_at.is_none() {
+                self.trim_at = Some(Instant::now() + EMPTY_PAGE_KEPT);
+            }
             self.palettes.free(s.palette.0, s.palette.1);
             self.resident_vertices -= u64::from(s.len);
             if let Some(cull) = &mut self.cull {
@@ -1459,6 +1528,30 @@ impl WorldRenderer {
         }
     }
 
+    fn page_buffer(&self, page: u32) -> Option<&wgpu::Buffer> {
+        self.pages.get(page as usize)?.buffer.as_ref()
+    }
+
+    fn open_pages(&self) -> usize {
+        self.pages.iter().filter(|p| p.buffer.is_some()).count()
+    }
+
+    fn page_capacity(&self) -> u64 {
+        self.pages
+            .iter()
+            .map(|p| u64::from(p.free.capacity()))
+            .sum()
+    }
+
+    fn next_page_len(&self) -> u32 {
+        next_page_len(
+            self.page_vertices,
+            self.largest_page,
+            self.small_pages,
+            self.open_pages(),
+        )
+    }
+
     fn allocate(&mut self, len: u32) -> Option<(usize, u32)> {
         let found = self
             .pages
@@ -1467,47 +1560,134 @@ impl WorldRenderer {
             .find_map(|(i, page)| page.free.alloc(len).map(|offset| (i, offset)));
         let found = match found {
             Some(found) => Some(found),
-            None if len <= self.page_vertices => {
-                let buffer = self.take_page_buffer();
-                let mut free = FreeList::new(self.page_vertices);
-                let offset = free.alloc(len)?;
-                self.pages.push(Page { buffer, free });
-                Some((self.pages.len() - 1, offset))
-            }
-            None => None,
+            None => self.open_page(len),
         };
         self.keep_spare_page(len);
         found
     }
 
+    fn open_page(&mut self, len: u32) -> Option<(usize, u32)> {
+        let vertices = self.next_page_len();
+        if len > vertices {
+            return None;
+        }
+        let spare = self
+            .spare_page
+            .take()
+            .filter(|spare| spare.vertices >= len)
+            .and_then(|spare| Some((spare.buffer.recv().ok()?, spare.vertices)));
+        let (buffer, vertices) =
+            spare.unwrap_or_else(|| (page_buffer(&self.device, vertices), vertices));
+        let mut free = FreeList::new(vertices);
+        let offset = free.alloc(len)?;
+        let page = Page {
+            buffer: Some(buffer),
+            free,
+        };
+        let index = match self.pages.iter().position(|p| p.buffer.is_none()) {
+            Some(index) => {
+                self.pages[index] = page;
+                index
+            }
+            None => {
+                self.pages.push(page);
+                self.pages.len() - 1
+            }
+        };
+        Some((index, offset))
+    }
+
     fn keep_spare_page(&mut self, len: u32) {
-        let capacity = self.pages.len() as u64 * u64::from(self.page_vertices);
-        let headroom = capacity.saturating_sub(self.resident_vertices + u64::from(len));
-        if self.spare_page.is_some() || headroom >= u64::from(self.page_vertices / 2) {
+        if self.spare_page.is_some() {
             return;
         }
-        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        let vertices = self.next_page_len();
+        let headroom = self
+            .page_capacity()
+            .saturating_sub(self.resident_vertices + u64::from(len));
+        if headroom >= page_reserve(vertices) {
+            return;
+        }
+        let (send, receive) = mpsc::sync_channel(1);
         let device = self.device.clone();
-        let vertices = self.page_vertices;
         let spawned = std::thread::Builder::new()
             .name("vertex page".into())
             .spawn(move || {
                 let _ = send.send(page_buffer(&device, vertices));
             });
         if spawned.is_ok() {
-            self.spare_page = Some(receive);
+            self.spare_page = Some(SparePage {
+                vertices,
+                buffer: receive,
+            });
         }
     }
 
-    fn take_page_buffer(&mut self) -> wgpu::Buffer {
-        self.spare_page
-            .take()
-            .and_then(|spare| spare.recv().ok())
-            .unwrap_or_else(|| page_buffer(&self.device, self.page_vertices))
+    /// Gives empty vertex pages back, a while after they became empty.
+    fn trim_pages(&mut self) {
+        if self.trim_at.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        self.trim_at = None;
+        self.generation += 1;
+        if self.lookup.is_empty() {
+            self.release_storage();
+            return;
+        }
+        for page in (0..self.pages.len()).rev() {
+            let free = &self.pages[page].free;
+            if self.pages[page].buffer.is_none() || free.used() > 0 {
+                continue;
+            }
+            let left = self.page_capacity() - u64::from(free.capacity());
+            let wanted = self.resident_vertices + 2 * page_reserve(self.next_page_len());
+            if left >= wanted {
+                self.pages[page] = Page::closed();
+            } else {
+                self.trim_at = Some(Instant::now() + EMPTY_PAGE_KEPT);
+            }
+        }
+        let last_open = self.pages.iter().rposition(|p| p.buffer.is_some());
+        self.pages.truncate(last_open.map_or(0, |last| last + 1));
+        let headroom = self.page_capacity() - self.resident_vertices;
+        if headroom >= u64::from(self.next_page_len()) {
+            self.spare_page = None;
+        }
+    }
+
+    /// Back to the memory of a new renderer, for when no section is left.
+    fn release_storage(&mut self) {
+        self.pages = Vec::new();
+        self.spare_page = None;
+        self.slots = Vec::new();
+        self.free_slots = Vec::new();
+        self.lookup = HashMap::new();
+        self.regions = HashMap::new();
+        self.translucent = Vec::new();
+        self.translucent_at = Vec::new();
+        self.visible = Vec::new();
+        self.by_page = Vec::new();
+        self.indirect = Vec::new();
+        self.indirect_buffer = None;
+        self.draw_groups = Default::default();
+        self.palettes = FreeList::new(FIRST_PALETTE_ENTRIES);
+        self.tints = Vec::new();
+        self.dirty_tints = Dirty::default();
+        self.dirty_slots = Dirty::default();
+        self.tint_capacity = FIRST_PALETTE_ENTRIES;
+        self.palette_buffer = tint_buffer(&self.device, FIRST_PALETTE_ENTRIES);
+        self.slot_capacity = FIRST_SECTION_SLOTS;
+        self.origin_buffer = origin_buffer(&self.device, FIRST_SECTION_SLOTS);
+        self.section_ids = instance_ids(&self.device, FIRST_SECTION_SLOTS);
+        self.bind();
+        if let Some(cull) = &mut self.cull {
+            cull.release();
+        }
     }
 
     pub fn prepare(&mut self, uniforms: &mut FrameUniforms, view_proj: &Mat4, eye: Vec3) {
         profiling::scope!("world prepare");
+        self.trim_pages();
         self.write_changed_sections();
         let relative = self.relative.unwrap_or(RelativeView {
             view_proj: *view_proj,
@@ -1661,8 +1841,8 @@ impl WorldRenderer {
         self.stats = WorldStats {
             sections,
             resident_vertices: resident,
-            pages: self.pages.len() as u32,
-            gpu_bytes: self.pages.len() as u64 * u64::from(self.page_vertices) * VERTEX_SIZE,
+            pages: self.open_pages() as u32,
+            gpu_bytes: self.page_capacity() * VERTEX_SIZE,
             visible_sections: self.visible.len() as u32,
             culled_sections: sections - self.visible.len() as u32 - occluded,
             occluded_sections: occluded,
@@ -1687,8 +1867,8 @@ impl WorldRenderer {
         self.stats = WorldStats {
             sections,
             resident_vertices: self.resident_vertices,
-            pages: self.pages.len() as u32,
-            gpu_bytes: self.pages.len() as u64 * u64::from(self.page_vertices) * VERTEX_SIZE,
+            pages: self.open_pages() as u32,
+            gpu_bytes: self.page_capacity() * VERTEX_SIZE,
             visible_sections: gpu.visible,
             culled_sections: sections.saturating_sub(gpu.visible + gpu.occluded),
             occluded_sections: gpu.occluded,
@@ -1884,7 +2064,10 @@ impl WorldRenderer {
                     if group.count == 0 {
                         continue;
                     }
-                    pass.set_vertex_buffer(0, self.pages[group.page as usize].buffer.slice(..));
+                    let Some(buffer) = self.page_buffer(group.page) else {
+                        continue;
+                    };
+                    pass.set_vertex_buffer(0, buffer.slice(..));
                     pass.multi_draw_indexed_indirect(indirect, group.offset, group.count);
                 }
             }
@@ -1901,8 +2084,11 @@ impl WorldRenderer {
                     return;
                 }
                 if page != s.page {
+                    let Some(buffer) = self.page_buffer(s.page) else {
+                        return;
+                    };
                     page = s.page;
-                    pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
+                    pass.set_vertex_buffer(0, buffer.slice(..));
                 }
                 let pass_start: u32 = s.counts[..kind].iter().sum();
                 let mask = layout_mask(kind, v.mask(kind));
@@ -2221,6 +2407,96 @@ mod tests {
             vertex_page_len(wgpu::DeviceType::DiscreteGpu, tight),
             10_000
         );
+    }
+
+    #[test]
+    fn pages_grow_with_their_number() {
+        let sizes = |full, small| -> Vec<u32> {
+            (0..5)
+                .map(|open| next_page_len(full, PAGE_VERTICES, small, open))
+                .collect()
+        };
+        assert_eq!(
+            sizes(PAGE_VERTICES, false),
+            [1 << 20, 1 << 21, 1 << 22, 1 << 22, 1 << 22]
+        );
+        assert_eq!(
+            sizes(PAGE_VERTICES_INTEGRATED, true),
+            [1 << 18, 1 << 18, 1 << 18, 1 << 18, 1 << 19]
+        );
+        assert_eq!(
+            next_page_len(PAGE_VERTICES_INTEGRATED, PAGE_VERTICES, true, 1000),
+            PAGE_VERTICES
+        );
+        for open in 0..4 {
+            assert_eq!(next_page_len(10_000, 10_000, false, open), 10_000);
+        }
+        assert!(page_reserve(PAGE_VERTICES) < u64::from(PAGE_VERTICES / 4));
+    }
+
+    fn trim_now(r: &mut WorldRenderer) {
+        assert!(r.trim_at.is_some());
+        r.trim_at = Some(Instant::now());
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+    }
+
+    #[test]
+    fn empty_pages_are_given_back_and_their_places_used_again() {
+        let mut r = renderer();
+        let big = |quads: usize| SectionMesh {
+            vertices: vec![quad().vertices[0]; quads * 4],
+            counts: [quads as u32 * 4, 0, 0],
+            face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
+            ..quad()
+        };
+        let most = MAX_QUADS_PER_SECTION as usize;
+        r.page_vertices = MAX_QUADS_PER_SECTION * 4;
+        for x in 0..12 {
+            r.update_section(pos(x), big(most));
+        }
+        assert_eq!(r.open_pages(), 12);
+        for x in 2..12 {
+            r.remove_section(pos(x));
+        }
+        r.update_section(pos(11), quad());
+        assert_eq!(r.slots.iter().flatten().filter(|s| s.page == 2).count(), 1);
+        trim_now(&mut r);
+        let kept = r.open_pages();
+        assert!((3..12).contains(&kept));
+        assert_eq!(r.pages.len(), kept);
+        assert_eq!(r.stats().pages as usize, kept);
+        r.remove_section(pos(0));
+        r.pages[0] = Page::closed();
+        for x in 20..20 + kept as i32 {
+            r.update_section(pos(x), big(most));
+        }
+        assert!(r.pages.iter().all(|p| p.buffer.is_some()));
+        assert!(r.slots.iter().flatten().any(|s| s.page == 0));
+    }
+
+    #[test]
+    fn an_empty_world_gives_all_section_memory_back() {
+        let mut r = renderer();
+        for x in 0..FIRST_SECTION_SLOTS as i32 + 1 {
+            r.update_section(pos(x), quad());
+        }
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        r.clear();
+        assert_eq!(r.open_pages(), 1);
+        trim_now(&mut r);
+        assert_eq!(r.open_pages(), 0);
+        assert!(r.spare_page.is_none() && r.trim_at.is_none());
+        assert_eq!(
+            r.origin_buffer.size(),
+            u64::from(FIRST_SECTION_SLOTS) * ORIGIN_BYTES
+        );
+        assert_eq!((r.slots.capacity(), r.tints.capacity()), (0, 0));
+        r.update_section(pos(3), quad());
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        assert_eq!(r.section_count(), 1);
+        assert_eq!(r.stats().resident_vertices, 4);
     }
 
     #[test]

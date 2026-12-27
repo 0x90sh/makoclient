@@ -515,6 +515,35 @@ impl GpuCull {
         self.bind_group = None;
     }
 
+    /// Back to the buffers of a new instance, for when no section is left.
+    pub fn release(&mut self) {
+        self.slot_cap = 0;
+        self.page_cap = 0;
+        self.command_cap = 0;
+        self.entry_cap = 0;
+        self.blocks_used = 0;
+        self.sections = Vec::new();
+        self.lists = Vec::new();
+        self.unsorted = Vec::new();
+        self.touched = Vec::new();
+        self.any_touched = false;
+        self.list_at = Vec::new();
+        self.list_place = Vec::new();
+        self.mins = Vec::new();
+        self.sort_entries = Vec::new();
+        self.info = Vec::new();
+        self.commands = self.empty("cull draws", wgpu::BufferUsages::INDIRECT);
+        self.entries = self.empty("cull entries", wgpu::BufferUsages::empty());
+        self.blocks = self.empty("cull blocks", wgpu::BufferUsages::empty());
+        self.grow_pages(MIN_PAGES);
+        self.grow_slots(MIN_SLOTS);
+        self.forget();
+    }
+
+    fn empty(&self, label: &str, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        storage(&self.device, label, 0, usage)
+    }
+
     pub fn write_records(&self, queue: &GatedQueue, first: u32, records: &[Record]) {
         self.changed();
         queue.write_buffer(

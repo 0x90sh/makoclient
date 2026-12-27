@@ -422,7 +422,8 @@ impl Occlusion {
     }
 
     pub fn clear(&mut self) {
-        self.graph.clear();
+        self.graph = HashMap::default();
+        self.sweep = Sweep::default();
         self.bounds = None;
         self.version += 1;
     }
