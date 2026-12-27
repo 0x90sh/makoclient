@@ -150,6 +150,20 @@ pub struct StackLook<'a> {
     pub colour: Option<u32>,
 }
 
+/// The material of a stack's trim, whatever item it is.
+pub fn trim_material<'a>(
+    stack: &Slot,
+    lookups: &'a mako_world_v774::RegistryLookups,
+) -> Option<&'a str> {
+    stack.added.iter().find_map(|component| match component {
+        DataComponent::Trim(trim) => match trim.material {
+            RegistryHolder::Registry(id) => lookups.name("minecraft:trim_material", id),
+            RegistryHolder::Direct(_) => None,
+        },
+        _ => None,
+    })
+}
+
 impl<'a> StackLook<'a> {
     pub fn of(
         name: &str,
@@ -159,15 +173,8 @@ impl<'a> StackLook<'a> {
         let armour = ["_helmet", "_chestplate", "_leggings", "_boots"]
             .iter()
             .any(|piece| name.ends_with(piece));
-        let trim = stack.added.iter().find_map(|component| match component {
-            DataComponent::Trim(trim) if armour => match trim.material {
-                RegistryHolder::Registry(id) => lookups.name("minecraft:trim_material", id),
-                RegistryHolder::Direct(_) => None,
-            },
-            _ => None,
-        });
         StackLook {
-            trim,
+            trim: trim_material(stack, lookups).filter(|_| armour),
             colour: stack_colour(name, stack, lookups),
         }
     }

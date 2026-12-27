@@ -11,7 +11,7 @@ use mako_assets::{Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
-use crate::v774_hand::{StackLook, coloured};
+use crate::v774_hand::{coloured, trim_material};
 use crate::v774_item_use::loaded_crossbow_model;
 
 const CROSSBOW: &str = "minecraft:crossbow";
@@ -72,7 +72,7 @@ fn look_in(
         let item = own.and_then(|own| items.item(items.index(own)?));
         facts.damage[1] = item.map_or(0, |item| item.max_damage);
         facts.count = [stack.count, item.map_or(64, |item| item.max_stack_size)];
-        facts.trim = StackLook::of("", stack, lookups).trim;
+        facts.trim = trim_material(stack, lookups);
         let components: Vec<&str> = stack
             .added
             .iter()
