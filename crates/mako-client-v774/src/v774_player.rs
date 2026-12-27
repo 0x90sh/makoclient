@@ -167,6 +167,7 @@ pub enum Outgoing {
     ConfirmTeleport(ConfirmTeleport),
     Pong(Pong),
     PlayerLoaded(PlayerLoaded),
+    AcknowledgeConfiguration,
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
 }
 
@@ -193,6 +194,7 @@ impl Outgoing {
             Self::ConfirmTeleport(packet) => sender.send(packet),
             Self::Pong(packet) => sender.send(packet),
             Self::PlayerLoaded(packet) => sender.send(packet),
+            Self::AcknowledgeConfiguration => sender.acknowledge_configuration(),
             Self::Difficulty(packet) => sender.send(packet),
         }
     }
@@ -2593,6 +2595,12 @@ impl LocalPlayer {
                 if self.spawned.len() < MAX_AGES || self.spawned.contains_key(&spawn.entity_id) {
                     self.spawned.insert(spawn.entity_id, self.world_ticks);
                 }
+                return false;
+            }
+            // The acknowledgement is the last packet; the player is gone until the next join.
+            PlayEvent::StartConfiguration => {
+                out.push(Outgoing::AcknowledgeConfiguration);
+                self.leave_world();
                 return false;
             }
             PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
@@ -5404,6 +5412,38 @@ mod tests {
         assert_eq!(local.player().velocity, [0.0; 3]);
         local.apply_velocity(5, [1.0, 2.0, 3.0]);
         assert_eq!(local.player().velocity, [1.0, 2.0, 3.0]);
+    }
+
+    /// `state_reconfigure` in `scenarios/1.21.11-network`: not even a Client Tick End goes out
+    /// between the acknowledgement and the next Join Game.
+    #[test]
+    fn a_player_taken_out_of_the_world_is_silent_until_the_next_join() {
+        let (mut local, mut out) = joined();
+        let world = world();
+        local.apply_experience(&SetExperience {
+            progress: 0.5,
+            level: 12,
+            total: 200,
+        });
+        local.advance(0.05, Input::default(), &world, &mut out);
+        out.clear();
+        local.apply_event(&PlayEvent::StartConfiguration, &mut out);
+        assert!(matches!(
+            out.as_slice(),
+            [Outgoing::AcknowledgeConfiguration]
+        ));
+        out.clear();
+        for _ in 0..40 {
+            local.advance(0.05, Input::default(), &world, &mut out);
+        }
+        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(local.velocity(), [0.0; 3]);
+        assert_eq!(local.xp_level(), 0);
+        local.join(1, 0, false);
+        local.apply_position(&sync([0.5, 64.0, 0.5]), &mut out);
+        out.clear();
+        local.advance(0.05, Input::default(), &world, &mut out);
+        assert!(matches!(out.last(), Some(Outgoing::TickEnd(_))));
     }
 
     #[test]

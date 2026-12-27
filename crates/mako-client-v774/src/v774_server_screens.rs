@@ -85,7 +85,7 @@ impl ScreenSend {
     pub fn deliver(&self, sender: &PlaySender) -> Result<(), Error> {
         match self {
             Self::UpdateSign(p) => sender.send(p),
-            Self::Custom(p) => sender.send(p),
+            Self::Custom(p) => sender.send_click(p),
             Self::Command(c) => sender.send_command(c),
             Self::Tab(p) => sender.send(p),
             Self::EditBook(p) => sender.send(p),
@@ -673,6 +673,11 @@ impl ServerScreens {
     }
 
     /// Server Links: the known label ids and custom labels, translated once.
+    /// The player is on another server: the links of the old one are gone.
+    pub fn clear_links(&mut self) {
+        self.links.clear();
+    }
+
     pub fn set_links(&mut self, packet: &ServerLinks, lang: &Lang) {
         self.links = packet
             .links

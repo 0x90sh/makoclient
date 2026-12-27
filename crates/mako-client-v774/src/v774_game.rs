@@ -27,7 +27,9 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_protocol::v774::{ConnectOptions, PlayEvent, PlaySender, PlaySession};
+use mako_protocol::v774::{
+    ConfigHook, ConfigRequest, ConnectOptions, PlayEvent, PlaySender, PlaySession,
+};
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
 use mako_render::screen_overlay::{
@@ -63,6 +65,7 @@ use crate::v774_ambient;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
+use crate::v774_configuration::{Answer, Ready, Requests, Waiting};
 use crate::v774_containers::{
     Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures,
     PlayerView, swings,
@@ -94,7 +97,7 @@ use crate::v774_item_name;
 use crate::v774_item_use;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
-use crate::v774_loading::{GAME_EVENT_WAIT_FOR_CHUNKS, LoadingBackdrop, LoadingScreen};
+use crate::v774_loading::{GAME_EVENT_WAIT_FOR_CHUNKS, Label, LoadingBackdrop, LoadingScreen};
 use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
@@ -110,7 +113,7 @@ use crate::v774_player::{KEEP_METADATA, LocalPlayer, Outgoing, pick_targets};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene, entity_height};
-use crate::v774_server_packs::{ConfigPacks, DownloadNote, PackEffects, PlayPacks};
+use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ModernBind, Setting};
 #[cfg(feature = "dev")]
 use crate::v774_shots::GameInput;
@@ -241,6 +244,12 @@ pub enum NetMessage {
     DimensionType(i32),
     Registries(Box<RegistryLookups>),
     ChatTypes(Vec<ChatFormat>),
+    /// The server asks something while it configures the client.
+    Config(Box<ConfigRequest>),
+    /// The server sends the player to the server with this address.
+    Transferring(String),
+    /// The other server has let the player in, with this id.
+    Transferred(PlaySender, u128),
     Closed(String),
 }
 
@@ -320,12 +329,17 @@ pub struct Assets {
 }
 
 pub struct Net {
-    /// What the configuration state decided about server resource packs.
-    pub packs: ConfigPacks,
     rx: Receiver<NetMessage>,
     sender: PlaySender,
     /// The uuid the server gave the player at login.
     uuid: u128,
+}
+
+impl Drop for Net {
+    /// The server hears at once that the player left, also while it waits for an answer.
+    fn drop(&mut self) {
+        self.sender.close();
+    }
 }
 
 /// How the 1.21.11 window starts: joining a server, or the singleplayer world
@@ -1070,6 +1084,10 @@ pub struct Game {
     loaded_locale: String,
     /// Server resource packs: the flow, the consent question and the pack list screen.
     server_packs: PlayPacks,
+    /// The server configures the client: there is no world yet, or not any more.
+    waiting: Option<Waiting>,
+    /// The player left from the waiting screen.
+    leaving: bool,
     consent: Option<Consent>,
     pack_screen: Option<PackScreen>,
     /// The open link prompt came from the Credits page: its end leads back there.
@@ -1171,10 +1189,11 @@ impl Game {
             ),
         };
         let singleplayer = worlds.is_some();
-        let pack_flow = net
-            .as_ref()
-            .map(|net| net.packs.take_flow())
-            .unwrap_or_default();
+        let mut loading = LoadingScreen::default();
+        let waiting = net.is_some().then(|| {
+            loading.wait_for_server(Instant::now(), Label::Joining);
+            Waiting::new(Label::Joining, &target_name)
+        });
         // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
         // HUD only when the player turned them on; the defaults are vanilla.
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
@@ -1249,7 +1268,7 @@ impl Game {
             held_keys: Vec::new(),
             options,
             pause,
-            loading: LoadingScreen::default(),
+            loading,
             reload: None,
             reload_overlay: None,
             dimension_name: String::new(),
@@ -1367,7 +1386,9 @@ impl Game {
             window_activity: WindowActivity::default(),
             last_input: Instant::now(),
             loaded_locale: locale,
-            server_packs: PlayPacks::new(pack_flow),
+            server_packs: PlayPacks::new(),
+            waiting,
+            leaving: false,
             consent: None,
             pack_screen: None,
             credits_link: false,
@@ -1456,21 +1477,30 @@ pub fn connect_saved(target: &Target) -> Result<Net> {
 
 pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
     let (mut options, signing) = v774_join::connect_options(target);
-    let packs = ConfigPacks::new();
-    options.packs = mako_protocol::v774::PackHook(Some(Arc::new(packs.clone())));
+    // No pack of an earlier server is on the stack.
+    mako_client_base::server_packs::publish(Vec::new());
+    let (messages, rx) = mpsc::channel();
+    let (ready, waiting) = mpsc::channel();
+    options.requests = ConfigHook(Some(Arc::new(Requests {
+        messages: messages.clone(),
+        ready: ready.clone(),
+    })));
     options.client_information = v774_settings::client_information(game_options);
     log::info!("connecting to {}:{}", target.host, target.port);
-    let play = v774_join::connect(target, &options)?;
-    let sender = play.sender();
-    let uuid = play.configured().profile.uuid;
-    let (tx, rx) = mpsc::channel();
-    spawn_network(play, options, signing, tx)?;
-    Ok(Net {
-        packs,
+    let play = v774_join::log_in(target, &options)?;
+    let net = Net {
         rx,
-        sender,
-        uuid,
-    })
+        sender: play.sender(),
+        uuid: play.configured().profile.uuid,
+    };
+    spawn_network(play, target, options, signing, messages, Some(ready))?;
+    match waiting.recv() {
+        Ok(Ready::Playing | Ready::Asks) => Ok(net),
+        Ok(Ready::Failed(error)) => {
+            Err(anyhow::Error::new(error).context(v774_join::failed_configuration(target)))
+        }
+        Err(_) => bail!("the connection stopped"),
+    }
 }
 
 fn particle_seed() -> u64 {
@@ -2134,14 +2164,50 @@ pub fn fill_entity_types(lookups: &mut RegistryLookups) {
     }
 }
 
+/// Leaves for the server a Transfer packet names; the cookies go along.
+fn follow_transfer(
+    play: &mut PlaySession,
+    target: &mut Target,
+    options: &mut ConnectOptions,
+    (host, port): (String, i32),
+    tx: &Sender<NetMessage>,
+) -> std::result::Result<(), String> {
+    let failed = |reason: String| {
+        format!("disconnected: Connection failed while transferring to the server\n{reason}")
+    };
+    play.close();
+    let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
+    log::info!("the server transfers the player to {host}:{port}");
+    let gone = |_| "window closed".to_string();
+    tx.send(NetMessage::Transferring(format!("{host}:{port}")))
+        .map_err(gone)?;
+    target.host = host;
+    target.port = port;
+    target.explicit_port = true;
+    options.transferred = true;
+    // The certificates may have been renewed since the first join.
+    options.chat_keys = play.configured().chat_keys().cloned();
+    let mut next = v774_join::log_in(target, options)
+        .map_err(|error| failed(error.root_cause().to_string()))?;
+    next.reply_from_caller();
+    let uuid = next.configured().profile.uuid;
+    tx.send(NetMessage::Transferred(next.sender(), uuid))
+        .map_err(gone)?;
+    *play = next;
+    Ok(())
+}
+
 pub fn spawn_network(
     mut play: PlaySession,
-    options: ConnectOptions,
+    target: &Target,
+    mut options: ConnectOptions,
     mut signing: Option<v774_join::ChatSigning>,
     tx: Sender<NetMessage>,
+    mut ready: Option<Sender<Ready>>,
 ) -> Result<()> {
     // The game answers pings and teleports in packet order, like the vanilla main thread.
     play.reply_from_caller();
+    let mut target = target.clone();
     std::thread::Builder::new()
         .name("v774-net".into())
         .spawn(move || {
@@ -2150,9 +2216,46 @@ pub fn spawn_network(
             let reason = loop {
                 v774_join::apply_refresh(&mut play, signing.as_mut());
                 let event = match play.next_event(&options) {
+                    Ok(PlayEvent::Transfer(transfer)) => {
+                        let to = (transfer.0.host, transfer.0.port);
+                        match follow_transfer(&mut play, &mut target, &mut options, to, &tx) {
+                            Ok(()) => continue,
+                            Err(reason) => break reason,
+                        }
+                    }
+                    Err(mako_protocol::Error::Transferred { host, port }) => {
+                        let to = (host, port);
+                        match follow_transfer(&mut play, &mut target, &mut options, to, &tx) {
+                            Ok(()) => continue,
+                            Err(reason) => {
+                                if let Some(ready) = ready.take() {
+                                    let error = mako_protocol::Error::Kicked(
+                                        reason.trim_start_matches("disconnected: ").into(),
+                                    );
+                                    let _ = ready.send(Ready::Failed(error));
+                                }
+                                break reason;
+                            }
+                        }
+                    }
                     Ok(event) => event,
-                    Err(error) => break error.to_string(),
+                    Err(error) => {
+                        // A kick reads the same in every state.
+                        let reason = match &error {
+                            mako_protocol::Error::LoginDisconnected(reason) => {
+                                format!("disconnected: {reason}")
+                            }
+                            other => other.to_string(),
+                        };
+                        if let Some(ready) = ready.take() {
+                            let _ = ready.send(Ready::Failed(error));
+                        }
+                        break reason;
+                    }
                 };
+                if let Some(ready) = ready.take() {
+                    let _ = ready.send(Ready::Playing);
+                }
                 if !chat_order.accept(&event) {
                     break ORDER_ERROR.to_string();
                 }
@@ -3077,6 +3180,25 @@ impl Game {
                     self.music_places = Places::new(&self.world.registries);
                 }
                 Ok(NetMessage::ChatTypes(formats)) => self.chat.set_chat_formats(formats),
+                Ok(NetMessage::Config(request)) => self.configuration_request(*request),
+                Ok(NetMessage::Transferring(to)) => {
+                    self.target_name = to;
+                    self.outgoing.clear();
+                    self.local.leave_world();
+                    // The packs stay, like the answer to the question about them (`packs_transfer`
+                    // in `scenarios/1.21.11-network`); the lines of the chat and the links in the
+                    // pause menu go.
+                    self.leave_for(Label::Transferring);
+                    self.chat.clear_messages();
+                    self.server_screens.clear_links();
+                }
+                Ok(NetMessage::Transferred(sender, uuid)) => {
+                    if let Some(net) = &mut self.net {
+                        net.sender = sender;
+                        net.uuid = uuid;
+                    }
+                    self.wait_for_server(Label::Joining);
+                }
                 Ok(NetMessage::Closed(reason)) => {
                     if self.singleplayer {
                         self.leave_world();
@@ -3328,10 +3450,16 @@ impl Game {
                 }
                 self.restyle();
             }
+            PlayEvent::StartConfiguration => self.leave_for(Label::Reconfiguring),
             PlayEvent::Reconfigured => {
                 self.hud.locator.clear();
                 self.mod_hud.leave_server();
                 self.restyle();
+                self.server_packs.enter_play();
+                // What the player had not answered by now is not asked any more.
+                self.consent = None;
+                self.waiting = None;
+                self.server_screens.close();
             }
             PlayEvent::SpawnPosition(spawn) => {
                 let at = spawn.global_pos.block_pos();
@@ -3625,15 +3753,9 @@ impl Game {
                 }
             }
             PlayEvent::ResourcePackPush(push) => {
-                let effects = self
-                    .server_packs
-                    .push(crate::v774_server_packs::offer(&push.0));
-                self.pack_effects(effects);
+                self.push_pack(&push.0);
             }
-            PlayEvent::ResourcePackPop(pop) => {
-                let effects = self.server_packs.pop(pop.0.uuid);
-                self.pack_effects(effects);
-            }
+            PlayEvent::ResourcePackPop(pop) => self.pop_pack(pop.0.uuid),
             PlayEvent::Sound(packet) => self.sounds.on_sound(&packet),
             PlayEvent::SoundEntity(packet) => {
                 let at = self.sound_position(packet.entity_id);
@@ -3755,14 +3877,7 @@ impl Game {
                 }
             }
             PlayEvent::ShowDialog(packet) => match &packet.dialog {
-                DialogRef::Inline(tag) => {
-                    if self
-                        .server_screens
-                        .show_dialog(tag, self.chat.lang(), Instant::now())
-                    {
-                        self.screen_opened();
-                    }
-                }
+                DialogRef::Inline(tag) => self.show_dialog(tag),
                 DialogRef::Registry(id) => {
                     log::warn!(
                         "a server showed registry dialog {id}, which this client does not look up"
@@ -6735,7 +6850,23 @@ impl Game {
                 self.chat.lang(),
                 &self.assets.containers,
                 panorama.is_some(),
+                !self.server_screens.is_open()
+                    && self.consent.is_none()
+                    && !self.waiting.as_ref().is_some_and(Waiting::covers_label),
             );
+            if let Some(waiting) = &self.waiting {
+                if self.server_screens.is_open() {
+                    self.server_screens.draw(
+                        ui,
+                        cursor,
+                        self.chat.lang(),
+                        now,
+                        &self.assets.containers,
+                    );
+                } else if self.consent.is_none() {
+                    waiting.draw(ui, cursor, self.chat.lang());
+                }
+            }
             if let Some(overlay) = &self.reload_overlay {
                 let monochrome = self.options.modern.on(Setting::MonochromeLogo);
                 overlay.draw(ui, monochrome, now);
@@ -7057,13 +7188,122 @@ impl Game {
             && self.pack_screen.is_none()
     }
 
+    fn push_pack(
+        &mut self,
+        pack: &mako_protocol::v774::configuration::clientbound::AddResourcePack,
+    ) {
+        let effects = self
+            .server_packs
+            .push(crate::v774_server_packs::offer(pack));
+        self.pack_effects(effects);
+    }
+
+    fn pop_pack(&mut self, uuid: Option<u128>) {
+        let effects = self.server_packs.pop(uuid);
+        self.pack_effects(effects);
+    }
+
+    fn show_dialog(&mut self, tag: &Nbt) {
+        if self
+            .server_screens
+            .show_dialog(tag, self.chat.lang(), Instant::now())
+        {
+            self.screen_opened();
+        }
+    }
+
+    /// The server takes the player out of the world, to configure the client again or to send it
+    /// to another server.
+    fn leave_for(&mut self, label: Label) {
+        self.close_screens_for_death();
+        // No container is left to close after the next respawn.
+        self.death.take_window();
+        self.pack_screen = None;
+        self.world.leave_server();
+        self.reset_world(self.world.dimension);
+        self.particles.clear();
+        self.effects.clear();
+        self.level_events.clear();
+        self.sounds.stop_all_records();
+        self.titles = Default::default();
+        self.elder = Default::default();
+        // The recipes and advancements go, the server's links in the pause menu stay
+        // (`leftovers_reconfigure` in `scenarios/1.21.11-network`).
+        self.recipe_book = RecipeBookUi::new();
+        self.advancements = Default::default();
+        self.op_level = 0;
+        self.spawn = None;
+        self.game_ticks = 0.0;
+        self.world_day = None;
+        self.day = DayClock::default();
+        self.chat.leave_server();
+        self.server_packs.enter_configuration();
+        self.wait_for_server(label);
+    }
+
+    fn wait_for_server(&mut self, label: Label) {
+        self.loading.wait_for_server(Instant::now(), label);
+        self.waiting = Some(Waiting::new(label, &self.target_name));
+        self.set_grab(false);
+    }
+
+    fn configuration_request(&mut self, request: ConfigRequest) {
+        match request {
+            ConfigRequest::PushPack(pack) => self.push_pack(&pack),
+            ConfigRequest::PopPack(uuid) => self.pop_pack(uuid),
+            ConfigRequest::CodeOfConduct(text) => {
+                if self.waiting.is_none() {
+                    self.wait_for_server(Label::Reconfiguring);
+                }
+                if let Some(waiting) = &mut self.waiting
+                    && waiting.conduct(text)
+                {
+                    self.waiting_answer(Answer::AcceptConduct);
+                }
+            }
+            ConfigRequest::ShowDialog(tag) => self.show_dialog(&tag),
+            ConfigRequest::ClearDialog => {
+                self.server_screens.close_dialog_only();
+            }
+            ConfigRequest::ResetChat => self.chat.clear_messages(),
+        }
+    }
+
+    /// The waiting screen is up with nothing of the server's over it.
+    fn waits_alone(&self) -> bool {
+        self.waiting.is_some() && self.consent.is_none() && !self.server_screens.is_open()
+    }
+
+    fn waiting_answer(&mut self, answer: Answer) {
+        match answer {
+            Answer::AcceptConduct => {
+                if let Some(net) = &self.net
+                    && let Err(error) = net.sender.accept_code_of_conduct()
+                {
+                    log::warn!("cannot accept the code of conduct: {error}");
+                }
+            }
+            Answer::RefuseConduct => {
+                let english = "Server requires accepting the Code of Conduct";
+                let text = self
+                    .chat
+                    .lang()
+                    .get("multiplayer.disconnect.code_of_conduct")
+                    .map_or(english, String::as_str);
+                self.pack_disconnect = Some(text.to_owned());
+            }
+            Answer::Leave => self.leaving = true,
+        }
+    }
+
     /// Does what a step of the server pack flow asks for.
     fn pack_effects(&mut self, effects: PackEffects) {
         for (uuid, result) in effects.replies {
-            self.send(
-                &mako_protocol::v774::play::serverbound::ResourcePackResponse { uuid, result },
-                "resource pack response",
-            );
+            if let Some(net) = &self.net
+                && let Err(error) = net.sender.reply_pack(uuid, result)
+            {
+                log::warn!("cannot send a resource pack response: {error}");
+            }
         }
         if let Some(offer) = effects.ask {
             self.consent = Some(Consent::new(offer));
@@ -7282,6 +7522,10 @@ impl Game {
     /// Steps of the server pack flow that finished off the main thread.
     fn poll_packs(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_reload();
+        if std::mem::take(&mut self.leaving) {
+            self.finish(event_loop, Exit::Menu(None));
+            return;
+        }
         let effects = self.server_packs.poll();
         self.pack_effects(effects);
         if let Some(note) = self.server_packs.download_note() {
@@ -8431,6 +8675,7 @@ impl Game {
             Ok((hosted, net)) => {
                 self.hosted = Some(hosted);
                 self.net = Some(net);
+                self.wait_for_server(Label::Joining);
                 self.sent_information = Some(v774_settings::client_information(&self.options));
                 self.worlds = None;
                 self.set_grab(true);
@@ -8562,6 +8807,8 @@ impl Game {
         self.pause.close();
         self.close_inventory();
         self.reload_overlay = None;
+        self.waiting = None;
+        self.server_packs = PlayPacks::new();
         self.advancements = Default::default();
         self.death = Death::default();
         self.local = LocalPlayer::new();
@@ -8621,6 +8868,7 @@ impl Game {
             || self.server_screens.is_open()
             || self.worlds.is_some()
             || self.consent.is_some()
+            || self.waiting.is_some()
             || self.pack_screen.is_some()
     }
 
@@ -9559,6 +9807,10 @@ impl ApplicationHandler for Game {
                         screen.scroll(cursor, size, notches);
                     }
                 } else if self.consent.is_some() {
+                } else if self.waits_alone() {
+                    if let Some(waiting) = &mut self.waiting {
+                        waiting.scroll(notches);
+                    }
                 } else if self.advancements.is_open() {
                     self.advancements.wheel(notches);
                 } else if self.server_screens.wants_blur() || self.server_screens.takes_wheel() {
@@ -9609,6 +9861,16 @@ impl ApplicationHandler for Game {
                     && crate::v774_options::button_at(self.gui_geometry().1)
                 {
                     self.sounds.play_button_click();
+                }
+                if self.waits_alone() {
+                    if pressed && button == MouseButton::Left {
+                        let (size, cursor) = self.gui_geometry();
+                        let waiting = self.waiting.as_mut();
+                        if let Some(answer) = waiting.and_then(|w| w.press(cursor, size)) {
+                            self.waiting_answer(answer);
+                        }
+                    }
+                    return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
                     if pressed && button == MouseButton::Left {
@@ -9788,6 +10050,9 @@ impl ApplicationHandler for Game {
                     if let Some(action) = self.debug.take_action() {
                         self.debug_action(action);
                     }
+                    return;
+                }
+                if self.waits_alone() {
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
