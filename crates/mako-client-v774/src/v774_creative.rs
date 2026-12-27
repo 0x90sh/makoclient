@@ -24,6 +24,7 @@ use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_edit::{Field, Mods};
 use crate::v774_hud::{MENU_HOTBAR_END, MENU_HOTBAR_FIRST, SlotIcon, draw_stack};
 use crate::v774_menu_keys::BoundInput;
+use crate::v774_saved_hotbars::HOTBARS;
 
 const PANEL_WIDTH: f32 = 195.0;
 const PANEL_HEIGHT: f32 = 136.0;
@@ -165,14 +166,15 @@ pub struct Creative {
     /// The entries no category lists: the search shows them only beside the operator items tab.
     operator_only: HashSet<usize>,
     operator: bool,
-    /// The saved hotbars tab is open: nine rows of placeholders, nothing to take.
+    /// The saved hotbars tab is open.
     hotbars: bool,
+    /// Its nine rows of nine.
+    saved: Vec<Slot>,
     /// The survival inventory tab is open: armour, offhand, 27 slots and the hotbar.
     survival: bool,
     /// The game draws the item tooltip itself (set by `resolve_variants`).
     resolved: bool,
     hotbars_title: String,
-    paper_entry: usize,
     blank_entry: usize,
     paper_icon: i32,
     search_icon: i32,
@@ -368,16 +370,6 @@ impl Creative {
             path: String::new(),
             search: String::new(),
         });
-        let paper_entry = entries.len();
-        entries.push(Entry {
-            id: paper_icon,
-            variant: None,
-            kind: None,
-            components: Vec::new(),
-            label: String::new(),
-            path: String::new(),
-            search: String::new(),
-        });
         let search_icon = items.index(SEARCH_ICON).map_or(0, i32::from);
         let bookshelf_icon = items.index("minecraft:bookshelf").map_or(0, i32::from);
         let chest_icon = items.index("minecraft:chest").map_or(0, i32::from);
@@ -394,10 +386,10 @@ impl Creative {
             operator_only,
             operator: false,
             hotbars: false,
+            saved: Vec::new(),
             survival: false,
             resolved: false,
             hotbars_title,
-            paper_entry,
             blank_entry,
             paper_icon,
             search_icon,
@@ -421,7 +413,11 @@ impl Creative {
     }
 
     fn total_rows(&self) -> usize {
-        self.shown.len().div_ceil(COLUMNS)
+        if self.hotbars {
+            HOTBARS
+        } else {
+            self.shown.len().div_ceil(COLUMNS)
+        }
     }
 
     fn max_scroll(&self) -> usize {
@@ -483,23 +479,35 @@ impl Creative {
         }
     }
 
-    /// The saved hotbars tab lists nine rows of nine; the real client's empty store shows a
-    /// paper in the slot of each row's own number (run 50561435637, frame cr10).
-    fn hotbar_rows(&self) -> Vec<usize> {
-        (0..9 * 9)
-            .map(|cell| {
-                if cell % 9 == cell / 9 {
-                    self.paper_entry
-                } else {
-                    self.blank_entry
-                }
-            })
-            .collect()
+    /// The stacks of the saved hotbars, row by row.
+    pub fn set_saved(&mut self, saved: Vec<Slot>) {
+        self.saved = saved;
+    }
+
+    /// The hotbar whose placeholder is in this cell of the saved hotbars tab: a hotbar without
+    /// items shows a paper in the column of its own number (run 50561435637, frame cr10).
+    pub fn placeholder(&self, index: usize) -> Option<usize> {
+        let (row, column) = (index / COLUMNS, index % COLUMNS);
+        let cells = row * COLUMNS..(row + 1) * COLUMNS;
+        let empty = || {
+            self.saved
+                .get(cells)
+                .is_none_or(|row| row.iter().all(Slot::is_empty))
+        };
+        (self.hotbars && row == column && empty()).then_some(row)
+    }
+
+    /// The hotbar whose placeholder is under `point`.
+    pub fn hovered_placeholder(&self, point: (f32, f32), size: (f32, f32)) -> Option<usize> {
+        match self.hit(point, size) {
+            Hit::Grid(index) => self.placeholder(index),
+            _ => None,
+        }
     }
 
     fn refilter(&mut self) {
         if self.hotbars {
-            self.shown = self.hotbar_rows();
+            self.shown.clear();
             self.scroll = 0.0;
             return;
         }
@@ -705,7 +713,6 @@ impl Creative {
         Some(match *hit {
             Hit::Menu(menu) => Target::Menu(menu),
             Hit::Hotbar(column) => Target::Menu(MENU_HOTBAR_FIRST + column),
-            Hit::Grid(_) if self.hotbars => return None,
             Hit::Grid(index) => Target::Grid(index),
             Hit::Trash => Target::Trash,
             Hit::Outside => Target::Outside,
@@ -952,9 +959,16 @@ impl Creative {
                 inventory.cursor = Slot::empty();
                 Vec::new()
             }
-            // Either button throws the whole stack (run 50931456060).
+            // The right button throws one item beside a list (`071_saved_clicks`, oracle run
+            // 52117508306), and the whole stack beside the survival tab (run 50931456060).
             Target::Outside if !inventory.cursor.is_empty() => {
-                vec![(DROP_SLOT, std::mem::take(&mut inventory.cursor))]
+                let mut thrown = std::mem::take(&mut inventory.cursor);
+                if button == 1 && !self.survival && thrown.count > 1 {
+                    inventory.cursor = thrown.clone();
+                    inventory.cursor.count -= 1;
+                    thrown.count = 1;
+                }
+                vec![(DROP_SLOT, thrown)]
             }
             _ => Vec::new(),
         }
@@ -1317,23 +1331,31 @@ impl Creative {
 
     /// The icons of the grid cells currently on screen, row by row.
     pub fn grid_icons(&self, icon_for: &mut dyn FnMut(&Slot) -> SlotIcon) -> Vec<SlotIcon> {
-        self.shown
-            .iter()
-            .skip(self.first_row() * COLUMNS)
-            .take(ROWS * COLUMNS)
-            .map(|&index| {
-                // The saved hotbars' empty slots hold nothing.
-                if index == self.blank_entry {
-                    SlotIcon::EMPTY
-                } else {
-                    icon_for(&self.entry_slot(index, 1))
-                }
-            })
-            .collect()
+        let first = self.first_row() * COLUMNS;
+        let mut cells = Vec::with_capacity(ROWS * COLUMNS);
+        for index in first..first + ROWS * COLUMNS {
+            let stack = match self.placeholder(index) {
+                Some(_) => Slot {
+                    count: 1,
+                    item_id: self.paper_icon,
+                    ..Slot::default()
+                },
+                None => self.grid_stack(index),
+            };
+            cells.push(if stack.is_empty() {
+                SlotIcon::EMPTY
+            } else {
+                icon_for(&stack)
+            });
+        }
+        cells
     }
 
     /// The stack a cell of the grid shows, empty past the end of the list.
     pub fn grid_stack(&self, index: usize) -> Slot {
+        if self.hotbars {
+            return self.saved.get(index).cloned().unwrap_or_default();
+        }
         self.shown
             .get(index)
             .filter(|&&entry| self.entries[entry].id != 0)
@@ -1343,6 +1365,11 @@ impl Creative {
     /// Whether the open tab is one of the item lists.
     pub fn lists_items(&self) -> bool {
         !self.hotbars && !self.survival
+    }
+
+    /// The index of the first cell on screen.
+    pub fn first_cell(&self) -> usize {
+        self.first_row() * COLUMNS
     }
 
     /// The cells on screen, row by row.
