@@ -73,6 +73,13 @@ The launcher's changelog and the Play page's What's new show the notes of the la
 | --- | --- | --- | --- | --- | --- | --- |
 | 18d | Release notes | `api.github.com` (`/repos/makoclient/makoclient/releases/tags/v<version>`) | A plain download request with the user agent `MakoLauncher/<version>`. No account data, no name, no install ID. GitHub sees your IP address, like any web host. | Once per launcher version, at the first start of that version; the notes are then kept in `release-notes.json` in the launcher's config folder. A start without a network shows the kept notes, or none. | None. Without it, What's new is hidden and the changelog says the notes are on GitHub. | `crates/mako-launcher-core/src/release_notes.rs` (`fetch`), `crates/mako-launcher-slint/src/release_notes.rs` |
 
+## What goes to Mojang and Peakstone for pictures and mods
+
+| # | What | Host | What is sent | When | Your choice | Code |
+| --- | --- | --- | --- | --- | --- | --- |
+| 18e | Version pictures | `launchercontent.mojang.com` (`/v2/javaPatchNotes.json`, `/v2/images/<file>`) | A plain download request with the user agent `MakoLauncher/<version>`. No account data, no name, no install ID. Mojang sees your IP address, like any web host. | When the launcher shows its version picker. The list is kept for a day and each picture stays in the launcher's cache folder. | None. Without it, the launcher shows Mako's own art. | `crates/mako-launcher-core/src/version_art.rs` (`load`), `launcher/app.js` (`versionArt`) |
+| 18f | Peakstone mods | `peakstone.app` (`/api/mako/v1`), or its storage address `pub-a8e779f70e9648dd8c48043975092c26.r2.dev` when that does not answer, and the download addresses the catalog names | A plain download request for the list of mods, their icons and the mod you install, with the user agent `MakoLauncher/<version>` or `MakoClient/<version>`. No account data, no name, no install ID. The host sees your IP address, like any web host. | When you open the launcher's Mods page or the Peakstone page in the game's mod menu, and when you install a mod. | You choose. Nothing is sent unless you open those pages. | `crates/mako-peakstone/src/http.rs`, `crates/mako-launcher-core/src/peakstone.rs`, `crates/mako-client/src/peakstone_mods.rs` (`spawn`) |
+
 ## What goes to servers you choose
 
 | # | What | Host | What is sent | When | Your choice | Code |
