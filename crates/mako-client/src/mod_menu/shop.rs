@@ -58,8 +58,10 @@ fn sub_line(meta: Option<&ItemMeta>, hat: bool) -> Cow<'static, str> {
     }
 }
 
-/// Every cape and hat in the store as `(index, name, about, what it is)`.
-pub(super) fn search_items() -> Vec<(usize, Arc<str>, Arc<str>, Cow<'static, str>)> {
+/// `(index, name, about, what it is)`.
+type SearchItem = (usize, Arc<str>, Arc<str>, Cow<'static, str>);
+
+pub(super) fn search_items() -> Vec<SearchItem> {
     let items = crate::store::items();
     let count = items.len() + crate::model_cosmetics::items().len();
     (0..count)

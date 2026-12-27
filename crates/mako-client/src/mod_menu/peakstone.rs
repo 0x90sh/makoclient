@@ -195,9 +195,9 @@ impl ModMenu {
                     .to_owned(),
             ));
         }
-        for i in 0..installed {
+        for (i, status) in view.installed.iter().enumerate() {
             rows.push(Row::Installed(i));
-            rows.extend((0..view.installed[i].binds.len()).map(|b| Row::Bind(i, b)));
+            rows.extend((0..status.binds.len()).map(|b| Row::Bind(i, b)));
         }
         rows.push(Row::Head("Peakstone catalog", view.catalog.len()));
         let note = match view.reach {
