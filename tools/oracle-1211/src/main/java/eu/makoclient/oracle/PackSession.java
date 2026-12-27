@@ -39,7 +39,7 @@ import net.minecraft.network.chat.Component;
  * goes on to the next scenario. The server logs what the client sent.
  */
 final class PackSession {
-	private enum Phase { TITLE, CONNECT, PROMPT, PLAY, END, DONE }
+	private enum Phase { TITLE, CONNECT, PROMPT, PLAY, LIST, END, DONE }
 
 	private static final String ADDRESS = System.getProperty("mako.oracle.packserver");
 	private static final String SCENARIOS = System.getProperty("mako.oracle.packscenarios");
@@ -117,10 +117,16 @@ final class PackSession {
 					if (scenarios.get(index).get("packs") instanceof String packs) {
 						installPacks(mc, packs);
 					}
-					ServerData data = new ServerData("pack", ADDRESS, ServerData.Type.OTHER);
-					ConnectScreen.startConnecting(screen, mc, ServerAddress.parseString(ADDRESS), data, false, null);
-					boolean play = "play".equals(scenarios.get(index).get("stage"));
-					phase = play ? Phase.PLAY : Phase.PROMPT;
+					String address = (String) scenarios.get(index).getOrDefault("address", ADDRESS);
+					Object stage = scenarios.get(index).get("stage");
+					if ("list".equals(stage)) {
+						NetSession.openList(mc, address);
+						phase = Phase.LIST;
+					} else {
+						ServerData data = NetSession.server(scenarios.get(index), address);
+						ConnectScreen.startConnecting(screen, mc, ServerAddress.parseString(address), data, false, null);
+						phase = "play".equals(stage) ? Phase.PLAY : Phase.PROMPT;
+					}
 					ticks = 0;
 					levelTicks = 0;
 					promptAge = 0;
@@ -149,6 +155,13 @@ final class PackSession {
 				}
 			}
 			case PLAY -> play(mc, screen, name);
+			case LIST -> {
+				if (ticks == ((Number) scenarios.get(index).getOrDefault("end_ticks", 100)).intValue()) {
+					NetSession.probeList(mc, scenarios.get(index));
+					phase = Phase.END;
+					ticks = END_TICKS - 40;
+				}
+			}
 			case END -> {
 				boolean over = name.contains("Disconnected") || screen instanceof TitleScreen;
 				if (name.contains("Disconnected") && !disconnectProbed) {
@@ -186,6 +199,9 @@ final class PackSession {
 			log("play tick " + levelTicks + " on screen " + name);
 		}
 		observe(mc, name);
+		NetSession.answer(mc, scenario);
+		NetSession.input(mc, scenario, levelTicks);
+		NetSession.track(mc, scenario, levelTicks);
 		if (name.contains("PackConfirmScreen")) {
 			if (screen != lastPrompt) {
 				lastPrompt = screen;
@@ -218,6 +234,7 @@ final class PackSession {
 				case "open" -> openScreen(mc, (String) step.get("screen"));
 				case "press" -> pressText(mc.screen, (String) step.get("text"));
 				case "type" -> typeText(mc.screen, (String) step.get("text"));
+				case "say" -> say(mc, (String) step.get("text"));
 				case "hover" -> hoverText(mc, (String) step.get("text"));
 				case "scroll_field" -> setScrollField(mc.screen, ((Number) step.get("value")).doubleValue());
 				case "probe" -> probe(mc, (String) step.get("name"));
@@ -238,6 +255,7 @@ final class PackSession {
 		int limit = ((Number) scenario.getOrDefault("end_ticks", 600)).intValue();
 		if (name.contains("Disconnected") || (levelTicks > limit && nextStep >= steps.size()) || ticks > limit + 2000) {
 			log("play scenario over on " + name + " after " + levelTicks + " level ticks");
+			NetSession.finish(scenario);
 			phase = Phase.END;
 			ticks = END_TICKS - 40;
 		}
@@ -339,11 +357,12 @@ final class PackSession {
 			entry.put("speed", player.getAttributeValue(Attributes.MOVEMENT_SPEED));
 			entry.put("y", player.getY());
 			entry.put("vy", player.getDeltaMovement().y);
+			NetSession.world(mc, entry);
 		}
 		record(entry);
 	}
 
-	private static void record(Map<String, Object> entry) throws IOException {
+	static void record(Map<String, Object> entry) throws IOException {
 		RESULTS.add(entry);
 		log("probe " + entry);
 		File out = new File(System.getProperty("mako.oracle.out", "."), "packsession.json");
@@ -376,6 +395,10 @@ final class PackSession {
 			}
 			throw new IllegalStateException("no ChatScreen(String, ...)");
 		}
+		if ("inventory".equals(which)) {
+			mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+			return;
+		}
 		if (!"pause".equals(which)) {
 			throw new IllegalStateException("unknown screen " + which);
 		}
@@ -390,7 +413,7 @@ final class PackSession {
 		throw new IllegalStateException("no PauseScreen(boolean)");
 	}
 
-	private static List<AbstractWidget> widgets(Screen screen) {
+	static List<AbstractWidget> widgets(Screen screen) {
 		List<AbstractWidget> out = new ArrayList<>();
 		for (GuiEventListener child : screen.children()) {
 			collect(child, out, 0);
@@ -430,7 +453,7 @@ final class PackSession {
 		throw new IllegalStateException("no widget with text " + text);
 	}
 
-	private static void pressText(Screen screen, String text) throws Exception {
+	static void pressText(Screen screen, String text) throws Exception {
 		for (AbstractWidget widget : widgets(screen)) {
 			if (widget instanceof Button button && button.getMessage().getString().toLowerCase().contains(text.toLowerCase())) {
 				log("press button [" + button.getMessage().getString() + "]");
@@ -474,8 +497,15 @@ final class PackSession {
 		throw new IllegalStateException("no text box on the screen");
 	}
 
+	/** Opens the chat, types a line and presses Enter. */
+	private static void say(Minecraft mc, String text) throws Exception {
+		openScreen(mc, "chat");
+		typeText(mc.screen, text);
+		mc.screen.keyPressed(new net.minecraft.client.input.KeyEvent(257, 0, 0));
+	}
+
 	/** Logs and stores the screen's class, title, Component fields and widgets with their text and rectangle. */
-	private static void probe(Minecraft mc, String label) {
+	static void probe(Minecraft mc, String label) {
 		Screen screen = mc.screen;
 		Map<String, Object> entry = new LinkedHashMap<>();
 		entry.put("scenario", scenarios.get(index).get("name"));
@@ -516,7 +546,7 @@ final class PackSession {
 		}
 	}
 
-	private static void takeShot(Minecraft mc, String name) {
+	static void takeShot(Minecraft mc, String name) {
 		File dir = new File(mc.gameDirectory, "screenshots");
 		shotsBefore = pngNames(dir);
 		pendingShot = name;
