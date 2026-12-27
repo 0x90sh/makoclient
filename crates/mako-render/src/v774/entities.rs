@@ -32,6 +32,9 @@ pub struct EntityVertex {
     pub pos: [f32; 3],
     pub uv: [f32; 2],
     pub color: [f32; 4],
+    /// The light on a hurt entity, which its hit colour is dimmed by, and 255; on a flashing TNT
+    /// the light and [`WHITE_MARK`]; else all 0.
+    pub hurt: [u8; 4],
 }
 
 fn cell_origin(slot: u16) -> [u32; 2] {
@@ -48,16 +51,27 @@ pub fn sheet_uv(slot: u16, tex_size: [u32; 2], uv: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-fn vertex_color(normal: Vec3, brightness: f32, hurt: bool, tint: [f32; 3], alpha: f32) -> [f32; 4] {
+fn vertex_color(normal: Vec3, brightness: f32, tint: [f32; 3], alpha: f32) -> [f32; 4] {
     let shade = entity_shade(normal) * brightness;
-    // A hurt entity is marked by a negative alpha; the shader mixes its texture with the hit
-    // colour before the shading, as the real client's overlay does.
-    let alpha = if hurt { -alpha } else { alpha };
     [shade * tint[0], shade * tint[1], shade * tint[2], alpha]
+}
+
+/// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
+const WHITE_MARK: u8 = 128;
+
+/// The mark of a hurt entity in light of this brightness and colour. The hit colour is dimmed by
+/// the light but not by the shade of the face: 0.3 of it adds 75.6 to the red channel by day and
+/// 21.1 on a moonlit night (`1.21.11-shots-flash4`, Oracle run 51203204574).
+fn hurt_mark(brightness: f32, light: [f32; 3]) -> [u8; 4] {
+    let [r, g, b] = light.map(|c| ((c * brightness).clamp(0.0, 1.0) * 255.0).round() as u8);
+    [r, g, b, 255]
 }
 
 /// The vertex alpha of a solid layer: its texture's alpha is ignored.
 pub const SOLID_ALPHA: f32 = 2.0;
+
+/// Added to the vertex alpha of a see-through layer, which is drawn however faint it is.
+const LAYER_ALPHA: f32 = 4.0;
 
 /// How far a hurt entity's texture is mixed toward the hit colour (measured on the real client:
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
@@ -138,6 +152,8 @@ pub struct EntityMeshV774 {
     indices: Vec<u32>,
     translucent_vertices: Vec<EntityVertex>,
     translucent_indices: Vec<u32>,
+    layer_vertices: Vec<EntityVertex>,
+    layer_indices: Vec<u32>,
     glint_vertices: Vec<EntityVertex>,
     glint_indices: Vec<u32>,
     mask_vertices: Vec<EntityVertex>,
@@ -169,6 +185,8 @@ impl EntityMeshV774 {
         self.indices.clear();
         self.translucent_vertices.clear();
         self.translucent_indices.clear();
+        self.layer_vertices.clear();
+        self.layer_indices.clear();
         self.glint_vertices.clear();
         self.glint_indices.clear();
         self.mask_vertices.clear();
@@ -178,6 +196,7 @@ impl EntityMeshV774 {
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
             && self.translucent_indices.is_empty()
+            && self.layer_indices.is_empty()
             && self.glint_indices.is_empty()
             && self.mask_indices.is_empty()
     }
@@ -245,6 +264,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: uv(texel),
                     color: [origin[0], origin[1], self.glint.strength, 1.0],
+                    hurt: [0; 4],
                 });
             }
             self.glint_indices.extend_from_slice(&[
@@ -270,13 +290,14 @@ impl EntityMeshV774 {
                 pos: corner.to_array(),
                 uv: [0.0; 2],
                 color: [0.0; 4],
+                hurt: [0; 4],
             }));
         self.mask_indices
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
     pub fn quad_count(&self) -> usize {
-        (self.indices.len() + self.translucent_indices.len()) / 6
+        (self.indices.len() + self.translucent_indices.len() + self.layer_indices.len()) / 6
     }
 
     pub fn push(
@@ -320,15 +341,18 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
-        let tint = match self.light_tint {
-            Some(light) => [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]],
-            None => tint,
+        let light = self.light_tint.unwrap_or([1.0; 3]);
+        let tint = [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]];
+        let hurt = if hurt {
+            hurt_mark(brightness, light)
+        } else {
+            [0; 4]
         };
         for quad in quads {
             if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
                 continue;
             }
-            let color = vertex_color(quad.normal, brightness, hurt, tint, alpha);
+            let color = vertex_color(quad.normal, brightness, tint, alpha);
             let (vertices, indices) = if quad.translucent {
                 (
                     &mut self.translucent_vertices,
@@ -343,10 +367,92 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color,
+                    hurt,
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
         }
+    }
+
+    /// Quads blended in the given order over what is behind them, seen from both sides. One that is
+    /// behind an earlier one does not show there (the passing elder guardian).
+    pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        for quad in quads {
+            if !quad.corners.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            let color = vertex_color(quad.normal, 1.0, [1.0; 3], LAYER_ALPHA + alpha);
+            let base = self.layer_vertices.len() as u32;
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                self.layer_vertices.push(EntityVertex {
+                    pos: corner.to_array(),
+                    uv: sheet_uv(slot, tex_size, uv),
+                    color,
+                    hurt: [0; 4],
+                });
+            }
+            self.layer_indices
+                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
+        }
+    }
+
+    /// The block a primed TNT or a lit TNT cart shows, in light of the colour `light`. `white`: it
+    /// flashes, mixed toward white after the face shading and before the light.
+    pub fn push_primed(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        light: [f32; 3],
+        white: bool,
+    ) {
+        let mark = if white {
+            let [r, g, b, _] = hurt_mark(1.0, light);
+            [r, g, b, WHITE_MARK]
+        } else {
+            [0; 4]
+        };
+        for quad in quads {
+            let shade = entity_shade(quad.normal);
+            let color = light.map(|c| c * shade);
+            self.push_corners(quad, slot, tex_size, [color; 4], mark);
+        }
+    }
+
+    /// A block lit corner by corner like the chunk mesh (a falling block).
+    pub fn push_block(
+        &mut self,
+        quad: &MobQuad,
+        slot: u16,
+        tex_size: [u32; 2],
+        colors: [[f32; 3]; 4],
+    ) {
+        self.push_corners(quad, slot, tex_size, colors, [0; 4]);
+    }
+
+    fn push_corners(
+        &mut self,
+        quad: &MobQuad,
+        slot: u16,
+        tex_size: [u32; 2],
+        colors: [[f32; 3]; 4],
+        hurt: [u8; 4],
+    ) {
+        if !quad.corners.iter().all(|c| c.is_finite()) {
+            return;
+        }
+        let base = self.vertices.len() as u32;
+        for ((corner, uv), color) in quad.corners.iter().zip(quad.uvs).zip(colors) {
+            let [r, g, b] = color;
+            self.vertices.push(EntityVertex {
+                pos: corner.to_array(),
+                uv: sheet_uv(slot, tex_size, uv),
+                color: [r, g, b, 1.0],
+                hurt,
+            });
+        }
+        self.indices
+            .extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
     }
 
     /// Quads drawn in one colour without face shading (a beacon beam, a portal's surface); an
@@ -370,6 +476,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color,
+                    hurt: [0; 4],
                 });
             }
             indices.extend_from_slice(&[base, base + 3, base + 2, base, base + 2, base + 1]);
@@ -388,6 +495,7 @@ impl EntityMeshV774 {
                     pos: v.pos.to_array(),
                     uv: sheet_uv(slot, tex_size, v.uv),
                     color: [v.shade, v.shade, v.shade, 1.0],
+                    hurt: [0; 4],
                 });
             }
             self.indices.extend_from_slice(&[base, base + 1, base + 2]);
@@ -409,6 +517,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color: [1.0; 4],
+                    hurt: [0; 4],
                 });
             }
             self.indices
@@ -432,6 +541,7 @@ impl EntityMeshV774 {
                     pos: corner.to_array(),
                     uv: sheet_uv(slot, tex_size, uv),
                     color: [1.0, 1.0, 1.0, alpha.min(1.0)],
+                    hurt: [0; 4],
                 });
             }
             self.translucent_indices.extend_from_slice(&[
@@ -522,6 +632,7 @@ pub struct EntitiesV774 {
     fog: wgpu::Buffer,
     world: Batch,
     translucent: Batch,
+    layers: Batch,
     glint: Batch,
     hand_glint: Batch,
     hand: Batch,
@@ -659,7 +770,7 @@ impl EntitiesV774 {
                                 array_stride: VERTEX_SIZE as u64,
                                 step_mode: wgpu::VertexStepMode::Vertex,
                                 attributes: &wgpu::vertex_attr_array![
-                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4
+                                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
                                 ],
                             })],
                         },
@@ -731,6 +842,7 @@ impl EntitiesV774 {
             fog,
             world: Batch::EMPTY,
             translucent: Batch::EMPTY,
+            layers: Batch::EMPTY,
             hand: Batch::EMPTY,
             gui: Batch::EMPTY,
         }
@@ -793,6 +905,7 @@ impl EntitiesV774 {
     ) {
         self.world = Batch::EMPTY;
         self.translucent = Batch::EMPTY;
+        self.layers = Batch::EMPTY;
         self.glint = Batch::EMPTY;
         self.mask = Batch::EMPTY;
         if mesh.is_empty() {
@@ -806,6 +919,8 @@ impl EntitiesV774 {
         self.world.prepare(arena, &mesh.vertices, &mesh.indices);
         self.translucent
             .prepare(arena, &mesh.translucent_vertices, &mesh.translucent_indices);
+        self.layers
+            .prepare(arena, &mesh.layer_vertices, &mesh.layer_indices);
         self.glint
             .prepare(arena, &mesh.glint_vertices, &mesh.glint_indices);
         self.mask
@@ -871,6 +986,7 @@ impl EntitiesV774 {
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.world.index_count == 0
             && self.translucent.index_count == 0
+            && self.layers.index_count == 0
             && self.glint.index_count == 0
         {
             return;
@@ -887,6 +1003,11 @@ impl EntitiesV774 {
         if self.glint.index_count > 0 {
             pass.set_pipeline(&self.pipelines.glint);
             self.glint.draw(pass);
+        }
+        // After the glints: they lie on the depth of their models, which these would cover.
+        if self.layers.index_count > 0 {
+            pass.set_pipeline(&self.pipelines.opaque);
+            self.layers.draw(pass);
         }
     }
 
@@ -1077,19 +1198,40 @@ mod tests {
     }
 
     #[test]
-    fn hurt_is_marked_by_a_negative_alpha() {
-        let normal = Vec3::Y;
-        let plain = vertex_color(normal, 1.0, false, [1.0; 3], 0.5);
-        let hurt = vertex_color(normal, 1.0, true, [1.0; 3], 0.5);
-        assert_eq!(plain[3], 0.5);
-        assert_eq!(hurt[3], -0.5);
-        assert_eq!(hurt[..3], plain[..3]);
+    fn the_hit_colour_is_dimmed_by_the_light_but_not_by_the_face() {
+        let model = &crate::v774::mob_models::MOB_MODELS[0];
+        let quads = model.quads(&crate::v774::mob_models::MobPose::default());
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_light_tint(Some([0.5, 0.75, 1.0]));
+        mesh.push(&quads, false, 3, model.tex_size, 0.4, true);
+        assert!(mesh.vertices().iter().all(|v| v.hurt == [51, 77, 102, 255]));
+        let mut shades: Vec<_> = mesh.vertices().iter().map(|v| v.color[0]).collect();
+        shades.dedup();
+        assert!(shades.len() > 1);
+        mesh.clear();
+        mesh.push(&quads, false, 3, model.tex_size, 0.4, false);
+        assert!(mesh.vertices().iter().all(|v| v.hurt == [0; 4]));
+    }
+
+    #[test]
+    fn a_white_flash_is_marked_with_the_light() {
+        let mut mesh = EntityMeshV774::default();
+        let light = [1.0, 0.9, 0.8];
+        mesh.push_primed(&[quad(0.0)], 0, [64, 64], light, true);
+        mesh.push_primed(&[quad(0.0)], 0, [64, 64], light, false);
+        let [flash, plain] = [mesh.vertices()[0], mesh.vertices()[4]];
+        assert_eq!(flash.hurt, [255, 230, 204, WHITE_MARK]);
+        assert_eq!(plain.hurt, [0; 4]);
+        assert_eq!(flash.color, plain.color);
+        // The shader mixes by the measured amount.
+        let mix = format!("const FLASH_MIX: f32 = {};", crate::v774::primed::FLASH_MIX);
+        assert!(include_str!("entities.wgsl").contains(&mix));
     }
 
     #[test]
     fn a_tint_multiplies_each_channel() {
-        let plain = vertex_color(Vec3::Y, 1.0, false, [1.0; 3], 1.0);
-        let dyed = vertex_color(Vec3::Y, 1.0, false, [0.5, 0.25, 1.0], 1.0);
+        let plain = vertex_color(Vec3::Y, 1.0, [1.0; 3], 1.0);
+        let dyed = vertex_color(Vec3::Y, 1.0, [0.5, 0.25, 1.0], 1.0);
         assert_eq!(dyed, [plain[0] * 0.5, plain[1] * 0.25, plain[2], 1.0]);
     }
 

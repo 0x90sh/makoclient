@@ -1099,7 +1099,7 @@ impl Renderer {
             motion_blur: None,
             boxes: Boxes::default(),
             box_renderer,
-            entities: EntityMesh::default(),
+            entities: EntityMesh::with_box_instances(),
             entities_v774: crate::v774::EntityMeshV774::default(),
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
@@ -2246,6 +2246,7 @@ impl Renderer {
         );
         self.entity_renderer.prepare(
             &self.device,
+            &self.queue,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &view_proj,
@@ -2298,6 +2299,7 @@ impl Renderer {
         );
         self.entity_renderer.prepare_gui(
             &self.device,
+            &self.queue,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &gui_projection,
@@ -2319,6 +2321,7 @@ impl Renderer {
         }
         self.entity_renderer.prepare_hand(
             &self.device,
+            &self.queue,
             &mut self.frame_uniforms,
             &mut self.frame_arena,
             &(hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale)

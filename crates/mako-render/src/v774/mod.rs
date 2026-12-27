@@ -13,8 +13,10 @@ pub mod hanging;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;
+pub mod passing_elder;
 pub mod passive_models;
 mod passive_more;
+pub mod primed;
 pub mod projectiles;
 mod swim_stroke;
 pub mod vehicles;
@@ -34,11 +36,13 @@ pub use entities::{
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};
-pub use mesher::{DEFAULT_BIOME_BLEND, MesherV774, mesh_column, tint_rgb};
+pub use mesher::{
+    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
+};
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, MAX_PARTS, MOB_MODELS,
-    MobModel, MobPart, MobPose, MobQuad, PartAnim, VILLAGER_TEX_SIZE, build_quads, mob_model,
-    villager_layer_quads,
+    MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms, VILLAGER_TEX_SIZE, build_quads,
+    mob_model, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};

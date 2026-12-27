@@ -1,0 +1,59 @@
+{
+ "name": "blend_2",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 14.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 50.0
+ },
+ "options": {
+  "biomeBlendRadius": 2
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -4
+   ],
+   "to": [
+    16,
+    3,
+    28
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    0,
+    13,
+    0
+   ],
+   "to": [
+    0,
+    13,
+    0
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -32 0 -16 -1 16 40 minecraft:desert",
+    "fillbiome 0 0 -16 32 16 40 minecraft:jungle",
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 160,
+   "keys": "",
+   "screenshot": "border"
+  }
+ ]
+}

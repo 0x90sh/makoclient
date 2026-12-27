@@ -1257,8 +1257,7 @@ impl EntityMesh {
         {
             root *= body;
         }
-        let m =
-            root * rig.joints[head].matrix() * head_item_lifted(crown.skull, crown_lift(p.kind));
+        let m = root * rig.joints[head].matrix() * head_item_lifted(crown, crown_lift(p.kind));
         self.held_lit(m, &crown.held, p.light, 0.0);
     }
 
@@ -1491,8 +1490,26 @@ mod tests {
         assert!(!wears_head_items(MobKind::Creeper));
         assert_eq!(crown_lift(MobKind::Snowman), 0.34);
         assert_eq!(crown_lift(MobKind::Zombie), 0.25);
+        let model = mako_assets::HeldModel {
+            quads: Vec::new(),
+            block: true,
+            frame_turned: false,
+            third_person: Default::default(),
+            first_person: Default::default(),
+            head: Default::default(),
+        };
+        let crown = HeadItem {
+            held: crate::entities::HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: false,
+        };
         let top = |lift| {
-            head_item_lifted(false, lift)
+            head_item_lifted(&crown, lift)
                 .transform_point3(Vec3::splat(0.5))
                 .y
         };
